@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { hostedWorkspaceRetireEffects } from "../src/hosted-workspace-retire-effects.js";
 import {
@@ -12,9 +12,11 @@ import {
   RETIRED_CHANGES_KEPT,
   RETIRED_CHANGES_PREFIX,
 } from "../src/retired-workspace-changes.js";
+import { workspacePathFor } from "../src/workspace-start.js";
 
 const roots: string[] = [];
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -72,6 +74,15 @@ describe("the real effects of retiring a workspace", () => {
     await effects.deleteBranch(root, branch);
     expect(await effects.branchExists(root, branch)).toBe(false);
   });
+});
+
+it("finds the worktree Lervo made for a branch before another that has it checked out", async () => {
+  const { root, worktree: other, branch } = await repository();
+  vi.stubEnv("LERVO_WORKSPACES_HOME", join(root, "..", "workspaces"));
+  const made = workspacePathFor(root, branch);
+  git(root, "worktree", "add", "-q", "--detach", made);
+  expect(git(other, "branch", "--show-current")).toBe(branch);
+  expect(await hostedWorkspaceRetireEffects().worktreeOf(root, branch)).toBe(made);
 });
 
 const knowledge = {
@@ -187,6 +198,61 @@ describe("when retiring may delete a hosted branch", () => {
     execFileSync("sh", ["-c", kept.restore]);
     expect(await readFile(join(worktree, "new.txt"), "utf8")).toBe("untracked\n");
     expect(await readFile(join(worktree, "README.md"), "utf8")).toBe("changed\n");
+  });
+});
+
+describe("what a workspace's index holds when it is removed with its changes", () => {
+  const keep = (root: string, worktree: string) =>
+    hostedWorkspaceRetireEffects().keepChanges(root, worktree, "wsp_a");
+
+  it.each([
+    ["added by force", ["add", "-f"]],
+    ["announced by force", ["add", "-N", "-f"]],
+  ])("keeps files Git ignores that were %s, as they are on disk", async (_, add) => {
+    const { root, worktree } = await repository();
+    await writeFile(join(worktree, ".gitignore"), ".env\nout/\n");
+    await mkdir(join(worktree, "out"));
+    await writeFile(join(worktree, ".env"), "staged\n");
+    await writeFile(join(worktree, "out", " r[1].txt"), "only\n");
+    git(worktree, ...add, ".env", "out");
+    await writeFile(join(worktree, ".env"), "later\n");
+
+    const { ref } = await keep(root, worktree);
+    expect(git(root, "show", `${ref}:.env`)).toBe("later");
+    expect(git(root, "show", `${ref}:out/ r[1].txt`)).toBe("only");
+  });
+
+  it("keeps staged text the file no longer has as a second parent, and only then", async () => {
+    const { root, worktree } = await repository();
+    await writeFile(join(worktree, "s.txt"), "staged\n");
+    git(worktree, "add", "s.txt");
+    const same = await keep(root, worktree);
+    expect(git(root, "rev-list", "--parents", "-1", same.ref).split(" ")).toHaveLength(2);
+
+    await writeFile(join(worktree, "s.txt"), "later\n");
+    const { ref } = await keep(root, worktree);
+    expect(git(root, "show", `${ref}:s.txt`)).toBe("later");
+    expect(git(root, "show", `${ref}^2:s.txt`)).toBe("staged");
+    expect(git(root, "rev-parse", `${ref}^1`)).toBe(git(worktree, "rev-parse", "HEAD"));
+  });
+
+  it("keeps the other staged text when a path is in conflict", async () => {
+    const { root, worktree } = await repository();
+    await writeFile(join(worktree, "README.md"), "stashed\n");
+    git(worktree, "stash", "push", "-q");
+    await writeFile(join(worktree, "README.md"), "committed\n");
+    git(worktree, "commit", "-q", "-am", "other");
+    expect(() => git(worktree, "stash", "pop", "-q")).toThrow();
+    await writeFile(join(worktree, "s.txt"), "staged\n");
+    git(worktree, "add", "s.txt");
+    await writeFile(join(worktree, "s.txt"), "later\n");
+    const before = git(worktree, "ls-files", "--stage");
+
+    const { ref } = await keep(root, worktree);
+    expect(git(root, "show", `${ref}:README.md`)).toContain("<<<<<<<");
+    expect(git(root, "show", `${ref}^2:s.txt`)).toBe("staged");
+    expect(git(root, "show", `${ref}^2:README.md`)).toBe("committed");
+    expect(git(worktree, "ls-files", "--stage")).toBe(before);
   });
 });
 

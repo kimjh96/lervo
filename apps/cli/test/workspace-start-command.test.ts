@@ -1,18 +1,34 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  truncate,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { claudeTranscriptPath } from "@lervo/adapter-claude";
+import { HOSTED_TRANSCRIPT_BOUND_BYTES } from "@lervo/adapter-contract";
 import { addAgentInstruction, registerAgent } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
 
-import { runCli } from "../src/main.js";
+import { runCli, runWithCheckoutLervoShared } from "../src/main.js";
 import { runCoreLinkWorkspaceCommand } from "../src/core-link-workspace-commands.js";
 import { listRepositories, listWorkspaces } from "../src/workspace-list-service.js";
-import { startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
+import {
+  locateWorkspaceSession,
+  startWorkspaceFromInstruction,
+} from "../src/workspace-launch-service.js";
 import { openWorkspace } from "../src/workspace-open-service.js";
 import { openRanWorkspace, providerRan, providerRanWorkspace } from "./provider-ran-fixture.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "../src/workspace-room.js";
@@ -22,9 +38,9 @@ import { roomBlock } from "../src/room-context.js";
 import {
   hostedLaunchRecordsPath,
   recordHostedLaunch,
-  roomSessionRecords,
   markHostedWorkspaceRetired,
 } from "../src/hosted-launch-records.js";
+import { roomSessionRecords } from "../src/hosted-launch-conversations.js";
 
 const execute = promisify(execFile);
 
@@ -267,6 +283,72 @@ describe("lervo workspace start and open", () => {
     expect(reopened.launch.arguments).toEqual(expect.arrayContaining(["--resume"]));
   });
 
+  it("opens a session whose transcript reached the bound under a new ID that continues it (ADR-0821)", async () => {
+    const app = await fixture();
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Fix the login form",
+      repository: app.projectId,
+    });
+    await providerRanWorkspace(started.workspaceId);
+    const { workingDirectory } = await locateWorkspaceSession(started.workspaceId);
+    const old = { sessionId: started.sessionId, workingDirectory };
+    await truncate(claudeTranscriptPath(old), HOSTED_TRANSCRIPT_BOUND_BYTES);
+
+    // A session host that does not say it carries the conversation resumes the session as before.
+    expect(await openWorkspace(started.workspaceId)).toMatchObject({
+      resumed: true,
+      sessionId: started.sessionId,
+    });
+    // The resting session's next launch starts a new session with no input, which continues it.
+    const rotated = await openWorkspace(started.workspaceId, undefined, true);
+    expect(rotated).toMatchObject({ resumed: false, continues: started.sessionId });
+    expect(rotated.sessionId).not.toBe(started.sessionId);
+    expect(rotated.launch.arguments).toEqual(
+      expect.arrayContaining(["--session-id", rotated.sessionId]),
+    );
+    expect(rotated.launch.initialInput).toBeNull();
+    const newest = async () => (await locateWorkspaceSession(started.workspaceId)).previous;
+    expect(await newest()).toMatchObject({
+      sessionId: rotated.sessionId,
+      continues: started.sessionId,
+    });
+    // The old transcript stays until the new session has run.
+    await openWorkspace(started.workspaceId, undefined, true);
+    expect(await stat(claudeTranscriptPath(old))).toBeDefined();
+
+    // Once it ran and rested, the next launch resumes it and removes what it continued.
+    const resumed = await openRanWorkspace(started.workspaceId);
+    expect(resumed).toMatchObject({ resumed: true, sessionId: rotated.sessionId });
+    expect(resumed.continues).toBeUndefined();
+    await expect(stat(claudeTranscriptPath(old))).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await newest()).continues).toBeUndefined();
+  });
+
+  it("opens one new session when two launches rotate a resting session at once (ADR-0821)", async () => {
+    const app = await fixture();
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Fix the login form",
+      repository: app.projectId,
+    });
+    await providerRanWorkspace(started.workspaceId);
+    const { workingDirectory } = await locateWorkspaceSession(started.workspaceId);
+    await truncate(
+      claudeTranscriptPath({ sessionId: started.sessionId, workingDirectory }),
+      HOSTED_TRANSCRIPT_BOUND_BYTES,
+    );
+
+    const [first, second] = await Promise.all([
+      openWorkspace(started.workspaceId, undefined, true),
+      openWorkspace(started.workspaceId, undefined, true),
+    ]);
+    expect(first).toMatchObject({ resumed: false, continues: started.sessionId });
+    expect(second).toMatchObject({ sessionId: first.sessionId, continues: started.sessionId });
+    expect((await locateWorkspaceSession(started.workspaceId)).previous).toMatchObject({
+      sessionId: first.sessionId,
+      continues: started.sessionId,
+    });
+  });
+
   it("keeps a reopened conversation's place in the list", async () => {
     const app = await fixture();
     const start = async (text: string) => {
@@ -372,14 +454,192 @@ describe("lervo workspace start and open", () => {
     },
   );
 
-  it("refuses a missing --repository as text without the usage, as before", async () => {
+  it("refuses a missing --repository as text with its code and without the usage", async () => {
     const session = io(tmpdir(), instruction);
     expect(await runCli(["workspace", "start"], session.io)).toBe(1);
-    expect(session.stderr.join("")).toBe("--repository is required.\n");
+    // pli_d5ca9411: plain text leads with the fixed code, as JSON output carries it.
+    expect(session.stderr.join("")).toBe("launch_intent_invalid: --repository is required.\n");
+  });
+
+  it("starts a conversation in a project whose .lervo/ the owner never committed, committing nothing of theirs (pli_9e6e6b8f)", async () => {
+    // A folder added as it is: Lervo initialized it but commits none of its files.
+    const app = await fixture({ uncommitted: true });
+    const owned = await git(app.repository, "status", "--porcelain");
+    const started = io(app.root, instruction);
+    expect(
+      await runCli(["workspace", "start", "--repository", app.projectId, "--json"], started.io),
+      started.stdout.join("") + started.stderr.join(""),
+    ).toBe(0);
+    const result = JSON.parse(started.stdout.join("")) as {
+      workstreamId: string;
+      launch: { workingDirectory: string };
+    };
+    const worktree = result.launch.workingDirectory;
+    // The worktree carries the project's .lervo/ as a commit of it would, in a folder that
+    // ignores itself, so it shows no change.
+    expect(await readFile(resolve(worktree, ".lervo/project.yaml"), "utf8")).toBe(
+      await readFile(resolve(app.repository, ".lervo/project.yaml"), "utf8"),
+    );
+    expect(await git(worktree, "status", "--porcelain", "--untracked-files=all")).toBe("");
+    // Only what a commit would carry: the main checkout's own store stays there.
+    await expect(stat(resolve(app.repository, ".lervo/data/events.sqlite"))).resolves.toBeTruthy();
+    await expect(stat(resolve(worktree, ".lervo/data/events.sqlite"))).rejects.toThrow();
+    // Every command an agent runs in its worktree finds the project, as in a committed one.
+    for (const command of [
+      ["agent", "list"],
+      ["assignment", "list"],
+      ["knowledge", "lint"],
+      ["role", "list"],
+      ["workstream", "current", "--context"],
+    ]) {
+      const ran = io(worktree);
+      expect(await runCli(command, ran.io), `${command.join(" ")}: ${ran.stderr.join("")}`).toBe(0);
+    }
+    expect(await git(worktree, "status", "--porcelain", "--untracked-files=all")).toBe("");
+    const current = JSON.parse(
+      await readFile(resolve(worktree, ".lervo/state/workstreams/current.json"), "utf8"),
+    ) as { workstreamId: string };
+    expect(current.workstreamId).toBe(result.workstreamId);
+    // The owner's files stay as they were: untracked, with only the base commit.
+    expect(await git(app.repository, "status", "--porcelain")).toBe(owned);
+    expect(await git(app.repository, "rev-list", "--count", "HEAD")).toBe("1");
+    // Its evidence went to the registered repository, not the worktree.
+    expect(await eventTypes(app.repository)).toContain("workstream.snapshot.recorded");
+  });
+
+  it("keeps a worktree's copy of an uncommitted .lervo/ and its main checkout one source around each command (pli_9e6e6b8f)", async () => {
+    const app = await fixture({ uncommitted: true });
+    const started = io(app.root, instruction);
+    expect(
+      await runCli(["workspace", "start", "--repository", app.projectId, "--json"], started.io),
+      started.stderr.join(""),
+    ).toBe(0);
+    const worktree = (
+      JSON.parse(started.stdout.join("")) as { launch: { workingDirectory: string } }
+    ).launch.workingDirectory;
+    const inMain = (path: string) => resolve(app.repository, ".lervo", path);
+    const inWorktree = (path: string) => resolve(worktree, ".lervo", path);
+    const previous = (path: string) => inMain(`state/checkout-lervo/previous/${path}`);
+    const warned: string[] = [];
+    const around = (run: () => Promise<void> = async () => undefined) =>
+      runWithCheckoutLervoShared(
+        worktree,
+        (line) => warned.push(line),
+        async () => {
+          await run();
+          return 0;
+        },
+      );
+
+    // A file the project gains after the start reaches the worktree before its next command reads.
+    await mkdir(inMain("notes"), { recursive: true });
+    await writeFile(inMain("notes/later.md"), "later\n");
+    let seen = "";
+    await around(async () => {
+      seen = await readFile(inWorktree("notes/later.md"), "utf8");
+    });
+    expect(seen).toBe("later\n");
+
+    // What a command writes in the worktree reaches the main checkout after it, and the bytes it
+    // replaced are kept there.
+    await around(async () => {
+      await writeFile(inWorktree("notes/later.md"), "changed\n");
+      await writeFile(inWorktree("notes/new.md"), "new\n");
+    });
+    expect(await readFile(inMain("notes/later.md"), "utf8")).toBe("changed\n");
+    expect(await readFile(inMain("notes/new.md"), "utf8")).toBe("new\n");
+    expect(await readFile(previous("notes/later.md"), "utf8")).toBe("later\n");
+    expect(warned.join("")).toContain("Lervo shared 2 .lervo/ file(s) from this worktree");
+
+    // A removal travels the same way, either direction.
+    await around(async () => unlink(inWorktree("notes/new.md")));
+    await expect(stat(inMain("notes/new.md"))).rejects.toThrow();
+    expect(await readFile(previous("notes/new.md"), "utf8")).toBe("new\n");
+    await unlink(inMain("notes/later.md"));
+    await around();
+    await expect(stat(inWorktree("notes/later.md"))).rejects.toThrow();
+
+    // A file both sides changed is reported and neither side is written until one matches.
+    await writeFile(inMain("notes/both.md"), "base\n");
+    await around();
+    await writeFile(inMain("notes/both.md"), "main\n");
+    warned.length = 0;
+    // Written between two syncs, as a turn's edit and the owner's are.
+    await writeFile(inWorktree("notes/both.md"), "worktree\n");
+    await around();
+    expect(warned.join("")).toContain(
+      "checkout_lervo_conflict: Lervo could not share .lervo/notes/both.md",
+    );
+    expect(await readFile(inMain("notes/both.md"), "utf8")).toBe("main\n");
+    expect(await readFile(inWorktree("notes/both.md"), "utf8")).toBe("worktree\n");
+    // The conflict holds at every later sync; neither side overwrites the other.
+    await around();
+    expect(await readFile(inMain("notes/both.md"), "utf8")).toBe("main\n");
+    expect(await readFile(inWorktree("notes/both.md"), "utf8")).toBe("worktree\n");
+    await writeFile(inWorktree("notes/both.md"), "main\n");
+    warned.length = 0;
+    await around();
+    expect(warned).toEqual([]);
+    await writeFile(inMain("notes/both.md"), "after\n");
+    await around();
+    expect(await readFile(inWorktree("notes/both.md"), "utf8")).toBe("after\n");
+
+    // What the main checkout ignores stays in each checkout, such as the worktree's own state.
+    await around(async () => writeFile(inWorktree("state/worktree-only.json"), "{}\n"));
+    await expect(stat(inMain("state/worktree-only.json"))).rejects.toThrow();
+    await writeFile(resolve(app.repository, ".git/info/exclude"), "*.log\n");
+    await around(async () => writeFile(inWorktree("notes/scratch.log"), "log\n"));
+    await expect(stat(inMain("notes/scratch.log"))).rejects.toThrow();
+
+    // A file Lervo cannot share fails the sync with its code, is kept until reported, and the
+    // command still runs.
+    await symlink(inWorktree("project.yaml"), inWorktree("notes/link.md"));
+    warned.length = 0;
+    let ran = false;
+    await around(async () => {
+      ran = true;
+    });
+    expect(ran).toBe(true);
+    expect(warned.join("")).toContain("checkout_lervo_sync_failed: Lervo could not share");
+    await unlink(inWorktree("notes/link.md"));
+    warned.length = 0;
+    await around();
+    expect(warned.join("")).toContain("It shared it again now.");
+    warned.length = 0;
+    await around();
+    expect(warned).toEqual([]);
+
+    // The worktree still shows nothing of Lervo's as a change.
+    expect(await git(worktree, "status", "--porcelain", "--untracked-files=all")).toBe("");
+  });
+
+  it("refuses to start in a project whose Git ignores its manifest, and leaves no worktree (pli_9e6e6b8f)", async () => {
+    const app = await fixture({ uncommitted: true });
+    await writeFile(resolve(app.repository, ".git/info/exclude"), ".lervo/project.yaml\n");
+    const started = io(app.root, instruction);
+    expect(
+      await runCli(["workspace", "start", "--repository", app.projectId, "--json"], started.io),
+    ).toBe(1);
+    const failure = JSON.parse(started.stdout.join("")) as {
+      error: { cause: string; stage: string; rolledBack: boolean };
+    };
+    expect(failure.error).toMatchObject({
+      cause: "workspace_project_manifest_ignored",
+      stage: "workspace",
+      rolledBack: true,
+    });
+    expect(await git(app.repository, "branch", "--list", "lervo/*")).toBe("");
+    expect((await git(app.repository, "worktree", "list")).split("\n")).toHaveLength(1);
   });
 
   it("removes the worktree and branch when the workstream stage fails", async () => {
-    const app = await fixture({ uncommitted: true });
+    const app = await fixture();
+    // A committed workstream that is still active refuses a new start in every checkout of it.
+    const stale = resolve(app.repository, ".lervo/state/workstreams/current.json");
+    await mkdir(resolve(stale, ".."), { recursive: true });
+    await writeFile(stale, "{}\n");
+    await git(app.repository, "add", "--force", stale);
+    await git(app.repository, "commit", "-m", "stale workstream");
     const started = io(app.root, instruction);
     expect(
       await runCli(["workspace", "start", "--repository", app.projectId, "--json"], started.io),
@@ -634,6 +894,35 @@ describe("agents joining a conversation", () => {
     expect(again.lead).toBeUndefined();
     expect(again.launch.workingDirectory).toBe(joined.launch.workingDirectory);
     expect(again.launch.arguments).toEqual(expect.arrayContaining(["--resume"]));
+    // A resting member whose transcript reached the bound takes its next turn in a new session
+    // that continues the old one (ADR-0821), and the next launch after it ran removes the old one.
+    const memberSession = {
+      sessionId: joined.sessionId,
+      workingDirectory: joined.launch.workingDirectory,
+    };
+    await truncate(claudeTranscriptPath(memberSession), HOSTED_TRANSCRIPT_BOUND_BYTES);
+    // A session host that does not say it carries the conversation resumes the member as before.
+    expect(await joinWorkspaceRoom({ workspaceId, agentId: researcher.agentId })).toMatchObject({
+      resumed: true,
+      sessionId: joined.sessionId,
+    });
+    const rotated = await joinWorkspaceRoom({
+      workspaceId,
+      agentId: researcher.agentId,
+      instruction: "Check the footer.",
+      carriesContinues: true,
+    });
+    expect(rotated).toMatchObject({ resumed: false, continues: joined.sessionId });
+    expect(rotated.sessionId).not.toBe(joined.sessionId);
+    expect(rotated.launch.workingDirectory).toBe(joined.launch.workingDirectory);
+    expect(rotated.launch.initialInput).toContain("Check the footer.");
+    await providerRan(rotated.sessionId, rotated.launch.workingDirectory);
+    const after = await joinWorkspaceRoom({ workspaceId, agentId: researcher.agentId });
+    expect(after).toMatchObject({ resumed: true, sessionId: rotated.sessionId });
+    expect(after.continues).toBeUndefined();
+    await expect(stat(claudeTranscriptPath(memberSession))).rejects.toMatchObject({
+      code: "ENOENT",
+    });
     expect((await openRanWorkspace(workspaceId)).sessionId).toBe(started.sessionId);
     expect((await listWorkspaces()).workspaces).toHaveLength(1);
 

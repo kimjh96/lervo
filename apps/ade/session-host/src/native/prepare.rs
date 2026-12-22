@@ -6,16 +6,19 @@ use std::path::PathBuf;
 
 use lervo_session_core::ports::{ConversationMode, Launch, SentImage, StreamDecoder};
 use lervo_session_core::retention::INDEX_CAP_BYTES;
-use lervo_session_core::transcript::{Input, Transcript};
+use lervo_session_core::transcript::Transcript;
 use lervo_session_protocol::Identifier;
 use lervo_session_store::{StoreError, retention};
 use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 
 use super::{Brake, ExitReport, FirstInput, FirstTurn, Known, Native, Outage};
+use crate::diagnostics::{Diagnostics, Field};
 use crate::index::Index;
-use crate::rebuild;
+use crate::index_damage;
 use crate::rooms::Room;
 use crate::session::{Fanout, SessionHandle, StatusSink};
+use crate::transcript_read::Read;
+use crate::{carried, rebuild};
 
 /// Bytes of sealed segments one session keeps in memory.
 const SEGMENT_CACHE_BYTES: usize = 1024 * 1024;
@@ -36,6 +39,8 @@ pub(crate) struct IndexPlace {
     pub(crate) root: PathBuf,
     /// Sessions whose indexes are in use and must survive the cap.
     pub(crate) in_use: Vec<String>,
+    /// Where a carry the cap dropped is recorded.
+    pub(crate) diagnostics: Diagnostics,
 }
 
 /// A native session whose index is open and whose provider process runs, before its actor does.
@@ -55,28 +60,49 @@ pub(crate) struct Prepared<D> {
 /// with piped streams. This is blocking file and process work: the lifecycle runs it off the
 /// async workers and outside the registry's lock.
 ///
-/// With the provider's `transcript`, the index is rebuilt from it first when it holds a different
-/// number of items, so turns from the CLI conversation appear here too.
+/// With the provider's `transcript`, whole or after the index's mark (ADR-0824), the index is
+/// rebuilt from it first when it holds a different number of items, so turns from the CLI
+/// conversation appear here too. Items carried from a session this one continues (ADR-0821) stay.
 pub(crate) fn prepare<D: StreamDecoder>(
     launch: &Launch,
     session: Identifier,
     channel: u32,
     decoder: D,
     indexes: &IndexPlace,
-    transcript: Option<Vec<Input>>,
+    transcript: Option<Read>,
 ) -> Result<Prepared<D>, StartError> {
     let directory: PathBuf = indexes.root.join(session.as_str());
     retention::touch(&directory)?;
     let mut keep: Vec<&str> = indexes.in_use.iter().map(String::as_str).collect();
     keep.push(session.as_str());
-    retention::enforce(&indexes.root, INDEX_CAP_BYTES, &keep)?;
-    let store = rebuild::open_synced(
-        &directory,
-        SEGMENT_CACHE_BYTES,
-        transcript.map(rebuild::projected),
-    )?;
+    for (later, dropped) in carried::enforce_cap(&indexes.root, INDEX_CAP_BYTES, &keep)? {
+        let fields = [
+            ("session", Field::Code(&later)),
+            ("reason", Field::Code(dropped.code())),
+        ];
+        indexes.diagnostics.record("session.carry_dropped", &fields);
+    }
+    let opened = rebuild::open_synced(&directory, SEGMENT_CACHE_BYTES, transcript)?;
+    if let Some(reason) = opened.mark_dropped {
+        let fields = [
+            ("session", Field::Code(session.as_str())),
+            ("reason", Field::Code(reason)),
+        ];
+        indexes
+            .diagnostics
+            .record("session.transcript_mark_dropped", &fields);
+    }
+    let store = opened.store;
     let stored = store.len();
-    let index = Index::spawn(store)?;
+    let (damaged, found_in, diagnostics) = (
+        directory.clone(),
+        session.as_str().to_owned(),
+        indexes.diagnostics.clone(),
+    );
+    let index = Index::spawn(
+        store,
+        Box::new(move || index_damage::found(&damaged, &found_in, &diagnostics)),
+    )?;
     let process = StreamProcess::spawn(&StreamCommand {
         program: launch.program.clone(),
         arguments: launch.arguments.clone(),

@@ -10,7 +10,18 @@ import {
   type KnowledgeStoreLedger,
   type KnowledgeStoreMigrationRecord,
   type KnowledgeVersion,
+  KNOWLEDGE_STORE_LEDGER_MODULE,
 } from "./knowledge-store-ledger.js";
+
+/**
+ * The module files whose code decides what a fold holds: this one and the ledger rules it applies.
+ * A fold kept beside a store is reused only by the code that made it, so a change to either file,
+ * or an install of another bundle, which holds both, folds the store again.
+ */
+export const KNOWLEDGE_STORE_FOLD_MODULES: readonly string[] = [
+  KNOWLEDGE_STORE_LEDGER_MODULE,
+  import.meta.url,
+];
 
 type HistoryEntry = { version: number; contentHash: string | null };
 

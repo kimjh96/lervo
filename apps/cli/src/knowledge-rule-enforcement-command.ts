@@ -8,12 +8,16 @@ import { parseArgs } from "node:util";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleEnforcementLines,
+  knowledgeRuleUncoveredActions,
   knowledgeRuleUnenforced,
 } from "@lervo/repository-knowledge";
 import {
   OWNER_RULE_REPORT_RETENTION_DAYS,
+  judgmentCostSection,
+  ownerRuleActionCheckSection,
   ownerRuleDayReport,
   ownerRuleReportDay,
+  readActionCheckRecords,
   readOwnerRuleDayReport,
   readOwnerRulePointResults,
   readReportedRules,
@@ -28,6 +32,9 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
+import { actionCheckLines } from "./knowledge-rule-action-check-lines.js";
+import { judgmentCostLines } from "./knowledge-rule-judgment-cost-lines.js";
+import { readSessionUsage } from "./session-usage-read.js";
 import {
   EnforcementUsageError,
   enforcementProfile,
@@ -42,7 +49,7 @@ export { parseEnforcementPoint } from "./knowledge-rule-enforcement-input.js";
 export const knowledgeRuleEnforcementUsage = [
   "  lervo knowledge rules enforcement [set <rule-id> (--point <point>[=<check>]... [--no-mechanism <point>...] | --none <permission|policy|no_mechanism>) [--drop-denial] [--evidence <evt_…|sha256:…>...]] [--root <path>] [--json]",
   '  lervo knowledge rules enforcement set --from <file> [--evidence <evt_…|sha256:…>...] [--root <path>] [--json]   (file: { "rules": [{ "ruleId", "points": ["<point>[=<check>]"], "noMechanism": ["<point>"], "none": "<reason>", "dropDenials": true }] }, stored as one version)',
-  "    A tool_call point names its check: a denial (deny github_review, deny pull_request_title, deny path <path>) or what the turn judge reads; a work_record point names its denial (deny codex_implementation). A denial the profile holds is left out only with --drop-denial (dropDenials in a file).",
+  "    A tool_call point names its check: a denial (deny path <path>) or what the turn judge reads; a work_record point names its denial (deny codex_implementation). A denial the profile holds is left out only with --drop-denial (dropDenials in a file).",
   "  lervo knowledge rules report [--day <YYYY-MM-DD>] [--root <path>] [--json]",
 ].join("\n");
 
@@ -73,13 +80,18 @@ export function formatRuleEnforcement(reported: ReportedRules): string {
   const lines: string[] = [];
   for (const rule of reported.rules.filter(reportedRuleInForce)) {
     const enforcement = rule.enforcement ?? null;
-    const unenforced = knowledgeRuleUnenforced(enforcement);
+    const unenforced = knowledgeRuleUnenforced(enforcement, rule.scope.actions);
     lines.push(
       `${rule.ruleId}  ${rule.title}${unenforced === null ? "" : `  [owner_rule_unenforced: ${unenforced}]`}`,
     );
     if (enforcement === null)
       lines.push("  not decided for its current text; the turn judge reads it at every Stop");
-    else for (const line of knowledgeRuleEnforcementLines(enforcement)) lines.push(`  ${line}`);
+    else {
+      for (const line of knowledgeRuleEnforcementLines(enforcement)) lines.push(`  ${line}`);
+      const uncovered = knowledgeRuleUncoveredActions(rule.scope.actions, enforcement);
+      if (uncovered.length > 0)
+        lines.push(`  no point acts on its scope's ${uncovered.join(", ")}`);
+    }
   }
   if (lines.length === 0) lines.push("No owner rule is in force.");
   if (reported.unreadable.length > 0)
@@ -291,6 +303,8 @@ export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
         (row) => `  ${row.agentId} · ${row.ruleId} · step ${row.step} at ${row.reachedAt}`,
       ),
     );
+  lines.push(...actionCheckLines(report.actionChecks));
+  lines.push(...judgmentCostLines(report.judgmentCost));
   return `${lines.join("\n")}\n`;
 }
 
@@ -309,15 +323,30 @@ export async function runKnowledgeRuleReport(args: string[], io: CliIo): Promise
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     // The judgment record keeps a week; an older day is only in the report the resident wrote.
     const kept = Date.parse(`${day}T00:00:00.000Z`) >= now.getTime() - TURN_JUDGMENT_RETENTION_MS;
+    const root = roots.evidenceRoot;
+    const entries = kept ? await readTurnJudgments(root, now) : [];
     const report = kept
       ? ownerRuleDayReport({
           day,
-          entries: await readTurnJudgments(roots.evidenceRoot, now),
-          ...(await readReportedRules(roots.evidenceRoot)),
-          pointResults: await readOwnerRulePointResults(roots.evidenceRoot, day),
+          entries,
+          ...(await readReportedRules(root)),
+          pointResults: await readOwnerRulePointResults(root, day),
+          actionChecks: await ownerRuleActionCheckSection({
+            day,
+            entries,
+            earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
+            scan: (window) => readActionCheckRecords(root, window),
+          }),
+          judgmentCost: await judgmentCostSection({
+            root,
+            day,
+            entries,
+            earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
+            scan: (window) => readSessionUsage(root, window),
+          }),
           now,
         })
-      : await readOwnerRuleDayReport(roots.evidenceRoot, day);
+      : await readOwnerRuleDayReport(root, day);
     if (report === null)
       throw new Error(
         `The judgment record keeps ${TURN_JUDGMENT_RETENTION_MS / DAY_MS} days and the daily reports ${OWNER_RULE_REPORT_RETENTION_DAYS}, and no report is kept for ${day}.`,

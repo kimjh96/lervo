@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { FormattedMessage, FormattedTime } from "react-intl";
 import { Presence } from "@lervo/ui";
 
-import { CORE_FAILED_CODE, type Notice } from "../model/notices";
+import type { Notice } from "../model/notices";
 import styles from "./FooterNotices.module.css";
 
 /**
@@ -39,8 +39,8 @@ function detailKey(notice: Notice): string {
 function detailOf(notice: Notice) {
   switch (notice.kind) {
     case "startFailed":
-      return notice.code === CORE_FAILED_CODE ? (
-        <FormattedMessage id="connection.notice.startFailed.core" />
+      return notice.of === "core" ? (
+        <FormattedMessage id="connection.notice.startFailed.core" values={{ code: notice.code }} />
       ) : (
         <FormattedMessage
           id="connection.notice.startFailed.detail"

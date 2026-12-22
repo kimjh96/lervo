@@ -152,7 +152,7 @@ it("accepts a recorded decision without its result hash, or with the exact bound
 const context = {
   facts: {
     ...facts,
-    workstream: { notes: [] },
+    workstream: { nextActions: [] },
     assignments: [],
     responsibilities: [],
     peers: [

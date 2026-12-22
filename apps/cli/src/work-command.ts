@@ -15,7 +15,6 @@ import {
   splitProgram,
   workUsage,
   WorkUsageError,
-  type WorkAction,
 } from "./work-command-arguments.js";
 import {
   change,
@@ -27,6 +26,10 @@ import {
 } from "./work-command-moves.js";
 import { answerJson, changeAnswer, movedUpTo, ownWorkText } from "./work-command-text.js";
 import { heldTarget } from "./work-held-target.js";
+import { installedCheckOf, installedItemOf } from "./work-installed-item.js";
+import { installedWorkPorts, runInstalledWork } from "./work-installed-command.js";
+import { runTestedWork, testedWorkPorts } from "./work-tested-command.js";
+import { runCheckOf, runItemOf, type WorkRunAction } from "./work-run-subject.js";
 import { refusalFailure } from "./work-done-landed.js";
 import { learnedLine } from "./work-learned-command.js";
 import { answerOfReturn, answersOf, keepAnswerWords } from "./work-answer-words.js";
@@ -35,10 +38,16 @@ import { nextAnswer } from "./work-next-steps.js";
 import { ownWork } from "./work-own-records.js";
 import { delegateToList } from "./work-owner-delegate.js";
 import { keepProblemReason } from "./work-problem-reason.js";
+import {
+  judgeWorkRoleChecks,
+  roleCheckSubject,
+  workRoleCheckPorts,
+  type WorkRoleChecks,
+} from "./work-role-checks.js";
 import { recordRulePoints, pendingRulePoints } from "./work-rule-point-results.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { answerWait, isWaitRefused, type StartRunner } from "./work-wait.js";
-import { runWaitRunnerProcess } from "./work-wait-runner.js";
+import { runWaitEndProcess } from "./work-wait-end.js";
 
 /** `lervo work` (ADR-0700): what the calling agent does to work records. Text says the rest. */
 export async function runWorkCommand(
@@ -47,8 +56,8 @@ export async function runWorkCommand(
   environment: NodeJS.ProcessEnv = process.env,
   startRunner?: StartRunner,
 ): Promise<number> {
-  // The runner a wait starts (ADR-0730) is this CLI too, and no command an agent types.
-  if (args[0] === "wait-runner" && args.length === 2) return runWaitRunnerProcess(args[1]!);
+  // The end the runner of a wait asks for (ADR-0730), and no command an agent types.
+  if (args[0] === "wait-end" && args.length === 2) return runWaitEndProcess(args[1]!);
   const { head, program } = splitProgram(args);
   const json = head.includes("--json");
   try {
@@ -91,8 +100,10 @@ export async function runWorkCommand(
         );
         return 0;
       }
-      if (program.length > 0 && action !== "wait")
+      if (program.length > 0 && action !== "wait" && action !== "installed" && action !== "tested")
         throw new WorkUsageError(`${action} takes no program after --.`);
+      if (action === "installed") return await answerInstalled(context, program, io, environment);
+      if (action === "tested") return await answerTested(context, program, io, environment);
       if (action === "wait") {
         const answer = await answerWait(
           {
@@ -147,6 +158,7 @@ export async function runWorkCommand(
         record.worker.kind === "agent" &&
         record.worker.agentId !== caller.agent.agentId;
       const beside = await keepBesideMove(context, roots, record, move, environment);
+      const roleChecks = await judgedRoleChecks(action!, move, ledger, record, roots.evidenceRoot);
       const notes = [...beside, unanswered].filter((line) => line !== "");
       if (json) warnings.push(...notes);
       // A note that fails is made up by the next change; the change itself is written.
@@ -156,7 +168,7 @@ export async function runWorkCommand(
       io.stdout(
         changeAnswer({
           json,
-          action: action as WorkAction,
+          action: action as MoveAction,
           changed: move.events.length > 0,
           record,
           accepted,
@@ -165,6 +177,7 @@ export async function runWorkCommand(
           movedUpTo: movedUpTo(move.events, move.itemId),
           heldTarget: heldTarget(ledger, record, caller.agent.agentId, context.now.toISOString()),
           forOwner: move.events.length > 0 && ledger.forOwner.has(record.itemId),
+          roleChecks,
           warnings,
         }),
       );
@@ -179,6 +192,67 @@ export async function runWorkCommand(
     else writeCommandError(io, error, { json });
     return 1;
   }
+}
+
+/** ADR-0851: runs the installed CLI for the work, and exits as the run did. */
+async function answerInstalled(
+  context: Context,
+  program: readonly string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv,
+): Promise<number> {
+  const work = installedItemOf(context, readWorkLedger(context.storage), program);
+  const root = context.repositoryRoot;
+  const input = {
+    root,
+    agentId: context.caller.agent.agentId,
+    itemId: work.itemId,
+    checkId: await installedCheckOf(work, context.values.check!, workRoleCheckPorts(root)),
+    program,
+  };
+  const { run, text } = await runInstalledWork(input, installedWorkPorts(io.cwd, environment));
+  io.stdout(text);
+  return run.exitCode ?? 1;
+}
+
+const TESTED_ACTION: WorkRunAction = {
+  action: "tested",
+  category: "tests",
+  program: "the program",
+};
+
+/** ADR-0859: runs the program on the caller's checkout for the work, and exits as the run did. */
+async function answerTested(
+  context: Context,
+  program: readonly string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv,
+): Promise<number> {
+  const work = runItemOf(TESTED_ACTION, context, readWorkLedger(context.storage), program);
+  const root = context.repositoryRoot;
+  const checkId = context.values.check!;
+  const input = {
+    root,
+    agentId: context.caller.agent.agentId,
+    itemId: work.itemId,
+    checkId: await runCheckOf(TESTED_ACTION, work, checkId, workRoleCheckPorts(root)),
+    program,
+  };
+  const { run, text } = await runTestedWork(input, testedWorkPorts(io.cwd, environment));
+  io.stdout(text);
+  return run.exitCode ?? 1;
+}
+
+/** ADR-0846: the checks of the worker's role the move judges, when `roleCheckSubject` names any. */
+async function judgedRoleChecks(
+  action: string,
+  move: Parameters<BeforeMove>[0],
+  ledger: ReturnType<typeof readWorkLedger>,
+  record: WorkRecord,
+  root: string,
+): Promise<WorkRoleChecks | null> {
+  const subject = roleCheckSubject(ledger, record, { action, written: move.events.length > 0 });
+  return subject === null ? null : judgeWorkRoleChecks(subject, workRoleCheckPorts(root));
 }
 
 /**

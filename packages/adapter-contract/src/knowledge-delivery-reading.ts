@@ -20,7 +20,16 @@ export type KnowledgeToolCall =
   /** Reads or searches these absolute paths, each a file or a directory. */
   | { readonly kind: "read"; readonly paths: readonly string[] }
   /** Writes these absolute paths. */
-  | { readonly kind: "write"; readonly paths: readonly string[] }
+  | {
+      readonly kind: "write";
+      readonly paths: readonly string[];
+      /**
+       * The call may write, and these are the paths it names (ADR-0860): it runs a program whose
+       * writes Lervo does not model, so the call selects the rules for an edit as any write does,
+       * but none of its paths counts as written.
+       */
+      readonly possible?: true;
+    }
   /**
    * Runs a consequential action: `git commit`, `git push`, `gh pr merge`, a Lervo claim, or one of
    * the actions of ADR-0729: a pull request opened or edited, a review, a release started, or work
@@ -45,29 +54,40 @@ export type KnowledgeToolCall =
       readonly targetUnknown?: true;
       /** The repository a `gh pr merge` names with `--repo` or `-R`, as written, such as `owner/name`. */
       readonly repository?: string;
-      /**
-       * A review that posts to GitHub: `gh pr review`, `gh pr comment`, `gh issue comment`, or a
-       * `gh api` post to a review or comment endpoint, never a verdict in a Lervo work record
-       * (ADR-0743).
-       */
-      readonly githubPost?: true;
-      /** The title a `gh pr create`, `gh pr edit`, or `gh api` call sets, as written (ADR-0743). */
-      readonly title?: string;
-      /**
-       * A pull request whose title the call sets where Lervo cannot read it, such as a
-       * `gh pr create --fill` or a `gh api --input` (ADR-0743).
-       */
-      readonly titleUnknown?: true;
     };
+
+/**
+ * One tool call as the turn judgment reads it (ADR-0808). The judge reads the call itself, not a
+ * classification of it, so what the call did is judged against each rule's words.
+ */
+export interface KnowledgeTurnCall {
+  /**
+   * The tool's name and its input as the agent wrote it, such as a shell command whole. Only the
+   * file content a file tool writes is left out; its path fields stay.
+   */
+  readonly text: string;
+  /**
+   * The call only reads or writes the files its path fields name, so it runs no action. Any
+   * other call, a shell command or a tool Lervo does not know, may run any action.
+   */
+  readonly filesOnly: boolean;
+}
 
 /**
  * One entry of a turn as the provider's transcript records it (ADR-0738): a text message the agent
  * wrote, or a tool call it made, by the tool's name and input. Tool output and anything the user,
- * a hook, or another agent wrote are never entries.
+ * a hook, or another agent wrote are never entries. `line` is the position, in the lines read, of
+ * the line the entry starts on, so a judgment can say where in the transcript a break was written
+ * (ADR-0854); a message the provider wrote over several lines starts on its first.
  */
 export type KnowledgeTurnEntry =
-  | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "tool"; readonly toolName: string; readonly input: unknown };
+  | { readonly kind: "text"; readonly text: string; readonly line: number }
+  | {
+      readonly kind: "tool";
+      readonly toolName: string;
+      readonly input: unknown;
+      readonly line: number;
+    };
 
 /**
  * One tool call of a turn with the result the provider recorded for it, as the after-the-fact audit
@@ -85,20 +105,15 @@ export interface KnowledgeTurnToolResult {
    * A call that ran and failed still ran.
    */
   readonly ran: boolean;
+  /**
+   * Whether the provider marked the result as an error, such as a file too large to read or a
+   * refused call, or null when the provider marks no error on this kind of result.
+   */
+  readonly error: boolean | null;
   /** When the call was recorded as made and as answered, as ISO times, or null when not recorded. */
   readonly calledAt: string | null;
   readonly answeredAt: string | null;
 }
-
-/**
- * A file one tool call surely wrote (ADR-0761): its file name, whether the call named it as a
- * path, and the text it wrote where the call shows it, else null.
- */
-export type KnowledgeWrittenFile = {
-  readonly name: string;
-  readonly path: boolean;
-  readonly content: string | null;
-};
 
 /** How a provider session can lose what it was told earlier. */
 export type KnowledgeSessionStartSource = "startup" | "resume" | "clear" | "compact";
@@ -119,54 +134,25 @@ export interface KnowledgeDeliveryReading {
    */
   readonly contextResetSources: readonly KnowledgeSessionStartSource[] | "each_prompt";
   /**
-   * What one tool call does, in order; empty for a call delivery has nothing to say about.
-   * `written` are the files earlier calls of the same turn surely wrote, which the call's reading
-   * reads where it runs one (ADR-0761); the pre-tool hook gives none.
+   * What one tool call does, in order, read from its direct statements; empty for a call delivery
+   * has nothing to say about. What another program the call runs does is not read (ADR-0808).
    */
-  toolCalls(
-    toolName: string,
-    input: unknown,
-    workingDirectory: string,
-    written?: readonly KnowledgeWrittenFile[],
-  ): KnowledgeToolCall[];
+  toolCalls(toolName: string, input: unknown, workingDirectory: string): KnowledgeToolCall[];
+  /** One tool call of a turn as the turn judgment reads it (ADR-0808). */
+  turnCall(toolName: string, input: unknown): KnowledgeTurnCall;
   /**
-   * The files one tool call surely writes, by file name, with the text it writes where the call
-   * shows it whole, as a file tool's content or a shell `printf … > file`, else null (ADR-0761).
-   * A file a later call of the same turn runs is read as that call's code. An edit that shows only
-   * part of the file, such as a replaced string, gives that part: what runs is not wholly read,
-   * but a `gh` the edit adds is. `earlier`, the files the turn's earlier calls wrote, are read
-   * where the call runs one, so a file a script an earlier call wrote writes when it runs is one
-   * this call writes too.
+   * Whether the call's recorded result shows the text of the files its read names. A refused call,
+   * an error result, and a result that shows only their names, a count, or matching lines do not:
+   * those files are referenced, not loaded (ADR-0852, section 5).
    */
-  writtenFiles(
-    toolName: string,
-    input: unknown,
-    earlier?: readonly KnowledgeWrittenFile[],
-  ): KnowledgeWrittenFile[];
+  textShown(call: KnowledgeTurnToolResult): boolean;
   /**
-   * Every absolute path one tool call reaches, inside the checkout or not: the directory it runs
-   * in, the paths its tool fields name, and the absolute or home paths of its shell words, with
-   * `~` and `$HOME` read as `home` (ADR-0743). A rule about a directory reads it.
+   * Every absolute path one tool call reaches by its structured fields: the directory it runs in,
+   * and the paths a file tool's path fields, a search's pattern, or a patch's file headers name,
+   * with `~` read as `home`. A shell command's text is never read for paths (ADR-0808). A rule
+   * about a directory reads it.
    */
   namedPaths(toolName: string, input: unknown, workingDirectory: string, home: string): string[];
-  /**
-   * The first code one tool call runs that Lervo cannot see, such as code fed to a shell on a
-   * pipe, else the first text it cannot read as statements that names GitHub, such as Python code
-   * that runs `gh`, or null (ADR-0743). A rule that denies a GitHub effect refuses such a call,
-   * since it cannot tell the call stays clear of it. `written` is as for `toolCalls`: a file an
-   * earlier call wrote whose text it did not show is code Lervo cannot see.
-   */
-  githubUnread(
-    toolName: string,
-    input: unknown,
-    written?: readonly KnowledgeWrittenFile[],
-  ): string | null;
-  /**
-   * Whether one tool call only reads GitHub: every statement it runs is a `gh` read, such as
-   * `gh pr view` or a `GET` with `gh api`, or a text filter of one's output, and Lervo reads all of
-   * it (ADR-0761). The audit of denied effects counts no URL such a call printed as posted.
-   */
-  githubReadsOnly(toolName: string, input: unknown): boolean;
   /**
    * The hook context the provider recorded as given to the model, from the transcript lines a
    * delivery was followed by. Output the provider cut or moved to a file is not returned, so a
@@ -182,12 +168,22 @@ export interface KnowledgeDeliveryReading {
    */
   turnMessages?(transcriptLines: readonly string[]): KnowledgeTurnEntry[];
   /**
-   * The agent's own tool calls in `transcriptLines` that have a recorded result, in the order the
-   * calls were made, each with its result (ADR-0761). A subagent's calls are not the agent's.
-   * Absent for a provider whose transcript records no tool output Lervo can read: its denied
-   * effects are never audited, and the audit says so.
+   * When `transcriptLine` says it was recorded, in milliseconds since the epoch, or null for a line
+   * that says no time or does not read (ADR-0877). It places what the agent did outside the
+   * transcript, such as a work record it wrote, among the turn's lines. A provider that has
+   * `turnMessages` has it too: without it, none of the turn's work records would be judged.
    */
-  turnToolResults?(transcriptLines: readonly string[]): KnowledgeTurnToolResult[];
+  lineTime?(transcriptLine: string): number | null;
+  /**
+   * A reader of one turn's stretch of the transcript, given in order as parts of whole lines. Each
+   * part returns the agent's own tool calls whose result that part records, in the order the calls
+   * were made, each with its result (ADR-0761); a call answered in a later part is kept until then.
+   * So any split of the stretch returns the same results in the same order as the whole, which lets
+   * a turn's file steps be read in bounded chunks (ADR-0852). A subagent's calls are not the
+   * agent's. Absent for a provider whose transcript records no tool output Lervo can read: its
+   * denied effects are never audited, and the audit says so.
+   */
+  turnToolResultReader?(): (transcriptLines: readonly string[]) => KnowledgeTurnToolResult[];
   /**
    * The provider's ID of the prompt that `transcriptLine` records as starting a turn, or null for
    * any other line: the agent's words, a tool result, a hook's feedback, a compaction summary, or

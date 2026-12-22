@@ -74,13 +74,19 @@ There is no event, history directory or append-only collection.
   record never substitutes for it ([ADR-0548](../../../decisions/execution/applications/0548-report-convergence-where-it-runs-and-record-when-stops-are-shown.md)).
 - **Longest stop:** the stop ledger, folded from every stage record, closes an
   episode on recorded progress or resolution. Future events cannot open or close
-  an episode until the clock reaches them. Stop duration
-  does not establish reporting. Owner terminal turns record each stop's first
-  prepared appearance in `.lervo/state/repository-health-appearance.json`.
-  A shown stop reports `reportedAt` and the time until it was shown; a stop
-  that started after recording began and was never shown reports its whole
-  duration as unreported. Older stops, or a missing record, keep both null with
-  `attention_appearance_unrecorded` and render `reporting unknown`.
+  an episode until the clock reaches them. The measure names the longest stop that
+  was still open at some point in the last seven days, so a long stop that ended
+  does not leave health once it recovers
+  ([ADR-0852](../../../decisions/knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md)).
+  Stop duration does not establish reporting. Whether the stop was shown is read
+  from `terminal.context.prepared` events: the first one inside the stop that
+  carries `convergenceStopShown` gives `reportedAt` and the time until it was
+  shown, and a stop with no such turn reports its whole duration as unreported.
+  A stop that started before the eight-day activity window, or a prepared turn
+  inside it written below schema 27, keeps both null with
+  `attention_appearance_unrecorded` and renders `reporting unknown`. Activity that
+  was not all read keeps both null too, with `event_history_unavailable_or_bounded`,
+  while the stop itself keeps its value.
 - **Freshness:** current-HEAD staleness evaluation and cycle summary are independent.
   Evaluation carries nullable stale/evaluated/unevaluated/unknown counts plus
   `evaluationObservedAt` and `evaluationValidUntil`. Cycle carries nullable
@@ -135,9 +141,12 @@ checked); see lervo knowledge convergence status.`
   reference/preparation counts, and terminal turns with selected documents and
   path citations. Either managed injection with references or terminal selection
   with citations proves Find ([ADR-0550](../../../decisions/execution/grounding/0550-measure-find-on-terminal-turns-and-replay-past-changes.md)).
-  The last replay over past changes adds recall and precision, and the governance
-  check adds how many changing turns missed the canon that names a changed path
-  ([ADR-0552](../../../decisions/execution/grounding/0552-check-changes-against-the-canon-that-names-them.md)). Future events are
+  The last replay over past changes adds recall and precision. The governance
+  check adds, over seven days of turns that changed a canon-named path, how many
+  ran no knowledge query and how many missed the selected canon that governs the
+  change, each with its unknowns apart
+  ([ADR-0852](../../../decisions/knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md)
+  section 5, amending [ADR-0552](../../../decisions/execution/grounding/0552-check-changes-against-the-canon-that-names-them.md)). Future events are
   excluded. No local injection event means `last recorded injection unknown`; it
   cannot prove no injection occurred. Complete recorded counts may be zero.
   Prepared, injected, referenced and used remain distinct.

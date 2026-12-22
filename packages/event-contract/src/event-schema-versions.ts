@@ -1,5 +1,6 @@
 export const readableEventSchemaVersions = [
-  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
+  28, 29,
 ] as const;
 /** An event schema version that every reader of this release accepts. */
 export type EventSchemaVersion = (typeof readableEventSchemaVersions)[number];
@@ -71,3 +72,19 @@ export const stopStageCatalogEventSchemaVersion = 25 as const;
  * identity check after an admission probe did not finish, so nothing was observed to change.
  */
 export const identityCheckUnfinishedEventSchemaVersion = 26 as const;
+/**
+ * The writer version whose `terminal.context.prepared` may name the convergence stop line the
+ * turn's context carried, so a stop counts as shown from the event stream (ADR-0852).
+ */
+export const convergenceStopShownEventSchemaVersion = 27 as const;
+/**
+ * The writer version that records every `lervo knowledge query` run as `knowledge.query.answered`,
+ * and whose `terminal.turn.observed` says which selected sources the turn read through the
+ * provider's own read tool, or that its reads were unknown (ADR-0852).
+ */
+export const knowledgeUseObservedEventSchemaVersion = 28 as const;
+/**
+ * The writer version whose `failed_open` action checks name their cause, carry the check's token,
+ * and record a check that finished after its deadline with its late outcome (ADR-0855).
+ */
+export const actionCheckCauseEventSchemaVersion = 29 as const;

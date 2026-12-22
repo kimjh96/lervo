@@ -6,25 +6,31 @@ import { writeRepositoryRuntimeInventory } from "./repository-runtime-inventory.
 import { resolve } from "node:path";
 import { nodeSqliteBundlePlugin } from "./node-sqlite-bundle.mjs";
 
-/** One internal application module owns the CLI/Node implementation and admitted context ports. */
+/**
+ * One internal application module owns the CLI/Node implementation and admitted context ports.
+ * `validators` is the result of `buildRepositoryRuntimeValidators` when the caller already wrote
+ * the members, so one build writes them once.
+ */
 export async function buildRepositoryRuntime(
   build,
   repositoryRoot,
   outputDirectory,
   includeCli,
   normalizeGeneratedTextFile,
-  defines = {},
+  { defines = {}, validators } = {},
 ) {
+  // The entrypoint plugin below points `./entry.js` and `./main.js` here, so this module stands in
+  // for each whole module: a name an entrypoint imports is never missing at run time.
   const exports = [
-    'export { runNodeRuntimeEntry } from "../../apps/node-runtime/src/entry.ts";',
+    'export * from "../../apps/node-runtime/src/entry.ts";',
     'export { prepareRepositoryQualityContext, withRepositoryQualityObservation, verifyRepositoryContextOutcome, recordContextQualityVerification } from "@lervo/repository-context";',
     'export { canonicalHash } from "@lervo/search";',
     'export { openProjectStorage } from "@lervo/project-storage";',
     'export { inspectEventWriterCoordinate } from "@lervo/project";',
   ];
-  if (includeCli)
-    exports.push('export { runCli, ensureStartupHostTerminalRuntime } from "./src/main.ts";');
-  const fallback = await buildRepositoryRuntimeValidators(build, repositoryRoot, outputDirectory);
+  if (includeCli) exports.push('export * from "./src/main.ts";');
+  const members =
+    validators ?? (await buildRepositoryRuntimeValidators(build, repositoryRoot, outputDirectory));
   const result = await build({
     absWorkingDir: repositoryRoot,
     stdin: {
@@ -49,7 +55,7 @@ export async function buildRepositoryRuntime(
     plugins: [repositoryRuntimeValidationPlugin(repositoryRoot), nodeSqliteBundlePlugin],
     target: "node22.13",
   });
-  result.metafile = mergeRepositoryRuntimeMetadata([fallback.metafile], result.metafile);
+  result.metafile = mergeRepositoryRuntimeMetadata([members.metafile], result.metafile);
   await writeRepositoryRuntimeInventory(
     repositoryRoot,
     outputDirectory,

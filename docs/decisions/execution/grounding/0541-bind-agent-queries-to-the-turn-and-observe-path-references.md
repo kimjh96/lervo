@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-10-31
 Amends: [ADR-0459](../orchestration/improvement/0459-measure-context-hits-and-usage-on-every-channel.md) (agent-run query selection and `Stop` reference detection), [ADR-0538](0538-find-governing-context-through-exact-prompt-anchors.md) (pointer evidence)
+Amended by: [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (every query run records its outcome; a read is `loaded`)
 
 ## Context
 

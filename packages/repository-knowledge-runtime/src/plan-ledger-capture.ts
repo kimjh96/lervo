@@ -1,8 +1,8 @@
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   MAXIMUM_OPEN_PLAN_ITEMS_IN_CAPTURE,
+  openPlanItems,
   parseCapturedPlanItems,
-  planItemOpen,
   resolvePlanItemReference,
   sanitizePracticeText,
   type OpenPlanItemContext,
@@ -34,7 +34,7 @@ function key(parentId: string | null, title: string): string {
  */
 export function openPlanItemsForCapture(storage: ProjectStorage): OpenPlanItemContext[] {
   try {
-    const open = [...readPlanLedger(storage).items.values()].filter(planItemOpen);
+    const open = openPlanItems(readPlanLedger(storage));
     const recent = (left: PlanItem, right: PlanItem) =>
       right.updatedAt.localeCompare(left.updatedAt) || left.itemId.localeCompare(right.itemId);
     return [
@@ -83,7 +83,7 @@ export function capturePlanItemsFromAssessment(input: {
   }
   let open: PlanItem[];
   try {
-    open = [...readPlanLedger(input.storage).items.values()].filter(planItemOpen);
+    open = openPlanItems(readPlanLedger(input.storage));
   } catch {
     return { status: "invalid", capturedCount: 0 };
   }

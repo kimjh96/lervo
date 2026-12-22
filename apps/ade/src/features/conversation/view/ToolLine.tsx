@@ -267,10 +267,11 @@ function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail 
 
 /**
  * One tool call as a quiet line: the tool, what it acted on, and its result. A shell command shows
- * as its program and subcommand, and opens to the whole command. A call with output
- * or a change opens to its preview. Opening and closing move the details' space with their fade
- * (ADE motion, "Disclosure"). A line without detail, such as one stored before details existed or a
- * call whose input names nothing, shows the tool and its status, aligned with the others. `ToolLinesProvider` keeps which lines are open.
+ * as its program and subcommand, and opens to the whole command. A call with output or a change
+ * opens to its preview, under the line. Opening and closing move the details' space with their
+ * fade (ADE motion, "Disclosure"). A line without detail, such as one stored before details
+ * existed or a call whose input names nothing, shows the tool and its status, aligned with the
+ * others. `ToolLinesProvider` keeps which lines are open.
  */
 export function ToolLine({ item }: { item: ToolItem }) {
   const [opened, toggle] = useToolLine(item.itemId);
@@ -288,7 +289,7 @@ export function ToolLine({ item }: { item: ToolItem }) {
             name. A call that gains details as it finishes fades its caret in. */}
         <span className={styles.caret}>
           <Presence as="span" enterOnMount={false}>
-            {opens ? <DisclosureCaret open={opened} closed="end" /> : null}
+            {opens ? <DisclosureCaret open={opened} turn="end-down" /> : null}
           </Presence>
         </span>
         {/* What the line says changes in place as the call runs, repeats, finishes, or gains its
@@ -315,8 +316,9 @@ export function ToolLine({ item }: { item: ToolItem }) {
           )}
         </Presence>
       </SummaryRow>
-      {/* Opened details open their space and fade in; closed ones fade out and close it. Details
-          open in loaded history show at once (ADE motion, "Disclosure"). */}
+      {/* Opened details open their space under the line and fade in; closed ones fade out and close
+          it, so the line stays where it was pressed. Details open in loaded history show at once
+          (ADE motion, "Disclosure"; pli_2ca6971b). */}
       <Presence dwell={false} enterOnMount={false}>
         {opened && opens ? (
           <PreviewLines

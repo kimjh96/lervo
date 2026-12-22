@@ -43,6 +43,12 @@ impl Holds {
         } = self;
         !(stopped || attended || in_turn || background || needs_user || waiting || held)
     }
+
+    /// Whether the session has work that ending its provider would cut, whoever shows it: what
+    /// keeps a session from resting, apart from being shown and from a stop already asked for.
+    pub(super) fn occupied(self) -> bool {
+        self.in_turn || self.background || self.needs_user || self.waiting || self.held
+    }
 }
 
 /// The rest a session is in: armed while nothing holds it, from the moment the last hold went.
@@ -93,6 +99,49 @@ mod tests {
     /// Whether the rest is over within `within` of paused time.
     async fn over_within(rest: &mut Rest, within: Duration) -> bool {
         timeout(within, rest.over()).await.is_ok()
+    }
+
+    #[test]
+    fn counts_as_occupied_only_with_work_that_ending_the_provider_would_cut() {
+        assert!(!Holds::default().occupied());
+        let shown_or_stopping = [
+            Holds {
+                stopped: true,
+                ..Holds::default()
+            },
+            Holds {
+                attended: true,
+                ..Holds::default()
+            },
+        ];
+        for hold in shown_or_stopping {
+            assert!(!hold.occupied());
+        }
+        let work = [
+            Holds {
+                in_turn: true,
+                ..Holds::default()
+            },
+            Holds {
+                background: true,
+                ..Holds::default()
+            },
+            Holds {
+                needs_user: true,
+                ..Holds::default()
+            },
+            Holds {
+                waiting: true,
+                ..Holds::default()
+            },
+            Holds {
+                held: true,
+                ..Holds::default()
+            },
+        ];
+        for hold in work {
+            assert!(hold.occupied());
+        }
     }
 
     #[test]

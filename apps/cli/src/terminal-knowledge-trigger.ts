@@ -10,7 +10,9 @@ import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
 export type TerminalKnowledgeCall =
   | { kind: "session_start" }
   | { kind: "prompt" }
-  | { kind: "read" | "write"; paths: readonly string[] }
+  | { kind: "read"; paths: readonly string[] }
+  /** `possible`: the call may write, and names these paths (ADR-0860). */
+  | { kind: "write"; paths: readonly string[]; possible?: true }
   | {
       kind: "action";
       action: KnowledgeToolAction;
@@ -23,10 +25,6 @@ export type TerminalKnowledgeCall =
       targetUnknown?: true;
       /** The repository a `gh pr merge` names with `--repo` or `-R`, as written. */
       repository?: string;
-      /** A review or comment the call posts to GitHub (ADR-0743, `deny github_review`). */
-      githubPost?: true;
-      /** The title a `gh pr create` or `gh pr edit` sets (ADR-0743, `deny pull_request_title`). */
-      title?: string;
     };
 
 /** The path with links resolved; one that does not exist yet resolves its nearest existing parent. */
@@ -66,8 +64,8 @@ export async function trigger(
 ): Promise<KnowledgeDeliveryTrigger> {
   if (call.kind !== "read" && call.kind !== "write") return call;
   const paths = await Promise.all(call.paths.map((path) => repositoryPath(executionRoot, path)));
-  return {
-    kind: call.kind,
-    paths: paths.filter((path): path is string => path !== null),
-  };
+  const within = paths.filter((path): path is string => path !== null);
+  return call.kind === "write" && call.possible === true
+    ? { kind: "write", paths: within, possible: true }
+    : { kind: call.kind, paths: within };
 }

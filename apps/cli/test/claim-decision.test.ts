@@ -13,6 +13,11 @@ import {
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { ClaimLog, claimLogPath } from "../src/claim-log.js";
+import {
+  hostedLaunchRecordsPath,
+  latestHostedLaunch,
+  recordHostedLaunch,
+} from "../src/hosted-launch-records.js";
 import { terminalProviderSessionDigest } from "../src/terminal-event-coordinates.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
@@ -115,7 +120,7 @@ function claimLogEntries(sessionId: string) {
 describe("claims at first write in a conversation's worktree", () => {
   it("widens the lease by a new path, then answers inside the lease without the lock", async () => {
     const { first } = app;
-    expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`)).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`)).toBe("");
     expect((await conversationAssignment(first.leadAgentId)).expectedPaths).toEqual(["src/a.ts"]);
     expect(await eventsOf(app.repository, "assignment.lease.widened")).toMatchObject([
       { payload: { expectedPathCount: 1, addedPathCount: 1, cause: "claim" } },
@@ -123,7 +128,7 @@ describe("claims at first write in a conversation's worktree", () => {
     expect(widening.calls).toBe(1);
 
     // The same path again sits inside a lease with more than 30 seconds left.
-    expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`)).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`)).toBe("");
     expect(widening.calls).toBe(1);
     expect(await eventsOf(app.repository, "assignment.lease.widened")).toHaveLength(1);
   });
@@ -158,8 +163,57 @@ describe("claims at first write in a conversation's worktree", () => {
       },
     ]);
     // Another path is still the second conversation's to claim.
-    expect(await write(second.sessionId, second.worktree, `${second.worktree}/src/b.ts`)).toBe(
-      "{}\n",
+    expect(await write(second.sessionId, second.worktree, `${second.worktree}/src/b.ts`)).toBe("");
+  });
+
+  it("names the room a holder's seat takes part in, which work records address, not the seat", async () => {
+    const { first, second } = app;
+    // The first conversation's lead writes as a member's seat in a room: its workspace is the
+    // seat's own, and only its launch record names the room.
+    const room = `wsp_${"a".repeat(24)}`;
+    const path = hostedLaunchRecordsPath();
+    await recordHostedLaunch(path, {
+      ...(await latestHostedLaunch(path, first.workspaceId))!,
+      room,
+    });
+    await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`);
+
+    const answer = await write(second.sessionId, second.worktree, `${second.worktree}/src/a.ts`);
+    expect(denial(answer)).toContain("is claimed by Arin (Developer)");
+    expect(claimLogEntries(second.sessionId)).toMatchObject([
+      { code: "path_leased", holder: { agentId: first.leadAgentId, workspaceId: room } },
+    ]);
+    // The workforce's own record keeps the workspace whose lease held the path.
+    expect(await eventsOf(app.repository, "assignment.claim.refused")).toMatchObject([
+      { payload: { code: "path_leased", holderWorkspaceId: first.workspaceId } },
+    ]);
+  });
+
+  it("logs the room for a holder the message does not name, when that holder is a room seat", async () => {
+    const { first, second } = app;
+    const third = await app.startConversation("Cache layer", "Noa");
+    const room = `wsp_${"b".repeat(24)}`;
+    const path = hostedLaunchRecordsPath();
+    await recordHostedLaunch(path, {
+      ...(await latestHostedLaunch(path, third.workspaceId))!,
+      room,
+    });
+    await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`);
+    await write(third.sessionId, third.worktree, `${third.worktree}/src/c.ts`);
+
+    const answer = await answerClaimHook(
+      preToolUse(second.sessionId, second.worktree, "Bash", { command: "touch src/a.ts src/c.ts" }),
+      "claude",
+      second.worktree,
+    );
+    expect(denial(answer)).toContain("`src/a.ts` is claimed by Arin");
+    expect(claimLogEntries(second.sessionId)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          paths: ["src/c.ts"],
+          holder: { agentId: third.leadAgentId, workspaceId: room },
+        }),
+      ]),
     );
   });
 
@@ -290,7 +344,7 @@ describe("claims at first write in a conversation's worktree", () => {
       `${app.repository}/.lervo/state/notes.json`,
       `${app.repository}/.git/info/exclude`,
     ])
-      expect(await write(first.sessionId, first.worktree, path)).toBe("{}\n");
+      expect(await write(first.sessionId, first.worktree, path)).toBe("");
     expect(await eventsOf(app.repository, "assignment.claim.refused")).toEqual([]);
     expect(widening.calls).toBe(0);
   });
@@ -303,7 +357,7 @@ describe("claims at first write in a conversation's worktree", () => {
       `${first.worktree}/debug.log`,
       resolve(app.root, "elsewhere.txt"),
     ])
-      expect(await write(first.sessionId, first.worktree, path)).toBe("{}\n");
+      expect(await write(first.sessionId, first.worktree, path)).toBe("");
     expect(widening.calls).toBe(0);
     expect((await conversationAssignment(first.leadAgentId)).expectedPaths).toEqual([]);
     // A shell write is claimed like a file tool's, with its own detection.
@@ -313,7 +367,7 @@ describe("claims at first write in a conversation's worktree", () => {
       "claude",
       first.worktree,
     );
-    expect(shell).toBe("{}\n");
+    expect(shell).toBe("");
     expect((await conversationAssignment(first.leadAgentId)).expectedPaths).toEqual(["notes.md"]);
   });
 
@@ -324,7 +378,7 @@ describe("claims at first write in a conversation's worktree", () => {
       "claude",
       first.worktree,
     );
-    expect(answer).toBe("{}\n");
+    expect(answer).toBe("");
     expect(widening.calls).toBe(0);
     expect(claimLogEntries(first.sessionId)).toEqual([]);
     expect(await eventsOf(app.repository, "assignment.claim.refused")).toEqual([]);
@@ -334,15 +388,13 @@ describe("claims at first write in a conversation's worktree", () => {
   it("claims under the conversation's assignment from a session without a launch record", async () => {
     const { first } = app;
     expect(await write("owner-terminal", first.worktree, `${first.worktree}/src/owner.ts`)).toBe(
-      "{}\n",
+      "",
     );
     expect((await conversationAssignment(first.leadAgentId)).expectedPaths).toEqual([
       "src/owner.ts",
     ]);
     // The registered repository's own checkout has no conversation and claims nothing.
-    expect(await write("owner-terminal", app.repository, `${app.repository}/src/main.ts`)).toBe(
-      "{}\n",
-    );
+    expect(await write("owner-terminal", app.repository, `${app.repository}/src/main.ts`)).toBe("");
     expect(widening.calls).toBe(1);
   });
 
@@ -401,7 +453,7 @@ describe("claims at first write in a conversation's worktree", () => {
     expect(refused.exitCode).toBe(0);
     expect(refused.stdout).toMatch(/"permissionDecision":"deny"/u);
     expect(refused.stdout).toContain("could not check in time");
-    expect(await run([], "{not json")).toEqual({ exitCode: 0, stdout: "{}\n" });
+    expect(await run([], "{not json")).toEqual({ exitCode: 0, stdout: "" });
   });
 
   it("keeps the hook for a claim under the lock and shows it to the server's drain", async () => {
@@ -434,7 +486,7 @@ describe("claims at first write in a conversation's worktree", () => {
       );
       return { exitCode, stdout: stdout.join("") };
     };
-    expect(await hook(`${first.worktree}/src/a.ts`)).toEqual({ exitCode: 0, stdout: "{}\n" });
+    expect(await hook(`${first.worktree}/src/a.ts`)).toEqual({ exitCode: 0, stdout: "" });
     const widened = tracked.length;
     expect((await conversationAssignment(first.leadAgentId)).expectedPaths).toEqual(["src/a.ts"]);
     // A claim inside the lease takes no lock: it tracks one piece of work fewer, its stage's own.
@@ -446,22 +498,22 @@ describe("claims at first write in a conversation's worktree", () => {
   it("follows the release's open gate unless the repository's owner-only file closes it", async () => {
     const { first } = app;
     vi.stubEnv("LERVO_COORDINATION", "");
-    expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`)).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/a.ts`)).toBe("");
     expect((await conversationAssignment(first.leadAgentId)).expectedPaths).toEqual(["src/a.ts"]);
     expect(widening.calls).toBe(1);
 
     const gate = await closeGateByFile(app.repository);
-    expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/b.ts`)).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/b.ts`)).toBe("");
     expect(widening.calls).toBe(1);
 
     // A file others can read or write closes nothing.
     await chmod(gate, 0o644);
-    expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/z.ts`)).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/z.ts`)).toBe("");
     expect(widening.calls).toBe(2);
     // The process override still wins over the file, as tests use it.
     await chmod(gate, 0o600);
     vi.stubEnv("LERVO_COORDINATION", "1");
-    expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/y.ts`)).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, `${first.worktree}/src/y.ts`)).toBe("");
     expect(widening.calls).toBe(3);
   });
 });

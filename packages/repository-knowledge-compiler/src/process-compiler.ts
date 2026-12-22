@@ -50,6 +50,9 @@ import { parseNoCapabilityRun, writeInvocationFiles } from "./no-capability-run.
 const NORMALIZATION_ADAPTER_VERSION = "3";
 const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 
+/** The longest system prompt the no-tool runner sends; a longer one fails every call that uses it. */
+const PROVIDER_JSON_SYSTEM_PROMPT_MAXIMUM_LENGTH = 8_192;
+
 /**
  * Runs one provider turn with the no-tool provider boundary. The caller owns the response schema and validation;
  * this runner only proves the provider/isolation boundary and returns JSON.
@@ -61,7 +64,7 @@ export async function createNoCapabilityProviderJsonRunner(
     options.systemPrompt !== undefined &&
     (options.systemPrompt.trim() !== options.systemPrompt ||
       options.systemPrompt.length === 0 ||
-      options.systemPrompt.length > 8_192)
+      options.systemPrompt.length > PROVIDER_JSON_SYSTEM_PROMPT_MAXIMUM_LENGTH)
   ) {
     throw compileFailure("The provider JSON runner system prompt is invalid.");
   }

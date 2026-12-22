@@ -8,13 +8,15 @@ import {
 
 export const productDefaultRepositoryKnowledgeRanker: RepositoryKnowledgeQueryRanker = {
   prepare(entries, reuse) {
-    const previous = reuse?.previousProjection as
-      { adapterBuildId?: unknown; fields?: unknown } | null | undefined;
+    const previous = reuse?.previousProjection;
+    const header = previous?.header as { adapterBuildId?: unknown; fields?: unknown } | undefined;
     const fields =
       reuse === undefined
         ? undefined
         : new LexicalV2FieldAnalysisCache(
-            previous?.adapterBuildId === LEXICAL_V2_ADAPTER_BUILD_ID ? previous.fields : null,
+            header?.adapterBuildId === LEXICAL_V2_ADAPTER_BUILD_ID
+              ? { header: header.fields, entries: previous?.entries }
+              : null,
           );
     const index = new LexicalV2SearchIndex(
       entries.map((entry) => ({
@@ -25,6 +27,7 @@ export const productDefaultRepositoryKnowledgeRanker: RepositoryKnowledgeQueryRa
         title: entry.title,
         labels: entry.labels,
         text: entry.text,
+        ...(entry.projectionKey === undefined ? {} : { projectionKey: entry.projectionKey }),
       })),
       fields === undefined ? {} : { fieldCache: fields },
     );
@@ -36,8 +39,8 @@ export const productDefaultRepositoryKnowledgeRanker: RepositoryKnowledgeQueryRa
         ? {}
         : {
             preparationProjection: {
-              adapterBuildId: LEXICAL_V2_ADAPTER_BUILD_ID,
-              fields: projection,
+              header: { adapterBuildId: LEXICAL_V2_ADAPTER_BUILD_ID, fields: projection.header },
+              entries: projection.entries,
             },
           }),
       rank(input) {

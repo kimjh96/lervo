@@ -126,10 +126,12 @@ export {
 } from "./conversation-workspace.js";
 export {
   hasConversationWorkspaceRecords,
+  listConversationCheckouts,
   listConversationWorkspaceGenerations,
   readNewestCheckoutWorkspace,
   readNewestConversationWorkspace,
   recordConversationWorkspaceGeneration,
+  type ConversationCheckout,
   type ConversationWorkspaceGenerationInput,
 } from "./conversation-workspace-store.js";
 export {

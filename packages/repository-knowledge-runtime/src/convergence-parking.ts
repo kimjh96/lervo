@@ -272,15 +272,27 @@ export async function carriedParkedSources(
   const dependency = await readDependency(storage.artifacts, latest);
   if (dependency?.code !== KNOWLEDGE_SOURCES_PARKED || !Array.isArray(dependency.sources))
     return [];
-  const sources = new Map(state.baseline.sources.map((source) => [source.path, source]));
-  const carried = dependency.sources
-    .map(parkedSource)
-    .filter(
-      (item): item is ParkedConvergenceSource =>
-        item !== null &&
-        (item.stage === "lifecycle" || sources.get(item.path)?.contentHash === item.contentHash),
-    );
-  const root = storage.paths?.repositoryRoot;
+  return boundParkedSources(
+    storage.paths?.repositoryRoot,
+    dependency.sources.map(parkedSource).filter((item) => item !== null),
+    state.baseline.sources,
+  );
+}
+
+/**
+ * Parked sources that still bind the given bytes. A changed source, a changed layout capacity, or
+ * changed target bytes readmits it; a lifecycle plan stays parked by its own plan hash.
+ */
+export async function boundParkedSources(
+  root: string | undefined,
+  items: readonly ParkedConvergenceSource[],
+  baselineSources: readonly { path: string; contentHash: string }[],
+): Promise<ParkedConvergenceSource[]> {
+  const sources = new Map(baselineSources.map((source) => [source.path, source]));
+  const carried = items.filter(
+    (item) =>
+      item.stage === "lifecycle" || sources.get(item.path)?.contentHash === item.contentHash,
+  );
   const kept: ParkedConvergenceSource[] = [];
   const capacityHash =
     root !== undefined && carried.some((item) => item.layoutCapacityHash !== undefined)

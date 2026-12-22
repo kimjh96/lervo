@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
-import { readFailureLine, saveFailureLine } from "../src/work-save-failures.js";
+import { failureCode, readFailureLine, saveFailureLine } from "../src/work-save-failures.js";
 
 describe("why the work link could not save something (pli_6e2c6336)", () => {
   it("names the line, the try, the error with its code, and its causes, on one line", () => {
@@ -127,5 +127,36 @@ describe("why the work link could not read something (pli_bb8bbf91)", () => {
     expect(readFailureLine("owner_delegate_unreadable", undefined)).toBe(
       "owner_delegate_unreadable error=thrown=undefined",
     );
+  });
+});
+
+describe("the code a line that something was not saved shows (pli_c7cb2628)", () => {
+  it("takes the first identifier code along the error and its causes", () => {
+    const inner = Object.assign(new Error("damaged"), { code: "event_writer_coordinate_invalid" });
+    expect(failureCode(inner)).toBe("event_writer_coordinate_invalid");
+    expect(failureCode(new Error("save failed", { cause: inner }))).toBe(
+      "event_writer_coordinate_invalid",
+    );
+    const outer = Object.assign(new Error("refused", { cause: inner }), {
+      code: "integrity_failed",
+    });
+    expect(failureCode(outer)).toBe("integrity_failed");
+  });
+
+  it("follows three causes deep and no further", () => {
+    const coded = Object.assign(new Error("damaged"), { code: "event_writer_coordinate_invalid" });
+    const wrapped = (cause: Error, times: number): Error =>
+      times === 0 ? cause : wrapped(new Error("save failed", { cause }), times - 1);
+    expect(failureCode(wrapped(coded, 3))).toBe("event_writer_coordinate_invalid");
+    expect(failureCode(wrapped(coded, 4))).toBeNull();
+  });
+
+  it("shows no code that could carry a path or words, nor a number, nor a thrown value", () => {
+    expect(
+      failureCode(Object.assign(new Error("x"), { code: "/Users/someone/.lervo" })),
+    ).toBeNull();
+    expect(failureCode(Object.assign(new Error("x"), { code: 5 }))).toBeNull();
+    expect(failureCode(new TypeError("s.valueOf is not a function"))).toBeNull();
+    expect(failureCode("text")).toBeNull();
   });
 });

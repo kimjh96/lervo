@@ -16,8 +16,8 @@ import {
 import { recoverWorkspaceCleanup } from "@lervo/orchestrator";
 import { GitWorkspaceHostAdapter } from "@lervo/workspace-host-git";
 import { stableId } from "@lervo/repository-knowledge";
-import { resolve } from "node:path";
 import { CONVERGENCE_ASSIGNMENT_ATTEMPT_LIMIT } from "./assignment-failure.js";
+import { convergenceRunRoots, convergenceWorkspacePath } from "./convergence-workspace-location.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 
 const RETIREMENT = "convergence_retirement";
@@ -40,7 +40,8 @@ export function convergenceWorkspaceRetirement(input: {
   workspace: AgentWorkspace;
   assignment: WorkforceAssignment | undefined;
   obligationSettled: boolean;
-  ownedRoot: string;
+  /** The roots convergence runs in for this checkout: the checkout and its view. */
+  runRoots: readonly string[];
 }): ConvergenceWorkspaceRetirementReason | null {
   const { workspace, assignment } = input;
   if (
@@ -48,13 +49,16 @@ export function convergenceWorkspaceRetirement(input: {
     workspace.state === "removed" ||
     workspace.state === "removing" ||
     workspace.host.kind !== "git" ||
-    workspace.ownerWorkspacePath !==
-      resolve(
-        input.ownedRoot,
-        assignment.assignmentId,
-        `lease-${workspace.leaseGeneration}`,
-        workspace.executionKind,
-      )
+    !input.runRoots.some(
+      (root) =>
+        workspace.ownerWorkspacePath ===
+        convergenceWorkspacePath(
+          root,
+          assignment.assignmentId,
+          workspace.leaseGeneration,
+          workspace.executionKind,
+        ),
+    )
   )
     return null;
   if (assignment.lease === null && input.obligationSettled) return "obligation_settled";
@@ -151,7 +155,7 @@ type RetentionItem =
 async function retentionItems(storage: ProjectStorage): Promise<RetentionItem[]> {
   if ((storage.writableEventSchemaVersion ?? 1) < 4) return [];
   const root = storage.paths.repositoryRoot;
-  const ownedRoot = resolve(root, ".lervo/state/knowledge/convergence-workspaces");
+  const runRoots = await convergenceRunRoots(root);
   const assignments = new Map(
     (await listAssignments(root)).map((item) => [item.assignmentId, item]),
   );
@@ -192,7 +196,7 @@ async function retentionItems(storage: ProjectStorage): Promise<RetentionItem[]>
       obligationSettled:
         assignment?.convergence != null &&
         obligationSettled(storage, assignment.convergence.obligationId),
-      ownedRoot,
+      runRoots,
     });
     if (reason !== null) items.push({ kind: "retire", workspace, reason });
   }

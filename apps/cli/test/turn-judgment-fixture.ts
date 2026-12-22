@@ -8,8 +8,10 @@ import { sha256 } from "@lervo/repository-knowledge";
 import {
   noteUnrecordedTurnJudgment,
   readTurnJudgmentRecord,
+  readSendBackRecord,
   readTurnJudgments,
   readUnrecordedTurnJudgments,
+  sendBackTurnJudgment,
   writeTurnJudgments,
   type OwnerRuleTurnAsk,
 } from "@lervo/repository-knowledge-runtime";
@@ -81,6 +83,28 @@ export function englishJudge(calls: string[]): OwnerRuleTurnAsk {
   };
 }
 
+/** Answers that the turn's first record breaks the first rule, or that it kept it with no record. */
+export const recordJudge: OwnerRuleTurnAsk = async ({ stage, request }) => {
+  if (stage === "check")
+    return { status: "answered", value: { schemaVersion: 1, verdict: "violation" } };
+  const [record] = (
+    request as unknown as { untrustedTurn: { records: { position: number; doneWhen: string }[] } }
+  ).untrustedTurn.records;
+  const violations =
+    record === undefined
+      ? []
+      : [{ kind: "record", index: record.position, quote: record.doneWhen }];
+  return {
+    status: "answered",
+    value: {
+      schemaVersion: 1,
+      kept: record === undefined ? [0] : [],
+      notJudgeable: [],
+      violated: record === undefined ? [] : [{ rule: 0, violations }],
+    },
+  };
+};
+
 /**
  * Answers for RULE and OTHER: a message without Korean breaks RULE, and one with a TODO marker
  * breaks OTHER. Every check agrees, except a check of OTHER when `otherCheck` is `failed`.
@@ -136,6 +160,7 @@ export async function setUp(options: {
   contextEventId?: string;
   /** The agent's open work; by default the repository keeps no work records (ADR-0747). */
   openWork?: TurnJudgmentStopPorts["openWork"];
+  writtenRecords?: TurnJudgmentStopPorts["writtenRecords"];
   lastAssistantMessage?: string | null;
   /** Where the marker's own prompt is, and where a marker it replaced had started. */
   markerOffset?: number;
@@ -177,6 +202,7 @@ export async function setUp(options: {
           },
     agent: async () => ({ agentId: "agt_noel", conversationId: "wsp_1" }),
     openWork: options.openWork ?? (async () => null),
+    writtenRecords: options.writtenRecords ?? (async () => []),
     // The turn's rules, and the text of each rule `include` names, as the store gives an earlier
     // turn's rules with them.
     rules: async ({ include }) => {
@@ -189,7 +215,14 @@ export async function setUp(options: {
     },
     transcript: async (path, start, end) => {
       const lines = transcripts.get(path) ?? [];
-      return { lines: lines.slice(start, end), end: end ?? lines.length, earlierNotRead: false };
+      // A line's place is its position: the fixture's transcript offsets count lines.
+      const read = lines.slice(start, end);
+      return {
+        lines: read,
+        starts: read.map((_, at) => start + at),
+        end: end ?? lines.length,
+        earlierNotRead: false,
+      };
     },
     transcriptEnd: async (path) => transcripts.get(path)?.length ?? null,
     turnPrompt: async (path, end, turnPrompt) => {
@@ -205,6 +238,8 @@ export async function setUp(options: {
     writeRecord: options.writeRecord ?? writeTurnJudgments,
     noteUnrecorded: noteUnrecordedTurnJudgment,
     readUnrecorded: readUnrecordedTurnJudgments,
+    sendBacks: readSendBackRecord,
+    sendBack: sendBackTurnJudgment,
     openAsk: async () => {
       opened += 1;
       return {
@@ -233,3 +268,9 @@ export async function setUp(options: {
 }
 
 export const record = async (root: string) => readTurnJudgments(root, now);
+
+/**
+ * A `sendBack` port whose write fails, as when the send-back record cannot be written: what the
+ * judgment found stays on its entry for the next `Stop` to hold (ADR-0854).
+ */
+export const sendBackUnwritten = async () => "unwritten" as const;

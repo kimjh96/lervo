@@ -14,8 +14,13 @@ import type { QuestionEnded } from "./work-answer-words.js";
 import type { WorkAction } from "./work-command-arguments.js";
 import { heldTargetText } from "./work-held-target.js";
 import { moveHint, ownerHint, waitHint, type OwnWork } from "./work-own-records.js";
+import { workRoleChecksText } from "./work-role-check-text.js";
+import type { WorkRoleChecks } from "./work-role-checks.js";
 
-const SAID: Readonly<Record<WorkAction, string>> = {
+/** The actions that answer with a changed record; `installed` and `tested` answer with their run. */
+type ChangeAction = Exclude<WorkAction, "installed" | "tested">;
+
+const SAID: Readonly<Record<ChangeAction, string>> = {
   assign: "Assigned",
   done: "Recorded the result of",
   ask: "Asked about",
@@ -51,7 +56,7 @@ const where = (party: WorkParty): string =>
   party.kind === "agent" ? `${party.agentId} in ${party.workspaceId}` : partyName(party);
 
 /** Where rule 2 sent the record, why, and what keeps the next one with its worker. */
-function upText(action: WorkAction, record: WorkRecord, to: WorkParty): string {
+function upText(action: ChangeAction, record: WorkRecord, to: WorkParty): string {
   const sent = `Sent ${record.itemId} "${record.title}" one step up to ${where(to)}, not to ${where(record.worker)}`;
   if (action === "return")
     return `${sent}: it was sent back before, and this send-back names no new commit (rule 2). Only a send-back that names the worker's new fix with --commit stays with the worker.\n`;
@@ -61,7 +66,7 @@ function upText(action: WorkAction, record: WorkRecord, to: WorkParty): string {
 /** What a change says: its record as JSON, or one line as text. */
 export function changeAnswer(input: {
   json: boolean;
-  action: WorkAction;
+  action: ChangeAction;
   changed: boolean;
   record: WorkRecord;
   /** The requester took the worker's result with `done`. */
@@ -76,12 +81,15 @@ export function changeAnswer(input: {
   heldTarget: WorkHold | null;
   /** The caller changed the record for the owner, from the ledger's `forOwner` (ADR-0765). */
   forOwner?: boolean;
+  /** ADR-0846: the checks of the worker's role a `done` judged, or null when it judged none. */
+  roleChecks?: WorkRoleChecks | null;
   warnings: readonly string[];
 }): string {
   const said = changeLine(input);
-  return input.json || input.heldTarget === null
-    ? said
-    : `${said}${heldTargetText(input.heldTarget)}`;
+  if (input.json) return said;
+  const held = input.heldTarget === null ? "" : heldTargetText(input.heldTarget);
+  const checks = input.roleChecks == null ? "" : workRoleChecksText(input.roleChecks);
+  return `${said}${held}${checks}`;
 }
 
 function changeLine(input: Parameters<typeof changeAnswer>[0]): string {
@@ -91,8 +99,9 @@ function changeLine(input: Parameters<typeof changeAnswer>[0]): string {
     const up = input.movedUpTo === null ? {} : { movedUpTo: input.movedUpTo };
     const held = input.heldTarget === null ? {} : { heldTarget: input.heldTarget };
     const owner = input.forOwner === true ? { forOwner: true } : {};
+    const checks = input.roleChecks == null ? {} : { roleChecks: input.roleChecks };
     return answerJson(
-      { action, changed, record, ...up, ...held, ...owner, ...memory },
+      { action, changed, record, ...up, ...held, ...owner, ...memory, ...checks },
       input.warnings,
     );
   }
@@ -121,6 +130,8 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
     "Work under this one brought a result that its own review has not approved for its commit, or for a commit its merge landed. Wait for that review, or drop that work.",
   work_worker_gone: "This agent is gone. Assign the work to another agent.",
   work_same_worker: "This agent already has the work.",
+  work_with_owner:
+    "Your earlier move sent this work up to the owner, and nothing new came since. Only the owner or the owner's delegate moves it on now.",
   work_parent_not_yours:
     "New work goes only under a record you work on, or one under it. Leave out --parent to give it as work of its own.",
   work_open_elsewhere:

@@ -17,7 +17,6 @@ const workstream: WorkstreamSnapshot = {
   objective: "Surface bounded action items.",
   nextActions: [],
   blockers: ["A current owner has not been assigned."],
-  notes: [],
   references: [],
   pendingDecisions: [
     {

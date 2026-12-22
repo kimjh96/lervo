@@ -1,0 +1,140 @@
+{
+  "connection.notice.hubUnreachable.detail": [
+    {
+      "type": 0,
+      "value": "Last heard at "
+    },
+    {
+      "type": 1,
+      "value": "since"
+    },
+    {
+      "type": 0,
+      "value": ". Showing that state; new rules wait."
+    }
+  ],
+  "connection.notice.knowledgeEmpty.detail": [
+    {
+      "type": 0,
+      "value": "Run "
+    },
+    {
+      "type": 8,
+      "value": "code",
+      "children": [
+        {
+          "type": 0,
+          "value": "lervo knowledge store export"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " on a host that has it, then "
+    },
+    {
+      "type": 8,
+      "value": "code",
+      "children": [
+        {
+          "type": 0,
+          "value": "lervo knowledge store import"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " here."
+    }
+  ],
+  "connection.notice.restartFailed.detail": [
+    {
+      "type": 0,
+      "value": "Nothing stopped ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.startFailed.core": [
+    {
+      "type": 0,
+      "value": "Waiting work cannot start until Lervo starts ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.startFailed.detail": [
+    {
+      "type": 0,
+      "value": "The session host did not start ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "connection.notice.updated.keepsWorking": [
+    {
+      "type": 0,
+      "value": "Working agents keep working."
+    }
+  ],
+  "connection.notice.updated.nothingStops": [
+    {
+      "type": 0,
+      "value": "No agent is working now, so nothing stops. Conversations continue."
+    }
+  ],
+  "connection.notice.updated.turnsStop": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " working agent's turn stops."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 7
+            },
+            {
+              "type": 0,
+              "value": " working agents' turns stop."
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    },
+    {
+      "type": 0,
+      "value": " Conversations continue."
+    }
+  ]
+}

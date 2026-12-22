@@ -131,7 +131,7 @@ export function knowledgeProposalAttentionItems(
       actionOwner: "agent",
       requiresUserAction: false,
       blocking: false,
-      instruction: `Lervo debt: ${input.aged.count} stored document proposal${input.aged.count === 1 ? "" : "s"} unapplied for 7 days or more (oldest stored ${input.aged.since}). The commit gate offers each when a change touches its document; \`lervo knowledge proposal list\` shows them, and nothing waits for the owner.`,
+      instruction: `Lervo debt: ${input.aged.count} stored document proposal${input.aged.count === 1 ? "" : "s"} unapplied for 7 days or more (oldest stored ${input.aged.since}). Each agent session's next prompt or commit offers each once, whatever its change touches; \`lervo knowledge proposal list\` shows them, and nothing waits for the owner.`,
     });
   if (input?.unchecked != null)
     items.push({
@@ -164,7 +164,7 @@ export function knowledgeProposalStep(item: { kind: string; since: string }) {
     waitingSince: item.since,
     recommendation:
       item.kind === "knowledge_proposal_aged"
-        ? "Apply or decline each proposal when a pull request next touches its document"
+        ? "Apply or decline each proposal an agent session is offered at its next prompt"
         : "Let the next proposal check at the commit gate or Stop finish",
     inspectCommand: "lervo knowledge proposal list",
   };

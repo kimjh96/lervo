@@ -6,6 +6,7 @@ import { applyInitPlan, createInitPlan } from "@lervo/project";
 import {
   findOwnerTurns,
   listQueuedInstructionCaptures,
+  readLongOwnerTurns,
   readUnreadTerminalTexts,
 } from "@lervo/repository-knowledge-runtime";
 import { defaultRepositoryRegistryPath, registerRepository } from "@lervo/repository-registry";
@@ -18,10 +19,8 @@ import {
   heldOwnerWordsPath,
   readDroppedOwnerWords,
 } from "../src/owner-words-held.js";
-import {
-  instructionCaptureAttentionItems,
-  readInstructionCaptureAttention,
-} from "../src/instruction-capture-attention.js";
+import { instructionCaptureAttentionItems } from "../src/instruction-capture-attention.js";
+import { readInstructionCaptureAttention } from "../src/instruction-capture-attention-read.js";
 import { keepOwnerWords, settleOwnerWords } from "../src/owner-words.js";
 import { countTerminalText } from "../src/terminal-instruction-capture.js";
 
@@ -240,12 +239,19 @@ describe("the owner's words in an agent's session (ADR-0693 decision 2, ADR-0700
     expect(kept?.[0]?.recordedAt).toBe(twoDaysAgo.toISOString());
   });
 
-  it("are counted for the owner's list when the queue turns them away as too large", async () => {
+  it.each([
+    ["kept but too long to assess", 21 * 1024, "unassessed"],
+    ["too long to keep", 1024 * 1024, "unkept"],
+  ] as const)("are counted once, by the queue, when they are %s", async (_case, bytes, kind) => {
     const root = await registered();
-    await words("x".repeat(1024 * 1024));
+    await words("x".repeat(bytes));
     expect(await listQueuedInstructionCaptures(root)).toEqual([]);
     expect(await heldOwnerWordsOf(heldOwnerWordsPath(), number)).toBeNull();
-    expect((await readDroppedOwnerWords(root, new Date()))?.count).toBe(1);
+    // The agent got them, so they are not among the words Lervo could not place.
+    expect(await readDroppedOwnerWords(root, new Date())).toBeNull();
+    const long = await readLongOwnerTurns(root, new Date());
+    expect(long?.[kind]).toMatchObject({ count: 1, largestBytes: bytes });
+    expect(long?.[kind === "unkept" ? "unassessed" : "unkept"]).toBeNull();
   });
 
   it("are counted for the owner's list when they are given up unqueued", async () => {

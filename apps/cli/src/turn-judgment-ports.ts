@@ -16,9 +16,13 @@ import {
   noteUnrecordedTurnJudgment,
   readTurnJudgmentRecord,
   readTurnTranscript,
+  readSendBackRecord,
   readUnrecordedTurnJudgments,
   readWorkLedger,
+  sendBackTurnJudgment,
   writeTurnJudgments,
+  type RuleSendBackRecord,
+  type SendBackSession,
   type TurnJudgmentEntry,
   type TurnJudgmentRecord,
   type TurnPromiseWorkItem,
@@ -31,6 +35,7 @@ import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { turnJudgmentRules } from "./turn-judgment-rules.js";
+import { sessionWrittenRecords } from "./turn-written-records.js";
 import { answersOf } from "./work-answer-words.js";
 import { moveHint, ownerHint, ownWork, waitHint } from "./work-own-records.js";
 
@@ -51,6 +56,8 @@ export interface TurnJudgmentStopPorts {
     agent: { agentId: string; conversationId: string },
     since: string | null,
   ): Promise<TurnPromiseWorkItem[] | null>;
+  /** The records the agent wrote in a stretch (ADR-0877); a store that cannot be read rejects. */
+  writtenRecords: typeof sessionWrittenRecords;
   rules: typeof turnJudgmentRules;
   transcript(path: string, start: number, end?: number): Promise<TurnTranscript | null>;
   /** The transcript's size now, which is where the turn a `Stop` ends stops; null when unknown. */
@@ -83,6 +90,10 @@ export interface TurnJudgmentStopPorts {
     note: { at: string; sessionDigest: string; agentId: string | null },
   ): Promise<void>;
   readUnrecorded: typeof readUnrecordedTurnJudgments;
+  /** The session's send-back record, or null for none; rejects when it cannot be read (ADR-0854). */
+  sendBacks(root: string, session: SendBackSession): Promise<RuleSendBackRecord | null>;
+  /** Sends back what a recorded judgment found, for the session its entry names. Never rejects. */
+  sendBack: typeof sendBackTurnJudgment;
   openAsk: OpenTurnJudgmentAsk;
   /** The `performance.now()` clock, which hook deadlines use. */
   clock(): number;
@@ -147,6 +158,7 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
       : null;
   },
   openWork: (root, agent, since) => agentOpenWork(root, agent, since),
+  writtenRecords: sessionWrittenRecords,
   rules: turnJudgmentRules,
   transcript: readTurnTranscript,
   transcriptEnd: async (path) => {
@@ -159,6 +171,8 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
   writeRecord: writeTurnJudgments,
   noteUnrecorded: noteUnrecordedTurnJudgment,
   readUnrecorded: readUnrecordedTurnJudgments,
+  sendBacks: readSendBackRecord,
+  sendBack: sendBackTurnJudgment,
   clock: () => performance.now(),
   now: () => new Date(),
 };

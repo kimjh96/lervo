@@ -108,7 +108,12 @@ export class RoomLink {
     if (sessionId === undefined || !deliveries) return null;
     this.delivering.add(decoderId);
     this.sessions.set(sessionId, decoderId);
-    return this.refresh(sessionId);
+    const known = this.refresh(sessionId);
+    // A wait an earlier resident left, as one of a suspended agent stays, is taken up once the
+    // session's conversation is known, so a restart does not leave it unchecked (Bora, #1849).
+    const { checks } = this;
+    if (checks !== undefined) this.track(known.then(() => checks.ended(sessionId)));
+    return known;
   }
 
   /** A decoder closed. A session's earlier decoder closing late leaves the session as it is. */

@@ -1,6 +1,4 @@
-import { useEffect, useState } from "react";
-
-import { enteringMs } from "./reduced-motion";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 /**
  * The rows that moved to another place: keys new in `next` whose item `previous` already listed
@@ -18,7 +16,23 @@ export function movedOf<T>(
 }
 
 /**
- * The rows that moved while the person watched, for `motion.duration.enter`. A list gives a row
+ * Drops a list's marks in the task after the render that showed them, once the rows they marked
+ * have mounted and kept them: no fade's length decides it, so a late first frame cannot outlast it.
+ * Returns the cleanup that keeps a mark a newer render replaced.
+ */
+export function dropAfterShown(
+  marks: ReadonlySet<string>,
+  drop: (marks: ReadonlySet<string>) => void,
+): (() => void) | undefined {
+  if (marks.size === 0) return undefined;
+  const task = setTimeout(() => drop(new Set()), 0);
+  return () => clearTimeout(task);
+}
+
+/**
+ * The rows that moved while the person watched, until the render that mounts them is shown: a row
+ * reads the mark as it mounts and keeps it, so its arrival runs to its own end however late the
+ * first frame comes, and nothing that mounts later takes it up. A list gives a row
  * that changes its place a key of that place, so the row leaves where it was, through
  * `useDepartingInPlace`, and arrives at its new place with its space (ADE motion, "Moving a row"):
  * the rows around it slide, and none jumps.
@@ -35,11 +49,7 @@ export function useMoved<T>(
     setSeen({ signature, items });
     setMoved(movedOf(seen.items, items, keyOf, idOf));
   }
-  useEffect(() => {
-    if (moved.size === 0) return;
-    const timer = setTimeout(() => setMoved(new Set()), enteringMs());
-    return () => clearTimeout(timer);
-  }, [moved]);
+  useEffect(() => dropAfterShown(moved, setMoved), [moved]);
   return moved;
 }
 
@@ -71,12 +81,40 @@ export function nextPlaceRows<T>(
   ]);
 }
 
+/** The key an item was shown with, and the place it was shown in. */
+interface ShownKey {
+  readonly place: string;
+  readonly key: string;
+}
+
+/**
+ * A row's key: the one an item was shown with while it stays in the place it was shown in, so a row
+ * that moved still leaves where it was under its old key, or else its id and how often its place
+ * moved it. Keyed by its id alone, the row left behind took the new key too, so it neither left nor
+ * arrived and jumped to its new place. An item whose place changed while it stayed the same item,
+ * such as an agent mark whose place is read from who works, takes its new key (Orin, #1664).
+ */
+export function placeKeyOf<T extends object>(
+  rows: PlaceRows,
+  shownAs: WeakMap<T, ShownKey>,
+  placeOf: (item: T) => string,
+  idOf: (item: T) => string,
+): (item: T) => string {
+  return (item) => {
+    const shown = shownAs.get(item);
+    if (shown !== undefined && shown.place === placeOf(item)) return shown.key;
+    return `${idOf(item)}:${String(rows.get(idOf(item))?.moves ?? 0)}`;
+  };
+}
+
 /**
  * Keys that change only when a row changes its place, for `useMoved` and `useDepartingInPlace`:
  * a row whose place, such as pinned or listed, changes while it stays at the same index keeps its
- * key, so pinning the top row only adds its sign and moves nothing (2026-11-29).
+ * key, so pinning the top row only adds its sign and moves nothing (2026-11-29). Each shown item
+ * keeps the key it was shown with while its place stays, so the lists that compare the items shown
+ * before with the current ones find the moved row under both of its keys.
  */
-export function usePlaceKeys<T>(
+export function usePlaceKeys<T extends object>(
   items: readonly T[],
   placeOf: (item: T) => string,
   idOf: (item: T) => string,
@@ -85,10 +123,15 @@ export function usePlaceKeys<T>(
     items,
     rows: nextPlaceRows({ items: [], rows: new Map() }, items, placeOf, idOf),
   }));
+  const [shownAs] = useState(() => new WeakMap<T, ShownKey>());
   let rows = state.rows;
   if (state.items !== items) {
     rows = nextPlaceRows(state, items, placeOf, idOf);
     setState({ items, rows });
   }
-  return (item) => `${idOf(item)}:${rows.get(idOf(item))?.moves ?? 0}`;
+  const keyOf = placeKeyOf(rows, shownAs, placeOf, idOf);
+  useLayoutEffect(() => {
+    for (const item of items) shownAs.set(item, { place: placeOf(item), key: keyOf(item) });
+  });
+  return keyOf;
 }

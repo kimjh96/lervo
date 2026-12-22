@@ -19,12 +19,11 @@ import {
 import { useRoomStore } from "../model/room-store";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
-import { turnSummarizer } from "../model/turn-summaries";
 import { startNotices } from "./StartNotice";
 import { ConversationPane } from "./ConversationPane";
 import { useConversationLine } from "./conversation-line";
 import { useLeadActivity } from "./lead-activity";
-import { BackedWorkProvider, ReadsPeopleProvider } from "./mention-judgment";
+import { BackedWorkProvider } from "./mention-judgment";
 import { useRoom } from "./room";
 
 /** How far before the send a reply's item may be stamped, by the core's clock. */
@@ -86,10 +85,6 @@ export function WorkspaceConversation(props: {
   // Only a session host that knows `session.interrupt`, and a core that advertises
   // `decoder.interrupt`, can stop a turn.
   const stops = useBothKnow("interrupt", "decoder.interrupt");
-  // Only a core that advertises `turn.summary` keeps the records a turn summary reads.
-  const coreSummarizes = useWorkspaceStore(
-    (store) => store.advertisedCommands?.includes("turn.summary") === true,
-  );
   const [queuedSince, markQueued] = useQueuedSince(source, working);
   // Only a core that advertises `decoder.images` carries images, and only one that advertises
   // `message.read` keeps the whole of a message, each through a session host that knows it.
@@ -121,13 +116,7 @@ export function WorkspaceConversation(props: {
       release();
     }
   };
-  const summarize = useMemo(
-    () =>
-      workspaceId === null || sessionId === null || !coreSummarizes
-        ? undefined
-        : turnSummarizer(commands, workspaceId),
-    [commands, workspaceId, sessionId, coreSummarizes],
-  );
+
   const lead = useLeadActivity({ sessionId, stopping, holding });
   const people = useConversationLine({
     sessionId,
@@ -166,7 +155,6 @@ export function WorkspaceConversation(props: {
         waiting={starting ? intl.formatMessage({ id: "conversation.reply.starting" }) : undefined}
         onStop={working && !starting && !stopping && stops ? stop : undefined}
         continues={firstMessage !== undefined}
-        summarize={summarize}
         onSend={send}
         onCheck={check}
         acceptsImages={takesImages}
@@ -263,24 +251,17 @@ function useStop(source: ConversationSource, working: boolean) {
 
 /**
  * Gives the conversation its reader of backed work. Only a core that advertises `work.read`,
- * through a session host whose contract knows its result, opens a backed name's work; a next step a
- * person gave or holds reads with the person as a null party, only from a core that advertises
- * `work.read_people` through a session host whose contract takes one.
+ * through a session host whose contract knows its result, opens a backed name's work.
  */
 function WorkReading(props: { workspaceId: string | null; children: ReactNode }) {
   const { workspaceId } = props;
   const commands = useApplicationCommands();
   const readsWork = useBothKnow("workRead", "work.read");
-  const readsPeople = useBothKnow("workReadPeople", "work.read_people");
   const read = useMemo(
     () => (workspaceId === null || !readsWork ? null : backedWorkReader(commands, workspaceId)),
     [commands, workspaceId, readsWork],
   );
-  return (
-    <BackedWorkProvider value={read}>
-      <ReadsPeopleProvider value={readsPeople}>{props.children}</ReadsPeopleProvider>
-    </BackedWorkProvider>
-  );
+  return <BackedWorkProvider value={read}>{props.children}</BackedWorkProvider>;
 }
 
 /** Whether the session host knows `feature` and the core advertises `command`. */

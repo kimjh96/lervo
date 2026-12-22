@@ -1,0 +1,1433 @@
+{
+  "schema": "lervo.measurement.knowledge-query-validators-on-first-use.v1",
+  "decision": "ADR-0844",
+  "builds": {
+    "before": "3f9c1d09ae0fc8a71612e8a08da33c45c4592414",
+    "after": "ad9127d056db5cd0c3b2bf791d01420bd369b574"
+  },
+  "query": "query preparation cache reuse",
+  "membersLoadedPerQuery": {
+    "before": ["repository-runtime-validators.cjs"],
+    "after": [
+      "repository-runtime-validator-contextQualityBindings.cjs",
+      "repository-runtime-validator-contextQualityEvidence.cjs",
+      "repository-runtime-validator-contextQualityIngress.cjs",
+      "repository-runtime-validator-contextQualityPlan.cjs",
+      "repository-runtime-validator-contextQualityPreparedEventPayload.cjs",
+      "repository-runtime-validator-contextQualityRequest.cjs",
+      "repository-runtime-validator-contextSelectedEventPayload.cjs",
+      "repository-runtime-validator-event.cjs",
+      "repository-runtime-validator-eventReaderCapabilities.cjs",
+      "repository-runtime-validator-project.cjs",
+      "repository-runtime-validator-verificationResult.cjs",
+      "repository-runtime-validator-verificationSuite.cjs"
+    ],
+    "runsPerBuild": 2
+  },
+  "median": "the mean of the two middle runs",
+  "p95": "nearest rank, the ceil(0.95 n)th value in ascending order: over 24 runs, the 23rd",
+  "unchanged": {
+    "pairs": 24,
+    "failedRuns": 0,
+    "prepared": {
+      "before": 0,
+      "after": 0
+    },
+    "loadAverage": {
+      "min": 16.5,
+      "max": 27.9
+    },
+    "metrics": {
+      "cpuMs": {
+        "before": {
+          "p50": 1967.3,
+          "p95": 2077.8
+        },
+        "after": {
+          "p50": 1925.2,
+          "p95": 2009.0
+        },
+        "pairsLower": 18,
+        "pairedMedianDifference": -57.1
+      },
+      "wallMs": {
+        "before": {
+          "p50": 1776.3,
+          "p95": 3395.6
+        },
+        "after": {
+          "p50": 1733.2,
+          "p95": 2962.9
+        },
+        "pairsLower": 12,
+        "pairedMedianDifference": 7.7
+      }
+    },
+    "answerDigests": ["b881a282f9ceb65e"]
+  },
+  "runs": [
+    {
+      "pair": -1,
+      "build": "before",
+      "case": "warmup",
+      "exit": 0,
+      "cpuMs": 4862.6,
+      "wallMs": 8882.7,
+      "digest": "b881a282f9ceb65e",
+      "prepared": true
+    },
+    {
+      "pair": -1,
+      "build": "before",
+      "case": "warmup",
+      "exit": 0,
+      "cpuMs": 1811.6,
+      "wallMs": 1917.6,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false
+    },
+    {
+      "pair": -1,
+      "build": "after",
+      "case": "warmup",
+      "exit": 0,
+      "cpuMs": 2304.1,
+      "wallMs": 2822.2,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false
+    },
+    {
+      "pair": -1,
+      "build": "after",
+      "case": "warmup",
+      "exit": 0,
+      "cpuMs": 1717.7,
+      "wallMs": 1553.1,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false
+    },
+    {
+      "pair": 0,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2069.9,
+      "wallMs": 3395.6,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 26.9
+    },
+    {
+      "pair": 0,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2009.0,
+      "wallMs": 2451.9,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 26.9
+    },
+    {
+      "pair": 1,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2053.6,
+      "wallMs": 2962.9,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 26.9
+    },
+    {
+      "pair": 1,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2028.9,
+      "wallMs": 3768.3,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 26.9
+    },
+    {
+      "pair": 2,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2077.8,
+      "wallMs": 2694.5,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 27.9
+    },
+    {
+      "pair": 2,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1926.1,
+      "wallMs": 1516.2,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 27.9
+    },
+    {
+      "pair": 3,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1756.7,
+      "wallMs": 1322.4,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 27.3
+    },
+    {
+      "pair": 3,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1438.5,
+      "wallMs": 1010.1,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 27.3
+    },
+    {
+      "pair": 4,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1407.3,
+      "wallMs": 1052.0,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 25.8
+    },
+    {
+      "pair": 4,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1346.7,
+      "wallMs": 960.9,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 25.8
+    },
+    {
+      "pair": 5,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1273.5,
+      "wallMs": 882.8,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 23.1
+    },
+    {
+      "pair": 5,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1515.5,
+      "wallMs": 1228.2,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 23.1
+    },
+    {
+      "pair": 6,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1826.0,
+      "wallMs": 1420.5,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 21.6
+    },
+    {
+      "pair": 6,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2004.6,
+      "wallMs": 1618.4,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 21.6
+    },
+    {
+      "pair": 7,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1924.2,
+      "wallMs": 2467.1,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 20.8
+    },
+    {
+      "pair": 7,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1899.7,
+      "wallMs": 1480.0,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 20.8
+    },
+    {
+      "pair": 8,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1964.3,
+      "wallMs": 1484.4,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 19.2
+    },
+    {
+      "pair": 8,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1812.5,
+      "wallMs": 1329.2,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 19.2
+    },
+    {
+      "pair": 9,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1751.2,
+      "wallMs": 1321.9,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 18.2
+    },
+    {
+      "pair": 9,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2007.1,
+      "wallMs": 1850.1,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 18.2
+    },
+    {
+      "pair": 10,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1987.4,
+      "wallMs": 1878.6,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 17.4
+    },
+    {
+      "pair": 10,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1957.8,
+      "wallMs": 1949.9,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 17.4
+    },
+    {
+      "pair": 11,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1989.4,
+      "wallMs": 2355.2,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 16.6
+    },
+    {
+      "pair": 11,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2095.9,
+      "wallMs": 2553.8,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 16.6
+    },
+    {
+      "pair": 12,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2038.6,
+      "wallMs": 1807.9,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 16.5
+    },
+    {
+      "pair": 12,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1985.0,
+      "wallMs": 2863.7,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 16.5
+    },
+    {
+      "pair": 13,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1818.3,
+      "wallMs": 1568.8,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 18.0
+    },
+    {
+      "pair": 13,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1970.3,
+      "wallMs": 1855.8,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 18.0
+    },
+    {
+      "pair": 14,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1959.4,
+      "wallMs": 1842.8,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 19.4
+    },
+    {
+      "pair": 14,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1920.6,
+      "wallMs": 2026.9,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 19.4
+    },
+    {
+      "pair": 15,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1994.2,
+      "wallMs": 2038.9,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 19.9
+    },
+    {
+      "pair": 15,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2074.8,
+      "wallMs": 1872.9,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 19.9
+    },
+    {
+      "pair": 16,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2036.7,
+      "wallMs": 2135.1,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 20.2
+    },
+    {
+      "pair": 16,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2002.7,
+      "wallMs": 1807.6,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 20.2
+    },
+    {
+      "pair": 17,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1943.3,
+      "wallMs": 2644.5,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 19.5
+    },
+    {
+      "pair": 17,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1897.3,
+      "wallMs": 1505.9,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 19.5
+    },
+    {
+      "pair": 18,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2042.4,
+      "wallMs": 2193.5,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 19.9
+    },
+    {
+      "pair": 18,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1997.4,
+      "wallMs": 4689.7,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 19.9
+    },
+    {
+      "pair": 19,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1862.2,
+      "wallMs": 1880.1,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 21.5
+    },
+    {
+      "pair": 19,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 2014.5,
+      "wallMs": 1744.8,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 21.5
+    },
+    {
+      "pair": 20,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1962.3,
+      "wallMs": 1569.7,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 21.4
+    },
+    {
+      "pair": 20,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1846.4,
+      "wallMs": 1333.8,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 21.4
+    },
+    {
+      "pair": 21,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1923.9,
+      "wallMs": 1442.9,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 21.1
+    },
+    {
+      "pair": 21,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1947.4,
+      "wallMs": 1472.6,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 21.1
+    },
+    {
+      "pair": 22,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1930.2,
+      "wallMs": 1558.9,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 19.8
+    },
+    {
+      "pair": 22,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1956.1,
+      "wallMs": 1603.9,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 19.8
+    },
+    {
+      "pair": 23,
+      "build": "after",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1887.4,
+      "wallMs": 1658.8,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 18.5
+    },
+    {
+      "pair": 23,
+      "build": "before",
+      "case": "unchanged-one-clone",
+      "exit": 0,
+      "cpuMs": 1950.3,
+      "wallMs": 1521.5,
+      "digest": "b881a282f9ceb65e",
+      "prepared": false,
+      "loadAverage": 18.5
+    }
+  ],
+  "loadOnly": {
+    "method": "a fresh node process requires the members a query loads and reports its own CPU and wall time; before requires repository-runtime-validators.cjs, after the twelve members above",
+    "withoutCompileCache": {
+      "before": [
+        {
+          "cpuMs": 123.6,
+          "wallMs": 129.7
+        },
+        {
+          "cpuMs": 145.8,
+          "wallMs": 164.0
+        },
+        {
+          "cpuMs": 121.8,
+          "wallMs": 137.0
+        },
+        {
+          "cpuMs": 130.5,
+          "wallMs": 177.9
+        },
+        {
+          "cpuMs": 128.0,
+          "wallMs": 156.5
+        },
+        {
+          "cpuMs": 140.0,
+          "wallMs": 167.1
+        },
+        {
+          "cpuMs": 129.8,
+          "wallMs": 182.7
+        },
+        {
+          "cpuMs": 159.8,
+          "wallMs": 180.1
+        }
+      ],
+      "after": [
+        {
+          "cpuMs": 16.9,
+          "wallMs": 20.6
+        },
+        {
+          "cpuMs": 16.8,
+          "wallMs": 16.1
+        },
+        {
+          "cpuMs": 11.6,
+          "wallMs": 9.4
+        },
+        {
+          "cpuMs": 12.2,
+          "wallMs": 10.8
+        },
+        {
+          "cpuMs": 18.2,
+          "wallMs": 16.9
+        },
+        {
+          "cpuMs": 21.3,
+          "wallMs": 20.7
+        },
+        {
+          "cpuMs": 16.4,
+          "wallMs": 14.8
+        },
+        {
+          "cpuMs": 16.6,
+          "wallMs": 16.0
+        }
+      ]
+    },
+    "withCompileCache": {
+      "note": "NODE_COMPILE_CACHE set to one directory per build; the first run of each build fills it",
+      "before": [
+        {
+          "cpuMs": 161.3,
+          "wallMs": 192.2
+        },
+        {
+          "cpuMs": 97.7,
+          "wallMs": 100.0
+        },
+        {
+          "cpuMs": 69.8,
+          "wallMs": 72.7
+        },
+        {
+          "cpuMs": 74.5,
+          "wallMs": 77.1
+        },
+        {
+          "cpuMs": 84.8,
+          "wallMs": 90.7
+        },
+        {
+          "cpuMs": 75.5,
+          "wallMs": 77.7
+        },
+        {
+          "cpuMs": 69.3,
+          "wallMs": 70.5
+        },
+        {
+          "cpuMs": 78.1,
+          "wallMs": 81.3
+        },
+        {
+          "cpuMs": 76.6,
+          "wallMs": 82.0
+        }
+      ],
+      "after": [
+        {
+          "cpuMs": 21.2,
+          "wallMs": 19.5
+        },
+        {
+          "cpuMs": 15.6,
+          "wallMs": 15.3
+        },
+        {
+          "cpuMs": 8.4,
+          "wallMs": 6.4
+        },
+        {
+          "cpuMs": 8.1,
+          "wallMs": 6.9
+        },
+        {
+          "cpuMs": 8.4,
+          "wallMs": 6.2
+        },
+        {
+          "cpuMs": 8.2,
+          "wallMs": 6.1
+        },
+        {
+          "cpuMs": 8.8,
+          "wallMs": 6.6
+        },
+        {
+          "cpuMs": 8.6,
+          "wallMs": 6.3
+        },
+        {
+          "cpuMs": 12.8,
+          "wallMs": 11.4
+        }
+      ]
+    }
+  },
+  "installed": {
+    "releases": {
+      "before": {
+        "version": "0.102.10",
+        "commit": "0093dc51bda9544eec69010106fb55cee739f313"
+      },
+      "after": {
+        "version": "0.102.11",
+        "commit": "975384b240782033740d08678f830d6e4d283d3d"
+      }
+    },
+    "validatorModulesPackaged": {
+      "before": 0,
+      "after": 232
+    },
+    "membersLoadedPerQuery": {
+      "before": ["repository-runtime-validators.cjs"],
+      "after": [
+        "repository-runtime-validator-contextQualityBindings.cjs",
+        "repository-runtime-validator-contextQualityEvidence.cjs",
+        "repository-runtime-validator-contextQualityIngress.cjs",
+        "repository-runtime-validator-contextQualityPlan.cjs",
+        "repository-runtime-validator-contextQualityPreparedEventPayload.cjs",
+        "repository-runtime-validator-contextQualityRequest.cjs",
+        "repository-runtime-validator-contextSelectedEventPayload.cjs",
+        "repository-runtime-validator-event.cjs",
+        "repository-runtime-validator-eventReaderCapabilities.cjs",
+        "repository-runtime-validator-project.cjs",
+        "repository-runtime-validator-verificationResult.cjs",
+        "repository-runtime-validator-verificationSuite.cjs"
+      ],
+      "runsPerBuild": 1
+    },
+    "unchanged": {
+      "pairs": 24,
+      "failedRuns": 0,
+      "prepared": {
+        "before": 0,
+        "after": 0
+      },
+      "loadAverage": {
+        "min": 22.9,
+        "max": 30.4
+      },
+      "metrics": {
+        "cpuMs": {
+          "before": {
+            "p50": 1991.1,
+            "p95": 2081.3
+          },
+          "after": {
+            "p50": 1924.2,
+            "p95": 2034.7
+          },
+          "pairsLower": 20,
+          "pairedMedianDifference": -100.5
+        },
+        "wallMs": {
+          "before": {
+            "p50": 2338.2,
+            "p95": 3125.5
+          },
+          "after": {
+            "p50": 2366.6,
+            "p95": 5369.5
+          },
+          "pairsLower": 14,
+          "pairedMedianDifference": -115.3
+        }
+      },
+      "answerDigests": ["b881a282f9ceb65e"]
+    },
+    "runs": [
+      {
+        "pair": -1,
+        "build": "before",
+        "case": "warmup",
+        "exit": 0,
+        "cpuMs": 5016.1,
+        "wallMs": 7045.3,
+        "digest": "b881a282f9ceb65e",
+        "prepared": true
+      },
+      {
+        "pair": -1,
+        "build": "before",
+        "case": "warmup",
+        "exit": 0,
+        "cpuMs": 1794.3,
+        "wallMs": 2411.8,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false
+      },
+      {
+        "pair": -1,
+        "build": "after",
+        "case": "warmup",
+        "exit": 0,
+        "cpuMs": 4669.8,
+        "wallMs": 4984.5,
+        "digest": "b881a282f9ceb65e",
+        "prepared": true
+      },
+      {
+        "pair": -1,
+        "build": "after",
+        "case": "warmup",
+        "exit": 0,
+        "cpuMs": 1658.4,
+        "wallMs": 1531.3,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false
+      },
+      {
+        "pair": 0,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 2106.8,
+        "wallMs": 2896.6,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 22.9
+      },
+      {
+        "pair": 0,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1918.3,
+        "wallMs": 2932.4,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 22.9
+      },
+      {
+        "pair": 1,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1990.2,
+        "wallMs": 5369.5,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 23.8
+      },
+      {
+        "pair": 1,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1943.0,
+        "wallMs": 3188.7,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 23.8
+      },
+      {
+        "pair": 2,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1993.3,
+        "wallMs": 2536.3,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 27.4
+      },
+      {
+        "pair": 2,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 2056.6,
+        "wallMs": 3342.0,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 27.4
+      },
+      {
+        "pair": 3,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1868.1,
+        "wallMs": 2197.4,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 26.4
+      },
+      {
+        "pair": 3,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 2039.8,
+        "wallMs": 2798.5,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 26.4
+      },
+      {
+        "pair": 4,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1988.9,
+        "wallMs": 2229.5,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.6
+      },
+      {
+        "pair": 4,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1963.0,
+        "wallMs": 2124.4,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.6
+      },
+      {
+        "pair": 5,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1967.3,
+        "wallMs": 2654.4,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.1
+      },
+      {
+        "pair": 5,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 2081.3,
+        "wallMs": 2115.6,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.1
+      },
+      {
+        "pair": 6,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 2001.1,
+        "wallMs": 2713.4,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 28.6
+      },
+      {
+        "pair": 6,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1995.2,
+        "wallMs": 2354.7,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 28.6
+      },
+      {
+        "pair": 7,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1928.2,
+        "wallMs": 1924.7,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 28.0
+      },
+      {
+        "pair": 7,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1941.4,
+        "wallMs": 2080.3,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 28.0
+      },
+      {
+        "pair": 8,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1969.8,
+        "wallMs": 2459.3,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 27.7
+      },
+      {
+        "pair": 8,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1832.9,
+        "wallMs": 1955.0,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 27.7
+      },
+      {
+        "pair": 9,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1834.1,
+        "wallMs": 2875.3,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 28.0
+      },
+      {
+        "pair": 9,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 2031.2,
+        "wallMs": 2882.9,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 28.0
+      },
+      {
+        "pair": 10,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 2057.7,
+        "wallMs": 3125.5,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.1
+      },
+      {
+        "pair": 10,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1950.4,
+        "wallMs": 2303.5,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.1
+      },
+      {
+        "pair": 11,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1923.1,
+        "wallMs": 4101.1,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 28.3
+      },
+      {
+        "pair": 11,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 2058.0,
+        "wallMs": 2608.3,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 28.3
+      },
+      {
+        "pair": 12,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 2020.4,
+        "wallMs": 2775.8,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 30.1
+      },
+      {
+        "pair": 12,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 2034.7,
+        "wallMs": 2602.5,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 30.1
+      },
+      {
+        "pair": 13,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1865.3,
+        "wallMs": 1701.9,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 30.4
+      },
+      {
+        "pair": 13,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1959.1,
+        "wallMs": 1887.6,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 30.4
+      },
+      {
+        "pair": 14,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1962.1,
+        "wallMs": 2327.4,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.0
+      },
+      {
+        "pair": 14,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1955.7,
+        "wallMs": 1917.1,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.0
+      },
+      {
+        "pair": 15,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1957.8,
+        "wallMs": 2882.1,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 30.1
+      },
+      {
+        "pair": 15,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1983.9,
+        "wallMs": 1968.0,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 30.1
+      },
+      {
+        "pair": 16,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1956.9,
+        "wallMs": 2727.9,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 28.5
+      },
+      {
+        "pair": 16,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1817.9,
+        "wallMs": 2378.5,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 28.5
+      },
+      {
+        "pair": 17,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1925.3,
+        "wallMs": 2389.4,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 27.4
+      },
+      {
+        "pair": 17,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1957.7,
+        "wallMs": 1659.3,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 27.4
+      },
+      {
+        "pair": 18,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1936.2,
+        "wallMs": 1624.3,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 26.3
+      },
+      {
+        "pair": 18,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1879.8,
+        "wallMs": 2238.6,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 26.3
+      },
+      {
+        "pair": 19,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1825.1,
+        "wallMs": 5440.3,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 24.0
+      },
+      {
+        "pair": 19,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1949.7,
+        "wallMs": 2184.4,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 24.0
+      },
+      {
+        "pair": 20,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 2054.0,
+        "wallMs": 2349.1,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 28.9
+      },
+      {
+        "pair": 20,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1919.8,
+        "wallMs": 2205.2,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 28.9
+      },
+      {
+        "pair": 21,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1920.4,
+        "wallMs": 2163.5,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.3
+      },
+      {
+        "pair": 21,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 2055.9,
+        "wallMs": 2289.1,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.3
+      },
+      {
+        "pair": 22,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 2000.6,
+        "wallMs": 1892.8,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.5
+      },
+      {
+        "pair": 22,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1830.2,
+        "wallMs": 2430.5,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.5
+      },
+      {
+        "pair": 23,
+        "build": "after",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1960.7,
+        "wallMs": 2121.2,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.8
+      },
+      {
+        "pair": 23,
+        "build": "before",
+        "case": "unchanged",
+        "exit": 0,
+        "cpuMs": 1937.3,
+        "wallMs": 2312.7,
+        "digest": "b881a282f9ceb65e",
+        "prepared": false,
+        "load1": 29.8
+      }
+    ]
+  }
+}

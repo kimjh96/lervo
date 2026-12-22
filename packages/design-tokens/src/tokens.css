@@ -42,6 +42,7 @@
   --color-mark-5: #367AAA;
   --color-mark-6: #B9506A;
   --color-on-mark: #FFFFFF;
+  --color-mark-count: rgba(20,30,50,0.07);
   --font-family-interface: Inter, system-ui, sans-serif;
   --font-family-mono: "JetBrains Mono", ui-monospace, monospace;
   --font-weight-regular: 400;
@@ -72,6 +73,9 @@
   --type-caption-size: 11.5px;
   --type-caption-weight: 400;
   --type-caption-line-height: 1.4;
+  --type-mark-count-size: 9.5px;
+  --type-mark-count-weight: 600;
+  --type-mark-count-line-height: 1;
   --type-mono-size: 13px;
   --type-mono-weight: 400;
   --type-mono-line-height: 1.75;
@@ -225,6 +229,7 @@
     --color-mark-5: #367AAA;
     --color-mark-6: #B9506A;
     --color-on-mark: #FFFFFF;
+    --color-mark-count: rgba(255,255,255,0.10);
     --shadow-window: 0 30px 80px rgba(0,0,0,0.45);
     --shadow-menu: 0 8px 24px rgba(0,0,0,0.40), 0 1px 3px rgba(0,0,0,0.30);
     --shadow-floating-card: 0 12px 32px rgba(0,0,0,0.38);
@@ -274,6 +279,7 @@
   --color-mark-5: #367AAA;
   --color-mark-6: #B9506A;
   --color-on-mark: #FFFFFF;
+  --color-mark-count: rgba(255,255,255,0.10);
   --shadow-window: 0 30px 80px rgba(0,0,0,0.45);
   --shadow-menu: 0 8px 24px rgba(0,0,0,0.40), 0 1px 3px rgba(0,0,0,0.30);
   --shadow-floating-card: 0 12px 32px rgba(0,0,0,0.38);

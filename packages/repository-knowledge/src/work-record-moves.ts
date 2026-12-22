@@ -1,7 +1,7 @@
 import { askingSession, finishingSession, waitsForOwnerAnswer } from "./work-record-asker.js";
 import { workCircle } from "./work-record-circle.js";
 import { notApproved, unapprovedWords, type WorkLanded } from "./work-record-approval.js";
-import { delegateHolds } from "./work-record-for-owner.js";
+import { delegateHolds, repeatedMove } from "./work-record-for-owner.js";
 import { liftOwnProblem } from "./work-record-lift.js";
 import { parentOfNewWork } from "./work-record-parent.js";
 import {
@@ -35,6 +35,7 @@ import {
   partiesWaitingAbove,
   oneStepUp,
   receiverAbove,
+  openRecords,
 } from "./work-record-links.js";
 
 /** ADR-0700: what an agent does to a record with `lervo work`, decided from one copy of the ledger. */
@@ -60,9 +61,8 @@ export function assignWork(
   // caller's turn is for that record; otherwise it is a record of its own.
   const parent = parentOfNewWork(ledger, input);
   if (parent !== null && refused(parent)) return parent;
-  const same = [...ledger.records.values()].find(
+  const same = openRecords(ledger).find(
     (item) =>
-      item.state === "open" &&
       sameParty(item.requester, input.by) &&
       sameParty(item.worker, input.to) &&
       item.title === input.title &&
@@ -160,7 +160,10 @@ export function handWork(
   if (receiverAbove(ledger, record, input)) return refuseWork("work_upward", record.itemId);
   const draft = new WorkDraft(ledger, input.by);
   const before = input.changedFiles === true ? [] : record.handedBy;
-  if (byWorker ? before.length > 0 : inParties(before, input.by)) {
+  const repeat = byWorker ? before.length > 0 : inParties(before, input.by);
+  const move = repeat ? repeatedMove(record, input.ownerDelegate) : "on";
+  if (move === "refused") return refuseWork("work_with_owner", record.itemId);
+  if (move === "up") {
     moveUp(draft, record, record.with);
     return draft.move(record.itemId);
   }
@@ -184,7 +187,7 @@ export function handWork(
       again: false,
       question: false,
       result: null,
-      handedBy: [...before, input.by],
+      handedBy: inParties(before, input.by) ? before : [...before, input.by],
     },
     true,
   );

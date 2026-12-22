@@ -55,7 +55,7 @@ function freshnessLine(
   return `Lervo health: ${parts.join(", ")}; freshness cycle.${stalled}`;
 }
 
-/** The current convergence stop line, or null; owner turns record its first appearance. */
+/** The current convergence stop line, or null; a prepared turn records that it carried one. */
 export function convergenceStopLine(
   health: RepositoryHealthProjectionV1,
   now: Date,
@@ -65,6 +65,37 @@ export function convergenceStopLine(
   const v = measure.value;
   const since = v.since === null ? null : now.getTime() - Date.parse(v.since);
   return `Lervo health: knowledge stopped ${duration(since)} (${v.reason ?? v.state}); ${v.owner}; recovery: ${v.recovery}.`;
+}
+
+/**
+ * ADR-0852: the convergence stop a prepared context carried, by its start and reason, or null when
+ * the context carries no stop line. Rendered at the projection's own time, as the context was.
+ */
+export function carriedConvergenceStop(
+  health: RepositoryHealthProjectionV1 | null,
+  observedAt: string,
+  additionalContext: string,
+): { since: string | null; reason: string | null } | null {
+  const line = health === null ? null : convergenceStopLine(health, new Date(observedAt));
+  const value = health?.measures.convergence.value ?? null;
+  if (line === null || value === null || !additionalContext.includes(line)) return null;
+  return { since: value.since, reason: value.reason };
+}
+
+type FindValue = NonNullable<RepositoryHealthProjectionV1["measures"]["find"]["value"]>;
+
+/**
+ * The governance check's gap (ADR-0852, section 5): each count with its own denominator, and its
+ * unknowns apart. A projection written before the check names no canon-named turns and shows none.
+ */
+function governanceGap(v: FindValue): string {
+  if (v.namedTurnCount === undefined || v.namedTurnCount === 0) return "";
+  const unknown = (count: number | undefined) => (count ? `, ${count} unknown` : "");
+  const query = `; ${v.noQueryTurnCount ?? 0}/${v.namedTurnCount} turns changed canon-named paths without a query${unknown(v.queryUnknownTurnCount)}`;
+  const selected = (v.governedTurnCount ?? 0) + (v.missedUnknownTurnCount ?? 0);
+  return selected === 0
+    ? query
+    : `${query}; ${v.missedTurnCount ?? 0}/${v.governedTurnCount ?? 0} turns missed the canon they selected${unknown(v.missedUnknownTurnCount)}`;
 }
 
 /**
@@ -123,7 +154,7 @@ export function formatRepositoryHealth(
           ? ", never shown"
           : ", reporting unknown";
     lines.push(
-      `Lervo health: a knowledge stop lasted ${duration(v.ageMilliseconds)}${reporting}; resident.`,
+      `Lervo health: a knowledge stop in the last seven days lasted ${duration(v.ageMilliseconds)}${reporting}; resident.`,
     );
   }
   if (m.freshness.status === "gap" && m.freshness.value !== null)
@@ -159,12 +190,13 @@ export function formatRepositoryHealth(
       v.replay == null
         ? ""
         : `; replay of ${v.replay.caseCount} past changes: recall ${percent(v.replay.recall)}, precision ${percent(v.replay.precision)}`;
-    const missed =
-      v.governedTurnCount === undefined || v.governedTurnCount === 0
+    const missed = governanceGap(v);
+    const named =
+      v.codePathCount === undefined || v.codePathCount === 0
         ? ""
-        : `; ${v.missedTurnCount}/${v.governedTurnCount} changing turns missed governing canon`;
+        : `; ${v.namedPathCount}/${v.codePathCount} changed code paths named by canon`;
     lines.push(
-      `Lervo health: Find unproven in 7d (${terminal}${injected}; ${v.referencedCount} managed references${missed}${replay}); context preparer.`,
+      `Lervo health: Find unproven in 7d (${terminal}${injected}; ${v.referencedCount} managed references${missed}${named}${replay}); context preparer.`,
     );
   }
   const unknown = Object.entries(m)

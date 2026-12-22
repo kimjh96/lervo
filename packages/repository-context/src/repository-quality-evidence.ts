@@ -10,7 +10,11 @@ import {
   MAX_CONTEXT_SOURCE_BYTES,
 } from "@lervo/context";
 import { canonicalHash } from "@lervo/search";
-import type { ContextQualityEvidence, ContextQualityRequest } from "@lervo/schemas";
+import {
+  MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS,
+  type ContextQualityEvidence,
+  type ContextQualityRequest,
+} from "@lervo/schemas";
 
 export interface QualityCandidate {
   path: string;
@@ -41,6 +45,7 @@ export async function prepareRepositoryQualityEvidence(input: {
     targetDigest: canonicalHash(request.task),
     maximumBytes: input.instructionMaximumBytes,
   });
+  const prepared = new Set(instructions.preparedPaths);
   const sources: ContextQualitySourceBytes[] = [];
   const sections: ContextQualityEvidence["sections"] = [];
   const obligations: ContextQualityEvidence["obligations"] = [];
@@ -67,7 +72,7 @@ export async function prepareRepositoryQualityEvidence(input: {
       verificationDefinition: "manual_source_review_v1",
     });
     // Native instruction loading belongs to the provider. Only bodies actually packed here count.
-    if (isGeneratedInstructionPath(source.path) && instructions.preparedPaths.includes(source.path))
+    if (isGeneratedInstructionPath(source.path) && prepared.has(source.path))
       sections.push({
         sourceId,
         sourceHash: source.contentHash,
@@ -82,8 +87,10 @@ export async function prepareRepositoryQualityEvidence(input: {
   }
   let remaining = input.evidenceMaximumBytes;
   const passages: QualityPassage[] = [];
+  // Evidence takes what the observation's bound leaves after every instruction (ADR-0819).
+  const bound = MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS;
   for (const candidate of input.candidates) {
-    if (sources.length >= 64 || sections.length >= 64) break;
+    if (sources.length >= bound || sections.length >= bound) break;
     const sourceId = documentIdForPath(candidate.path);
     if (sources.some((source) => source.sourceId === sourceId)) continue;
     const bytes = await readRepositoryFile(input.root, candidate.path, MAX_CONTEXT_SOURCE_BYTES);
@@ -93,7 +100,7 @@ export async function prepareRepositoryQualityEvidence(input: {
       query: request.projectedQueries.join(" "),
       maximumBytes: Math.max(0, remaining),
     });
-    if (!selected || sections.length + selected.sections.length > 64) continue;
+    if (!selected || sections.length + selected.sections.length > bound) continue;
     const exact = selected.sections.map((section) => ({
       ...section,
       sourceId,

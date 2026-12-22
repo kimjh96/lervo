@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-06
 Amends: [ADR-0675](../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md) (the foreground share's spacing), [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md) (a captured rule's wait), [background convergence admission](../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md)
+Amended by: [ADR-0769](0769-place-an-owner-rules-enforcement-outside-the-foreground-share.md)
 Related: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope)
 
 ## Context

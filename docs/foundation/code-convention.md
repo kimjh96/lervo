@@ -1,15 +1,27 @@
 # Code convention
 
 Status: `active`
-As of: 2026-12-08
+As of: 2026-12-09
 
-This convention governs implementation and review. Before editing and completion, assess touched modules against its responsibility and splitting rules. Automated quality, architecture, type, and test gates support but do not replace structural review.
+This convention governs implementation and review. Before editing and completion, assess touched modules against the topic documents below. Automated quality, architecture, type, and test gates support but do not replace structural review.
+
+Each topic document states checkable obligations. Every obligation carries a wrong and a right example taken from a review finding that recurred in this repository, so a reviewer can point at the obligation and the author can see the shape the finding asks for. A topic is added the same way when another review finding recurs.
+
+| Topic                                                                         | What it decides                                                                |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| [Folder and module structure](code-convention/folder-and-module-structure.md) | Where code lives, when a module splits, and how repository state stays bounded |
+| [Separation of concerns](code-convention/separation-of-concerns.md)           | Which layer owns a decision, an effect, a translation, or a representation     |
+| [Encapsulation and public surfaces](code-convention/encapsulation.md)         | What a module or package exposes and what callers may reach                    |
+| [Design patterns](code-convention/design-patterns.md)                         | When a port, adapter, strategy, or named variant is right, and when not        |
+| [No patchwork or hardcoding](code-convention/no-patchwork-or-hardcoding.md)   | Solving the general problem instead of adding one case per observed failure    |
+
+The [Lervo ADE convention](ade-convention.md) extends this convention for the ADE's Rust session host and React interface.
+
+## Gates
 
 Production modules of at least 400 lines require exact-content review in `scripts/code-convention-reviews.json`. A new, changed, or no-longer-large module fails `pnpm code-convention:check` until reviewed again. A module whose statements, as the TypeScript parser reads them, are all re-exports (`export … from "…"`) of a relative path that never climbs above the repository root, so it stays inside whatever the checkout's directory is named, resolved as a URL the way Node resolves it (`%2e%2e` is `..` and `\` is `/`), or of a package by name needs no review: it holds no logic for a review to judge, and the check proves that on every run, so one import, declaration, local export, import attribute, syntax error, or specifier that is a URL, an absolute path, a subpath import, or a path that climbs above the repository root, even one that names its way back in, brings the review back. Its exact-content hash would otherwise be the one line every pair of parallel changes to a package surface conflicts on. The registry is not a debt allowlist: fix confirmed responsibility violations before recording a cohesive module, and never update a content hash without repeating the review.
 
 A named production function longer than 150 lines also fails `pnpm code-convention:check`, unless `scripts/quality/function-length-baseline.json` lists it at no fewer lines. The baseline only shrinks: a listed function may not grow, a shortened one must lower or drop its entry (`node scripts/quality/check-function-length.mjs --write`), and a new long function is split instead of listed. A module under the 400-line review can still hide one function that holds its whole flow; this catches that.
-
-The [Lervo ADE convention](ade-convention.md) extends this convention for the ADE's Rust session host and React interface.
 
 ## Design priorities
 
@@ -21,63 +33,7 @@ Apply these priorities in order:
 4. Reuse a stable concept only when current code proves it is shared.
 5. Optimize measured bottlenecks without weakening earlier priorities.
 
-Prefer explicit names and data flow over abbreviations, hidden conventions, or reconstructed control flow. Shorter code is not simpler when it conceals ownership, failures, or side effects.
-
-## Responsibilities and boundaries
-
-Each module needs one cohesive responsibility and primary reason to change. Separate behavior whose policy owners, failure meanings, data lifecycles, or external systems change independently.
-
-- Entrypoints parse input, invoke application behavior, translate results, and select exit status. Dedicated modules own validation, domain decisions, persistence, rendering, and provider behavior.
-- Domain code owns invariants and decisions. It must not depend on CLI, HTTP, filesystem, database, Codex, or Claude details.
-- Orchestration composes domain behavior and ports. It may sequence effects but must not duplicate adapter policy or hide domain decisions in callbacks.
-- Each adapter owns one external boundary and translates native inputs, outputs, and failures into common contracts. Provider-specific behavior ends at provider adapters.
-- Persistence owns storage mechanics, not product policy. Rendering owns representation, not mutation or authorization.
-- Separate pure evaluation and rendering from mutation. Shared helpers must not make dry-run or plan paths effectful.
-
-Do not collect unrelated behavior in generic `manager`, `service`, `helper`, or `utils` modules. Name modules for their responsibility; names requiring unrelated nouns usually indicate an overly broad boundary.
-
-## Colocation and public surfaces
-
-Keep implementations, private types, constants, and focused tests near their owning responsibility. Promote code to shared modules or packages only when multiple current callers share its semantics and lifecycle.
-
-- Expose only the smallest stable public package surface consumers need. Do not export symbols solely for internal tests or neighboring implementations.
-- Import through public package contracts, never another package's internal paths.
-- Facades and barrels may provide stable entry surfaces but must not contain business logic or create circular dependencies.
-- Keep shared types with the defining contract. Do not create global type or constant collections merely for reuse.
-- Create directories with their first real artifact, not as speculative hierarchies.
-
-Prefer local duplication to premature abstraction. Extract only when current callers need the same invariant and accept the same change lifecycle; similar syntax is insufficient.
-
-## Module splitting
-
-File length is a review signal, not a target. Split independently understandable responsibilities even in short modules. Review for splitting when:
-
-- parsing or transport handling mixes with domain decisions;
-- pure evaluation or rendering mixes with filesystem, network, database, process, or event mutation;
-- one module integrates multiple external systems;
-- unrelated policy changes repeatedly touch the same file;
-- tests need distinct fixture families or extensive mocks for independent behavior;
-- an entrypoint is no longer a short composition of named operations;
-- a source file reaches 400 lines and has another listed signal.
-
-When at least two semantic signals exist, separate them in the current change if touched behavior can move without changing its contract. If extraction would materially increase delivery risk, record one bounded follow-up naming the exact responsibility and verification; never leave a generic refactoring note.
-
-Split by responsibility, not line ranges. Preserve a stable facade when callers or scripts depend on its path, moving implementation behind it. Length alone does not require splitting declarative schemas, fixtures, protocol catalogs, or generated sources, but keep their consuming logic separate.
-
-## Extension and maintenance
-
-Prefer bounded implementations behind existing ports or strategies over provider, storage, or transport branches in core logic. Add abstractions only for a current variation or contract.
-
-Repository-authored state must have bounded growth and retention. Do not append indefinitely to one file or replace that pattern with one file per event, run, release, date, or version in a single directory. When the working tree needs a current projection, keep it bounded. Store durable history in an existing canonical system such as Git, an event store, or an explicitly retained external release record. Define compaction or pruning before introducing any collection whose cardinality can grow with operation count. Tests and fixtures may use bounded collections owned by their test lifecycle.
-
-- Dependencies flow from applications and adapters toward domain contracts. Core packages never import provider adapters or application entrypoints.
-- Pass dependencies explicitly at composition boundaries. Avoid mutable process-wide singletons and helpers that invisibly read time, randomness, environment, filesystem, or network state.
-- Model behavioral variation with named values or strategies, not accumulating booleans with undocumented combinations.
-- Keep one authoritative implementation of each invariant. Adapters may translate but not redefine it.
-- Preserve typed, stable failure meanings across boundaries. Translate failures where sufficient context exists; do not swallow them or collapse distinct states into a generic error.
-- Prefer additive, backward-compatible stable-contract changes. Remove or reshape a contract only when callers, migration, documentation, and verification are in scope.
-
-Begin performance work with a reproducible observation. Optimize the measured phase, retain a clear baseline or differential comparison where practical, and preserve determinism and boundary clarity.
+Prefer explicit names and data flow over abbreviations, hidden conventions, or reconstructed control flow. Shorter code is not simpler when it conceals ownership, failures, or side effects. Begin performance work with a reproducible observation. Optimize the measured phase, retain a clear baseline or differential comparison where practical, and preserve determinism and boundary clarity.
 
 ## Testability
 
@@ -99,16 +55,17 @@ Do not narrate code, retain change history, or substitute comments for abstracti
 
 ## Review checklist
 
-Before completing a source change, confirm:
+Before completing a source change, confirm each item. An item names the topic obligations it checks.
 
-1. Every touched module has a cohesive owner and primary reason to change.
-2. Domain policy, orchestration, I/O, provider translation, and rendering are not accidentally coupled.
-3. Entrypoints and public facades remain short and contain no independent implementation concern.
-4. Dependencies follow package direction; external effects cross explicit ports or adapters.
-5. Growing files were assessed against split signals, with bounded recorded deferrals.
-6. Every public export, abstraction, configuration item, and comment is currently necessary.
-7. Focused tests cover changed decisions and failure mappings, and relevant suites execute them.
-8. Measured performance, privacy, telemetry, documentation, and migration contracts remain true.
+1. Every touched module has one responsibility, a module that gained a second one split in this change or has one bounded follow-up, and a path that callers depend on stays a facade (structure S1 and S2).
+2. Every collection the change grows with operations has a stated bound and pruning (structure S3).
+3. Entrypoints and views compose, pure evaluation stays free of effects, and provider-specific behavior ends at its adapter (separation C1 to C3).
+4. Each invariant has one authoritative implementation, and distinct failure meanings survive every boundary (separation C4 and C5).
+5. Callers reach another feature or package only through its narrowest entry, compose its components instead of copying them, every public export is necessary, and no surface widens for tests (encapsulation E1 to E3).
+6. Dependencies follow package direction, external systems sit behind ports, every strategy answers variants that exist now, decisions cross boundaries as typed fields, and no abstraction outlives its last caller (patterns P1 to P4).
+7. The change fixes the general cause, not the observed instance: no guard matches the text of a command, no check predicts what it can observe, no semantics of an external system is imitated by hand, nothing unrecognized passes silently, and each value is named once (patchwork H1 to H5).
+8. Focused tests cover changed decisions and failure mappings, and relevant suites execute them.
+9. Every comment and configuration item is currently necessary, and measured performance, privacy, telemetry, documentation, and migration contracts remain true.
 
 ## Automated quality and formatting
 

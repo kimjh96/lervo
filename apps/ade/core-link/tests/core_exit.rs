@@ -262,8 +262,10 @@ async fn counts_the_turns_that_hold_a_swapped_process_and_not_their_requests() {
         pinned: 0,
         waiting: 0,
     };
-    // A turn runs on the first process when the installed CLI changes: one turn holds it.
+    // A turn streams a message on the first process when the installed CLI changes: one turn
+    // holds it.
     decoder.send("hi").await;
+    decoder.output(b"stream\n").await;
     upgrade();
     assert!(!resident.core.follow_install().await);
     assert_eq!(swaps(), [swapped(2, 1)]);
@@ -341,4 +343,45 @@ fn replace(program: &std::path::Path, text: &str) {
     assert!(copied.success());
     std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::rename(&staged, program).unwrap();
+}
+
+/// A resident process that cannot start, as when the session host has no login `PATH`
+/// (2026-12-21, pli_1ba304e2), is logged with why and fails with that reason, not as a bare
+/// unreachable core.
+#[tokio::test]
+async fn logs_why_a_resident_process_could_not_be_started_and_fails_with_it() {
+    let directory =
+        std::env::temp_dir().join(format!("lervo-core-not-started-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let not_runnable = directory.join("lervo");
+    std::fs::write(&not_runnable, "#!/bin/sh\n").unwrap();
+    for (program, cause) in [
+        (
+            directory.join("missing").display().to_string(),
+            "core_program_not_found",
+        ),
+        (not_runnable.display().to_string(), "core_program_denied"),
+    ] {
+        let core = CoreLink::new(program.clone(), Vec::new()).unwrap();
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::clone(&reports);
+        core.report_to(Arc::new(move |report| kept.lock().unwrap().push(report)));
+        let failure = core
+            .command("workspace.list", Map::new())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(failure.code, FailureCode::ApplicationUnavailable);
+        assert_eq!(failure.reason, Some(cause));
+        assert_eq!(
+            reports.lock().unwrap().as_slice(),
+            [CoreReport::CoreNotStarted {
+                generation: 1,
+                program,
+                cause,
+            }]
+        );
+    }
+    let _ = std::fs::remove_dir_all(&directory);
 }

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -21,12 +21,17 @@ import {
   type WorkMove,
 } from "@lervo/repository-knowledge";
 import { moveWork, recordWorkCalled } from "@lervo/repository-knowledge-runtime";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
+import { withPrivateFileLock } from "../src/private-file-lock.js";
+import { watchAbandonedTerminalWork } from "../src/terminal-abandoned-work.js";
 import { answerKnowledgeHook } from "../src/terminal-knowledge-hooks.js";
-import { workChangeOf } from "../src/terminal-work-change.js";
+import { answerLimit } from "../src/terminal-knowledge-reading.js";
+import { keepAnswerWords } from "../src/work-answer-words.js";
+import { workChangeBeforeTool, workChangeOf } from "../src/terminal-work-change.js";
+import { WorkOffers, workOffersDirectory } from "../src/work-turn-offers.js";
 import { storeRepository } from "./knowledge-store-fixture.js";
 
 const now = "2026-12-03T04:00:00.000Z";
@@ -175,12 +180,14 @@ describe("the pre-tool hook's line of changed work", () => {
     try {
       const move = moveWork(storage, decide, { now });
       if (!move.ok) throw new Error(move.code);
+      return move;
     } finally {
       await storage.close();
     }
   }
 
-  it("names the record somebody dropped at the next tool call, once", async () => {
+  /** Haru's session runs the turn for the work Yuna gave it; each tool call runs its hook. */
+  async function haruRunning() {
     const state = await mkdtemp(resolve(tmpdir(), "lervo-work-change-state-"));
     directories.push(state);
     process.env.LERVO_USER_STATE_DIRECTORY = state;
@@ -230,16 +237,18 @@ describe("the pre-tool hook's line of changed work", () => {
     } finally {
       await storage.close();
     }
-    const toolCall = async () => {
+    /** Haru's next tool call, or its subagent's when one is named. */
+    const toolCall = async (subagentId?: string) => {
       const out: string[] = [];
       await answerKnowledgeHook(
         {
           event: "PreToolUse",
           providerSessionId: SESSION,
           toolName: "Bash",
-          toolInput: { command: "git status" },
+          toolInput: { command: "ls" },
           toolUseId: null,
           workingDirectory: checkout,
+          ...(subagentId === undefined ? {} : { subagentId }),
         },
         "claude",
         { cwd: checkout, stdout: (line) => out.push(line) },
@@ -247,10 +256,303 @@ describe("the pre-tool hook's line of changed work", () => {
       );
       return out.join("");
     };
+    return { checkout, toolCall };
+  }
+
+  it("names the record somebody dropped at the next tool call, once", async () => {
+    const { checkout, toolCall } = await haruRunning();
     const line = `${work} \\"Merge the branch\\": ${yuna.agentId} dropped it; stop working on it.`;
     expect(await toolCall()).not.toContain(work);
     await change(checkout, (ledger) => dropWork(ledger, { itemId: work, by: yuna, aside: false }));
     expect(await toolCall()).toContain(line);
     expect(await toolCall()).not.toContain(work);
+  });
+
+  // pli_e6d6146a: a call the core offered the running turn is told at its next tool call.
+  const side = "pli_000000000000000000000003";
+  const HEAD =
+    "Lervo work came to you while this turn runs; it is yours as if Lervo had called you after the turn:";
+  const CALL = "The text Haru's next turn would start with.";
+  const sideCall = { itemId: side, revision: 3, shown: [{ itemId: work, revision: 1 }] };
+  const other = "pli_000000000000000000000004";
+
+  /**
+   * While the turn runs, Yuna answers the question Haru asked on another record of its own: the
+   * answer calls Haru, and is also a change to Haru's other records.
+   */
+  async function answerSide(
+    checkout: string,
+    itemId = side,
+    title = "Check the release",
+    words: string | null = null,
+  ): Promise<void> {
+    await change(checkout, (ledger) =>
+      assignWork(ledger, {
+        itemId,
+        by: yuna,
+        to: haru,
+        parentId: null,
+        title,
+        doneWhen: "It is checked",
+        after: [],
+        now,
+      }),
+    );
+    await change(checkout, (ledger) => askWork(ledger, { itemId, by: haru, to: yuna }));
+    const move = await change(checkout, (ledger) => returnWork(ledger, { itemId, by: yuna }));
+    if (words !== null) expect(await keepAnswerWords(words, { move, by: yuna, at: now })).toBe("");
+  }
+
+  /** The core offers the call for it to Haru's running turn. */
+  async function offerSide(): Promise<WorkOffers> {
+    const offers = new WorkOffers();
+    expect(await offers.offer(session, { ...sideCall, text: CALL, offeredAt: now })).toBe(true);
+    return offers;
+  }
+
+  it("names the answer on another record when no call was offered for it", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    const told = await toolCall();
+    expect(told).toContain(side);
+    expect(told).not.toContain(HEAD);
+  });
+
+  it("tells an offered call first, once, in place of its record's line elsewhere", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    const offers = await offerSide();
+    await change(checkout, (ledger) => dropWork(ledger, { itemId: work, by: yuna, aside: false }));
+    const told = await toolCall();
+    expect(told.indexOf(HEAD)).toBeGreaterThan(-1);
+    expect(told.indexOf(CALL)).toBeGreaterThan(told.indexOf(HEAD));
+    expect(told.indexOf(`${work} \\"Merge the branch\\"`)).toBeGreaterThan(told.indexOf(CALL));
+    expect(told).not.toContain(side);
+    expect(await toolCall()).not.toContain(CALL);
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
+  });
+
+  // Bora on #1714: Haru never sees what its subagent's call is told.
+  it("tells a subagent's tool call nothing and leaves it all for Haru's own next call", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    const offers = await offerSide();
+    await change(checkout, (ledger) => dropWork(ledger, { itemId: work, by: yuna, aside: false }));
+    const bySubagent = await toolCall("a1b2");
+    expect(bySubagent).not.toContain(CALL);
+    expect(bySubagent).not.toContain(work);
+    expect(await offers.told(session)).toEqual([]);
+    expect(await offers.has(session, sideCall)).toBe(true);
+    const own = await toolCall();
+    expect(own).toContain(CALL);
+    expect(own).toContain(`${work} \\"Merge the branch\\"`);
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
+  });
+
+  it("drops an offered call the records left behind; its record calls anew", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    const offers = await offerSide();
+    await change(checkout, (ledger) => dropWork(ledger, { itemId: side, by: yuna, aside: true }));
+    expect(await toolCall()).not.toContain(CALL);
+    expect(await offers.told(session)).toEqual([]);
+    expect(await offers.has(session, sideCall)).toBe(false);
+  });
+
+  it("takes no call past the hook's deadline; the next tool call takes it", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    // The ledger is read to its end here, so the late call below still reads it.
+    await toolCall();
+    const offers = await offerSide();
+    const late = await workChangeBeforeTool({
+      evidenceRoot: checkout,
+      provider: "claude",
+      providerSessionId: SESSION,
+      agent: { agentId: haru.agentId, conversationId: room },
+      deadlineMs: performance.now() - 1,
+      now: new Date(now),
+    });
+    expect(late?.text ?? "").not.toContain(CALL);
+    expect(await offers.told(session)).toEqual([]);
+    expect(await toolCall()).toContain(CALL);
+  });
+
+  // Orin on #1714: a take that waited for the offers' lock past the hook's deadline kept the call
+  // as told after the hook had answered without it, and nothing told it again.
+  it("takes no call while the offers' lock outlasts the hook's budget; the next tool call does", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = await offerSide();
+    const file = (await readdir(workOffersDirectory())).find((name) => name.endsWith(".json"));
+    let release!: () => void;
+    const held = new Promise<void>((done) => (release = done));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((done) => (locked = done));
+    const holder = withPrivateFileLock(resolve(workOffersDirectory(), file!), async () => {
+      locked();
+      await held;
+    });
+    await isLocked;
+    expect(await toolCall()).not.toContain(CALL);
+    // Freed within the lock's own two seconds, so a take still waiting for it would take the call.
+    release();
+    await holder;
+    await new Promise((done) => setTimeout(done, 300));
+    expect(await offers.told(session)).toEqual([]);
+    expect(await toolCall()).toContain(CALL);
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
+  }, 15_000);
+
+  // pli_fe059a9c: the deadline's timer can fire before `performance.now()` reaches the deadline, so
+  // a take that got the offers' file then could finish after the hook answered without the call,
+  // and kept it taken: no later tool call of the turn told it.
+  it("puts back a call its take kept after the hook answered without it; the next tool call tells it", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = await offerSide();
+    const take = WorkOffers.prototype.take;
+    let answered!: () => void;
+    const out = new Promise<void>((done) => (answered = done));
+    // The take keeps the call, then finishes only once the hook answered without it.
+    const late = vi.spyOn(WorkOffers.prototype, "take").mockImplementationOnce(async function (
+      this: WorkOffers,
+      ...args
+    ) {
+      const taken = await take.apply(this, args);
+      await out;
+      return taken;
+    });
+    const abandoned: Promise<unknown>[] = [];
+    watchAbandonedTerminalWork((running) => abandoned.push(running));
+    try {
+      expect(await toolCall()).not.toContain(CALL);
+    } finally {
+      watchAbandonedTerminalWork(null);
+      late.mockRestore();
+    }
+    answered();
+    await Promise.allSettled(abandoned);
+    expect(abandoned.length).toBeGreaterThan(0);
+    expect(await offers.told(session)).toEqual([]);
+    expect(await toolCall()).toContain(CALL);
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
+  }, 15_000);
+
+  /** Haru's next lines, read with the room the hook's answer leaves them. */
+  function linesWithin(checkout: string, characters: number) {
+    return workChangeBeforeTool({
+      evidenceRoot: checkout,
+      provider: "claude",
+      providerSessionId: SESSION,
+      agent: { agentId: haru.agentId, conversationId: room },
+      now: new Date(now),
+      room: characters,
+    });
+  }
+
+  // Orin on #1714 (pli_88758379): a call longer than the room the answer had left was kept as told,
+  // though the provider showed only a preview of it.
+  it("takes a call only while it fits the room, to the character", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = await offerSide();
+    const fits = HEAD.length + 2 + CALL.length;
+    expect(await linesWithin(checkout, fits - 1)).toBeNull();
+    expect(await offers.has(session, sideCall)).toBe(true);
+    const lines = await linesWithin(checkout, fits);
+    expect(lines?.text).toBe(`${HEAD}\n\n${CALL}`);
+    await lines!.shown();
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
+  });
+
+  it("counts the turn's own line before the calls take the room", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = await offerSide();
+    await change(checkout, (ledger) => dropWork(ledger, { itemId: work, by: yuna, aside: false }));
+    const lines = await linesWithin(checkout, HEAD.length + 2 + CALL.length);
+    expect(lines?.text).toContain(`${work} "Merge the branch"`);
+    expect(lines?.text).not.toContain(CALL);
+    await lines!.shown();
+    expect(await offers.told(session)).toEqual([]);
+    expect(await offers.has(session, sideCall)).toBe(true);
+  });
+
+  // Orin on #1714 (pli_c433965c): the room was counted with the other records' list whole, but the
+  // text was made without the called record, and the list shows only its last lines: the line it
+  // hid behind the called one then showed, and the text outgrew the room.
+  it("counts the other records' list as the call leaves it, with the line it no longer hides", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    const WORDS = `${"답".repeat(3_000)}END-OF-ANSWER`;
+    await answerSide(checkout, "pli_000000000000000000000010", "Read the long answer", WORDS);
+    for (const n of [1, 2, 3, 4, 5])
+      await answerSide(checkout, `pli_00000000000000000000001${n}`, `Check part ${n}`);
+    await answerSide(checkout);
+    const offers = await offerSide();
+    const characters = 2_000;
+    const lines = await linesWithin(checkout, characters);
+    expect(lines?.text).toContain("earlier changes are not listed");
+    expect(lines?.text).not.toContain(CALL);
+    expect(lines?.text).not.toContain("END-OF-ANSWER");
+    expect(lines!.text.length).toBeLessThanOrEqual(characters);
+    await lines!.shown();
+    expect(await offers.told(session)).toEqual([]);
+    expect(await offers.has(session, sideCall)).toBe(true);
+  });
+
+  it("leaves a call longer than the provider's limit for after the turn, and tells the rest", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await answerSide(checkout, other, "Check the notes");
+    await toolCall();
+    const offers = new WorkOffers();
+    const long = { ...sideCall, itemId: other, shown: [] };
+    const LONG = `${"가".repeat(answerLimit("claude") + 1)}END-OF-CALL`;
+    expect(await offers.offer(session, { ...long, text: LONG, offeredAt: now })).toBe(true);
+    expect(await offers.offer(session, { ...sideCall, text: CALL, offeredAt: now })).toBe(true);
+    const told = JSON.parse(await toolCall()).hookSpecificOutput.additionalContext as string;
+    expect(told.length).toBeLessThanOrEqual(answerLimit("claude"));
+    expect(told).not.toContain("END-OF-CALL");
+    expect(told).toContain(CALL);
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
+    expect(await offers.has(session, long)).toBe(true);
+    expect(await toolCall()).not.toContain("END-OF-CALL");
+  });
+
+  it("keeps a taken call as told only once the answer that tells it is out", async () => {
+    const { checkout, toolCall } = await haruRunning();
+    await toolCall();
+    await answerSide(checkout);
+    await toolCall();
+    const offers = await offerSide();
+    const lines = await workChangeBeforeTool({
+      evidenceRoot: checkout,
+      provider: "claude",
+      providerSessionId: SESSION,
+      agent: { agentId: haru.agentId, conversationId: room },
+      now: new Date(now),
+    });
+    expect(lines?.text).toContain(CALL);
+    // Its answer never went out: no later tool call tells it, and the turn's end calls it anew.
+    expect(await offers.told(session)).toEqual([]);
+    expect(await toolCall()).not.toContain(CALL);
+    await lines!.shown();
+    expect(await offers.told(session)).toEqual([{ ...sideCall, toldAt: now }]);
   });
 });

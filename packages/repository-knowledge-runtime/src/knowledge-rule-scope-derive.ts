@@ -49,8 +49,8 @@ export interface KnowledgeRuleScopeOutcome {
 /**
  * Where one rule's derivation stands. `awaiting_check`: the proposal is in, but its check could
  * not run yet; the caller keeps the proposal and passes it back, so the check runs on a later
- * call without proposing again. The resident gives a cycle one provider call, so a rule that needs
- * a check takes two cycles. `waiting`: the proposal call was deferred or failed.
+ * call without proposing again. The resident gives a cycle's owner-turn work one provider call, so a
+ * rule that needs a check takes two cycles. `waiting`: the proposal call was deferred or failed.
  */
 export type KnowledgeRuleScopeStep =
   | { status: "decided"; outcome: KnowledgeRuleScopeOutcome }

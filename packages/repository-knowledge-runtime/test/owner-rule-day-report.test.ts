@@ -68,35 +68,42 @@ const profile = (
   ...extra,
 });
 
+const NO_SCOPE: ReportedRule["scope"] = { paths: [], roles: [], phases: [], actions: [] };
+
 const rules: ReportedRule[] = [
   {
     ruleId: "rule_language",
     title: "Conversation language",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([{ point: "turn_words", check: "the turn judge at Stop" }]),
   },
   {
     ruleId: "rule_product",
     title: "A product rule",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([{ point: "review", check: "" }], { noMechanism: ["ci"] }),
   },
   {
     ruleId: "rule_watch",
     title: "Watching checks is allowed",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([], { none: "permission" }),
   },
   {
     ruleId: "rule_reviews",
     title: "Reviews stay in the Lervo record",
     state: "active",
-    enforcement: profile([{ point: "tool_call", check: "deny github_review" }]),
+    scope: NO_SCOPE,
+    enforcement: profile([{ point: "tool_call", check: "deny path ~/orca" }]),
   },
   {
     ruleId: "rule_codex",
     title: "Codex only reviews",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([
       { point: "tool_call", check: "" },
       { point: "work_record", check: "deny codex_implementation" },
@@ -106,32 +113,35 @@ const rules: ReportedRule[] = [
     ruleId: "rule_moves",
     title: "A move check that names no denial",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([{ point: "work_record", check: "assign checks the receiver" }]),
   },
   {
     ruleId: "rule_told",
     title: "Told at the call",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([{ point: "tool_call", check: "before gh pr create" }]),
   },
   {
     ruleId: "rule_ci",
     title: "Pull request titles follow the convention",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([
       { point: "ci", check: ".github/workflows/commit-convention.yml#commitlint (title)" },
       { point: "ci", check: "a check that names no job" },
     ]),
   },
-  { ruleId: "rule_new", title: "A rule with no profile", state: "active" },
-  { ruleId: "rule_gone", title: "Superseded", state: "superseded" },
-  { ruleId: "rule_retired", title: "Retired", state: "retired" },
+  { ruleId: "rule_new", title: "A rule with no profile", state: "active", scope: NO_SCOPE },
+  { ruleId: "rule_gone", title: "Superseded", state: "superseded", scope: NO_SCOPE },
+  { ruleId: "rule_retired", title: "Retired", state: "retired", scope: NO_SCOPE },
 ];
 
 const refused = (
   ruleId: string,
   at: string,
-  check = "deny github_review",
+  check = "deny path ~/orca",
   point: OwnerRulePointResult["point"] = "tool_call",
   outcome: OwnerRulePointResult["outcome"] = "refused",
 ): OwnerRulePointResult => ({
@@ -181,7 +191,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
           refused("rule_reviews", "2026-12-06T01:00:00.000Z"),
           refused("rule_reviews", "2026-12-06T02:00:00.000Z"),
           // A refusal by a check the profile no longer names is not this point's.
-          refused("rule_reviews", "2026-12-06T03:00:00.000Z", "deny pull_request_title"),
+          refused("rule_reviews", "2026-12-06T03:00:00.000Z", "deny path ~/old"),
           refused("rule_told", "2026-12-06T04:00:00.000Z", "before gh pr create"),
           refused(
             "rule_codex",
@@ -322,6 +332,31 @@ describe("the daily owner rule report (ADR-0743)", () => {
     });
   });
 
+  it("shows a rule whose profile leaves a scope action with no point as scope_uncovered (ADR-0852)", () => {
+    const words = profile([{ point: "turn_words", check: "the turn that reports a fix" }]);
+    const row = (actions: ReportedRule["scope"]["actions"]) =>
+      ownerRuleDayReport({
+        day: "2026-12-06",
+        entries: [],
+        rules: [
+          {
+            ruleId: "rule_edit",
+            title: "Fix where the invariant lives",
+            state: "active",
+            scope: { ...NO_SCOPE, actions },
+            enforcement: words,
+          },
+        ],
+        unreadable: [],
+        pointResults: "unreadable",
+        now,
+      }).rules.find((entry) => entry.ruleId === "rule_edit")?.unenforced;
+    // The same profile is shown as checked for the actions its point sees, and as
+    // scope_uncovered once the scope names an action it does not (review of #1931).
+    expect(row(["assign"])).toBeNull();
+    expect(row(["assign", "edit"])).toBe("scope_uncovered");
+  });
+
   it("never shows a count of results it could not read", () => {
     const report = ownerRuleDayReport({
       day: "2026-12-06",
@@ -335,7 +370,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
     expect(report.rules.find((row) => row.ruleId === "rule_reviews")?.points).toEqual([
       {
         point: "tool_call",
-        check: "deny github_review",
+        check: "deny path ~/orca",
         counted: false,
         refused: null,
         note: "results could not be read",
@@ -446,6 +481,102 @@ describe("the daily owner rule report (ADR-0743)", () => {
     ).toEqual({ status: "present", day: "2026-12-06" });
     expect(read).toHaveBeenCalledTimes(1);
     expect(await readFile(path, "utf8")).toBe(bytes);
+  });
+
+  it("waits for a check that may still finish late before it counts the day's actions (ADR-0855)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
+    roots.push(root);
+    await writeTurnJudgments(
+      root,
+      [entry("t1", "2026-12-06T10:00:00.000Z", [result("rule_language", "kept")])],
+      { now, waitMs: 1000 },
+    );
+    const read = vi.fn(async () => ({ rules, unreadable: [] }));
+    const actionChecks = vi.fn(async (window: { afterSeq: number }) => ({
+      records: [
+        {
+          occurredAt: "2026-12-06T23:58:00.000Z",
+          sessionDigest: "sha256:session",
+          checkoutDigest: hash("c"),
+          action: "commit",
+          enforcementPoint: "provider_hook",
+          outcome: "failed_open" as const,
+          failedOpenCause: "deadline" as const,
+          lateOutcome: null,
+          checkId: "chk_1",
+        },
+        {
+          occurredAt: "2026-12-07T00:01:00.000Z",
+          sessionDigest: "sha256:session",
+          checkoutDigest: hash("c"),
+          action: "commit",
+          enforcementPoint: "provider_hook",
+          outcome: "failed_open" as const,
+          failedOpenCause: "deadline" as const,
+          lateOutcome: "held" as const,
+          checkId: "chk_1",
+        },
+      ],
+      afterSeq: window.afterSeq,
+      throughSeq: 2,
+    }));
+    const early = new Date("2026-12-07T00:05:00.000Z");
+    expect(
+      await runOwnerRuleDayReportCycle({ root, now: early, rules: read, actionChecks }),
+    ).toEqual({ status: "waiting", day: "2026-12-06", until: "2026-12-07T00:10:00.000Z" });
+    expect(read).not.toHaveBeenCalled();
+    expect(actionChecks).not.toHaveBeenCalled();
+    expect(await readOwnerRuleDayReport(root, "2026-12-06")).toBeNull();
+
+    const ci = vi.fn(async () => ({ status: "read" as const, results: 0, unresolved: [] }));
+    const cost = {
+      calls: { status: "absent" as const },
+      usage: { status: "read" as const, afterSeq: 0, throughSeq: 9 },
+      agents: [],
+    };
+    const judgmentCost = vi.fn(async () => cost);
+    expect(
+      await runOwnerRuleDayReportCycle({
+        root,
+        now,
+        rules: read,
+        ci,
+        actionChecks,
+        judgmentCost,
+      }),
+    ).toEqual({
+      status: "written",
+      day: "2026-12-06",
+      pruned: 0,
+    });
+    // Scanned before the CI read, so the report's read time bounds when the scan ran (Bora).
+    expect(actionChecks.mock.invocationCallOrder[0]).toBeLessThan(ci.mock.invocationCallOrder[0]!);
+    expect(actionChecks).toHaveBeenCalledWith({
+      from: "2026-12-05T23:50:00.000Z",
+      to: "2026-12-07T00:10:00.000Z",
+      afterSeq: 0,
+    });
+    // The usage scan bounds a later one the same way (ADR-0875).
+    expect(judgmentCost.mock.invocationCallOrder[0]).toBeLessThan(ci.mock.invocationCallOrder[0]!);
+    expect(judgmentCost).toHaveBeenCalledWith("2026-12-06", [
+      expect.objectContaining({ turnKey: "t1" }),
+    ]);
+    const written = await readOwnerRuleDayReport(root, "2026-12-06");
+    expect(written?.judgmentCost).toEqual(cost);
+    expect(written?.actionChecks).toMatchObject({
+      status: "read",
+      throughSeq: 2,
+      agents: [
+        {
+          agentId: "agt_noel",
+          actions: 1,
+          decidedInTime: 0,
+          missed: 1,
+          late: { allowed: 0, held: 1, unidentified: 0 },
+          neverFinished: 0,
+        },
+      ],
+    });
   });
 
   it("records the day's CI results for the rules in force before it counts them", async () => {

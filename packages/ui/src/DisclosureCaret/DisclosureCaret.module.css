@@ -10,11 +10,12 @@
   transition-duration: var(--motion-duration-enter);
 }
 
-.caret[data-closed="end"]:not([data-open]) {
+/* Closed toward the line's end. */
+.caret[data-turn="end-down"]:not([data-open]) {
   transform: rotate(-90deg);
 }
 
-.caret[data-closed="down"][data-open] {
+.caret[data-turn="down-up"][data-open] {
   transform: rotate(180deg);
 }
 

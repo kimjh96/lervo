@@ -14,6 +14,7 @@ import {
 
 import type * as eventIdentity from "./knowledge-store-event-identity.js";
 import { draft, type KnowledgeVersionEvent, type StoreDraft } from "./knowledge-store-events.js";
+import { readLedgerFoldFile, writeLedgerFoldFile } from "./knowledge-store-fold-file.js";
 import { storeMemo } from "./knowledge-store-memo.js";
 import {
   KnowledgeStoreError,
@@ -44,6 +45,12 @@ export {
 import { rebuildRepositoryRuleSetAfterWrite } from "./repository-rule-set-file.js";
 
 const PAGE = 500;
+/**
+ * How many ledger events a fold folds on past the fold kept beside the store before it replaces
+ * that one. A new process folds at most these from the store, and a write of the fold, which costs
+ * about what folding as many events does, comes once per that many.
+ */
+const FOLD_FILE_EVENTS = 256;
 const MAXIMUM_ITEM_BYTES = 64 * 1024;
 
 /** The store's ledger: its ledger events folded in sequence order, read in bounded pages. */
@@ -59,6 +66,8 @@ interface LedgerFold {
   ledger: KnowledgeStoreLedger;
   seq: number;
   eventHash: string | null;
+  /** The ledger events folded since the fold kept beside the store, or since the start. */
+  unkept: number;
 }
 
 /**
@@ -70,14 +79,31 @@ interface LedgerFold {
  */
 const folded = storeMemo<LedgerFold>();
 
-/** The ledger up to the store's newest ledger event, folded on from the store's last fold. */
+/**
+ * The ledger up to the store's newest ledger event, folded on from the store's last fold: the one
+ * this process kept, else the one kept beside the store (pli_6867c925), else none. A new process,
+ * as each Git-hook gate is, then folds only what came since the fold beside the store, not the
+ * store's whole history. That fold is replaced once a read folds `FOLD_FILE_EVENTS` past it.
+ */
 function readLedgerFold(storage: KnowledgeStoreStorage): LedgerFold {
-  const known = folded.get(storage);
-  const read =
+  const known = folded.get(storage) ?? keptBeside(storage);
+  let read =
     (known === undefined ? null : foldOn(storage, known)) ??
-    foldOn(storage, { ledger: foldKnowledgeStore([]), seq: 0, eventHash: null })!;
+    foldOn(storage, { ledger: foldKnowledgeStore([]), seq: 0, eventHash: null, unkept: 0 })!;
+  if (
+    read.unkept >= FOLD_FILE_EVENTS &&
+    storage.directory !== undefined &&
+    writeLedgerFoldFile(storage.directory, read)
+  )
+    read = { ...read, unkept: 0 };
   folded.set(storage, read);
   return read;
+}
+
+/** The fold kept beside a store with a directory, which `foldOn` checks against the store. */
+function keptBeside(storage: KnowledgeStoreStorage): LedgerFold | undefined {
+  const kept = storage.directory === undefined ? null : readLedgerFoldFile(storage.directory);
+  return kept === null ? undefined : { ...kept, unkept: 0 };
 }
 
 /**
@@ -111,7 +137,12 @@ function foldOn(storage: KnowledgeStoreStorage, from: LedgerFold): LedgerFold | 
     full = page.length === PAGE;
   }
   if (events.length === 0) return from;
-  return { ledger: foldKnowledgeStoreOnto(from.ledger, events), seq, eventHash };
+  return {
+    ledger: foldKnowledgeStoreOnto(from.ledger, events),
+    seq,
+    eventHash,
+    unkept: from.unkept + events.length,
+  };
 }
 
 /**

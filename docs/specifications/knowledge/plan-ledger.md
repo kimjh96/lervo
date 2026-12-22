@@ -74,7 +74,7 @@ An item records `itemId`, `parentId`, `kind`, `title`, `state`, `source`, and, o
 
   A closed item never changes again.
 
-- **Parents:** a missing parent places the item at the root. A parent cycle is broken at the earlier item.
+- **Parents:** a missing parent places the item at the root. A parent cycle is broken at the item of the cycle captured first (by capture time, then item ID), which is at the root; the cycle's other items, and items whose chain leads into the cycle, keep their parents. Each item's parent is decided from its own ancestors when it is read, so the answer does not depend on read order ([ADR-0836](../../decisions/coordination/work-records/0836-fold-plan-items-into-the-kept-work-ledger-fold.md)).
 - **Identity:** the id derives from the source, parent, kind and normalized title. Capturing an open item again returns it. Work that closed and comes back is a new item: the id chains from the closed one.
 - **Moves:** a move under the item itself or one of its descendants is refused (`plan_item_invalid`).
 
@@ -133,5 +133,5 @@ A turn is not shown plan items. It is shown the agent's own [work records](work-
 
 ## Known limits of S1
 
-- **Ledger read cost.** Every prompt folds all plan events again. The `events_type_seq` index keeps this cheap at today's sizes. A bounded snapshot of the fold is a follow-up before the ledger grows large.
+- **Ledger read cost.** The plan items are a map of the [work ledger's kept fold](work-records.md), so a new process reads them from the fold beside the store and folds only the plan and work events written since ([ADR-0836](../../decisions/coordination/work-records/0836-fold-plan-items-into-the-kept-work-ledger-fold.md)). Before, a process that had read nothing yet folded every plan event, about 8,900 on the owner's store: 492 to 1,780 ms on 2026-12-18. On a copy of that store on 2026-12-19 a new process read the plan ledger in a median of 10 ms with the fold at the last event, and 123 ms with the fold 499 events behind (10 runs each, host load about 25). With no fold beside the store, as after an install, the read folds every work event too: 15.7 to 23.0 s in 3 runs. `lervo upgrade --apply` keeps the CLI's fold. A hook reads the plan ledger in pages up to its deadline, so with no fold kept for the hook runtime the memory's plan anchors are `unknown` until a later hook has read to the end. `lervo plan list` still reads every item, to show the closed ancestors of open items. A process keeps the ledger it hands out per work ledger read, and copies an item when it is first looked up.
 - **Rollback after activation.** A repository whose writer selected schema 9 cannot be opened by a CLI older than this release. A host rollback across the activation therefore needs the writer rolled back first (`lervo event-contract rollback`). This was already true when schema 8 was activated.

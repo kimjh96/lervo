@@ -1,7 +1,10 @@
 // Whether a Stop starts the one-shot knowledge worker. The worker is the bound full CLI and grows
 // to about a gigabyte, so it runs only where no host resident serves the checkout: a live resident
 // does the same work on its next cycle (ADR-0542).
-import { inspectKnowledgeResidentHealth } from "@lervo/repository-knowledge-runtime";
+import {
+  inspectKnowledgeResidentHealth,
+  isKnowledgeResidentHoldReason,
+} from "@lervo/repository-knowledge-runtime";
 
 import { launchDetachedKnowledgeWorker } from "./detached-knowledge-worker.js";
 import { terminalWorkerEntry } from "./terminal-worker-entry.js";
@@ -17,13 +20,13 @@ export interface StopKnowledgeWorkerPorts {
 
 /**
  * Whether a live resident serves the checkout. One whose presence cannot be read is taken as
- * absent, so the work still starts. So is one held because its release is too old to write the
- * events, as after an upgrade until it restarts: the newly bound CLI can do the work it cannot.
+ * absent, so the work still starts. So is a held one, whose event schema differs from the
+ * checkout's, as after an upgrade until it restarts: the newly bound CLI can do the work it cannot.
  */
 export function residentServes(
   health: Awaited<ReturnType<typeof inspectKnowledgeResidentHealth>>,
 ): boolean {
-  return health.status !== "not_running" && health.reason !== "event_schema_outdated";
+  return health.status !== "not_running" && !isKnowledgeResidentHoldReason(health.reason);
 }
 
 const defaultPorts: StopKnowledgeWorkerPorts = {

@@ -24,14 +24,20 @@ interface CommandErrorEnvelope {
   };
 }
 
-/** The stable code of a failure, or `command_failed` when it carries none. */
-export function errorCode(error: unknown): string {
+/** The code a failure carries itself, never the `command_failed` fallback. */
+function ownErrorCode(error: unknown): string | undefined {
   return error !== null &&
     typeof error === "object" &&
     "code" in error &&
-    typeof error.code === "string"
+    typeof error.code === "string" &&
+    error.code.length > 0
     ? error.code
-    : "command_failed";
+    : undefined;
+}
+
+/** The stable code of a failure, or `command_failed` when it carries none. */
+export function errorCode(error: unknown): string {
+  return ownErrorCode(error) ?? "command_failed";
 }
 
 function commandErrorEnvelope(error: unknown): CommandErrorEnvelope {
@@ -53,8 +59,11 @@ function commandErrorEnvelope(error: unknown): CommandErrorEnvelope {
 
 /**
  * Writes a command failure. JSON callers receive one parseable envelope on
- * stdout and no unstructured stderr text; text callers receive the message,
- * which already lists any structured issues.
+ * stdout and no unstructured stderr text; text callers receive the failure's
+ * own code first, then the message, which already lists any structured
+ * issues. A failure without a code prints its message alone, and a message
+ * that already starts with its code (as Node's system errors do) is not
+ * given it twice.
  */
 export function writeCommandError(
   io: CliIo,
@@ -66,5 +75,7 @@ export function writeCommandError(
     return;
   }
   const message = error instanceof Error ? error.message : String(error);
-  io.stderr(`${options.prefix ?? ""}${message}\n`);
+  const code = ownErrorCode(error);
+  const lead = code === undefined || message.startsWith(code) ? "" : `${code}: `;
+  io.stderr(`${lead}${options.prefix ?? ""}${message}\n`);
 }

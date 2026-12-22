@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { WorktreeState } from "../src/conversation-worktree-state.js";
 import type { HostedLaunchRecord } from "../src/hosted-launch-records.js";
 import {
+  closeUnusedPlace,
   retireHostedWorkspace,
   type WorkspaceRetireEffects,
 } from "../src/hosted-workspace-retire.js";
@@ -23,10 +24,9 @@ const launch: HostedLaunchRecord = {
 };
 
 const REMOVE: WorktreeState = { kind: "remove", carry: [], commits: [] };
-const open = (reason: "uncommitted_changes" | "not_checked"): WorktreeState => ({
-  kind: "open",
-  reason,
-});
+const open = (
+  reason: "uncommitted_changes" | "not_checked" | "operation_in_progress",
+): WorktreeState => ({ kind: "open", reason });
 const leave: WorktreeState = { kind: "leave", reason: "ignored_files" };
 
 /** Fake effects that record each change; `state` sets what the checks report. */
@@ -37,6 +37,8 @@ function effects(state: {
   changes?: boolean;
   branch?: boolean;
   merged?: boolean;
+  /** Whether another worktree has the branch checked out. */
+  checkedOut?: boolean;
   /** The conversation's refusal before anything is removed, such as a pending integration. */
   pending?: boolean;
   /** The worktree the conversation's record names, when no worktree has the branch. */
@@ -59,6 +61,8 @@ function effects(state: {
   carryFails?: boolean;
   /** Whether ending the conversation's claims fails. */
   releaseFails?: boolean;
+  /** Whether what was said on the open work cannot be kept. */
+  wordsFail?: boolean;
   /** Whether handing the work on fails. */
   leaveFails?: boolean;
 }) {
@@ -93,6 +97,7 @@ function effects(state: {
       changes.push(`worktree ${worktree}${force ? " --force" : ""}`);
     },
     branchExists: async () => state.branch ?? true,
+    branchCheckedOut: async () => state.checkedOut ?? false,
     branchMerged: async () => state.merged ?? true,
     deleteBranch: async (_root, branch) => void changes.push(`branch ${branch}`),
     removeSessionSettings: async (ids) => void changes.push(`settings ${ids.join(",")}`),
@@ -115,25 +120,31 @@ function effects(state: {
         if (now !== true)
           throw Object.assign(new Error("open work"), { code: "conversation_not_finished" });
       },
-      state: async (worktree) => {
-        checks.push(worktree);
+      state: async (worktree, uncommitted = "open") => {
+        checks.push(uncommitted === "open" ? worktree : `${worktree} ${uncommitted}`);
         return state.states?.shift() ?? REMOVE;
       },
       title: async () => "Fix the build",
-      kept: async (_launch, { reason, closed }) =>
-        void reports.push(`${closed ? "left" : "open"} ${reason}`),
+      keepWords: async () => {
+        if (state.wordsFail === true)
+          throw Object.assign(new Error("not kept"), { code: "conversation_not_recorded" });
+      },
+      kept: async (_launch, { reason, closed, agentLeft }) =>
+        void reports.push(
+          `${closed ? "left" : "open"} ${reason}${agentLeft === true ? " by its agent" : ""}`,
+        ),
       notOpen: async () => void reports.push("not open"),
-      closing: async (_launch, { worktree, carry }) => {
+      closing: async (_launch, { worktree, carry, commits }) => {
         if (state.carryFails === true)
-          throw Object.assign(new Error("not carried"), { code: "lervo_files_not_carried" });
+          throw Object.assign(new Error("not carried"), { code: "worktree_files_not_carried" });
         changes.push(
-          `recorded ${worktree}${carry.length === 0 ? "" : ` carrying ${carry.join(",")}`}`,
+          `recorded ${worktree}${carry.length === 0 ? "" : ` carrying ${carry.join(",")}`}${commits.length === 0 ? "" : ` keeping ${commits.join(",")}`}`,
         );
         return {
           undo: async () => void changes.push(`forgot ${worktree}`),
         };
       },
-      leave: async (_root, workspaceId) => {
+      leave: async (_root, { workspaceId }) => {
         if (state.leaveFails === true) throw new Error("the store does not write");
         reports.push(`handed on ${workspaceId}`);
       },
@@ -248,6 +259,64 @@ describe("retiring a hosted workspace", () => {
       retireHostedWorkspace("wsp_a", used.port, { discardChanges: true, leaveWaitMs: 20 }),
     ).rejects.toMatchObject({ code: "workspace_in_use" });
     expect(used.changes).toEqual([]);
+  });
+
+  it.each([
+    [leave, "workspace_holds_only_copy"],
+    [open("operation_in_progress"), "workspace_holds_only_copy"],
+    [open("not_checked"), "workspace_holds_only_copy"],
+    [open("uncommitted_changes"), "workspace_has_changes"],
+  ])(
+    "refuses what the close of a finished conversation keeps, %o (ADR-0867)",
+    async (state, code) => {
+      const clean = effects({ states: [state] });
+      await expect(retireHostedWorkspace("wsp_a", clean.port)).rejects.toMatchObject({ code });
+      expect([clean.changes, clean.reports]).toEqual([[], []]);
+      // Also with its changes, before a copy of them is made.
+      const changed = effects({ changes: true, states: [state] });
+      await expect(
+        retireHostedWorkspace("wsp_a", changed.port, { discardChanges: true }),
+      ).rejects.toMatchObject({ code });
+      expect(changed.changes).toEqual([]);
+      expect(changed.checks).toEqual(["/repo-wt/fix copied"]);
+    },
+  );
+
+  it("records and carries out what Git ignores before the worktree goes (ADR-0867)", async () => {
+    const states: WorktreeState[] = [{ ...REMOVE, carry: [".env"] }];
+    const { port, changes } = effects({ changes: true, states });
+    await retireHostedWorkspace("wsp_a", port, { discardChanges: true });
+    expect(changes.slice(0, 3)).toEqual([
+      "kept wsp_a",
+      "recorded /repo-wt/fix carrying .env",
+      "worktree /repo-wt/fix --force",
+    ]);
+  });
+
+  it("keeps commits only the worktree's reflog reaches, also with nothing to carry", async () => {
+    const states: WorktreeState[] = [{ ...REMOVE, commits: ["c1"] }];
+    const { port, changes } = effects({ states });
+    await retireHostedWorkspace("wsp_a", port);
+    expect(changes.slice(0, 2)).toEqual([
+      "recorded /repo-wt/fix keeping c1",
+      "worktree /repo-wt/fix",
+    ]);
+  });
+
+  it("puts what it carried back when Git does not remove the worktree", async () => {
+    const states: WorktreeState[] = [{ ...REMOVE, carry: [".env"] }];
+    const { port, changes } = effects({ states, removeFails: true });
+    await expect(retireHostedWorkspace("wsp_a", port)).rejects.toThrow("git refused");
+    expect(changes).toEqual(["recorded /repo-wt/fix carrying .env", "forgot /repo-wt/fix"]);
+  });
+
+  it("removes nothing when what Git ignores does not move out", async () => {
+    const states: WorktreeState[] = [{ ...REMOVE, carry: [".env"] }];
+    const { port, changes } = effects({ states, carryFails: true });
+    await expect(retireHostedWorkspace("wsp_a", port)).rejects.toMatchObject({
+      code: "worktree_files_not_carried",
+    });
+    expect(changes).toEqual([]);
   });
 
   it("finishes an earlier retirement when the worktree is already gone", async () => {
@@ -380,6 +449,13 @@ describe("closing a finished conversation (ADR-0700)", () => {
     expect(reports).toEqual(["left not_removed", "not open", "handed on wsp_a"]);
   });
 
+  it("removes nothing when what was said on its work cannot be kept (ADR-0879)", async () => {
+    const { port, changes, reports } = effects({ finished: true, wordsFail: true });
+    await expect(close(port)).rejects.toMatchObject({ code: "conversation_not_recorded" });
+    expect(changes).toEqual([]);
+    expect(reports).toEqual(["open not_removed"]);
+  });
+
   it("changes nothing while work is open", async () => {
     const { port, changes, reports, checks } = effects({ finished: false });
     await expect(close(port)).rejects.toMatchObject({ code: "conversation_not_finished" });
@@ -436,11 +512,90 @@ describe("closing a finished conversation (ADR-0700)", () => {
     const { port, reports, checks } = effects({});
     await retireHostedWorkspace("wsp_a", port);
     expect(reports).toEqual(["handed on wsp_a"]);
-    expect(checks).toEqual([]);
+    expect(checks).toEqual(["/repo-wt/fix"]);
     const failing = effects({ leaveFails: true });
     await expect(retireHostedWorkspace("wsp_a", failing.port)).rejects.toMatchObject({
       code: "work_not_handed_on",
     });
     expect(failing.changes).toContain("retired wsp_a");
+  });
+});
+
+describe("closing one place its agent left (ADR-0869)", () => {
+  const unused = {
+    place: {
+      workspaceId: "wsp_old",
+      projectId: "prj_1",
+      branch: "lervo/machining-fix-abc123",
+      room: "wsp_a",
+    },
+    worktree: "/repo-wt/old",
+  };
+  const still = async () => undefined;
+
+  it("records and removes that worktree alone, whatever the records say of others", async () => {
+    // No launch record names it, and the lookup by branch finds another worktree.
+    const { port, changes, reports } = effects({
+      launch: null,
+      worktree: "/repo-wt/another",
+      members: { wsp_old: ["wsp_member"] },
+      states: [REMOVE, { kind: "remove", carry: ["notes.log"], commits: [] }],
+    });
+    await expect(closeUnusedPlace(unused, port, still)).resolves.toMatchObject({
+      worktree: "removed",
+    });
+    expect(changes).toEqual([
+      "recorded /repo-wt/old carrying notes.log",
+      "worktree /repo-wt/old",
+      "conversation wsp_old",
+      "branch lervo/machining-fix-abc123",
+      "settings session-a,session-b",
+      "retired wsp_old",
+    ]);
+    // Its conversation goes on, so none of its work is handed on.
+    expect(reports).toEqual([]);
+  });
+
+  it.each([
+    [{ inUse: true }, "left in_use by its agent"],
+    [{ pending: true }, "left waits_for_integration by its agent"],
+    [{ states: [open("uncommitted_changes")] }, "left uncommitted_changes by its agent"],
+  ])("leaves and lists one that %j keeps", async (state, report) => {
+    const { port, changes, reports } = effects(state);
+    await expect(closeUnusedPlace(unused, port, still, { leaveWaitMs: 0 })).rejects.toThrow();
+    expect(changes).toEqual([]);
+    expect(reports).toEqual([report]);
+  });
+
+  it("closes one whose branch is checked out elsewhere, and keeps the branch", async () => {
+    const { port, changes } = effects({ checkedOut: true });
+    await expect(closeUnusedPlace(unused, port, still)).resolves.toMatchObject({
+      worktree: "removed",
+      branch: "kept",
+    });
+    expect(changes).toContain("retired wsp_old");
+    expect(changes).not.toContain("branch lervo/machining-fix-abc123");
+  });
+
+  it("lists one that the last look leaves as left by its agent", async () => {
+    const { port, reports } = effects({ states: [REMOVE, leave] });
+    await expect(closeUnusedPlace(unused, port, still)).resolves.toMatchObject({
+      worktree: "kept",
+    });
+    expect(reports).toEqual(["left ignored_files by its agent"]);
+  });
+
+  it("asks again right before the worktree goes, and lists nothing when it is used again", async () => {
+    const { port, changes, reports } = effects({});
+    let asked = 0;
+    const used = async () => {
+      asked += 1;
+      if (asked === 2) throw Object.assign(new Error("in use again"), { code: "place_in_use" });
+    };
+    await expect(closeUnusedPlace(unused, port, used)).rejects.toMatchObject({
+      code: "place_in_use",
+    });
+    expect(changes).toEqual([]);
+    expect(reports).toEqual([]);
   });
 });

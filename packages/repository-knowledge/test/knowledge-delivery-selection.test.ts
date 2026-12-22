@@ -95,14 +95,28 @@ describe("delivery scope", () => {
     expect(knowledgeGlobMatch("apps/cli", "apps/cli-two/a.ts")).toBeNull();
   });
 
-  it("brings a rule narrowed to edit at prompts, reads, and writes, never at the start or other actions (review of #1290)", () => {
+  it("brings a rule narrowed to edit at prompts and writes, never at reads, the start, or other actions", () => {
     // The scope derivation's instructions say this of `edit`; a rule that also governs another act
-    // lists that act too.
+    // lists that act too. A read, or a call Lervo does not classify, is not an edit (ADR-0856).
     const edit = rule("e1", "scope:\n  actions: [edit]");
     expect(knowledgeScopeMatch(edit, { kind: "session_start" }, anyone)).toBeNull();
     expect(knowledgeScopeMatch(edit, { kind: "prompt" }, anyone)).toBe(1);
-    expect(knowledgeScopeMatch(edit, { kind: "read", paths: ["apps/x.ts"] }, anyone)).toBe(1);
+    expect(knowledgeScopeMatch(edit, { kind: "read", paths: ["apps/x.ts"] }, anyone)).toBeNull();
+    expect(knowledgeScopeMatch(edit, { kind: "read", paths: [] }, anyone)).toBeNull();
     expect(knowledgeScopeMatch(edit, { kind: "write", paths: ["apps/x.ts"] }, anyone)).toBe(1);
+    // A rule naming both paths and edit governs edits there; a read of its path does not bring it.
+    const editHere = rule("e2", "scope:\n  paths: [apps/**]\n  actions: [edit]");
+    expect(
+      knowledgeScopeMatch(editHere, { kind: "read", paths: ["apps/x.ts"] }, anyone),
+    ).toBeNull();
+    expect(knowledgeScopeMatch(editHere, { kind: "write", paths: ["apps/x.ts"] }, anyone)).toBe(
+      knowledgeGlobMatch("apps/**", "apps/x.ts")! + 1,
+    );
+    // A path rule that names no action governs every act there, a read included.
+    const here = rule("p1", "scope:\n  paths: [apps/**]");
+    expect(
+      knowledgeScopeMatch(here, { kind: "read", paths: ["apps/x.ts"] }, anyone),
+    ).not.toBeNull();
     for (const action of [
       "commit",
       "push",
@@ -114,6 +128,39 @@ describe("delivery scope", () => {
       "assign",
     ] as const)
       expect(knowledgeScopeMatch(edit, { kind: "action", action }, anyone)).toBeNull();
+  });
+
+  it("holds a possible write only for the rules for editing, never for a path rule or a rule for every action (ADR-0860)", () => {
+    // A shell statement Lervo does not model may write the names it carries, or nothing.
+    const possible = { kind: "write", paths: ["apps/x.ts"], possible: true } as const;
+    const edit = rule("e1", "scope:\n  actions: [edit]");
+    const editHere = rule("e2", "scope:\n  paths: [apps/**]\n  actions: [edit]");
+    const here = rule("p1", "scope:\n  paths: [apps/**]");
+    expect(knowledgeScopeMatch(edit, possible, anyone)).toBe(1);
+    expect(knowledgeScopeMatch(editHere, possible, anyone)).toBe(
+      knowledgeGlobMatch("apps/**", "apps/x.ts")! + 1,
+    );
+    // A path rule that names no action comes with the read of its paths, not with a possible write.
+    expect(knowledgeScopeMatch(here, possible, anyone)).toBeNull();
+    expect(
+      knowledgeScopeMatch(here, { kind: "write", paths: ["apps/x.ts"] }, anyone),
+    ).not.toBeNull();
+
+    const held = select([edit, editHere, here], possible);
+    expect(held).toMatchObject({
+      decision: "deny",
+      loadedRuleIds: [editHere.ruleId, edit.ruleId],
+    });
+    expect(held.text).not.toContain("Body of p1");
+    // The rules held, the same call runs; no once-per-scope denial is left behind.
+    expect(held.session.deniedScopes).toEqual([]);
+    expect(select([edit, editHere, here], possible, held.session).decision).toBe("none");
+
+    // A rule for every action rides on a possible write as context and never holds it.
+    const everywhere = rule("a1", "weight: required");
+    const wide = select([everywhere, here], possible);
+    expect(wide).toMatchObject({ decision: "context", loadedRuleIds: [everywhere.ruleId] });
+    expect(wide.session.deniedScopes).toEqual([]);
   });
 
   it("selects by trigger: session start takes every rule that applies to every action", () => {
@@ -399,5 +446,50 @@ describe("knowledge delivery selection", () => {
     }
     expect(brought).toContain(huge.ruleId);
     expect(select([huge, ...ade], write, after).decision).toBe("none");
+  });
+
+  it("fills a denied write's answer with the rules it selects, so one denial carries them (ADR-0823)", () => {
+    const ade = ["a1", "a2", "a3", "a4", "a5"].map((id) =>
+      rule(id, "scope:\n  paths: [apps/ade/**]", `${id} `.repeat(230)),
+    );
+    const write = { kind: "write", paths: ["apps/ade/src/app.tsx"] } as const;
+    const whole = (
+      rules: readonly KnowledgeRuleProfile[],
+      trigger: KnowledgeDeliveryTrigger,
+      wholeCharacterLimit: number,
+      session = EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+    ) =>
+      selectKnowledgeDelivery({
+        header: HEADER,
+        rules,
+        trigger,
+        actor: anyone,
+        session,
+        characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
+        repositoryWideCharacterLimit: 4000,
+        wholeCharacterLimit,
+      });
+    const first = whole(ade, write, 8600);
+    expect(first.decision).toBe("deny");
+    expect(first.loadedRuleIds.sort()).toEqual(ade.map((r) => r.ruleId).sort());
+    expect(first.text).not.toContain("when you repeat it");
+    expect(first.text.length).toBeLessThanOrEqual(8600);
+    expect(whole(ade, write, 8600, first.session).decision).toBe("none");
+
+    // The rules for every action the session has not received come out of the room first.
+    const wide = ["w1", "w2", "w3"].map((id) => rule(id, "", "z".repeat(900)));
+    const shared = whole([...wide, ...ade], write, 5000);
+    expect(shared.decision).toBe("deny");
+    expect(shared.loadedRuleIds).toEqual(expect.arrayContaining(wide.map((r) => r.ruleId)));
+    expect(shared.text.length).toBeLessThanOrEqual(5000);
+    expect(shared.text).toContain("more owner rules this call selects come in full");
+
+    // Never less than the action's own budget, and a read keeps it.
+    const narrow = whole(ade, write, 1000);
+    expect(narrow.loadedRuleIds).toEqual(select(ade, write).loadedRuleIds);
+    const read = whole(ade, { kind: "read", paths: ["apps/ade/src/app.tsx"] }, 8600);
+    expect(read.loadedRuleIds).toEqual(
+      select(ade, { kind: "read", paths: ["apps/ade/src/app.tsx"] }).loadedRuleIds,
+    );
   });
 });

@@ -1,5 +1,6 @@
 //! The shell's link to the session host: it connects, starting the session host through
-//! `host_program` when none answers, runs the handshake, and relays frames between the socket and
+//! `host_program` when none answers or replacing one that started without the login `PATH`, runs
+//! the handshake, and relays frames between the socket and
 //! the interface (ADR-0613, "The session host owns processes, and the UI only presents").
 //!
 //! Control messages reach the interface as JSON after the protocol codec validated them, so the
@@ -103,7 +104,13 @@ fn peer_process(stream: &Stream) -> Option<i32> {
 /// The connected socket, after starting the session host when nothing answers.
 async fn connect(program: &HostProgram, layout: &Layout) -> Result<Stream, TransportError> {
     if let Ok(stream) = socket::connect(&layout.socket).await {
-        return Ok(stream);
+        let process = peer_process(&stream);
+        if !program
+            .replace_without_login_path(process, &layout.without_login_path)
+            .await
+        {
+            return Ok(stream);
+        }
     }
     // One that is ending removed its socket and still holds its lock, so the session host started
     // meanwhile would find the lock held and exit, and nothing would answer.
@@ -147,7 +154,10 @@ pub fn outgoing_queue() -> (mpsc::Sender<Outgoing>, mpsc::Receiver<Outgoing>) {
 mod tests {
     use std::time::Duration;
 
-    use super::{held, peer_process, wait_while_ending};
+    use super::{connect, held, peer_process, wait_while_ending};
+    use crate::host_program::{HostProgram, terminate};
+    use crate::login_path::LoginPath;
+    use lervo_session_transport::paths::Layout;
 
     #[test]
     fn waits_for_a_session_host_that_is_ending_before_it_starts_one() -> std::io::Result<()> {
@@ -191,6 +201,109 @@ mod tests {
         let started = std::time::Instant::now();
         runtime.block_on(wait_while_ending(&path, Duration::from_millis(300)));
         assert!(started.elapsed() < Duration::from_secs(1));
+        Ok(())
+    }
+
+    fn found() -> Option<String> {
+        Some("/found/bin:/usr/bin:/bin".to_owned())
+    }
+
+    fn missed() -> Option<String> {
+        None
+    }
+
+    /// A stand-in session host at `layout`: it writes the token and listens on the socket, and
+    /// writes its arguments to `ran` when it runs as the shell's start.
+    #[cfg(unix)]
+    fn stand_in(layout: &Layout, ran: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+        let executable = layout.root.join("session-host");
+        crate::test_program::write_program(
+            &executable,
+            &format!(
+                "#!/bin/sh\nprintf '%s' \"$*\" > '{ran}'\nexec /usr/bin/perl -MSocket -MIO::Socket::UNIX -e 'unlink $ARGV[0]; my $s = IO::Socket::UNIX->new(Type => SOCK_STREAM, Local => $ARGV[0], Listen => 5) or die; open(my $t, \">\", $ARGV[1]) or die; close $t; sleep 30' '{socket}' '{token}'\n",
+                ran = ran.display(),
+                socket = layout.socket.display(),
+                token = layout.token.display(),
+            ),
+        )?;
+        Ok(executable)
+    }
+
+    /// A marked session host that answers at `layout`, started as `executable` would start one.
+    #[cfg(unix)]
+    fn marked_host(
+        layout: &Layout,
+        executable: &std::path::Path,
+    ) -> std::io::Result<std::process::Child> {
+        std::fs::write(&layout.without_login_path, b"")?;
+        let host = std::process::Command::new(executable)
+            .arg("serve")
+            .spawn()?;
+        for _ in 0..200 {
+            if std::os::unix::net::UnixStream::connect(&layout.socket).is_ok() {
+                return Ok(host);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Err(std::io::Error::other("the stand-in never answered"))
+    }
+
+    /// A shell that reaches a marked session host once the login shell answers ends it and starts
+    /// one with the login `PATH` in its place (pli_c4f02009).
+    #[cfg(unix)]
+    #[test]
+    fn replaces_a_marked_session_host_it_reaches_once_the_login_shell_answers()
+    -> std::io::Result<()> {
+        use std::os::unix::process::ExitStatusExt;
+        let directory = tempfile::tempdir()?;
+        let layout = Layout::at(directory.path());
+        let ran = directory.path().join("ran");
+        let executable = stand_in(&layout, &ran)?;
+        let mut old = marked_host(&layout, &executable)?;
+        std::fs::remove_file(&ran)?;
+        let program = HostProgram {
+            executable,
+            path: LoginPath::asking(found),
+        };
+
+        let stream = tauri::async_runtime::block_on(connect(&program, &layout))
+            .map_err(std::io::Error::other)?;
+        assert_eq!(old.wait()?.signal(), Some(15), "the marked one ended");
+        assert_eq!(
+            std::fs::read_to_string(&ran)?,
+            "serve",
+            "started with the PATH"
+        );
+        let new = peer_process(&stream);
+        assert_ne!(new, i32::try_from(old.id()).ok());
+        if let Some(new) = new {
+            terminate(new)?;
+        }
+        Ok(())
+    }
+
+    /// While the login shell still misses, a replacement would be no better, so the marked session
+    /// host answers.
+    #[cfg(unix)]
+    #[test]
+    fn keeps_a_marked_session_host_it_reaches_while_the_login_shell_misses() -> std::io::Result<()>
+    {
+        let directory = tempfile::tempdir()?;
+        let layout = Layout::at(directory.path());
+        let ran = directory.path().join("ran");
+        let executable = stand_in(&layout, &ran)?;
+        let mut old = marked_host(&layout, &executable)?;
+        let program = HostProgram {
+            executable,
+            path: LoginPath::asking(missed),
+        };
+
+        let stream = tauri::async_runtime::block_on(connect(&program, &layout))
+            .map_err(std::io::Error::other)?;
+        assert_eq!(peer_process(&stream), i32::try_from(old.id()).ok());
+        assert!(old.try_wait()?.is_none(), "kept");
+        old.kill()?;
+        old.wait()?;
         Ok(())
     }
 

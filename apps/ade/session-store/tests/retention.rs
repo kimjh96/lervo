@@ -18,8 +18,15 @@ fn removes_the_least_recently_opened_index_beyond_the_cap() {
         store.append(&[7_u8; 1000]).unwrap();
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert_eq!(enforce(root.path(), 1500, &["ses_new"]).unwrap(), 1);
+    assert_eq!(
+        enforce(root.path(), 1500, &["ses_new"], &[]).unwrap(),
+        ["ses_old"]
+    );
     assert!(!root.path().join("ses_old").exists());
     assert!(root.path().join("ses_new").exists());
-    assert_eq!(enforce(root.path(), 1500, &["ses_new"]).unwrap(), 0);
+    assert!(
+        enforce(root.path(), 1500, &["ses_new"], &[])
+            .unwrap()
+            .is_empty()
+    );
 }

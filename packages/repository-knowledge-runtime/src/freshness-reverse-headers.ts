@@ -36,10 +36,10 @@ import { knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 
 const execute = promisify(execFile);
 
-/** Reverse header records one freshness cycle edits; each is its own commit. */
+/** Reverse header records one back-link step edits; each is its own commit. */
 export const MAXIMUM_REVERSE_HEADER_DOCUMENTS_PER_CYCLE = 8;
 
-async function head(root: string): Promise<string | null> {
+export async function checkoutHead(root: string): Promise<string | null> {
   return execute("git", ["-C", root, "rev-parse", "HEAD"]).then(
     ({ stdout }) => stdout.trim(),
     () => null,
@@ -116,15 +116,15 @@ async function settledBytes(root: string, path: string): Promise<Buffer | null> 
 
 /**
  * ADR-0631: writes the reverse header lines decision records lack, through the freshness apply
- * path, with no provider call and no share of the freshness budget. It reads the relation web the
- * observation stored, and only when that web describes HEAD; a web behind only Lervo's own
- * knowledge commits reports `remaining`, so the next cycle observes again and continues.
+ * path, with no provider call and no share of the freshness budget. The back-link step
+ * (ADR-0852) calls it. It reads the stored relation web, and only when that web describes HEAD; a
+ * web behind only Lervo's own knowledge commits reports `remaining`, so the next step continues.
  *
  * A record qualifies inside the delegation's canonical roots when it and every record declaring
  * its lines have committed bytes that nobody is editing, since the web reads working bytes. A line
  * an earlier candidate settles is not proposed again. Nothing is written unless this host may
- * commit knowledge outputs now, and a write whose commit did not land ends the cycle. Each record
- * is one verified candidate, applied and committed at once, at most `maximumDocuments` per cycle.
+ * commit knowledge outputs now, and a write whose commit did not land ends the step. Each record
+ * is one verified candidate, applied and committed at once, at most `maximumDocuments` per step.
  *
  * ADR-0687: in a knowledge store view the record is applied without a commit, as every freshness
  * apply there is: the view is detached by design and harvest carries the change to the store as a
@@ -143,7 +143,7 @@ export async function applyReverseHeaderEdits(input: {
   const root = storage.paths.repositoryRoot;
   const web = readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
   if (web === null || web.observedRevision === null) return none;
-  if (web.observedRevision !== (await head(root)))
+  if (web.observedRevision !== (await checkoutHead(root)))
     return {
       appliedCount: 0,
       remaining: await onlyLervoCommitsSince(root, web.observedRevision),

@@ -4,6 +4,7 @@ import {
   turnEndingEventSchemaVersion,
   unobservedTurnEventSchemaVersion,
 } from "@lervo/event-contract";
+import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
 import { openProjectStorage } from "@lervo/project-storage";
 import { inspectEventWriterCoordinate } from "@lervo/project";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
@@ -162,7 +163,7 @@ export async function answerSessionStart(
   const context = [resumed, base, room].filter((part) => part !== null).join("\n\n");
   io.stdout(
     context.length === 0
-      ? "{}\n"
+      ? HOOK_NO_ANSWER
       : `${JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } })}\n`,
   );
   // Schema 12: a resumed session whose last turn no Stop closed settles that turn now.

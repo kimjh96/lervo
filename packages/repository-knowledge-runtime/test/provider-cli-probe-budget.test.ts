@@ -9,7 +9,10 @@ import {
   createNoCapabilityProviderJsonRunner,
 } from "@lervo/repository-knowledge-compiler";
 import { recordTurnMeasurement } from "@lervo/execution-contract";
-import { probeBackgroundProviderCli } from "../src/provider-cli-probe-budget.js";
+import {
+  PROVIDER_CLI_PROBE_BUDGET_WINDOW_MS,
+  probeBackgroundProviderCli,
+} from "../src/provider-cli-probe-budget.js";
 import {
   acquireKnowledgeProviderAdmission,
   pauseKnowledgeProvider,
@@ -60,7 +63,6 @@ function input() {
     activeCalls: 0,
     reason: null,
     nextReprobeAt: null,
-    foregroundShareNextAt: null,
   });
   const release = vi.fn(async () => {});
   vi.mocked(acquireKnowledgeProviderAdmission).mockResolvedValue({
@@ -99,6 +101,7 @@ it("reserves paid probe spend before calling Claude and records its native usage
       expect.objectContaining({
         maximumCalls: 8,
         batchId: `provider-cli-admission:${f.delegationHash}`,
+        windowMs: PROVIDER_CLI_PROBE_BUDGET_WINDOW_MS,
       }),
     );
     await request.observeUsage?.(usage);
@@ -225,7 +228,7 @@ console.log(JSON.stringify({type:'turn.completed',usage:{input_tokens:10,output_
         expect.objectContaining({ provider: "claude", reason, resetAt: null }),
       );
     expect(result.projection.providers).toContainEqual(
-      expect.objectContaining({ provider: "claude", admitted: false, reason: null }),
+      expect.objectContaining({ provider: "claude", admitted: false, reason: "provider_paused" }),
     );
     const runner = await createNoCapabilityProviderJsonRunner(
       backgroundProviderOptions({

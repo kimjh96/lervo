@@ -91,7 +91,8 @@ export async function freshnessNoticeAtCommit(input: {
   try {
     const { evidenceRoot, executionRoot } = roots;
     const left = () => (input.until ?? Number.POSITIVE_INFINITY) - performance.now();
-    const listing = Math.min(COMMIT_PATHS_TIMEOUT_MS, left());
+    // `execFile` refuses a timeout that is not a whole number, and `left()` rarely is one.
+    const listing = Math.floor(Math.min(COMMIT_PATHS_TIMEOUT_MS, left()));
     const paths =
       listing <= 0
         ? null

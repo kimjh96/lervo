@@ -33,61 +33,77 @@ const OPENERS = {
   popover: "[data-popover-opener] button",
 };
 
-/** Wheels `by` px over the middle of the element `selector` names. */
-const wheel = (selector, by) => async (page) => {
-  const box = await page.locator(selector).boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + Math.min(100, box.height / 2));
-  await page.mouse.wheel(0, by);
+/** What a case's wheel scrolls. */
+const SCROLLERS = {
+  conversation: '[role="log"]',
+  sidebar: "[data-sidebar]",
 };
 
+/** Wheels `by` px over the middle of the scroller `scrolls` names. */
+async function wheel(page, scrolls, by) {
+  const box = await page.locator(SCROLLERS[scrolls]).boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + Math.min(100, box.height / 2));
+  await page.mouse.wheel(0, by);
+}
+
 /**
- * Each case: the surface, what moves, and whether the surface must close. Reading earlier turns
- * makes the working line inert under its list; the sidebar's scroll moves the menu's control and
- * the popover's opener; each scroll leaves the other's surface where it is.
+ * Each case: the surface, what its wheel scrolls and by how much, and whether the surface must
+ * close. Reading earlier turns makes the working line inert under its list; the sidebar's scroll
+ * moves the menu's control and the popover's opener; each scroll leaves the other's surface where
+ * it is. Every wheel must move what it scrolls: a surface that stayed under a scroll that never
+ * happened proves nothing, and the conversation's own follow once held a wheel from its live end
+ * at 0 (2026-12-15).
  */
 const CASES = [
   {
     name: "the line's list as the view leaves the live end",
     surface: "line",
-    act: wheel('[role="log"]', -600),
+    scrolls: "conversation",
+    by: -600,
     closes: true,
   },
   {
     name: "the line's list as the sidebar scrolls",
     surface: "line",
-    act: wheel("[data-sidebar]", 200),
+    scrolls: "sidebar",
+    by: 200,
     closes: false,
   },
   {
     name: "the menu as its control scrolls",
     surface: "menu",
-    act: wheel("[data-sidebar]", 200),
+    scrolls: "sidebar",
+    by: 200,
     closes: true,
     byKey: true,
   },
   {
     name: "the menu as its control scrolls out of view",
     surface: "menu",
-    act: wheel("[data-sidebar]", 600),
+    scrolls: "sidebar",
+    by: 600,
     closes: true,
     byKey: true,
   },
   {
     name: "the menu as the conversation scrolls",
     surface: "menu",
-    act: wheel('[role="log"]', -600),
+    scrolls: "conversation",
+    by: -600,
     closes: false,
   },
   {
     name: "the popover as its opener scrolls",
     surface: "popover",
-    act: wheel("[data-sidebar]", 200),
+    scrolls: "sidebar",
+    by: 200,
     closes: true,
   },
   {
     name: "the popover as the conversation scrolls",
     surface: "popover",
-    act: wheel('[role="log"]', -600),
+    scrolls: "conversation",
+    by: -600,
     closes: false,
   },
 ];
@@ -111,11 +127,11 @@ async function open(page, surface, site, byKey) {
 }
 
 /** Plays a case and returns its record, read from just before the scroll until the leave ends. */
-async function play(page, site, { surface, act, byKey, closes }) {
+async function play(page, site, { surface, scrolls, by, byKey, closes }) {
   await open(page, surface, site, byKey);
   await page.evaluate((name) => globalThis.__popovers.record(name), surface);
   await page.waitForTimeout(100);
-  await act(page);
+  await wheel(page, scrolls, by);
   // A timer asks whether the surface left, since frames may stop as it starts to.
   if (closes)
     await page
@@ -172,8 +188,14 @@ function logOf({ frames, startedAt, stoppedAt, wheels, ticks, end }) {
 /** Whether the page stopped rendering before the stop, so the last frames do not show the end. */
 const stoppedRendering = ({ frames, stoppedAt }) => stoppedAt - frames.at(-1).t > PAINTING_MS;
 
+/** How far, in px, the scroller a case wheels moved from the first frame to the stop. */
+const SCROLLED = {
+  conversation: (first, end) => end.below - first.below,
+  sidebar: (first, end) => end.scrolled - first.scrolled,
+};
+
 /** Why a case's record fails, or null. */
-function judge(record, { closes, byKey }) {
+function judge(record, { scrolls, closes, byKey }) {
   const { frames, end } = record;
   const [first] = frames;
   if (first === undefined || !first.shows || first.leaving) return "the surface did not show open";
@@ -189,6 +211,8 @@ function judge(record, { closes, byKey }) {
       return `at ${frame.t} ms the surface stands open ${frame.dy - first.dy} px from its opener`;
   }
   if (end === null) return "the record had no reading at its stop";
+  if (Math.abs(SCROLLED[scrolls](first, end)) <= STILL_PX)
+    return `the wheel never moved the ${scrolls}; ${logOf(record)}`;
   const closed = !end.shows || end.leaving;
   if (!closes && closed)
     return `by the stop the surface closed though its opener stayed; ${logOf(record)}`;

@@ -117,6 +117,7 @@ const acknowledge = (storage: ProjectStorage, session: number) =>
     version: 0,
     appliedRuleIds: [],
     checkoutRuleSetDigest: `sha256:${"c".repeat(64)}`,
+    checkoutRules: [],
     now: new Date("2026-12-07T10:00:00.000Z"),
   });
 
@@ -126,10 +127,10 @@ const acknowledge = (storage: ProjectStorage, session: number) =>
 it("folds a read after a write on from its last fold, to the ledger a fresh read folds", async () => {
   const [handle, other] = await twoHandles();
   const { storage, rows } = counted(handle);
-  for (let session = 1; session <= 300; session += 1) acknowledge(storage, session);
+  for (let session = 1; session <= 300; session += 1) await acknowledge(storage, session);
   readKnowledgeStore(storage);
   const before = rows();
-  acknowledge(storage, 301);
+  await acknowledge(storage, 301);
   const ledger = readKnowledgeStore(storage);
   // acknowledge reads once before it writes, and the read after it lists the new event too.
   expect(rows() - before).toBeLessThanOrEqual(3);
@@ -159,7 +160,7 @@ const sessions = (storage: ProjectStorage) =>
 // #1392). Its hash chains them, so the read after the write folds from the start again.
 it("tells a rolled-back fold from writes that reappend its last event at its sequence", async () => {
   const [storage, other] = await twoHandles();
-  acknowledge(storage, 1);
+  await acknowledge(storage, 1);
   readKnowledgeStore(storage);
   let lostAt = 0;
   expect(() =>
@@ -176,7 +177,7 @@ it("tells a rolled-back fold from writes that reappend its last event at its seq
   });
   expect(storage.events.get(acknowledgement(other, 0xb).eventId)?.seq).toBe(lostAt);
   expect(sessions(storage)).toEqual([1, 0xc, 0xb]);
-  acknowledge(other, 9);
+  await acknowledge(other, 9);
   expect(sessions(storage)).toEqual([1, 0xc, 0xb, 9]);
   expect(readKnowledgeStore(storage)).toEqual(readKnowledgeStore(other));
 });
@@ -185,7 +186,7 @@ it("tells a rolled-back fold from writes that reappend its last event at its seq
 // events behind gets a full page of 499 new ones, and must still read the next page.
 it("reads on past a full first page when 500 events came since its fold", async () => {
   const [storage, other] = await twoHandles();
-  acknowledge(storage, 1);
+  await acknowledge(storage, 1);
   expect(sessions(storage)).toEqual([1]);
   other.events.transact((transaction) => {
     for (let session = 2; session <= 501; session += 1)
@@ -200,11 +201,11 @@ it("reads on past a full first page when 500 events came since its fold", async 
 it("folds from the start again when the event its last fold ends at is no longer the store's", async () => {
   const [first] = await twoHandles();
   const [second] = await twoHandles();
-  acknowledge(first, 1);
-  acknowledge(first, 2);
-  acknowledge(second, 1);
-  acknowledge(second, 3);
-  acknowledge(second, 4);
+  await acknowledge(first, 1);
+  await acknowledge(first, 2);
+  await acknowledge(second, 1);
+  await acknowledge(second, 3);
+  await acknowledge(second, 4);
   let events = first.events;
   const storage = {
     ...first,
@@ -287,7 +288,7 @@ function countedReads(storage: ProjectStorage): { storage: ProjectStorage; reads
 it("keeps a store's fold and entries across its opens of one directory", async () => {
   const [handle, other] = await twoHandles();
   const directory = resolve(roots.at(-1)!, "store");
-  for (let session = 1; session <= 300; session += 1) acknowledge(handle, session);
+  for (let session = 1; session <= 300; session += 1) await acknowledge(handle, session);
   await recordAgentMemory(handle, {
     entry: entry("merge/style"),
     checkEvidence: async () => ({ verdict: "verified" }),
@@ -311,11 +312,11 @@ it("folds from the start again when a directory's store holds another history", 
   const [first] = await twoHandles();
   const [second] = await twoHandles();
   const directory = resolve(roots.at(-1)!, "store");
-  acknowledge(first, 1);
-  acknowledge(first, 2);
-  acknowledge(second, 1);
-  acknowledge(second, 3);
-  acknowledge(second, 4);
+  await acknowledge(first, 1);
+  await acknowledge(first, 2);
+  await acknowledge(second, 1);
+  await acknowledge(second, 3);
+  await acknowledge(second, 4);
   expect(sessions({ ...first, directory } as ProjectStorage)).toEqual([1, 2]);
   expect(sessions({ ...second, directory } as ProjectStorage)).toEqual([1, 3, 4]);
   expect(readKnowledgeStore({ ...second, directory } as ProjectStorage)).toEqual(
@@ -330,8 +331,8 @@ it("folds from the start again when a directory's store is shorter than its kept
   const [longer] = await twoHandles();
   const [shorter] = await twoHandles();
   const directory = resolve(roots.at(-1)!, "store");
-  for (const session of [1, 2, 3]) acknowledge(longer, session);
-  acknowledge(shorter, 7);
+  for (const session of [1, 2, 3]) await acknowledge(longer, session);
+  await acknowledge(shorter, 7);
   expect(sessions({ ...longer, directory } as ProjectStorage)).toEqual([1, 2, 3]);
   expect(sessions({ ...shorter, directory } as ProjectStorage)).toEqual([7]);
   expect(readKnowledgeStore({ ...shorter, directory } as ProjectStorage)).toEqual(

@@ -15,11 +15,15 @@ export interface HeldTurnViolations {
   ruleText: ReadonlyMap<string, { readonly text: string }>;
 }
 
+/** What the agent reads each kind of judged item called. */
+const ITEM_NAMES: Record<TurnJudgmentViolation["kind"], string> = {
+  message: "message",
+  action: "action",
+  record: "written work record",
+};
+
 function where(violation: TurnJudgmentViolation, turn: HeldTurnViolations): string {
-  const item =
-    violation.kind === "message"
-      ? `your message ${violation.index + 1}`
-      : `your action ${violation.index + 1}`;
+  const item = `your ${ITEM_NAMES[violation.kind]} ${violation.index + 1}`;
   if (turn.earlierTurnEndedAt === null) return `${item} of this turn`;
   return turn.afterHold === true
     ? `${item} after the hold of an earlier turn that ended at ${turn.earlierTurnEndedAt}`

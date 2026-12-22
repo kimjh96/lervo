@@ -9,8 +9,9 @@ import { dirname } from "node:path";
 
 import type { WorkPushedHead } from "@lervo/repository-knowledge";
 
-import { claimMarkerFiles, gitMarkerPath } from "./git-directory-markers.js";
+import { claimMarkerFiles, gitMarkerPath, markerGone } from "./git-directory-markers.js";
 import { DEFAULT_TRACKING_REF } from "./work-landed.js";
+import { readFailureLine } from "./work-save-failures.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
 /** A marker larger than this is not read; it is removed, and the heads it held are not kept. */
@@ -40,11 +41,15 @@ export type PushedLine = WorkPushedHead & { readonly remote: string };
 /** Whether the push a line names reached its remote, as Git says; null when Git could not tell. */
 export type PushReached = (directory: string, line: PushedLine) => Promise<boolean | null>;
 
-/** The branch heads one claimed marker file names, in the order the hook appended them. */
+/**
+ * The branch heads one claimed marker file names, in the order the hook appended them. It rejects
+ * when the file is there but could not be read, so the file stays for the next end (pli_9fdc9c26).
+ */
 async function markerLines(path: string): Promise<PushedLine[]> {
-  const stats = await lstat(path).catch(() => null);
+  const stats = await lstat(path).catch(markerGone);
   if (stats === null || !stats.isFile() || stats.size > MAXIMUM_MARKER_BYTES) return [];
-  return (await readFile(path, "utf8").catch(() => "")).split("\n").flatMap((line) => {
+  const text = await readFile(path, "utf8").catch(markerGone);
+  return (text ?? "").split("\n").flatMap((line) => {
     const parsed = LINE.exec(line.trim());
     if (parsed === null) return [];
     return [{ commit: parsed[1]!, ref: parsed[2]!, remote: parsed[4] ?? LEGACY_REMOTE }];
@@ -89,6 +94,7 @@ function latestHeads(lines: readonly PushedLine[]): WorkPushedHead[] {
  * null outside Git. The claimed files read in the order they were claimed, and each in the order
  * the hook appended to it, which is the order of the pushes. When Git cannot say whether a push
  * reached its remote, nothing is kept and nothing is released, so the next end checks it again.
+ * It rejects when a claimed file is there but could not be read, and releases nothing then.
  */
 export async function claimPushedHeads(
   directory: string,
@@ -111,4 +117,46 @@ export async function claimPushedHeads(
       await Promise.all(files.map((path) => rm(path, { force: true })));
     },
   };
+}
+
+/**
+ * The pushed heads of the session's checkout, claimed; null when the session has no checkout Lervo
+ * can name. `worktreeOf` finds the checkout and throws when the lookup itself fails, and so does
+ * this, so the turn end logs the failure instead of reading no heads (pli_9fdc9c26).
+ */
+export async function sessionPushes(
+  worktreeOf: (sessionId: string) => Promise<string | null>,
+  sessionId: string,
+  reached: PushReached = gitPushReached,
+): Promise<ClaimedPushes | null> {
+  const worktree = await worktreeOf(sessionId);
+  return worktree === null ? null : claimPushedHeads(worktree, reached);
+}
+
+/** A turn end whose pushed heads could not be read: the record it was for, its agent, and why. */
+export interface TurnPushesUnread {
+  readonly itemId: string | null;
+  readonly agentId: string;
+  /** The digest of the turn's session, or null when it is unknown. */
+  readonly session: string | null;
+  /** What the worktree lookup or the claim of the marker threw. */
+  readonly error: unknown;
+}
+
+/** The resident log's line for a turn end whose pushed heads could not be read, with what failed. */
+export function turnPushesUnknownLine({
+  itemId,
+  agentId,
+  session,
+  error,
+}: TurnPushesUnread): string {
+  return readFailureLine(
+    [
+      "work_turn_pushes_unknown",
+      `item=${itemId ?? "none"}`,
+      `agent=${agentId}`,
+      `session=${session ?? "none"}`,
+    ].join(" "),
+    error,
+  );
 }

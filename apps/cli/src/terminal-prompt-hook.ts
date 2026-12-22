@@ -21,13 +21,11 @@ import {
 } from "./terminal-prompt-context.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { recordTerminalStageObservation } from "./terminal-stage-persistence.js";
-import { recordHealthStopAppearance } from "./repository-health-appearance.js";
-import { convergenceStopLine } from "./repository-health-format.js";
 import { writeLearnedNoticeCursor } from "./learned-notice-state.js";
 import { markTurnGovernanceShown } from "./turn-governance.js";
 import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
-import { promptKnowledge } from "./terminal-knowledge-hooks.js";
+import { promptKnowledge } from "./terminal-session-knowledge.js";
 import { endedWithEveryReplyRules, everyReplyEndingFor } from "./terminal-every-reply-rules.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
@@ -70,6 +68,7 @@ async function promptContextWithKnowledge(input: {
     }),
   ).catch(() => null);
   const agent = sessionAgent.then((found) => found?.agentId ?? null);
+  let knowledgeSeqAtPrompt: number | undefined;
   const [assembled, knowledge, memory, oldMessages] = await Promise.all([
     prepareTerminalPromptContext({
       root: input.root,
@@ -116,6 +115,8 @@ async function promptContextWithKnowledge(input: {
         prompt: input.prompt,
         characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
         ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+        opened: (seq) => (knowledgeSeqAtPrompt = seq),
+        deadlineMs: input.deadlineMs,
         now: new Date(input.occurredAt),
       }),
     ).catch(() => null),
@@ -136,10 +137,14 @@ async function promptContextWithKnowledge(input: {
   const extra = [knowledge, memory, oldMessages?.text ?? null, proposals.text].filter(
     (part): part is string => part !== null,
   );
+  const kept = {
+    ...assembled,
+    ...(knowledgeSeqAtPrompt === undefined ? {} : { knowledgeSeqAtPrompt }),
+  };
   return extra.length === 0
-    ? assembled
+    ? kept
     : {
-        ...assembled,
+        ...kept,
         additionalContext: [assembled.additionalContext, ...extra].join("\n\n"),
         ...(oldMessages === null ? {} : { oldMessages }),
         proposalsShown: () => proposals.shown(),
@@ -274,10 +279,11 @@ export async function prepareAndRecordTerminalPrompt({
   // successfully is the one the provider receives, so delivery is recorded last. A served prompt
   // already delivered it (ADR-0636). A failure loses only these observations.
   if (deliver === undefined) await context.proposalsShown?.();
-  await recordOwnerTurnStopAppearance(root, context, occurredAt).catch(() => undefined);
   const governance = context.governance;
   if (governance !== undefined && context.additionalContext.includes(governance.line))
-    await markTurnGovernanceShown(root, governance.pendingAt, occurredAt).catch(() => undefined);
+    await markTurnGovernanceShown(root, governance.session, governance.pendingAt, occurredAt).catch(
+      () => undefined,
+    );
   await promptOldMessagesShown(context.oldMessages, occurredAt, environment).catch(() => undefined);
   const learned = context.learnedNotice;
   if (learned !== undefined && context.additionalContext.includes(learned.line))
@@ -298,7 +304,13 @@ async function endedPromptContext(
   timing: TerminalStageObservationPort,
 ): Promise<PreparedTerminalPromptContext> {
   const now = new Date(input.occurredAt);
-  const ending = everyReplyEndingFor({ ...input, evidenceRoot: input.root, hook: "prompt", now });
+  const ending = everyReplyEndingFor({
+    ...input,
+    evidenceRoot: input.root,
+    hook: "prompt",
+    form: "full",
+    now,
+  });
   const prepared = await timing.measure("context_assembly", assemble);
   // A fresh clone has no generated knowledge; say so instead of implying no matches.
   const bootstrapNotice = await terminalKnowledgeBootstrapNotice({
@@ -311,21 +323,4 @@ async function endedPromptContext(
       ? prepared.additionalContext
       : `${prepared.additionalContext}\n${bootstrapNotice}`;
   return { ...prepared, additionalContext: endedWithEveryReplyRules(noticed, await ending) };
-}
-
-async function recordOwnerTurnStopAppearance(
-  root: string,
-  context: PreparedTerminalPromptContext,
-  occurredAt: string,
-): Promise<void> {
-  const health = context.attention.health ?? null;
-  const line =
-    health === null ? null : convergenceStopLine(health, new Date(context.attention.observedAt));
-  const value = health?.measures.convergence.value ?? null;
-  const shown = line !== null && value?.since != null && context.additionalContext.includes(line);
-  await recordHealthStopAppearance({
-    root,
-    stop: shown ? { since: value!.since!, reason: value!.reason } : null,
-    at: occurredAt,
-  });
 }

@@ -211,14 +211,8 @@ export async function runDocumentFreshnessCycle(input: {
     };
   }
   candidates = await listFreshnessCandidates(root);
-  let observation: Awaited<ReturnType<typeof observeDocumentFreshnessFindings>>;
-  try {
-    observation = await observeDocumentFreshnessFindings({ repositoryRoot: root, now });
-  } catch {
-    // A pending materialization transaction or unreadable policy defers freshness to a later cycle.
-    return { status: "unavailable" };
-  }
-  if (observation.status !== "observed") return { status: "unavailable" };
+  const observation = await observeFreshnessUnlessUpgradeWaits(context, root, now);
+  if (observation?.status !== "observed") return { status: "unavailable" };
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
   const { firstSeen, contents, ordered } = await prioritizeCommittedFindings({
     root,
@@ -260,9 +254,8 @@ export async function runDocumentFreshnessCycle(input: {
     autoApply: input.effects !== "prepare",
   });
   const { candidateCount, deferred, recovery } = findingWork;
-  const backlinks = await applyReverseHeaderEdits({ context, policy, effects: input.effects });
   const verifiedCount = findingWork.verifiedCount + crossChecks.verifiedCount;
-  const appliedCount = findingWork.appliedCount + crossChecks.appliedCount + backlinks.appliedCount;
+  const appliedCount = findingWork.appliedCount + crossChecks.appliedCount;
   const tokensObserved = findingWork.tokensObserved + crossChecks.tokensObserved;
   const findingsDigest = documentFreshnessFindingsDigest(observation.findings);
   const finalCandidates = await listFreshnessCandidates(root);
@@ -334,7 +327,6 @@ export async function runDocumentFreshnessCycle(input: {
   next.observationKey =
     deferred === null &&
     admission.skippedForCycleLimit === 0 &&
-    !backlinks.remaining &&
     !crossChecks.pending &&
     crossChecks.disagreements + findingWork.disagreements === 0
       ? await observationKey(root, {
@@ -362,6 +354,26 @@ export async function runDocumentFreshnessCycle(input: {
   };
 }
 
+/**
+ * ADR-0832: the observation lints the whole repository, and its scans take hours in a large one, so a waiting upgrade
+ * abandons it. It records nothing before its scans finish, and the abandonment rejects so the cycle yields. A pending
+ * materialization transaction or unreadable policy answers undefined, deferring freshness to a later cycle.
+ */
+async function observeFreshnessUnlessUpgradeWaits(
+  context: FreshnessGenerationContext,
+  root: string,
+  now: Date,
+) {
+  try {
+    return await observeUnlessUpgradeWaits(context, () =>
+      observeDocumentFreshnessFindings({ repositoryRoot: root, now }),
+    );
+  } catch (error) {
+    if (isUpgradePreemption(error)) throw error;
+    return undefined;
+  }
+}
+
 import {
   activeEvidenceRecovery,
   activePageAnswers,
@@ -376,4 +388,4 @@ import {
 
 import { freshnessRecoveryKey, processFreshnessFindings } from "./freshness-finding-work.js";
 import { freshnessReviewDue } from "./freshness-request-pages.js";
-import { applyReverseHeaderEdits } from "./freshness-reverse-headers.js";
+import { isUpgradePreemption, observeUnlessUpgradeWaits } from "./upgrade-preemption.js";

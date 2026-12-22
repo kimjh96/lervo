@@ -8,7 +8,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { deliveredTextDigest } from "./room-envelope.js";
-import type { WorkRoomPorts } from "./work-room-deliveries.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { approvedCommitsOf } from "./work-landed.js";
 
 /** The commits the results among these records name. */
@@ -48,10 +48,8 @@ export async function recordedSenders(
 /** Each repository's records. One that cannot be read is reported and stops no other. */
 export async function* readable(
   ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable">,
-  skipped: ReadonlySet<string> = new Set(),
 ): AsyncGenerator<readonly [root: string, ledger: WorkLedger]> {
   for (const root of await ports.roots()) {
-    if (skipped.has(root)) continue;
     let ledger: WorkLedger;
     try {
       ledger = await ports.ledger(root);
@@ -79,19 +77,18 @@ export async function lastWorked(
 }
 
 /**
- * The next time records move by themselves: the earliest reset time of a usage limit that holds an
- * agent and is still to come, or the deadline of a wait on a pull request's checks.
+ * The next time a repository's records move by themselves: the earliest reset time of a usage limit
+ * that holds an agent, or the deadline of a wait that holds, later than `since`, when this look
+ * began on the repository. A time that passed after that is still answered, so the next look comes
+ * at once: this one may have settled the waits before it passed. A time that passed by `since` was
+ * this look's to settle; a write that failed waits for the next look, and arms no timer that would
+ * only fail again.
  */
-export async function nextRecordTime(
-  ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable" | "now">,
-): Promise<string | null> {
-  const times: string[] = [];
-  for await (const [, ledger] of readable(ports)) {
-    for (const { reason, until } of ledger.holds.values())
-      if (reason === "limited" && until !== null && until > ports.now()) times.push(until);
-    // One that passed was run out by the last look; a write that failed waits for the next.
-    const wait = nextWaitEnd(ledger);
-    if (wait !== null && wait > ports.now()) times.push(wait);
-  }
+export function nextRecordTimeOf(ledger: WorkLedger, since: string): string | null {
+  const times = [...ledger.holds.values()].flatMap(({ reason, until }) =>
+    reason === "limited" && until !== null && until > since ? [until] : [],
+  );
+  const wait = nextWaitEnd(ledger, since);
+  if (wait !== null) times.push(wait);
   return times.toSorted()[0] ?? null;
 }

@@ -14,7 +14,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
-import { Button, Popover, PopoverMenu, usePopover } from "@lervo/ui";
+import { Button, Popover, PopoverMenu, startMotionsOnTheirFrame, usePopover } from "@lervo/ui";
 import "../../src/app/global.css";
 import "@lervo/ui/motion.css";
 import frame from "../../src/app/Frame.module.css";
@@ -167,6 +167,7 @@ useAgentStore.setState({
   projectId: "prj_popovers",
   agents: TEAM.map((name) => ({ ...SUMMARY, agentId: `agt_${name}`, displayName: name })),
 });
+startMotionsOnTheirFrame(document);
 const root = createRoot(document.getElementById("root")!);
 document.documentElement.dataset.material = "opaque";
 
@@ -190,8 +191,10 @@ function show(theme: "light" | "dark"): void {
                 <ToolLinesProvider conversation={CONVERSATION}>
                   <Conversation
                     onLoadEarlier={nothing}
+                    onRetryEarlier={nothing}
                     onLoadLater={nothing}
-                    onJumpToLatest={nothing}
+                    onLiveEnd={nothing}
+                    onJumpToLatest={() => Promise.resolve(true)}
                     dock={dock}
                   />
                 </ToolLinesProvider>
@@ -243,7 +246,7 @@ function frameOf(name: Surface) {
   const focused = control.contains(document.activeElement);
   const scrolled = Math.round(document.querySelector("[data-sidebar]")!.scrollTop * 100) / 100;
   const log = document.querySelector('[role="log"]')!;
-  const below = Math.round(log.scrollHeight - log.scrollTop - log.clientHeight);
+  const below = Math.round(log.scrollHeight - log.clientHeight - log.scrollTop);
   const around = { inert, focused, scrolled, below, live: log.hasAttribute("data-live") };
   if (shown === null) return { shows: false, opacity: 0, leaving: true, dx: 0, dy: 0, ...around };
   const box = shown.getBoundingClientRect();

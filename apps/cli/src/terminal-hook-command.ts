@@ -2,6 +2,7 @@ import { formatDegradedTerminalContext } from "./terminal-compact-format.js";
 import { withTerminalSnapshotDeadline } from "./terminal-repository-snapshot.js";
 import { parseArgs } from "node:util";
 
+import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
 import { type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import {
@@ -47,7 +48,7 @@ function failedHookAnswer(args: readonly string[], failureReason: string): strin
   const provider = at === -1 ? undefined : args[at + 1];
   return args.includes("--claim") && provider !== undefined
     ? unverifiedClaimAnswer(provider, failureReason)
-    : "{}\n";
+    : HOOK_NO_ANSWER;
 }
 
 /** The hook's provider, contract, and parsed input, or an ingress failure. */
@@ -107,9 +108,9 @@ const promptAnswer = (additionalContext: string) =>
   `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext } })}\n`;
 
 /**
- * The hook's services. `openTurnJudgmentAsk` is the provider call of a turn's judgment (ADR-0738);
- * the provider hook entries pass it, and a caller without it, such as a test of other stages,
- * judges no turn.
+ * The hook's services. `openTurnJudgmentAsk` is the provider call of a turn's judgment (ADR-0738)
+ * and of a served tool call's line check (ADR-0854); the provider hook entries pass it, and a
+ * caller without it, such as a test of other stages, judges no turn and checks no line.
  */
 export type TerminalHookServices = Pick<CliServices, "createTerminalStageObservation"> & {
   openTurnJudgmentAsk?: OpenTurnJudgmentAsk;
@@ -160,7 +161,7 @@ async function executeTerminalHookCommand(
     );
     const { provider, contractId, input } = ingress;
     if (isTurnlessInput(input))
-      return answerWithoutTurn({ ...ingress, input }, io, observation, startedAt);
+      return answerWithoutTurn({ ...ingress, input }, io, observation, startedAt, services);
     // ADR-0726 decision 0: every Stop leaves where the session stands, held turn or not.
     if (input.event === "Stop")
       await timing.observe("session_checkpoint", () =>
@@ -281,18 +282,14 @@ async function executeTerminalHookCommand(
         }),
       ).catch(() => undefined);
       // A delivered context stays delivered; a failure after it loses only its records. A
-      // `Stop` answered at capture answers once its judgment is in.
-      if (served.answered)
-        return (served.finalBlock ?? Promise.resolve(null)).then(
-          () => 0,
-          () => 0,
-        );
+      // `Stop` answered at capture already handed the answer that waits for its judgment.
+      if (served.answered) return 0;
       if (input.event === "UserPromptSubmit") {
         const lines = await baseContext;
         io.stdout(
           `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: formatDegradedTerminalContext(lines, failureReason, workspaceBinding) } })}\n`,
         );
-      } else io.stdout("{}\n");
+      } else io.stdout(HOOK_NO_ANSWER);
       return 0;
     }
   } catch (error) {

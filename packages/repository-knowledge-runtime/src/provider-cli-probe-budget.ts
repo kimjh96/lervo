@@ -16,6 +16,12 @@ import { reserveConvergenceProviderCall } from "./provider-budget.js";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import type { ProviderCliIdentity } from "./provider-cli-identity.js";
 
+/**
+ * Paid probes of one delegation may spend its call ceiling within this window. No event closes the
+ * admission-probe batch, so without a window its spend would only ever grow (ADR-0536).
+ */
+export const PROVIDER_CLI_PROBE_BUDGET_WINDOW_MS = 24 * 60 * 60_000;
+
 /** Due pause recovery uses the same host slots, delegated spend and native usage as admission. */
 export async function probeBackgroundProviderCli(input: {
   storage: ProjectStorage;
@@ -44,18 +50,26 @@ export async function probeBackgroundProviderCli(input: {
   });
   if (admission === null)
     throw new KnowledgeConvergenceRuntimeError("knowledge_capacity_unavailable");
+  // A probe the budget refuses made no call: its admission, and a re-probe it claimed, go back.
+  let unused = false;
   try {
     if (identity.provider === "codex") {
       const contract = await probeProviderCli({ ...identity, strategy });
       if (!contract.admitted || !recovery) return contract;
     }
-    await reserveConvergenceProviderCall({
-      repositoryRoot: input.storage.paths.repositoryRoot,
-      events: input.storage.events,
-      obligationId: input.delegationHash,
-      batchId: `provider-cli-admission:${input.delegationHash}`,
-      maximumCalls: input.maximumCalls,
-    });
+    try {
+      await reserveConvergenceProviderCall({
+        repositoryRoot: input.storage.paths.repositoryRoot,
+        events: input.storage.events,
+        obligationId: input.delegationHash,
+        batchId: `provider-cli-admission:${input.delegationHash}`,
+        maximumCalls: input.maximumCalls,
+        windowMs: PROVIDER_CLI_PROBE_BUDGET_WINDOW_MS,
+      });
+    } catch (error) {
+      unused = true;
+      throw error;
+    }
     let observed = false;
     const observeUsage: NonNullable<
       Parameters<typeof probeProviderCli>[0]["observeUsage"]
@@ -87,6 +101,6 @@ export async function probeBackgroundProviderCli(input: {
       await pauseKnowledgeProviderFailure({ ...input, provider: identity.provider }, error);
     throw error;
   } finally {
-    await admission.release();
+    await admission.release(unused ? { unused } : undefined);
   }
 }

@@ -14,13 +14,14 @@ import {
 } from "./terminal-freshness-turn-end.js";
 import type { ParsedTerminalHookInput } from "./terminal-hook-contract.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
-import { stopAnswer } from "./terminal-stop-answer.js";
+import { answerStop } from "./terminal-stop-answer.js";
 import { TEXT_HANDOFF_CHECK_MS, textHandoffAtStop } from "./text-handoff-stop.js";
 import { NEXT_STEPS_CHECK_MS, nextStepsAtStop } from "./next-steps-stop.js";
 import type { CliIo } from "./types.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
+import { parkedTurnJudgment } from "./turn-judgment-parking.js";
 import { defaultTurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { turnJudgmentAtReenteredStop } from "./turn-judgment-after-hold.js";
 
@@ -45,7 +46,7 @@ export async function answerStopWithoutContext(
     provider: turn.provider,
     providerSessionId: turn.providerSessionId,
   });
-  io.stdout(stopAnswer(await blockReason));
+  await answerStop(io, blockReason);
   return 0;
 }
 
@@ -55,9 +56,11 @@ export async function answerStopWithoutContext(
  * it, named or not, as the provider reports the answer it ended (`callWords` in room-turn.ts).
  * Until pli_f04ac257 each record check told the agent to end with the same message, and until
  * ADR-0770 a broken rule asked for the message written again, so the conversation showed it twice.
+ * Until ADR-0878 it also allowed one short line after the actions; that line became the last
+ * message the owner read, below the answer, in 176 of 182 held turns (pli_e1dc60cb).
  */
 export const HELD_MESSAGE_SHOWN =
-  "Your last message is already shown, and work you hand over now carries it with the turn's other messages that name an agent with `@`, so do not write it again, whatever this hold is for: end with nothing more, or with one short line on what you did.";
+  "Your last message is already shown and stays the last message the owner and the team read; work you hand over now carries it with the turn's other messages that name an agent with `@`. Whatever this hold is for, take the actions it names, then end without any more words: a line after the actions would become the last message, below your answer.";
 
 /**
  * The one rule of a `Stop` block (ADR-0770): the reasons of the turn-end checks that keep the turn
@@ -172,10 +175,21 @@ export async function answerReenteredStop(
     providerSessionId: input.providerSessionId,
     now: new Date(),
   });
-  // ADR-0738: what the turn wrote after its first Stop is judged and recorded, never held again.
-  if (openTurnJudgmentAsk !== undefined)
-    await judgmentAtReenteredStop(input, provider, io, startedAt, openTurnJudgmentAsk);
-  io.stdout(stopAnswer(null));
+  // ADR-0738: what the turn wrote after its first Stop is judged and recorded, never held again,
+  // so the answer is known before the judgment starts. A served one answers now and its judgment
+  // runs on parked, as a first Stop's does (ADR-0799, ADR-0850); an in-process one answers once
+  // the judgment ends, because its process ends with the answer.
+  const judged = (
+    openTurnJudgmentAsk === undefined
+      ? Promise.resolve()
+      : parkedTurnJudgment(openTurnJudgmentAsk, (openAsk) =>
+          judgmentAtReenteredStop(input, provider, io, startedAt, openAsk),
+        )
+  ).then(
+    () => null,
+    () => null,
+  );
+  await answerStop(io, io.answer === undefined ? judged : Promise.resolve(null));
   return 0;
 }
 

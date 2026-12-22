@@ -4,4 +4,4 @@
 
 Evidence-bearing sources and human publication have separate coordinates. Only current-envelope evidence metadata is removed before publication evaluation and storage.
 
-Local and Hub projections use the same projector and never equate delivery or citation with understanding or internal use.
+The local projection uses this projector and never equates delivery or citation with understanding or internal use. Hub projections that shared the projector are history since [ADR-0694](../../../decisions/coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) retired the Hub.

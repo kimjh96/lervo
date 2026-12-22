@@ -50,7 +50,6 @@ const draft = JSON.stringify({
   objective: "Exercise server-owned workstream bookkeeping.",
   nextActions: ["Start."],
   blockers: [],
-  notes: [],
   references: [],
 });
 
@@ -88,8 +87,7 @@ describe("workstream authoring CLI", () => {
     expect(JSON.parse(started.stdout)).toMatchObject({ operation: "agent_start", revision: 1 });
 
     const patch = JSON.stringify({
-      nextActions: ["Verify."],
-      appendNotes: ["Recorded by patch."],
+      nextActions: ["Verify.", "Recorded by patch."],
       updatedAt: "2000-01-01T00:00:00.000Z",
     });
     const planned = await run(root, ["workstream", "update", ...agent, "--patch", patch, "--json"]);
@@ -119,8 +117,7 @@ describe("workstream authoring CLI", () => {
     };
     expect(current.workstream).toMatchObject({
       revision: 2,
-      nextActions: ["Verify."],
-      notes: ["Recorded by patch."],
+      nextActions: ["Verify.", "Recorded by patch."],
       repositoryHead: { commit: head.trim() },
     });
     expect(current.workstream.updatedAt).not.toBe("2000-01-01T00:00:00.000Z");
@@ -160,27 +157,34 @@ describe("workstream authoring CLI", () => {
     }
   });
 
-  it("keeps the newest notes and reports how many were dropped", async () => {
+  it("refuses workstream notes, which ADR-0866 retired", async () => {
     const root = await gitRepository();
     expect((await run(root, ["workstream", "start", "--stdin", "--apply-now"], draft)).code).toBe(
       0,
     );
-    const notes = Array.from({ length: 35 }, (_, index) => `note ${index}`);
-    const result = await run(root, [
-      "workstream",
-      "update",
-      "--patch",
-      JSON.stringify({ appendNotes: notes }),
-      "--apply-now",
-    ]);
-    expect(result.code, result.stderr).toBe(0);
-    expect(result.stdout).toContain("notes dropped by retention: 3");
+    for (const patch of [{ appendNotes: ["A fact."] }, { notes: ["A fact."] }]) {
+      const result = await run(root, [
+        "workstream",
+        "update",
+        "--patch",
+        JSON.stringify(patch),
+        "--apply-now",
+      ]);
+      expect(result.code, JSON.stringify(patch)).not.toBe(0);
+      expect(`${result.stdout}${result.stderr}`).toContain("notes_retired");
+    }
+    const started = await run(
+      await gitRepository(),
+      ["workstream", "start", "--stdin", "--apply-now"],
+      JSON.stringify({ ...JSON.parse(draft), notes: ["A fact."] }),
+    );
+    expect(started.code).not.toBe(0);
+    expect(`${started.stdout}${started.stderr}`).toContain("workstream notes are retired");
     const current = JSON.parse((await run(root, ["workstream", "current", "--json"])).stdout) as {
-      workstream: { notes: string[]; droppedNoteCount: number };
+      workstream: Record<string, unknown>;
     };
-    expect(current.workstream.notes).toHaveLength(32);
-    expect(current.workstream.notes[0]).toBe("note 3");
-    expect(current.workstream.droppedNoteCount).toBe(3);
+    expect(current.workstream.revision).toBe(1);
+    expect(current.workstream).not.toHaveProperty("notes");
   });
 
   it("rejects conflicting inputs and a stale revision assertion", async () => {

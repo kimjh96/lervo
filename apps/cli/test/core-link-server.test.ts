@@ -49,6 +49,8 @@ const started: WorkspaceStartResult = {
 /** Each `recordTurnUsage` call: the session and the models it carried. */
 const recordedUsage: [string, (string | null)[]][] = [];
 const elioSession = "3f1e2d3c-4b5a-4c6d-8e9f-0a1b2c3d4e5f";
+/** The workspace whose session reached its bound, so opening it starts a new one (ADR-0821). */
+const rotatedWorkspace = "wsp_fedcba9876543210fedcba98";
 
 function handlers(release?: Promise<void>): CoreLinkHandlers {
   return {
@@ -58,8 +60,22 @@ function handlers(release?: Promise<void>): CoreLinkHandlers {
         throw new CommandFailure("workspace_start_failed", "failed", { stage: "workstream" });
       return started;
     },
-    async openWorkspace() {
-      throw new CommandFailure("workspace_not_found", "missing");
+    async openWorkspace(workspaceId, _mode, carried) {
+      if (workspaceId !== rotatedWorkspace)
+        throw new CommandFailure("workspace_not_found", "missing");
+      const opened = {
+        schemaVersion: 1 as const,
+        status: "opened" as const,
+        workspaceId,
+        sessionId: "9d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a",
+        provider: "claude",
+        resumed: false,
+        transcript: false,
+        launch: { ...started.launch, initialInput: null },
+        hostedEvents: "recorded" as const,
+      };
+      // Only a session host that carries the conversation gets a session that continues another.
+      return carried ? { ...opened, continues: started.sessionId } : opened;
     },
     async joinRoom(arguments_) {
       if (arguments_.agentId !== "agt_arin")
@@ -97,14 +113,16 @@ function handlers(release?: Promise<void>): CoreLinkHandlers {
     listRepositories: async () => ({ repositories: [{ projectId: "prj_1", name: "app" }] }),
     listProviders: () => listHostedProviders({ PATH: "" }),
     createDecoder: createHostedStreamDecoder,
-    async readTranscript(workspaceId, offset) {
+    async readTranscript(workspaceId, { offset, after }) {
       if (workspaceId !== started.workspaceId)
         throw new CommandFailure("workspace_not_found", "missing");
+      if (after === "gone") return { items: [], complete: true, afterLost: true };
       return {
         items: [
           { content: { kind: "user_message", text: "Fix the build." }, createdAtMs: 1000 + offset },
         ],
         complete: true,
+        resume: { after: `${after ?? ""}+1`, settled: 1 },
       };
     },
     async retireWorkspace(workspaceId) {
@@ -182,6 +200,29 @@ describe("the core-link server", () => {
       kind: "core.failed",
       id: 3,
       code: "workspace_not_found",
+    });
+    expect(written.find((response) => response.id === 1)!.launch as object).not.toHaveProperty(
+      "continues",
+    );
+  });
+
+  it("names the session a rotated session continues in core.open's launch", async () => {
+    const { written } = await serve([
+      { kind: "core.open", id: 1, workspaceId: rotatedWorkspace, carriesContinues: true },
+      { kind: "core.open", id: 2, workspaceId: rotatedWorkspace },
+    ]);
+    // A session host that does not say it carries the conversation is never given one.
+    expect(written.find((response) => response.id === 2)!.launch as object).not.toHaveProperty(
+      "continues",
+    );
+    expect(written.find((response) => response.id === 1)).toMatchObject({
+      kind: "core.result",
+      launch: {
+        sessionId: "9d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a",
+        workspaceId: rotatedWorkspace,
+        transcript: false,
+        continues: started.sessionId,
+      },
     });
   });
 
@@ -405,6 +446,26 @@ describe("the core-link server", () => {
       request: { subtype: "interrupt" },
     });
     expect(written[2]).toEqual({ kind: "decoder.decoded", id: 3, events: [] });
+  });
+
+  it("opens a decoder inside a running turn when the session host moved it there", async () => {
+    // pli_394cf43f: the session host leaves a replaced core at a line boundary inside a turn.
+    const { written } = await serve([
+      { kind: "core.command", id: 1, command: "workspace.list", arguments: {} },
+      { kind: "decoder.open", id: 2, decoderId: "dec_1", provider: "claude", inTurn: true },
+      { kind: "decoder.interrupt", id: 3, decoderId: "dec_1" },
+      { kind: "decoder.open", id: 4, decoderId: "dec_2", provider: "claude" },
+      { kind: "decoder.interrupt", id: 5, decoderId: "dec_2" },
+    ]);
+    const listed = written[0] as { result: { commands: string[] } };
+    expect(listed.result.commands).toContain("decoder.in_turn");
+    // The moved turn stops on the current core; a decoder opened between turns has none to stop.
+    const stop = written.find((response) => response.id === 3) as { input: string };
+    expect(JSON.parse(Buffer.from(stop.input, "base64").toString())).toMatchObject({
+      type: "control_request",
+      request: { subtype: "interrupt" },
+    });
+    expect(written.find((response) => response.id === 5)).toMatchObject({ input: "" });
   });
 
   it("carries what a turn does only to a session host that asked, apart from events", async () => {
@@ -751,6 +812,27 @@ describe("the core-link server", () => {
       kind: "core.failed",
       code: "workspace_not_found",
     });
+  });
+
+  it("gives a page's mark only to a session host that asked, and reads after one it sends (ADR-0824)", async () => {
+    const read = { kind: "transcript.read", workspaceId: started.workspaceId, offset: 0, limit: 9 };
+    const { written } = await serve([
+      { ...read, id: 1, resume: true, after: "A" },
+      { ...read, id: 2, resume: true, after: "gone" },
+      { ...read, id: 3, after: "A" },
+    ]);
+    expect(written.find((response) => response.id === 1)).toMatchObject({
+      complete: true,
+      resume: { after: "A+1", settled: 1 },
+    });
+    expect(written.find((response) => response.id === 2)).toEqual({
+      kind: "transcript.page",
+      id: 2,
+      items: [],
+      complete: true,
+      afterLost: true,
+    });
+    expect(written.find((response) => response.id === 3)).not.toHaveProperty("resume");
   });
 
   it("annotates decoded items and transcript pages before the session host receives them", async () => {

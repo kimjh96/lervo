@@ -1,0 +1,139 @@
+// ADR-0877: the work records an agent wrote in a stretch of its turn, whole, for that stretch's
+// judgment. The command that wrote a record is cut among the turn's actions and is never parsed for
+// it: the work ledger says what was written, by whom, and when, and the transcript's own times say
+// which stretch that was and where in it.
+import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
+import { workRecordEventSchemaVersion } from "@lervo/event-contract";
+import type { ProjectStorage } from "@lervo/project-storage";
+import {
+  changedSince,
+  sameParty,
+  type OwnerRuleTurnWrittenRecord,
+  type WorkAgent,
+  type WorkLedger,
+} from "@lervo/repository-knowledge";
+
+import { findLineBefore } from "./owner-rule-turn-evidence.js";
+import { readWorkLedgerWithin } from "./work-ledger-read.js";
+
+/** How long a judgment's read of the work ledger may take, page by page. */
+const WRITTEN_RECORDS_READ_MS = 5_000;
+
+/** A written record with where in the transcript it was written: the line it came after. */
+export interface TurnWrittenRecord extends OwnerRuleTurnWrittenRecord {
+  readonly at: number;
+}
+
+/** A written record with when the ledger says it was made. */
+export interface WrittenWorkRecord extends OwnerRuleTurnWrittenRecord {
+  readonly createdAt: string;
+}
+
+/** The time a stretch covers, in milliseconds: after `since`, up to and including `until`. */
+export interface WrittenRecordsSpan {
+  readonly since: number;
+  readonly until: number;
+}
+
+/**
+ * The records `writer` made within `span`, oldest first, in an order later changes never move:
+ * who made a record stays its writer when its requester changes. One Lervo made in the agent's
+ * name is left out: its words are not the agent's.
+ */
+export function workRecordsWritten(
+  ledger: Pick<WorkLedger, "records" | "changedAt" | "writtenBy">,
+  writer: WorkAgent,
+  span: WrittenRecordsSpan,
+): WrittenWorkRecord[] {
+  // A record's last change is never before it was made, so none made in the span is missed here.
+  return changedSince(ledger, new Date(span.since).toISOString())
+    .flatMap(([itemId]) => {
+      const record = ledger.records.get(itemId);
+      const by = ledger.writtenBy.get(itemId);
+      if (record === undefined || by === undefined || !sameParty(by, writer)) return [];
+      const made = Date.parse(record.createdAt);
+      return made > span.since && made <= span.until ? [record] : [];
+    })
+    .sort(
+      (left, right) =>
+        Date.parse(left.createdAt) - Date.parse(right.createdAt) ||
+        (left.itemId < right.itemId ? -1 : 1),
+    )
+    .map(({ title, doneWhen, createdAt }) => ({ title, doneWhen, createdAt }));
+}
+
+/**
+ * `workRecordsWritten` from this store; none where the repository keeps no work records yet. A store
+ * that cannot be read, or not to its end in time, throws: no record read is not no record written.
+ */
+export async function agentWrittenRecords(
+  storage: Pick<ProjectStorage, "events" | "writableEventSchemaVersion"> &
+    Partial<Pick<ProjectStorage, "paths">>,
+  writer: WorkAgent,
+  span: WrittenRecordsSpan,
+): Promise<WrittenWorkRecord[]> {
+  if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) return [];
+  const ledger = await readWorkLedgerWithin(storage, performance.now() + WRITTEN_RECORDS_READ_MS);
+  if (ledger === null) throw new Error("The work ledger was not read to its end in time.");
+  return workRecordsWritten(ledger, writer, span);
+}
+
+/** The time of the first of `lines` that says one. */
+function firstTime(
+  lines: readonly string[],
+  timeOf: (line: string) => number | null,
+): number | null {
+  for (const line of lines) {
+    const time = timeOf(line);
+    if (time !== null) return time;
+  }
+  return null;
+}
+
+/** Answers for a line written no later than `made`. */
+const madeAfter = (timeOf: (line: string) => number | null, made: number) => (line: string) => {
+  const time = timeOf(line);
+  return time !== null && time <= made ? time : null;
+};
+
+/**
+ * The records written while these `lines` of the transcript at `path` were recorded, each with its
+ * place. They cover the time after the last line before them, up to their own last line, so
+ * stretches that follow each other share no record and leave none out. `from` is where the stretch
+ * starts: one read only in part covers the records of its unread start too. None when no line was
+ * read or the adapter reads no line's time; a transcript that cannot be read rejects.
+ */
+export async function turnWrittenRecords(input: {
+  reading: KnowledgeDeliveryReading;
+  path: string;
+  from: number;
+  lines: readonly string[];
+  starts: readonly number[];
+  read(span: WrittenRecordsSpan): Promise<WrittenWorkRecord[]>;
+}): Promise<TurnWrittenRecord[]> {
+  const { reading, lines, starts } = input;
+  const start = starts[0];
+  if (reading.lineTime === undefined || start === undefined) return [];
+  const timeOf = (line: string) => reading.lineTime!(line);
+  const first = firstTime(lines, timeOf);
+  const until = firstTime(lines.toReversed(), timeOf);
+  if (first === null || until === null) return [];
+  const before = await findLineBefore(input.path, input.from, timeOf);
+  const written = await input.read({ since: before?.value ?? first, until });
+  if (written.length === 0) return [];
+  // Only a stretch in which something was written pays for reading every line's time.
+  const times = lines.flatMap((line, at) => {
+    const time = timeOf(line);
+    return time === null ? [] : [{ time, start: starts[at]! }];
+  });
+  const placed: TurnWrittenRecord[] = [];
+  for (const { title, doneWhen, createdAt } of written) {
+    const made = Date.parse(createdAt);
+    const after = times.findLast(({ time }) => time <= made)?.start;
+    // Made before the lines read: the line it came after is looked for where they start.
+    const place =
+      after ?? (await findLineBefore(input.path, start, madeAfter(timeOf, made)))?.offset;
+    placed.push({ title, doneWhen, at: place ?? start });
+  }
+  return placed;
+}

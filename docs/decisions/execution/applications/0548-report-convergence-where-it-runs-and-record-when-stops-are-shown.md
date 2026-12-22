@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-01
 Amends: [ADR-0535](0535-project-core-health-with-actor-owned-attention.md) (convergence and longest-stop measures)
+Amended by: [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (section 7: a seven-day longest stop, and whether it was shown read from prepared-turn events instead of the appearance file)
 Related: [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md) (convergence owner lease)
 
 ## Context

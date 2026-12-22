@@ -136,6 +136,22 @@ describe("attention authority at consequential effects", () => {
       title: "Settled",
       capturedAt: healthNow.toISOString(),
     },
+    cited_section_diverged: {
+      ...base,
+      kind: "cited_section_diverged",
+      state: "lervo_debt",
+      itemId: "cited_section_diverged_rule_0123456789abcdef01234567",
+      ruleId: "rule_0123456789abcdef01234567",
+      title: "Follow the code convention",
+      sections: [
+        {
+          path: "docs/foundation/code-convention.md",
+          heading: "Module split",
+          reasonIds: ["cited_section_obligation_added"],
+        },
+      ],
+      divergedAt: healthNow.toISOString(),
+    },
     instruction_capture_blocked: {
       ...base,
       kind: "instruction_capture_blocked",
@@ -226,6 +242,39 @@ describe("attention authority at consequential effects", () => {
       since: healthNow.toISOString(),
       ageSeconds: 600,
       failures: 2,
+    },
+    knowledge_observer_failed: {
+      ...base,
+      kind: "knowledge_observer_failed",
+      state: "observed",
+      itemId: "knowledge_observer_failed:observer",
+      step: "observer",
+      code: "EACCES: unable to open database file",
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+      ageSeconds: 600,
+      failures: 2,
+    },
+    turn_settlement_failed: {
+      ...base,
+      kind: "turn_settlement_failed",
+      state: "observed",
+      itemId: "turn_settlement_failed:worker",
+      step: "worker",
+      code: "SQLITE_NOTADB: file is not a database",
+      firstAt: healthNow.toISOString(),
+      since: healthNow.toISOString(),
+      ageSeconds: 600,
+      failures: 2,
+    },
+    detached_run_record_unreadable: {
+      ...base,
+      kind: "detached_run_record_unreadable",
+      state: "observed",
+      itemId: "detached_run_record_unreadable:turn_settlement",
+      worker: "turn_settlement",
+      path: ".lervo/state/terminal-integration/turn-settlement-failures.json",
+      reason: "shape",
     },
     workspace_worktree_foreign: {
       ...base,
@@ -326,6 +375,7 @@ describe("attention authority at consequential effects", () => {
       correctionsUnchecked: 0,
       corrections: [],
       oldestAt: healthNow.toISOString(),
+      oldestUncheckedAt: healthNow.toISOString(),
     },
     owner_rule_repeated: {
       ...base,
@@ -359,7 +409,13 @@ describe("attention authority at consequential effects", () => {
       state: "observed",
       itemId: "owner_rule_unenforced",
       rules: [
-        { ruleId: "rule_a", title: "A product rule", reason: "review_only", noMechanism: ["ci"] },
+        {
+          ruleId: "rule_a",
+          title: "A product rule",
+          reason: "review_only",
+          noMechanism: ["ci"],
+          uncoveredActions: [],
+        },
       ],
       unreadableStore: null,
     },
@@ -460,6 +516,15 @@ describe("attention authority at consequential effects", () => {
       count: 3,
       since: healthNow.toISOString(),
     },
+    owner_turns_too_long: {
+      ...base,
+      kind: "owner_turns_too_long",
+      state: "informational",
+      itemId: "owner_turns_too_long",
+      unkept: { count: 1, largestBytes: 300 * 1024 },
+      unassessed: { count: 2, largestBytes: 20 * 1024 },
+      since: healthNow.toISOString(),
+    },
     work_for_owner: {
       ...base,
       kind: "work_for_owner",
@@ -481,6 +546,17 @@ describe("attention authority at consequential effects", () => {
       path: "/home/owner/lervo/app",
       reason: "inactive",
       code: "work_inactive",
+    },
+    work_ledger_fold_unkept: {
+      ...base,
+      kind: "work_ledger_fold_unkept",
+      state: "action_required",
+      itemId: "work_ledger_fold_unkept_0123456789abcdef",
+      path: "/home/owner/lervo/app",
+      reason: "unwritable",
+      bytes: null,
+      code: "EACCES",
+      seq: 40,
     },
     cli_resident_stale: {
       ...base,
@@ -573,6 +649,23 @@ describe("attention authority at consequential effects", () => {
       since: healthNow.toISOString(),
       lastSeenAt: healthNow.toISOString(),
     },
+    knowledge_stop_unshown: {
+      ...base,
+      kind: "knowledge_stop_unshown",
+      state: "informational",
+      itemId: "knowledge_stop_unshown:2026-10-28T00:00:00.000Z",
+      since: "2026-10-28T00:00:00.000Z",
+      until: "2026-10-29T00:00:00.000Z",
+      durationMilliseconds: 86_400_000,
+    },
+    knowledge_stop_unshown_unreadable: {
+      ...base,
+      kind: "knowledge_stop_unshown_unreadable",
+      state: "observed",
+      itemId: "knowledge_stop_unshown_unreadable",
+      path: ".lervo/state/knowledge/unshown-stops.json",
+      reason: "lock",
+    },
   } satisfies Record<OperatingAttentionItemV1["kind"], OperatingAttentionItemV1>;
 
   it.each(Object.values(items))("describes a $kind item in the report", (item) => {
@@ -602,6 +695,9 @@ describe("attention authority at consequential effects", () => {
     const line = report.split("\n").find((each) => each.startsWith(`  ${item.kind} `));
     expect(line).toMatch(/ · owner [^·]+ · \S/u);
     expect(line).not.toContain("undefined");
+    // ADR-0852: the turn the resident has waited longest to judge shows in the line.
+    if (item.kind === "rule_compliance_unchecked")
+      expect(line).toContain(`oldest unchecked ${healthNow.toISOString()}`);
   });
 
   it.each([
@@ -617,6 +713,8 @@ describe("attention authority at consequential effects", () => {
     ["durable_instruction_candidate", "knowledge resident", false],
     ["captured_decision", "knowledge resident", false],
     ["instruction_capture_blocked", "knowledge resident", false],
+    // ADR-0809: the rule stays in force while the resident restates it from the changed section.
+    ["cited_section_diverged", "knowledge resident", false],
     ["held_effect", "capability installer", false],
     // Lervo never deletes a lock in the owner's repository, so removing it is the owner's step.
     ["git_index_lock_stale", "owner", true],
@@ -626,6 +724,11 @@ describe("attention authority at consequential effects", () => {
     ["agent_memory_unattributed", "owner", true],
     // The resident runs a failed memory step again when it is next due; nobody waits on it.
     ["agent_memory_step_failed", "knowledge resident", false],
+    // pli_85ab3e21: the next Stop runs the observer again; nobody waits on it.
+    ["knowledge_observer_failed", "knowledge observer", false],
+    // pli_47954897: the next hook that queues a request runs the settlement again; nobody waits.
+    ["turn_settlement_failed", "turn settlement worker", false],
+    ["detached_run_record_unreadable", "turn settlement worker", false],
     // The directory may hold an agent's work, so only the owner restores or moves it.
     ["workspace_worktree_foreign", "owner", true],
     // The user's hook stays as it is; the provider hook covers that repository, so nothing waits.
@@ -661,15 +764,20 @@ describe("attention authority at consequential effects", () => {
     ["knowledge_convergence_owner", "knowledge resident", false],
     ["knowledge_publication", "knowledge resident", false],
     ["knowledge_convergence_continuity", "knowledge resident", false],
+    ["knowledge_stop_unshown", "knowledge resident", false],
+    ["knowledge_stop_unshown_unreadable", "knowledge resident", false],
     // ADR-0695: the sweep reports after the fact; a kept conversation is a notice, not a request.
     ["conversations_cleaned", "conversation cleanup", false],
     ["conversations_unrecoverable", "conversation cleanup", false],
     ["conversation_cleanup_degraded", "owner", true],
     ["terminal_texts_unread", "knowledge resident", false],
     ["owner_words_dropped", "knowledge resident", false],
+    ["owner_turns_too_long", "knowledge resident", false],
     ["work_for_owner", "owner", true],
     // Lervo upgrades a repository itself.
     ["work_records_unavailable", "room resident", false],
+    // The owner's file system refused the fold, so only the owner lets Lervo write there.
+    ["work_ledger_fold_unkept", "owner", true],
   ] as const)("classifies %s through structured effects", (kind, actor, requiresUserAction) => {
     expect(attributeOperatingAttention(items[kind], healthNow)).toMatchObject({
       requiresUserAction,
@@ -695,6 +803,42 @@ describe("attention authority at consequential effects", () => {
     ).toMatchObject({
       recommendation: "Keep the rejected rule as debt until the owner states it again",
     });
+    expect(attribution(items.cited_section_diverged)).toMatchObject({
+      waitingSince: healthNow.toISOString(),
+      recommendation: "Restate the rule from the owner's words and the changed sections",
+      inspectCommand: "lervo knowledge instruction capture",
+    });
+    // A restatement the resident could not queue is an agent's to restate through intake.
+    expect(
+      attribution({
+        ...items.cited_section_diverged,
+        sections: [
+          {
+            path: "docs/foundation/code-convention.md",
+            heading: "Module split",
+            reasonIds: ["cited_section_obligation_added", "restatement_retained_queue_full"],
+          },
+        ],
+      }),
+    ).toMatchObject({
+      actor: "agent",
+      recommendation:
+        "Restate the rule through intake from the owner's words and the changed sections, or retire it",
+      inspectCommand: "lervo knowledge rules show rule_0123456789abcdef01234567",
+    });
+    // A restatement held without being stored, or a section that is gone, is an agent's too.
+    for (const reasonIds of [
+      ["fixture_cross_check", "restatement_held_cross_check_disagreed"],
+      ["cited_section_missing"],
+    ])
+      expect(
+        attribution({
+          ...items.cited_section_diverged,
+          sections: [
+            { path: "docs/foundation/code-convention.md", heading: "Module split", reasonIds },
+          ],
+        }),
+      ).toMatchObject({ actor: "agent" });
     expect(attribution(items.instruction_capture_blocked)).toMatchObject({
       waitingSince: healthNow.toISOString(),
       recommendation: "Assess queued owner turns once a convergence delegation is active",

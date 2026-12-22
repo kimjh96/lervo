@@ -33,7 +33,17 @@ export const knowledgeStoreEventTypes = [
 
 /** A store item: a kind prefix and a digest, so no item id carries a path or a name. */
 const itemId = { type: "string", pattern: "^[a-z]+_[a-f0-9]{24}$" } as const;
-const itemIds = { type: "array", maxItems: 256, uniqueItems: true, items: itemId } as const;
+/**
+ * At most this many store items one knowledge event names in one list. A producer that chooses
+ * more names only this many, so its record still satisfies the contract.
+ */
+export const KNOWLEDGE_EVENT_ITEM_LIMIT = 256;
+const itemIds = {
+  type: "array",
+  maxItems: KNOWLEDGE_EVENT_ITEM_LIMIT,
+  uniqueItems: true,
+  items: itemId,
+} as const;
 const requestId = { type: "string", pattern: "^kwr_[a-f0-9]{24}$" } as const;
 const requestIds = { type: "array", maxItems: 64, uniqueItems: true, items: requestId } as const;
 const planId = { type: "string", pattern: "^kmp_[a-f0-9]{24}$" } as const;
@@ -200,7 +210,7 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
     loadedRuleIds: itemIds,
     omittedRules: {
       type: "array",
-      maxItems: 256,
+      maxItems: KNOWLEDGE_EVENT_ITEM_LIMIT,
       items: {
         type: "object",
         additionalProperties: false,
@@ -218,7 +228,7 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
     selectedMemoryIds: memoryIds,
     loadedMemory: {
       type: "array",
-      maxItems: 256,
+      maxItems: KNOWLEDGE_EVENT_ITEM_LIMIT,
       items: {
         type: "object",
         additionalProperties: false,
@@ -232,7 +242,7 @@ export const knowledgeDeliveryRecordedEventPayloadSchema = payload(
     },
     omittedMemory: {
       type: "array",
-      maxItems: 256,
+      maxItems: KNOWLEDGE_EVENT_ITEM_LIMIT,
       items: {
         type: "object",
         additionalProperties: false,
@@ -312,22 +322,49 @@ export const knowledgeDeliveryAcknowledgedEventPayloadSchema = payload(
   ["appliedMemoryIds"],
 );
 
-export const knowledgeActionCheckedEventPayloadSchema = payload(
-  "knowledge-action-checked",
-  {
-    actor: { enum: ["agent", "unmanaged"] },
-    sessionDigest,
-    checkoutDigest: sha256Schema,
-    action: { enum: ["commit", "push", "merge", "claim"] },
-    enforcementPoint: { enum: ["provider_hook", "git_hook", "lervo_cli"] },
-    acknowledgedRuleSetDigest: { anyOf: [sha256Schema, { type: "null" }] },
-    currentRuleSetDigest: { anyOf: [sha256Schema, { type: "null" }] },
-    outcome: { enum: ["allowed", "held", "failed_open"] },
-    versionVerification: { enum: ["verified", "unverified"] },
-    occurredAt,
-  },
-  ["sessionDigest"],
-);
+export const knowledgeActionCheckedEventPayloadSchema = {
+  ...actionCheckedPayload(),
+  // ADR-0855: only a check that let its action run unchecked names a cause, and only one that
+  // missed its deadline records what it decided afterwards.
+  allOf: [
+    {
+      if: { properties: { outcome: { enum: ["allowed", "held"] } }, required: ["outcome"] },
+      then: { properties: { failedOpenCause: false, lateOutcome: false } },
+    },
+    {
+      if: { properties: { lateOutcome: { type: "string" } }, required: ["lateOutcome"] },
+      then: {
+        properties: { failedOpenCause: { const: "deadline" } },
+        required: ["failedOpenCause"],
+      },
+    },
+  ],
+} as const;
+
+function actionCheckedPayload() {
+  return payload(
+    "knowledge-action-checked",
+    {
+      actor: { enum: ["agent", "unmanaged"] },
+      sessionDigest,
+      checkoutDigest: sha256Schema,
+      action: { enum: ["commit", "push", "merge", "claim"] },
+      enforcementPoint: { enum: ["provider_hook", "git_hook", "lervo_cli"] },
+      acknowledgedRuleSetDigest: { anyOf: [sha256Schema, { type: "null" }] },
+      currentRuleSetDigest: { anyOf: [sha256Schema, { type: "null" }] },
+      outcome: { enum: ["allowed", "held", "failed_open"] },
+      versionVerification: { enum: ["verified", "unverified"] },
+      // The next three are schema 29's (`knowledgeStoreBeforeV29`, ADR-0855).
+      failedOpenCause: {
+        enum: ["deadline", "lervo_missing", "gate_failed", "check_failed", "session_unreadable"],
+      },
+      lateOutcome: { enum: ["allowed", "held"] },
+      checkId: { type: "string", pattern: "^[A-Za-z0-9._-]{1,64}$" },
+      occurredAt,
+    },
+    ["sessionDigest", "failedOpenCause", "lateOutcome", "checkId"],
+  );
+}
 
 export const knowledgeProposalRecordedEventPayloadSchema = payload(
   "knowledge-proposal-recorded",

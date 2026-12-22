@@ -8,7 +8,7 @@ import {
   type ProjectMemory,
 } from "../../../ports";
 import { reloadWorkspaces } from "../../workspaces/model";
-import { selectProject } from "./controller";
+import { closeProjectSheet, selectProject } from "./controller";
 import type { ProjectSource } from "./sources";
 
 /** The adapters adding a project uses. */
@@ -50,6 +50,15 @@ export async function chooseLocation(dependencies: AddDependencies, title: strin
   } catch (failure) {
     useAddStore.setState({ failure: failureCode(failure) });
   }
+}
+
+/**
+ * Closes the "Clone Repository" or "New Project" window when it could not load, and keeps why as
+ * the add's failure, which shows where the person started adding.
+ */
+export function addUnavailable(code: string): void {
+  closeProjectSheet();
+  useAddStore.setState({ failure: code });
 }
 
 /** Forgets a failure the person turned away from. */

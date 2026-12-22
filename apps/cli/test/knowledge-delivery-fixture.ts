@@ -96,7 +96,7 @@ export function io(root: string, stdin = "") {
  * A committed repository with three owner rule files and its writer at event schema 20 through 24, or,
  * with `19`, a writer never activated past what `init` gives, so the knowledge store records nothing.
  */
-export async function repository(schema: 19 | 20 | 21 | 22 | 23 | 24 = 20): Promise<string> {
+export async function repository(schema: 19 | 20 | 21 | 22 | 23 | 24 | 29 = 20): Promise<string> {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-delivery-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_knowledgedeliv1" }));
@@ -142,7 +142,10 @@ export async function hook(root: string, args: string[], input: Record<string, u
       },
     ),
   ).toBe(0);
-  return JSON.parse(output.stdout.join("")) as {
+  // A hook with no answer prints nothing, never `{}` (ADR-0827); it reads here as an empty answer.
+  const answer = output.stdout.join("");
+  expect(answer.trim()).not.toBe("{}");
+  return JSON.parse(answer === "" ? "{}" : answer) as {
     hookSpecificOutput?: {
       additionalContext?: string;
       permissionDecision?: string;

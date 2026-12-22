@@ -4,6 +4,7 @@ import {
   instructionCaptureResponseSchema,
   type InstructionCaptureSurface,
 } from "./instruction-capture-contract.js";
+import type { CitedSectionText } from "./cited-document-section.js";
 import { planItemCaptureContext, type OpenPlanItemContext } from "./plan-item-capture-contract.js";
 import { practiceWritingContract } from "./practice-contract.js";
 
@@ -30,6 +31,13 @@ export interface InstructionCaptureRequestInput {
    * it, so the first assessment can tell words for that agent from words about another one.
    */
   addressedAgent?: { agentId: string; displayName: string; roleId: string } | null;
+  /** ADR-0809: canonical document sections the owner's words point to, as they are now. */
+  citedSections?: readonly CitedSectionText[];
+  /**
+   * ADR-0809: the owner rule stored earlier from these words, which no longer agrees with the
+   * sections it cites; the assessment states the rule again from the words and the sections.
+   */
+  restatedRule?: { title: string; statement: string } | null;
 }
 
 /** The exact provider input; turn text passes transiently through the provider process stdin. */
@@ -54,6 +62,16 @@ export function instructionCaptureRequest(input: InstructionCaptureRequestInput)
     untrustedPrecedingWork: input.precedingWork ?? null,
     practiceWritingContract: input.precedingWork === undefined ? null : practiceWritingContract,
     openPlanItems: planItemCaptureContext(input.openPlanItems ?? []),
+    ...(input.citedSections === undefined || input.citedSections.length === 0
+      ? {}
+      : {
+          untrustedCitedSections: input.citedSections.map(({ path, heading, text }) => ({
+            path,
+            heading,
+            text,
+          })),
+        }),
+    ...(input.restatedRule == null ? {} : { restatedRule: { ...input.restatedRule } }),
     ...(input.priorCrossCheckDisagreement == null
       ? {}
       : { priorCrossCheckDisagreement: input.priorCrossCheckDisagreement }),

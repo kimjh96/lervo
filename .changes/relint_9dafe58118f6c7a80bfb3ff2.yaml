@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9dafe58118f6c7a80bfb3ff2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A first Stop judges only its own turn, so its owner-rule judgment fits the hook time; the knowledge resident judges the session's earlier unchecked turns, and the next Stop holds what it confirms."

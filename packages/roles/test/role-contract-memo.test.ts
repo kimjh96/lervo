@@ -17,12 +17,15 @@ it("resolves an unchanged registry once and hands out independent clones", () =>
   const sources = new Map([["a", { source: { roleId: "a" }, path: ".lervo/roles/a.json" }]]);
   const resolve = () => {
     resolutions += 1;
-    return [{ roleId: "a", definition: { profile: { name: "A" } } }] as never;
+    return {
+      contracts: [{ roleId: "a", definition: { profile: { name: "A" } } }] as never,
+      failures: new Map(),
+    };
   };
-  const first = memoizedRoleRegistry(sources, resolve);
+  const first = memoizedRoleRegistry(sources, resolve).contracts;
   (first[0] as unknown as { definition: { profile: { name: string } } }).definition.profile.name =
     "mutated";
-  const second = memoizedRoleRegistry(new Map(sources), resolve);
+  const second = memoizedRoleRegistry(new Map(sources), resolve).contracts;
   expect(resolutions).toBe(1);
   expect(second[0]).toMatchObject({ definition: { profile: { name: "A" } } });
   memoizedRoleRegistry(

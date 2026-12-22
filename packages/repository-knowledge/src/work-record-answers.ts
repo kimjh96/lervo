@@ -17,7 +17,7 @@ import {
 } from "./work-record.js";
 import { childrenOf, partyGone, inParties, partiesAbove } from "./work-record-links.js";
 import { askingSession, asksOwnQuestion, waitsForOwnerAnswer } from "./work-record-asker.js";
-import { delegateHolds } from "./work-record-for-owner.js";
+import { delegateHolds, repeatedMove } from "./work-record-for-owner.js";
 import { answerQuestion, withdrawQuestion } from "./work-record-questions.js";
 
 /** ADR-0700: answering a question, sending work back, and taking up what waited for the owner. */
@@ -110,7 +110,10 @@ export function returnWork(
   const commit = input.commit ?? null;
   const isNew = record.sentBack === null || (commit !== null && commit !== record.sentBack.commit);
   const before = isNew ? [] : record.sentBack!.by;
-  if (inParties(before, input.by)) moveUp(draft, record, record.with);
+  const repeat = inParties(before, input.by);
+  const move = repeat ? repeatedMove(record, input.ownerDelegate) : "on";
+  if (move === "refused") return refuseWork("work_with_owner", record.itemId);
+  if (move === "up") moveUp(draft, record, record.with);
   else
     draft.change(
       record.itemId,
@@ -119,7 +122,10 @@ export function returnWork(
         with: record.worker,
         result: null,
         again: false,
-        sentBack: { commit: commit ?? record.sentBack?.commit ?? null, by: [...before, input.by] },
+        sentBack: {
+          commit: commit ?? record.sentBack?.commit ?? null,
+          by: repeat ? before : [...before, input.by],
+        },
       },
       true,
     );

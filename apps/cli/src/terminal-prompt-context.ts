@@ -53,8 +53,13 @@ export interface PreparedTerminalPromptContext {
   learnedNotice?: LearnedNoticeShown & { line: string };
   /** ADR-0700 held messages placed in this turn, marked as shown after the turn is prepared. */
   oldMessages?: ShownOldMessages;
+  /**
+   * The knowledge store's last event sequence when the prompt came, kept on the open turn so the
+   * agent memory cycle reads only the deliveries after it (pli_0411f564).
+   */
+  knowledgeSeqAtPrompt?: number;
   /** ADR-0552 check line about the previous turn's unconsulted governing canon. */
-  governance?: { pendingAt: string; line: string };
+  governance?: { session: string; pendingAt: string; line: string };
   grounding: {
     requestDigest: string;
     queryDigest: string;

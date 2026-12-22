@@ -21,10 +21,13 @@ import { readDocumentFreshnessAttention } from "./document-freshness-attention.j
 import { readHeldEffectsWithRepositoryHold } from "./held-effect-debt.js";
 import { readStaleGitIndexLock } from "./git-index-lock-attention.js";
 import { readKnowledgeProposalAttention } from "./knowledge-proposal-attention.js";
+import { readKnowledgeObserverFailures } from "./knowledge-observer-failures.js";
+import { terminalTurnSettlementFailures } from "./terminal-turn-settlement-failures.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
 import { readCheckSlotSnapshot } from "./check-slot-attention.js";
-import { readInstructionCaptureAttention } from "./instruction-capture-attention.js";
+import { readInstructionCaptureAttention } from "./instruction-capture-attention-read.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
+import { readUnshownStopAttention } from "./knowledge-stop-unshown-attention.js";
 import { createOperatingAttentionReport } from "./operating-attention-projection.js";
 import { readRepositoryReplicaDivergence } from "./repository-replica-divergence-source.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
@@ -35,6 +38,7 @@ import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapsho
 import { readTerminalKnowledgeLifecycleCacheEntry } from "./terminal-knowledge-lifecycle-cache.js";
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { readCasRetentionAttention } from "./cas-retention-attention.js";
+import { readKnowledgeStoreFoldAttention } from "./knowledge-store-fold-attention.js";
 import { readKnowledgeStoreViewAttention } from "./knowledge-store-view-attention.js";
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
@@ -114,6 +118,27 @@ async function readOwnerRuleAttention(repositoryRoot: string, observedAt: Date) 
   return { everyReply, ownerRuleTurns, ownerRuleUnenforced, denialEffects };
 }
 
+/** What attention reads of the background steps that keep a record of their own failures. */
+async function readBackgroundStepAttention(repositoryRoot: string) {
+  const [
+    agentMemoryUnattributed,
+    agentMemoryStepFailures,
+    knowledgeObserverFailures,
+    turnSettlementFailures,
+  ] = await Promise.all([
+    readAgentMemoryUnattributed(repositoryRoot).catch(() => null),
+    readAgentMemoryStepFailures(repositoryRoot).catch(() => null),
+    readKnowledgeObserverFailures(repositoryRoot).catch(() => null),
+    terminalTurnSettlementFailures.read(repositoryRoot).catch(() => null),
+  ]);
+  return {
+    agentMemoryUnattributed,
+    agentMemoryStepFailures,
+    knowledgeObserverFailures,
+    turnSettlementFailures,
+  };
+}
+
 export const inspectOperatingAttention: InspectOperatingAttention = async (input) => {
   const storage = await (input.cachedSourcesOnly ? openReadOnlyProjectStorage : openProjectStorage)(
     input.repositoryRoot,
@@ -142,11 +167,11 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       repositoryRuleSetMisses,
       sessionBlock,
       ownerRules,
-      agentMemoryUnattributed,
-      agentMemoryStepFailures,
+      backgroundSteps,
       conversationCleanup,
       knowledgeProposals,
       work,
+      unshownStops,
     ] = await Promise.all([
       input.cachedSourcesOnly
         ? readHealthWorkstream(storage)
@@ -168,6 +193,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       Promise.all([
         readCasRetentionAttention(input.repositoryRoot, observedAt),
         readKnowledgeStoreViewAttention(input.repositoryRoot),
+        readKnowledgeStoreFoldAttention(input.repositoryRoot),
       ]).then((issues) => issues.flat()),
       readStaleGitIndexLock(input.repositoryRoot),
       observeCliResidents(),
@@ -178,13 +204,14 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readRepositoryRuleSetMisses(input.repositoryRoot, observedAt).catch(() => null),
       readSessionBlockRecord(input.repositoryRoot).catch(() => null),
       readOwnerRuleAttention(input.repositoryRoot, observedAt),
-      readAgentMemoryUnattributed(input.repositoryRoot).catch(() => null),
-      readAgentMemoryStepFailures(input.repositoryRoot).catch(() => null),
+      readBackgroundStepAttention(input.repositoryRoot),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
         () => null,
       ),
       readWorkAttention(storage, input.repositoryRoot, observedAt),
+      // ADR-0852 decision 7: only an owner-facing read marks a window shown.
+      readUnshownStopAttention(input.repositoryRoot, observedAt, !input.cachedSourcesOnly),
     ]);
     const workstream = workstreamObservation.snapshot;
     const workstreamFreshness =
@@ -224,6 +251,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
                 ...wakeChannel,
                 // ADR-0658: a retention pass that cannot finish lets the CAS grow without bound.
                 // ADR-0687: what convergence harvest could not carry to the store.
+                // pli_6fd8ab2c: a store fold that is not kept, so every new process folds it all.
                 ...casRetention,
               ],
             },
@@ -242,9 +270,9 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       repositoryRuleSetMisses,
       sessionBlock,
       ...ownerRules,
-      agentMemoryUnattributed,
-      agentMemoryStepFailures,
+      ...backgroundSteps,
       conversationCleanup,
+      unshownStops,
       cliResidents,
       checkSlots: readCheckSlotSnapshot(observedAt),
       observedAt,

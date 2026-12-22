@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { conversationCleanupAttentionItems } from "../src/conversation-cleanup-attention.js";
-import { emptyReport, type RemovedEntry } from "../src/conversation-cleanup-report.js";
+import { emptyReport, type RemovedEntry } from "../src/conversation-cleanup-report-shape.js";
 
 const observedAt = new Date("2026-12-01T12:00:00Z");
 

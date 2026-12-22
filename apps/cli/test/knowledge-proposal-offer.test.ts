@@ -91,13 +91,17 @@ async function withStore<T>(root: string, use: (storage: KnowledgeStoreStorage) 
   }
 }
 
-/** A checkout at store authority with one pending normalization proposal for docs/guide.md. */
+/**
+ * A checkout at store authority with one pending normalization proposal for each of `paths`, each
+ * a document holding GUIDE; `proposalId` names the first.
+ */
 async function checkoutWithProposal(
   proposed = PROPOSED,
-): Promise<{ root: string; proposalId: string }> {
-  const root = await storeRepository(roots, { "docs/guide.md": GUIDE });
+  paths: readonly string[] = ["docs/guide.md"],
+): Promise<{ root: string; proposalId: string; proposalIds: string[] }> {
+  const root = await storeRepository(roots, Object.fromEntries(paths.map((path) => [path, GUIDE])));
   const forge = new FakeForge();
-  const proposalId = await withStore(root, async (storage) => {
+  const proposalIds = await withStore(root, async (storage) => {
     const context = {
       repositoryRoot: root,
       evidenceRoot: root,
@@ -111,28 +115,34 @@ async function checkoutWithProposal(
     const proposedBytes = Buffer.from(proposed);
     await storage.artifacts.put(base);
     await storage.artifacts.put(proposedBytes);
-    const bytes = encodeDocumentProposal({
-      schemaVersion: 1,
-      path: "docs/guide.md",
-      baseHash: sha256(base),
-      contentHash: sha256(proposedBytes),
-      checkoutDigest: sha256(root),
-      kinds: ["normalization"],
+    const proposals = paths.map((path) => {
+      const bytes = encodeDocumentProposal({
+        schemaVersion: 1,
+        path,
+        baseHash: sha256(base),
+        contentHash: sha256(proposedBytes),
+        checkoutDigest: sha256(root),
+        kinds: ["normalization"],
+      });
+      return { itemId: documentProposalItemId(path, sha256(base)), bytes };
     });
-    const itemId = documentProposalItemId("docs/guide.md", sha256(base));
     await writeKnowledge(storage, {
       request: {
         requestId: `kwr_${"7".repeat(24)}`,
         origin: "lervo",
         baseVersion: readKnowledgeStore(storage).version,
         afterRequestIds: [],
-        changes: [{ itemId, kind: "document_proposal", contentHash: sha256(bytes) }],
+        changes: proposals.map(({ itemId, bytes }) => ({
+          itemId,
+          kind: "document_proposal" as const,
+          contentHash: sha256(bytes),
+        })),
       },
-      contents: new Map([[sha256(bytes), bytes]]),
+      contents: new Map(proposals.map(({ bytes }) => [sha256(bytes), bytes])),
       writer: "local",
       now: at,
     });
-    return documentProposalEventId(itemId);
+    return proposals.map(({ itemId }) => documentProposalEventId(itemId));
   });
   await recordHostedLaunch(hostedLaunchRecordsPath(), {
     schemaVersion: 1,
@@ -148,7 +158,7 @@ async function checkoutWithProposal(
     preparedAt: at.toISOString(),
     agentId: AGENT,
   });
-  return { root, proposalId };
+  return { root, proposalId: proposalIds[0]!, proposalIds };
 }
 
 async function proposalEvents(root: string) {
@@ -702,6 +712,78 @@ describe("the proposal gate", () => {
     expect((await readKnowledgeProposalAttention(root, root, eightDays)).aged).toBeNull();
   });
 
+  it("lists a touched and an aged proposal in one session each under its own heading", async () => {
+    const { root, proposalIds } = await checkoutWithProposal(PROPOSED, [
+      "docs/guide.md",
+      "docs/notes.md",
+    ]);
+    const eightDays = new Date(at.getTime() + 8 * 86_400_000);
+    // Both proposals are 8 days old; only docs/guide.md is touched by this change.
+    await writeFile(join(root, "docs/guide.md"), STAGED);
+    git(root, "add", "docs/guide.md");
+    const answer = await offer(root, eightDays);
+    expect(answer).toMatchObject({ status: "offered" });
+    if (answer.status !== "offered") return;
+    expect(answer.proposalIds.toSorted()).toEqual(proposalIds.toSorted());
+    const sections = answer.text.split(/\n(?=Lervo holds )/);
+    expect(sections).toHaveLength(2);
+    const [touched, aged] = sections;
+    expect(touched).toMatch(/^Lervo holds reviewed proposals for documents this change touches /);
+    expect(touched).toContain("\n- docs/guide.md (");
+    expect(touched).not.toContain("docs/notes.md");
+    expect(aged).toMatch(
+      /^Lervo holds reviewed proposals unapplied for 7 days or more for documents no pull request touched /,
+    );
+    expect(aged).toContain("\n- docs/notes.md (");
+    expect(aged).not.toContain("docs/guide.md");
+  });
+
+  it("offers a proposal aged 7 days to a session whose change does not touch its document, once", async () => {
+    const { root, proposalId } = await checkoutWithProposal();
+    const sixDays = new Date(at.getTime() + 6 * 86_400_000);
+    const eightDays = new Date(at.getTime() + 8 * 86_400_000);
+    await writeFile(join(root, "docs/other.md"), "# Other\n");
+    git(root, "add", "docs/other.md");
+    expect(await offer(root, sixDays)).toEqual({ status: "none" });
+    const aged = await offer(root, eightDays);
+    expect(aged).toMatchObject({ status: "offered", proposalIds: [proposalId] });
+    expect(aged.status === "offered" && aged.text).toContain("no pull request touched");
+    expect(aged.status === "offered" && aged.text).not.toContain("this change touches");
+    expect(await offer(root, eightDays)).toEqual({ status: "none" });
+    expect(await proposalEvents(root)).toEqual([
+      expect.objectContaining({ proposalId, state: "offered" }),
+    ]);
+    // A proposal no longer pending, because the base branch's document moved on, is not offered,
+    // even to a session it was never offered to.
+    await recordHostedLaunch(hostedLaunchRecordsPath(), {
+      schemaVersion: 1,
+      workspaceId: `wsp_${"f".repeat(24)}`,
+      sessionId: "session-other",
+      provider: "claude",
+      projectId: "prj_store_fixture",
+      branch: "main",
+      conversationMode: "native",
+      argumentDigest: `sha256:${"0".repeat(64)}`,
+      settingsDigest: null,
+      mcpConfigDigest: null,
+      preparedAt: at.toISOString(),
+      agentId: AGENT,
+    });
+    const other = () =>
+      offerDocumentProposals({
+        evidenceRoot: root,
+        executionRoot: root,
+        provider: "claude",
+        providerSessionId: "session-other",
+        now: eightDays,
+      });
+    expect(await other()).toMatchObject({ status: "offered", proposalIds: [proposalId] });
+    await writeFile(join(root, "docs/guide.md"), STAGED);
+    git(root, "commit", "--quiet", "-am", "docs: move on");
+    land(root);
+    expect(await other()).toEqual({ status: "none" });
+  });
+
   it("never passes an unreadable store or launch records as checked, and clears once one finishes", async () => {
     const { root } = await checkoutWithProposal();
     await writeFile(join(root, "docs/guide.md"), STAGED);
@@ -847,8 +929,8 @@ describe("the proposal gate", () => {
     expect(await hook("UserPromptSubmit")).not.toContain(proposalId);
     await writeFile(join(root, "docs/guide.md"), STAGED);
     git(root, "add", "docs/guide.md");
-    expect(JSON.parse(await hook("Stop"))).toEqual({});
-    expect(JSON.parse(await hook("Stop", true))).toEqual({});
+    expect(await hook("Stop")).toBe("");
+    expect(await hook("Stop", true)).toBe("");
     expect(await proposalEvents(root)).toEqual([]);
     // A prompt whose context could not be made shows nothing, so it does not count as an offer.
     const degraded = await hook("UserPromptSubmit");

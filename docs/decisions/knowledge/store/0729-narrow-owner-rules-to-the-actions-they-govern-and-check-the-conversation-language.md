@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-06
 Amends: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (reach, actions, and dormancy), [ADR-0719](0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (which rules apply to every action), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (an action or a write is denied while rules it selects are undelivered)
-Amended by: [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md) (a rule's scope is placed where the rule is written, not only by the resident), [ADR-0739](0739-show-scope-derivation-where-each-areas-work-lives.md) (the map lists each area's files, and an unsure decision on the old map is derived again at once)
+Amended by: [ADR-0732](0732-place-an-owner-rules-scope-where-the-rule-is-written.md) (a rule's scope is placed where the rule is written, not only by the resident), [ADR-0739](0739-show-scope-derivation-where-each-areas-work-lives.md) (the map lists each area's files, and an unsure decision on the old map is derived again at once), [ADR-0823](0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md) (a denied write or action fills the provider's answer, not 1,500 characters), [ADR-0856](call-acts/0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md) (`edit` arrives only at an edit, and a rule about a decision also governs the hand-over that decides it)
 Related: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md)
 
 ## Context
@@ -62,7 +62,7 @@ Amended 2026-12-06, in the implementation of this decision (#1234), from the own
 - **A write is held the same way.** A write is denied again, with the next rules in full, while any `required` or `normal` rule its path scope selects is undelivered, and it runs only once the session holds them all. Before, a write was denied once per path pattern, and rules that did not fit were named by ID.
 - **Why.** After the 2026-12-04 scope derivation, the [owner rule scope replay](../../../evidence/quality/owner-rule-scope-replay.md) still counted the ADE craft rule in full 14 times and as an ID 62 times in Eren's ADE sessions. The five ADE rules, about 3,600 characters, need at least three deliveries of 1,500 characters. A single denial per pattern let the write run after the first.
 - **No rule is named for space at a write.** A rule a read named by ID, because it did not fit there, counts as not received at the write, which brings it whole. A read still never holds anything.
-- **Cost.** One retried write per 1,500 characters of rules not yet received, once per session per text.
+- **Cost.** One retried write per 1,500 characters of rules not yet received, once per session per text. [ADR-0823](0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md) fills the provider's answer instead, so one denial carries what one answer holds.
 
 ### Dormancy covers only scopes the owner stated
 

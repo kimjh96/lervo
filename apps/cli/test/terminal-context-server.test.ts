@@ -13,12 +13,14 @@ import {
 } from "../src/terminal-context-request.js";
 import { eventLoopWatchArmed } from "../src/terminal-event-loop-stalls.js";
 import { terminalContextRunLimitMs } from "../src/terminal-hook-budget.js";
+import type { TerminalContextLaneSlot } from "../src/terminal-context-holding.js";
 import {
   startTerminalContextServer,
-  TerminalContextRunBlocked,
+  type TerminalContextBusyDeclineListener,
   type TerminalContextLanes,
   type TerminalContextServer,
 } from "../src/terminal-context-server.js";
+import { TerminalContextRunBlocked } from "../src/terminal-context-serving.js";
 
 const runtimeHash = `sha256:${"a".repeat(64)}`;
 const environment = { HOME: "/home/owner", CODEX_HOME: undefined } as NodeJS.ProcessEnv;
@@ -34,11 +36,14 @@ async function serverWith(
   onOverrun?: () => void,
   runLimitMs?: number | ((kind: TerminalContextKind) => number),
   lanes?: TerminalContextLanes,
+  onBusyDecline?: TerminalContextBusyDeclineListener,
+  now: () => number = Date.now,
 ) {
   // Short: a Unix socket path holds about a hundred bytes.
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const server = startTerminalContextServer({
+    now,
     socketPath,
     runtimeHash,
     environment,
@@ -48,6 +53,7 @@ async function serverWith(
       ? {}
       : { runLimitMs: typeof runLimitMs === "number" ? () => runLimitMs : runLimitMs }),
     ...(lanes === undefined ? {} : { lanes }),
+    ...(onBusyDecline === undefined ? {} : { onBusyDecline }),
   });
   await server.ready;
   current = server;
@@ -157,9 +163,9 @@ it("answers a failed claim as no answer, so the launcher decides it in process",
   });
   const received = await exchange(socketPath, JSON.stringify(claim));
   expect(JSON.parse(received.slice(1))).toEqual({ ok: false });
-  // Any other failed hook still answers with an empty context.
+  // Any other failed hook still answers with no answer.
   const prompted = await exchange(socketPath, JSON.stringify(request()));
-  expect(JSON.parse(prompted.slice(1))).toMatchObject({ ok: true, stdout: "{}\n" });
+  expect(JSON.parse(prompted.slice(1))).toMatchObject({ ok: true, stdout: "" });
 });
 
 it("declines before anything runs, with a closed reason", async () => {
@@ -181,6 +187,10 @@ it("declines before anything runs, with a closed reason", async () => {
   expect(await declined(JSON.stringify({ ...request(), cwd: "relative" }))).toEqual({
     declined: "invalid_request",
   });
+  for (const startedAt of [0, -1, "1", null])
+    expect(await declined(JSON.stringify({ ...request(), startedAt }))).toEqual({
+      declined: "invalid_request",
+    });
   expect(await declined(JSON.stringify(request({ input: "x".repeat(300 * 1024) })))).toEqual({
     declined: "request_too_large",
   });
@@ -279,9 +289,21 @@ it("removes only the socket it bound, never a newer server's", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const run = async () => answer;
-  const older = startTerminalContextServer({ socketPath, runtimeHash, environment, run });
+  const older = startTerminalContextServer({
+    socketPath,
+    runtimeHash,
+    environment,
+    run,
+    now: Date.now,
+  });
   await older.ready;
-  const newer = startTerminalContextServer({ socketPath, runtimeHash, environment, run });
+  const newer = startTerminalContextServer({
+    socketPath,
+    runtimeHash,
+    environment,
+    run,
+    now: Date.now,
+  });
   await newer.ready;
   older.releaseSocket();
   expect((await stat(socketPath)).isSocket()).toBe(true);
@@ -360,6 +382,7 @@ it("reports each outcome", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const server = startTerminalContextServer({
+    now: Date.now,
     socketPath,
     runtimeHash,
     environment,
@@ -497,6 +520,7 @@ it("hands a hook to its lanes only while it holds one itself, and finishes with 
     },
     busy: () => false,
     finish: () => new Promise<void>((done) => (lanesFinished = done)),
+    slots: () => Promise.resolve([]),
   };
   const socketPath = await serverWith(run, undefined, undefined, lanes);
   // Free, the server serves the hook itself: its lanes see nothing.
@@ -521,6 +545,93 @@ it("hands a hook to its lanes only while it holds one itself, and finishes with 
   lanesFinished();
   await finishing;
   expect(finished).toBe(true);
+});
+
+it("names what held the server and each lane when it declines a hook as busy (ADR-0816)", async () => {
+  let answerNow!: () => void;
+  let drain!: (drained: boolean) => void;
+  const run = vi.fn(
+    () =>
+      new Promise<TerminalContextAnswer>(
+        (done) =>
+          (answerNow = () =>
+            done({
+              ...answer,
+              running: () => ["prompt_memory", "claim_record"],
+              drain: () => new Promise<boolean>((settle) => (drain = settle)),
+            })),
+      ),
+  );
+  const laneSlots: TerminalContextLaneSlot[] = [
+    {
+      lane: 2,
+      state: "holding",
+      holding: { kind: "stop", heldMilliseconds: 40, phase: "hook", work: ["hook"] },
+    },
+    { lane: 3, state: "loading" },
+  ];
+  // Asked at a decline, the lanes answer a second later, as a busy lane's wait may last; the
+  // server's own request may end meanwhile.
+  let clock = 1_700_000_000_000;
+  let meanwhile = () => Promise.resolve();
+  const lanes: TerminalContextLanes = {
+    hand: () => false,
+    busy: () => true,
+    finish: () => Promise.resolve(),
+    slots: () => {
+      clock += 1_000;
+      return meanwhile().then(() => laneSlots);
+    },
+  };
+  const declines: Parameters<TerminalContextBusyDeclineListener>[] = [];
+  const socketPath = await serverWith(
+    run,
+    undefined,
+    undefined,
+    lanes,
+    (...args) => declines.push(args),
+    () => clock,
+  );
+  const held = connect(socketPath);
+  let received = "";
+  held.on("data", (chunk) => (received += chunk.toString()));
+  held.on("connect", () => held.write(`${JSON.stringify(request())}\n`));
+  await vi.waitFor(() => expect(received).toBe("A"));
+  const declineOnce = async () => {
+    const stop = request({ kind: "stop", input: stopInput });
+    const declinedAt = clock;
+    expect(await exchange(socketPath, JSON.stringify(stop))).toBe('{"declined":"busy"}\n');
+    await vi.waitFor(() => expect(declines.length).toBeGreaterThan(0));
+    const noted = declines.splice(0);
+    // Dated by the server's clock at the decline, not when the lanes answered.
+    for (const [, , at] of noted) expect(at).toBe(declinedAt);
+    return noted.map(([kind, slots]) => [kind, slots]);
+  };
+  // The server's own request comes first, as lane 1.
+  const holding = (phase: string, work: string[]) => [
+    {
+      lane: 1,
+      state: "holding",
+      holding: { kind: "prompt", heldMilliseconds: expect.any(Number), phase, work },
+    },
+    ...laneSlots,
+  ];
+  // Accepted but not committed: the hook may still never run.
+  expect(await declineOnce()).toEqual([["stop", holding("commit_wait", [])]]);
+  held.write("G");
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  expect(await declineOnce()).toEqual([["stop", holding("hook", ["hook"])]]);
+  // Answered, the server still holds the slot for what the records left running.
+  answerNow();
+  await vi.waitFor(() => expect(received.length).toBeGreaterThan(1));
+  // The records drain before the lanes answer: the server's slot is what held it at the decline.
+  meanwhile = async () => {
+    drain(true);
+    await vi.waitFor(() => expect(current.busy()).toBe(false));
+  };
+  expect(await declineOnce()).toEqual([
+    ["stop", holding("records", ["claim_record", "prompt_memory"])],
+  ]);
 });
 
 it("finishes at once when nothing is in flight", async () => {
@@ -600,26 +711,187 @@ it("ends at the answer for a client that does not relay", async () => {
   expect(JSON.parse(received.slice(1))).not.toHaveProperty("pending");
 });
 
-it("reports how long each served hook took to answer, from the client's start", async () => {
-  const answered: [string, number][] = [];
+/** A server that notes each request's whole time, and those notes. */
+async function timedServer(
+  run: () => Promise<TerminalContextAnswer>,
+  options: Partial<
+    Pick<
+      Parameters<typeof startTerminalContextServer>[0],
+      "admit" | "onOverrun" | "runLimitMs" | "now"
+    >
+  > = {},
+) {
+  const timed: [string, number | null, number?, number?][] = [];
   const directory = await mkdtemp(resolve(tmpdir(), "lvctx-"));
   const socketPath = resolve(directory, "context.s");
   const server = startTerminalContextServer({
     socketPath,
     runtimeHash,
     environment,
-    run: async () => {
-      await new Promise((done) => setTimeout(done, 30));
-      return answer;
-    },
-    onAnswered: (kind, milliseconds) => answered.push([kind, milliseconds]),
+    run,
+    now: Date.now,
+    onTimed: (kind, milliseconds, clientMilliseconds, runMilliseconds) =>
+      timed.push(
+        [kind, milliseconds, clientMilliseconds, runMilliseconds].filter(
+          (part) => part !== undefined,
+        ) as (typeof timed)[number],
+      ),
+    ...options,
   });
   await server.ready;
-  await exchange(socketPath, JSON.stringify(request({ elapsed: 40 })));
-  expect(answered).toHaveLength(1);
-  expect(answered[0]![0]).toBe("prompt");
-  // The client's 40 ms before sending, plus the hook's own 30 ms or more.
-  expect(answered[0]![1]).toBeGreaterThanOrEqual(69);
-  await server.close();
-  await rm(directory, { recursive: true, force: true });
+  cleanups.push(async () => {
+    await server.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  return { socketPath, timed };
+}
+
+it("times a served hook from the client's start, so time before the server took it counts", async () => {
+  const { socketPath, timed } = await timedServer(async () => answer);
+  // The client sent after 5 ms of its own, but started 300 ms ago: a busy server or a slow
+  // connection took the rest, and the provider waited for all of it (Orin's probe B on #1717).
+  await exchange(socketPath, JSON.stringify(request({ elapsed: 5, startedAt: Date.now() - 300 })));
+  await vi.waitFor(() => expect(timed).toHaveLength(1));
+  expect(timed[0]![0]).toBe("prompt");
+  expect(timed[0]![1]).toBeGreaterThanOrEqual(300);
+  expect(timed[0]![1]).toBeLessThan(10_000);
+  // The client's part is what it spent before connecting, from its own request.
+  expect(timed[0]![2]).toBe(5);
+});
+
+it("times the hook's run apart from its admission, which is neither the client's part nor the run", async () => {
+  const run = vi.fn(async () => answer);
+  // Admission holds the hook, as warming does; the provider waits for it, but the hook has not run.
+  const { socketPath, timed } = await timedServer(run, {
+    admit: () => new Promise((done) => setTimeout(done, 200)),
+  });
+  await exchange(socketPath, JSON.stringify(request({ elapsed: 5, startedAt: Date.now() - 300 })));
+  await vi.waitFor(() => expect(timed).toHaveLength(1));
+  const [, whole, client, ran] = timed[0]!;
+  expect(client).toBe(5);
+  expect(ran).toBeGreaterThanOrEqual(0);
+  // The 300 ms before the connection and the 200 ms admission are the wait, not the run.
+  expect(whole! - client! - ran!).toBeGreaterThanOrEqual(490);
+});
+
+it("runs no hook that admission refused, and times its answer with no run", async () => {
+  const run = vi.fn(async () => answer);
+  const onOverrun = vi.fn();
+  const { socketPath, timed } = await timedServer(run, {
+    admit: async () => {
+      throw new TerminalContextRunBlocked(["warming"]);
+    },
+    onOverrun,
+  });
+  const received = await exchange(
+    socketPath,
+    JSON.stringify(request({ elapsed: 5, startedAt: Date.now() - 300 })),
+  );
+  expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "" });
+  await vi.waitFor(() => expect(onOverrun).toHaveBeenCalledWith("failed", "prompt", ["warming"]));
+  expect(run).not.toHaveBeenCalled();
+  expect(timed).toHaveLength(1);
+  expect(timed[0]).toHaveLength(3);
+  expect(timed[0]![2]).toBe(5);
+});
+
+it("keeps the client's part and the run within the whole when the client's clock runs ahead", async () => {
+  // The hook runs 100 ms, but the client's own clock already claims more than the whole: the run
+  // is cut to what is left, so the wait the report derives is never negative (Orin on #1914).
+  const { socketPath, timed } = await timedServer(
+    () => new Promise((done) => setTimeout(() => done(answer), 100)),
+  );
+  await exchange(
+    socketPath,
+    JSON.stringify(request({ elapsed: 900, startedAt: Date.now() - 300 })),
+  );
+  await vi.waitFor(() => expect(timed).toHaveLength(1));
+  const [, whole, client, ran] = timed[0]!;
+  expect(client).toBe(whole);
+  expect(ran).toBe(0);
+  expect(whole! - client! - ran!).toBe(0);
+});
+
+it("times a hook whose run failed, since the provider waited for its answer too", async () => {
+  const run = vi.fn(async (): Promise<TerminalContextAnswer> => {
+    throw new Error("failed");
+  });
+  const { socketPath, timed } = await timedServer(run);
+  // A failed prompt answers with no answer, which the provider waited for.
+  const received = await exchange(
+    socketPath,
+    JSON.stringify(request({ startedAt: Date.now() - 300 })),
+  );
+  expect(JSON.parse(received.slice(1))).toMatchObject({ ok: true, stdout: "" });
+  expect(run).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(timed).toHaveLength(1));
+  expect(timed[0]![1]).toBeGreaterThanOrEqual(300);
+  // The hook was admitted and ran before it failed, so its answer carries the run.
+  expect(timed[0]).toHaveLength(4);
+  expect(timed[0]![3]).toBeGreaterThanOrEqual(0);
+});
+
+it("times a committed client that left before its answer, until it left", async () => {
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  const { socketPath, timed } = await timedServer(async () => {
+    await held;
+    return answer;
+  });
+  await new Promise<void>((done) => {
+    const socket = connect(socketPath);
+    socket.on("error", () => undefined);
+    socket.on("connect", () =>
+      socket.write(`${JSON.stringify(request({ startedAt: Date.now() - 300 }))}\nG`),
+    );
+    socket.on("data", () => socket.destroy());
+    socket.on("close", () => done());
+  });
+  await vi.waitFor(() => expect(timed).toHaveLength(1));
+  expect(timed[0]![1]).toBeGreaterThanOrEqual(300);
+  release();
+  // Its later answer finds no client and notes nothing again.
+  await new Promise((done) => setTimeout(done, 20));
+  expect(timed).toHaveLength(1);
+});
+
+it("notes an unknown time when the client ran the hook itself, sent no start, or started later", async () => {
+  const { socketPath, timed } = await timedServer(async () => answer);
+  // Left before committing: the client ran the hook in its own process.
+  await exchange(socketPath, JSON.stringify(request({ startedAt: Date.now() - 300 })), false);
+  await vi.waitFor(() => expect(timed).toHaveLength(1));
+  // An older launcher sends no start.
+  await exchange(socketPath, JSON.stringify(request()));
+  await vi.waitFor(() => expect(timed).toHaveLength(2));
+  // A start after the answer means the clock ran back.
+  await exchange(socketPath, JSON.stringify(request({ startedAt: Date.now() + 60_000 })));
+  await vi.waitFor(() => expect(timed).toHaveLength(3));
+  expect(timed).toEqual([
+    ["prompt", null],
+    ["prompt", null],
+    ["prompt", null],
+  ]);
+});
+
+it("times a hook it gives up on at its run limit before the caller exits, and only once", async () => {
+  // The caller exits at the overrun, which closes the client unanswered: nothing is timed after it
+  // (Orin's probe D2 on #1717).
+  // The wall clock is the test's: a timer may fire a millisecond before the wall clock shows its
+  // delay, so a real clock read 399 once (pli_9755563e). The hook's run moves it 100 ms on.
+  let wall = 1_000_000;
+  const atOverrun: [string, number | null, number?, number?][][] = [];
+  const { socketPath, timed } = await timedServer(
+    () => {
+      wall += 100;
+      return new Promise(() => undefined);
+    },
+    { runLimitMs: () => 100, onOverrun: () => atOverrun.push([...timed]), now: () => wall },
+  );
+  void exchange(socketPath, JSON.stringify(request({ startedAt: wall - 300 })));
+  await vi.waitFor(() => expect(atOverrun).toHaveLength(1));
+  // Timed at the overrun, after the run began: 300 ms before the server took it and 100 in the run,
+  // of which the client spent its request's 40 before connecting.
+  expect(atOverrun[0]).toEqual([["prompt", 400, 40]]);
+  await new Promise((done) => setTimeout(done, 20));
+  expect(timed).toHaveLength(1);
 });

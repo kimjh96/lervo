@@ -1,7 +1,7 @@
 import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { convergenceSourceFingerprint } from "../src/source-fingerprint.js";
 import {
@@ -19,6 +19,7 @@ import { clearOfFenceTimeWindowBoundary, fixture } from "./fixture.js";
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -71,6 +72,8 @@ it("ignores the resident's own practice state writes unless something in it fall
 
 it("wakes when an open record's quiet time ends, and counts work records only while one waits (ADR-0727)", async () => {
   const { f, observe } = await observed();
+  // A clock the test holds, at midday UTC, so the next UTC day is never the earlier wake.
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 18, 12), toFake: ["Date"] });
   expect(readCaptureExchangeWait(f.root)).toEqual({ waiting: false, releaseAt: null, records: [] });
   const releaseAt = Date.now() + 60_000;
   await writeCaptureExchangeWait(f.root, releaseAt, []);
@@ -85,4 +88,12 @@ it("wakes when an open record's quiet time ends, and counts work records only wh
     releaseAt: null,
     records: null,
   });
+});
+
+it("wakes at the next UTC day when that comes before an open record's quiet time ends (ADR-0727)", async () => {
+  const { f, observe } = await observed();
+  const now = Date.UTC(2026, 11, 18, 23, 59, 30);
+  vi.useFakeTimers({ now, toFake: ["Date"] });
+  await writeCaptureExchangeWait(f.root, now + 60_000, []);
+  expect(observe().localWakeAt).toBe(Date.UTC(2026, 11, 19));
 });

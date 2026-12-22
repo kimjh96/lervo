@@ -1,7 +1,18 @@
 import type { FromSchema } from "json-schema-to-ts";
 import { sha256Schema } from "./common.js";
 
-const count = { type: "integer", minimum: 0, maximum: 64 } as const;
+/**
+ * The most owner-rule entries one instruction catalog may hold before it fails as
+ * `instruction_catalog_overflow`. Rule count is otherwise unbounded: preparation packs rules within
+ * its byte bound and reports what it omits (ADR-0819).
+ */
+export const MAXIMUM_INSTRUCTION_CATALOG_ENTRIES = 4096;
+
+const count = {
+  type: "integer",
+  minimum: 0,
+  maximum: MAXIMUM_INSTRUCTION_CATALOG_ENTRIES,
+} as const;
 const nullableCount = { anyOf: [count, { type: "null" }] } as const;
 export const instructionPreparationReportSchema = {
   type: "object",

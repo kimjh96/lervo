@@ -5,6 +5,9 @@ import { parseArgs } from "node:util";
 import {
   listDurableInstructionCandidates,
   loadDurableInstructionCandidate,
+  parseCitedSections,
+  readCitedSections,
+  type CitedSection,
 } from "@lervo/repository-knowledge";
 import {
   forgetRuleSource,
@@ -19,6 +22,7 @@ import {
   refusedDurableInstruction,
   type DurableInstructionIntakeResult,
 } from "./durable-instruction-intake.js";
+import { EMPTY_INTAKE_RESULT } from "./durable-instruction-intake-outcomes.js";
 import { parseOwnerWords, resolveOwnerRuleSource } from "./durable-instruction-owner-words.js";
 import { formatIntakeEnforcement } from "./durable-instruction-enforcement.js";
 import { formatIntakeScope } from "./durable-instruction-scope.js";
@@ -34,7 +38,7 @@ async function intakeRequest(
   from: string | undefined,
   useStdin: boolean,
   io: CliIo,
-): Promise<{ request: string; ownerWords: string[] }> {
+): Promise<{ request: string; ownerWords: string[]; citedSections: CitedSection[] }> {
   if ((from === undefined) === !useStdin)
     throw new Error("Instruction intake requires exactly one of --from or --stdin.");
   const bytes = useStdin
@@ -46,21 +50,28 @@ async function intakeRequest(
     schemaVersion?: unknown;
     request?: unknown;
     ownerWords?: unknown;
+    citedSections?: unknown;
   };
   if (
     value === null ||
     typeof value !== "object" ||
     Array.isArray(value) ||
-    Object.keys(value).some((key) => !["schemaVersion", "request", "ownerWords"].includes(key)) ||
+    Object.keys(value).some(
+      (key) => !["schemaVersion", "request", "ownerWords", "citedSections"].includes(key),
+    ) ||
     value.schemaVersion !== 1 ||
     typeof value.request !== "string" ||
     value.request.trim() === "" ||
     Buffer.byteLength(value.request) > 16 * 1024
   )
     throw new Error(
-      "Instruction intake expects {schemaVersion:1,request:<non-empty string>,ownerWords:[<sentence quoted from the owner>]}.",
+      "Instruction intake expects {schemaVersion:1,request:<non-empty string>,ownerWords:[<sentence quoted from the owner>],citedSections?:[{path,heading}]}.",
     );
-  return { request: value.request, ownerWords: parseOwnerWords(value.ownerWords) };
+  return {
+    request: value.request,
+    ownerWords: parseOwnerWords(value.ownerWords),
+    citedSections: value.citedSections === undefined ? [] : parseCitedSections(value.citedSections),
+  };
 }
 
 function formatCandidate(candidate: Awaited<ReturnType<typeof loadDurableInstructionCandidate>>) {
@@ -123,7 +134,10 @@ export function formatIntake(
   const quote = result.reasonIds.some((reason) => reason.startsWith("owner_words_"))
     ? "An agent records an owner rule only with the owner's own sentences: quote them word for word in ownerWords, from a message the owner wrote in this project in the last seven days.\n"
     : "";
-  return `Durable instruction intake: ${result.status}\n${reasons}\nNo repository instruction was stored.\n${quote}`;
+  const cited = result.reasonIds.some((reason) => reason.startsWith("cited_section"))
+    ? "Each entry of citedSections names a Markdown file by its repository path and one of its headings, by its text or as Parent > Child; together the sections stay within 12 KiB. Submit it again once they do.\n"
+    : "";
+  return `Durable instruction intake: ${result.status}\n${reasons}\nNo repository instruction was stored.\n${quote}${cited}`;
 }
 
 export async function runKnowledgeDurableInstruction(
@@ -153,7 +167,7 @@ export async function runKnowledgeDurableInstruction(
     // An owner rule is repository-wide: from a linked worktree it goes to the registered repository.
     const repositoryRoot = (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
       .evidenceRoot;
-    const { request, ownerWords } = await intakeRequest(
+    const { request, ownerWords, citedSections } = await intakeRequest(
       parsed.values.from,
       parsed.values.stdin === true,
       io,
@@ -166,6 +180,8 @@ export async function runKnowledgeDurableInstruction(
       now,
       confirm: terminalConfirmation,
     });
+    // ADR-0809: each cited section is read from the repository, which stays canonical for it.
+    const cited = await readCitedSections(repositoryRoot, citedSections);
     const result =
       source.status === "refused"
         ? await refusedDurableInstruction({
@@ -174,14 +190,17 @@ export async function runKnowledgeDurableInstruction(
             reasonId: source.reasonId,
             now,
           })
-        : await intakeDurableInstruction({
-            repositoryRoot,
-            provider: parsed.values.provider,
-            request,
-            owner: source.words,
-            now,
-            services,
-          });
+        : cited.status === "refused"
+          ? { ...EMPTY_INTAKE_RESULT, status: "not_stored" as const, reasonIds: [cited.reasonId] }
+          : await intakeDurableInstruction({
+              repositoryRoot,
+              provider: parsed.values.provider,
+              request,
+              owner: source.words,
+              cited: cited.sections,
+              now,
+              services,
+            });
     const held = await heldAtLimit(repositoryRoot, result);
     io.stdout(
       parsed.values.json

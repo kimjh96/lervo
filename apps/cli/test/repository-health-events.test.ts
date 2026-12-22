@@ -79,12 +79,14 @@ describe("full health history read (ADR-0804)", () => {
     expect([history.stagesComplete, history.activityComplete]).toEqual([true, true]);
     expect(history.stops).toEqual({
       open: new Map(),
-      longestClosed: {
-        since: "2026-08-01T00:00:00Z",
-        until: "2026-11-19T01:00:00Z",
-        state: "attention_required",
-        reason: null,
-      },
+      closed: [
+        {
+          since: "2026-08-01T00:00:00Z",
+          until: "2026-11-19T01:00:00Z",
+          state: "attention_required",
+          reason: null,
+        },
+      ],
       pending: [],
     });
     expect(history.activity.map((item) => item.type)).toEqual([
@@ -113,15 +115,23 @@ describe("full health history read (ADR-0804)", () => {
     ];
     const forward = readHealthEventHistory(store(stored, { newestFirst: false }), now);
     expect(readHealthEventHistory(store(stored), now)).toEqual(forward);
-    // A new reason closes a stop and opens the next; the longer of the two is kept.
+    // A new reason closes a stop and opens the next; both closed inside the window.
     expect(forward.stops).toEqual({
       open: new Map(),
-      longestClosed: {
-        since: "2026-11-02T00:00:00Z",
-        until: "2026-11-14T00:00:00Z",
-        state: "waiting_review",
-        reason: null,
-      },
+      closed: [
+        {
+          since: "2026-11-02T00:00:00Z",
+          until: "2026-11-14T00:00:00Z",
+          state: "waiting_review",
+          reason: null,
+        },
+        {
+          since: "2026-11-14T00:00:00Z",
+          until: "2026-11-19T00:00:00Z",
+          state: "attention_required",
+          reason: "blocked",
+        },
+      ],
       pending: [],
     });
     expect(forward.activity.map((item) => item.occurredAt)).toEqual([
@@ -176,7 +186,7 @@ describe("incremental health history (ADR-0599)", () => {
     expect(events.pages[0]).toBe(2);
     expect(incremental).toEqual(readHealthEventHistory(events, now));
     expect(incremental.stops.open.size).toBe(0);
-    expect(incremental.stops.longestClosed?.until).toBe("2026-11-19T13:00:00Z");
+    expect(incremental.stops.closed.at(-1)?.until).toBe("2026-11-19T13:00:00Z");
     expect(incremental.activity.map((item) => item.occurredAt)).toEqual([
       "2026-11-19T00:00:00Z",
       "2026-11-19T12:00:00Z",
@@ -234,7 +244,7 @@ describe("incremental health history (ADR-0599)", () => {
     const later = new Date("2026-11-22T00:00:00Z");
     const history = readHealthEventHistoryIncrementally(key, events, later);
     expect(history).toEqual(readHealthEventHistory(events, later));
-    expect(history.stops.longestClosed?.until).toBe("2026-11-21T00:00:00Z");
+    expect(history.stops.closed.at(-1)?.until).toBe("2026-11-21T00:00:00Z");
     // The later fold leaves the history an earlier read returned as it was.
     expect([first.stops.open.size, first.stops.pending.length]).toEqual([1, 1]);
   });
@@ -252,4 +262,77 @@ describe("incremental health history (ADR-0599)", () => {
     readHealthEventHistoryIncrementally(key, events, now);
     expect(events.pages[0]).toBe(0);
   });
+
+  it("drops a stop that closed before the window and keeps the ledger an earlier read returned", () => {
+    const events = store([
+      stage(1, "2026-11-01T00:00:00Z", "waiting_review"),
+      stage(2, "2026-11-10T00:00:00Z", "current"),
+    ]);
+    const key = "/repository/closed-window";
+    const first = readHealthEventHistoryIncrementally(
+      key,
+      events,
+      new Date("2026-11-11T00:00:00Z"),
+    );
+    expect(first.stops.closed).toHaveLength(1);
+    events.stored.push(
+      stage(3, "2026-11-18T12:00:00Z", "waiting_review"),
+      stage(4, "2026-11-18T13:00:00Z", "current"),
+    );
+    const later = new Date("2026-11-19T00:00:00Z");
+    const history = readHealthEventHistoryIncrementally(key, events, later);
+    expect(history).toEqual(readHealthEventHistory(events, later));
+    expect(history.stops.closed.map((stop) => stop.since)).toEqual(["2026-11-18T12:00:00Z"]);
+    expect(first.stops.closed.map((stop) => stop.since)).toEqual(["2026-11-01T00:00:00Z"]);
+  });
+
+  // Orin on #1623: resumed reads kept 300,000 turns and called them whole, where a full read stops
+  // at 250,000 and says partial.
+  it("bounds the activity resumed reads add up to as a full read bounds it", () => {
+    const now = new Date("2026-11-20T00:00:00Z");
+    const turns = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, index) =>
+        event("terminal.turn.observed", from + index + 1, "2026-11-19T00:00:00Z"),
+      );
+    const key = "/repository/bound";
+    const events = store(turns(0, 150_000));
+    readHealthEventHistoryIncrementally(key, events, now);
+    const grow = (to: number) => {
+      for (const turn of turns(events.stored.length, to)) events.stored.push(turn);
+      events.pages.length = 0;
+      const history = readHealthEventHistoryIncrementally(key, events, now);
+      const full = readHealthEventHistory(events, now);
+      expect(history.activityComplete).toBe(full.activityComplete);
+      expect(history.activity.length).toBe(full.activity.length);
+      return history;
+    };
+    expect(grow(249_999).activityComplete).toBe(true);
+    // Read from where the last read stopped, one more turn reaches the bound.
+    const bounded = grow(250_000);
+    expect(events.pages[0]).toBe(249_999);
+    expect([bounded.stagesComplete, bounded.activityComplete]).toEqual([true, false]);
+    expect(grow(250_001).activity).toHaveLength(250_000);
+  }, 60_000);
+
+  it("calls the ledger partial once resumed reads close as many stops as the bound", () => {
+    const now = new Date("2026-11-20T00:00:00Z");
+    const key = "/repository/closed-bound";
+    const events = store([]);
+    const close = (stops: number) => {
+      for (let index = 0; index < stops; index += 1) {
+        const seq = events.stored.length + 1;
+        events.stored.push(
+          stage(seq, "2026-11-19T00:00:00Z", "waiting_review"),
+          stage(seq + 1, "2026-11-19T01:00:00Z", "current"),
+        );
+      }
+      return readHealthEventHistoryIncrementally(key, events, now).stagesComplete;
+    };
+    expect([close(120_000), close(120_000), close(9_999), close(1)]).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+  }, 60_000);
 });

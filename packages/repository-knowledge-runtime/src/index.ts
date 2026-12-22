@@ -6,19 +6,23 @@ export {
   PLAN_LEDGER_EVENT_SCHEMA_VERSION,
   PlanLedgerError,
   readPlanLedger,
+  readPlanLedgerWithin,
   updatePlanItem,
   type PlanLedgerErrorCode,
 } from "./plan-ledger-store.js";
 export { closePlanItemsFromAssessment } from "./plan-ledger-closure.js";
 export {
-  moveWork,
+  keepWorkLedgerFold,
   readWorkLedger,
   readWorkLedgerWithin,
-  recordWorkCalled,
   WORK_LEDGER_EVENT_TYPES,
   WorkLedgerRead,
-  WorkRecordsInactiveError,
-} from "./work-record-store.js";
+  type WorkLedgerKeep,
+} from "./work-ledger-read.js";
+export { readWorkLedgerFoldNote } from "./work-ledger-fold-file.js";
+export { readKnowledgeStoreFoldNote } from "./knowledge-store-fold-file.js";
+export type { KeptFoldNote } from "./kept-fold-file.js";
+export { moveWork, recordWorkCalled, WorkRecordsInactiveError } from "./work-record-store.js";
 export {
   workClosedSince,
   workOpenAtTurnEnd,
@@ -69,6 +73,7 @@ export {
   listKnowledgeSkills,
   readDeliverableKnowledgeRules,
   readKnowledgeRule,
+  readKnowledgeRuleSetDigest,
   readKnowledgeSkill,
   type DeliverableKnowledgeRules,
   type KnowledgeRuleEntry,
@@ -88,7 +93,12 @@ export {
 } from "./instruction-candidate-withdrawal.js";
 export { recordKnowledgeRuleViolation } from "./knowledge-rule-violations.js";
 export { acknowledgeKnowledge } from "./knowledge-acknowledgement.js";
-export { recordKnowledgeActionCheck, type KnowledgeActionCheck } from "./knowledge-action-check.js";
+export {
+  recordKnowledgeActionCheck,
+  type KnowledgeActionCheck,
+  type KnowledgeActionCheckFailure,
+  type KnowledgeActionCheckFailureCause,
+} from "./knowledge-action-check.js";
 export {
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
   knowledgeOwnerWriteRoute,
@@ -193,9 +203,18 @@ export {
   TURN_PROMPT_SEARCH_BYTES,
   TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
-  turnJudgmentTriggers,
+  turnJudgmentScope,
+  type TurnJudgmentScope,
   type TurnTranscript,
 } from "./owner-rule-turn-evidence.js";
+export {
+  agentWrittenRecords,
+  turnWrittenRecords,
+  type TurnWrittenRecord,
+  type WrittenRecordsSpan,
+  type WrittenWorkRecord,
+} from "./owner-rule-turn-written-records.js";
+export { readTurnTranscriptChunks } from "./turn-transcript-chunks.js";
 export {
   judgedTurnEntry,
   judgeOwnerRuleTurn,
@@ -230,12 +249,41 @@ export {
   writeTurnJudgments,
   type TurnJudgmentAfterHold,
   type TurnJudgmentEntry,
+  type TurnJudgmentSession,
   type TurnJudgmentRecord,
   type TurnJudgmentRecordUnreadableReason,
   type TurnJudgmentStatus,
   type TurnJudgmentUncheckedReason,
   type TurnJudgmentViolation,
 } from "./owner-rule-turn-judgments.js";
+export { turnAwaitsResident } from "./owner-rule-turn-rejudge-target.js";
+export {
+  judgedTurnWords,
+  judgedWords,
+  SEND_BACK_LOCK_WAIT_MS,
+  sendBackTurnJudgment,
+} from "./owner-rule-send-back.js";
+export {
+  claimLineCheck,
+  finishLineCheck,
+  type LineCheckClaim,
+} from "./owner-rule-line-check-cursor.js";
+export {
+  hasUndelivered,
+  sendBackCarries,
+  takeUndelivered,
+  type JudgedWords,
+  type RuleSendBack,
+  type RuleSendBackRecord,
+  type RuleSendBackTurnPart,
+} from "./owner-rule-send-back-record.js";
+export {
+  readSendBackRecord,
+  readSendBackRecords,
+  SendBackRecordUnreadableError,
+  updateSendBackRecord,
+  type SendBackSession,
+} from "./owner-rule-send-back-store.js";
 export {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
@@ -325,6 +373,13 @@ export {
   type UnreadTerminalTexts,
 } from "./instruction-capture-terminal.js";
 export {
+  countLongOwnerTurn,
+  readLongOwnerTurns,
+  type LongOwnerTurnCount,
+  type LongOwnerTurnKind,
+  type LongOwnerTurns,
+} from "./instruction-capture-long-turns.js";
+export {
   clearHeldOwnerRule,
   dismissHeldCapture,
   heldOwnerRuleClosure,
@@ -339,10 +394,12 @@ export {
 export {
   findOwnerTurnByDigest,
   findOwnerTurns,
+  MAXIMUM_OWNER_TURN_RECORD_BYTES,
   recordOwnerTurn,
   type OwnerTurn,
 } from "./instruction-capture-owner-turn.js";
 export {
+  citingRuleSources,
   forgetRuleSource,
   LATER_WORDS_CONFLICT,
   newestSaidAt,
@@ -350,10 +407,22 @@ export {
   recordRuleSource,
   rulePathsSaidAfter,
   rulesSaidLater,
+  writeRuleSourceCitations,
   type RuleSentenceLabel,
   type RuleSource,
+  type RuleSourceCitedSection,
   type RuleSourceTurn,
 } from "./instruction-capture-rule-source.js";
+export {
+  CITED_SECTION_MISSING,
+  citedRuleJudgmentDue,
+  divergedCitedRules,
+  MAXIMUM_CITED_RULE_JUDGMENTS_PER_CYCLE,
+  rejudgeCitedRules,
+  residentRestatesDivergedRule,
+  type CitedRuleJudgment,
+  type CitedRuleOutcome,
+} from "./instruction-capture-cited-rejudge.js";
 export {
   enqueueInstructionCapture,
   readPrecedingAgentTurn,
@@ -459,6 +528,7 @@ export {
 } from "./continuity-inspection.js";
 export {
   KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION,
+  isKnowledgeResidentHoldReason,
   knowledgeResidentHoldReason,
   startKnowledgeResidentHold,
   type KnowledgeResidentHoldReason,
@@ -563,6 +633,7 @@ export {
 } from "./repository-watch-state.js";
 export { watchFiles } from "./resident-file-watch.js";
 export {
+  ensurePrivateDirectory,
   readPrivateJsonFile,
   writePrivateJsonFile,
   writePrivateTextFile,
@@ -591,10 +662,11 @@ export {
   withOwnerRuleWatchLock,
 } from "./owner-rule-restore.js";
 export {
+  advanceRepositoryRuleSetPosition,
   buildRepositoryRuleSetFromStore,
   readRepositoryRuleSetFile,
+  repositoryRuleSetFreshness,
   repositoryRuleSetPath,
-  repositoryRuleSetStale,
   type RepositoryRuleSetFile,
 } from "./repository-rule-set-file.js";
 export {
@@ -616,6 +688,11 @@ export {
   type ReportedRule,
   type ReportedRules,
 } from "./owner-rule-day-report.js";
+export { readActionCheckRecords } from "./owner-rule-action-check-reads.js";
+export { ownerRuleActionCheckSection } from "./owner-rule-action-check-section.js";
+export { recordedJudgmentAsk } from "./judgment-call-recording.js";
+export { judgmentCostSection } from "./judgment-cost-section.js";
+export { scanSessionUsage } from "./session-usage-reads.js";
 export { followedPath } from "./followed-path.js";
 export { readCallForDenials, type DenialCallReading } from "./denial-call-reading.js";
 export {

@@ -9,6 +9,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { branchFindingsAtStop } from "../src/branch-claim-recheck.js";
 import { ClaimLog, claimLogPath } from "../src/claim-log.js";
+import {
+  hostedLaunchRecordsPath,
+  latestHostedLaunch,
+  recordHostedLaunch,
+} from "../src/hosted-launch-records.js";
 import { retireHostedWorkspace } from "../src/hosted-workspace-retire.js";
 import { hostedWorkspaceRetireEffects } from "../src/hosted-workspace-retire-effects.js";
 import { parseTerminalHookIngress } from "../src/terminal-hook-input.js";
@@ -68,6 +73,7 @@ function bash(
 }
 
 function denial(answer: string): string | null {
+  if (answer === "") return null;
   const output = JSON.parse(answer) as {
     hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
   };
@@ -77,6 +83,7 @@ function denial(answer: string): string | null {
 }
 
 function notice(answer: string): string | null {
+  if (answer === "") return null;
   const output = JSON.parse(answer) as { hookSpecificOutput?: { additionalContext?: string } };
   return output.hookSpecificOutput?.additionalContext ?? null;
 }
@@ -132,16 +139,19 @@ describe("a branch another live conversation holds", () => {
     }
   });
 
-  it("resolves a push with no refspec from the upstream, and refuses a tracker's holder", async () => {
+  it("resolves a push with no refspec from the upstream, and lets one of two conversations push", async () => {
     await git(app.repository, "config", "push.default", "upstream");
     await git(app.second.worktree, "branch", `--set-upstream-to=origin/${logFormat}`);
     try {
-      expect(denial(await bash(app.second, "git push"))).toContain(`Branch \`${logFormat}\``);
+      // The second conversation only tracks the first's branch: it is refused and told why.
+      const refused = denial(await bash(app.second, "git push"));
+      expect(refused).toContain(`Branch \`${logFormat}\``);
+      expect(refused).toContain(`"Log format" (\`${app.first.workspaceId}\`)`);
+      expect(refused).toContain("has it checked out in");
       expect(denial(await bash(app.second, "git push origin"))).toContain("Log format");
-      // The second conversation now tracks the first's branch, so it holds it against the first.
-      const reason = denial(await bash(app.first, "git push"));
-      expect(reason).toContain('"Retry budget"');
-      expect(reason).toContain("which tracks it");
+      // The first has the branch checked out under its own name, so a tracker does not hold it.
+      expect(await bash(app.first, "git push")).toBe("");
+      expect(await bash(app.first, `git push origin HEAD:${logFormat}`)).toBe("");
     } finally {
       await git(app.second.worktree, "branch", "--unset-upstream");
       await git(app.repository, "config", "--unset", "push.default");
@@ -149,20 +159,69 @@ describe("a branch another live conversation holds", () => {
   });
 });
 
+describe("a holder that is a member's seat in a room", () => {
+  /** The room the first conversation's lead takes part in, through a member seat. */
+  const room = `wsp_${"a".repeat(24)}`;
+
+  /** Runs `check` while the first conversation's newest launch record is a seat in `room`. */
+  async function asRoomSeat(check: () => Promise<void>): Promise<void> {
+    const path = hostedLaunchRecordsPath();
+    const own = (await latestHostedLaunch(path, app.first.workspaceId))!;
+    await recordHostedLaunch(path, { ...own, room });
+    try {
+      await check();
+    } finally {
+      await recordHostedLaunch(path, own);
+    }
+  }
+
+  it("names the room, which work records address, not the seat's workspace", async () => {
+    await asRoomSeat(async () => {
+      const reason = denial(await bash(app.second, `git push origin HEAD:${logFormat}`))!;
+      expect(reason).toContain(`another conversation (\`${room}\`)`);
+      expect(reason).not.toContain(app.first.workspaceId);
+      expect(reason).toContain(`in session \`${sessionLabel("claude", app.first.sessionId)}\``);
+      expect(entriesOf(app.second.sessionId).at(-1)).toMatchObject({
+        code: "branch_held",
+        holder: { agentId: app.first.leadAgentId, workspaceId: room },
+      });
+    });
+  });
+
+  it("names the room when it checks a deferred claim afterwards", async () => {
+    await asRoomSeat(async () => {
+      const busy = () =>
+        Promise.reject(Object.assign(new Error("busy"), { code: "workforce_busy" }));
+      await bash(app.second, `git push origin HEAD:${logFormat}`, { claim: busy });
+      const next = await answerClaimHook(
+        hookInput(app.second.sessionId, app.second.worktree, "Write", {
+          file_path: resolve(app.second.worktree, "src/next.ts"),
+          content: "x",
+        }),
+        "claude",
+        app.second.worktree,
+      );
+      const afterwards = notice(next)!;
+      expect(afterwards).toContain(`another conversation (\`${room}\`)`);
+      expect(afterwards).not.toContain(app.first.workspaceId);
+    });
+  });
+});
+
 describe("what holds nothing", () => {
   it("lets a conversation push its own branch", async () => {
-    expect(await bash(app.first, `git push origin HEAD:${logFormat}`)).toBe("{}\n");
-    expect(await bash(app.first, "git push")).toBe("{}\n");
+    expect(await bash(app.first, `git push origin HEAD:${logFormat}`)).toBe("");
+    expect(await bash(app.first, "git push")).toBe("");
   });
 
   it("is no branch claim on the base branch", async () => {
-    expect(await bash(app.second, "git push origin HEAD:main")).toBe("{}\n");
-    expect(await bash(app.second, "git switch --detach origin/main")).toBe("{}\n");
+    expect(await bash(app.second, "git push origin HEAD:main")).toBe("");
+    expect(await bash(app.second, "git switch --detach origin/main")).toBe("");
   });
 
   it("claims nothing for an unrelated git command", async () => {
-    expect(await bash(app.second, "git status")).toBe("{}\n");
-    expect(await bash(app.second, "git log --oneline -3")).toBe("{}\n");
+    expect(await bash(app.second, "git status")).toBe("");
+    expect(await bash(app.second, "git log --oneline -3")).toBe("");
   });
 
   it("refuses a push whose branch it cannot read, and says how to name it", async () => {
@@ -190,7 +249,7 @@ describe("a push that would drop commits", () => {
 
     // Once the first conversation brings the commit in, its push goes ahead.
     await git(app.first.worktree, "merge", "-q", "--ff-only", `origin/${logFormat}`);
-    expect(await bash(app.first, `git push --force origin HEAD:${logFormat}`)).toBe("{}\n");
+    expect(await bash(app.first, `git push --force origin HEAD:${logFormat}`)).toBe("");
   });
 });
 
@@ -381,6 +440,6 @@ describe("checking a deferred branch claim afterwards", () => {
 describe("a retired conversation", () => {
   it("holds nothing", async () => {
     await retireHostedWorkspace(app.first.workspaceId, hostedWorkspaceRetireEffects());
-    expect(await bash(app.second, `git push origin HEAD:${logFormat}`)).toBe("{}\n");
+    expect(await bash(app.second, `git push origin HEAD:${logFormat}`)).toBe("");
   });
 });

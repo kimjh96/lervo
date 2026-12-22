@@ -1,17 +1,19 @@
 // `lervo work wait` (ADR-0730): the agent hands its record a wait that outlives its session. With
 // `--run`, Lervo runs the agent's program apart from the session and the wait is met when it exits;
-// with `--until`, the wait is met at that time. The core then starts the agent's next turn. Lervo
-// names no tool: a pull request's checks are the agent's own watch, run with `--run`.
+// with `--until`, the wait is met at that time; with `--landed`, it is met when the default branch
+// holds that commit (ADR-0737). The core then starts the agent's next turn. Lervo names no tool: a
+// pull request's checks are the agent's own watch, run with `--run`.
 import { spawn } from "node:child_process";
 import { rm } from "node:fs/promises";
 
-import type { ProjectStorage } from "@lervo/project-storage";
+import { localProcessIdentity, type ProjectStorage } from "@lervo/project-storage";
 import {
   handWait,
   MAXIMUM_HANDED_WAIT_HOURS,
   waitForRecord,
   type HandedWaitKind,
   type WorkAgent,
+  type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
 import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
@@ -19,6 +21,7 @@ import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import { BACKGROUND_MARK } from "./background-mark.js";
 import { CommandFailure } from "./command-error-output.js";
 import { ITEM_ID, WorkUsageError, type WorkValues } from "./work-command-arguments.js";
+import { commitToAwait } from "./work-wait-landed.js";
 import { recordWaitAnswer, waitAnswer } from "./work-wait-text.js";
 import {
   handedWaitDirectory,
@@ -63,8 +66,10 @@ export interface HandedWait {
   readonly on: HandedWaitKind;
   readonly since: string;
   readonly until: string;
-  /** Where a run wait's program writes, or null for a time. */
+  /** Where a run wait's program writes, or null for any other wait. */
   readonly output: string | null;
+  /** The commit a landed wait waits for, in full, or null for any other wait. */
+  readonly commit: string | null;
 }
 
 /** `90m`, `2h`, or `45s` from now, in milliseconds; null when it is none of those. */
@@ -75,7 +80,10 @@ function durationMs(text: string): number | null {
   return Number(match[1]) * unit;
 }
 
-/** When the wait ends: `--until` for a time, `--within` (24 hours by default) for a program. */
+/**
+ * When the wait ends: `--until` for a time, `--within` (24 hours by default) for a program, and the
+ * longest wait for a commit to land.
+ */
 function deadlineOf(
   values: WorkValues,
   program: readonly string[],
@@ -85,12 +93,17 @@ function deadlineOf(
   until: string;
 } {
   const run = values.run === true;
-  if (run === (values.until !== undefined))
-    throw new WorkUsageError("Give one of --run -- <program> and --until <time>.");
+  const kinds = [run, values.until !== undefined, values.landed !== undefined];
+  if (kinds.filter(Boolean).length !== 1)
+    throw new WorkUsageError(
+      "Give one of --run -- <program>, --until <time>, and --landed <commit>.",
+    );
   if (run && program.length === 0)
     throw new WorkUsageError("Name the program after --, as in --run -- <program> <argument>...");
   if (!run && (program.length > 0 || values.within !== undefined))
     throw new WorkUsageError("--within and a program after -- go with --run.");
+  if (values.landed !== undefined)
+    return { on: "landed", until: new Date(now.getTime() + LONGEST_MS).toISOString() };
   if (run) {
     const within = values.within === undefined ? LONGEST_MS : durationMs(values.within);
     if (within === null || within < MINUTE_MS || within > LONGEST_MS)
@@ -114,10 +127,24 @@ class WaitRefused extends Error {
   }
 }
 
-function hand(input: WaitInput, on: HandedWaitKind, since: string, until: string): WorkMove {
-  const { storage, itemId, agent, executedBy } = input;
-  return moveWork(storage, (ledger) => handWait(ledger, { itemId, agent, on, now: since, until }), {
-    now: since,
+/** What the wait is: its kind, when it ends at the latest, and for a landed wait its commit. */
+interface WaitTerms {
+  readonly on: HandedWaitKind;
+  readonly since: string;
+  readonly until: string;
+  readonly commit?: string;
+}
+
+/** The wait these terms hand the caller's record, judged on `ledger`. */
+function handOn(input: WaitInput, terms: WaitTerms, ledger: WorkLedger): WorkMove {
+  const { since, ...rest } = terms;
+  return handWait(ledger, { itemId: input.itemId, agent: input.agent, now: since, ...rest });
+}
+
+function hand(input: WaitInput, terms: WaitTerms): WorkMove {
+  const { storage, executedBy } = input;
+  return moveWork(storage, (ledger) => handOn(input, terms, ledger), {
+    now: terms.since,
     executedBy,
   });
 }
@@ -129,14 +156,17 @@ function hand(input: WaitInput, on: HandedWaitKind, since: string, until: string
 export async function handOverWait(input: WaitInput): Promise<HandedWait> {
   const { on, until } = deadlineOf(input.values, input.program, input.now);
   const since = input.now.toISOString();
-  const { itemId, agent } = input;
+  const { itemId } = input;
+  const landed = input.values.landed;
+  const commit = landed === undefined ? null : await commitToAwait(input.root, landed);
+  const terms: WaitTerms = { on, since, until, ...(commit === null ? {} : { commit }) };
   // Refused before anything runs, so no program starts for work that is not the caller's move.
-  const first = handWait(readWorkLedger(input.storage), { itemId, agent, on, now: since, until });
+  const first = handOn(input, terms, readWorkLedger(input.storage));
   if (!first.ok) throw new WaitRefused(first);
-  if (on === "time") {
-    const move = hand(input, on, since, until);
+  if (on !== "run") {
+    const move = hand(input, terms);
     if (!move.ok) throw new WaitRefused(move);
-    return { move, itemId, on, since, until, output: null };
+    return { move, itemId, on, since, until, output: null, commit };
   }
   await pruneHandedWaits(input.root, input.now);
   const directory = handedWaitDirectory(input.root, itemId, since);
@@ -147,6 +177,7 @@ export async function handOverWait(input: WaitInput): Promise<HandedWait> {
     program: input.program,
     cwd: input.cwd,
     root: input.root,
+    host: runnerHost(),
   };
   await writeJson(requestPath(directory), request);
   const started = await (input.startRunner ?? startRunner)(directory, input.cwd);
@@ -159,7 +190,7 @@ export async function handOverWait(input: WaitInput): Promise<HandedWait> {
   }
   let move: WorkMove;
   try {
-    move = hand(input, on, since, until);
+    move = hand(input, terms);
   } catch (error) {
     started.stop();
     throw new CommandFailure(
@@ -173,7 +204,7 @@ export async function handOverWait(input: WaitInput): Promise<HandedWait> {
     started.stop();
     throw new WaitRefused(move);
   }
-  return { move, itemId, on, since, until, output: outputPath(directory) };
+  return { move, itemId, on, since, until, output: outputPath(directory), commit: null };
 }
 
 /** A record wait: the caller's record now waits for `forItemId` (ADR-0737). */
@@ -195,8 +226,9 @@ export function handRecordWait(
 ): RecordWaitHanded {
   const { values, program } = input;
   const forItemId = values.for!;
-  if (values.run === true || values.until !== undefined || values.within !== undefined)
-    throw new WorkUsageError("--for goes alone, without --run, --within, or --until.");
+  const others = [values.run === true, values.until, values.within, values.landed];
+  if (others.some((other) => other !== undefined && other !== false))
+    throw new WorkUsageError("--for goes alone, without --run, --within, --until, or --landed.");
   if (program.length > 0) throw new WorkUsageError("--for takes no program after --.");
   if (!ITEM_ID.test(forItemId)) throw new WorkUsageError("--for names a record, as pli_<24 hex>.");
   const { storage, itemId, agent, executedBy } = input;
@@ -210,7 +242,16 @@ export function handRecordWait(
 
 export const isWaitRefused = (error: unknown): error is WaitRefused => error instanceof WaitRefused;
 
-/** The runner, started from this CLI's own entry with Lervo's background mark. */
+/** This process's host, boot, and process namespace, which its runner shares. */
+function runnerHost(): HandedRunRequest["host"] {
+  const { host, boot, pidNamespace } = localProcessIdentity();
+  return { host, boot, pidNamespace };
+}
+
+/**
+ * The runner, started from this CLI's own entry with Lervo's background mark. The entry runs it
+ * before it loads the CLI, so a wait does not hold the whole CLI for up to a day (pli_0a33418a).
+ */
 export const startRunner: StartRunner = async (directory, cwd) => {
   const entry = process.env.LERVO_CLI_ENTRY ?? process.argv[1];
   if (entry === undefined) return { ok: false, code: "work_wait_entry_unknown" };
@@ -218,7 +259,7 @@ export const startRunner: StartRunner = async (directory, cwd) => {
     cwd,
     detached: true,
     stdio: ["ignore", "pipe", "ignore"],
-    env: { ...process.env, ...BACKGROUND_MARK },
+    env: { ...process.env, LERVO_CLI_ENTRY: entry, ...BACKGROUND_MARK },
   });
   const line = await new Promise<string>((resolve) => {
     let said = "";

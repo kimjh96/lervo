@@ -7,18 +7,24 @@ import type {
   ConversationsUnrecoverableAttentionItemV1,
 } from "@lervo/application-contract";
 
-import type { ConversationCleanupReport, ReportReading } from "./conversation-cleanup-report.js";
+import type {
+  ConversationCleanupReport,
+  KeptEntry,
+  ReportReading,
+} from "./conversation-cleanup-report.js";
 
 /** Kept conversations one report names; the rest show once these are cleared. */
 const MAXIMUM_UNRECOVERABLE = 16;
 const MAXIMUM_TITLES = 10;
 
-const KEPT_REASON_TEXT: Readonly<
+/** Why a worktree was kept, after "because" or a colon. */
+export const KEPT_REASON_TEXT: Readonly<
   Record<ConversationsUnrecoverableAttentionItemV1["reason"], string>
 > = {
   uncommitted_changes: "it holds uncommitted changes or new files",
   hidden_changes: "it holds changes Git was told not to look at",
-  ignored_files: "it holds files Git ignores that may be the only copy, such as `.env`",
+  ignored_files:
+    "a directory Git ignores in it holds another repository, or more files than Lervo looks through",
   reflog_only_commits: "it holds commits no branch holds",
   operation_in_progress: "a rebase, merge, cherry-pick, or bisect in it is unfinished",
   worktree_refs: "it holds refs only its worktree has",
@@ -49,8 +55,8 @@ function cleanedItem(
   const closed =
     unseen.length === 0
       ? ""
-      : `Lervo closed ${plural(unseen.length, "finished conversation")} of this project; each is ` +
-        "in conversation-cleanup.json for 30 days with the `git worktree add` that brings it back. ";
+      : `${plural(unseen.length, "conversation")} of this project closed, finished or removed by ` +
+        "the owner; each is in conversation-cleanup.json for 30 days with the `git worktree add` that brings it back. ";
   const pruned =
     branches.length === 0
       ? ""
@@ -75,6 +81,20 @@ function cleanedItem(
   ];
 }
 
+function keptInstruction({ title, path, reason, closed, agentLeft }: KeptEntry): string {
+  const because = KEPT_REASON_TEXT[reason];
+  if (!closed) return `"${title}" is finished, but it stays open because ${because} (${path}).`;
+  const whose =
+    agentLeft === true
+      ? `No agent worked in the folder of "${title}" any more when Lervo looked.`
+      : `"${title}" is finished and closed.`;
+  return (
+    `${whose} Lervo left ${path} because ${because}. Remove it yourself when you no longer need ` +
+    "it. Others may push to its branch, but Git opens a branch in one folder at a time: start " +
+    "with `git switch --detach <branch>` and push with `git push origin HEAD:<branch>`."
+  );
+}
+
 function unrecoverableItems(
   report: ConversationCleanupReport,
   projectId: string,
@@ -96,13 +116,7 @@ function unrecoverableItems(
       actionOwner: "user",
       requiresUserAction: false,
       blocking: false,
-      instruction: entry.closed
-        ? `"${entry.title}" is finished and closed. Lervo left ${entry.path} because ` +
-          `${KEPT_REASON_TEXT[entry.reason]}. Remove it yourself when you no longer need it. ` +
-          "Others may push to its branch, but Git opens a branch in one folder at a time: start " +
-          "with `git switch --detach <branch>` and push with `git push origin HEAD:<branch>`."
-        : `"${entry.title}" is finished, but it stays open because ` +
-          `${KEPT_REASON_TEXT[entry.reason]} (${entry.path}).`,
+      instruction: keptInstruction(entry),
     }));
 }
 

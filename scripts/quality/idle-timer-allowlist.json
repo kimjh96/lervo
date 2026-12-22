@@ -160,7 +160,7 @@
       "path": "packages/repository-knowledge-runtime/src/full-cycle-admission-wait.ts",
       "kind": "loop",
       "count": 1,
-      "reason": "Each turn waits on one signal: its own wake, the holder's or ahead waiter's exit, the lease's exact expiry, or abort. A retry timer is armed only while an earlier release's holder or waiter is present or under lock contention (ADR-0602)."
+      "reason": "Each turn waits on one signal: its own wake, the holder's or ahead waiter's exit, the lease's exact expiry, or abort. A retry timer is armed only while an earlier release's holder or waiter is present or under lock contention (ADR-0602). Each turn also holds its process with one timer at the longest Node delay, cleared when the turn ends (ADR-0865)."
     },
     {
       "path": "packages/repository-knowledge-runtime/src/full-cycle-admission.ts",
@@ -253,7 +253,7 @@
       "reason": "Upgrade-waiting check while a provider call runs, only when no admission in this process can be woken; otherwise an upgrade's wake triggers the check (ADR-0602)."
     },
     {
-      "path": "packages/repository-knowledge-runtime/src/work-record-store.ts",
+      "path": "packages/repository-knowledge-runtime/src/work-ledger-read.ts",
       "kind": "loop",
       "count": 1,
       "reason": "Gives the event loop back between two pages of one work-ledger read that is bounded by its caller's deadline; armed only while pages remain to fold, never while idle (pli_c65a9dd1)."

@@ -17,6 +17,7 @@ export * from "./repository-work-deadline.js";
 
 export * from "./login-inspection.js";
 export * from "./hosted-conversation.js";
+export * from "./hook-no-answer.js";
 export * from "./hosted-claims.js";
 export * from "./knowledge-delivery-reading.js";
 export * from "./hosted-images.js";
@@ -25,6 +26,7 @@ export * from "./hosted-session-checks.js";
 export * from "./hosted-session-hooks.js";
 export * from "./hosted-turn-usage.js";
 export * from "./hosted-turn-interrupt.js";
+export * from "./hosted-turn-resume.js";
 export * from "./hosted-tool-detail.js";
 export * from "./no-capability-json-invocation.js";
 export * from "./transcript-activity.js";

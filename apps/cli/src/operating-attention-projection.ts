@@ -9,6 +9,8 @@ import type {
   ConversationLanguageMismatchAttentionItemV1,
   EveryReplyRulesLargeAttentionItemV1,
   KnowledgeLifecycleAttentionItemV1,
+  KnowledgeStopUnshownAttentionItemV1,
+  KnowledgeStopUnshownUnreadableAttentionItemV1,
   OperatingAttentionItemV1,
   OperatingAttentionReportV1,
   RepositoryReplicaDivergenceAttentionItemV1,
@@ -17,8 +19,6 @@ import type {
 import {
   canonicalJson,
   sha256,
-  STALE_WORKSTREAM_INSTRUCTION,
-  workstreamApprovalConsequence,
   type CanonicalizationCandidateInspection,
   type StructuralConceptNearBound,
   type WorkstreamFreshness,
@@ -39,6 +39,11 @@ import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js
 import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { agentMemoryStepAttentionItems } from "./agent-memory-step-attention.js";
+import { knowledgeObserverAttentionItems } from "./knowledge-observer-attention.js";
+import { turnSettlementAttentionItems } from "./turn-settlement-attention.js";
+import type { TerminalTurnSettlementFailure } from "./terminal-turn-settlement-failures.js";
+import type { KnowledgeObserverFailure } from "./knowledge-observer-failures.js";
+import type { DetachedRunReading } from "./detached-run-failures.js";
 import { agentMemoryUnattributedAttentionItems } from "./agent-memory-unattributed-attention.js";
 import { gitPushVerifySkippedAttentionItems } from "./git-push-verify-skipped-attention.js";
 import { repositoryRuleSetMissedAttentionItems } from "./repository-rule-set-attention.js";
@@ -68,6 +73,7 @@ import {
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 import { attributeOperatingAttention } from "./operating-attention-ownership.js";
 import { canonicalizationItem } from "./canonicalization-attention.js";
+import { workstreamAttentionItems } from "./operating-attention-workstream-items.js";
 
 const MAXIMUM_ATTENTION_ITEMS = 256;
 
@@ -90,70 +96,6 @@ function replicaDivergenceItem(
     blocking: false,
     instruction: `The replica coordinator saves the losing side of replica ${divergence.replicaId} to a lervo/replica-backup branch on that side's host, records the notice, and applies the configured side on its next cycle; lervo-node repository-replica restore puts the saved side back and holds the repository. A repository the owner holds stays divergent until lervo repository release.`,
   };
-}
-
-const STALE_INSTRUCTION = `${STALE_WORKSTREAM_INSTRUCTION} Inspect it with lervo workstream current.`;
-
-/**
- * Current workstream items carry the snapshot's authority framing. Stale items are owned by the
- * agent for re-verification: never blocking, never requiring user action, never a directive.
- */
-function workstreamAttentionItems(
-  workstream: WorkstreamSnapshot,
-  stale: boolean,
-): OperatingAttentionItemV1[] {
-  return [
-    ...(workstream.pendingDecisions ?? []).map((decision): OperatingAttentionItemV1 => ({
-      schemaVersion: 1,
-      kind: "workstream_decision",
-      itemId: decision.decisionId,
-      state: stale ? "stale" : "pending",
-      consequence: "unclassified",
-      decisionId: decision.decisionId,
-      question: decision.question,
-      choices: decision.choices.map((choice) => ({ ...choice })),
-      recommendedChoiceId: decision.recommendedChoiceId,
-      // ADR-0561: the principal proxy settles a recorded decision; it never waits for the owner.
-      actionOwner: "agent",
-      requiresUserAction: false,
-      blocking: !stale && decision.blocking,
-      instruction: stale
-        ? STALE_INSTRUCTION
-        : `Settle workstream decision ${decision.decisionId} within the operating mandate through a workstream update.`,
-    })),
-    ...(workstream.pendingApprovals ?? []).map((approval): OperatingAttentionItemV1 => ({
-      schemaVersion: 1,
-      kind: "workstream_approval",
-      itemId: approval.approvalId,
-      state: stale ? "stale" : "lervo_debt",
-      consequence: workstreamApprovalConsequence(approval.kind),
-      approvalId: approval.approvalId,
-      approvalKind: approval.kind,
-      summary: approval.summary,
-      bindingHash: approval.bindingHash,
-      // ADR-0561: a recorded approval is Lervo debt the working agent settles itself.
-      actionOwner: "agent",
-      requiresUserAction: false,
-      blocking: false,
-      instruction: stale
-        ? STALE_INSTRUCTION
-        : `Lervo debt: cross-check ${approval.approvalId}, make it reversible, apply it against its exact binding hash, report it, and remove it from the workstream.`,
-    })),
-    ...workstream.blockers.map((summary, blockerIndex): OperatingAttentionItemV1 => ({
-      schemaVersion: 1,
-      kind: "workstream_blocker",
-      itemId: `workstream_blocker_${sha256(summary).slice("sha256:".length, "sha256:".length + 24)}`,
-      state: stale ? "stale" : "blocked",
-      blockerIndex,
-      summary,
-      actionOwner: stale ? "agent" : "unassigned",
-      requiresUserAction: false,
-      blocking: !stale,
-      instruction: stale
-        ? STALE_INSTRUCTION
-        : "Inspect the blocker against current repository evidence before assigning an action owner.",
-    })),
-  ];
 }
 
 function ordered(items: OperatingAttentionItemV1[]): OperatingAttentionItemV1[] {
@@ -244,8 +186,16 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   agentMemoryUnattributed?: AgentMemoryUnattributed | null;
   /** Memory upkeep steps whose latest run failed; null when the record did not read. */
   agentMemoryStepFailures?: readonly AgentMemoryStepFailure[] | null;
+  /** pli_85ab3e21: knowledge observer steps whose latest run failed, or an unreadable record. */
+  knowledgeObserverFailures?: DetachedRunReading<KnowledgeObserverFailure["step"]> | null;
+  /** pli_47954897: turn settlement worker steps whose latest run failed, or an unreadable record. */
+  turnSettlementFailures?: DetachedRunReading<TerminalTurnSettlementFailure["step"]> | null;
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
+  /** ADR-0852 decision 7: stop windows that ended unshown and wait to be shown once. */
+  unshownStops?: readonly (
+    KnowledgeStopUnshownAttentionItemV1 | KnowledgeStopUnshownUnreadableAttentionItemV1
+  )[];
   /** ADR-0685: live residents that run another CLI version than the installed one. */
   cliResidents?: CliResidentObservation | null;
   /** ADR-0717: the host check slots; null when this host never used them or they do not read. */
@@ -302,11 +252,14 @@ export function createOperatingAttentionReport(
         ...(input.denialEffects ?? []),
         ...agentMemoryUnattributedAttentionItems(input.agentMemoryUnattributed, input.observedAt),
         ...agentMemoryStepAttentionItems(input.agentMemoryStepFailures, input.observedAt),
+        ...knowledgeObserverAttentionItems(input.knowledgeObserverFailures, input.observedAt),
+        ...turnSettlementAttentionItems(input.turnSettlementFailures, input.observedAt),
         ...conversationCleanupAttentionItems(
           input.conversationCleanup,
           input.projectId,
           input.observedAt,
         ),
+        ...(input.unshownStops ?? []),
         ...cliResidentAttentionItems(input.cliResidents),
         ...checkSlotAttentionItems(input.checkSlots, input.observedAt),
         ...workAttentionItems(input),

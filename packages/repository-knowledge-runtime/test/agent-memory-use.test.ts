@@ -110,19 +110,21 @@ describe("measuring agent memory (ADR-0693)", () => {
     deliver(storage, session("2"), itemId, "text");
     deliver(storage, session("3"), itemId, "text");
     // Session 3 acknowledged rules alone: its memory stays unacknowledged, never "used none".
-    acknowledgeKnowledge(storage, {
+    await acknowledgeKnowledge(storage, {
       sessionDigest: session("3"),
       agentId,
       version: 1,
       appliedRuleIds: [],
       checkoutRuleSetDigest: NO_RULES,
+      checkoutRules: [],
     });
-    acknowledgeKnowledge(storage, {
+    await acknowledgeKnowledge(storage, {
       sessionDigest: session("1"),
       agentId,
       version: 1,
       appliedRuleIds: [],
       checkoutRuleSetDigest: NO_RULES,
+      checkoutRules: [],
       appliedMemoryIds: [itemId],
     });
     recordKnowledgeDeliveryObservation(storage, {
@@ -147,15 +149,16 @@ describe("measuring agent memory (ADR-0693)", () => {
 
   it("records no memory acknowledgement or observation below schema 21", async () => {
     const storage = await project(20);
-    expect(() =>
+    await expect(
       acknowledgeKnowledge(storage, {
         sessionDigest: session("1"),
         agentId,
         version: 0,
         appliedRuleIds: [],
         checkoutRuleSetDigest: NO_RULES,
+        checkoutRules: [],
         appliedMemoryIds: [`memory_${"a".repeat(24)}`],
       }),
-    ).toThrow(KnowledgeStoreError);
+    ).rejects.toThrow(KnowledgeStoreError);
   });
 });

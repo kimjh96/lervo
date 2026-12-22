@@ -5,11 +5,11 @@ use lervo_session_core::ports::{CoreCall, StopHeard, TurnOutcome, TurnReport};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::json;
 
-use crate::link::Route;
+use crate::link::{LinkError, Route};
 use crate::names::{
-    CORE_NOTICES, CORE_WORK_NEXT, DECODER_MESSAGE_ID, SESSION_STOPPED, TURNS_ENDED, TURNS_WATCH,
+    CORE_NOTICES, DECODER_MESSAGE_ID, SESSION_STOPPED, TURNS_ENDED, TURNS_UNWATCH, TURNS_WATCH,
 };
-use crate::queued::queue;
+use crate::queued::{Queued, queue};
 use crate::{COMMAND_DEADLINE, CoreLink, DECODE_DEADLINE};
 
 /// The running sessions `turns.watch` names.
@@ -33,14 +33,23 @@ impl CoreLink {
     /// Asks the resident process of `generation` to send its turns, when it advertised that it
     /// can: once per process and without holding up the answer that advertised it.
     pub(crate) fn watch_turns(&self, generation: u64) {
-        if !self.advertised_by(generation, TURNS_WATCH) || !self.link.calls().ask(generation) {
+        if !self.advertised_by(generation, TURNS_WATCH) {
             return;
         }
+        let Some(asked) = self.link.calls().ask(generation) else {
+            return;
+        };
         let core = self.clone();
         tokio::spawn(async move {
             // Nothing is sent to a provider from here until the lists are queued.
             let calls = core.link.calls();
             let lists = calls.sending.write().await;
+            // The process asked before sends no more: its turns are dropped from now on, so it
+            // stops looking and gives none, not even with what a session it holds writes.
+            let unwatched = match asked.before {
+                Some(before) => core.unwatch(before).await,
+                None => None,
+            };
             let now = calls.running();
             // Before anything else, so the process starts nothing for an agent the owner stopped.
             let mut stops = Vec::new();
@@ -67,12 +76,10 @@ impl CoreLink {
             if core.advertised_by(generation, DECODER_MESSAGE_ID) {
                 request["messageIds"] = json!(true);
             }
+            // Never `nextSteps`: the conversation shows no line of a turn's next steps
+            // (pli_4d6789bf), so the core keeps holding that line back.
             if core.advertised_by(generation, CORE_NOTICES) {
                 request["notices"] = json!(true);
-                // The conversation draws the line itself, so the core no longer holds it back.
-                if core.advertised_by(generation, CORE_WORK_NEXT) {
-                    request["nextSteps"] = json!(true);
-                }
             }
             let asking = core.clone();
             let asked = queue(async move {
@@ -82,6 +89,11 @@ impl CoreLink {
             })
             .await;
             drop(lists);
+            if let Some(unwatched) = unwatched {
+                // One that does not answer looks on, as one that did not advertise the request
+                // does; what it sends is not heard either way.
+                let _ = unwatched.answer().await;
+            }
             for (session, heard) in stops {
                 if heard.answer().await == StopHeard::Saved {
                     calls.call(CoreCall::StopSaved(session));
@@ -98,6 +110,27 @@ impl CoreLink {
             );
             calls.answered(generation, armed);
         });
+    }
+
+    /// Tells the process of `generation`, current or draining, that another one is asked for the
+    /// turns, when it advertised that it hears so; queued, and not awaited.
+    async fn unwatch(
+        &self,
+        generation: u64,
+    ) -> Option<Queued<Result<(CoreLinkResponse, u64), LinkError>>> {
+        if !self.advertised_by(generation, TURNS_UNWATCH) {
+            return None;
+        }
+        let (asking, request) = (self.clone(), json!({"kind": TURNS_UNWATCH}));
+        let route = Route::Holder(generation);
+        Some(
+            queue(async move {
+                asking
+                    .ask_along(request, DECODE_DEADLINE, route, false)
+                    .await
+            })
+            .await,
+        )
     }
 
     /// Tells the core of the owner's stop. It asks only a process that is known to save stops and

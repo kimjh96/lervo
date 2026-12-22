@@ -39,14 +39,14 @@ export const textEntries: readonly Entry[] = [
     name: "Middle truncation",
     purpose:
       "A path or identifier in one line: its folders shorten first, so the file's own name stays whole.",
-    use: ["A file path in a tool line, a search hit, or a turn summary"],
+    use: ["A file path in a tool line or a search hit"],
     avoid: ["Titles and labels, which truncate at their end", "Text from the person or an agent"],
     variants: [
       {
         name: "Narrow",
         render: () => (
           <div style={{ width: "var(--layout-menu-width)", fontFamily: "var(--font-family-mono)" }}>
-            <MiddleTruncate text="apps/ade/src/features/conversation/view/TurnSummaryLine.module.css" />
+            <MiddleTruncate text="apps/ade/src/features/conversation/view/BackgroundList.module.css" />
           </div>
         ),
       },

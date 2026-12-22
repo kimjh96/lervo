@@ -37,9 +37,12 @@ const maximumFiles = 100_000;
  * ADR-0518: Git worktrees whose records and removal belong to the workspace lifecycle. Deleting
  * their files here would strand registered worktrees, and their dependency links are not state.
  */
+// The store view is a Git worktree that view sync owns, and convergence under `store` authority
+// keeps its own checkouts inside it (knowledge-store.md "Convergence under store authority").
 // ADR-0602: live subscribers and repository watches own their records and clear them themselves.
 const lifecycleOwnedRoots = new Set([
   "knowledge/convergence-workspaces",
+  "knowledge/store-view",
   "event-channel",
   "repository-watch",
 ]);

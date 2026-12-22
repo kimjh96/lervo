@@ -25,7 +25,7 @@ import {
   pauseTerminalWorkspace,
 } from "./terminal-workspace-lifecycle.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
-import { stopAnswer } from "./terminal-stop-answer.js";
+import { answerStop } from "./terminal-stop-answer.js";
 import { joinStopBlocks } from "./terminal-stop-decision.js";
 import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
 
@@ -236,8 +236,11 @@ export async function completeTerminalHookTurn({
     policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
   });
   // The judgment's reason joins every block, a worker's included, so a turn it records as held
-  // was told why.
-  io.stdout(stopAnswer(joinStopBlocks(blockReason, (await turnJudgment) ?? null)));
+  // was told why. A served `Stop` hands the answer on and ends without waiting for it (ADR-0799).
+  await answerStop(
+    io,
+    (turnJudgment ?? Promise.resolve(null)).then((held) => joinStopBlocks(blockReason, held)),
+  );
   return 0;
 }
 
@@ -296,14 +299,19 @@ async function recordStopObservation({
       environment: process.env,
     }),
   );
-  // ADR-0552: canon naming a changed path that the turn did not consult is shown next turn. A
-  // failure loses only this observation.
+  // ADR-0852, section 5: selected canon naming a changed path that the turn did not read before
+  // editing it, or a change canon names made without a query, is shown next turn. A failure loses
+  // only this observation.
   await timing.measure("turn_governance", () =>
     recordTurnGovernance({
       root,
+      session: input.providerSessionId,
       turnKey: expectation.contextEventId,
       changedPaths: observation.changedPaths,
       selectedPaths: observation.consultedPaths,
+      steps: observation.steps,
+      query: observation.query,
+      checkout: executionRoot,
       at: occurredAt,
     }).catch(() => undefined),
   );

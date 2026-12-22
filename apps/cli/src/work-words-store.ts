@@ -39,6 +39,12 @@ export interface WorkExchange {
    * move that answered, which its asker reads with the record at once.
    */
   readonly answer?: true;
+  /**
+   * The conversation the words were written in, when it closed and its open work went on above
+   * (ADR-0879): its title, and the branch its agent worked on. The words are then the only copy
+   * Lervo reads, since a session's transcript cannot be read once its worktree is gone.
+   */
+  readonly closed?: { readonly title: string; readonly branch: string };
 }
 
 export function workWordsDirectory(environment: NodeJS.ProcessEnv = process.env): string {

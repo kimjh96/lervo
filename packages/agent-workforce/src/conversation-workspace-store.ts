@@ -68,6 +68,30 @@ export async function hasConversationWorkspaceRecords(
   );
 }
 
+/** Where a conversation's live generation works, and when its record last changed. */
+export interface ConversationCheckout {
+  readonly conversationId: string;
+  readonly path: string;
+  readonly updatedAt: string;
+}
+
+/**
+ * The checkout of every conversation's generations that are not `removed`. It writes nothing: a
+ * repository without a coordination home, or with one it cannot inspect, has none.
+ */
+export async function listConversationCheckouts(
+  repositoryRoot: string,
+): Promise<ConversationCheckout[]> {
+  const home = await inspectRepositoryCoordinationHome(repositoryRoot).catch(() => null);
+  if (home === null) return [];
+  return (await listWorkspaces(repositoryRoot)).flatMap(
+    ({ conversationId, ownerWorkspacePath: path, state, updatedAt }) =>
+      conversationId === undefined || path === undefined || state === "removed"
+        ? []
+        : [{ conversationId, path, updatedAt }],
+  );
+}
+
 /** One generation of a conversation's checkout, bound to its assignment's lease and its marker. */
 export interface ConversationWorkspaceGenerationInput {
   repositoryRoot: string;

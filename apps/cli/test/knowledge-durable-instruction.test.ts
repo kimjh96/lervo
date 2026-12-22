@@ -41,8 +41,8 @@ import { DURABLE_INSTRUCTION_GROUNDING_TIMEOUT_MS } from "../src/durable-instruc
 import {
   instructionCaptureAttentionItems,
   instructionCaptureCompactLines,
-  readInstructionCaptureAttention,
 } from "../src/instruction-capture-attention.js";
+import { readInstructionCaptureAttention } from "../src/instruction-capture-attention-read.js";
 import type { DurableInstructionIntakeResult } from "../src/durable-instruction-intake.js";
 import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
 import { runCli } from "../src/main.js";
@@ -870,6 +870,38 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(asked.checks[0]).not.toContain("None of what follows");
     expect(asked.checks[1]).toBe(turn);
     expect(asked.result).toMatchObject({ status: "held" });
+  });
+
+  it("stores a rule quoted from a 64 KiB owner turn (pli_422610ee)", async () => {
+    const root = await repository();
+    const quote = "Use Conventional Commits for every repository commit.";
+    const filler = "이 문단은 규칙과 상관없는 배경 설명이에요. ".repeat(40);
+    const half = Array.from({ length: 40 }, () => filler).join("\n\n");
+    const turn = [half, quote, half].join("\n\n");
+    expect(Buffer.byteLength(turn)).toBeGreaterThanOrEqual(64 * 1024);
+    const stored = await intake(root, quote, canonicalInstruction, undefined, {
+      turns: [turn],
+      quotes: [quote],
+    });
+    expect(stored.result).toMatchObject({ status: "applied", fidelity: "cross_checked" });
+    expect(stored.checks).toHaveLength(1);
+    expect(stored.checks[0]).toContain(quote);
+  });
+
+  it("shows how many owner turns were too long to keep, and how long, never their words", async () => {
+    const root = await repository();
+    const turn = "길어요. ".repeat(40 * 1024);
+    expect(await recordOwnerTurn(root, { turn, precedingAgentTurn: null, now: new Date() })).toBe(
+      "too_long",
+    );
+    const items = instructionCaptureAttentionItems(await readInstructionCaptureAttention(root));
+    const item = items.find((entry) => entry.kind === "owner_turns_too_long");
+    expect(item).toMatchObject({
+      state: "informational",
+      unkept: { count: 1, largestBytes: Buffer.byteLength(turn) },
+      unassessed: null,
+    });
+    expect(JSON.stringify(items)).not.toContain("길어요");
   });
 
   it("names no unconfirmed rule in an agent's prompt, only how many there are", async () => {

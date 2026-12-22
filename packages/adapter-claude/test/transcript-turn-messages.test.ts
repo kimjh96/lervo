@@ -32,8 +32,16 @@ const recorded = [
   assistant("msg_2", { type: "text", text: "빌드가 통과했어요." }),
 ];
 
+/** Claude Code stamps every line; these are a second apart. */
+const timed = recorded.map((text, at) =>
+  line({
+    ...JSON.parse(text),
+    timestamp: new Date(Date.UTC(2026, 11, 22, 3, 15, at)).toISOString(),
+  }),
+);
+
 describeKnowledgeTurnMessagesContract("claude", claudeKnowledge, {
-  lines: recorded,
+  lines: timed,
   firstMessage: "빌드를 확인해요.",
   toolName: "Bash",
   lastMessage: "빌드가 통과했어요.",
@@ -41,7 +49,7 @@ describeKnowledgeTurnMessagesContract("claude", claudeKnowledge, {
 });
 
 describe("Claude Code turn messages (ADR-0738)", () => {
-  it("joins the text blocks of one message and keeps each tool call's input", () => {
+  it("joins the text blocks of one message on its first line and keeps each call's input", () => {
     expect(
       claudeTurnMessages([
         assistant("msg_1", { type: "text", text: "First." }),
@@ -49,8 +57,8 @@ describe("Claude Code turn messages (ADR-0738)", () => {
         assistant("msg_1", { type: "text", text: "Second." }),
       ]),
     ).toEqual([
-      { kind: "text", text: "First.\n\nSecond." },
-      { kind: "tool", toolName: "Read", input: { file_path: "/r/a.ts" } },
+      { kind: "text", text: "First.\n\nSecond.", line: 0 },
+      { kind: "tool", toolName: "Read", input: { file_path: "/r/a.ts" }, line: 1 },
     ]);
   });
 

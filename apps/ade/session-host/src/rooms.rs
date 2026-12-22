@@ -19,6 +19,7 @@ use crate::messages;
 use crate::native::{FirstInput, Outcome};
 use crate::session::{Command, SessionHandle};
 use crate::turns::Turns;
+use crate::watch::CoreReach;
 
 mod failures;
 mod performed;
@@ -93,12 +94,12 @@ impl<C: Core> Host<C> {
                 RoomWork::Deliver(delivery) | RoomWork::Call(CoreCall::Deliver(delivery)) => {
                     delivery
                 }
-                RoomWork::Call(CoreCall::Unreachable) => {
-                    self.watch.core_unreachable(true);
+                RoomWork::Call(CoreCall::Unreachable(reason)) => {
+                    self.watch.core_unreachable(CoreReach::Unreachable(reason));
                     continue;
                 }
                 RoomWork::Call(CoreCall::Reached) => {
-                    self.watch.core_unreachable(false);
+                    self.watch.core_unreachable(CoreReach::Reached);
                     self.core_reached().await;
                     continue;
                 }

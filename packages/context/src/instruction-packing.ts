@@ -1,5 +1,8 @@
 import { canonicalHash } from "@lervo/search";
-import type { InstructionPreparationReport } from "@lervo/schemas";
+import {
+  MAXIMUM_INSTRUCTION_CATALOG_ENTRIES,
+  type InstructionPreparationReport,
+} from "@lervo/schemas";
 import type { InstructionSource } from "./instruction-sources.js";
 
 /** One packed owner rule: its path, its content hash, and its exact section bytes in `context`. */
@@ -25,7 +28,7 @@ export function packInstructionSources(input: {
     !Number.isSafeInteger(input.maximumBytes) ||
     input.maximumBytes < 0 ||
     input.maximumBytes > 1048576 ||
-    input.sources.length > 64
+    input.sources.length > MAXIMUM_INSTRUCTION_CATALOG_ENTRIES
   )
     throw new TypeError("Instruction preparation bounds are invalid.");
   const sources = [...input.sources].sort((a, b) =>

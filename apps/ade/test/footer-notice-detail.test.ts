@@ -63,3 +63,45 @@ describe("the update notice (pli_b5033c07)", () => {
     expect(text(line(2))).toBe(text(line(null)));
   });
 });
+
+describe("the details' own chunk (ADE performance, Size)", () => {
+  it("leaves the detail sentences out of the start catalog", async () => {
+    const start = (await import("../src/i18n/generated/en/start.json")).default;
+    const details = (await import("../src/i18n/generated/en/notice-detail.json")).default;
+    expect(Object.keys(details)).toContain("connection.notice.knowledgeEmpty.detail");
+    for (const id of Object.keys(details)) expect(start).not.toHaveProperty(id);
+  });
+
+  it("renders a detail at once after the footer loaded the chunk, so its space opens in full", async () => {
+    const lazy = await import("../src/features/connection/view/LazyNoticeDetail");
+    await lazy.loadNoticeDetails();
+    const html = renderToStaticMarkup(
+      createElement(
+        IntlProvider,
+        { locale: "en", messages: everyMessage },
+        createElement(lazy.NoticeDetail, { notice: { kind: "updated", stops: null } }),
+      ),
+    );
+    expect(html.replace(/<[^>]+>/gu, "")).toBe("Working agents keep working.");
+  });
+});
+
+describe("the detail of Lervo could not start (pli_1ba304e2)", () => {
+  const detail = (notice: Parameters<typeof NoticeDetail>[0]["notice"]) =>
+    renderToStaticMarkup(
+      createElement(
+        IntlProvider,
+        { locale: "en", messages: everyMessage },
+        createElement(NoticeDetail, { notice }),
+      ),
+    ).replace(/<[^>]+>/gu, "");
+
+  it("names the code that tells why, for the core as for the session host", () => {
+    expect(detail({ kind: "startFailed", of: "core", code: "core_program_not_found" })).toBe(
+      "Waiting work cannot start until Lervo starts (core_program_not_found).",
+    );
+    expect(
+      detail({ kind: "startFailed", of: "sessionHost", code: "session_host_unavailable" }),
+    ).toBe("The session host did not start (session_host_unavailable).");
+  });
+});

@@ -68,6 +68,35 @@ export interface StoredValue<T> {
   heldReason?: string;
 }
 
+/** A concept file's decoded value, or a throw when it breaks the concept sidecar contract. */
+function validStoredConcept(file: string, decoded: unknown): StoredConcept {
+  const value = decoded as Partial<StoredConcept>;
+  const directory = file.startsWith(`${structuralConceptDirectory}/`)
+    ? structuralConceptDirectory
+    : legacyStructuralConceptDirectory;
+  if (
+    value.schemaVersion !== 1 ||
+    typeof value.conceptId !== "string" ||
+    `${value.conceptId}.yaml` !== file.split("/").at(-1) ||
+    typeof value.title !== "string" ||
+    typeof value.path !== "string" ||
+    (value.ownership !== "user" && value.ownership !== "lervo_generated") ||
+    (value.publicationLanguage !== undefined && value.publicationLanguage !== "en") ||
+    (value.publicationStatus !== undefined &&
+      !["draft", "stable", "deprecated"].includes(value.publicationStatus)) ||
+    (value.freshness !== undefined && !["current", "stale", "unknown"].includes(value.freshness)) ||
+    (value.assurance !== undefined &&
+      value.assurance !== "unreviewed" &&
+      value.assurance !== "human_reviewed") ||
+    !Array.isArray(value.sourceUnitVersionIds) ||
+    !value.sourceUnitVersionIds.every((item) => typeof item === "string") ||
+    ((directory === structuralConceptDirectory || file.split("/").length > 4) &&
+      file !== shardedKnowledgeArtifactPath(directory, value.conceptId, "yaml"))
+  )
+    throw new Error("The concept sidecar contract is invalid.");
+  return value as StoredConcept;
+}
+
 /**
  * Every concept file in both concept directories. A file that is a link, over the bound, changing,
  * or no valid concept is returned with a null value and the reason it is held, so a reader can hold
@@ -76,10 +105,22 @@ export interface StoredValue<T> {
 export async function loadStoredConcepts(
   root: string,
   cache?: ConceptSidecarCache,
+  signal?: AbortSignal,
+  /**
+   * A concept file's value when the caller can vouch that the file's bytes are unchanged since that
+   * value was decoded from them; such a file is validated again but not read.
+   */
+  known?: (file: string) => unknown,
 ): Promise<Array<StoredValue<StoredConcept>>> {
   const inventories = await Promise.all(
     [structuralConceptDirectory, legacyStructuralConceptDirectory].map((directory) =>
-      inventoryKnowledgeArtifactPaths({ root, directory, extension: "yaml", maximumFiles: 20_000 }),
+      inventoryKnowledgeArtifactPaths({
+        root,
+        directory,
+        extension: "yaml",
+        maximumFiles: 20_000,
+        signal,
+      }),
     ),
   );
   const files = inventories.flatMap((inventory) => inventory.paths);
@@ -94,37 +135,18 @@ export async function loadStoredConcepts(
   const observations = await mapKnowledgeReads(
     files,
     async (file): Promise<StoredValue<StoredConcept>> => {
-      const name = file.split("/").at(-1)!;
+      const vouched = known?.(file);
+      if (vouched !== undefined) {
+        try {
+          return { file, value: validStoredConcept(file, vouched) };
+        } catch {
+          // A kept value that no longer validates is decoded again from the file's bytes.
+        }
+      }
       try {
         const bytes = (await readConceptRegistryFile(resolve(root, file))).toString("utf8");
-        const parseAndValidate = (cached?: unknown): StoredConcept => {
-          const value = (cached === undefined ? parse(bytes) : cached) as Partial<StoredConcept>;
-          const directory = file.startsWith(`${structuralConceptDirectory}/`)
-            ? structuralConceptDirectory
-            : legacyStructuralConceptDirectory;
-          if (
-            value.schemaVersion !== 1 ||
-            typeof value.conceptId !== "string" ||
-            `${value.conceptId}.yaml` !== name ||
-            typeof value.title !== "string" ||
-            typeof value.path !== "string" ||
-            (value.ownership !== "user" && value.ownership !== "lervo_generated") ||
-            (value.publicationLanguage !== undefined && value.publicationLanguage !== "en") ||
-            (value.publicationStatus !== undefined &&
-              !["draft", "stable", "deprecated"].includes(value.publicationStatus)) ||
-            (value.freshness !== undefined &&
-              !["current", "stale", "unknown"].includes(value.freshness)) ||
-            (value.assurance !== undefined &&
-              value.assurance !== "unreviewed" &&
-              value.assurance !== "human_reviewed") ||
-            !Array.isArray(value.sourceUnitVersionIds) ||
-            !value.sourceUnitVersionIds.every((item) => typeof item === "string") ||
-            ((directory === structuralConceptDirectory || file.split("/").length > 4) &&
-              file !== shardedKnowledgeArtifactPath(directory, value.conceptId, "yaml"))
-          )
-            throw new Error("The concept sidecar contract is invalid.");
-          return value as StoredConcept;
-        };
+        const parseAndValidate = (cached?: unknown): StoredConcept =>
+          validStoredConcept(file, cached === undefined ? parse(bytes) : cached);
         return { file, value: cache?.decode(file, bytes, parseAndValidate) ?? parseAndValidate() };
       } catch (error) {
         return {
@@ -136,6 +158,7 @@ export async function loadStoredConcepts(
         };
       }
     },
+    signal,
   );
   const results: Array<StoredValue<StoredConcept>> = [...heldEntries];
   const resultIndexById = new Map<string, number>();

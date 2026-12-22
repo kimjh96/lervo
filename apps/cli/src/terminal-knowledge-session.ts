@@ -1,8 +1,7 @@
 // What one provider session has received from knowledge delivery (ADR-0687, delivery, "Once per
 // session"): host-private state beside the session epochs, keyed by the session's digest, emptied
 // when the provider's context no longer holds it, and pruned so a long-lived host never grows it.
-import { constants } from "node:fs";
-import { lstat, mkdir, open, readdir, readFile, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { replaceFile } from "@lervo/filesystem-durability";
@@ -29,6 +28,11 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    * the reason an action was held, so a change is told once.
    */
   changeToldDigest?: string;
+  /**
+   * The kind of gate-marker replay failure this session was last told at a tool call, so a replay
+   * that keeps failing the same way is told once; a replay that runs forgets it (pli_376ccf8b).
+   */
+  replayFailureTold?: string;
   /** Repository-relative paths this turn's tool calls wrote, newest last; emptied at each prompt. */
   writtenPaths?: string[];
   /**
@@ -157,7 +161,10 @@ function redeliveredField(value: unknown): { redelivered?: Record<string, number
 
 function enforcementFields(
   parsed: Record<string, unknown>,
-): Pick<TerminalKnowledgeSession, "baseline" | "changeToldDigest" | "writtenPaths"> {
+): Pick<
+  TerminalKnowledgeSession,
+  "baseline" | "changeToldDigest" | "replayFailureTold" | "writtenPaths"
+> {
   const baseline = parsed.baseline as Partial<KnowledgeSessionBaseline> | null | undefined;
   const writtenPaths = Array.isArray(parsed.writtenPaths)
     ? parsed.writtenPaths
@@ -175,6 +182,9 @@ function enforcementFields(
       : {}),
     ...(typeof parsed.changeToldDigest === "string"
       ? { changeToldDigest: parsed.changeToldDigest }
+      : {}),
+    ...(typeof parsed.replayFailureTold === "string"
+      ? { replayFailureTold: parsed.replayFailureTold }
       : {}),
     ...(writtenPaths.length > 0 ? { writtenPaths } : {}),
   };
@@ -310,46 +320,6 @@ export async function writeTerminalKnowledgeSession(
   const stored = { ...session, deliveredSetRevision: DELIVERED_SET_REVISION };
   await replaceFile(path, `${JSON.stringify(stored)}\n`, { mode: 0o600, syncDirectory: false });
   await prune(directory, path.slice(directory.length + 1));
-}
-
-function processIsAlive(processId: number): boolean {
-  try {
-    process.kill(processId, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
-  }
-}
-
-/**
- * The checkout's one observer slot: a release function, or null while another observer runs, whose
- * run settles the same deliveries. A slot whose holder process is gone is taken over.
- */
-export async function acquireKnowledgeObserver(
-  root: string,
-): Promise<(() => Promise<void>) | null> {
-  const directory = (await knowledgeDeliveryStateDirectory(root, true))!;
-  const path = resolve(directory, "observer.lock");
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      const handle = await open(
-        path,
-        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
-        0o600,
-      );
-      await handle.writeFile(`${JSON.stringify({ processId: process.pid })}\n`);
-      await handle.close();
-      return () => rm(path, { force: true });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      const holder = await readFile(path, "utf8")
-        .then((text) => (JSON.parse(text) as { processId?: unknown }).processId)
-        .catch(() => undefined);
-      if (typeof holder !== "number" || processIsAlive(holder)) return null;
-      await rm(path, { force: true });
-    }
-  }
-  return null;
 }
 
 /** Adds a delivery to observe; one that loaded no rule and no memory has nothing to observe. */

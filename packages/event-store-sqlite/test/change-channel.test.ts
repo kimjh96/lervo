@@ -43,7 +43,11 @@ const store = resolve(import.meta.dirname, "../src/index.ts");
 const hooks = resolve(import.meta.dirname, "support/register-workspace-source.mjs");
 const roots: string[] = [];
 const listeners: EventStoreChannelListener[] = [];
+const children: ReturnType<typeof spawn>[] = [];
 afterEach(() => {
+  // A child a failed test left running would outlive vitest; stop it before its files go.
+  for (const running of children.splice(0))
+    if (running.exitCode === null && running.signalCode === null) running.kill("SIGKILL");
   for (const listener of listeners.splice(0)) listener.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -89,7 +93,7 @@ function readAll(path: string): { seq: number; eventId: string }[] {
 
 /** Runs a script in a plain Node process that loads workspace sources the way vitest does. */
 function child(script: string, ...args: string[]) {
-  return spawn(
+  const running = spawn(
     process.execPath,
     [
       "--no-warnings",
@@ -102,6 +106,8 @@ function child(script: string, ...args: string[]) {
     ],
     { stdio: ["ignore", "pipe", "inherit"] },
   );
+  children.push(running);
+  return running;
 }
 
 async function exited(process: ReturnType<typeof spawn>): Promise<number | null> {
@@ -333,19 +339,40 @@ describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
     expect(committedBy(times, 10)).toBeNull();
   });
 
+  /** How many appends a racing writer may run ahead of the other. */
+  const WRITER_LEAD = 4;
+  /** How long each racing writer holds a ring write between reading and replacing the ring. */
+  const RING_WRITE_HOLD_MS = 3;
+
   it("keeps every racing writer's commit in the ring, under the write lock", async () => {
     const path = database();
     listen(path);
-    const barrier = join(resolve(path, "../.."), "start-barrier");
-    const writer = (name: string) =>
+    const scratch = resolve(path, "../..");
+    const barrier = join(scratch, "start-barrier");
+    const progress = (name: string) => join(scratch, `progress-${name}`);
+    const writer = (name: string, other: string) =>
       child(
-        `import { existsSync } from "node:fs";
+        `import fs, { existsSync, readFileSync, writeFileSync } from "node:fs";
+         import { syncBuiltinESMExports } from "node:module";
+         const [mine, theirs, lead, hold] = process.argv.slice(5);
+         // Each ring write holds its read-to-replace window open for a moment. Inside the write
+         // lock that only slows the writers; outside it, the other writer's entry is lost.
+         const rename = fs.renameSync;
+         fs.renameSync = (from, to) => {
+           if (String(to).endsWith("commit-times.json"))
+             Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(hold));
+           return rename(from, to);
+         };
+         syncBuiltinESMExports();
          const { SQLiteEventStore } = await import(process.argv[1]);
          const store = await SQLiteEventStore.open({ path: process.argv[2], projectId: "prj_01234567" });
+         const appended = (path) => (existsSync(path) ? Number(readFileSync(path, "utf8")) : 0);
          console.log("ready");
-         // Both writers start together, then append so that their commits interleave.
          while (!existsSync(process.argv[4])) await new Promise((settle) => setImmediate(settle));
          for (let index = 0; index < 200; index += 1) {
+           // A writer never runs more than lead appends ahead of the other, so the commits
+           // interleave on any runner; within that lead both still race for the write lock.
+           while (index - appended(theirs) >= Number(lead)) await new Promise((settle) => setTimeout(settle, 1));
            // Yield between commits, so the other writer's busy wait takes the lock in between.
            await new Promise((settle) => setTimeout(settle, 1));
            store.append({
@@ -356,6 +383,7 @@ describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
              payload: { resultDigest: "sha256:" + "b".repeat(64),
                artifactIds: ["art_" + "b".repeat(64)], verificationStatus: "not_run" },
            });
+           writeFileSync(mine, String(index + 1));
          }
          store.close();
          process.exit(0);`,
@@ -363,25 +391,39 @@ describe.runIf(UNIX)("event store change channel on Unix (ADR-0602)", () => {
         path,
         name,
         barrier,
+        progress(name),
+        progress(other),
+        String(WRITER_LEAD),
+        String(RING_WRITE_HOLD_MS),
       );
     // The writers open one after the other. Opening migrates under `BEGIN IMMEDIATE`, and two
     // opens at once on a loaded CI runner made the second wait past its 5-second busy timeout and
     // die with "database is locked" before "ready" (run 46384214211). The race under test is the
     // appends, which start together at the barrier.
-    const first = writer("aaaa");
+    const first = writer("aaaa", "bbbb");
     await line(first, "ready");
-    const second = writer("bbbb");
+    const second = writer("bbbb", "aaaa");
     await line(second, "ready");
     writeFileSync(barrier, "");
-    expect(await Promise.all([exited(first), exited(second)])).toEqual([0, 0]);
-    // The commits did interleave. The property below needs some racing commits, not a count a
-    // busy CI runner may not reach: on 2026-11-23 a shard saw 7 writer switches, failing a > 10
-    // precondition while the ring itself was contiguous.
+    // A writer that fails leaves the other waiting on its progress for good, so a failing exit
+    // stops the other at once and the test fails with that exit code, not at its timeout.
+    const writers = [first, second];
+    const codes = writers.map((running, index) =>
+      exited(running).then((code) => {
+        if (code !== 0) writers[1 - index]?.kill("SIGKILL");
+        return code;
+      }),
+    );
+    expect(await Promise.all(codes)).toEqual([0, 0]);
+    // The commits did interleave. Starting together did not make them: on 2026-11-23 a shard saw
+    // 7 writer switches, and on 2026-12-22 one writer ran almost to its end before the other
+    // committed, 1 switch (run 50993067311). The lead bound now makes them interleave.
     const order = readAll(path).map((event) => event.eventId.slice(4, 8));
     const switches = order.filter((name, index) => index > 0 && name !== order[index - 1]).length;
     expect(switches).toBeGreaterThan(1);
     // Under that interleaving the ring is still contiguous over its last 64 commits. With the entry
-    // written after COMMIT, outside the lock, this assertion failed on every run (2026-11-20).
+    // written after COMMIT, outside the lock, this assertion failed on every run (2026-11-20); on
+    // 2026-12-22 the unheld test passed that fault 2 runs of 2, so each ring write is now held.
     const ring = readCommitTimes(commitTimesPath(eventStoreChannelLocation(path).records));
     const covered = ring.flatMap((entry) =>
       Array.from({ length: entry.to - entry.from + 1 }, (_, index) => entry.from + index),

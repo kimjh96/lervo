@@ -1,5 +1,5 @@
 import { execFile, spawn, spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -24,10 +24,16 @@ import {
   type HandedRunRequest,
 } from "../src/work-wait-files.js";
 import { hostProcessStartedAt } from "../src/check-slot-host.js";
-import { runHandedProgram, type RunnerPorts } from "../src/work-wait-runner.js";
+import { runWaitEndProcess } from "../src/work-wait-end.js";
+import {
+  runHandedProgram,
+  runWaitRunnerProcess,
+  type RunnerPorts,
+} from "../src/work-wait-runner.js";
 import { startRunner } from "../src/work-wait.js";
 
 const execute = promisify(execFile);
+const realpathOf = (path: string) => realpath(path);
 const directories: string[] = [];
 afterEach(async () => {
   delete process.env.LERVO_CLI_ENTRY;
@@ -52,6 +58,7 @@ async function requested(program: string[], ms = 60_000) {
     program,
     cwd: path,
     root: path,
+    host: { host: "a1b2c3d4e5f6", boot: "t1", pidNamespace: "" },
   };
   await writeJson(requestPath(path), request);
   return { path, request };
@@ -140,8 +147,14 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     expect(exit).toMatchObject({ exitCode: 3, signal: null, timedOut: false });
     expect(runner.ended).toEqual([exit]);
     expect(await readFile(outputPath(path), "utf8")).toContain("measured 2h");
-    const identity = await readJson<{ identity: { pid: number } }>(runnerPath(path));
-    expect(identity?.identity.pid).toBe(process.pid);
+    // Its identity is its starter's host with its own number: it opens no store to read the host.
+    const identity = await readJson<{ identity: unknown }>(runnerPath(path));
+    expect(identity?.identity).toEqual({
+      host: "a1b2c3d4e5f6",
+      boot: "t1",
+      pidNamespace: "",
+      pid: process.pid,
+    });
   });
 
   it("leaves no deadline or stop listener behind once the program has ended", async () => {
@@ -273,13 +286,13 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
       const identity = { ...localProcessIdentity(), pid: child.pid! };
       // Another process once had this number: its start time differs.
       await writeJson(runnerPath(at), { identity, started: "Thu Jan  1 00:00:00 1970" });
-      expect(await stopHandedRunner(root, files)).toBe(false);
+      expect(await stopHandedRunner(root, files)).toBe("not_signalled");
       const started = hostProcessStartedAt(child.pid!);
       await writeJson(runnerPath(at), { identity, started });
       await writeJson(exitPath(at), { exitCode: 0, signal: null, endedAt: "x", timedOut: false });
-      expect(await stopHandedRunner(root, files)).toBe(false);
+      expect(await stopHandedRunner(root, files)).toBe("ended");
       await rm(exitPath(at));
-      expect(await stopHandedRunner(root, files)).toBe(true);
+      expect(await stopHandedRunner(root, files)).toBe("signalled");
       await gone;
       expect(child.signalCode).toBe("SIGTERM");
       expect(await listHandedRuns(root)).toEqual([files]);
@@ -351,7 +364,7 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
       entry,
       [
         "import { writeFileSync } from 'node:fs';",
-        `writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ mark: process.env.LERVO_BACKGROUND, args: process.argv.slice(2) }));`,
+        `writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ mark: process.env.LERVO_BACKGROUND, entry: process.env.LERVO_CLI_ENTRY, args: process.argv.slice(2) }));`,
         "process.stdout.write('started\\n');",
         "setTimeout(() => {}, 30000);",
       ].join("\n"),
@@ -363,8 +376,10 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     try {
       const { stdout } = await execute("ps", ["-o", "pgid=", "-p", String(started.pid)]);
       expect(Number(stdout.trim())).toBe(started.pid);
+      // It writes the wait's end through the CLI that started it, so it is told that CLI's entry.
       expect(await readJson(seen)).toEqual({
         mark: "1",
+        entry,
         args: ["work", "wait-runner", join(path, "wait")],
       });
     } finally {
@@ -378,5 +393,35 @@ describe("the runner of a wait the agent handed Lervo (ADR-0730)", () => {
     await writeFile(entry, "process.stdout.write('failed ENOENT\\n'); process.exit(1);");
     process.env.LERVO_CLI_ENTRY = entry;
     expect(await startRunner(join(path, "wait"), path)).toEqual({ ok: false, code: "ENOENT" });
+  });
+
+  it("writes the wait's end through a short `work wait-end` of the CLI that started it", async () => {
+    // The runner holds no store (pli_0a33418a): the CLI it names opens it for the one write.
+    const { path, request } = await requested(node("process.exit(0)"));
+    const entry = join(path, "cli.mjs");
+    const seen = join(path, "end.json");
+    await writeFile(
+      entry,
+      [
+        "import { writeFileSync } from 'node:fs';",
+        `writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }));`,
+      ].join("\n"),
+    );
+    process.env.LERVO_CLI_ENTRY = entry;
+    const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    onTestFinished(() => write.mockRestore());
+    expect(await runWaitRunnerProcess(path)).toBe(0);
+    expect(write).toHaveBeenCalledWith("started\n");
+    expect(await readJson(seen)).toEqual({
+      args: ["work", "wait-end", path],
+      cwd: await realpathOf(request.root),
+    });
+  });
+
+  it("leaves the end to the core when the wait's request or exit does not read", async () => {
+    const { path } = await requested(node("process.exit(0)"));
+    // The request reads, but the program never ended, so there is no exit to write.
+    expect(await runWaitEndProcess(path)).toBe(1);
+    expect(await runWaitEndProcess(join(path, "none"))).toBe(1);
   });
 });

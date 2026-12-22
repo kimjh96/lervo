@@ -1,7 +1,10 @@
 import { lstat } from "node:fs/promises";
 import { sep } from "node:path";
 
-import { repositorySnapshotGitIgnoredPaths } from "./repository-snapshot-git.js";
+import {
+  ignoredPathsMissSentence,
+  repositorySnapshotGitIgnoredPaths,
+} from "./repository-snapshot-git-ignored.js";
 import { RepositorySnapshotError } from "./repository-snapshot-policy.js";
 
 /**
@@ -22,7 +25,7 @@ export function freshIgnoredPaths(
       );
     if (ignored.status === "unavailable")
       throw new RepositorySnapshotError(
-        "Git ignored paths are unavailable.",
+        `Git ignored paths are unavailable: ${ignoredPathsMissSentence(ignored.miss)}.`,
         undefined,
         "git_ignored_paths_unavailable",
       );

@@ -36,8 +36,11 @@ interface ConnectionStore {
   readonly state: ConnectionState;
   readonly update: HostUpdate;
   readonly appUpdate: AppUpdate;
-  /** The session host tried its core and could not reach it. */
-  readonly coreUnreachable: boolean;
+  /**
+   * The code that tells why the session host could not reach its core when it tried, or null
+   * while it could.
+   */
+  readonly coreFailure: string | null;
 }
 
 /**
@@ -48,7 +51,7 @@ export const useConnectionStore = create<ConnectionStore>(() => ({
   state: "connecting",
   update: { kind: "none" },
   appUpdate: { kind: "none" },
-  coreUnreachable: false,
+  coreFailure: null,
 }));
 
 /** Mirrors `client`'s connection state into the store; returns the unsubscribe function. */

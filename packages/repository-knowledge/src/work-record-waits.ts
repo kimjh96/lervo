@@ -11,6 +11,7 @@ import {
   type WorkWaitEnd,
 } from "./work-record.js";
 import { workCircle } from "./work-record-circle.js";
+import { HELD_WAITS } from "./work-ledger-kept.js";
 import { waitingFor } from "./work-record-links.js";
 import { moveUp, refuseWork, WorkDraft, type WorkMove } from "./work-record-draft.js";
 
@@ -155,7 +156,7 @@ export function backgroundWorkEnded(
   running: string | null,
 ): WorkMove {
   const draft = new WorkDraft(ledger, agent);
-  for (const itemId of ledger.waits.keys()) {
+  for (const itemId of ledger.waits.indexed(HELD_WAITS).map(([itemId]) => itemId)) {
     const wait = heldWait(draft.ledger, itemId);
     if (wait === null || handed(wait) || !sameParty(wait.agent, agent)) continue;
     const woken = itemId !== running;
@@ -170,21 +171,27 @@ const plusSeconds = (time: string, seconds: number): string =>
 
 /**
  * The earliest time a wait that holds is judged, or null: its deadline, or for a run wait the grace
- * after it, since its runner ends the program at the deadline and writes that end itself.
+ * after it, since its runner ends the program at the deadline and writes that end itself. With
+ * `after`, only times later than it count, so one that passed hides no other that is to come.
  */
-export function nextWaitEnd(ledger: WorkLedger): string | null {
-  const deadlines = [...ledger.waits.keys()].flatMap((itemId) => {
-    const wait = heldWait(ledger, itemId);
-    if (wait === null) return [];
-    return [wait.on === "run" ? plusSeconds(wait.until, RUN_WAIT_GRACE_SECONDS) : wait.until];
-  });
-  return deadlines.toSorted()[0] ?? null;
+export function nextWaitEnd(ledger: WorkLedger, after: string | null = null): string | null {
+  const deadlines = ledger.waits
+    .indexed(HELD_WAITS)
+    .map(([itemId]) => itemId)
+    .flatMap((itemId) => {
+      const wait = heldWait(ledger, itemId);
+      if (wait === null) return [];
+      return [wait.on === "run" ? plusSeconds(wait.until, RUN_WAIT_GRACE_SECONDS) : wait.until];
+    });
+  return deadlines.filter((at) => after === null || at > after).toSorted()[0] ?? null;
 }
+
+const COMMIT = /^[a-f0-9]{40,64}$/u;
 
 /**
  * The worker hands its record a wait that outlives its session (ADR-0730): a program Lervo runs
- * apart from it, or a time. Only on its own move as the worker, and within the longest wait. It
- * replaces the wait that holds.
+ * apart from it, a time, or a commit the default branch is to hold (ADR-0737), named in full. Only
+ * on its own move as the worker, and within the longest wait. It replaces the wait that holds.
  */
 export function handWait(
   ledger: WorkLedger,
@@ -194,20 +201,33 @@ export function handWait(
     readonly on: HandedWaitKind;
     readonly now: string;
     readonly until: string;
+    /** With `landed` only: the full ID of the commit it waits for. */
+    readonly commit?: string;
   },
 ): WorkMove {
-  const { itemId, agent, on, now, until } = input;
+  const { itemId, agent, on, now, until, commit } = input;
   const longest = Date.parse(now) + MAXIMUM_HANDED_WAIT_HOURS * 3_600_000;
   if (!(Date.parse(until) > Date.parse(now) && Date.parse(until) <= longest))
     throw new RangeError(
       `A handed wait ends after now and within ${MAXIMUM_HANDED_WAIT_HOURS} hours.`,
     );
+  if ((on === "landed") !== (commit !== undefined && COMMIT.test(commit)))
+    throw new RangeError("A landed wait, and only it, names one commit in full.");
   const record = ledger.records.get(itemId);
   if (record === undefined) return refuseWork("work_unknown", itemId);
   if (record.state !== "open") return refuseWork("work_ended", itemId);
   if (!withWorker(record, agent)) return refuseWork("work_not_yours", itemId);
   const { agentId, workspaceId } = agent;
-  const payload = { itemId, agentId, workspaceId, since: now, until, ended: null, on };
+  const payload = {
+    itemId,
+    agentId,
+    workspaceId,
+    since: now,
+    until,
+    ended: null,
+    on,
+    ...(commit === undefined ? {} : { commit }),
+  };
   return {
     ok: true,
     itemId,
@@ -269,30 +289,51 @@ export function handedWaitEnded(ledger: WorkLedger, end: HandedWaitEnd): WorkMov
 export function heldRunWaits(
   ledger: WorkLedger,
 ): { itemId: string; agent: WorkAgent; since: string; until: string }[] {
-  return [...ledger.waits.keys()].flatMap((itemId) => {
-    const wait = heldWait(ledger, itemId);
-    if (wait?.on !== "run") return [];
-    return [{ itemId, agent: wait.agent, since: wait.since, until: wait.until }];
-  });
+  return ledger.waits
+    .indexed(HELD_WAITS)
+    .map(([itemId]) => itemId)
+    .flatMap((itemId) => {
+      const wait = heldWait(ledger, itemId);
+      if (wait?.on !== "run") return [];
+      return [{ itemId, agent: wait.agent, since: wait.since, until: wait.until }];
+    });
+}
+
+/** The landed waits that hold, for the core to see whether the default branch holds their commit. */
+export function heldLandedWaits(
+  ledger: WorkLedger,
+): { itemId: string; agent: WorkAgent; since: string; until: string; commit: string }[] {
+  return ledger.waits
+    .indexed(HELD_WAITS)
+    .map(([itemId]) => itemId)
+    .flatMap((itemId) => {
+      const wait = heldWait(ledger, itemId);
+      if (wait?.on !== "landed" || wait.commit === null) return [];
+      return [
+        { itemId, agent: wait.agent, since: wait.since, until: wait.until, commit: wait.commit },
+      ];
+    });
 }
 
 /**
- * Every wait whose deadline passed ends, and rule 2 judges the time it held as a turn that brought
- * nothing: the worker gets the record once more, or it goes one step up.
+ * Every wait whose deadline passed ends. A time wait is met; a landed wait whose commit never came
+ * times out and wakes its worker, who said what it waits for. For the core's own wait, rule 2
+ * judges the time it held as a turn that brought nothing: the worker gets the record once more, or
+ * it goes one step up.
  */
 export function waitsRunOut(ledger: WorkLedger, now: string): WorkMove {
   let current = ledger;
   const events: WorkLedgerEvent[] = [];
   const ran: string[] = [];
-  for (const itemId of ledger.waits.keys()) {
+  for (const itemId of ledger.waits.indexed(HELD_WAITS).map(([itemId]) => itemId)) {
     const wait = heldWait(current, itemId);
     // A run wait's end is its runner's to write, or the core's from what the runner left.
     if (wait === null || wait.on === "run" || Date.parse(now) < Date.parse(wait.until)) continue;
     const draft = new WorkDraft(current, wait.agent);
-    if (wait.on === "time") {
-      // The time the agent handed has come: the wait is met.
+    if (wait.on !== null) {
+      // The time the agent handed has come, or the commit it named never landed by then.
       draft.change(itemId, "ready", {}, true);
-      endWait(draft, itemId, wait, "met", true);
+      endWait(draft, itemId, wait, wait.on === "time" ? "met" : "timeout", true);
       events.push(...draft.events);
       ran.push(itemId);
       current = draft.ledger;

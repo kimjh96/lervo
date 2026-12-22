@@ -113,6 +113,7 @@ export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
 export * from "./durable-instruction-catalog.js";
 export * from "./durable-instruction-amendment.js";
+export * from "./cited-document-section.js";
 export * from "./durable-instruction-cross-check.js";
 export * from "./held-capture-review.js";
 export * from "./generated-durable-instructions.js";
@@ -137,8 +138,11 @@ export * from "./instruction-routes.js";
 export * from "./integrity.js";
 export * from "./knowledge-currency.js";
 export {
+  knowledgeIntakeDisposition,
   LERVO_PROJECTION_PREFIXES,
+  loadKnowledgeIntakePolicy,
   repositoryPathMatchesPatterns,
+  type KnowledgeIntakePolicy,
 } from "./knowledge-intake-policy.js";
 export * from "./knowledge-build-state.js";
 export * from "./lint-query.js";
@@ -269,6 +273,7 @@ export type { RepositoryLayoutCapacityFinding } from "./repository-layout-capaci
 export * from "./repository-layout-revert.js";
 export * from "./scanner.js";
 export { withRepositoryKnowledgeScanReuse } from "./scan-reuse.js";
+export { withRepositoryScansAbandonedBy } from "./scan-abandonment.js";
 export * from "./skill-contract-source-units.js";
 export * from "./source-lineage.js";
 export * from "./state-projections.js";
@@ -311,6 +316,7 @@ export {
   terminalHookRuntimeStorePath,
 } from "./terminal-runtime-store-paths.js";
 export { materializeHostTerminalRuntime } from "./terminal-runtime-store.js";
+export { terminalRuntimeMembersBanner } from "./terminal-runtime-members.js";
 export {
   hostTerminalRuntimeNeedsMaterialization,
   inspectHostTerminalRuntime,
@@ -321,6 +327,7 @@ export * from "./knowledge-change-delivery.js";
 export * from "./knowledge-memory-change.js";
 export * from "./knowledge-delivery-scope.js";
 export * from "./knowledge-delivery-selection.js";
+export { repositoryRuleTooLongLine } from "./knowledge-delivery-lines.js";
 export * from "./knowledge-repository-rule-set.js";
 export * from "./knowledge-every-reply-rules.js";
 export * from "./knowledge-rule-conflict.js";
@@ -334,6 +341,7 @@ export * from "./knowledge-rule-move-denials.js";
 export * from "./knowledge-rule-enforcement-change.js";
 export * from "./knowledge-rule-enforcement-contract.js";
 export * from "./knowledge-rule-profile-item.js";
+export * from "./knowledge-rule-scope-due.js";
 export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-scope-contract.js";
 export * from "./owner-rule-turn-judgment-contract.js";
@@ -358,11 +366,15 @@ export * from "./knowledge-store-migration-verification.js";
 export * from "./knowledge-store-migration-links.js";
 export * from "./knowledge-store-migration-cleanup.js";
 export * from "./plan-ledger.js";
+export * from "./plan-ledger-items.js";
+export * from "./work-ledger-kept.js";
+export * from "./work-ledger-layers.js";
 export * from "./work-record.js";
 export * from "./work-record-adoption.js";
 export * from "./work-record-answers.js";
 export * from "./work-record-approval.js";
 export * from "./work-record-calls.js";
+export * from "./work-record-changes.js";
 export * from "./work-record-circle.js";
 export * from "./work-record-draft.js";
 export * from "./work-record-elsewhere.js";
@@ -379,7 +391,10 @@ export * from "./work-record-pushed.js";
 export * from "./work-record-shown.js";
 export * from "./work-record-owner.js";
 export * from "./work-record-questions.js";
+export { restsWithOwner } from "./work-record-rests.js";
 export * from "./work-record-turns.js";
+export * from "./work-record-owner-acts.js";
+export * from "./work-record-told.js";
 export * from "./work-record-waits.js";
 export * from "./work-record-wait-of.js";
 export * from "./work-record-landed.js";
@@ -401,6 +416,8 @@ export { relationWebSuccessors } from "./relation-web-supersession.js";
 export { stopPastDeadline, WorkDeadlineExceededError } from "./work-deadline.js";
 export {
   refreshRelationWeb,
+  relationWebReadsDocument,
+  relationWebTaxonomy,
   repositoryTrackedFiles,
   type RelationWebRefresh,
 } from "./relation-web-refresh.js";

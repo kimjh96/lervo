@@ -27,6 +27,12 @@ pub struct Layout {
     /// refuses it. Inside `root` for an isolated layout; the executable uses `shared_claims`, so
     /// every session host of the OS user sees the same claims whatever its state directory.
     pub claims: PathBuf,
+    /// Present while the running session host was started without the login shell's `PATH`, so
+    /// the next shell that reaches it replaces it with one that has it. Only the session host that
+    /// holds the lock writes or removes it, before its socket answers, so it always describes the
+    /// session host that answers. A successor it hands over to gets the same arguments and
+    /// environment, so the mark stays true across a handover.
+    pub without_login_path: PathBuf,
 }
 
 impl Layout {
@@ -42,6 +48,7 @@ impl Layout {
             core_errors: root.join("core-stderr.log"),
             turns: root.join("turns.json"),
             claims: root.join(CLAIMS),
+            without_login_path: root.join("session-host.no-login-path"),
             root,
         }
     }

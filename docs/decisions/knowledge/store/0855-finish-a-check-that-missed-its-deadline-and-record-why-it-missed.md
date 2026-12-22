@@ -1,0 +1,67 @@
+# ADR-0855: Finish a check that missed its deadline, and record why it missed
+
+Status: `proposed`
+Decision date: 2026-12-19
+Amends: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md#enforcement-points) (what a `failed_open` action check records, and what a late check does)
+Amended by: [ADR-0857](../../execution/verification/0857-load-the-terminal-runtimes-validators-from-members-beside-it.md). The terminal hook runtime bound is 8 MiB again.
+Related: ADR-0853 (pull request #1906), [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [knowledge store events](../../../specifications/knowledge/knowledge-store/events.md), owner rule `rule_71ba2fb394f82b0827829cd2`, pli_4df4e079d1427540d07776ac
+
+## Context
+
+Owner rule `rule_71ba2fb394f82b0827829cd2` says that Lervo never silently passes a check it could not finish. It completes the check, in process or later, or refuses with a visible reason, and it records the miss where the owner and agents can see it.
+
+ADR-0853 counted 220 of 1,702 `knowledge.action.checked` records from 2026-12-18T00:00Z to 2026-12-19T11:15:05Z as `failed_open`, 12.9%. A copy of the store, read on 2026-12-19, shows what those records are:
+
+- **Records are not actions.** An agent's commit or push is checked twice: by the pre-tool hook (`provider_hook`) and by the Git hook (`git_hook`). 198 of the 220 came from the Git hook. For 175 of these, the pre-tool hook had checked and allowed the same action in the same checkout within 30 seconds. Grouping the records into actions gives 1,137 actions. No check finished for 65 of them (5.7%).
+- **The rate fell with later builds.** No check finished for 12 of 482 actions from 2026-12-18T18:00Z until 0.102.14 was installed at 2026-12-19T09:33Z (2.5%), and for 2 of 101 actions in the three hours after that (2.0%).
+- **A late check is thrown away.** The Git hook stops the gate after 2 seconds. A pre-tool hook past its 3-second budget does not record the check it still finishes. In both cases the result exists or would soon exist, and Lervo discards it.
+- **A decided check can be recorded twice.** The Git hook stops the gate even after the gate recorded its check, because the commit gate's freshness notice runs after the record. 22 of the 198 Git hook records followed a Git hook `allowed` record for the same action within 10 seconds. The specification accepts this: "A gate stopped after it recorded its check adds a `failed_open` record for the same action."
+- **No cause is recorded.** A Git hook marker line reads `<action> git_hook <time>`. A missing `lervo`, a gate that failed, and a gate the watchdog stopped all write the same line. A pre-tool hook that failed and one that ran out of time also record the same thing.
+- **Nothing reads the records.** No report, health line, or attention entry counts `failed_open`. The miss is in the store, and nobody sees it.
+
+On a copy of the store, the installed gate took 390 to 716 ms for a push in a real checkout while the host's load average was 21.9. That is well inside the 2 seconds. What made the 65 checks miss is `unknown`, because nothing recorded it.
+
+## Decision
+
+1. **Every `failed_open` names its cause.** From event schema 29, `knowledge.action.checked` with `outcome: failed_open` carries `failedOpenCause`:
+   - `deadline`: the hook stopped waiting for the check.
+   - `lervo_missing`: the Git hook found no `lervo` command.
+   - `gate_failed`: the Git hook could not start the gate, or the gate exited with a status that is neither "run" nor "hold".
+   - `check_failed`: the check threw an error before it decided.
+   - `session_unreadable`: the launch records that name the session's agent did not read.
+
+   A record written below schema 29 has no cause. A reader counts its cause as `unknown`. The marker line gains the cause, then the check's ID, then a late check's result when its event could not be written: `<action> <point> <time> <cause> [<check ID> [<late outcome>]]`. A line without a cause reads as cause `unknown`.
+
+2. **A check that missed its deadline finishes and records its result.** The result is `lateOutcome` (`allowed` or `held`), recorded on a `failed_open` record with cause `deadline`. The action has run, so a late `held` never holds anything, and the session is not marked as told. The session's next action at the pre-tool hook is checked again and held there, with the rule quoted, until the session acknowledges. So a break found late goes back to the agent at its next act, not as an approval gate.
+   - **Git hook.** At 2 seconds the hook stops waiting, whatever the gate is doing, and never stops the gate. The gate and the watchdog each try to create one claim link per check, under the checkout's Git directory (`git rev-parse --git-path lervo/checks`). Creating a symbolic link is atomic, so exactly one side decides. The gate creates its link as soon as it has decided, and the link's target is the decision, `allowed` or `held`. A held decision writes its reason to the gate's output before the link names it. The hook acts on the decision the link names, not on the gate's exit status. It waits for the gate to exit, but never past 2 seconds, so a gate that decided in time but is still recording or checking freshness keeps the action waiting at most until then, and its decision stands. If the watchdog creates the link first (`deadline`), the hook lets the action run and appends a marker line with cause `deadline` and the check's ID. The gate then finds the link taken, shows no reason, and records its late result with the same check ID.
+   - **Pre-tool hook.** The abort signal of the hook's deadline decides. A check that finishes after the signal fired records its late result, with the check ID of the call's `deadline` record.
+
+3. **One action, one check ID.** Each check carries `checkId`. In the Git hook, the check ID is the name of the gate's temporary output file. In the pre-tool hook, it is the SHA-256 of the provider session, the tool use, and the action. A reader counts one action per check ID. A check ID with a late record has finished late: one with a `lateOutcome`, or one whose launch records did not read, recorded with cause `session_unreadable`. A check ID with only a `deadline` record never finished. A late record the store cannot take goes to the failed-open marker with its `lateOutcome`, so the next replay records it.
+
+4. **A decided check is never stopped.** The watchdog stops only the hook's wait, never the gate. A gate that took the claim therefore records once and never adds a second record. A decision the gate published stands even when its record fails; the gate says so on its output with `knowledge_gate_unrecorded`. Its freshness notice keeps its own bound: 1.5 seconds into the gate's process, as [change-time checks](../../../specifications/knowledge/document-freshness/change-time-checks.md#commit-gate) set.
+
+5. **Leftovers are bounded.** The gate settles the claim on every path, including a store that is not active and launch records that do not read. The hook removes a claim link the gate created once it has read the decision, and it removes the gate's output and status files. A gate that finds the `deadline` link learns that it is late, removes the link at once, and then records its late result; if that record fails, the hook's marker line still holds the miss. The next replay in the checkout removes any claim link older than 10 minutes. A gate still running at that age counts as never finished. A late gate records once and exits.
+
+6. **The miss is counted where people look.** ADR-0853's rule report counts actions, not records, by `checkId`, and pairs the Git hook and pre-tool hook checks of one action. Per agent and day, it shows how many actions no check finished in time, by cause, and how many of those finished late as `allowed` or `held`. Schema 29 makes this report possible. The report counts an action once its day's end plus the 10-minute pair window has passed, so a check that finishes late is counted with its action, and it reads only the events after the last one an earlier report read. The knowledge store specification states the pairing and the counts.
+
+## Rejected alternatives
+
+- **A longer Git hook watchdog.** A longer watchdog makes every commit wait longer, and a check that takes longer still runs unchecked.
+- **Repeat the check at the next replay.** A replay runs later and compares the session as it is then. A session that acknowledged in the meantime would read as checked, but it was not checked at the act.
+- **Let the gate stop itself at a deadline.** The gate reads the store with synchronous SQLite calls. A busy store blocks the gate's own timers, so only a separate process can keep the deadline.
+
+## Consequences
+
+- From schema 29, every `failed_open` record says why the check missed. Until a repository's writer selects 29, its records keep the pre-29 form.
+- No action waits longer than before. The Git hook still stops waiting after 2 seconds, and the pre-tool hook after its budget.
+- The terminal hook runtime grows by about 8 KB with this change and the selected canon check of pull request #1905. Main's `dist/terminal-hook.js` was already within 1 KB of its 8 MiB bound, because the one-file runtime carries the complete schema validator map, about 5.9 MB of 8.4 MB. The bound is 8 MiB plus 256 KiB until the runtime carries only the validators it uses. Then it returns to 8 MiB, tracked as pli_b3eb00b88070edd7a7197b3f; [ADR-0857](../../execution/verification/0857-load-the-terminal-runtimes-validators-from-members-beside-it.md) did so. The bound is defined once in `@lervo/runtime-security`, which the runtime store and the release manifest both read; before, the release manifest kept its own 8 MiB and refused the larger runtime (Bora, #1912).
+- A late gate runs past the hook. It finishes one check and exits. It does no other work, so it does not compete with foreground work for longer than the check takes.
+
+## Completion
+
+On the installed build, measured over the same window as ADR-0853:
+
+- Count the actions for which no check finished in time, as a share of all actions. Use 65 of 1,137 as the baseline.
+- Name the cause of each such action. A record from before schema 29 counts as `unknown`.
+- Count how many of those actions finished late, how many of them as `held`, and how many never finished.
+- Count actions that have both a recorded `allowed` or `held` check and a `failed_open` record at the same point. This should be zero.

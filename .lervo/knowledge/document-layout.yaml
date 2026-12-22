@@ -33,6 +33,10 @@ routes:
     path: knowledge/store
     priority: 98
     description: "Where Lervo knowledge lives outside the repository: the Lervo store, its single writer and versions, delivery of changes to working agents, and migration out of repositories."
+  - id: knowledge.store.call-acts
+    path: knowledge/store/call-acts
+    priority: 97
+    description: "How Lervo reads what a tool call does, the files it reads or writes and the shell statements it runs, and brings the owner rules for those acts before the call runs."
   - id: knowledge.store.turn-judgment
     path: knowledge/store/turn-judgment
     priority: 97
@@ -49,6 +53,10 @@ routes:
     path: knowledge/maintenance/wakes
     priority: 98
     description: "What wakes a knowledge resident and starts a full cycle: which events and local state enter its change fence, and which work falls due by time instead of by arrival."
+  - id: knowledge.maintenance.preparation
+    path: knowledge/maintenance/preparation
+    priority: 98
+    description: "What a knowledge query keeps between processes to prepare its index: which rebuildable projections it stores, what proves each one current, and when it reads the repository again."
   - id: knowledge.maintenance
     path: knowledge/maintenance
     priority: 97
@@ -77,6 +85,14 @@ routes:
     path: knowledge/semantics
     priority: 94
     description: "Scope carried from the legacy title terms: semantic candidate; knowledge graph; duplicate; contradiction; cross provider; compilation comparison."
+  - id: knowledge.semantics.canonical-review
+    path: knowledge/semantics/canonical-review
+    priority: 97
+    description: "How the canonical review of a convergence workset retries, settles, and keeps its progress: review contexts that cannot load, failures whose cause repeats, and progress carried across superseded obligations."
+  - id: knowledge.repository.canonicalization.scope
+    path: knowledge/repository/canonicalization/scope
+    priority: 97
+    description: "Which sources a convergence baseline makes canonical assessment obligations, and which debt it leaves to other stages."
   - id: knowledge.repository.canonicalization.patterns
     path: knowledge/repository/canonicalization/patterns
     priority: 97
@@ -89,6 +105,10 @@ routes:
     path: knowledge/repository/layout
     priority: 95
     description: "How repository document layout capacity, roles, and permits bound document writes, and when existing overflow blocks them."
+  - id: knowledge.repository.entrypoints
+    path: knowledge/repository/entrypoints
+    priority: 95
+    description: "How root instruction entrypoints and provider bridges are created and ordered: which plan goes first when the canonical entrypoint is missing."
   - id: knowledge.repository.source-intake
     path: knowledge/repository/source-intake
     priority: 95
@@ -148,7 +168,7 @@ routes:
   - id: coordination.sync.knowledge-ownership
     path: coordination/sync/knowledge-ownership
     priority: 83
-    description: "Cross-host knowledge convergence ownership: owner-host derivation, Hub credentials, standalone fallback, and leases."
+    description: "Cross-host knowledge convergence ownership: owner-host derivation, Hub credentials, standalone fallback, leases, and seeding a delegation on a host that has none."
   - id: coordination.sync
     path: coordination/sync
     priority: 82
@@ -249,6 +269,10 @@ routes:
     path: execution/providers/resource-limits
     priority: 55
     description: "Scope carried from the legacy title terms: reserved tokens; token limit; resource limit."
+  - id: execution.verification.execution-evidence
+    path: execution/verification/execution-evidence
+    priority: 53
+    description: "How a knowledge collection verifies execution evidence without walking the whole event history: the recorded anchor, its daily audit, and the verified window carried forward between collections."
   - id: execution.verification
     path: execution/verification
     priority: 52

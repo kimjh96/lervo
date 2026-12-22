@@ -143,6 +143,9 @@
           "$ref": "#/$defs/TurnsEndedRequest"
         },
         {
+          "$ref": "#/$defs/TurnsUnwatchRequest"
+        },
+        {
           "$ref": "#/$defs/DecoderOpenRequest"
         },
         {
@@ -267,6 +270,9 @@
         },
         "transcript": {
           "type": "boolean"
+        },
+        "continues": {
+          "$ref": "#/$defs/Identifier"
         }
       }
     },
@@ -932,164 +938,6 @@
         }
       }
     },
-    "TurnSummary": {
-      "title": "TurnSummary",
-      "type": "object",
-      "required": [
-        "given",
-        "searched",
-        "cited",
-        "outcome"
-      ],
-      "properties": {
-        "given": {
-          "type": "object",
-          "required": [
-            "documents"
-          ],
-          "properties": {
-            "documents": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "workstreamRevision": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "ownerRules": {
-              "type": "object",
-              "required": [
-                "prepared",
-                "omitted"
-              ],
-              "properties": {
-                "prepared": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "omitted": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "reached": {
-                  "type": "integer",
-                  "minimum": 0
-                },
-                "atLaunch": {
-                  "type": "integer",
-                  "minimum": 0
-                }
-              }
-            }
-          }
-        },
-        "searched": {
-          "type": "object",
-          "required": [
-            "documents",
-            "paths"
-          ],
-          "properties": {
-            "documents": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "paths": {
-              "type": "array",
-              "maxItems": 10,
-              "items": {
-                "type": "string",
-                "maxLength": 512
-              }
-            }
-          }
-        },
-        "cited": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "outcome": {
-          "type": "object",
-          "required": [
-            "repositoryChanged",
-            "completion"
-          ],
-          "properties": {
-            "repositoryChanged": {
-              "type": "boolean"
-            },
-            "changedPaths": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "workstreamRevision": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "completion": {
-              "type": "string",
-              "maxLength": 32
-            },
-            "ending": {
-              "type": "string",
-              "maxLength": 32
-            },
-            "repositoryObservation": {
-              "const": "unobserved"
-            }
-          }
-        },
-        "usage": {
-          "type": "object",
-          "required": [
-            "inputTokens",
-            "cachedInputTokens",
-            "outputTokens"
-          ],
-          "properties": {
-            "inputTokens": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "cachedInputTokens": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "outputTokens": {
-              "type": "integer",
-              "minimum": 0
-            },
-            "costUsd": {
-              "type": "number",
-              "minimum": 0
-            }
-          }
-        }
-      }
-    },
-    "TurnSummaryResult": {
-      "title": "TurnSummaryResult",
-      "type": "object",
-      "required": [
-        "turns"
-      ],
-      "properties": {
-        "turns": {
-          "type": "array",
-          "maxItems": 20,
-          "items": {
-            "oneOf": [
-              {
-                "$ref": "#/$defs/TurnSummary"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        }
-      }
-    },
     "ProjectMark": {
       "title": "ProjectMark",
       "type": "object",
@@ -1406,6 +1254,7 @@
               "enum": [
                 "role_not_found",
                 "role_profile_invalid",
+                "evaluation_bundle_invalid",
                 "role_contract_stale",
                 "capability_binding_stale"
               ]
@@ -2080,7 +1929,6 @@
             "workspace.restore",
             "workspace.rename",
             "workspace.pin",
-            "turn.summary",
             "project.add",
             "project.rename",
             "project.mark.set",
@@ -2138,6 +1986,9 @@
         },
         "mode": {
           "$ref": "#/$defs/ConversationMode"
+        },
+        "carriesContinues": {
+          "type": "boolean"
         }
       }
     },
@@ -2180,6 +2031,17 @@
         },
         "peerSender": {
           "type": "boolean"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "resume": {
+          "type": "boolean"
+        },
+        "after": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
         }
       }
     },
@@ -2417,6 +2279,27 @@
         }
       }
     },
+    "TurnsUnwatchRequest": {
+      "title": "TurnsUnwatchRequest",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "turns.unwatch"
+          ]
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
     "DecoderOpenRequest": {
       "title": "DecoderOpenRequest",
       "type": "object",
@@ -2464,6 +2347,9 @@
           "type": "boolean"
         },
         "stopInput": {
+          "type": "boolean"
+        },
+        "inTurn": {
           "type": "boolean"
         }
       }
@@ -2952,6 +2838,31 @@
         },
         "complete": {
           "type": "boolean"
+        },
+        "resume": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "after",
+            "settled"
+          ],
+          "properties": {
+            "after": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8192
+            },
+            "settled": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "afterLost": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
         }
       }
     },

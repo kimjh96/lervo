@@ -6,12 +6,15 @@
 // clock: moved twice 100 ms apart, the stage showed 0.84 of an image 24 ms after the second move,
 // and moved back to an image that still left, 1.50 (Bora, pli_1099e63c).
 //
+// It also opens an image through the conversation's provider, whose viewer loads as its own chunk
+// so the start screen stays within its budget (ADE performance, "Size"), and sees the viewer open.
+//
 // It seeks the page's animations to each time instead of waiting for frames, so a slow runner reads
 // the same values as a fast one.
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-image-viewer.mjs
-/* global document, getComputedStyle -- handed to the page */
+/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -81,6 +84,27 @@ function showsOneImage(samples, holds) {
 }
 
 const checks = {
+  "an image opened through the conversation shows its viewer in the next frame": async (page) => {
+    await page.evaluate(() => globalThis.__viewer.conversation());
+    // The viewer's chunk has loaded once its module has run. Importing the same chunk again
+    // resolves after the provider's own import, which the page started first, has settled.
+    await page.waitForFunction(() =>
+      performance.getEntriesByType("resource").some((entry) => /image-viewer/u.test(entry.name)),
+    );
+    // A loaded chunk renders at once. React.lazy suspended even then, and the viewer opened
+    // about 830 ms after the press (Orin, pli_3438bc9f), which a wait for the dialog never saw.
+    const shown = await page.evaluate(async () => {
+      const chunk = performance
+        .getEntriesByType("resource")
+        .find((entry) => /image-viewer/u.test(entry.name)).name;
+      await import(chunk);
+      document.querySelector("[data-open]").click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      return [...document.querySelectorAll("[role=dialog] img")].map((image) => image.alt);
+    });
+    assert.deepEqual(shown, ["Second image"]);
+  },
+
   "an image moved to crosses the one it replaces on one clock": async (page) => {
     showsOneImage(await moves(page, [1], 0), 2);
   },

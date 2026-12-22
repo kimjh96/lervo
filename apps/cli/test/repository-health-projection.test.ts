@@ -12,6 +12,7 @@ import {
 } from "../src/repository-health-events.js";
 import { createOperatingAttentionReport } from "../src/operating-attention-projection.js";
 import { formatRepositoryHealth } from "../src/repository-health-format.js";
+import { validHealthProjection } from "../src/repository-health-validation.js";
 import { healthNow, healthRevision } from "./repository-health-fixture.js";
 import { healthFreshnessCandidate } from "./repository-health-freshness-fixture.js";
 
@@ -346,7 +347,11 @@ describe("health projection from recorded sources", () => {
     const result = projectRepositoryHealth(input);
     expect(result.measures.find.value).toBeNull();
     expect(result.measures.convergence.value).toMatchObject({ since: "2026-10-18T04:46:00Z" });
-    expect(result.measures.longestStop.value).toMatchObject({ since: "2026-10-18T04:46:00Z" });
+    expect(result.measures.longestStop).toMatchObject({
+      coverage: "partial",
+      reason: "event_history_unavailable_or_bounded",
+      value: { since: "2026-10-18T04:46:00Z", reportedAt: null, unreportedMilliseconds: null },
+    });
   });
 
   it("keeps the earlier of two closed stops of equal length (ADR-0804)", () => {
@@ -358,65 +363,95 @@ describe("health projection from recorded sources", () => {
         failureCode: state === "current" ? null : "document_directory_file_capacity_exceeded",
       });
     input.history = folded([
-      stage(1, "2026-10-01T00:00:00Z", "one", "attention_required"),
-      stage(2, "2026-10-02T00:00:00Z", "one", "current"),
-      stage(3, "2026-10-05T00:00:00Z", "two", "attention_required"),
-      stage(4, "2026-10-06T00:00:00Z", "two", "current"),
+      stage(1, "2026-10-26T00:00:00Z", "one", "attention_required"),
+      stage(2, "2026-10-27T00:00:00Z", "one", "current"),
+      stage(3, "2026-10-28T00:00:00Z", "two", "attention_required"),
+      stage(4, "2026-10-29T00:00:00Z", "two", "current"),
     ]);
     expect(projectRepositoryHealth(input).measures.longestStop.value).toMatchObject({
-      since: "2026-10-01T00:00:00Z",
+      since: "2026-10-26T00:00:00Z",
       ageMilliseconds: 86_400_000,
     });
   });
 
-  it("reports a recorded stop's first owner-turn appearance and a never-shown stop", () => {
+  it("reads from prepared turns whether a stop of the last seven days was shown (ADR-0852)", () => {
     const input = sources();
-    input.history = folded([
-      event("repository.knowledge.stage.recorded", 1, "2026-10-18T04:46:00Z", {
+    const stop = (seq: number, at: string, state = "attention_required") =>
+      event("repository.knowledge.stage.recorded", seq, at, {
         obligationId: "one",
-        state: "attention_required",
-        failureCode: "document_directory_file_capacity_exceeded",
-      }),
-    ]);
-    input.maintenance!.status.state = "attention_required";
-    input.maintenance!.status.reason = "document_directory_file_capacity_exceeded";
-    const age = healthNow.getTime() - Date.parse("2026-10-18T04:46:00Z");
-
-    input.appearance = {
-      schemaVersion: 1,
-      recordingSince: "2026-10-01T00:00:00Z",
-      stops: [
-        {
-          since: "2026-10-18T04:46:00Z",
-          reason: "document_directory_file_capacity_exceeded",
-          firstPreparedAt: "2026-10-18T05:46:00Z",
-        },
-      ],
+        state,
+        failureCode: "knowledge_verification_failed",
+      });
+    const turn = (seq: number, at: string, schemaVersion: number, shown: boolean) =>
+      ({
+        ...event("terminal.context.prepared", seq, at, {
+          ...(shown ? { convergenceStopShown: { since: null, reason: "x" } } : {}),
+        }),
+        schemaVersion,
+      }) as EventEnvelope;
+    // A longer stop that ended more than seven days ago is not counted.
+    const old = [stop(1, "2026-10-01T00:00:00Z"), stop(2, "2026-10-20T00:00:00Z", "current")];
+    const recent = [stop(3, "2026-10-28T00:00:00Z"), stop(4, "2026-10-29T00:00:00Z", "current")];
+    input.maintenance!.status.state = "current";
+    const longest = (events: EventEnvelope[]) => {
+      input.history = folded([...old, ...recent, ...events]);
+      return projectRepositoryHealth(input).measures.longestStop;
     };
-    expect(projectRepositoryHealth(input).measures.longestStop).toMatchObject({
-      coverage: "complete",
-      reason: null,
-      value: { reportedAt: "2026-10-18T05:46:00Z", unreportedMilliseconds: 3_600_000 },
-    });
 
-    input.appearance = { ...input.appearance, stops: [] };
-    expect(projectRepositoryHealth(input).measures.longestStop).toMatchObject({
+    // Shown from the first turn during the stop that carried a stop line.
+    expect(
+      longest([
+        turn(5, "2026-10-27T23:00:00Z", 26, false),
+        turn(6, "2026-10-28T00:30:00Z", 27, false),
+        turn(7, "2026-10-28T01:30:00Z", 27, true),
+        turn(8, "2026-10-28T02:30:00Z", 26, false),
+      ]),
+    ).toMatchObject({
+      status: "gap",
       coverage: "complete",
-      value: { reportedAt: null, unreportedMilliseconds: age },
+      value: {
+        since: "2026-10-28T00:00:00Z",
+        ageMilliseconds: 86_400_000,
+        reportedAt: "2026-10-28T01:30:00Z",
+        unreportedMilliseconds: 5_400_000,
+      },
     });
-
-    // A stop at or before the pruned bound may have been shown, so it stays unknown.
-    input.appearance = { ...input.appearance, prunedThrough: "2026-10-18T04:46:00Z" };
-    expect(projectRepositoryHealth(input).measures.longestStop).toMatchObject({
+    // No turn during it carried one: never shown, for the whole stop.
+    expect(longest([turn(6, "2026-10-28T00:30:00Z", 27, false)])).toMatchObject({
+      coverage: "complete",
+      value: { reportedAt: null, unreportedMilliseconds: 86_400_000 },
+    });
+    // A turn below schema 27 before any shown one could not say, so reporting is unknown.
+    expect(
+      longest([
+        turn(6, "2026-10-28T00:30:00Z", 26, false),
+        turn(7, "2026-10-28T01:30:00Z", 27, true),
+      ]),
+    ).toMatchObject({
       coverage: "partial",
       reason: "attention_appearance_unrecorded",
+      value: { reportedAt: null, unreportedMilliseconds: null },
     });
-    input.appearance = { ...input.appearance, prunedThrough: null };
-    // A stop that began before recording may have appeared earlier, so it stays unknown.
-    input.appearance = { ...input.appearance, recordingSince: "2026-10-19T00:00:00Z" };
+    // A line carried after the stop ended never shows it: it was shown to no one while it lasted.
+    expect(longest([turn(6, "2026-10-29T00:30:00Z", 27, true)])).toMatchObject({
+      coverage: "complete",
+      value: { reportedAt: null, unreportedMilliseconds: 86_400_000 },
+    });
+    // Turns that were not all read cannot say a recent stop went unshown.
+    longest([turn(6, "2026-10-28T00:30:00Z", 27, false)]);
+    input.history!.activityComplete = false;
     expect(projectRepositoryHealth(input).measures.longestStop).toMatchObject({
       coverage: "partial",
-      reason: "attention_appearance_unrecorded",
+      reason: "event_history_unavailable_or_bounded",
+      value: { reportedAt: null, unreportedMilliseconds: null },
+    });
+    // Over incomplete stages a longer stop may lie in the missing events, so it is unknown.
+    input.history!.stagesComplete = false;
+    expect(projectRepositoryHealth(input).measures.longestStop).toMatchObject({
+      status: "unknown",
+      coverage: "unknown",
+      reason: "event_history_unavailable_or_bounded",
+      value: null,
     });
   });
 
@@ -477,15 +512,66 @@ describe("health projection from recorded sources", () => {
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).toContain(
       "1/3 turns selected governing documents, 0 cited",
     );
-    input.governance = { governedTurnCount: 4, missedTurnCount: 3 };
+    // ADR-0852, section 5: each count over its own denominator, with its unknowns apart.
+    input.governance = {
+      namedTurnCount: 6,
+      noQueryTurnCount: 2,
+      queryUnknownTurnCount: 1,
+      governedTurnCount: 4,
+      missedTurnCount: 3,
+      missedUnknownTurnCount: 1,
+    };
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).toContain(
-      "3/4 changing turns missed governing canon",
+      "; 2/6 turns changed canon-named paths without a query, 1 unknown; 3/4 turns missed the canon they selected, 1 unknown",
+    );
+    // No turn changed a canon-named path: the check adds nothing.
+    input.governance = { ...input.governance, namedTurnCount: 0 };
+    expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).not.toContain(
+      "canon-named",
+    );
+    // ADR-0862: the named share shows only when a recorded turn counted code paths.
+    expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).not.toContain(
+      "changed code paths named by canon",
+    );
+    input.governance = {
+      ...input.governance,
+      namedTurnCount: 6,
+      codePathCount: 192,
+      namedPathCount: 41,
+    };
+    expect(projectRepositoryHealth(input).measures.find.value).toMatchObject({
+      codePathCount: 192,
+      namedPathCount: 41,
+    });
+    expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).toContain(
+      "3/4 turns missed the canon they selected, 1 unknown; 41/192 changed code paths named by canon",
     );
     input.history!.activity.push(turn(4, 1, 1));
     expect(projectRepositoryHealth(input).measures.find).toMatchObject({
       status: "within_target",
       value: { turnCount: 4, selectedTurnCount: 2, pathMentionCount: 1 },
     });
+  });
+
+  it("accepts the governance counts and rejects a stored projection with any of them invalid", () => {
+    const input = sources();
+    input.governance = {
+      namedTurnCount: 6,
+      noQueryTurnCount: 2,
+      queryUnknownTurnCount: 1,
+      governedTurnCount: 4,
+      missedTurnCount: 3,
+      missedUnknownTurnCount: 1,
+    };
+    const projection = projectRepositoryHealth(input);
+    expect(validHealthProjection(projection)).toBe(true);
+    const find = projection.measures.find;
+    for (const field of Object.keys(input.governance))
+      for (const invalid of [-1, 1.5, "1"]) {
+        const corrupt = structuredClone(projection);
+        corrupt.measures.find = { ...find, value: { ...find.value!, [field]: invalid } };
+        expect(validHealthProjection(corrupt), `${field}: ${String(invalid)}`).toBe(false);
+      }
   });
 
   it("keeps whole stage history but only the recent turn window, so volume stays complete", () => {
@@ -554,10 +640,10 @@ describe("health projection from recorded sources", () => {
         obligationId,
         state,
       });
-    const start = Date.parse("2026-10-21T00:00:00Z");
+    const start = Date.parse("2026-10-26T00:00:00Z");
     const stored = [
       stage(1, Date.parse("2026-10-01T00:00:00Z"), "long", "attention_required"),
-      stage(2, Date.parse("2026-10-20T00:00:00Z"), "long", "current"),
+      stage(2, Date.parse("2026-10-25T00:00:00Z"), "long", "current"),
       ...Array.from({ length: 12_000 }, (_, index) =>
         stage(
           index + 3,
@@ -579,7 +665,7 @@ describe("health projection from recorded sources", () => {
     const health = projectRepositoryHealth(input);
     expect(health.measures.longestStop.value).toMatchObject({
       since: "2026-10-01T00:00:00.000Z",
-      ageMilliseconds: 19 * 86_400_000,
+      ageMilliseconds: 24 * 86_400_000,
     });
     expect(health.measures.find).toMatchObject({
       status: "within_target",
