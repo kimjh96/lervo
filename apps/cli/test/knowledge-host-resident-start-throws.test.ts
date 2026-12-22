@@ -117,7 +117,9 @@ it("closes the storage a failed start opened, backs its retry off, and ends the 
     await until(() => armed.length > before);
   };
   try {
-    await until(() => armed.length === 1);
+    // A checkout file watched for the first time after the first scan can start a second scan
+    // within milliseconds, so the wait is for the first retry, not for exactly one.
+    await until(() => armed.length >= 1);
     expect(hostRepositories(state)).toEqual([
       {
         repositoryRoot: root,
