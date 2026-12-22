@@ -123,11 +123,11 @@ function effects(state: {
       kept: async (_launch, { reason, closed }) =>
         void reports.push(`${closed ? "left" : "open"} ${reason}`),
       notOpen: async () => void reports.push("not open"),
-      closing: async (_launch, { worktree, carry }) => {
+      closing: async (_launch, { worktree, carry, commits }) => {
         if (state.carryFails === true)
           throw Object.assign(new Error("not carried"), { code: "worktree_files_not_carried" });
         changes.push(
-          `recorded ${worktree}${carry.length === 0 ? "" : ` carrying ${carry.join(",")}`}`,
+          `recorded ${worktree}${carry.length === 0 ? "" : ` carrying ${carry.join(",")}`}${commits.length === 0 ? "" : ` keeping ${commits.join(",")}`}`,
         );
         return {
           undo: async () => void changes.push(`forgot ${worktree}`),
@@ -279,6 +279,16 @@ describe("retiring a hosted workspace", () => {
       "kept wsp_a",
       "recorded /repo-wt/fix carrying .env",
       "worktree /repo-wt/fix --force",
+    ]);
+  });
+
+  it("keeps commits only the worktree's reflog reaches, also with nothing to carry", async () => {
+    const states: WorktreeState[] = [{ ...REMOVE, commits: ["c1"] }];
+    const { port, changes } = effects({ states });
+    await retireHostedWorkspace("wsp_a", port);
+    expect(changes.slice(0, 2)).toEqual([
+      "recorded /repo-wt/fix keeping c1",
+      "worktree /repo-wt/fix",
     ]);
   });
 

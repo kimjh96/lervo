@@ -2,8 +2,7 @@
 // as wide as the window, so a driver can widen the window, press the line, and change what its
 // agents do, and it shows an unsure message to open and fold, tool lines at a given width, the
 // sidebar footer's notice line and its lazy detail (`notice-detail.tsx`), a room's changes of
-// speaker (`speakers.tsx`), and a finished conversation to open lines in (`following.tsx`), the
-// launch view over the sidebar's list,
+// speaker (`speakers.tsx`), the launch view over the sidebar's list,
 // whose marks end on their own fades (`marks.tsx`), and the reply card whose `@` offers agents
 // (`mentions.tsx`).
 // `scripts/check-layout.mjs` drives it in WebKit through `__layout`.
@@ -26,12 +25,9 @@ import { ToolLine } from "../../src/features/conversation/view/ToolLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { UnsureMessage } from "../../src/features/conversation/view/UnsureMessage";
 import { NoticeLine } from "../../src/features/connection/view/NoticeLine";
-import { MAX_WINDOW_ITEMS, PAGE_ITEMS } from "../../src/features/conversation/model/window";
 import { WholeMessages } from "../../src/features/conversation/view/whole-messages";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { arrivals } from "./arrivals";
-import { earlier } from "./earlier";
-import { following, followingAppend, followingGrow, followingStream } from "./following";
 import {
   marks,
   marksActive,
@@ -252,9 +248,6 @@ function notice(): void {
   });
 }
 
-/** The working agent's next delta in the earlier-pages scene, and where its window ends. */
-let earlierScene: ReturnType<typeof earlier> | undefined;
-
 (
   globalThis as {
     __layout?: {
@@ -264,30 +257,6 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
       notice: typeof notice;
       noticeDetail: () => Promise<void>;
       speakers: () => void;
-      following: () => void;
-      followingAppend: () => void;
-      followingGrow: (itemId: string) => void;
-      followingStream: (itemId: string) => void;
-      earlier: (opened?: number) => void;
-      windowItems: () => { page: number; most: number };
-      earlierDelta: () => void;
-      earlierArriveWithStep: () => void;
-      earlierReconnect: () => void;
-      earlierHoldsStart: () => boolean;
-      earlierMostItems: () => number;
-      earlierEnd: () => string | undefined;
-      earlierLaterLanded: () => number;
-      earlierHoldsLiveEnd: () => boolean;
-      earlierHoldLater: () => void;
-      earlierLaterAsked: () => boolean;
-      earlierLandLater: () => boolean;
-      earlierHoldEarlier: () => void;
-      earlierEarlierAsked: () => boolean;
-      earlierFailEarlier: () => boolean;
-      earlierHoldLatest: () => void;
-      earlierLatestAsked: () => boolean;
-      earlierLandLatest: () => boolean;
-      earlierFailLatest: () => boolean;
       marks: () => void;
       marksLaunch: () => void;
       marksWorking: () => void;
@@ -306,32 +275,6 @@ let earlierScene: ReturnType<typeof earlier> | undefined;
   notice,
   noticeDetail: () => noticeDetail(root, intl),
   speakers: () => speakers(root, intl),
-  following: () => following(root, intl),
-  followingAppend,
-  followingGrow,
-  followingStream,
-  earlier: (opened?: number) => {
-    earlierScene = earlier(root, intl, opened);
-  },
-  windowItems: () => ({ page: PAGE_ITEMS, most: MAX_WINDOW_ITEMS }),
-  earlierDelta: () => earlierScene?.delta(),
-  earlierArriveWithStep: () => earlierScene?.arriveWithStep(),
-  earlierReconnect: () => earlierScene?.reconnect(),
-  earlierHoldsStart: () => earlierScene?.holdsStart() ?? false,
-  earlierMostItems: () => earlierScene?.mostItems() ?? 0,
-  earlierEnd: () => earlierScene?.windowEnd(),
-  earlierLaterLanded: () => earlierScene?.laterLanded() ?? 0,
-  earlierHoldsLiveEnd: () => earlierScene?.holdsLiveEnd() ?? true,
-  earlierHoldLater: () => earlierScene?.holdLater(),
-  earlierLaterAsked: () => earlierScene?.laterAsked() ?? false,
-  earlierLandLater: () => earlierScene?.landLater() ?? false,
-  earlierHoldEarlier: () => earlierScene?.holdEarlier(),
-  earlierEarlierAsked: () => earlierScene?.earlierAsked() ?? false,
-  earlierFailEarlier: () => earlierScene?.failEarlier() ?? false,
-  earlierHoldLatest: () => earlierScene?.holdLatest(),
-  earlierLatestAsked: () => earlierScene?.latestAsked() ?? false,
-  earlierLandLatest: () => earlierScene?.landLatest() ?? false,
-  earlierFailLatest: () => earlierScene?.failLatest() ?? false,
   marks: () => marks(root, intl),
   marksLaunch: () => marksLaunch(root, intl),
   marksWorking: () => marksWorking(root, intl),

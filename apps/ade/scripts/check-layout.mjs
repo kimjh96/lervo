@@ -3,15 +3,11 @@
 // every count and width (`layout-working-line.mjs`). It also opens and folds a message nobody can
 // tell the agent got, whose caret must stay while it is open (`layout-unsure.mjs`), keeps the opened
 // list within the line and the window (`layout-list-width.mjs`), keeps each tool line to one line
-// (`layout-tool-lines.mjs`), keeps one room at every change of speaker (`layout-speakers.mjs`), and
-// keeps a line the person opens or closes, and the row the reader reads when a row above it grows,
-// where it stands (`layout-following.mjs`). It lets the
-// launch view and the sidebar's moved and unfolded rows end on their own fades, and sets a working
+// (`layout-tool-lines.mjs`), and keeps one room at every change of speaker (`layout-speakers.mjs`).
+// It lets the launch view and the sidebar's moved and unfolded rows end on their own fades, and sets a working
 // row's marks in the middle of their ring (`layout-marks.mjs`),
 // plays a sidebar arrival once, not again after switching projects and back (`layout-arrivals.mjs`),
-// and closes mention suggestions every way a person does (`layout-mentions.mjs`). The scenes
-// that read a long room's scroll step by step run in `check-scroll.mjs`, on their own CI runner:
-// with them, this check outran its job's 15 minutes on Linux (2026-12-14).
+// and closes mention suggestions every way a person does (`layout-mentions.mjs`).
 // Fonts differ between machines, so no check names a width in pixels.
 //
 // Without the setting below, the install also removes browsers in the shared folder that it takes
@@ -21,7 +17,6 @@
 //   node scripts/check-layout.mjs
 import { arrivalChecks } from "./layout-arrivals.mjs";
 import { footerNoticeChecks } from "./layout-footer-notice.mjs";
-import { followingChecks } from "./layout-following.mjs";
 import { marksChecks } from "./layout-marks.mjs";
 import { mentionChecks } from "./layout-mentions.mjs";
 import { runLayoutChecks } from "./layout-runner.mjs";
@@ -36,7 +31,6 @@ await runLayoutChecks({
   ...unsureChecks,
   ...speakerChecks,
   ...footerNoticeChecks,
-  ...followingChecks,
   ...marksChecks,
   ...arrivalChecks,
   ...mentionChecks,

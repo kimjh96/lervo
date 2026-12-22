@@ -6,8 +6,7 @@
 // and reports the conversation it shows.
 
 import { VIEW_UNAVAILABLE } from "../../chunks";
-import { HISTORY } from "./earlier";
-import { LOG, nextPaint, openWorkspace, type Report, rounded, waitFor } from "./page";
+import { HISTORY, LOG, nextPaint, openWorkspace, type Report, rounded, waitFor } from "./page";
 
 /** The alerts the window shows where something failed, the view's own among them. */
 const ALERT = '[role="alert"]';

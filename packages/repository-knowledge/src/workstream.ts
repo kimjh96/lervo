@@ -13,7 +13,12 @@ import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enfo
 import { normalizationRecordRetirementOperations } from "./document-normalization-record-retirement.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { pendingCoordinatesValid, startDraftResult } from "./workstream-snapshot.js";
-import { workstreamIntentHash, type WorkstreamBookkeeping } from "./workstream-bookkeeping.js";
+import {
+  changesRetiredFields,
+  NOTES_RETIRED,
+  workstreamIntentHash,
+  type WorkstreamBookkeeping,
+} from "./workstream-bookkeeping.js";
 import { scanConfiguredRepositoryKnowledge } from "./compiler.js";
 import {
   declaredContinuationSource,
@@ -128,6 +133,7 @@ export interface WorkstreamUpdatePlan {
       | "origin_changed"
       | "invalid_snapshot"
       | "invalid_patch"
+      | "notes_retired"
       | "owner_approval_unsupported";
     message: string;
   }>;
@@ -155,8 +161,8 @@ export interface WorkstreamStartDraft {
   objective: string;
   nextActions: string[];
   blockers: string[];
-  notes: string[];
   references: WorkstreamSnapshot["references"];
+  standingSuccessor?: NonNullable<WorkstreamSnapshot["standingSuccessor"]>;
   pendingDecisions?: NonNullable<WorkstreamSnapshot["pendingDecisions"]>;
   pendingApprovals?: NonNullable<WorkstreamSnapshot["pendingApprovals"]>;
   /** Ignored when the service stamps bookkeeping. */
@@ -350,20 +356,9 @@ function workstreamFromContinuation(
   const blockerSections = parsed.sections.filter((section) =>
     /block|risk|issue/iu.test(section.heading),
   );
-  const referenceSections = parsed.sections.filter((section) =>
-    /reference|source|authority|authoritative/iu.test(section.heading),
-  );
-  const claimed = new Set([
-    ...objectiveSections,
-    ...actionSections,
-    ...blockerSections,
-    ...referenceSections,
-  ]);
+  // Other sections stay in the source artifact the origin names (ADR-0866 retired notes).
   const objective =
     objectiveSections.flatMap(sectionItems).join(" ").slice(0, 8192) || parsed.title;
-  const notes = parsed.sections
-    .filter((section) => !claimed.has(section))
-    .flatMap((section) => sectionItems(section).map((item) => `${section.heading}: ${item}`));
   const sourceArtifactId = `art_${source.contentHash.slice("sha256:".length)}`;
   return {
     schemaVersion: 1,
@@ -378,7 +373,6 @@ function workstreamFromContinuation(
     objective,
     nextActions: bounded(actionSections.flatMap(sectionItems), 32, 1024),
     blockers: bounded(blockerSections.flatMap(sectionItems), 16, 1024),
-    notes: bounded(notes, 32, 2048),
     references: referencesOf(parsed.sections),
     origin: {
       kind: "legacy_continuation",
@@ -697,7 +691,9 @@ export async function applyWorkstreamStartPlan(input: {
     objective: input.plan.snapshot.objective,
     nextActions: input.plan.snapshot.nextActions,
     blockers: input.plan.snapshot.blockers,
-    notes: input.plan.snapshot.notes,
+    ...(input.plan.snapshot.standingSuccessor === undefined
+      ? {}
+      : { standingSuccessor: input.plan.snapshot.standingSuccessor }),
     references: input.plan.snapshot.references,
     pendingDecisions: input.plan.snapshot.pendingDecisions ?? [],
     pendingApprovals: input.plan.snapshot.pendingApprovals ?? [],
@@ -1178,6 +1174,8 @@ export async function createWorkstreamUpdatePlan(input: {
     )
   )
     blockers.push({ code: "owner_approval_unsupported", message: OWNER_APPROVAL_UNSUPPORTED });
+  if (snapshot !== null && changesRetiredFields(snapshot, current))
+    blockers.push({ code: "notes_retired", message: NOTES_RETIRED });
   if (current !== null && snapshot !== null) {
     if (snapshot.workstreamId !== current.workstreamId)
       blockers.push({

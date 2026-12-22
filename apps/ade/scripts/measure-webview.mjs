@@ -35,18 +35,6 @@ const scenarios = [
   "conversation",
   "long-conversation-light",
   "long-conversation-dark",
-  "earlier-pages-light",
-  "earlier-pages-dark",
-  "page-keys-light",
-  "page-keys-dark",
-  "streaming-below-light",
-  "streaming-below-dark",
-  "streaming-near-end-light",
-  "streaming-near-end-dark",
-  "drag-busy-light",
-  "drag-busy-dark",
-  "past-end-light",
-  "past-end-dark",
   "streaming",
   "keystroke",
 ];
@@ -55,18 +43,8 @@ const IDLE_SAMPLE_MS = 30_000;
 // `ps` counts CPU time in hundredths of a second, so 30 seconds resolve 0.03% per process. The
 // hidden budget of 0.1% across three processes needs a longer sample.
 const IDLE_HIDDEN_SAMPLE_MS = 120_000;
-// How long the window may take to report. A reader of the long conversation takes thousands of
-// steps, each in its own painted frame, so those scenarios take longer than the others.
+// How long the window may take to report.
 const REPORT_WAIT_MS = 90_000;
-const READER_REPORT_WAIT_MS = 480_000;
-const READER_SCENARIOS = [
-  "earlier-pages",
-  "page-keys",
-  "streaming-below",
-  "streaming-near-end",
-  "drag-busy",
-  "past-end",
-];
 
 /** CPU seconds from `ps`'s `[[hh:]mm:]ss.cc` time. */
 function cpuSeconds(value) {
@@ -126,12 +104,7 @@ async function measure(scenario) {
       stdio: "ignore",
     });
     try {
-      await waitForFile(
-        report,
-        READER_SCENARIOS.some((reader) => scenario.startsWith(reader))
-          ? READER_REPORT_WAIT_MS
-          : REPORT_WAIT_MS,
-      );
+      await waitForFile(report, REPORT_WAIT_MS);
       const page = JSON.parse(readFileSync(report, "utf8"));
       const result = { ...page };
       if (page.error !== undefined) return result;

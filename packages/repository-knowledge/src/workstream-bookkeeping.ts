@@ -2,8 +2,6 @@ import type { WorkstreamSnapshot } from "@lervo/schemas";
 
 import { canonicalJson, sha256 } from "./integrity.js";
 
-export const MAXIMUM_WORKSTREAM_NOTES = 32;
-
 export type WorkstreamRepositoryHead = NonNullable<WorkstreamSnapshot["repositoryHead"]>;
 
 /**
@@ -47,19 +45,31 @@ export function stampWorkstreamBookkeeping(
 }
 
 /**
- * Notes are ordered oldest first, so the newest notes are kept. The dropped count accumulates on
- * the snapshot so truncation is always visible to the next reader.
+ * Snapshot fields retired by ADR-0866. Snapshots written before it may carry them, so history still
+ * validates and the history artifacts keep what they held. A change may carry the current value
+ * unchanged or leave it out, never add or alter it; a derived revision leaves it out.
  */
-export function retainRecentNotes(
-  notes: unknown,
-  previousDroppedCount: number,
-): { notes: unknown; droppedNoteCount: number; droppedThisRevision: number } {
-  if (!Array.isArray(notes) || notes.length <= MAXIMUM_WORKSTREAM_NOTES)
-    return { notes, droppedNoteCount: previousDroppedCount, droppedThisRevision: 0 };
-  const dropped = notes.length - MAXIMUM_WORKSTREAM_NOTES;
-  return {
-    notes: notes.slice(dropped),
-    droppedNoteCount: previousDroppedCount + dropped,
-    droppedThisRevision: dropped,
-  };
+export const RETIRED_FIELDS = ["notes", "droppedNoteCount"] as const;
+
+export const NOTES_RETIRED =
+  "Workstream notes are retired (ADR-0866); record a fact on its work record or in a document.";
+
+/** True when a snapshot or change adds or alters a retired field instead of carrying or omitting it. */
+export function changesRetiredFields(
+  value: Record<string, unknown>,
+  current: Record<string, unknown> | null,
+): boolean {
+  return RETIRED_FIELDS.some(
+    (field) =>
+      value[field] !== undefined &&
+      value[field] !== null &&
+      (current?.[field] === undefined ||
+        canonicalJson(value[field]) !== canonicalJson(current[field])),
+  );
+}
+
+export function withoutRetiredFields(value: Record<string, unknown>): Record<string, unknown> {
+  const result = { ...value };
+  for (const field of RETIRED_FIELDS) delete result[field];
+  return result;
 }

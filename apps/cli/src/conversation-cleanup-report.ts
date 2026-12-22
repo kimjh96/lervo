@@ -86,28 +86,27 @@ export function restoreCommand(worktree: RemovedWorktree): string {
 /** Rewrites the report under its file lock. One that cannot be read is never written over. */
 async function update(
   path: string,
-  change: (report: ConversationCleanupReport) => ConversationCleanupReport,
+  change: (
+    report: ConversationCleanupReport,
+  ) => ConversationCleanupReport | Promise<ConversationCleanupReport>,
 ): Promise<"written" | "unreadable"> {
   return withPrivateFileLock(path, async () => {
     const reading = await readConversationCleanupReport(path);
     if (reading.status === "unreadable") return "unreadable";
     await writePrivateJsonFile(
       path,
-      change(reading.status === "read" ? reading.report : emptyReport()),
+      await change(reading.status === "read" ? reading.report : emptyReport()),
     );
     return "written";
   });
 }
 
-/** Drops what is past its 30 days; `dropped` gets their worktrees, whose refs go with them. */
-function current(report: ConversationCleanupReport, now: Date, dropped: RemovedWorktree[]) {
-  const cutoff = now.getTime() - REMOVED_RETENTION_MS;
-  const stays = report.removed
-    .filter((entry) => Date.parse(entry.removedAt) >= cutoff)
-    .slice(-MAXIMUM_REMOVED);
-  for (const entry of report.removed) if (!stays.includes(entry)) dropped.push(...entry.worktrees);
-  return stays;
-}
+/** Whether something is at the path; what cannot be looked at counts as there. */
+const stands = (path: string) =>
+  access(path).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => error.code !== "ENOENT",
+  );
 
 /** The entry without the worktree at `path`, or nothing when it had no other. */
 function withoutWorktree(entry: RemovedEntry, workspaceId: string, path: string): RemovedEntry[] {
@@ -144,6 +143,38 @@ function leftFilesWith(
 }
 
 /**
+ * The report without the entries past their 30 days; `dropped` gets their worktrees, whose refs and
+ * files go with them. A worktree that still stands, because its close died before it went, may have
+ * its only copies among those files, so they stay, as files left out of it.
+ */
+async function withoutPast(
+  report: ConversationCleanupReport,
+  now: Date,
+  dropped: RemovedWorktree[],
+): Promise<ConversationCleanupReport> {
+  const cutoff = now.getTime() - REMOVED_RETENTION_MS;
+  const removed = report.removed
+    .filter((entry) => Date.parse(entry.removedAt) >= cutoff)
+    .slice(-MAXIMUM_REMOVED);
+  let next: ConversationCleanupReport = { ...report, removed };
+  for (const entry of report.removed) {
+    if (removed.includes(entry)) continue;
+    const { workspaceId } = entry;
+    for (const worktree of entry.worktrees) {
+      const { lervoFiles: _, earlierFiles: __, ...inGit } = worktree;
+      const { path } = worktree;
+      const files = carriedDirectories(worktree).length > 0 && (await stands(path));
+      dropped.push(files ? inGit : worktree);
+      if (!files) continue;
+      const directories = directoriesOf(report, workspaceId, path);
+      const left = { workspaceId, path, directories, since: now.toISOString() };
+      next = { ...next, ...leftFilesWith(next, left) };
+    }
+  }
+  return next;
+}
+
+/**
  * Adds a worktree that is about to be removed to its conversation's entry, with what earlier closes
  * of it left. `dropped` gets the worktrees past their days, never this one.
  */
@@ -154,12 +185,13 @@ export async function recordClosing(
   now: Date,
 ): Promise<{ written: "written" | "unreadable"; dropped: RemovedWorktree[] }> {
   const dropped: RemovedWorktree[] = [];
-  const written = await update(path, (report) => {
+  const written = await update(path, async (report) => {
     const { workspaceId } = closed;
     const { path: place } = worktree;
     const earlierFiles = directoriesOf(report, workspaceId, place);
     const removed = report.removed.flatMap((entry) => withoutWorktree(entry, workspaceId, place));
-    const stays = current({ ...report, removed }, now, dropped);
+    const present = await withoutPast({ ...report, removed }, now, dropped);
+    const stays = present.removed;
     const last = stays.at(-1);
     const open = last?.workspaceId === workspaceId ? last : null;
     const worktrees = [
@@ -174,8 +206,8 @@ export async function recordClosing(
       restore: worktrees.map(restoreCommand),
     };
     return {
-      ...report,
-      ...leftFilesWith(report, { workspaceId, path: place, directories: [], since }),
+      ...present,
+      ...leftFilesWith(present, { workspaceId, path: place, directories: [], since }),
       removed: [...stays.filter((item) => item !== open), entry],
     };
   });
@@ -239,13 +271,8 @@ export async function presentCleanupReport(path: string): Promise<ReportReading>
   const reading = await readConversationCleanupReport(path);
   if (reading.status !== "read") return reading;
   const kept: KeptEntry[] = [];
-  for (const entry of reading.report.kept) {
-    const gone = await access(entry.path).then(
-      () => false,
-      (error: NodeJS.ErrnoException) => error.code === "ENOENT",
-    );
-    if (!entry.closed || !gone) kept.push(entry);
-  }
+  for (const entry of reading.report.kept)
+    if (!entry.closed || (await stands(entry.path))) kept.push(entry);
   return { status: "read", report: { ...reading.report, kept } };
 }
 

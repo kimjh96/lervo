@@ -169,7 +169,6 @@ describe("a linked worktree of a registered repository", () => {
         status: "active",
         blockers: [],
         nextActions: [],
-        notes: [],
         references: [],
         pendingApprovals: [],
         pendingDecisions: [],
@@ -223,7 +222,7 @@ describe("a linked worktree of a registered repository", () => {
       "workstream",
       "update",
       "--patch",
-      JSON.stringify({ appendNotes: ["Raised the password limit."] }),
+      JSON.stringify({ nextActions: ["Check the raised password limit."] }),
       "--apply-now",
     ]);
     await hook(worktree, {
@@ -273,7 +272,6 @@ describe("a linked worktree of a registered repository", () => {
         status: "active",
         blockers: [],
         nextActions: [],
-        notes: [],
         references: [],
         pendingApprovals: [],
         pendingDecisions: [],
@@ -303,7 +301,6 @@ describe("a linked worktree of a registered repository", () => {
         status: "active",
         blockers: [],
         nextActions: [],
-        notes: [],
         references: [],
         pendingApprovals: [],
         pendingDecisions: [],
@@ -373,7 +370,6 @@ describe("a linked worktree of a registered repository", () => {
         status: "active",
         blockers: [],
         nextActions: [],
-        notes: [],
         references: [],
         pendingApprovals: [],
         pendingDecisions: [],
@@ -390,7 +386,7 @@ describe("a linked worktree of a registered repository", () => {
       "workstream",
       "update",
       "--patch",
-      JSON.stringify({ appendNotes: ["Raised the password limit."] }),
+      JSON.stringify({ nextActions: ["Check the raised password limit."] }),
       "--apply-now",
     ]);
     // The prompt said no declaration is owed; Stop reads the same resident and agrees.
@@ -458,7 +454,6 @@ describe("a linked worktree of a registered repository", () => {
         status: "active",
         blockers: [],
         nextActions: [],
-        notes: [],
         references: [],
         pendingApprovals: [],
         pendingDecisions: [],

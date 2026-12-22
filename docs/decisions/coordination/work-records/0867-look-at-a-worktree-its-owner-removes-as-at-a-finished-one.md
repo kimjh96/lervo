@@ -16,7 +16,7 @@ So a repository in an ignored directory was deleted with its uncommitted work, a
 1. **One look for both.** The owner's removal looks at each worktree through the check the finished close uses, before it copies or removes anything.
 2. **What cannot be kept refuses the removal.** The code is `workspace_holds_only_copy`, with the close's reason and the path. The close leaves such a worktree and closes the conversation; an owner who asked for the removal is told why it did not happen.
 3. **What can be kept is kept.** Ignored files without a tool's mark are carried out, and commits only the reflog reaches get a ref, for 30 days, in the report of the finished close. A removal with nothing to keep writes no entry.
-4. **Changes the owner discards stay with their own copy.** `--discard-changes` still keeps them under `refs/lervo/retired-changes/` for up to 14 days. Only the check for uncommitted changes is skipped then.
+4. **Changes the owner discards stay with their own copy.** `--discard-changes` still keeps them under `refs/lervo/retired-changes/` for up to 14 days. Only the check for uncommitted changes is skipped then. The copy starts from the worktree's index and not from `HEAD`, so it also holds a file Git ignores that was added by force, which neither the carried files nor `git add --all` covers. Staged text that differs from both `HEAD` and the file is the copy's second parent.
 5. **The report does not say who removed it.** Its line covers conversations "closed, finished or removed by the owner", so an owner's removal is not described as Lervo's.
 
 ## Consequences
