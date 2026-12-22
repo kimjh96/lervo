@@ -11,7 +11,7 @@ import { locateHostedWorkspace, type WorkspaceLocation } from "./hosted-workspac
 export interface LeftWorktreeReads extends WorkspaceLocation {
   /** The member workspaces of the conversation, by their own workspace IDs (ADR-0661). */
   membersOf(workspaceId: string): Promise<string[]>;
-  /** Whether the host dropped the last record of a member's workspace to stay within its bound. */
+  /** Whether a member's records may be lost: to the host's bound, or with a file that did not read. */
   membersForgotten(workspaceId: string): Promise<boolean>;
   /** Folders made for the branch, or with it checked out, that stand where Lervo makes none. */
   worktreesElsewhere(root: string, branch: string): Promise<string[]>;
@@ -30,7 +30,7 @@ export async function leftWorktreesOfPlace(
  * The folders left for a conversation and its members, members first as the removal names them.
  * Fails with `workspace_not_found` once no launch record names the workspace, since what was left
  * is then unknown. Fails with `workspace_members_unknown`, whose details name the folders it found,
- * when the records of a member's workspace are gone and the conversation's are not.
+ * when the records of a member's workspace are, or may be, gone and the conversation's are not.
  */
 export async function readLeftWorktrees(
   workspaceId: string,
@@ -45,7 +45,7 @@ export async function readLeftWorktrees(
   if (await reads.membersForgotten(workspaceId))
     throw new CommandFailure(
       "workspace_members_unknown",
-      "Lervo no longer keeps the record of every agent's folder in this conversation, so whether others were left is unknown. The details name the ones it found.",
+      "Lervo may no longer have the record of every agent's folder in this conversation, so whether others were left is unknown. The details name the ones it found.",
       { workspaceId, leftWorktrees },
     );
   return { workspaceId, leftWorktrees };

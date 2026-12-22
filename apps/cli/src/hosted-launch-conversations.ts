@@ -99,7 +99,7 @@ export async function memberWorkspacesOf(path: string, workspaceId: string): Pro
   ];
 }
 
-/** Whether the host dropped a member's last record, so `memberWorkspacesOf` may not name them all. */
+/** Whether a member's records may be lost, so `memberWorkspacesOf` may not name them all. */
 export async function membersForgotten(path: string, workspaceId: string): Promise<boolean> {
   return (await readHostedLaunchRecords(path)).some(
     (record) => conversationOf(record) === workspaceId && record.membersForgotten === true,

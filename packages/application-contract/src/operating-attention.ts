@@ -35,6 +35,7 @@ import type {
   ConversationsCleanedAttentionItemV1,
   ConversationsUnrecoverableAttentionItemV1,
 } from "./conversation-cleanup-attention.js";
+import type { LaunchRecordsSetAsideAttentionItemV1 } from "./launch-records-attention.js";
 import type {
   KnowledgeStopUnshownAttentionItemV1,
   KnowledgeStopUnshownUnreadableAttentionItemV1,
@@ -535,6 +536,7 @@ export type OperatingAttentionItemV1 =
   | ConversationsCleanedAttentionItemV1
   | ConversationsUnrecoverableAttentionItemV1
   | ConversationCleanupDegradedAttentionItemV1
+  | LaunchRecordsSetAsideAttentionItemV1
   | KnowledgeStopUnshownAttentionItemV1
   | KnowledgeStopUnshownUnreadableAttentionItemV1
   | WorkForOwnerAttentionItemV1
