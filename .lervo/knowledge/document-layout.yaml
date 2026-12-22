@@ -189,6 +189,10 @@ routes:
     path: coordination/remote-control
     priority: 81
     description: "Scope carried from the legacy title terms: hub; remote command; remote commands; remote control; command artifact; role handoff."
+  - id: distribution.host-follower
+    path: distribution/host-follower
+    priority: 71
+    description: "The host follower that installs published releases on its own: what it installs, when it rolls back or holds a rollback, and what it reports."
   - id: distribution
     path: distribution
     priority: 70

@@ -9,6 +9,7 @@ import {
   type HostFollowFailureDetail,
   type RepositoryUpgradeFailureDetail,
 } from "./host-follow-failure-detail.js";
+import { validRollbackHold, type HostFollowRollbackHold } from "./host-follow-rollback-hold.js";
 import { validFollowRetention, type HostFollowRetention } from "./host-retention-report.js";
 
 /**
@@ -29,6 +30,8 @@ export interface HostFollowFailedTag {
   activationId: string | null;
   /** The failing repository and why it failed, when its command reported a detail. */
   failure?: HostFollowFailureDetail;
+  /** ADR-0897: why the release stayed active instead of being rolled back; absent otherwise. */
+  rollbackHold?: HostFollowRollbackHold;
 }
 
 export type RepositoryUpgradeOutcome = "current" | "blocked" | "failed" | "host_failure";
@@ -247,7 +250,8 @@ function validState(value: unknown): value is HostFollowState {
         typeof entry.failedAt === "string" &&
         typeof entry.code === "string" &&
         nullableString(entry.activationId) &&
-        (entry.failure === undefined || validFailureDetail(entry.failure, true)),
+        (entry.failure === undefined || validFailureDetail(entry.failure, true)) &&
+        (entry.rollbackHold === undefined || validRollbackHold(entry.rollbackHold)),
     ) &&
     (inFlight === null ||
       (isRecord(inFlight) &&
