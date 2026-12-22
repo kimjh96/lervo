@@ -1,0 +1,26 @@
+/* The left folders' notice under the start card: its sentence with Dismiss beside it, and the
+   folders below, which wrap onto as many rows as they need. */
+.notice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-6) var(--space-12);
+  align-items: center;
+  padding-inline: var(--space-4);
+}
+
+.text {
+  color: var(--color-text-secondary);
+  font-size: var(--type-note-size);
+  line-height: var(--type-note-line-height);
+}
+
+.place {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.folders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6);
+}

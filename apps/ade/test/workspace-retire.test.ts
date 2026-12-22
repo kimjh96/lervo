@@ -7,6 +7,7 @@ import {
   restoreRetryable,
   useKeptChanges,
 } from "../src/features/workspaces/model/kept-changes";
+import { useLeftFolders } from "../src/features/workspaces/model/left-folders";
 import { retireWorkspace } from "../src/features/workspaces/model/retire";
 import { useWorkspaceStore } from "../src/features/workspaces/model/store";
 import type { Workspace } from "../src/features/workspaces/model/types";
@@ -207,6 +208,45 @@ describe("retiring a workspace from the interface", () => {
     await retireWorkspace({ ...input, commands: answer() });
     expect(useKeptChanges.getState().restore).toBeNull();
     expect(useKeptChanges.getState().workspaceId).toBeNull();
+  });
+
+  it("names each folder a removal left once, until the person dismisses them", async () => {
+    useWorkspaceStore.setState({ statuses: {} });
+    useLeftFolders.setState({ paths: [] });
+    const remove = async (paths: string[] | null, finished = false) => {
+      useWorkspaceStore.setState({ workspaces: [workspace] });
+      const leftWorktrees = paths?.map((path) => ({ workspaceId: "wsp_a", path }));
+      await retireWorkspace({
+        host: host("hangs").fake,
+        lists,
+        workspaceId: "wsp_a",
+        finished,
+        commands: commands(async () => ({
+          workspaceId: "wsp_a",
+          ...(leftWorktrees === undefined ? {} : { leftWorktrees }),
+        })),
+      });
+    };
+    await remove(["/old/web-fix"]);
+    await remove(null);
+    await remove(["/old/web-fix", "/old/web-docs"], true);
+    expect(useLeftFolders.getState().paths).toEqual(["/old/web-fix", "/old/web-docs"]);
+    useLeftFolders.getState().dismiss();
+    expect(useLeftFolders.getState().paths).toEqual([]);
+  });
+
+  it("keeps the last removal's changes on offer while Lervo closes a finished one", async () => {
+    useWorkspaceStore.setState({ statuses: {} });
+    const kept = { restore: "git …", workspaceId: "wsp_b", uncertain: false, failure: null };
+    useKeptChanges.setState(kept);
+    const input = { host: host("hangs").fake, lists, workspaceId: "wsp_a", finished: true };
+    await retireWorkspace({ ...input, commands: commands(async () => ({})) });
+    expect(useKeptChanges.getState()).toMatchObject(kept);
+    // An answer that was lost says nothing about the person's own removal either.
+    useWorkspaceStore.setState({ workspaces: [workspace] });
+    const lost = () => Promise.reject(new RequestFailure("application_timeout"));
+    await retireWorkspace({ ...input, commands: commands(lost) });
+    expect(useKeptChanges.getState()).toMatchObject(kept);
   });
 
   it("restores kept changes as a new workspace and opens it, or keeps the core's code", async () => {

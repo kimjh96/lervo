@@ -21,6 +21,8 @@ export function FileChip(props: {
   size: "tray" | "message";
   /** Whether it draws its edge; true unless given. */
   edge?: boolean | undefined;
+  /** The whole path, which shows as the chip's tooltip. */
+  path?: string | undefined;
   onOpen: () => void;
   removeLabel?: string | undefined;
   onRemove?: (() => void) | undefined;
@@ -32,7 +34,13 @@ export function FileChip(props: {
       data-edgeless={props.edge === false ? "" : undefined}
       data-missing={props.missing ? "" : undefined}
     >
-      <button type="button" className={styles.open} disabled={props.missing} onClick={props.onOpen}>
+      <button
+        type="button"
+        className={styles.open}
+        title={props.path}
+        disabled={props.missing}
+        onClick={props.onOpen}
+      >
         <span
           className={styles.badge}
           data-folder={props.folder ? "" : undefined}

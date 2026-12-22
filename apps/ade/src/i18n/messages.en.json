@@ -2127,6 +2127,14 @@
     "defaultMessage": "Dismiss",
     "description": "Hides the notice about removed changes; the copy stays in the repository."
   },
+  "start.leftFolders": {
+    "defaultMessage": "{count, plural, one {Lervo left this folder because it is outside Lervo's workspaces folder.} other {Lervo left these folders because they are outside Lervo's workspaces folder.}}",
+    "description": "Under the start card after a workspace was removed while a folder with its branch or its name stands where Lervo makes none; the folders are shown under it, and each opens in Finder."
+  },
+  "start.leftFolders.dismiss": {
+    "defaultMessage": "Dismiss",
+    "description": "Closes the note that names the folders Lervo left."
+  },
   "start.question": {
     "defaultMessage": "What should Lervo do?",
     "description": "The start screen heading."

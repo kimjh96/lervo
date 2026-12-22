@@ -7,6 +7,7 @@ import {
 
 import { reloadWorkspaces } from "./controller";
 import { useKeptChanges } from "./kept-changes";
+import { noteLeftFolders } from "./left-folders";
 import { useWorkspaceStore } from "./store";
 
 /** How long a stopped session may take to end: the session host's 8 s grace, with room. */
@@ -120,15 +121,20 @@ export async function retireWorkspace(input: {
   await Promise.all(sessionIds.map((sessionId) => stopSession(input.host, sessionId)));
   input.onStep?.("removing");
   const result = await removed(input);
-  // A removal whose answer was lost may have kept changes, which Restore finds by the workspace.
-  const uncertain = result === null;
-  useKeptChanges.setState({
-    restore: result?.keptChanges?.restore ?? null,
-    workspaceId: uncertain || result.keptChanges !== undefined ? input.workspaceId : null,
-    uncertain,
-    restoring: false,
-    failure: null,
-  });
+  noteLeftFolders(result?.leftWorktrees ?? []);
+  // Only a removal the person made keeps changes, so a finished sub-conversation's close, which
+  // comes by itself, leaves what the last one kept on offer.
+  if (input.finished !== true) {
+    // A removal whose answer was lost may have kept changes, which Restore finds by the workspace.
+    const uncertain = result === null;
+    useKeptChanges.setState({
+      restore: result?.keptChanges?.restore ?? null,
+      workspaceId: uncertain || result.keptChanges !== undefined ? input.workspaceId : null,
+      uncertain,
+      restoring: false,
+      failure: null,
+    });
+  }
   const store = useWorkspaceStore.getState();
   if (store.selected === input.workspaceId) store.select(null);
   // A removal the core finished late was found by loading the list again already.

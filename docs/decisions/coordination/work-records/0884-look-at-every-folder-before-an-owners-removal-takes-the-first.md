@@ -23,4 +23,4 @@ A review of pull request #2014 reproduced both.
 
 - A removal with members takes one more look at each worktree.
 - A folder whose name and branch both changed is not found, so it is not named.
-- The close of a finished conversation returns `leftWorktrees` too, but its report does not list them. The ADE does not show them yet.
+- The close of a finished conversation returns `leftWorktrees` too, but its report does not list them. The ADE names them under the start card after any removal, until the person dismisses them.

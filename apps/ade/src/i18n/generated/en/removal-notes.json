@@ -88,5 +88,37 @@
       "type": 0,
       "value": "Restoring the changes"
     }
+  ],
+  "start.leftFolders": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo left this folder because it is outside Lervo's workspaces folder."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo left these folders because they are outside Lervo's workspaces folder."
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
+  "start.leftFolders.dismiss": [
+    {
+      "type": 0,
+      "value": "Dismiss"
+    }
   ]
 }

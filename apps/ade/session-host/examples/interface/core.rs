@@ -16,8 +16,16 @@ use crate::providers::{STOP_LINE, TURN_END};
 /// The session whose index holds the seeded conversation.
 pub const HISTORY_SESSION: &str = "ses_history";
 
-/// The Lervo core's code for a workspace it cannot keep whole (ADR-0867).
-const REMOVAL_REFUSAL: &str = "workspace_holds_only_copy";
+/// What the scripted core answers when a workspace is removed, with the Lervo core's own codes.
+/// It removes nothing itself, so its list stays the same after every answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Removal {
+    /// The refusal's code: `workspace_holds_only_copy` for a folder that may hold an only copy
+    /// (ADR-0867), `workspace_partly_removed` when something stopped it on the way (ADR-0884).
+    Refused(&'static str),
+    /// It is removed, and a folder that stands where Lervo makes none is left (ADR-0884).
+    Left(&'static str),
+}
 
 struct Workspace {
     id: &'static str,
@@ -27,6 +35,7 @@ struct Workspace {
     branch: &'static str,
     title: &'static str,
     mode: ConversationMode,
+    removal: Removal,
 }
 
 const WORKSPACES: [Workspace; 4] = [
@@ -38,6 +47,7 @@ const WORKSPACES: [Workspace; 4] = [
         branch: "desktop-design",
         title: "Design the desktop app",
         mode: ConversationMode::Native,
+        removal: Removal::Refused("workspace_holds_only_copy"),
     },
     Workspace {
         id: "wks_stream",
@@ -47,6 +57,7 @@ const WORKSPACES: [Workspace; 4] = [
         branch: "stream-replies",
         title: "Stream a long reply",
         mode: ConversationMode::Native,
+        removal: Removal::Refused("workspace_partly_removed"),
     },
     Workspace {
         id: "wks_echo",
@@ -56,6 +67,7 @@ const WORKSPACES: [Workspace; 4] = [
         branch: "terminal-echo",
         title: "Echo in the terminal",
         mode: ConversationMode::Cli,
+        removal: Removal::Refused("workspace_holds_only_copy"),
     },
     Workspace {
         id: "wks_deploy",
@@ -65,6 +77,7 @@ const WORKSPACES: [Workspace; 4] = [
         branch: "deploy-checks",
         title: "Tidy the deploy checks",
         mode: ConversationMode::Native,
+        removal: Removal::Left("/Users/lervo/worktrees/shiflo/deploy-checks"),
     },
 ];
 
@@ -168,7 +181,7 @@ impl Core for InterfaceCore {
     async fn command(
         &self,
         command: &str,
-        _arguments: Map<String, Value>,
+        arguments: Map<String, Value>,
     ) -> Result<CommandOutcome, Failure> {
         let result = match command {
             "workspace.list" => {
@@ -186,13 +199,28 @@ impl Core for InterfaceCore {
                 { "projectId": "prj_interface_lervo", "name": "lervo" },
                 { "projectId": "prj_interface_shiflo", "name": "shiflo" },
             ] }),
-            // It removes nothing: it refuses as the Lervo core does when a folder may hold an only
-            // copy, so the refusal shows in the real window's header.
+            // Each workspace answers its removal in its own way, so every answer the interface
+            // words can be seen in the real window.
             "workspace.retire" => {
-                return Err(Failure {
-                    core_code: Some(REMOVAL_REFUSAL.to_owned()),
-                    ..Failure::new(FailureCode::ApplicationFailed)
-                });
+                let id = arguments.get("workspaceId").and_then(Value::as_str);
+                let workspace = WORKSPACES
+                    .iter()
+                    .find(|workspace| Some(workspace.id) == id)
+                    .ok_or(Failure::new(FailureCode::WorkspaceNotFound))?;
+                match workspace.removal {
+                    Removal::Refused(code) => {
+                        return Err(Failure {
+                            core_code: Some(code.to_owned()),
+                            ..Failure::new(FailureCode::ApplicationFailed)
+                        });
+                    }
+                    Removal::Left(path) => json!({
+                        "workspaceId": workspace.id,
+                        "worktree": "absent",
+                        "branch": "kept",
+                        "leftWorktrees": [{ "workspaceId": workspace.id, "path": path }],
+                    }),
+                }
             }
             _ => return Err(Failure::new(FailureCode::ApplicationFailed)),
         };
@@ -321,7 +349,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_removal_is_offered_and_refused_with_the_lervo_cores_code() {
+    async fn a_removal_is_offered_and_answered_as_each_workspace_says() {
         let core = InterfaceCore::new(Provider::Present);
         let listed = core.command("workspace.list", Map::new()).await;
         let offered = listed.is_ok_and(|outcome| {
@@ -330,11 +358,21 @@ mod tests {
                 .is_some_and(|commands| commands.contains(&json!("workspace.retire")))
         });
         assert!(offered);
-        let failure = core.command("workspace.retire", Map::new()).await.err();
-        assert_eq!(
-            failure.and_then(|failure| failure.core_code).as_deref(),
-            Some(REMOVAL_REFUSAL)
-        );
+        for workspace in WORKSPACES {
+            let named = Map::from_iter([("workspaceId".to_owned(), json!(workspace.id))]);
+            match (
+                core.command("workspace.retire", named).await,
+                workspace.removal,
+            ) {
+                (Err(failure), Removal::Refused(code)) => {
+                    assert_eq!(failure.core_code.as_deref(), Some(code));
+                }
+                (Ok(outcome), Removal::Left(path)) => {
+                    assert_eq!(outcome.result["leftWorktrees"][0]["path"], json!(path));
+                }
+                _ => panic!("{} answered another way", workspace.id),
+            }
+        }
     }
 
     #[tokio::test]
