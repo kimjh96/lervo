@@ -146,9 +146,7 @@ export async function recordObservedTerminalTurn(input: {
       (inspectedCommits === undefined ? undefined : Object.values(inspectedCommits)[0]) ??
       (await gitHeadRevision(checkout));
     const ownMarker = marker?.contextEventId === context.eventId ? marker : null;
-    const consultedPaths = [
-      ...new Set([...selected.map((item) => item.path), ...documents.map((item) => item.path)]),
-    ];
+    const consultedPaths = [...new Set([...selected, ...documents].map((item) => item.path))];
     const steps = await stopTurnSteps(input, ownMarker, transcriptEnd, checkout, consultedPaths);
     const loaded =
       (storage.writableEventSchemaVersion ?? 1) < knowledgeUseObservedEventSchemaVersion
