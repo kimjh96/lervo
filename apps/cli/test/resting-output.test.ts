@@ -123,6 +123,30 @@ describe("bounding what tools can make again in resting places (ADR-0888)", () =
     expect([...wrote.cleared, ...blind.cleared]).toEqual([]);
   });
 
+  it("keeps a directory whose mark was gone when it was looked at again", async () => {
+    let looks = 0;
+    const { port, cleared } = host(
+      { a: { outputs: { unmarked: 300, marked: 200 } } },
+      {
+        look: async () => ({
+          usedAt: 0,
+          marked: (looks++ === 0 ? ["unmarked", "marked"] : ["marked"]).map((path) => ({
+            worktree: "a",
+            path,
+          })),
+        }),
+      },
+    );
+    expect(await boundRestingOutput(port, LIMITS)).toEqual({
+      ...NONE,
+      before: 500,
+      after: 300,
+      cleared: 1,
+      failed: 1,
+    });
+    expect(cleared).toEqual(["a/marked"]);
+  });
+
   it("clears nothing when the process table does not read at all", async () => {
     const { port } = host(
       { a: { outputs: { x: 500 } } },
