@@ -9,9 +9,11 @@ import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { confirmDocumentFreshnessSuspicion } from "../../../packages/repository-knowledge/src/document-freshness-confirmation.js";
+import { readDocumentFreshnessUncheckedStore } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
 import { refreshRelationWeb } from "../../../packages/repository-knowledge/src/relation-web-refresh.js";
 import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
 
+import { freshnessNoticeAtCommit } from "../src/knowledge-freshness-gate.js";
 import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
 import {
   terminalEventDraft,
@@ -285,6 +287,86 @@ describe("ADR-0716 turn change at Stop", () => {
       "Lervo: docs/specs/runtime.md is still suspect (names src/runtime.ts); update it in this work or run lervo knowledge freshness confirm docs/specs/runtime.md.",
     );
     expect((await next("session-2")).additionalContext).not.toContain("still suspect");
+  });
+});
+
+describe("the commit gate's misses at Stop (pli_a46381fb)", () => {
+  /** A turn whose commits each miss the gate's check, as a check without time left records it. */
+  async function missingTurn() {
+    const repo = await repository();
+    const turn = await startTurn(repo.root);
+    const commit = async (path: string, content: string, ...more: string[]) => {
+      await repo.write(path, content);
+      repo.git("add", path);
+      await freshnessNoticeAtCommit({
+        workingDirectory: repo.root,
+        now: new Date(),
+        // Git could not list the paths, so the gate checks nothing.
+        listPaths: () => Promise.reject(new Error("no listing")),
+      });
+      repo.git("commit", "-q", "-m", `write ${path}`, ...more);
+      return repo.git("rev-parse", "HEAD");
+    };
+    const stop = async () => {
+      await freshnessBlockAtStop({
+        workingDirectory: repo.root,
+        providerSessionId: "session-1",
+        ...turn,
+        now: new Date(),
+      });
+      const store = await readDocumentFreshnessUncheckedStore(repo.root);
+      return { left: store.changes.map((miss) => miss.baseRevision), covered: store.coveredCount };
+    };
+    return { ...repo, start: repo.git("rev-parse", "HEAD"), commit, stop };
+  }
+
+  it("clears those of the branch it checked, an amended commit's included", async () => {
+    const turn = await missingTurn();
+    await turn.commit("src/runtime.ts", "one\n");
+    await turn.commit("src/other.ts", "two\n", "--amend");
+    await turn.commit("src/more.ts", "three\n");
+    expect(await turn.stop()).toEqual({ left: [], covered: 3 });
+  });
+
+  it("keeps that of a commit left on another branch", async () => {
+    const turn = await missingTurn();
+    await turn.commit("src/runtime.ts", "one\n");
+    turn.git("checkout", "-q", "-b", "side");
+    const fork = turn.git("rev-parse", "HEAD");
+    await turn.commit("src/other.ts", "side\n");
+    turn.git("checkout", "-q", "main");
+    expect(await turn.stop()).toEqual({ left: [fork], covered: 1 });
+  });
+
+  it("keeps both when a commit on each branch started at one commit", async () => {
+    const turn = await missingTurn();
+    turn.git("checkout", "-q", "-b", "side");
+    await turn.commit("src/other.ts", "side\n");
+    turn.git("checkout", "-q", "main");
+    await turn.commit("src/runtime.ts", "one\n");
+    expect(await turn.stop()).toEqual({ left: [turn.start, turn.start], covered: 0 });
+  });
+
+  it("keeps that of another branch when the turn only edited a file after it came back", async () => {
+    const turn = await missingTurn();
+    turn.git("checkout", "-q", "-b", "side");
+    await turn.commit("src/other.ts", "side\n");
+    turn.git("checkout", "-q", "main");
+    await turn.write("notes.txt", "a note\n");
+    expect(await turn.stop()).toEqual({ left: [turn.start], covered: 0 });
+  });
+
+  it("clears that of a resolved merge", async () => {
+    const turn = await missingTurn();
+    turn.git("checkout", "-q", "-b", "side");
+    await turn.write("src/runtime.ts", "side\n");
+    turn.git("commit", "-q", "-am", "side");
+    turn.git("checkout", "-q", "main");
+    await turn.write("src/runtime.ts", "main\n");
+    turn.git("commit", "-q", "-am", "main");
+    expect(() => turn.git("merge", "-q", "side")).toThrow();
+    await turn.commit("src/runtime.ts", "resolved\n");
+    expect(await turn.stop()).toEqual({ left: [], covered: 1 });
   });
 });
 

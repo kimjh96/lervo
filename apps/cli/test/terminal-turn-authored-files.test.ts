@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
 
-import { reflogCreated, turnAuthoredFiles } from "../src/terminal-turn-authored-files.js";
+import { createdCommits, turnAuthoredFiles } from "../src/terminal-turn-authored-files.js";
 
 const run = promisify(execFile);
 const roots: string[] = [];
@@ -64,8 +64,11 @@ async function repository() {
   return { root, preparedHead, beforeFiles, turnStartedAt: new Date() };
 }
 
-const createdInTurn = (input: Awaited<ReturnType<typeof repository>>) =>
-  reflogCreated(input.root, Math.floor(input.turnStartedAt.getTime() / 1000));
+async function createdInTurn(input: Awaited<ReturnType<typeof repository>>) {
+  const started = Math.floor(input.turnStartedAt.getTime() / 1000);
+  const created = await createdCommits(input.root, started, undefined);
+  return created && new Set(created.map((commit) => commit.hash));
+}
 
 async function authored(input: Awaited<ReturnType<typeof repository>>, head: string | null) {
   const afterFiles = await files(input.root);
@@ -191,10 +194,10 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
 
   it("reports its deadline, not unreadable history, when the reflog read is past it", async () => {
     const repo = await repository();
-    await expect(reflogCreated(repo.root, 0, performance.now() - 1)).rejects.toBeInstanceOf(
+    await expect(createdCommits(repo.root, 0, performance.now() - 1)).rejects.toBeInstanceOf(
       WorkDeadlineExceededError,
     );
-    expect(await reflogCreated(repo.root, 0)).toBeInstanceOf(Set);
+    expect(await createdCommits(repo.root, 0, undefined)).not.toBeNull();
   });
 
   it("binds every change, as before, when the checkout had no Git head", async () => {

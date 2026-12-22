@@ -225,13 +225,14 @@ export interface DocumentFreshnessUncheckedChange {
     | "staged_paths_unavailable";
   occurredAt: string;
   /**
-   * The revision the unchecked range starts at, for the resident: one record per start, which a
-   * later check that covers the range clears.
+   * Where the unchecked change starts. For the resident, its range: one record per start, which a
+   * later check that covers the range clears. For the commit gate, the commit HEAD was on, by which
+   * the turn end knows whether it checked the commit made from there.
    */
   baseRevision?: string;
   /** Which step failed, such as `policy` or `git_range`, so the reason says what to look at. */
   failedStep?: string;
-  /** The checkout a commit was made in, so the end of the turn that made it clears the record. */
+  /** The checkout a commit was made in; only a turn end there can have checked it. */
   checkoutDigest?: string;
 }
 
@@ -304,12 +305,19 @@ export async function readDocumentFreshnessUncheckedChanges(
 }
 
 /**
- * A resident range is known by its start. Commits and turns of two checkouts can start at one
- * revision, so each of those is known by its own change.
+ * A resident range is known by its start. Turns of two checkouts can start at one revision, so each
+ * is known by its own change. A commit's change names only its paths, which commits of two branches
+ * or checkouts can share, so it is known by where it was made too.
  */
 function uncheckedKey(change: DocumentFreshnessUncheckedChange): string {
-  const start = change.enforcementPoint === "resident" ? change.baseRevision : undefined;
-  return `${change.enforcementPoint}\u0000${start ?? change.changeDigest}`;
+  const { enforcementPoint, changeDigest, baseRevision, checkoutDigest } = change;
+  const known =
+    enforcementPoint === "resident"
+      ? [baseRevision ?? changeDigest]
+      : enforcementPoint === "commit_gate"
+        ? [changeDigest, checkoutDigest ?? "", baseRevision ?? ""]
+        : [changeDigest];
+  return [enforcementPoint, ...known].join("\u0000");
 }
 
 /**

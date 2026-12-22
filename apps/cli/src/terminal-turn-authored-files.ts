@@ -1,7 +1,11 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { stopPastDeadline, WorkDeadlineExceededError } from "@lervo/repository-knowledge";
+import {
+  stopPastDeadline,
+  WorkDeadlineExceededError,
+  type DocumentFreshnessTurnChange,
+} from "@lervo/repository-knowledge";
 
 import { pathsDifferingFromCommit } from "./terminal-commit-file-hashes.js";
 
@@ -64,7 +68,7 @@ const endSecond = (end: TurnEnd | undefined) =>
   end === undefined ? Number.POSITIVE_INFINITY : Math.floor(end.at.getTime() / 1000);
 
 /** A commit this checkout created since the turn began, and the commit HEAD was on before it. */
-interface CreatedCommit {
+export interface CreatedCommit {
   hash: string;
   previous: string | null;
   subject: string;
@@ -75,7 +79,7 @@ interface CreatedCommit {
  * when a rebase keeps author dates as commit dates. Null means the reflog cannot be read, and the
  * commit dates of unpublished commits decide alone.
  */
-async function createdCommits(
+export async function createdCommits(
   root: string,
   started: number,
   deadlineAt: number | undefined,
@@ -104,14 +108,25 @@ async function createdCommits(
   }
 }
 
-/** The hashes of the commits this checkout created since the turn began, or null when unreadable. */
-export async function reflogCreated(
-  root: string,
-  started: number,
-  deadlineAt?: number,
-): Promise<Set<string> | null> {
-  const created = await createdCommits(root, started, deadlineAt);
-  return created && new Set(created.map((commit) => commit.hash));
+const AMENDING_ENTRY = /^commit \(amend\)/u;
+
+/**
+ * Where HEAD was before each created commit. A commit the turn amended is held by the one that
+ * replaced it, so its start leads there.
+ */
+export function commitStarts(
+  created: readonly CreatedCommit[],
+): DocumentFreshnessTurnChange["commitStarts"] {
+  const heldBy = new Map<string, string>();
+  const starts = [];
+  // Newest first, so an amended commit's replacement is known before the commit itself.
+  for (const { hash, previous, subject } of created) {
+    if (previous === null) continue;
+    const commit = heldBy.get(hash) ?? hash;
+    if (AMENDING_ENTRY.test(subject)) heldBy.set(previous, commit);
+    starts.push({ from: previous, commit });
+  }
+  return starts;
 }
 
 /**

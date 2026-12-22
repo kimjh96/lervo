@@ -21,11 +21,14 @@ import {
 import {
   MAXIMUM_CHECKED_COMMITS,
   readDocumentFreshnessSuspicionSets,
-  clearDocumentFreshnessUncheckedChanges,
   recordDocumentFreshnessUncheckedChange,
   updateDocumentFreshnessSuspicionSets,
   type DocumentFreshnessUncheckedChange,
 } from "./document-freshness-suspicion-store.js";
+import {
+  clearMissesOfCheckedCommits,
+  type DocumentFreshnessCommitStart,
+} from "./document-freshness-commit-misses.js";
 import {
   documentFreshnessSuspicionsFor,
   type DocumentFreshnessSuspicion,
@@ -47,6 +50,11 @@ export interface DocumentFreshnessTurnChange {
   authoredPaths: readonly string[];
   /** The commits the turn created. */
   createdCommits: readonly string[];
+  /**
+   * Where HEAD was before each commit the checkout made during the turn, those on other branches
+   * included, so a commit gate's miss is matched to the commit that followed it.
+   */
+  commitStarts: readonly DocumentFreshnessCommitStart[];
 }
 
 export type DocumentFreshnessTurnEnd =
@@ -324,16 +332,13 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
     const result = await unchecked("store_unavailable");
     return { ...result, notice: [blockReason, result.notice].filter(Boolean).join("\n") };
   }
-  // The set holds the commits this turn made in this checkout as checked, so a gate that missed one
-  // of them left nothing open. A clear that fails keeps a record too many, never one too few.
-  await clearDocumentFreshnessUncheckedChanges(
-    stateRoot,
-    (missed) =>
-      missed.enforcementPoint === "commit_gate" &&
-      missed.checkoutDigest === input.checkoutDigest &&
-      Date.parse(missed.occurredAt) >= input.turnStartedAt.getTime() &&
-      Date.parse(missed.occurredAt) <= input.now.getTime(),
-  ).catch(() => undefined);
+  await clearMissesOfCheckedCommits(stateRoot, {
+    starts: input.change.commitStarts,
+    checked: new Set(set.checkedCommits),
+    checkoutDigest: input.checkoutDigest,
+    turnStartedAt: input.turnStartedAt,
+    now: input.now,
+  });
   return {
     status: "checked",
     suspicions,

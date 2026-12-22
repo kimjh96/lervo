@@ -134,6 +134,7 @@ it("starts no later step and records no set once the bound passes after any step
         headRevision: head,
         authoredPaths: ["src/runtime.ts"],
         createdCommits: [head],
+        commitStarts: [],
       },
       turnStartedAt,
       sessionDigest: "sha256:session",

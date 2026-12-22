@@ -148,6 +148,11 @@ export async function checkDocumentFreshnessAtCommit(input: {
   stateRoot?: string;
   /** Every path the commit may change; null when Git could not list them. */
   stagedPaths: readonly string[] | null;
+  /**
+   * The commit HEAD is on before this one, which a miss names so that the turn end clears it only
+   * after it checked the commit made from there. Absent when it could not be read.
+   */
+  startRevision?: string | undefined;
   now: Date;
   workId?: string | null;
   deadlineMs?: number;
@@ -176,6 +181,7 @@ export async function checkDocumentFreshnessAtCommit(input: {
       occurredAt: input.now.toISOString(),
       checkoutDigest,
       failedStep,
+      ...(input.startRevision === undefined ? {} : { baseRevision: input.startRevision }),
     }).catch(() => undefined);
     const line = documentFreshnessUncheckedNotice(SUBJECT, reasonCode);
     return {

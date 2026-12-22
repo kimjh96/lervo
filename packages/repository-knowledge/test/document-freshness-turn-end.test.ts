@@ -55,13 +55,22 @@ async function repository(files: Record<string, string>) {
   // The stored web describes the checkout before the turn.
   expect((await refreshRelationWeb(root, { commands: [], now })).status).toBe("current");
   const turnEnd = (
-    change: { authoredPaths: string[]; createdCommits: string[] },
+    change: {
+      authoredPaths: string[];
+      createdCommits: string[];
+      commitStarts?: { from: string; commit: string }[];
+    },
     record = true,
     turnStartedAt = new Date("2026-12-05T09:00:00.000Z"),
   ) =>
     checkDocumentFreshnessAtTurnEnd({
       root,
-      change: { baseRevision: base, headRevision: git("rev-parse", "HEAD"), ...change },
+      change: {
+        baseRevision: base,
+        headRevision: git("rev-parse", "HEAD"),
+        commitStarts: [],
+        ...change,
+      },
       turnStartedAt,
       sessionDigest: "sha256:session",
       checkoutDigest: "sha256:checkout",
@@ -208,6 +217,7 @@ describe("ADR-0716 turn end", () => {
       headRevision: code,
       authoredPaths: ["src/runtime.ts"],
       createdCommits: [code],
+      commitStarts: [{ from: repo.base, commit: code }],
     };
     const turn = {
       change,
@@ -267,6 +277,7 @@ describe("ADR-0716 turn end", () => {
           headRevision: code,
           authoredPaths: ["src/runtime.ts"],
           createdCommits: [code],
+          commitStarts: [{ from: repo.base, commit: code }],
         },
         turnStartedAt: new Date("2026-12-05T09:00:00.000Z"),
         checkoutDigest: "sha256:checkout",
@@ -288,6 +299,7 @@ describe("ADR-0716 turn end", () => {
         headRevision: code,
         authoredPaths: ["src/runtime.ts"],
         createdCommits: [code],
+        commitStarts: [{ from: repo.base, commit: code }],
       },
       turnStartedAt: new Date("2026-12-05T09:00:00.000Z"),
       sessionDigest: "sha256:session",
@@ -320,40 +332,76 @@ describe("ADR-0716 turn end", () => {
     ).toBe(repo.base);
   });
 
-  it("clears the misses of the commits it checked, counts them, and keeps every other miss (pli_a46381fb)", async () => {
+  it("clears only the misses of the commits it checked, and counts them (pli_a46381fb)", async () => {
     const repo = await repository(living);
     await repo.write("src/runtime.ts", "export const alive = false;\n");
     const code = repo.commit("change the runtime");
+    const during = "2026-12-05T09:30:00.000Z";
     const miss = (
       changeDigest: string,
-      occurredAt: string,
-      more: { checkoutDigest?: string; enforcementPoint?: "turn_end" } = {},
+      more: Partial<Parameters<typeof recordDocumentFreshnessUncheckedChange>[1]> = {},
     ) =>
       recordDocumentFreshnessUncheckedChange(repo.root, {
         enforcementPoint: "commit_gate",
         changeDigest,
         reasonCode: "deadline_exceeded",
-        occurredAt,
+        occurredAt: during,
         checkoutDigest: "sha256:checkout",
         ...more,
       });
-    const during = "2026-12-05T09:30:00.000Z";
-    await miss("sha256:this-turn", during);
-    await miss("sha256:before-the-turn", "2026-12-05T08:59:59.999Z");
-    await miss("sha256:other-checkout", during, { checkoutDigest: "sha256:other" });
-    await miss("sha256:other-turn", during, { enforcementPoint: "turn_end" });
-    const change = { authoredPaths: ["src/runtime.ts"], createdCommits: [code] };
+    const start = { baseRevision: repo.base };
+    const [side, shared] = ["a".repeat(40), "b".repeat(40)];
+    await miss("sha256:checked", start);
+    await miss("sha256:before-the-turn", { ...start, occurredAt: "2026-12-05T08:59:59.999Z" });
+    await miss("sha256:other-checkout", { ...start, checkoutDigest: "sha256:other" });
+    await miss("sha256:other-turn", { ...start, enforcementPoint: "turn_end" });
+    await miss("sha256:other-branch", { baseRevision: side });
+    // A commit checked and one left on another branch were both made from here.
+    await miss("sha256:shared-start", { baseRevision: shared });
+    await miss("sha256:no-start");
+    const change = {
+      authoredPaths: ["src/runtime.ts"],
+      createdCommits: [code],
+      commitStarts: [
+        { from: repo.base, commit: code },
+        { from: side, commit: "c".repeat(40) },
+        { from: shared, commit: "d".repeat(40) },
+        { from: shared, commit: code },
+      ],
+    };
     // A dry check records nothing, so it clears nothing either.
     await repo.turnEnd(change, false);
-    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toHaveLength(4);
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toHaveLength(7);
     expect((await repo.turnEnd(change)).status).toBe("checked");
     const store = await readDocumentFreshnessUncheckedStore(repo.root);
     expect(store.changes.map((item) => item.changeDigest)).toEqual([
       "sha256:before-the-turn",
       "sha256:other-checkout",
       "sha256:other-turn",
+      "sha256:other-branch",
+      "sha256:shared-start",
+      "sha256:no-start",
     ]);
     expect(store).toMatchObject({ coveredCount: 1, droppedCount: 0 });
+  });
+
+  it("keeps the misses of commits that change the same paths from two starts or checkouts", async () => {
+    const repo = await repository(living);
+    const miss = (baseRevision: string, checkoutDigest = "sha256:checkout") =>
+      recordDocumentFreshnessUncheckedChange(repo.root, {
+        enforcementPoint: "commit_gate",
+        changeDigest: "sha256:same-paths",
+        reasonCode: "deadline_exceeded",
+        occurredAt: now.toISOString(),
+        checkoutDigest,
+        baseRevision,
+      });
+    await miss("a".repeat(40));
+    await miss("b".repeat(40));
+    await miss("b".repeat(40), "sha256:other");
+    // The same commit tried again is one miss.
+    await miss("b".repeat(40));
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toHaveLength(3);
   });
 
   it("keeps the misses of two turns that started at one revision", async () => {

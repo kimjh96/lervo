@@ -27,7 +27,12 @@ import {
   readPreparedRepositorySnapshot,
   type PreparedRepositorySnapshot,
 } from "./terminal-prepared-snapshot.js";
-import { reflogCreated, turnAuthoredFiles, turnGit } from "./terminal-turn-authored-files.js";
+import {
+  commitStarts,
+  createdCommits,
+  turnAuthoredFiles,
+  turnGit,
+} from "./terminal-turn-authored-files.js";
 
 /** The turn end's own bound inside the `Stop` hook's budget. */
 const TURN_END_FRESHNESS_MS = 3_000;
@@ -68,17 +73,18 @@ export async function freshnessTurnChange(
     })
   ).trim();
   if (head === "") return null;
-  const created = await reflogCreated(
+  const created = await createdCommits(
     executionRoot,
     Math.floor(turnStartedAt.getTime() / 1000),
     deadlineAt,
   );
+  const createdHashes = new Set(created?.map((commit) => commit.hash));
   // Oldest first, so the base is the first created commit's parent.
   const commits = (await git(["rev-list", "--reverse", "--parents", head, "-n", "512"]))
     .split("\n")
     .filter(Boolean)
     .map((line) => line.split(" "))
-    .filter(([commit]) => created?.has(commit!) === true);
+    .filter(([commit]) => createdHashes.has(commit!));
   const candidates = new Set<string>();
   for (const [commit, ...parents] of commits) {
     if (parents.length !== 1) continue;
@@ -113,6 +119,7 @@ export async function freshnessTurnChange(
     headRevision: head,
     authoredPaths: authored.sort(),
     createdCommits: commits.map(([commit]) => commit!),
+    commitStarts: commitStarts(created ?? []),
   };
 }
 
