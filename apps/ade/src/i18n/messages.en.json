@@ -2179,6 +2179,10 @@
     "defaultMessage": "This workspace has uncommitted changes.",
     "description": "Removing refused because the workspace holds uncommitted changes or new files."
   },
+  "workspace.retire.failed.workspace_holds_only_copy": {
+    "defaultMessage": "Lervo could not keep everything here, such as a repository in an ignored folder. Move it out first. (workspace_holds_only_copy)",
+    "description": "Removing refused because the workspace holds something Lervo cannot keep a copy of: another repository in a folder Git ignores, an unfinished rebase or merge, or hidden changes. The code in parentheses stays as it is."
+  },
   "workspace.retire.failed.workspace_integration_pending": {
     "defaultMessage": "A change from this workspace is waiting to be integrated. Remove it after it integrates.",
     "description": "Removing refused because a sealed change from the workspace's conversation still waits for integration; nothing changed."
@@ -2196,8 +2200,8 @@
     "description": "The question in the header after the trash button; the worktree and, when merged, its branch leave."
   },
   "workspace.retire.questionWithChanges": {
-    "defaultMessage": "Remove it with its changes? Lervo keeps them, not ignored files, for up to 14 days.",
-    "description": "The question after Remove with changes: the core keeps a copy of the uncommitted changes, without ignored files, for up to 14 days and among the newest 10 copies, before it removes the worktree."
+    "defaultMessage": "Remove it with its changes? Lervo keeps them for up to 14 days.",
+    "description": "The question after Remove with changes: the core keeps a copy of the uncommitted changes for up to 14 days and among the newest 10 copies, before it removes the worktree."
   },
   "workspace.retire.withChanges": {
     "defaultMessage": "Remove with changes",

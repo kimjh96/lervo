@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c473e150086a41a53f45407d"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Removing a workspace now says when it may hold the only copy of something, such as another repository in an ignored folder, and removes nothing then."

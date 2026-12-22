@@ -1,6 +1,7 @@
-// What becomes of a finished conversation's worktree (ADR-0700, ADR-0703): it goes, it is left, or it
-// keeps the conversation open. Only two things are certain: what Git holds, and a directory the tool
-// that made it marked as its own. What is not certain is carried out and kept (ADR-0868), never
+// What becomes of a worktree that is to go, of a finished conversation (ADR-0700, ADR-0703) or of one
+// its owner removes (ADR-0867): it goes, it is left, or it keeps the conversation open. Only two
+// things are certain: what Git holds, and a directory the tool that made it marked as its own. What
+// is not certain is carried out and kept (ADR-0868), never
 // sorted by its name. It only reads, and it asks no remote.
 import { access } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -24,6 +25,12 @@ export type WorktreeState =
   | { readonly kind: "leave"; readonly reason: ConversationKeptReasonV1 }
   /** Not finished, or not known to be: the conversation stays open. */
   | { readonly kind: "open"; readonly reason: ConversationKeptReasonV1 };
+
+/**
+ * What an uncommitted change means: work that goes on, or, once its owner chose to remove the
+ * worktree with its changes, something a copy of its own keeps (`retired-workspace-changes.ts`).
+ */
+export type UncommittedChanges = "open" | "copied";
 
 /** Git's files for an operation that is still in progress. */
 const OPERATIONS = [
@@ -141,11 +148,15 @@ async function holdsHiddenChange(worktree: string): Promise<boolean> {
 }
 
 /** Whether work is still going on in the worktree, or that could not be told. */
-async function unfinished(worktree: string): Promise<ConversationKeptReasonV1 | null> {
+async function unfinished(
+  worktree: string,
+  uncommitted: UncommittedChanges,
+): Promise<ConversationKeptReasonV1 | null> {
   // No setting of the repository may hide a change here.
   const plain = ["-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"];
   const status = ["status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"];
-  if ((await runGit(worktree, [...plain, ...status])) !== "") return "uncommitted_changes";
+  if (uncommitted === "open" && (await runGit(worktree, [...plain, ...status])) !== "")
+    return "uncommitted_changes";
   const gitDirectory = await runGit(worktree, ["rev-parse", "--absolute-git-dir"]);
   const operations = await Promise.all(
     OPERATIONS.map((name) => exists(resolve(gitDirectory, name))),
@@ -175,8 +186,11 @@ async function uncertain(worktree: string): Promise<ConversationKeptReasonV1 | R
 }
 
 /** What becomes of the worktree now; what cannot be told never removes anything. */
-export async function worktreeState(worktree: string): Promise<WorktreeState> {
-  const open = await unfinished(worktree).catch(() => "not_checked" as const);
+export async function worktreeState(
+  worktree: string,
+  uncommitted: UncommittedChanges = "open",
+): Promise<WorktreeState> {
+  const open = await unfinished(worktree, uncommitted).catch(() => "not_checked" as const);
   if (open !== null) return { kind: "open", reason: open };
   const leave = await uncertain(worktree).catch(() => "not_checked" as const);
   return typeof leave === "string"

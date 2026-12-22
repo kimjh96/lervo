@@ -234,6 +234,10 @@ describe("what happens to a finished conversation's worktree (ADR-0700)", () => 
       git(nested, "init", "-q");
       commit(nested, "inside");
       expect(await worktreeState(worktree)).toEqual(leave("ignored_files"));
+      // Changes a copy keeps hide nothing else (ADR-0867).
+      await writeFile(resolve(worktree, "new.txt"), "new");
+      expect(await worktreeState(worktree)).toEqual(open("uncommitted_changes"));
+      expect(await worktreeState(worktree, "copied")).toEqual(leave("ignored_files"));
     },
   );
 
