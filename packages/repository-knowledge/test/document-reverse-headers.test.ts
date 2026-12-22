@@ -268,16 +268,25 @@ describe("reverse header edit plan", () => {
         declarations: [],
       }),
     ).toEqual({ status: "skipped", reason: "self_check_failed" });
-    // A line that would push the record past the documentation bound is not written.
+  });
+
+  it("writes into a record at the documentation bound, which does not count the lines (ADR-0876)", () => {
+    const declarations = [declare("amended", "docs/decisions/0003-amend.md", "0003")];
     const long = `# ADR-0009\n\nStatus: \`accepted\`\n\n## Context\n\n${"y".repeat(16_330)}\n`;
     expect(Buffer.byteLength(long)).toBeLessThanOrEqual(16_384);
-    expect(
-      planReverseHeaderEdit({ path: "docs/decisions/0009-loose.md", content: long, declarations }),
-    ).toEqual({ status: "skipped", reason: "document_bound" });
+    expect(planned("docs/decisions/0009-loose.md", long, declarations)).toBe(
+      long.replace(
+        "Status: `accepted`\n",
+        "Status: `accepted`\nAmended by: [ADR-0003](0003-amend.md)\n",
+      ),
+    );
     const tall = `# ADR-0009\n\nStatus: \`accepted\`\n\n## Context\n${"z\n".repeat(234)}`;
-    expect(
-      planReverseHeaderEdit({ path: "docs/decisions/0009-loose.md", content: tall, declarations }),
-    ).toEqual({ status: "skipped", reason: "document_bound" });
+    expect(planned("docs/decisions/0009-loose.md", tall, declarations)).toBe(
+      tall.replace(
+        "Status: `accepted`\n",
+        "Status: `accepted`\nAmended by: [ADR-0003](0003-amend.md)\n",
+      ),
+    );
   });
 
   it("writes into a document already past the bound, which the documentation check does not bound", () => {
