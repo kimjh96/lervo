@@ -13,7 +13,6 @@ import {
   enqueueTerminalSkillTurn,
   readRepositoryKnowledgeJobAdmission,
 } from "@lervo/repository-knowledge-runtime";
-import type { EventEnvelope } from "@lervo/schemas";
 
 import { detachedRunFailureCode } from "./detached-run-failures.js";
 import { terminalEventDraft } from "./terminal-event-coordinates.js";
@@ -23,12 +22,17 @@ import { appendTerminalRepositoryChange } from "./terminal-repository-change.js"
 import { gitHeadRevision } from "./terminal-repository-revision.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
-import { recordSettledTurnGovernance } from "./terminal-settled-turn-governance.js";
+import {
+  recordSettledTurnGovernance,
+  settledTurnChangedPaths,
+} from "./terminal-settled-turn-governance.js";
 import { preparedTurnExpectationFromContext } from "./terminal-turn-observation.js";
 import {
   listTerminalTurnSettlements,
   removeTerminalTurnSettlement,
+  rewriteTerminalTurnSettlement,
   settledTerminalTurnEventId,
+  type OwedTurnCheck,
   type TerminalTurnSettlementRequest,
 } from "./terminal-turn-settlement.js";
 import {
@@ -46,19 +50,23 @@ import { verifiedCurrentWorkstream } from "./workstream-services.js";
  * whether it recorded one. The repository revisions and change come from the two prepared
  * snapshots, so they do not move with what the next turn does meanwhile. `lifecycleStatus` is the
  * only part that reads live state: the lifecycle observed when the turn was settled.
+ *
+ * The check the turn owes goes through `keepOwedCheck` before the turn is recorded, so an attempt
+ * that finds the turn recorded knows from its request alone whether the check is still to do.
  */
 async function settleTurn(
   root: string,
   storage: ProjectStorage,
   request: TerminalTurnSettlementRequest,
   now: Date,
+  keepOwedCheck: (owedCheck: OwedTurnCheck) => Promise<void>,
 ): Promise<boolean> {
   const eventId = settledTerminalTurnEventId(request.contextEventId);
   const context = storage.events.get(request.contextEventId);
   if (context === null || context.type !== "terminal.context.prepared") return false;
-  const recorded = storage.events.get(eventId);
-  if (recorded !== null) {
-    await retrySettledTurnGovernance(root, storage, request, context, recorded, now);
+  if (storage.events.get(eventId) !== null) {
+    if (request.owedCheck !== undefined)
+      await recordSettledTurnGovernance({ root, storage, request, context, ...request.owedCheck });
     return false;
   }
   if (terminalTurnAlreadyObserved(storage, context)) return false;
@@ -109,6 +117,19 @@ async function settleTurn(
       typeof payload.providerTurnDigest === "string" ? payload.providerTurnDigest : null,
   };
   const selected = selectedTerminalDocuments(storage.events, context);
+  const owedCheck =
+    changed && before !== null && after !== null
+      ? {
+          changedPaths: await settledTurnChangedPaths({
+            request,
+            context,
+            before,
+            after,
+            endedAt: turnEndedAt(request, now),
+          }),
+        }
+      : null;
+  if (owedCheck !== null) await keepOwedCheck(owedCheck);
   const binding = expectation.workspaceBinding;
   storage.events.transact((transaction) => {
     transaction.append({
@@ -175,57 +196,14 @@ async function settleTurn(
     enqueuedAt: occurredAt,
   });
   // Last, so a check that fails and is retried never costs the turn its own record.
-  if (changed && before !== null && after !== null)
-    await recordSettledTurnGovernance({
-      root,
-      storage,
-      request,
-      context,
-      before,
-      after,
-      endedAt: turnEndedAt(request, now),
-    });
+  if (owedCheck !== null)
+    await recordSettledTurnGovernance({ root, storage, request, context, ...owedCheck });
   return true;
 }
 
 /** A turn whose end the worker captures itself ended, for its check, at that capture. */
 function turnEndedAt(request: TerminalTurnSettlementRequest, now: Date): Date {
   return request.afterObservationId === null ? now : new Date(request.requestedAt);
-}
-
-/**
- * The check of a turn an earlier attempt already recorded, when that attempt failed after the
- * record. A turn whose change was not observed has none to check. The end a retry reads must be
- * the one the record names; a checkout that moved on since is a failure, never another change.
- */
-async function retrySettledTurnGovernance(
-  root: string,
-  storage: ProjectStorage,
-  request: TerminalTurnSettlementRequest,
-  context: EventEnvelope,
-  recorded: EventEnvelope,
-  now: Date,
-): Promise<void> {
-  const { repositoryChanged, repositoryRevisionAfter } = recorded.payload as Record<
-    string,
-    unknown
-  >;
-  const { observationId } = context.payload as Record<string, unknown>;
-  if (repositoryChanged !== true || typeof observationId !== "string") return;
-  const before = await readPreparedRepositorySnapshot(request.executionRoot, observationId);
-  const after = await settledTurnEndSnapshot(request);
-  if (before === null || after === null) return;
-  if (after.revision !== repositoryRevisionAfter)
-    throw new Error("The checkout no longer holds what the settled turn left.");
-  await recordSettledTurnGovernance({
-    root,
-    storage,
-    request,
-    context,
-    before,
-    after,
-    endedAt: turnEndedAt(request, now),
-  });
 }
 
 /** The snapshot the next prompt took, or for a session start, the checkout as it is now. */
@@ -290,12 +268,17 @@ async function settleAsTheWorker(root: string, now: () => Date): Promise<number 
       }
       let failed: string | null = null;
       for (const request of requests) {
+        let kept = request;
         try {
-          if (await settleTurn(root, storage, request, now())) settled += 1;
+          const recorded = await settleTurn(root, storage, request, now(), async (owedCheck) => {
+            kept = { ...request, owedCheck };
+            await rewriteTerminalTurnSettlement(root, kept);
+          });
+          if (recorded) settled += 1;
           await removeTerminalTurnSettlement(root, request.contextEventId);
         } catch (error) {
           failed = detachedRunFailureCode(error);
-          await recordTerminalTurnSettlementFailure(root, request);
+          await recordTerminalTurnSettlementFailure(root, kept);
         }
       }
       await terminalTurnSettlementFailures.keep(root, "request", failed, now());
