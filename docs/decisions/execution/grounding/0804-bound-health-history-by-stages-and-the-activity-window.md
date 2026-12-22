@@ -28,11 +28,11 @@ A stop opens on a stopped state, and it closes when its obligation leaves that s
 
 A full read uses the store's newest-first pages when the store has them:
 
-1. It reads activity back from the head and stops at the first event older than the window.
+1. It reads activity back from the head in pages of 1,000 and stops at the first page that holds no event inside the window. One older event does not end the read, because activity is not stored in time order: a turn settled late, such as one that expired, is stored with its own earlier time.
 2. It reads stage records forward by their type index up to that head and folds them.
 3. It continues forward from the head, as an incremental read does, so events appended during the read are included.
 
-Each of the first two steps has its own 250,000-event scan bound, so a busy window cannot leave the stop ledger partial, and many stage records cannot leave Find partial. The stage step has no time limit, because the longest stop can start at any time. At 150 records a day its bound is about four and a half years away. A store without newest-first pages is still read forward under one bound shared by both kinds. If that read reaches the bound, both parts are partial.
+Each of the first two steps has its own 250,000-event scan bound (the first reads one page more, to see the page that ends a window just under the bound), so a busy window cannot leave the stop ledger partial, and many stage records cannot leave Find partial. The stage step has no time limit, because the longest stop can start at any time. At 150 records a day its bound is about four and a half years away. A store without newest-first pages is still read forward under one bound shared by both kinds. If that read reaches the bound, both parts are partial.
 
 The incremental read from ADR-0599 caches the ledger and the activity only when both parts are complete. A resumed read folds into a copy of the ledger, so a history returned earlier does not change. Activity and closed stops that leave the window between reads also leave the cache.
 
@@ -40,7 +40,7 @@ Resumed reads add up, so the bound on one scan does not bound what they keep. Th
 
 ## Failure meaning and privacy
 
-No event or state is added. `event_history_unavailable_or_bounded` still means that the read failed or a bound was reached. It now applies only to the measures that read the partial part. Activity is appended in time order. If an event carries an older time than events stored before it, the backward read ends the window there. This can drop activity near the window's start. It never adds activity from outside the window. A pending stage record is folded after records read later if those carry an earlier time. This happens only when the writer's clock runs backward. The ledger and the reduced activity keep only obligation identifiers, states, failure codes, counts and times. Less payload stays in memory than before.
+No event or state is added. `event_history_unavailable_or_bounded` still means that the read failed or a bound was reached. It now applies only to the measures that read the partial part. The backward read loses activity only when at least 1,000 activity events in a row are dated before the window and an earlier-stored one is inside it. The history then still reads as complete. On 2026-12-22, over this repository's 39,997 activity records and 2,399 window starts, ending at the first older event lost up to 46 records at 56 starts, and ending at the first older page lost none. The latest record was stored 7.2 hours after a newer one. It never adds activity from outside the window. A pending stage record is folded after records read later if those carry an earlier time. This happens only when the writer's clock runs backward. The ledger and the reduced activity keep only obligation identifiers, states, failure codes, counts and times. Less payload stays in memory than before.
 
 ## Consequences
 
@@ -50,8 +50,10 @@ No event or state is added. `event_history_unavailable_or_bounded` still means t
 
 ## Verification
 
-- `apps/cli/test/repository-health-events.test.ts`, "reads activity back only to the window, however old the store is". A store holding 250,000 old turns, recent activity and one stop yields a complete history with one newest-first page. A forward-only store with the same events reaches the scan bound and yields a partial history in both parts.
+- `apps/cli/test/repository-health-events.test.ts`, "reads activity back only to the window, however old the store is". A store holding 250,000 old turns, recent activity and one stop yields a complete history with two newest-first pages. A forward-only store with the same events reaches the scan bound and yields a partial history in both parts.
 - The same file, "equals the forward read of a store whose activity is in time order". Both reads return the same ledger and activity. A new failure reason closes one stop and opens the next, and both are kept.
+- The same file, "reads past a record dated before the window that was stored late". 999 older records stored late do not hide the turn stored before them, and the read equals the forward one.
+- The same file, "calls a window whole just under the bound and partial at it, with older records before it", and "calls the ledger partial when a full read reaches the bound on stage records".
 - The same file, "keeps stage history whole past the old 10,000 bound and judges each part alone". With 12,001 stage records, the ledger is complete and keeps the open stop. With more window activity than the scan bound, only the activity is partial.
 - The same file, "folds a stage record dated after the read once the clock reaches it".
 - `apps/cli/test/repository-health-projection.test.ts`, "measures Find and the longest stop past more stage records than the old 10,000 bound". With 12,002 stage records and recent turns, both measures have values.

@@ -133,10 +133,10 @@ checked); see lervo knowledge convergence status.`
   The first two findings are gaps. A summary older than one day, or a failed
   rebuild, is unknown. This measure never invokes lint.
 - **Find:** the reader folds every stage record into a stop ledger of open stops
-  and the longest closed one, and keeps every per-turn activity record of the
+  and every stop that closed in the last eight days, and keeps every per-turn activity record of the
   last eight days in a reduced form. Each part has its own completeness, and
   Find reads only the activity's. A full read pages activity back from the head
-  only to the window start, so the 250,000-event scan bound follows the window,
+  until a whole page is older than the window, so the 250,000-event scan bound follows the window,
   not the store's age; overflow or failed reads are unknown ([ADR-0804](../../../decisions/execution/grounding/0804-bound-health-history-by-stages-and-the-activity-window.md)). It establishes recorded last injection, seven-day
   reference/preparation counts, and terminal turns with selected documents and
   path citations. Either managed injection with references or terminal selection

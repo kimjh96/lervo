@@ -93,8 +93,8 @@ describe("full health history read (ADR-0804)", () => {
       "terminal.turn.observed",
       "terminal.context.prepared",
     ]);
-    // One newest-first page reaches the window start; a forward-only store hits the scan bound.
-    expect(events.backward).toHaveLength(1);
+    // The second newest-first page is all older and ends the read; a forward-only store hits the bound.
+    expect(events.backward).toHaveLength(2);
     const forward = readHealthEventHistory(store(stored, { newestFirst: false }), now);
     expect([forward.stagesComplete, forward.activityComplete]).toEqual([false, false]);
   });
@@ -139,6 +139,55 @@ describe("full health history read (ADR-0804)", () => {
       "2026-11-18T00:00:00Z",
     ]);
   });
+
+  // Orin on #1623: a turn recorded late, dated just before the window, ended the read and hid the
+  // turn before it that had shown the stop.
+  it("reads past a record dated before the window that was stored late", () => {
+    const now = new Date("2026-11-20T00:00:00Z");
+    const stored = [
+      event("terminal.context.prepared", 1, "2026-11-12T02:00:00Z"),
+      ...Array.from({ length: 999 }, (_, index) =>
+        event("terminal.turn.observed", index + 2, "2026-11-11T23:00:00Z"),
+      ),
+      event("terminal.turn.observed", 1_001, "2026-11-13T00:00:00Z"),
+    ];
+    const history = readHealthEventHistory(store(stored), now);
+    expect(history).toEqual(readHealthEventHistory(store(stored, { newestFirst: false }), now));
+    expect(history.activity.map((item) => item.occurredAt)).toEqual([
+      "2026-11-12T02:00:00Z",
+      "2026-11-13T00:00:00Z",
+    ]);
+  });
+
+  it("calls a window whole just under the bound and partial at it, with older records before it", () => {
+    const now = new Date("2026-11-20T00:00:00Z");
+    const older = Array.from({ length: 2_000 }, (_, index) =>
+      event("terminal.turn.observed", index + 1, "2026-09-01T00:00:00Z"),
+    );
+    const read = (count: number) => {
+      const turns = Array.from({ length: count }, (_, index) =>
+        event("terminal.turn.observed", 2_001 + index, "2026-11-19T00:00:00Z"),
+      );
+      const history = readHealthEventHistory(store([...older, ...turns]), now);
+      return [history.activityComplete, history.activity.length];
+    };
+    expect(read(249_999)).toEqual([true, 249_999]);
+    expect(read(250_000)).toEqual([false, 250_000]);
+  }, 60_000);
+
+  it("calls the ledger partial when a full read reaches the bound on stage records", () => {
+    const now = new Date("2026-11-20T00:00:00Z");
+    const read = (count: number) => {
+      const stages = Array.from({ length: count }, (_, index) =>
+        stage(index + 1, "2026-11-19T00:00:00Z", "waiting_review"),
+      );
+      const turn = event("terminal.turn.observed", count + 1, "2026-11-19T01:00:00Z");
+      const history = readHealthEventHistory(store([...stages, turn]), now);
+      return [history.stagesComplete, history.activityComplete];
+    };
+    expect(read(249_999)).toEqual([true, true]);
+    expect(read(250_000)).toEqual([false, true]);
+  }, 60_000);
 
   it("keeps stage history whole past the old 10,000 bound and judges each part alone", () => {
     const now = new Date("2026-11-20T00:00:00Z");

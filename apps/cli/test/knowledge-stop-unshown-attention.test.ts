@@ -115,6 +115,28 @@ describe("knowledge stops that ended unshown (ADR-0852 decision 7)", () => {
     expect(unshownEndedStops(read(stops.slice(0, 3)), now)).toEqual([]);
   });
 
+  // Orin on #1623: the full read ended at the turn stored late and reported this shown stop to the owner.
+  it("raises none for a shown stop when a turn dated before the window was stored after it", () => {
+    const stored = [
+      stage(1, "2026-10-22T01:00:00Z", "one"),
+      turn(2, "2026-10-22T02:00:00Z", 27, true),
+      turn(3, "2026-10-21T23:00:00Z", 27, false),
+      turn(4, "2026-10-23T00:00:00Z", 27, false),
+      stage(5, "2026-10-23T12:00:00Z", "one", "current"),
+    ];
+    const history = readHealthEventHistory(
+      {
+        list: ({ afterSeq = 0, types } = {}) =>
+          stored.filter((item) => item.seq > afterSeq && types?.includes(item.type)),
+        listNewestFirst: ({ types, beforeSeq = Number.MAX_SAFE_INTEGER }) =>
+          stored.filter((item) => item.seq < beforeSeq && types.includes(item.type)).reverse(),
+      },
+      now,
+    );
+    expect(history.stops.closed).toHaveLength(1);
+    expect(unshownEndedStops(history, now)).toEqual([]);
+  });
+
   it("drops windows that ended more than seven days ago from the file", async () => {
     const history = read(stops);
     const directory = await root();

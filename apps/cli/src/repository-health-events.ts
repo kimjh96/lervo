@@ -18,6 +18,7 @@ const TYPES = [...ACTIVITY_TYPES, ...STAGE_TYPES];
 export const HEALTH_ACTIVITY_WINDOW_MS = 8 * 86_400_000;
 /** One read's bound on each kind of record it scans, and on what a history keeps of each. */
 const MAXIMUM_SCANNED = 250_000;
+const PAGE = 1_000;
 const STOPPED = new Set([
   "waiting_review",
   "waiting_authority",
@@ -146,8 +147,8 @@ export function readHealthEventHistory(
  * ADR-0804: with newest-first pages, activity is read back from the head only until it leaves the
  * window, and stage records forward by their type index up to the same event, each under its own
  * scan bound, so the scan follows the window and the stage count rather than the store's age. The
- * forward scan then adds what arrived meanwhile. Activity is appended in time order, so the first
- * older event ends the window.
+ * forward scan then adds what arrived meanwhile. Activity is not stored in time order (a turn settled
+ * late keeps its own time), so only a whole page older than the window ends it, never one record.
  */
 function fullHealthScan(events: HistoryEvents, now: Date): HistoryScan {
   if (events.listNewestFirst === undefined)
@@ -158,25 +159,23 @@ function fullHealthScan(events: HistoryEvents, now: Date): HistoryScan {
   let beforeSeq: number | undefined;
   let scanned = 0;
   let reachedStart = false;
-  while (!reachedStart && scanned < MAXIMUM_SCANNED) {
+  // One page past the bound, so a window that holds just under it still sees the page that ends it.
+  while (!reachedStart && scanned < MAXIMUM_SCANNED + PAGE) {
     const page = events.listNewestFirst({
       types: ACTIVITY_TYPES,
-      limit: Math.min(1_000, MAXIMUM_SCANNED - scanned),
+      limit: PAGE,
       ...(beforeSeq === undefined ? {} : { beforeSeq }),
     });
-    if (page.length === 0) reachedStart = true;
+    reachedStart = true;
     for (const event of page) {
       scanned += 1;
       if (beforeSeq !== undefined && event.seq >= beforeSeq)
         throw new Error("Health event history did not advance.");
       beforeSeq = event.seq;
       head ??= { eventId: event.eventId, seq: event.seq };
-      const at = Date.parse(event.occurredAt);
-      if (at < activityStart) {
-        reachedStart = true;
-        break;
-      }
-      if (!Number.isNaN(at)) history.activity.push(healthActivity(event));
+      if (!(Date.parse(event.occurredAt) >= activityStart)) continue;
+      reachedStart = false;
+      history.activity.push(healthActivity(event));
     }
   }
   if (head === null) return scanHealthEvents(events, history, null, now);
@@ -191,7 +190,7 @@ function fullHealthScan(events: HistoryEvents, now: Date): HistoryScan {
     }
     const page = events.list({
       afterSeq,
-      limit: Math.min(1_000, MAXIMUM_SCANNED - stages),
+      limit: Math.min(PAGE, MAXIMUM_SCANNED - stages),
       types: STAGE_TYPES,
     });
     const below = page.filter((event) => event.seq < head.seq);
@@ -233,7 +232,7 @@ function scanHealthEvents(
   while (scanned < MAXIMUM_SCANNED) {
     const page = events.list({
       afterSeq,
-      limit: Math.min(1_000, MAXIMUM_SCANNED - scanned),
+      limit: Math.min(PAGE, MAXIMUM_SCANNED - scanned),
       types: TYPES,
     });
     if (page.length === 0) return { history: history(true), anchor: last };
