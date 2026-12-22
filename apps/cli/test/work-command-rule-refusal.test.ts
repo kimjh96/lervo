@@ -325,7 +325,7 @@ describe("lervo work refuses a move an owner rule denies (ADR-0743, work_record)
     });
   });
 
-  it("gives no approval of a commit until it judges the rule its change reaches (ADR-0889)", async () => {
+  it("gives no approval of a commit until it judges the rule its change reaches (ADR-0890)", async () => {
     const at = await setup();
     await at.deny("review=the reviewer reads the diff");
     const parser = await at.run(at.juno, "assign", "--to", at.claude, ...work("Write the parser"));

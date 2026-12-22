@@ -1,6 +1,6 @@
 // ADR-0743, the `review` and `work_record` points: the owner rule results a `lervo work` move leaves
 // for the day's report. A reviewer's verdict names the rules it judged, and an approval must judge
-// each one its change reaches (ADR-0889); a move a `work_record` denial let pass keeps the rules
+// each one its change reaches (ADR-0890); a move a `work_record` denial let pass keeps the rules
 // that name it. Each is recorded only once the move is written, so a move that is refused or
 // changed meanwhile counts nothing, and a result that cannot be recorded is said, never dropped
 // unseen.
@@ -151,7 +151,7 @@ async function refuseFalseEvidence(
 
 /**
  * The `review` results of a verdict, checked before anything is written. An approval of a commit
- * judges every rule with a `review` point that the change reaches (ADR-0889); any other verdict
+ * judges every rule with a `review` point that the change reaches (ADR-0890); any other verdict
  * judges the rules it names. Rules, a change, or a line that cannot be read refuse the verdict with
  * the reason, never pass it unchecked (owner rule `rule_71ba2fb394f82b0827829cd2`).
  */

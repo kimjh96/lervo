@@ -1,4 +1,4 @@
-// ADR-0889: what a requester's call says of the owner rules a review judged, read back from the
+// ADR-0890: what a requester's call says of the owner rules a review judged, read back from the
 // day's point results. A review that recorded none, and a record that does not read, are said, so
 // an approval never looks judged on rules nobody named.
 import type { WorkRecord } from "@lervo/repository-knowledge";

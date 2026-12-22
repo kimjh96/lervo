@@ -187,7 +187,7 @@ export interface WorkRoomPorts {
    */
   ownerWords?(root: string, origin: string): Promise<OriginWords>;
   /**
-   * ADR-0889: the owner rules a review's verdict judged; absent where nothing reads them, so a call
+   * ADR-0890: the owner rules a review's verdict judged; absent where nothing reads them, so a call
    * says they are unknown.
    */
   reviewRules?(

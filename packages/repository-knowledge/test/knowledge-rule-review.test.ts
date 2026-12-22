@@ -20,7 +20,7 @@ const rule = (
 const reached = (rules: KnowledgeRuleReviewRule[], paths: string[]) =>
   knowledgeRulesReviewReaches(knowledgeRuleReviewPoints(rules), paths).map(({ ruleId }) => ruleId);
 
-describe("which owner rules a review judges (ADR-0889)", () => {
+describe("which owner rules a review judges (ADR-0890)", () => {
   it("takes only a rule with a review point, with that point's check", () => {
     const rules = [
       rule("none", {}, null),
