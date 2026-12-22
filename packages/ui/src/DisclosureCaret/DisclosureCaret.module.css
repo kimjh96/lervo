@@ -11,14 +11,8 @@
 }
 
 /* Closed toward the line's end. */
-.caret[data-turn^="end-"]:not([data-open]) {
+.caret[data-turn="end-down"]:not([data-open]) {
   transform: rotate(-90deg);
-}
-
-/* Open toward what opens above: from the end it turns on through a quarter, from down through a
-   half, each the short way. */
-.caret[data-turn="end-up"][data-open] {
-  transform: rotate(-180deg);
 }
 
 .caret[data-turn="down-up"][data-open] {

@@ -37,7 +37,7 @@ export async function fixture(
   await mkdir(resolve(root, "docs/specs"), { recursive: true });
   await writeFile(
     resolve(root, "AGENTS.md"),
-    "# Repository instructions\n\nKeep runtime requirements and user-owned content unchanged.\n",
+    "# Repository instructions\n\nKeep runtime requirements and user-owned content unchanged.\n\nRuntime requirements: [runtime](docs/specs/runtime.md).\n",
   );
   await writeFile(
     resolve(root, "README.md"),
