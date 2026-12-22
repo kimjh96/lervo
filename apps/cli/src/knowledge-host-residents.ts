@@ -21,6 +21,7 @@ import {
   startAutonomousKnowledgeWorker,
   type HostKnowledgeResidentLock,
   type HostResidentRepository,
+  type ResidentFailureSubject,
 } from "@lervo/repository-knowledge-runtime";
 
 import {
@@ -67,7 +68,7 @@ export function startHostKnowledgeResidents(input: {
   launch?: "service" | "manual";
   /** `cost` holds counts, scope names, and timings only; it carries no path or argument. */
   onCycle?: (root: string, result: unknown, cost: unknown) => void;
-  onFailure: (root: string, error: unknown) => void;
+  onFailure: (root: string, error: unknown, subject?: ResidentFailureSubject) => void;
   scanMilliseconds?: number;
   activate?: (root: string) => Promise<LocalEventWriterActivation>;
   now?: () => Date;
@@ -130,7 +131,7 @@ export function startHostKnowledgeResidents(input: {
       keepLocalBase: localBaseKeeper(storage.paths.repositoryRoot),
       refreshHealth: () => prefetchResidentProjections(root),
       onCycle: (result, cost) => input.onCycle?.(root, result, cost),
-      onFailure: (error) => input.onFailure(root, error),
+      onFailure: (error, subject) => input.onFailure(root, error, subject),
     });
     residents.set(root, { storage, stop });
   };

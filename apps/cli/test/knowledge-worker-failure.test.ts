@@ -59,6 +59,17 @@ it("says why Git ignored paths were unavailable instead of the bare code", () =>
   );
 });
 
+it("names a failed health refresh as itself, not as failed convergence", () => {
+  expect(
+    knowledgeWorkerFailureLine(
+      { code: "git_ignored_paths_unavailable" },
+      "/work/repo",
+      stamp,
+      "health_refresh",
+    ),
+  ).toBe(`${lead}Repository health refresh failed in /work/repo: git_ignored_paths_unavailable\n`);
+});
+
 it("keeps native errors and invalid codes code-only", () => {
   expect(
     knowledgeWorkerFailureLine(
