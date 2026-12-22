@@ -14,8 +14,12 @@ import type { RoomContext } from "./room-delivery.js";
 import { callMessage, nameOf } from "./work-call-message.js";
 import { workCallText } from "./work-call-text.js";
 import { approvedCommitsOf } from "./work-landed.js";
+import { questionsTold } from "./work-answer-words.js";
 import type { LookContexts } from "./work-look-contexts.js";
+import { wordsBeforeClose } from "./work-closed-words.js";
 import { keptWordsFor } from "./work-move-words.js";
+import type { OriginWords } from "./work-origin-words.js";
+import { originsOf, originWordsText } from "./work-origin-words-text.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { resultCommits } from "./work-room-records.js";
 import type { TurnWords } from "./work-room-words.js";
@@ -54,10 +58,27 @@ function runWaitOutput(root: string, ledger: WorkLedger, itemId: string): string
 /** Says each call: it reads the record, the words kept for it, and whether their turn still runs. */
 export class CallTexts {
   constructor(
-    private readonly ports: Pick<WorkRoomPorts, "runs" | "reasons" | "lastMessage" | "landed">,
+    private readonly ports: Pick<
+      WorkRoomPorts,
+      "runs" | "reasons" | "lastMessage" | "landed" | "ownerWords"
+    >,
     /** The last words of the turns that made changes, as this process heard them end. */
     private readonly words: Pick<TurnWords, "of" | "writers">,
   ) {}
+
+  /** ADR-0882: the owner's words the records come from, as text; null when none names a message. */
+  private async ownerWordsOf(root: string, records: readonly WorkRecord[]): Promise<string | null> {
+    const { shown, left } = originsOf(records);
+    const read = this.ports.ownerWords;
+    const words = await Promise.all(
+      shown.map((origin): Promise<OriginWords> =>
+        read === undefined
+          ? Promise.resolve({ origin, unknown: "owner_words_unread", unreadable: 0 })
+          : read(root, origin),
+      ),
+    );
+    return originWordsText(words, left);
+  }
 
   /**
    * The text of the call, with who sent its words; the session still writing while the turn or
@@ -66,7 +87,10 @@ export class CallTexts {
   async of(at: CallAt): Promise<CallMade | StillWriting> {
     const { root, ledger, call, context, opening, sessions, contexts } = at;
     const record = ledger.records.get(call.itemId)!;
-    const kept = this.words.of(ledger, record, call.agent);
+    const exchanges = (await this.ports.reasons?.(call.itemId)) ?? [];
+    // Lervo's move from a closed conversation says nothing: the words before it are the call's.
+    const kept =
+      this.words.of(ledger, record, call.agent) ?? wordsBeforeClose(ledger, record, exchanges);
     const by = kept?.by ?? ledger.causedBy.get(call.itemId);
     const causing = by === undefined ? null : await sessionOf(contexts, by);
     // The ledger notes a change time with every record it holds, from the event or else the record's
@@ -87,10 +111,9 @@ export class CallTexts {
     }
     const shown = shownResults(ledger, record);
     const called = ledger.called.get(call.itemId) ?? 0;
-    const exchanges = (await this.ports.reasons?.(call.itemId)) ?? [];
     const reasons = keptWordsFor(exchanges, called, call.agent, "reason");
-    // pli_d1c21572: an answer to the agent's question, kept with the record it answered.
-    const answers = keptWordsFor(exchanges, called, call.agent, "answer");
+    // pli_d1c21572: the answers to the agent's questions, with what each asked.
+    const told = await questionsTold(ledger, record, call.agent, exchanges, this.ports.reasons);
     const message = await callMessage(
       (id) => contexts.of(id),
       { by, call, opening, kept: kept?.text ?? null },
@@ -111,8 +134,9 @@ export class CallTexts {
       message,
       nameOf: (party) => nameOf(context, party),
       problems: reasons,
-      answers,
+      ...told,
       waitOutput: runWaitOutput(root, ledger, call.itemId),
+      ownerWords: await this.ownerWordsOf(root, [record, ...shown]),
     });
     // As `callMessage` names it: a change of the owner or of the called agent is Lervo's own word.
     const sender = by?.kind === "agent" && !sameParty(by, call.agent) ? by.agentId : null;

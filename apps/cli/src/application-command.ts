@@ -40,7 +40,7 @@ export async function runApplicationCommand(
       if (parsed.values.stdio !== true) throw new Error("lervo application serve needs --stdio.");
       return await asCliResident("application_serve", serveCoreLinkOverStandardStreams);
     }
-    // Lervo starts this one itself, as a process of its own (ADR-0874), so the usage leaves it out.
+    // Lervo starts this one itself, as a process of its own (ADR-0888), so the usage leaves it out.
     if (parsed.positionals.length === 1 && parsed.positionals[0] === RESTING_OUTPUT_ACTION) {
       io.stdout(`${JSON.stringify(await boundHostRestingOutput())}\n`);
       return 0;

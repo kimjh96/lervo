@@ -1,4 +1,4 @@
-// When the resident core looks at the output in resting places (ADR-0874): after a session ended,
+// When the resident core looks at the output in resting places (ADR-0888): after a session ended,
 // as a low-priority process of its own, so that reading and removing never holds up the core.
 import { spawn } from "node:child_process";
 import { constants, homedir, setPriority } from "node:os";

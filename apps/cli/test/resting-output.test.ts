@@ -45,7 +45,7 @@ function host(held: Record<string, Held>, changes: Partial<RestingOutputPort> = 
 
 const NONE = { cleared: 0, inUse: 0, recent: 0, unread: 0, failed: 0 };
 
-describe("bounding what tools can make again in resting places (ADR-0874)", () => {
+describe("bounding what tools can make again in resting places (ADR-0888)", () => {
   it("clears nothing within the bound", async () => {
     const { port, cleared } = host({ a: { outputs: { x: 60 } }, b: { outputs: { x: 40 } } });
     expect(await boundRestingOutput(port, LIMITS)).toEqual({ ...NONE, before: 100, after: 100 });

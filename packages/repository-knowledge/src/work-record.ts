@@ -109,6 +109,12 @@ export interface WorkRecord {
   /** The latest revision that calls whoever has the move. */
   readonly callRevision: number;
   readonly createdAt: string;
+  /**
+   * ADR-0882: the owner's message this work comes from, by the item ID its message took. The
+   * owner's record names its latest message; work given out in a turn for a record that names one,
+   * or as a step of one, names it too. Absent where none does, as on every record made before.
+   */
+  readonly origin?: string;
 }
 
 export type WorkCause =
@@ -347,6 +353,12 @@ export interface WorkLedger {
   /** The latest revision of each record that reached its session. */
   readonly called: ReadonlyMap<string, number>;
   /**
+   * By record: the place, in the store's order, of the change its last call gave. What ended after
+   * it, no call has told. A call given after the record changed again leaves the place before it,
+   * so something may be told twice, never missed.
+   */
+  readonly calledPlace: ReadonlyMap<string, WorkCalledPlace>;
+  /**
    * The last call each session took, by the digest of its provider session: what its turn is for.
    * The session that took one last is the last.
    */
@@ -362,12 +374,23 @@ export interface WorkLedger {
    */
   readonly forOwner: ReadonlySet<string>;
   /**
+   * Who made each record, and so whose words its title and done-when are (ADR-0877): an agent, the
+   * owner, or Lervo in an agent's name. Kept from the change that made it, since a hand-over or a
+   * party that is gone moves the requester. Agent and workspace IDs only.
+   */
+  readonly writtenBy: ReadonlyMap<string, WorkParty>;
+  /**
    * By the digest of a delivered turn's text: the agent whose words it carried, as the core named
    * it when it made the turn (pli_79b5ffe8). Never read from the text itself.
    */
   readonly deliveredFrom: ReadonlyMap<string, string>;
   /** What each record's last change was, such as `answered` or `problem` (ADR-0726). */
   readonly causes: ReadonlyMap<string, WorkCause>;
+  /**
+   * By record: the revision of its last change other than Lervo moving it from a party that is
+   * gone. What was said with that change is still the last thing said on the record.
+   */
+  readonly actedRevision: ReadonlyMap<string, number>;
   /** When each record last changed; `changedSince` reads the records changed after a time. */
   readonly changedAt: IndexedMap<string>;
   /** How many results each record was given: changes from no result to one, in order. */
@@ -420,6 +443,12 @@ export interface WorkLedger {
    * events written since the kept head; `planLedgerOf` reads them as the plan ledger.
    */
   readonly planItems: IndexedMap<PlanItem>;
+}
+
+/** The place of the change a record's last call gave, and the place before that call. */
+export interface WorkCalledPlace {
+  readonly place: number;
+  readonly before: number;
 }
 
 /** The waits of ADR-0737, in the order the first that holds is taken (work-record-wait-of.ts). */
@@ -492,13 +521,16 @@ export const WORK_LEDGER_FOLD_MODULES: readonly string[] = [
 export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   records: LayeredMap.empty(RECORD_SHAPE),
   called: LayeredMap.empty(plainShape<number>()),
+  calledPlace: LayeredMap.empty(plainShape<WorkCalledPlace>()),
   sessions: LayeredMap.empty(plainShape<{ itemId: string; revision: number }>()),
   undelivered: LayeredMap.empty(plainShape<WorkUndelivered>()),
   causedBy: LayeredMap.empty(plainShape<WorkParty>()),
   notByWorker: LayeredMap.empty(plainShape<number>()),
   forOwner: LayeredSet.empty(),
+  writtenBy: LayeredMap.empty(plainShape<WorkParty>()),
   deliveredFrom: LayeredMap.empty(plainShape<string>()),
   causes: LayeredMap.empty(plainShape<WorkCause>()),
+  actedRevision: LayeredMap.empty(plainShape<number>()),
   changedAt: LayeredMap.empty(CHANGED_AT_SHAPE),
   resultsGiven: LayeredMap.empty(plainShape<number>()),
   resultOfVerdict: LayeredMap.empty(plainShape<readonly number[]>()),
@@ -586,13 +618,16 @@ export function foldWorkLedger(
   // Each copy holds the changes since the kept head, not the rows (ADR-0826).
   const records = derivedMap(base.records, RECORD_SHAPE);
   const called = derivedMap(base.called, plainShape());
+  const calledPlace = derivedMap(base.calledPlace, plainShape());
   const sessions = derivedMap(base.sessions, plainShape());
   const undelivered = derivedMap(base.undelivered, plainShape());
   const causedBy = derivedMap(base.causedBy, plainShape());
   const notByWorker = derivedMap(base.notByWorker, plainShape());
   const forOwner = derivedSet(base.forOwner);
+  const writtenBy = derivedMap(base.writtenBy, plainShape());
   const deliveredFrom = derivedMap(base.deliveredFrom, plainShape());
   const causes = derivedMap(base.causes, plainShape());
+  const actedRevision = derivedMap(base.actedRevision, plainShape());
   const changedAt = derivedMap(base.changedAt, CHANGED_AT_SHAPE);
   const resultsGiven = derivedMap(base.resultsGiven, plainShape());
   const resultOfVerdict = derivedMap(base.resultOfVerdict, plainShape());
@@ -653,27 +688,32 @@ export function foldWorkLedger(
       continue;
     }
     if (event.type === "plan.work.called") {
+      foldCalledPlace({ records, changedOrder, called, calledPlace }, event.payload);
       foldCalled({ called, sessions, undelivered, waits, deliveredFrom }, event.payload);
       continue;
     }
     if (event.type === "plan.work.undelivered") {
-      foldUndelivered({ called, undelivered }, event.payload);
+      foldUndelivered({ called, calledPlace, undelivered }, event.payload);
       continue;
     }
     const fold = { records, questions, changedOrder, waits, causedBy, notByWorker, forOwner };
-    const writes = { ...fold, causes, changedAt, reached, resultsGiven, resultOfVerdict, messages };
+    const said = { writtenBy, causes, actedRevision, changedAt, reached, messages };
+    const writes = { ...fold, ...said, resultsGiven, resultOfVerdict };
     if (foldRecordChange(writes, event.payload, changes + 1)) changes += 1;
   }
   return {
     records,
     called,
+    calledPlace,
     sessions,
     undelivered,
     causedBy,
     notByWorker,
     forOwner,
+    writtenBy,
     deliveredFrom,
     causes,
+    actedRevision,
     changedAt,
     resultsGiven,
     resultOfVerdict,
@@ -700,15 +740,17 @@ type RecordChangeFold = {
       | "changedOrder"
       | "waits"
       | "causedBy"
+      | "writtenBy"
       | "notByWorker"
       | "causes"
+      | "actedRevision"
       | "changedAt"
       | "reached"
       | "resultsGiven"
       | "resultOfVerdict"
       | "messages"
   ]: Mutable<WorkLedger[Key]>;
-} & { readonly questions: LayeredSet; readonly forOwner: LayeredSet };
+} & { readonly [Key in "questions" | "forOwner"]: LayeredSet };
 
 /**
  * Applies one record change, at place `order` in the store's order, and says whether it applied. A
@@ -731,6 +773,7 @@ function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: n
     return false;
   records.set(record.itemId, record);
   if (current === undefined && change.cause === "asked") questions.add(record.itemId);
+  if (current === undefined) ledger.writtenBy.set(record.itemId, change.by);
   changedOrder.set(record.itemId, order);
   const wait = waits.get(record.itemId);
   if (wait?.ended === null && !withWorker(record, wait.agent))
@@ -740,6 +783,7 @@ function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: n
   if (changedForOwner(current, record, change.by)) forOwner.add(record.itemId);
   else forOwner.delete(record.itemId);
   causes.set(record.itemId, change.cause);
+  if (change.cause !== "gone") ledger.actedRevision.set(record.itemId, record.revision);
   const at = change.occurredAt ?? record.createdAt;
   changedAt.set(record.itemId, at);
   const agentId = calledAgent(record, change.by);
@@ -784,10 +828,10 @@ function foldHeld(
 
 /** A call that was written and never got: given again, unless a later call was given since. */
 function foldUndelivered(
-  ledger: { [Key in "called" | "undelivered"]: Mutable<WorkLedger[Key]> },
+  ledger: { [Key in "called" | "calledPlace" | "undelivered"]: Mutable<WorkLedger[Key]> },
   payload: Extract<WorkLedgerEvent, { type: "plan.work.undelivered" }>["payload"],
 ): void {
-  const { called, undelivered } = ledger;
+  const { called, calledPlace, undelivered } = ledger;
   const { itemId, revision, code } = payload;
   const before = undelivered.get(itemId);
   // What is said late of an earlier call says nothing of a later one.
@@ -795,7 +839,10 @@ function foldUndelivered(
   const again = before?.revision === revision;
   undelivered.set(itemId, { revision, code, final: again || FINAL_CODES.has(code) });
   // Recorded as given when it was written, and then never got.
-  if (called.get(itemId) === revision) called.set(itemId, revision - 1);
+  if (called.get(itemId) !== revision) return;
+  called.set(itemId, revision - 1);
+  const given = calledPlace.get(itemId);
+  if (given !== undefined) calledPlace.set(itemId, { place: given.before, before: given.before });
 }
 
 /** The commits, each once at its last place, newest last, at most {@link MAXIMUM_CLEARED_HEADS}. */
@@ -868,6 +915,23 @@ export function withWorker(record: WorkRecord, agent: WorkAgent): boolean {
 }
 
 type Mutable<T> = T extends ReadonlyMap<string, infer V> ? LayeredMap<V> : never;
+
+/**
+ * Where the change a call gave stands in the store's order; read before `called` takes the call.
+ * Only the place of the last change is known, so a call for an earlier one keeps the place it had.
+ */
+function foldCalledPlace(
+  ledger: Pick<WorkLedger, "records" | "changedOrder" | "called"> & {
+    readonly calledPlace: Mutable<WorkLedger["calledPlace"]>;
+  },
+  { itemId, revision }: Extract<WorkLedgerEvent, { type: "plan.work.called" }>["payload"],
+): void {
+  const { records, changedOrder, called, calledPlace } = ledger;
+  if (revision <= (called.get(itemId) ?? 0)) return;
+  const before = calledPlace.get(itemId)?.place ?? 0;
+  const last = records.get(itemId)?.revision === revision ? changedOrder.get(itemId) : undefined;
+  calledPlace.set(itemId, { place: last ?? before, before });
+}
 
 /**
  * A call reached its session: the revision it gave, the session that took it, the wait and the

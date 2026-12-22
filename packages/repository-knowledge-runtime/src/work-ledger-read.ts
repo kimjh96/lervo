@@ -176,13 +176,17 @@ export class WorkLedgerRead {
   }
 
   private rowsOf(storage: ReadStorage): WorkLedgerFoldRows | KeptFoldWrite {
+    this.rows ??= this.openRows(storage);
+    return this.rows;
+  }
+
+  private openRows(storage: ReadStorage): WorkLedgerFoldRows | KeptFoldWrite {
     if (storage.paths === undefined) return refused("unwritable", { code: "ENOENT" });
-    this.rows ??= WorkLedgerFoldRows.open(storage.paths.data, {
+    return WorkLedgerFoldRows.open(storage.paths.data, {
       readOnly: storage.readOnly === true,
       now: this.now,
       code: this.code(),
     });
-    return this.rows;
   }
 
   /**
@@ -201,11 +205,20 @@ export class WorkLedgerRead {
     return fromRows;
   }
 
-  /** The rows a keep writes: opened again when opening them was refused before. */
+  /**
+   * The rows a keep writes: opened again when opening them was refused before, or when they were
+   * opened for a handle that may only read. The handles of one store share this read, so the first
+   * one's access must not decide what a later one may keep (pli_dfa45aad). A handle that may only
+   * read would open the same rows for reading once more on every keep, so it takes the open ones.
+   * Rows open for reading stay when they may not be opened for writing. Replaced ones are not closed here: a ledger given
+   * before still looks its values up there, and they go with the last such ledger.
+   */
   private keptRowsOf(storage: ReadStorage): WorkLedgerFoldRows | KeptFoldWrite {
-    if (this.rows instanceof WorkLedgerFoldRows) return this.rows;
-    this.rows = null;
-    return this.rowsOf(storage);
+    const open = this.rows instanceof WorkLedgerFoldRows ? this.rows : null;
+    if (open !== null && (!open.readOnly || storage.readOnly === true)) return open;
+    const opened = this.openRows(storage);
+    if (open === null || opened instanceof WorkLedgerFoldRows) this.rows = opened;
+    return opened;
   }
 
   /** Keeps a head beside a store it may write once this read has folded enough past its own. */

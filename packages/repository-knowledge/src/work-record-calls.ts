@@ -129,7 +129,7 @@ export type WorkCallBlock =
   | "own_work";
 
 /** Why a record held by an agent makes no call to it now; null when it does. */
-function agentCallBlock(ledger: WorkLedger, record: WorkRecord): WorkCallBlock | null {
+export function agentCallBlock(ledger: WorkLedger, record: WorkRecord): WorkCallBlock | null {
   if (record.state !== "open") return "not_open";
   const missed = ledger.undelivered.get(record.itemId);
   if (missed?.final === true && missed.revision === record.revision) return "final_miss";

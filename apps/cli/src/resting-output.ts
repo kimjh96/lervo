@@ -1,5 +1,5 @@
 // Keeping what tools can make again within one bound of disk, in the worktrees agents rest in
-// (ADR-0874). It decides by the marks tools leave (`conversation-worktree-marks.ts`) and by when a
+// (ADR-0888). It decides by the marks tools leave (`conversation-worktree-marks.ts`) and by when a
 // place was last used, never by a tool's or a directory's name.
 
 export interface RestingOutputLimits {

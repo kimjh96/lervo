@@ -158,6 +158,8 @@ class Host {
   rootsFail = false;
   /** Each failure a look said before it reached a call. */
   readonly lookFailures: unknown[] = [];
+  /** The reader of the owner's words a record comes from (ADR-0882); none when absent. */
+  ownerWords: WorkRoomPorts["ownerWords"] = undefined;
   private next = 1;
   room = this.start();
 
@@ -248,6 +250,7 @@ class Host {
         return `sha256:${hex.padEnd(64, "0").slice(0, 64)}`;
       },
       ...(this.offers === undefined ? {} : { offers: this.offers }),
+      ...(this.ownerWords === undefined ? {} : { ownerWords: this.ownerWords }),
       callTraced: (trace) => this.traces.push(trace),
       lookFailed: (error) => this.lookFailures.push(error),
       now: () => this.now,
@@ -309,6 +312,27 @@ class Host {
       }),
     );
   }
+  /** A step of the room, then what the look after it gives out. */
+  async ended(...of: Parameters<WorkRoom["ended"]>): Promise<RoomDelivery[]> {
+    await this.room.ended(...of);
+    return this.room.due();
+  }
+  async backgroundEnded(...of: Parameters<WorkRoom["backgroundEnded"]>): Promise<RoomDelivery[]> {
+    await this.room.backgroundEnded(...of);
+    return this.room.due();
+  }
+  async cutOff(...of: Parameters<WorkRoom["cutOff"]>): Promise<RoomDelivery[]> {
+    await this.room.cutOff(...of);
+    return this.room.due();
+  }
+  /** When records next move by themselves, as a whole look reads it. */
+  async nextReset(): Promise<string | null> {
+    const look = this.room.look();
+    for (;;) {
+      const { over } = await look.next();
+      if (over !== null) return over.nextAt;
+    }
+  }
   /**
    * `earlier`: the turn's messages before its last words, as the link keeps them; `shown`: those
    * that ended a model answer.
@@ -322,7 +346,7 @@ class Host {
   ): Promise<RoomDelivery[]> {
     this.running.delete(session(name));
     this.began.delete(session(name));
-    return this.room.ended(context(name), session(name), {
+    return this.ended(context(name), session(name), {
       end: { kind },
       text,
       said: [...earlier, ...(text.includes("@") ? [text] : [])],
@@ -683,7 +707,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     host.now = later(600);
     const until = later(3_312);
     host.running.delete(session("juno"));
-    await host.room.ended(context("juno"), session("juno"), {
+    await host.ended(context("juno"), session("juno"), {
       end: { kind: "limited", until },
       text: null,
       said: [],
@@ -712,7 +736,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     host.now = later(600);
     const until = later(3_312);
     host.running.delete(session("juno"));
-    await host.room.ended(context("juno"), session("juno"), {
+    await host.ended(context("juno"), session("juno"), {
       end: { kind: "limited", until },
       text: null,
       said: [],
@@ -1134,7 +1158,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     expect(await host.end("yuna")).toEqual([]);
     expect(host.ledger.records.get(root)).toMatchObject({ again: false });
     host.background.clear();
-    const turns = await host.room.backgroundEnded(context("yuna"), session("yuna"));
+    const turns = await host.backgroundEnded(context("yuna"), session("yuna"));
     expect(of(turns)).toEqual(["yuna"]);
     // The wake is not a step of rule 2 (pli_cd30d7e1).
     expect(host.ledger.records.get(root)).toMatchObject({ again: false });
@@ -1152,7 +1176,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     expect(await host.end("juno", "Waiting on CI.")).toEqual([]);
     expect(host.ledger.records.get(work)).toMatchObject({ with: agent("juno"), again: false });
     host.background.clear();
-    const woken = await host.room.backgroundEnded(context("juno"), session("juno"));
+    const woken = await host.backgroundEnded(context("juno"), session("juno"));
     expect(of(woken)).toEqual(["juno"]);
     expect(woken[0]!.text).toContain("What your last turn left running has ended.");
     // The checks still run, so Juno watches again: woken again, and still nothing goes up.
@@ -1160,7 +1184,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     host.background.add(session("juno"));
     expect(await host.end("juno", "Still running.")).toEqual([]);
     host.background.clear();
-    const again = await host.room.backgroundEnded(context("juno"), session("juno"));
+    const again = await host.backgroundEnded(context("juno"), session("juno"));
     expect(of(again)).toEqual(["juno"]);
     expect(host.ledger.records.get(work)).toMatchObject({ with: agent("juno"), again: false });
     // A watch that never ends: the deadline judges it, by rule 2.
@@ -1168,7 +1192,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     host.now = later(1);
     host.background.add(session("juno"));
     expect(await host.end("juno", "Watching once more.")).toEqual([]);
-    expect(await host.room.nextReset()).toBe(later(61));
+    expect(await host.nextReset()).toBe(later(61));
     host.now = later(61);
     const ranOut = await host.room.due();
     expect(of(ranOut)).toEqual(["juno"]);
@@ -1188,7 +1212,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     await host.owner("juno");
     expect(await host.end("juno", "Noted.")).toEqual([]);
     host.background.clear();
-    await host.room.backgroundEnded(context("juno"), session("juno"));
+    await host.backgroundEnded(context("juno"), session("juno"));
     expect(host.ledger.waits.get(work)).toMatchObject({ ended: "watch" });
     const record = host.ledger.records.get(work)!;
     expect(record).toMatchObject({ with: agent("juno"), again: false });
@@ -1205,7 +1229,7 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     expect(await host.end("juno", "Waiting on CI.")).toEqual([]);
     await host.owner("juno");
     host.background.clear();
-    expect(await host.room.backgroundEnded(context("juno"), session("juno"))).toEqual([]);
+    expect(await host.backgroundEnded(context("juno"), session("juno"))).toEqual([]);
     expect(host.ledger.waits.get(work)).toMatchObject({ ended: "watch" });
     // The turn on the owner's words ends, and the call on the waiting record goes out after it.
     const after = await host.end("juno", "Done with that.");
@@ -1223,13 +1247,13 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     // The watcher's notice starts Juno's next turn before its end is told.
     host.running.add(session("juno"));
     host.background.clear();
-    expect(await host.room.backgroundEnded(context("juno"), session("juno"))).toEqual([]);
+    expect(await host.backgroundEnded(context("juno"), session("juno"))).toEqual([]);
     // That turn also ends with a watcher running: it waits too, and nothing goes up.
     host.background.add(session("juno"));
     expect(await host.end("juno", "CI passed; watching the merge.")).toEqual([]);
     expect(host.ledger.records.get(work)).toMatchObject({ with: agent("juno"), again: false });
     host.background.clear();
-    const woken = await host.room.backgroundEnded(context("juno"), session("juno"));
+    const woken = await host.backgroundEnded(context("juno"), session("juno"));
     expect(of(woken)).toEqual(["juno"]);
     expect(host.ledger.records.get(work)).toMatchObject({ with: agent("juno"), again: false });
   });
@@ -1303,7 +1327,7 @@ describe("a repository whose records cannot be read (ADR-0700)", () => {
         code: null,
       }),
     ).toBe(true);
-    expect(await host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
+    expect(await host.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
     expect(notStarted(host.ledger)).toEqual([]);
   });
 });
@@ -1324,7 +1348,7 @@ describe("turns cut off while the records cannot be read (ADR-0700, pli_16b57b59
   it("are settled once the records can be read, and called again", async () => {
     const { host, work } = await cutOff();
     host.locked = true;
-    expect(await host.room.cutOff(NONE)).toEqual([]);
+    expect(await host.cutOff(NONE)).toEqual([]);
     expect([...host.reported]).toEqual(["/repo"]);
     expect(host.ledger.records.get(work)).toMatchObject({ again: false });
     host.locked = false;
@@ -1340,7 +1364,7 @@ describe("turns cut off while the records cannot be read (ADR-0700, pli_16b57b59
   it("hold the repository's calls while its turns cannot be written", async () => {
     const { host, work } = await cutOff();
     host.failing = 1;
-    expect(await host.room.cutOff(NONE)).toEqual([]);
+    expect(await host.cutOff(NONE)).toEqual([]);
     expect(host.ledger.records.get(work)).toMatchObject({ again: false });
     expect(of(await host.room.due())).toEqual(["juno"]);
   });
@@ -1349,7 +1373,7 @@ describe("turns cut off while the records cannot be read (ADR-0700, pli_16b57b59
     const { host } = await cutOff();
     host.locked = true;
     host.running.add(session("juno"));
-    expect(await host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
+    expect(await host.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
     host.running.delete(session("juno"));
     host.locked = false;
     expect(of(await host.room.due())).toEqual(["juno"]);
@@ -1428,7 +1452,7 @@ describe("a stop, from start to end (ADR-0700)", () => {
     // 3. Lervo and the app are closed and opened again.
     host.restart();
     host.running.clear();
-    expect(await host.room.cutOff(NONE)).toEqual([]);
+    expect(await host.cutOff(NONE)).toEqual([]);
     await still();
 
     // 4. The owner talks to Juno about something else.
@@ -1467,10 +1491,10 @@ describe("agents of different providers (ADR-0700)", () => {
     const work = host.assign("yuna", "juno", root);
     await host.deliver(await host.end("yuna"));
     host.restart();
-    expect(await host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
+    expect(await host.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
     expect(host.ledger.records.get(work)).toMatchObject({ again: false });
     host.running.clear();
-    expect(of(await host.room.cutOff(NONE))).toEqual(["juno"]);
+    expect(of(await host.cutOff(NONE))).toEqual(["juno"]);
   });
 });
 
@@ -1484,7 +1508,7 @@ describe("a result that was not read yet (ADR-0700)", () => {
     host.done("juno", work);
     host.restart();
     host.running.clear();
-    await host.room.cutOff(NONE);
+    await host.cutOff(NONE);
     expect(host.ledger.records.get(work)).toMatchObject({ again: false });
   });
 });
@@ -1492,11 +1516,11 @@ describe("a result that was not read yet (ADR-0700)", () => {
 describe("a usage limit (ADR-0700)", () => {
   it("names the earliest reset that is still to come, and none after it", async () => {
     const host = new Host();
-    expect(await host.room.nextReset()).toBeNull();
+    expect(await host.nextReset()).toBeNull();
     const until = "2026-12-02T13:00:00.000Z";
     await host.owner("yuna");
     host.running.delete(session("yuna"));
-    await host.room.ended(context("yuna"), session("yuna"), {
+    await host.ended(context("yuna"), session("yuna"), {
       end: { kind: "limited", until },
       text: null,
       said: [],
@@ -1504,9 +1528,9 @@ describe("a usage limit (ADR-0700)", () => {
       background: false,
     });
     expect(await host.room.due()).toEqual([]);
-    expect(await host.room.nextReset()).toBe(until);
+    expect(await host.nextReset()).toBe(until);
     host.now = until;
-    expect(await host.room.nextReset()).toBeNull();
+    expect(await host.nextReset()).toBeNull();
     expect(of(await host.room.due())).toEqual(["yuna"]);
   });
 
@@ -1517,7 +1541,7 @@ describe("a usage limit (ADR-0700)", () => {
     host.assign("yuna", "juno", root);
     host.running.delete(session("yuna"));
     const until = "2026-12-13T01:00:00.000Z";
-    const due = await host.room.ended(context("yuna"), session("yuna"), {
+    const due = await host.ended(context("yuna"), session("yuna"), {
       end: { kind: "limited", until },
       text: null,
       said: [],
@@ -1530,7 +1554,7 @@ describe("a usage limit (ADR-0700)", () => {
     await host.deliver(due);
     await host.end("juno");
     expect(host.ledger.holds.size).toBe(0);
-    expect(await host.room.nextReset()).toBeNull();
+    expect(await host.nextReset()).toBeNull();
   });
 });
 
@@ -1684,7 +1708,7 @@ describe("calls that do not arrive (ADR-0700)", () => {
     await host.deliver([turn]);
     host.restart();
     host.running.clear();
-    expect(await host.room.cutOff({ running: [], unknown: [session("juno")] })).toEqual([]);
+    expect(await host.cutOff({ running: [], unknown: [session("juno")] })).toEqual([]);
     expect(host.ledger.records.get(work)).toMatchObject({ again: false, with: agent("juno") });
     expect(notStarted(host.ledger)).toEqual([[work, "unknown"]]);
     // The turn did run: its end is judged, and the owner's list is right again.
@@ -1698,7 +1722,7 @@ describe("calls that do not arrive (ADR-0700)", () => {
     host.restart();
     // Both arrive at once; the request for turns came first, and it is the slower one.
     host.slowOnce = true;
-    const list = host.room.cutOff(NONE);
+    const list = host.cutOff(NONE);
     const report = reportedTo(host.room, {
       deliveryId: turn.deliveryId,
       outcome: "written",
@@ -1715,13 +1739,13 @@ describe("calls that do not arrive (ADR-0700)", () => {
     await host.deliver([turn]);
     host.restart();
     host.running.clear();
-    expect(of(await host.room.cutOff(NONE))).toEqual(["juno"]);
+    expect(of(await host.cutOff(NONE))).toEqual(["juno"]);
     expect(host.ledger.records.get(work)).toMatchObject({ again: true });
     // A turn that still runs was not cut off.
     const other = await called();
     await other.host.deliver([other.turn]);
     other.host.restart();
-    expect(await other.host.room.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
+    expect(await other.host.cutOff({ ...NONE, running: [session("juno")] })).toEqual([]);
     expect(other.host.ledger.records.get(other.work)).toMatchObject({ again: false });
   });
 });
@@ -1738,7 +1762,7 @@ describe("which session a call goes to (ADR-0700)", () => {
   it("is the one that worked last, not the one prepared last, also after a restart", async () => {
     const { host, root } = await twoSessions();
     await host.room.ownerWrote(context("juno"), "older", false);
-    await host.room.ended(context("juno"), "older", {
+    await host.ended(context("juno"), "older", {
       end: { kind: "normal" },
       text: null,
       said: [],
@@ -1897,7 +1921,7 @@ describe("a result that lands while a turn's command runs (pli_76a1a262)", () =>
     // Judging the held end sent Yuna's result to Juno, as the watch's end would have.
     expect(host.ledger.records.get(order)).toMatchObject({ with: agent("juno") });
     host.background.clear();
-    await host.room.backgroundEnded(context("yuna"), session("yuna"));
+    await host.backgroundEnded(context("yuna"), session("yuna"));
     expect(host.ledger.records.get(mockup)).toMatchObject({ state: "open", with: agent("yuna") });
   });
 
@@ -2098,7 +2122,7 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     expect(host.ledger.unbacked.get("agt_juno\0wsp_room")).toEqual(["agt_yuna"]);
     // The watcher's end starts Juno's next turn at once, which ends with another watcher running.
     host.running.add(session("juno"));
-    expect(await host.room.backgroundEnded(context("juno"), session("juno"))).toEqual([]);
+    await host.room.backgroundEnded(context("juno"), session("juno"));
     await host.end("juno", "CI passed.");
     // The held end is not judged again: its names stay as they were said.
     expect(host.mentions.filter(([id]) => id === session("juno"))).toHaveLength(1);
@@ -2133,7 +2157,7 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
       host.background.add(session("juno"));
       await host.end("juno", "Watching.");
       host.background.clear();
-      await host.deliver(await host.room.backgroundEnded(context("juno"), session("juno")));
+      await host.deliver(await host.backgroundEnded(context("juno"), session("juno")));
     }
     host.background.add(session("juno"));
     await host.end("juno", "@Yuna, waiting on CI.");
@@ -2143,7 +2167,7 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     ]);
     expect(host.ledger.unbacked.has("agt_juno\0wsp_room")).toBe(false);
     host.background.clear();
-    await host.room.backgroundEnded(context("juno"), session("juno"));
+    await host.backgroundEnded(context("juno"), session("juno"));
     expect(host.ledger.records.get(work)).toMatchObject({ with: agent("yuna") });
     // The held end sends no second line, and what it reached is cleared with it.
     expect(host.mentions.filter(([id]) => id === session("juno"))).toHaveLength(1);
@@ -2167,7 +2191,7 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     host.done("orin", review);
     host.done("juno", work);
     host.background.clear();
-    await host.room.backgroundEnded(context("juno"), session("juno"));
+    await host.backgroundEnded(context("juno"), session("juno"));
     expect(host.mentions.filter(([id]) => id === session("juno"))).toEqual([
       [session("juno"), [{ agentId: "agt_orin", itemId: review }]],
       [
@@ -2195,7 +2219,7 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     host.failing = 1;
     await expect(host.end("yuna", "@Juno and @Orin: yours now.")).rejects.toThrow();
     host.background.clear();
-    await host.room.backgroundEnded(context("yuna"), session("yuna"));
+    await host.backgroundEnded(context("yuna"), session("yuna"));
     // The earlier turn's kept names are not this message's: no line judges it.
     expect(host.mentions).toEqual([[session("yuna"), []]]);
     expect(host.written).not.toContain("plan.work.backed");
@@ -2217,7 +2241,7 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     host.failing = 1;
     await expect(host.end("yuna", "@Juno and @Noel: yours now.")).rejects.toThrow();
     host.background.clear();
-    await host.room.backgroundEnded(context("yuna"), session("yuna"));
+    await host.backgroundEnded(context("yuna"), session("yuna"));
     // The second message never had a line, so none is sent for it now.
     expect(host.mentions).toHaveLength(1);
   });
@@ -2230,7 +2254,7 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     host.failing = 1;
     await expect(host.end("yuna", "@Juno, look.")).rejects.toThrow();
     host.background.clear();
-    await host.room.backgroundEnded(context("yuna"), session("yuna"));
+    await host.backgroundEnded(context("yuna"), session("yuna"));
     expect(host.ledger.records.get(root)).toMatchObject({ again: true });
   });
 
@@ -2252,7 +2276,7 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     // Its watcher's end still judges the held end: the turn brought nothing, so its work comes again.
     expect(host.ledger.records.get(first)).toMatchObject({ again: false });
     host.background.clear();
-    await host.room.backgroundEnded(context("juno"), session("juno"));
+    await host.backgroundEnded(context("juno"), session("juno"));
     expect(host.ledger.records.get(first)).toMatchObject({ again: true });
     expect(of(await host.room.due())).toEqual(["juno"]);
   });
@@ -2268,8 +2292,8 @@ describe("a name that shows a hand-over (rule_5a63f674)", () => {
     await expect(host.end("juno", "Watching CI.")).rejects.toThrow();
     host.background.clear();
     host.failing = 2;
-    await expect(host.room.backgroundEnded(context("juno"), session("juno"))).rejects.toThrow();
-    await expect(host.room.backgroundEnded(context("juno"), session("juno"))).rejects.toThrow();
+    await expect(host.backgroundEnded(context("juno"), session("juno"))).rejects.toThrow();
+    await expect(host.backgroundEnded(context("juno"), session("juno"))).rejects.toThrow();
     host.assign("yuna", "juno", root);
     expect(of(await host.room.due())).toEqual(["juno"]);
   });
@@ -2401,7 +2425,7 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
   it("starts the worker's turn at the time it handed, with no provider held meanwhile", async () => {
     const { host, until } = await handed("time");
     expect(await host.room.due()).toEqual([]);
-    expect(await host.room.nextReset()).toBe(until);
+    expect(await host.nextReset()).toBe(until);
     host.now = until;
     const woken = await host.room.due();
     expect(of(woken)).toEqual(["juno"]);
@@ -2512,7 +2536,7 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     const { host, work, until } = await handed("run");
     expect(await host.room.due()).toEqual([]);
     const grace = new Date(Date.parse(until) + 60_000).toISOString();
-    expect(await host.room.nextReset()).toBe(grace);
+    expect(await host.nextReset()).toBe(grace);
     host.runners.set(work, { exit: null, alive: null });
     host.now = later(120);
     expect(await host.room.due()).toEqual([]);
@@ -2565,7 +2589,7 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     expect(await host.end("juno", "Still waiting.")).toEqual([]);
     host.background.clear();
     // That work's end wakes only the owner's record; the handed wait still holds.
-    const woken = await host.room.backgroundEnded(context("juno"), session("juno"));
+    const woken = await host.backgroundEnded(context("juno"), session("juno"));
     expect(woken.map(({ text }) => text.includes(work))).toEqual([false]);
     // Past the 60 minutes the core's own wait would hold, and before the handed deadline.
     host.now = later(100);
@@ -2855,5 +2879,105 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     host.done("juno", work);
     expect(await host.end("juno")).toEqual([]);
     expect(of(await host.end("yuna"))).toContain("yuna");
+  });
+});
+
+describe("the owner's words a call carries (ADR-0882)", () => {
+  const words = "Keep every line the store writes; nothing may drop silently.";
+  const message = (itemId: string) => itemId.replace(/^pli_/u, "msg_");
+
+  it("shows them to each agent the work is handed on to, and above the result it gives back", async () => {
+    const host = new Host();
+    const asked: string[] = [];
+    host.ownerWords = async (_root, origin) => {
+      asked.push(origin);
+      const turn = { messageId: message(origin), saidAt: at, words, cut: 0 };
+      return { origin, reading: { turns: [turn], beyondBound: 0, unreadable: 0, unaddressed: 0 } };
+    };
+    host.restart();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const said = `- ${message(root)}, said ${at}:\n${words}`;
+    const work = host.assign("yuna", "juno", root);
+    const first = await host.end("yuna");
+    expect(of(first)).toEqual(["juno"]);
+    expect(first[0]!.text).toContain(said);
+    await host.deliver(first);
+    const step = host.assign("juno", "orin", work);
+    const second = await host.end("juno");
+    expect(of(second)).toEqual(["orin"]);
+    expect(second[0]!.text).toContain(said);
+    await host.deliver(second);
+    host.done("orin", step);
+    const back = await host.end("orin");
+    expect(of(back)).toEqual(["juno"]);
+    const text = back[0]!.text;
+    expect(text.split(said)).toHaveLength(2);
+    expect(text.indexOf(said)).toBeLessThan(text.indexOf("[Lervo room] Results:"));
+    expect(new Set(asked)).toEqual(new Set([root]));
+  });
+
+  it("shows those only a result it gives back comes from, where the called work names none", async () => {
+    const host = new Host();
+    host.ownerWords = async (_root, origin) => {
+      const turn = { messageId: message(origin), saidAt: at, words, cut: 0 };
+      return { origin, reading: { turns: [turn], beyondBound: 0, unreadable: 0, unaddressed: 0 } };
+    };
+    host.restart();
+    const [own, step] = [id(900), id(901)];
+    const given = { doneWhen: "it is finished", after: [], now: at };
+    host.apply(
+      assignWork(host.ledger, {
+        ...{ itemId: own, by: agent("yuna"), to: agent("juno"), title: "alone", ...given },
+      }),
+    );
+    // In a turn on the owner's message, Juno hands Orin a step of the work no message started.
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()].at(-1)!;
+    host.apply(
+      assignWork(host.ledger, {
+        ...{ itemId: step, by: agent("juno"), to: agent("orin"), title: "step", ...given },
+        ...{ parentId: own, turnItemId: root },
+      }),
+    );
+    expect(host.ledger.records.get(own)!.origin).toBeUndefined();
+    expect(host.ledger.records.get(step)!.origin).toBe(root);
+    // The end calls Orin to the step and Juno to its own work; Juno rests from that turn too.
+    await host.deliver(await host.end("juno"));
+    await host.deliver(await host.end("juno"));
+    host.done("orin", step);
+    const back = await host.end("orin");
+    expect(of(back)).toEqual(["juno"]);
+    expect(back[0]!.text).toContain(own);
+    expect(back[0]!.text).toContain(`- ${message(root)}, said ${at}:\n${words}`);
+  });
+
+  it("says it could not show them, with its code, where no reader is wired", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("yuna", "juno", root);
+    const turns = await host.end("yuna");
+    expect(turns[0]!.text).toContain(
+      `[Lervo room] Lervo could not show the owner's words this work comes from (${message(root)}, owner_words_unread)`,
+    );
+  });
+
+  it("shows nothing of them for work no owner's message started", async () => {
+    const host = new Host();
+    host.ownerWords = async () => {
+      throw new Error("no record names a message, so nothing is read");
+    };
+    host.restart();
+    const work = id(900);
+    host.apply(
+      assignWork(host.ledger, {
+        ...{ itemId: work, by: agent("yuna"), to: agent("juno"), title: "alone" },
+        ...{ doneWhen: "it is finished", after: [], now: at },
+      }),
+    );
+    const turns = await host.end("yuna");
+    expect(of(turns)).toEqual(["juno"]);
+    expect(turns[0]!.text).not.toContain("owner's words");
   });
 });

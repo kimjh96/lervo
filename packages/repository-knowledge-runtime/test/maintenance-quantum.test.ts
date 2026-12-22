@@ -87,6 +87,14 @@ it.each([
   async (_stage, task) => {
     const f = await fixture(true, false, false, task === "canonical_baseline_assessment" ? 1 : 0);
     fixtures.push(f);
+    if (task === "canonical_baseline_assessment") {
+      // ADR-0871: a document only waiting for normalization is not assessed, so a changed one is.
+      const specification = resolve(f.root, "docs/specs/runtime.md");
+      await writeFile(
+        specification,
+        `${await readFile(specification, "utf8")}\nThe runtime keeps background work bounded.\n`,
+      );
+    }
     if (task === "independent_normalization_review") {
       // The first review names a document that is not in the candidate, so its contract rejects it.
       const reply = "console.log(JSON.stringify({is_error:false,result:";

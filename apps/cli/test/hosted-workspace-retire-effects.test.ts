@@ -92,7 +92,13 @@ describe("a folder of somebody's own that has a workspace's branch checked out",
       sessionsOf: async () => [],
       repositoryRoot: async () => root,
       markRetired: nothing,
-      closing: { ...real.closing, assertFinished: nothing, notOpen: nothing, leave: nothing },
+      closing: {
+        ...real.closing,
+        assertFinished: nothing,
+        notOpen: nothing,
+        keepWords: nothing,
+        leave: nothing,
+      },
     };
   }
 

@@ -12,4 +12,6 @@ The adapter captures a fresh after snapshot. If its revision differs from the li
 
 Planning uses source kind `terminal_turn` and the supplied turn event ID. The project ID is passed when the supplied storage exposes a manifest. Prepared snapshots contain hashes and optional commit coordinates, not former dirty file bodies; planning establishes neither reconstructability nor successful semantic review.
 
+The planned change covers every path whose bytes differ, including those a branch switch or a merge brought in, because the repository's content did change. `changedTerminalPaths`, which the governance check and the host context outcomes read, keeps only the paths the turn wrote itself ([ADR-0862](../../../decisions/execution/grounding/0862-find-changed-code-no-canon-names-and-have-its-author-name-it.md)).
+
 `appendTerminalRepositoryChange` accepts an existing transaction, derives append coordinates through `terminalEventDraft`, and delegates to `appendRepositoryChange`. It neither opens the transaction nor appends the observed turn itself. The caller owns atomic pairing with `terminal.turn.observed`, fail-soft hook handling, and any worker launch.

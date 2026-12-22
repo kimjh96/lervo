@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import { lifecycleRepositorySnapshot } from "./terminal-lifecycle-snapshot.js";
 import { openProjectStorage } from "@lervo/project-storage";
 import { gitHeadRevision } from "./terminal-repository-revision.js";
@@ -144,7 +146,8 @@ export async function recordObservedTerminalTurn(input: {
       (inspectedCommits === undefined ? undefined : Object.values(inspectedCommits)[0]) ??
       (await gitHeadRevision(checkout));
     const ownMarker = marker?.contextEventId === context.eventId ? marker : null;
-    const steps = await stopTurnSteps(input, ownMarker, transcriptEnd, checkout);
+    const consultedPaths = [...new Set([...selected, ...documents].map((item) => item.path))];
+    const steps = await stopTurnSteps(input, ownMarker, transcriptEnd, checkout, consultedPaths);
     const loaded =
       (storage.writableEventSchemaVersion ?? 1) < knowledgeUseObservedEventSchemaVersion
         ? null
@@ -223,16 +226,13 @@ export async function recordObservedTerminalTurn(input: {
       knowledgeJobQueued,
       steps,
       query,
-      consultedPaths: [
-        ...new Set([...selected.map((item) => item.path), ...documents.map((item) => item.path)]),
-      ],
-      changedPaths: linked
-        ? await changedTerminalPaths(checkout, payload, input.lifecycle)
-        : change
-          ? (JSON.parse(change.manifestContent) as { paths: { path: string }[] }).paths.map(
-              (item) => item.path,
-            )
-          : [],
+      consultedPaths,
+      changedPaths: await changedTerminalPaths(
+        checkout,
+        payload,
+        input.lifecycle,
+        new Date(context.occurredAt),
+      ),
     };
   } finally {
     if (contextEventId !== null)
@@ -309,15 +309,16 @@ function observedTurnDraft(turn: {
 }
 
 /**
- * What the closing turn read and wrote through the provider's own file tools (ADR-0852, section 5),
- * from the same transcript range its skill and memory capture read: its own prompt's start to the
- * `Stop`'s end.
+ * What the closing turn read and wrote (ADR-0852, section 5, as ADR-0874 amends it), from the same
+ * transcript range its skill and memory capture read: its own prompt's start to the `Stop`'s end. A
+ * consulted source, repository-relative, counts as read when a call showed the model its text.
  */
 async function stopTurnSteps(
   input: Parameters<typeof recordObservedTerminalTurn>[0],
   ownMarker: OpenTerminalTurn | null,
   end: TranscriptPosition | null,
   checkout: string,
+  consultedPaths: readonly string[],
 ): Promise<TurnFileSteps> {
   const start =
     ownMarker === null
@@ -328,6 +329,7 @@ async function stopTurnSteps(
     start,
     end,
     workingDirectory: checkout,
+    sources: consultedPaths.map((path) => resolve(checkout, path)),
   });
 }
 

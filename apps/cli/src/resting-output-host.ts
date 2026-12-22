@@ -1,4 +1,4 @@
-// This host's places, processes, and directories for the bound on resting output (ADR-0874).
+// This host's places, processes, and directories for the bound on resting output (ADR-0888).
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readdir, realpath, rename, rm } from "node:fs/promises";

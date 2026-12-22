@@ -207,6 +207,13 @@ export {
   type TurnJudgmentScope,
   type TurnTranscript,
 } from "./owner-rule-turn-evidence.js";
+export {
+  agentWrittenRecords,
+  turnWrittenRecords,
+  type TurnWrittenRecord,
+  type WrittenRecordsSpan,
+  type WrittenWorkRecord,
+} from "./owner-rule-turn-written-records.js";
 export { readTurnTranscriptChunks } from "./turn-transcript-chunks.js";
 export {
   judgedTurnEntry,
@@ -388,8 +395,11 @@ export {
   findOwnerTurnByDigest,
   findOwnerTurns,
   MAXIMUM_OWNER_TURN_RECORD_BYTES,
+  ownerWordsFrom,
+  ownerWordsTo,
   recordOwnerTurn,
   type OwnerTurn,
+  type OwnerWordsReading,
 } from "./instruction-capture-owner-turn.js";
 export {
   citingRuleSources,
@@ -683,6 +693,9 @@ export {
 } from "./owner-rule-day-report.js";
 export { readActionCheckRecords } from "./owner-rule-action-check-reads.js";
 export { ownerRuleActionCheckSection } from "./owner-rule-action-check-section.js";
+export { recordedJudgmentAsk } from "./judgment-call-recording.js";
+export { judgmentCostSection } from "./judgment-cost-section.js";
+export { scanSessionUsage } from "./session-usage-reads.js";
 export { followedPath } from "./followed-path.js";
 export { readCallForDenials, type DenialCallReading } from "./denial-call-reading.js";
 export {

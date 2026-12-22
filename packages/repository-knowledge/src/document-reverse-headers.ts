@@ -11,7 +11,9 @@ import type { RelationWeb } from "./relation-web.js";
  * back. ADR-0805: the document may be a decision record or any other current document with a
  * `Status:` header line, such as a specification. The edit only inserts a new header line; it
  * never changes an existing byte. A full supersession that this document's `Status:` line does not
- * declare would overwrite the owner's status, so it is never planned here.
+ * declare would overwrite the owner's status, so it is never planned here. ADR-0876: the
+ * documentation bound does not count the links and part labels this edit writes, so no document
+ * waits for a split to get its lines. Text an author wrote on such a line still counts.
  */
 export interface ReverseHeaderDeclaration {
   kind: "amended" | "superseded_in_part";
@@ -31,17 +33,7 @@ export type ReverseHeaderPlan =
       replacement: string;
       output: string;
     }
-  | { status: "skipped"; reason: "no_status_line" | "document_bound" | "self_check_failed" };
-
-/**
- * The document size bound the documentation check holds decision records and the other bounded
- * documents to; the root entrypoints have their own, smaller bounds
- * (`documentFreshnessEntrypointBounds`). A reverse line never pushes a document within it past it,
- * so a long record keeps its reason instead of failing the check that publication waits on. A
- * document already past it is one the check does not bound, such as a specification (ADR-0805), so
- * the line cannot make it fail.
- */
-export const REVERSE_HEADER_DOCUMENT_BOUND = { bytes: 16_384, lines: 240 } as const;
+  | { status: "skipped"; reason: "no_status_line" | "self_check_failed" };
 
 /** Header lines kept in sync with `document-header-grammar.ts`. */
 const MAXIMUM_HEADER_LINES = 80;
@@ -87,6 +79,23 @@ export function reverseHeaderDeclarations(
   );
 }
 
+/**
+ * Every amendment whose amended document does not name it back, sorted. It is the health count and
+ * the planner's own work list at once, so nothing is counted that no line would settle.
+ */
+export function missingAmendmentBacklinks(web: RelationWeb): { path: string; target: string }[] {
+  return [...web.documents.values()]
+    .flatMap((document) =>
+      reverseHeaderDeclarations(web, document)
+        .filter((declaration) => declaration.kind === "amended")
+        .map((declaration) => ({ path: declaration.by, target: document.path })),
+    )
+    .sort(
+      (left, right) =>
+        left.path.localeCompare(right.path) || left.target.localeCompare(right.target),
+    );
+}
+
 function link(path: string, declaration: ReverseHeaderDeclaration): string {
   return `[ADR-${declaration.adr}](${posix.relative(posix.dirname(path), declaration.by)})`;
 }
@@ -110,13 +119,6 @@ function reverseLines(path: string, declarations: readonly ReverseHeaderDeclarat
     if (declaration.kind === "superseded_in_part")
       lines.push(`Superseded in part by: ${link(path, declaration)}${partLabel(declaration.part)}`);
   return lines;
-}
-
-function withinDocumentBound(content: string): boolean {
-  return (
-    Buffer.byteLength(content, "utf8") <= REVERSE_HEADER_DOCUMENT_BOUND.bytes &&
-    content.split(/\r?\n/u).length <= REVERSE_HEADER_DOCUMENT_BOUND.lines
-  );
 }
 
 function targetKey(target: DocumentHeaderTarget): string {
@@ -194,8 +196,6 @@ export function planReverseHeaderEdit(input: {
       .map((line) => `${eol}${marker}${line}`)
       .join("");
   const output = content.slice(0, insertAt) + replacement + content.slice(insertAt);
-  if (withinDocumentBound(content) && !withinDocumentBound(output))
-    return { status: "skipped", reason: "document_bound" };
   const before = parseDocumentHeader({ path: input.path, content });
   const after = parseDocumentHeader({ path: input.path, content: output });
   const expected = new Set(before.targets.map(targetKey));

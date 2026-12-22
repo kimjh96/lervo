@@ -100,13 +100,14 @@ class Host {
     const call = calls.find(({ agentId }) => agentId === "agt_haru");
     expect(call).toBeDefined();
     await this.room.began(context("haru"), session("haru"), call!.deliveryId);
-    this.calls = await this.room.ended(context("haru"), session("haru"), {
+    await this.room.ended(context("haru"), session("haru"), {
       end: { kind: "normal" },
       text: "done for now",
       said: [],
       shown: [],
       background: false,
     });
+    this.calls = await this.room.due();
     expect(this.ledger.records.get(itemId)?.state).toBe("open");
   }
 }

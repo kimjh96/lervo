@@ -16,6 +16,9 @@ use crate::providers::{STOP_LINE, TURN_END};
 /// The session whose index holds the seeded conversation.
 pub const HISTORY_SESSION: &str = "ses_history";
 
+/// The Lervo core's code for a workspace it cannot keep whole (ADR-0867).
+const REMOVAL_REFUSAL: &str = "workspace_holds_only_copy";
+
 struct Workspace {
     id: &'static str,
     session: &'static str,
@@ -173,16 +176,24 @@ impl Core for InterfaceCore {
                     .iter()
                     .map(|workspace| listed(workspace, self.mode(workspace)))
                     .collect();
-                // Like a current core, it advertises stopping a turn.
+                // Like a current core, it advertises stopping a turn and removing a workspace.
                 json!({
                     "workspaces": workspaces,
-                    "commands": ["workspace.start", "workspace.list", "repository.list", "decoder.interrupt"],
+                    "commands": ["workspace.start", "workspace.list", "repository.list", "decoder.interrupt", "workspace.retire"],
                 })
             }
             "repository.list" => json!({ "repositories": [
                 { "projectId": "prj_interface_lervo", "name": "lervo" },
                 { "projectId": "prj_interface_shiflo", "name": "shiflo" },
             ] }),
+            // It removes nothing: it refuses as the Lervo core does when a folder may hold an only
+            // copy, so the refusal shows in the real window's header.
+            "workspace.retire" => {
+                return Err(Failure {
+                    core_code: Some(REMOVAL_REFUSAL.to_owned()),
+                    ..Failure::new(FailureCode::ApplicationFailed)
+                });
+            }
             _ => return Err(Failure::new(FailureCode::ApplicationFailed)),
         };
         let Value::Object(result) = result else {
@@ -307,6 +318,23 @@ mod tests {
         }
         let present = InterfaceCore::new(Provider::Present);
         assert!(present.open(WORKSPACES[0].id, None).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_removal_is_offered_and_refused_with_the_lervo_cores_code() {
+        let core = InterfaceCore::new(Provider::Present);
+        let listed = core.command("workspace.list", Map::new()).await;
+        let offered = listed.is_ok_and(|outcome| {
+            outcome.result["commands"]
+                .as_array()
+                .is_some_and(|commands| commands.contains(&json!("workspace.retire")))
+        });
+        assert!(offered);
+        let failure = core.command("workspace.retire", Map::new()).await.err();
+        assert_eq!(
+            failure.and_then(|failure| failure.core_code).as_deref(),
+            Some(REMOVAL_REFUSAL)
+        );
     }
 
     #[tokio::test]
