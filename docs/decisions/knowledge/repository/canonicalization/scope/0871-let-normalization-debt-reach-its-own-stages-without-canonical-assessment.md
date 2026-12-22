@@ -18,6 +18,7 @@ From the first recorded convergence event on 11-28 through 12-22, no obligation 
 - A pending document that also has one of those obligations stays in the assessment scope, so a changed document is still assessed before an obligation moves on to normalization.
 - Normalization debt is still counted in `debtCounts.normalization` and bound in the debt digest through `normalizationPaths`. The normalization stages take it with their own independent generator, reviewer, exact target hashes, and apply fences. Full currency still requires current normalization records.
 - Settled dispositions, carried progress, and the ADR-0435 handoff after a canonical rejection are unchanged.
+- A document no longer enters the canonical workset only because it waits for normalization, so it no longer reaches an assessment of changed code that way. Review context finds a governing document through instruction links, source links, and the knowledge query. The query corpus holds only stored concepts, so a document that waits for normalization is reached only through links until normalization stores it. This change lets normalization run, so that gap closes once the normalization stages take the document.
 
 ## Failure and privacy
 
@@ -27,4 +28,5 @@ No event, field, or failure code changes. When the canonical scope is empty, ass
 
 - A focused baseline test commits a document that waits for normalization and has no other obligation, and shows it is not an assessment path while it still counts as normalization debt. After an edit makes it a Git change, it becomes an assessment path.
 - The canonical rejection tests no longer expect the committed `docs/specs/runtime.md` in a canonical workset. Their rejected sources are new or edited documents, and the halving case writes four of them so the workset still halves from four to two to one.
+- The shared runtime fixture's `AGENTS.md` links `docs/specs/runtime.md`, so the canonical integration tests reach their target through review context instead of through normalization debt. The worker privacy test and the rejected assessment retry test edit that document so that assessment has an obligation.
 - Installed verification: on a build with this change, the `lervo` repository records a `normalization_generation` stage, and its normalization debt count falls over one measured day.
