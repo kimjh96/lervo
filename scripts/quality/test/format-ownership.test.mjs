@@ -6,10 +6,10 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
-  frozenFormatEntriesIn,
   frozenFormatListProblems,
   lervoLifecycleOwnedFormatPaths,
 } from "../lib/format-ownership.mjs";
+import { frozenFormatEntriesIn } from "../lib/frozen-format-list.mjs";
 
 const roots = [];
 afterEach(async () =>

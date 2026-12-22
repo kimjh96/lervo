@@ -42,22 +42,38 @@ export function changedPaths(comparison) {
 }
 
 /**
- * The open pull requests whose merge with the new `main` can differ from the merge they were
- * verified on: each that shares a changed path with the push, or every one when the push changed a
- * shared input or its paths are unknown. A pull request whose own paths are unknown (`files` null)
- * is always included.
+ * Why a push selects every open pull request, or null when it selects by path: its paths are
+ * unknown, or it changed a shared input. A list in `listed` changed only in entries that each name
+ * one path, so it selects by those paths instead (ADR-0889).
  */
-export function affectedPullRequests({ changed, pullRequests }) {
-  const reason =
-    changed === null ? "changes_unknown" : changed.some(sharedInput) ? "shared_input" : null;
+export function everyPullRequestReason({ changed, listed = new Map() }) {
+  if (changed === null) return "changes_unknown";
+  return changed.some((path) => sharedInput(path) && !listed.has(path)) ? "shared_input" : null;
+}
+
+/**
+ * The open pull requests whose merge with the new `main` can differ from the merge they were
+ * verified on: each that shares a changed path with the push, each that changed a path whose list
+ * entry the push changed (`listed`, a file or a folder above it), or every one for the reasons of
+ * `everyPullRequestReason`. A pull request whose own paths are unknown (`files` null) is always
+ * included.
+ */
+export function affectedPullRequests({ changed, listed = new Map(), pullRequests }) {
+  const reason = everyPullRequestReason({ changed, listed });
   const touched = new Set(changed ?? []);
+  const named = [...new Set([...listed.values()].flat())];
   const affected = [];
   for (const pullRequest of pullRequests) {
     if (reason) affected.push({ ...pullRequest, reason });
     else if (pullRequest.files === null) affected.push({ ...pullRequest, reason: "files_unknown" });
     else {
       const overlap = pullRequest.files.filter((path) => touched.has(path));
+      const entries = pullRequest.files.filter((path) =>
+        named.some((entry) => path === entry || path.startsWith(`${entry}/`)),
+      );
       if (overlap.length > 0) affected.push({ ...pullRequest, reason: "same_path", overlap });
+      else if (entries.length > 0)
+        affected.push({ ...pullRequest, reason: "listed_path", overlap: entries });
     }
   }
   return affected;
