@@ -775,8 +775,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/operations/trace/0333-record-causal-work-before-managed-execution.md
 # sha256:83076500e13cbb22ebd0596e3d243027b4315d362c1c1a9f9cc3a07274e294e0
 /docs/decisions/operations/trace/0334-project-provider-resources-into-one-work-report.md
-# sha256:8d3bcdf6cd34de82195114975390a87340579132ca2a5d8e17c5f7bca71700e1
-/docs/decisions/operations/trace/0335-record-and-verify-bounded-execution-stage-evidence.md
 # sha256:b974e54bee7218f05c1236977452f3a570939fa2a1c89742f04e17b257d18778
 /docs/decisions/operations/trace/0339-calibrate-short-profile-performance-measurement-floor.md
 # sha256:13b6904851132c33feeebfa4f424f1eac720f79bf7b495293d7d9f0371e28516

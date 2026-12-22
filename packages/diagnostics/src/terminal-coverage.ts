@@ -9,18 +9,10 @@ import {
   terminalTurnKnowledgeUse,
   type TerminalRuleUseReader,
 } from "./terminal-turn-knowledge-use.js";
-import { collectEventsOfTypesBounded, type EventStore } from "@lervo/storage-contract";
+import type { EventStore } from "@lervo/storage-contract";
 
+import { newestTerminalContexts, terminalEventsOfRuns } from "./terminal-turn-events.js";
 import { DiagnosticsError } from "./types.js";
-
-const TERMINAL_EVENT_TYPES = [
-  "terminal.context.prepared",
-  "terminal.reference.observed",
-  "terminal.turn.observed",
-  "execution.stages.observed",
-];
-/** Bounds the terminal events the report retains, never the length of history (ADR-0554). */
-const maximumTerminalEvents = 100_000;
 
 type JsonObject = Record<string, unknown>;
 /** A recorded turn's lifecycle; `not_inspected` (schema 17) marks an unobserved change. */
@@ -93,14 +85,6 @@ function ratio(numerator: number, denominator: number, unavailableReason: string
   if (denominator === 0)
     return { numerator, denominator, value: null, reason: "denominator_unavailable" };
   return { numerator, denominator, value: numerator / denominator, reason: null };
-}
-
-function allTerminalEvents(events: EventStore): EventEnvelope[] {
-  return collectEventsOfTypesBounded({
-    events,
-    types: TERMINAL_EVENT_TYPES,
-    maximumEvents: maximumTerminalEvents,
-  });
 }
 
 function reportForContext(context: EventEnvelope, events: EventEnvelope[]): TerminalTurnCoverage {
@@ -285,16 +269,8 @@ export function createTerminalCoverageReport(input: {
   const limit = input.limit ?? 20;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
     throw new RangeError("Terminal coverage limit must be between 1 and 100.");
-  input.events.verifyIntegrity();
-  const events = allTerminalEvents(input.events);
-  const contexts = events
-    .filter(
-      (event) =>
-        event.type === "terminal.context.prepared" &&
-        (input.provider === undefined || event.actor.provider === input.provider),
-    )
-    .sort((left, right) => right.seq - left.seq)
-    .slice(0, limit);
+  const contexts = newestTerminalContexts(input.events, limit, input.provider);
+  const events = terminalEventsOfRuns(input.events, contexts);
   const knowledgeUse =
     input.ruleUse === undefined ? null : terminalTurnKnowledgeUse(contexts, events, input.ruleUse);
   const report: TerminalCoverageReport = {
