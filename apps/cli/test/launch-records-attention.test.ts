@@ -10,6 +10,7 @@ import {
   markHostedWorkspaceRetired,
   type HostedLaunchRecord,
 } from "../src/hosted-launch-records.js";
+import { NAMED_LOST_CONVERSATIONS } from "../src/hosted-launch-restores.js";
 import { SET_ASIDE_FILE_LIMIT, setAsideFiles } from "../src/hosted-launch-set-aside.js";
 import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
 import { runWorkspaceSweepCommand } from "../src/workspace-sweep-command.js";
@@ -200,6 +201,41 @@ it("says nothing more was lost only when every record came back", async () => {
         { restored: 1, maybeLost: 0, mayMissMore: true },
       ],
     },
+  ]);
+});
+
+it("says more may be lost when a file past the size holds an entry it does not know", async () => {
+  const text = textOf([record(1), { schemaVersion: 2 }]) + " ".repeat(HOSTED_LAUNCH_FILE_BYTES);
+  const { told } = await hostWith(text);
+  expect(await told()).toMatchObject([
+    { files: [{ restored: 1, maybeLost: 0, mayMissMore: true }] },
+  ]);
+});
+
+it("counts no removed conversation among those kept in the list", async () => {
+  const removed = record(2, { retiredAt: "2026-12-22T00:00:00.000Z" });
+  const { told } = await hostWith(breakRecord(textOf([record(1), removed, record(3)]), 3));
+  expect(await told()).toMatchObject([{ files: [{ restored: 1, maybeLost: 1 }] }]);
+});
+
+it("counts every conversation that may be lost and names the first of them to the bound", async () => {
+  const lost = Array.from({ length: NAMED_LOST_CONVERSATIONS + 2 }, (_value, at) => at + 2);
+  const text = textOf([record(1), ...lost.map((index) => record(index))]);
+  const { told } = await hostWith(lost.reduce(breakRecord, text));
+  const [item] = await told();
+  expect(item).toMatchObject({ files: [{ restored: 1, maybeLost: lost.length }] });
+  expect(item!.files![0]!.named.map(({ workspaceId }) => workspaceId)).toEqual(
+    lost.slice(0, NAMED_LOST_CONVERSATIONS).map(id),
+  );
+});
+
+it("keeps the branch one record of a lost conversation names when a later one names none", async () => {
+  const text = textOf([record(1), record(2), record(2, { sessionId: "session-later" })]);
+  const { told } = await hostWith(
+    breakRecord(text, 2).replace('"session-later"', '"session-later'),
+  );
+  expect(await told()).toMatchObject([
+    { files: [{ maybeLost: 1, named: [{ workspaceId: id(2), title: "lervo/work-2" }] }] },
   ]);
 });
 

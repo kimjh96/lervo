@@ -387,6 +387,32 @@ describe("the records of a file that does not read as a whole", () => {
     expect(await sessions(path)).toEqual(["session-3", "session-4"]);
   });
 
+  describe("leave out one that lost the line opening its nested object", () => {
+    const base = { commit: "c", source: "local" as const, upstream: null, notice: null };
+    const loseOpening = (text: string) => text.replace(/ *"base": \{\n/u, "");
+
+    it.each([
+      ["a member's, which would read as a conversation", { room: lead.workspaceId }],
+      ["a removed one, which would read as open", { retiredAt: "2026-12-01" }],
+      ["one whose nested object is its last field", {}],
+    ])("%s", async (_which, later) => {
+      const damaged = { ...record(2), base, ...later };
+      const path = await tornFile([lead, damaged, { ...record(3), base }], loseOpening);
+      expect(await sessions(path)).toEqual(["session-1", "session-3"]);
+      await recordHostedLaunch(path, record(4));
+      expect(await sessions(path)).toEqual(["session-1", "session-3", "session-4"]);
+    });
+  });
+
+  it("leave out one that begins inside another's nested object", async () => {
+    const based = { ...lead, base: { commit: "c", source: "local", upstream: null, notice: null } };
+    const path = await tornFile([based, record(2), record(3)], (text) => {
+      const inside = text.indexOf("{", text.indexOf('"base"')) + 1;
+      return text.slice(0, inside) + text.slice(text.indexOf("{", inside) + 1);
+    });
+    expect(await sessions(path)).toEqual(["session-3"]);
+  });
+
   it("keep one whose nested object and strings hold colons", async () => {
     const based = {
       ...lead,
@@ -435,6 +461,22 @@ describe("the records of a file that does not read as a whole", () => {
       cutLast,
     );
     expect(await sessions(other)).toEqual(["session-1", "session-3"]);
+  });
+
+  it.each([
+    ["with other access", { access: "read" as const }],
+    ["in another room", { room: "wsp_other" }],
+  ])("list a continued session again when only a session %s came back", async (_how, extra) => {
+    const own = (index: number, more: Partial<HostedLaunchRecord> = {}) => ({
+      ...record(index, lead.workspaceId),
+      agentId: "agt_sena",
+      ...more,
+    });
+    const path = await tornFile(
+      [own(1, { continuedBy: "session-2" }), own(3, extra), own(2)],
+      cutLast,
+    );
+    expect(await sessions(path)).toEqual(["session-1", "session-3"]);
   });
 
   it("are in both places until the write replaces them, so a process may end in between", async () => {
