@@ -32,6 +32,8 @@ const HOST_RELEASES = {
   workRead: "0.21.0",
   /** `session.attach` takes `follows`, so a room's lane lets a resting agent's provider stop. */
   follows: "0.22.0",
+  /** `attention.read` joined the core link's results in this release. */
+  attentionRead: "0.27.13",
 } as const;
 
 /** A request or field that only some session host releases know. */

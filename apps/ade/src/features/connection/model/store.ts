@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+import type { AttentionReadResult } from "@lervo/session-host-contract";
+
 import type { ConnectionState, SessionHost } from "../../../ports";
 
 /**
@@ -41,17 +43,23 @@ interface ConnectionStore {
    * while it could.
    */
   readonly coreFailure: string | null;
+  /**
+   * What only a person can solve for the current project, and what could not be checked; null
+   * until it is read, and from a core that does not read it.
+   */
+  readonly attention: AttentionReadResult | null;
 }
 
 /**
- * The connection's state, which only the session-host client changes, and the updates of the
- * session host and the application.
+ * The connection's state, which only the session-host client changes, the updates of the session
+ * host and the application, and what needs a person before Lervo can go on.
  */
 export const useConnectionStore = create<ConnectionStore>(() => ({
   state: "connecting",
   update: { kind: "none" },
   appUpdate: { kind: "none" },
   coreFailure: null,
+  attention: null,
 }));
 
 /** Mirrors `client`'s connection state into the store; returns the unsubscribe function. */

@@ -11,6 +11,7 @@ import {
   footerNotices,
   type Notice,
   noticeAction,
+  noticeKey,
   waits,
 } from "../model/notices";
 import { restartForUpdates } from "../model/restart";
@@ -38,14 +39,25 @@ export function FooterNotices(props: {
   const update = useConnectionStore((store) => store.update);
   const appUpdate = useConnectionStore((store) => store.appUpdate);
   const coreFailure = useConnectionStore((store) => store.coreFailure);
+  const attention = useConnectionStore((store) => store.attention);
   const commands = useApplicationCommands();
   const application = useApplication();
   const replacement = useHostReplacement();
   const line = useAfterWait(
     useMemo(
       () =>
-        footerLine(footerNotices({ state, update, appUpdate, knowledgeEmpty, coreFailure, turns })),
-      [state, update, appUpdate, knowledgeEmpty, coreFailure, turns],
+        footerLine(
+          footerNotices({
+            state,
+            update,
+            appUpdate,
+            knowledgeEmpty,
+            coreFailure,
+            attention,
+            turns,
+          }),
+        ),
+      [state, update, appUpdate, knowledgeEmpty, coreFailure, attention, turns],
     ),
   );
   useSettledRestart(update.kind === "restarted");
@@ -54,13 +66,14 @@ export function FooterNotices(props: {
   const [openFor, setOpenFor] = useState<string | null>(null);
   const top = line?.top;
   const openable = top !== undefined && counts(top);
-  const open = openable && openFor === top.kind;
+  const open = openable && openFor === noticeKey(top);
   // A line that opens loads its details as it shows; a press opens them once they are in.
   useEffect(() => {
     if (openable) void loadNoticeDetails();
   }, [openable]);
   const toggle = openable
-    ? () => (open ? setOpenFor(null) : void loadNoticeDetails().then(() => setOpenFor(top.kind)))
+    ? () =>
+        open ? setOpenFor(null) : void loadNoticeDetails().then(() => setOpenFor(noticeKey(top)))
     : undefined;
   const act = (notice: Notice) => {
     const action = noticeAction(notice);
@@ -72,7 +85,7 @@ export function FooterNotices(props: {
   const failing =
     top?.kind === "startFailed" || top?.kind === "restartFailed" || top?.kind === "hubUnreachable";
   return (
-    <Presence align="end" contentKey={top?.kind ?? "none"} dwell={!failing}>
+    <Presence align="end" contentKey={top === undefined ? "none" : noticeKey(top)} dwell={!failing}>
       {line === null ? null : (
         <div className={styles.footer} role="status">
           <Lines line={line} open={open} onToggle={toggle} onAction={act} />
@@ -106,7 +119,7 @@ function Lines(props: {
           <div>
             <NoticeDetail notice={line.top} />
             {rest.map((notice) => (
-              <Fragment key={notice.kind}>
+              <Fragment key={noticeKey(notice)}>
                 <div className={styles.separator} />
                 <NoticeLine notice={notice} more={0} open onToggle={onToggle} onAction={onAction} />
                 <NoticeDetail notice={notice} />
