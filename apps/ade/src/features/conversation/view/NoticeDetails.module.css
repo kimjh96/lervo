@@ -1,9 +1,9 @@
-/* What a notice opens to, above its sentence inside its tint (`Notice`'s details): the code of a
+/* What a notice opens to, under its sentence inside its tint (`Notice`'s details): the code of a
    notice the interface has no words for, or the words of a message nobody can tell the agent got.
-   Each part keeps the tint's room above itself, so the room comes and goes with it. */
+   Each part keeps the tint's room below itself, so the room comes and goes with it. */
 .detail {
   margin: 0;
-  padding-block-start: var(--space-6);
+  padding-block-end: var(--space-6);
   color: var(--color-text-tertiary);
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
@@ -18,7 +18,7 @@
 /* The person's own words, to read and copy. */
 .words {
   margin: 0;
-  padding-block-start: var(--space-6);
+  padding-block-end: var(--space-6);
   color: var(--color-text-secondary);
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);
@@ -53,7 +53,7 @@
    message's beginning does. */
 .retry {
   justify-self: start;
-  margin-block-start: var(--space-4);
+  margin-block-end: var(--space-4);
   color: var(--color-text-secondary);
   font-size: var(--type-meta-size);
   line-height: var(--type-meta-line-height);

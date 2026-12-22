@@ -26,10 +26,9 @@
   overflow-wrap: anywhere;
 }
 
-/* Above the line, so its room is under it. */
 .detail {
   margin: 0;
-  padding-block-end: var(--space-2);
+  padding-block-start: var(--space-2);
   padding-inline-start: calc(var(--size-mark-sm) + var(--space-8));
   color: var(--color-text-tertiary);
 }
