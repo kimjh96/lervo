@@ -223,11 +223,12 @@ describe("ADR-0716 commit check", () => {
         await checkDocumentFreshnessAtCommit({
           root,
           stagedPaths: ["packages/hub/src/server.ts"],
+          startRevision: "a".repeat(40),
           now: new Date(now.getTime() + index),
           clock: () => (reads++ > index ? 600 : 0),
         }),
       ).toMatchObject({ status: "unchecked", reasonCode: "deadline_exceeded" });
-      // Each step leaves its own record: the same staged paths replace the one before.
+      // Each step leaves its own record: the same paths from the same start replace the one before.
       const [missed] = await readDocumentFreshnessUncheckedChanges(root);
       expect(missed).toMatchObject({
         failedStep: steps[index],

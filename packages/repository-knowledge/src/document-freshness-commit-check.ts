@@ -150,7 +150,7 @@ export async function checkDocumentFreshnessAtCommit(input: {
   stagedPaths: readonly string[] | null;
   /**
    * The commit HEAD is on before this one, which a miss names so that the turn end clears it only
-   * after it checked the commit made from there. Absent when it could not be read.
+   * after it checked the commit made from there. Absent when the caller could not know it.
    */
   startRevision?: string | undefined;
   now: Date;

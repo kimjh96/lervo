@@ -227,7 +227,8 @@ export interface DocumentFreshnessUncheckedChange {
   /**
    * Where the unchecked change starts. For the resident, its range: one record per start, which a
    * later check that covers the range clears. For the commit gate, the commit HEAD was on, by which
-   * the turn end knows whether it checked the commit made from there.
+   * the turn end knows whether it checked the commit made from there; absent when the gate could
+   * not know it, as before a command that may switch branches.
    */
   baseRevision?: string;
   /** Which step failed, such as `policy` or `git_range`, so the reason says what to look at. */
@@ -307,15 +308,16 @@ export async function readDocumentFreshnessUncheckedChanges(
 /**
  * A resident range is known by its start. Turns of two checkouts can start at one revision, so each
  * is known by its own change. A commit's change names only its paths, which commits of two branches
- * or checkouts can share, so it is known by where it was made too.
+ * or checkouts can share, so it is known by where it was made too, or by its time when it names no
+ * start: two such misses may be two commits.
  */
 function uncheckedKey(change: DocumentFreshnessUncheckedChange): string {
-  const { enforcementPoint, changeDigest, baseRevision, checkoutDigest } = change;
+  const { enforcementPoint, changeDigest, baseRevision, checkoutDigest, occurredAt } = change;
   const known =
     enforcementPoint === "resident"
       ? [baseRevision ?? changeDigest]
       : enforcementPoint === "commit_gate"
-        ? [changeDigest, checkoutDigest ?? "", baseRevision ?? ""]
+        ? [changeDigest, checkoutDigest ?? "", baseRevision ?? occurredAt]
         : [changeDigest];
   return [enforcementPoint, ...known].join("\u0000");
 }

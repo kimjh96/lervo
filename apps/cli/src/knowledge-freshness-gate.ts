@@ -66,7 +66,7 @@ export async function commitPaths(
  * The commit's freshness notice, or null when the commit makes no living document suspect. A
  * check that cannot run, including a path list Git could not produce, says so in one line and is
  * recorded as unchecked; it never reads as passed. With `until`, an instant on the `performance.now()`
- * clock, the path list, the HEAD read beside it, and the check share the time left before it, and a
+ * clock, the path list, any HEAD read beside it, and the check share the time left before it, and a
  * check with none left is recorded as `deadline_exceeded` before it reads anything, so a caller
  * stopped at that instant has its miss on record.
  */
@@ -94,15 +94,18 @@ export async function freshnessNoticeAtCommit(input: {
     const left = () => (input.until ?? Number.POSITIVE_INFINITY) - performance.now();
     // `execFile` refuses a timeout that is not a whole number, and `left()` rarely is one.
     const listing = Math.floor(Math.min(COMMIT_PATHS_TIMEOUT_MS, left()));
-    // HEAD is read now, before the commit moves it; a miss without it is kept, never cleared.
+    // Only Git's own hook runs where the commit starts. Before a command, HEAD says nothing about
+    // it: the command may switch branches first. A miss without a start is kept, never cleared.
+    const readStart = async () =>
+      scope === "staged"
+        ? repositorySnapshotGitHead(executionRoot, performance.now() + listing)
+        : undefined;
     const [paths, startRevision] =
       listing <= 0
         ? [null, undefined]
         : await Promise.all([
             (input.listPaths ?? commitPaths)(executionRoot, scope, listing).catch(() => null),
-            repositorySnapshotGitHead(executionRoot, performance.now() + listing).catch(
-              () => undefined,
-            ),
+            readStart().catch(() => undefined),
           ]);
     const checked = await checkDocumentFreshnessAtCommit({
       root: executionRoot,

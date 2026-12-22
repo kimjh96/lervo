@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -11,9 +11,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { confirmDocumentFreshnessSuspicion } from "../../../packages/repository-knowledge/src/document-freshness-confirmation.js";
 import { readDocumentFreshnessUncheckedStore } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
 import { refreshRelationWeb } from "../../../packages/repository-knowledge/src/relation-web-refresh.js";
+import { RELATION_WEB_STATE_PATH } from "../../../packages/repository-knowledge/src/relation-web-store.js";
 import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
 
-import { freshnessNoticeAtCommit } from "../src/knowledge-freshness-gate.js";
+import {
+  freshnessContextBeforeCommit,
+  freshnessNoticeAtCommit,
+} from "../src/knowledge-freshness-gate.js";
 import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
 import {
   terminalEventDraft,
@@ -26,6 +30,7 @@ import {
   freshnessTurnChange,
   settleFreshnessAtReenteredStop,
 } from "../src/terminal-freshness-turn-end.js";
+import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
 import { openTerminalTurn } from "../src/terminal-open-turns.js";
 import { prepareTerminalPromptContext } from "../src/terminal-prompt-context.js";
 import {
@@ -367,6 +372,64 @@ describe("the commit gate's misses at Stop (pli_a46381fb)", () => {
     expect(() => turn.git("merge", "-q", "side")).toThrow();
     await turn.commit("src/runtime.ts", "resolved\n");
     expect(await turn.stop()).toEqual({ left: [], covered: 1 });
+  });
+});
+
+describe("the provider hook's misses at Stop, where no Lervo commit hook runs (pli_35088c87)", () => {
+  /** A turn whose commit commands each miss the check, because the hook finds no relation web. */
+  async function missingTurn() {
+    const repo = await repository();
+    // The side branch has its own tip, so a commit there does not start where HEAD was on main.
+    repo.git("checkout", "-q", "-b", "side");
+    await repo.write("notes.txt", "a note\n");
+    repo.git("add", "notes.txt");
+    repo.git("commit", "-q", "-m", "side note");
+    repo.git("checkout", "-q", "main");
+    const turn = await startTurn(repo.root);
+    const web = resolve(repo.root, RELATION_WEB_STATE_PATH);
+    /** Runs the hook before `git checkout <branch> && git commit`, then the command itself. */
+    const commitOn = async (branch: string, path: string, content: string) => {
+      await repo.write(path, content);
+      const command = `git checkout ${branch} && git add ${path} && git commit -m change`;
+      await rename(web, `${web}.away`);
+      const notice = await freshnessContextBeforeCommit({
+        workingDirectory: repo.root,
+        calls: knowledgeReading("claude")!.toolCalls("Bash", { command }, repo.root),
+        now: new Date(),
+      }).finally(() => rename(`${web}.away`, web));
+      expect(notice).toContain("(relation_web_missing)");
+      repo.git("checkout", "-q", branch);
+      repo.git("add", path);
+      repo.git("commit", "-q", "-m", "change");
+    };
+    const stop = async () => {
+      await freshnessBlockAtStop({
+        workingDirectory: repo.root,
+        providerSessionId: "session-1",
+        ...turn,
+        now: new Date(),
+      });
+      const store = await readDocumentFreshnessUncheckedStore(repo.root);
+      return { left: store.changes.length, covered: store.coveredCount };
+    };
+    return { ...repo, commitOn, stop };
+  }
+
+  it("keeps that of a commit the command made on another branch", async () => {
+    const turn = await missingTurn();
+    await turn.commitOn("side", "src/other.ts", "side\n");
+    turn.git("checkout", "-q", "main");
+    await turn.write("src/runtime.ts", "main\n");
+    turn.git("commit", "-q", "-am", "main");
+    expect(await turn.stop()).toEqual({ left: 1, covered: 0 });
+  });
+
+  it("keeps both when two commands commit the same path on two branches", async () => {
+    const turn = await missingTurn();
+    await turn.commitOn("side", "src/other.ts", "side\n");
+    turn.git("checkout", "-q", "main");
+    await turn.commitOn("main", "src/other.ts", "main\n");
+    expect(await turn.stop()).toEqual({ left: 2, covered: 0 });
   });
 });
 

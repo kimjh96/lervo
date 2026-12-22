@@ -404,6 +404,19 @@ describe("ADR-0716 turn end", () => {
     expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toHaveLength(3);
   });
 
+  it("keeps two commits' misses of the same paths apart by time when neither names a start", async () => {
+    const repo = await repository(living);
+    for (const occurredAt of ["2026-12-05T09:30:00.000Z", "2026-12-05T09:31:00.000Z"])
+      await recordDocumentFreshnessUncheckedChange(repo.root, {
+        enforcementPoint: "commit_gate",
+        changeDigest: "sha256:same-paths",
+        reasonCode: "relation_web_missing",
+        occurredAt,
+        checkoutDigest: "sha256:checkout",
+      });
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toHaveLength(2);
+  });
+
   it("keeps the misses of two turns that started at one revision", async () => {
     const repo = await repository(living);
     for (const changeDigest of ["sha256:one", "sha256:two"])
