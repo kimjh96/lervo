@@ -12,7 +12,7 @@ All drift findings are warnings. Lervo reports them and never writes a document 
 
 Each finding carries only relative paths and reason names. Each code is limited to 64 findings, with deterministic ordering. Terminal lifecycle inspection derives at most four items from its lint call and returns them as advisories, separate from lifecycle issues. These advisories never change terminal lifecycle status or block a Stop, worker checkpoint, or turn declaration. Operating attention also projects drift findings as agent-owned, non-blocking items in `lervo application attention` and the cached prompt-path projection, within the twelve-item, 4 KiB terminal attention budget.
 
-The lint result's `documentStaleness` field reports observation status (`observed` or `unavailable`), scan coverage (`complete` or `partial`), and evaluated, current, stale, unknown, and unevaluated counts. A partial scan returns unavailable staleness with zero current documents.
+The lint result's `documentStaleness` field reports observation status (`observed` or `unavailable`), scan coverage (`complete` or `partial`), and evaluated, current, verification-due, unknown, and unevaluated counts. `verificationDue` counts every document, records included, whose last verification no longer covers HEAD or whose review interval elapsed. It is no count of stale documents: those are the freshness stage's findings ([ADR-0887](../../../decisions/knowledge/documents/freshness/0887-compare-trees-in-the-resident-check.md)). A partial scan returns unavailable staleness with zero current documents.
 
 ## Staleness projection
 

@@ -286,6 +286,6 @@ it("expires freshness evaluation and cycle independently between background upda
   });
   expect(read.measures.freshness).toMatchObject({
     coverage: "partial",
-    value: { stale: 0, safety: null, cycleObservedAt: null },
+    value: { stale: null, verificationDue: 0, safety: null, cycleObservedAt: null },
   });
 });
