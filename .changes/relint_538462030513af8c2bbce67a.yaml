@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_538462030513af8c2bbce67a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background knowledge convergence no longer fails with knowledge_reconciliation_conflict in a repository without AGENTS.md; migration creates the entrypoint before the Claude bridge is planned, and a template-seeded delegation keeps the AGENTS.md root that migration creates."
