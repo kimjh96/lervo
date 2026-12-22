@@ -1,4 +1,4 @@
-// ADR-0885: which owner rules a reviewer must judge before approving a change. A rule asks for it
+// ADR-0888: which owner rules a reviewer must judge before approving a change. A rule asks for it
 // with a `review` point in its enforcement profile, and its own scope says which changes it
 // reaches, by the same match that delivers it to a write. Nothing here reads files, Git, or the
 // store.

@@ -1,4 +1,4 @@
-// ADR-0885: the change a reviewed commit makes, read from a real repository.
+// ADR-0888: the change a reviewed commit makes, read from a real repository.
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

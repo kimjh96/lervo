@@ -1,4 +1,4 @@
-// ADR-0743 and ADR-0885: the owner rules a `lervo work done` verdict names, read from its options
+// ADR-0743 and ADR-0888: the owner rules a `lervo work done` verdict names, read from its options
 // and checked for form before any rule or Git is read: `--rule-kept <rule-id>=<path>:<line>`,
 // `--rule-violated <rule-id>[=<path>:<line>]`, and `--rule-untouched <rule-id>`.
 import {

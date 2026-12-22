@@ -176,7 +176,7 @@ describe("the rules a review verdict names (ADR-0743, review)", () => {
   });
 });
 
-describe("an approval judges every rule its change reaches (ADR-0885)", () => {
+describe("an approval judges every rule its change reaches (ADR-0888)", () => {
   const approve = (values: ReviewRuleValues, given: ReviewRulePorts) =>
     reviewRuleResults(at, values, verdict("approve"), given);
 

@@ -1,4 +1,4 @@
-// ADR-0885: what the requester's call says of the owner rules a review judged.
+// ADR-0888: what the requester's call says of the owner rules a review judged.
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
