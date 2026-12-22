@@ -20,6 +20,7 @@ export {
   restoreProjects,
   selectProject,
 } from "./controller";
+export { watchCurrentProject } from "./current";
 export { currentProject, managesProjects, projectName } from "./decisions";
 export { useAddDependencies, useCurrentProject, useMarkThumbnail } from "./hooks";
 export { type ProjectSource, projectSourceOf } from "./sources";
