@@ -123,8 +123,9 @@ function followersText(names: readonly string[]): string {
 /**
  * The failures as lessons, each with the checks that only followed it: one that started after
  * another of its group had failed and names no file of the change, such as a summary of the jobs
- * before it. One that followed only a cancelled run of its group teaches nothing. Failures that say
- * the same are one lesson. `runs` are all runs of the commit.
+ * before it. One that followed only a cancelled run of its group teaches nothing, unless its reason
+ * could not be read: what it names is then unknown. Failures that say the same are one lesson.
+ * `runs` are all runs of the commit.
  */
 export function failedCheckLessons(
   commit: string,
@@ -140,7 +141,7 @@ export function failedCheckLessons(
       startedAfter(failure.check, earlier);
     const cause = causes.find(({ failure: earlier }) => follows(earlier.check));
     if (cause !== undefined) cause.followers.push(failure.check.name);
-    else if (!cancelled.some(follows)) causes.push({ failure, followers: [] });
+    else if (failure.unread || !cancelled.some(follows)) causes.push({ failure, followers: [] });
   }
   const lessons = causes.map(({ failure, followers }) => {
     const { check, reason, unread, files } = failure;

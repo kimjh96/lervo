@@ -174,6 +174,13 @@ describe("a check that failed after a cancelled run (ADR-0896)", () => {
     expect(lessonsOf([failed], [other])).toHaveLength(1);
   });
 
+  it("keeps its lesson when its reason could not be read, since it may name a file", () => {
+    const texts = lessonsOf([summary({ reason: null, unread: true })], [cancelled()]);
+    expect(texts.map(({ text }) => text)).toEqual([
+      expect.stringContaining("its reason could not be read."),
+    ]);
+  });
+
   it("is still named by the failure it followed", () => {
     const cause = failure(run("1", { completedAt: minute(1) }));
     const texts = lessonsOf([summary(), cause], [cancelled()]).map(({ text }) => text);

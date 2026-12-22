@@ -6,10 +6,14 @@ import { ghRunner, type Runner } from "./github-cli-runner.js";
 
 /** Why the forge was not read. Each is safe to keep and show: none carries what the forge printed. */
 const UNREAD = {
-  forge_unsupported: "the repository has no remote on GitHub",
+  forge_unsupported:
+    "no remote is on a GitHub host `gh` knows; `gh auth login` adds a GitHub Enterprise host",
   forge_tool_missing: "`gh` is not installed; install it to read checks",
   forge_signed_out: "`gh` is not signed in; `gh auth login` signs it in",
   forge_refused: "GitHub refused the read; the signed-in account may not see this repository",
+  forge_rate_limited: "GitHub's request limit is reached; the read is tried again later",
+  forge_gone: "GitHub no longer keeps what was asked for",
+  forge_rejected: "GitHub did not accept the request",
   forge_unanswered: "GitHub did not answer",
 } as const;
 
@@ -68,6 +72,16 @@ const SIGN_IN_NEEDED = 4;
 const NO_GITHUB_REMOTE =
   /no git remotes found|none of the git remotes configured .* known GitHub host/u;
 const HTTP_STATUS = /\(HTTP (\d{3})\)/u;
+/** GitHub answers a reached request limit with 403 as well as 429; only its words tell it apart. */
+const RATE_LIMIT = /rate limit/iu;
+/** What a refusing status means; another 4xx says only that the request was not accepted. */
+const REFUSALS: Readonly<Record<number, CheckForgeError["code"]>> = {
+  401: "forge_signed_out",
+  403: "forge_refused",
+  404: "forge_refused",
+  410: "forge_gone",
+  429: "forge_rate_limited",
+};
 
 /** `gh`'s own error can name hosts and credentials, so only what it means leaves the adapter. */
 function unread(error: unknown): CheckForgeError {
@@ -75,9 +89,11 @@ function unread(error: unknown): CheckForgeError {
   const words = typeof stderr === "string" ? stderr : "";
   const status = Number(HTTP_STATUS.exec(words)?.[1] ?? 0);
   if (code === "ENOENT") return new CheckForgeError("forge_tool_missing");
-  if (code === SIGN_IN_NEEDED || status === 401) return new CheckForgeError("forge_signed_out");
+  if (code === SIGN_IN_NEEDED) return new CheckForgeError("forge_signed_out");
   if (NO_GITHUB_REMOTE.test(words)) return new CheckForgeError("forge_unsupported");
-  if (status >= 400 && status < 500) return new CheckForgeError("forge_refused");
+  if (status === 403 && RATE_LIMIT.test(words)) return new CheckForgeError("forge_rate_limited");
+  if (status >= 400 && status < 500)
+    return new CheckForgeError(REFUSALS[status] ?? "forge_rejected");
   return new CheckForgeError("forge_unanswered");
 }
 

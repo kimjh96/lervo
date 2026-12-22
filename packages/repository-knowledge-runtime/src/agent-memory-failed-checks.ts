@@ -41,7 +41,7 @@ export interface KeptFailedChecks {
   readonly kept: number;
   /** Heads given up before their checks were read. */
   readonly givenUp: number;
-  /** Heads let go because no forge Lervo reads holds the repository: no check of theirs exists. */
+  /** Heads let go because no remote is on a forge host Lervo can read: their checks stay unknown. */
   readonly withoutForge: number;
   /** Heads whose last read failed, and why the newest did; null when none did. */
   readonly unread: { readonly heads: number; readonly reason: string } | null;

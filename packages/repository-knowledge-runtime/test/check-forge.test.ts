@@ -152,6 +152,12 @@ describe("the GitHub check reader (ADR-0896)", () => {
       "forge_unsupported",
     ],
     [1, "gh: Not Found (HTTP 404)", "forge_refused"],
+    [1, "gh: Resource not accessible by integration (HTTP 403)", "forge_refused"],
+    [1, "gh: API rate limit exceeded for user ID 1. (HTTP 403)", "forge_rate_limited"],
+    [1, "gh: You have exceeded a secondary rate limit. (HTTP 403)", "forge_rate_limited"],
+    [1, "gh: Too Many Requests (HTTP 429)", "forge_rate_limited"],
+    [1, "gh: Gone (HTTP 410)", "forge_gone"],
+    [1, "gh: No commit found for SHA (HTTP 422)", "forge_rejected"],
     [1, "gh: Server Error (HTTP 502)", "forge_unanswered"],
     [1, "error connecting to git.internal", "forge_unanswered"],
   ])("rejects exit %s with %j as %s, never with what gh printed", async (exit, words, code) => {
