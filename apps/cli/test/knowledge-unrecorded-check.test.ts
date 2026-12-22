@@ -128,6 +128,36 @@ async function check(root: string, now: Date, claim?: CheckClaim) {
   });
 }
 
+describe("what runs before the record, which waits for the store's one writer (pli_a46381fb)", () => {
+  it.each(["gate", "hook"] as const)(
+    "runs while another writer holds the store, and the record follows, when the %s settles",
+    async (owner) => {
+      const root = await repository(29);
+      await launched();
+      await sessionStart(root, "startup");
+      const { claim, release } = await claimThatLocksTheStore(root, owner);
+      let ran = 0;
+      const checked = await checkKnowledgeAction({
+        workingDirectory: root,
+        action: "commit",
+        enforcementPoint: "git_hook",
+        environment: agentEnvironment(),
+        now: decidedAt,
+        claim,
+        // The other writer lets go only here: a record tried first would wait it out and be kept.
+        beforeRecord: async () => {
+          ran += 1;
+          release();
+        },
+      });
+      expect(ran).toBe(1);
+      expect(checked).toMatchObject({ recorded: true, kept: null });
+      expect(await checks(root)).toHaveLength(1);
+    },
+    30_000,
+  );
+});
+
 describe("a published check whose record the store refused (pli_6de1981d)", () => {
   it("keeps the decision past the hook's deadline, and the next call records it with its outcome", async () => {
     const root = await repository(29);

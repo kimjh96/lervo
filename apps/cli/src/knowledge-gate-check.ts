@@ -71,6 +71,12 @@ export async function checkKnowledgeAction(input: {
   versionVerification?: KnowledgeVersionVerification;
   /** The Git hook's claim on this check's result; a check without one always owns it. */
   claim?: CheckClaim;
+  /**
+   * Runs once the action is let run, in time or late, and before the check is recorded: the record
+   * waits for the store's one writer, and nothing the hook's wait bounds may wait behind it. The
+   * record is written afterwards, also when the hook has stopped waiting. It must not reject.
+   */
+  beforeRecord?: () => Promise<void>;
 }): Promise<KnowledgeGateCheck> {
   // Settled once, as soon as the check decides and before it records or writes, so the hook acts on
   // the decision at its deadline and a check never records twice. Every path settles, so a claim
@@ -90,6 +96,7 @@ export async function checkKnowledgeAction(input: {
       // Finished, in time or late, the check records why it could not decide under the hook's
       // check ID, so a reader counts it as finished, not as one that never did (ADR-0855).
       const late = await lateCheck(ALLOWED);
+      await input.beforeRecord?.();
       const place = await recordOrKeepCheck(
         storage,
         executionRoot,
@@ -144,6 +151,7 @@ export async function checkKnowledgeAction(input: {
         identity.providerSessionId,
         gated.session,
       );
+    if (late !== null || gated.decision.outcome !== "held") await input.beforeRecord?.();
     // The hook may already have acted on the decision, so a record the store refuses is kept for
     // the next Lervo call, in time or late, with the decision and who made it (pli_6de1981d).
     const place = await recordOrKeepCheck(
