@@ -5,7 +5,8 @@
 // header, the list, and the reply card stay inside the window. Short fixtures cannot show a view
 // that grows to its content's height: on 2026-12-05 ADE 0.22.1 did, in a long conversation only.
 // It also ends a conversation with tool lines, a reply, or a notice while an agent works, so a
-// driver reads the room above the working line under each.
+// driver reads the room above the working line under each, and brings items to its live end, so a
+// driver follows how far each arrival moves the rows already there.
 // `scripts/check-main-area.mjs` drives it in WebKit through `__mainArea`.
 //
 // It lives outside `src`, as the catalog does, and reaches the conversation's internals on
@@ -28,7 +29,9 @@ import "@lervo/ui/motion.css";
 import frame from "../../src/app/Frame.module.css";
 import { FrameBox } from "../../src/app/FrameBox";
 import { MainView } from "../../src/app/MainView";
+import { appendLive } from "../../src/features/conversation/model/live-append";
 import { useConversationStore } from "../../src/features/conversation/model/store";
+import { applyDelta } from "../../src/features/conversation/model/window";
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import pane from "../../src/features/conversation/view/ConversationPane.module.css";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine";
@@ -45,6 +48,15 @@ function words(index: number): string {
   const sentence = `Message ${index} reads the logs and names what failed. `;
   return sentence.repeat(1 + (index % 7));
 }
+
+/** A tool line that read one file, named by its place. */
+const read = (index: number) =>
+  ({
+    name: "Read",
+    status: "succeeded",
+    calls: 1,
+    detail: { subject: { kind: "path", text: `file_${index}.ts` } },
+  }) as const;
 
 /** A conversation of `count` items: the owner's messages and the agent's replies in turn. */
 function itemsOf(count: number): ConversationItem[] {
@@ -86,12 +98,7 @@ function endingOf(ending: Ending, from: number): ConversationItem[] {
     itemId: `item_${index}`,
     createdAtMs: index,
     state: "complete",
-    tool: {
-      name: "Read",
-      status: "succeeded",
-      calls: 1,
-      detail: { subject: { kind: "path", text: `file_${index}.ts` } },
-    },
+    tool: read(index),
   });
   const notice = (role: string, at: number, code: string): ConversationItem => ({
     kind: "lervo_notice",
@@ -264,7 +271,36 @@ function deliver(messages: number, ending?: Ending): void {
   flushSync(() => useConversationStore.setState({ window: windowOf(messages, ending) }));
 }
 
-(globalThis as { __mainArea?: { show: typeof show; deliver: typeof deliver } }).__mainArea = {
-  show,
-  deliver,
-};
+/** What arrives at the live end: a tool line, a whole reply, a message, or a reply still growing. */
+export type Arrival = "tool" | "reply" | "message" | "growing";
+
+/** Appends one item to the conversation, as the session host's live append does. */
+function arrive(kind: Arrival, at: number): void {
+  const base = { itemId: `live_${at}`, createdAtMs: at };
+  const item: ConversationItem =
+    kind === "tool"
+      ? { ...base, kind: "tool_activity", state: "complete", tool: read(at) }
+      : kind === "message"
+        ? { ...base, kind: "user_message", state: "complete", text: words(at) }
+        : {
+            ...base,
+            kind: "agent_message",
+            state: kind === "growing" ? "streaming" : "complete",
+            text: words(at),
+          };
+  const { window, arrived } = useConversationStore.getState();
+  const next = appendLive(window, arrived, [item]);
+  useConversationStore.setState({ window: next.window, arrived: next.arrived });
+}
+
+/** Adds a sentence to the growing reply that arrived `at`, as a delta of the session host does. */
+function grow(at: number): void {
+  const itemId = `live_${at}`;
+  useConversationStore.setState(({ window, grownAt }) => ({
+    window: applyDelta(window, itemId, words(at)),
+    grownAt: { ...grownAt, [itemId]: performance.now() },
+  }));
+}
+
+const page = { show, deliver, arrive, grow };
+(globalThis as { __mainArea?: typeof page }).__mainArea = page;
