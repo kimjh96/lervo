@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a3133f1ee018eea110dc708c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Leave documents that only wait for normalization out of canonical assessment, so normalization stages run and the normalization debt can fall"
