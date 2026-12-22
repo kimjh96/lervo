@@ -82,13 +82,16 @@ There is no event, history directory or append-only collection.
   inside it written below schema 27, keeps both null with
   `attention_appearance_unrecorded` and renders `reporting unknown`.
 - **Freshness:** current-HEAD staleness evaluation and cycle summary are independent.
-  Evaluation carries nullable stale/evaluated/unevaluated/unknown counts plus
+  Evaluation carries nullable verificationDue/evaluated/unevaluated/unknown counts plus
   `evaluationObservedAt` and `evaluationValidUntil`. Cycle carries nullable
   stale/safety/review/refreshed/blocked fields, first safety path, `cycleObservedAt`
   and `cycleValidUntil`. The reader expires each portion independently. Missing,
   changed-HEAD or stale evaluation preserves a valid cycle summary, and vice
   versa. The aggregate is partial when one portion is unknown and wholly unknown
   only when both are unknown. A cycle never supplies an evaluated denominator.
+  Since [ADR-0887](../../../decisions/knowledge/documents/freshness/0887-compare-trees-in-the-resident-check.md),
+  `stale` is the cycle's findings, equal to `cycleStale`; `verificationDue` counts the
+  documents, records included, whose last verification no longer covers HEAD.
   Since [ADR-0716](../../../decisions/knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md),
   the staleness evaluation no longer decides a gap, because the stage acts on the
   suspicion queue instead. The cycle adds `suspicionQueue`: findings, unchecked

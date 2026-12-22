@@ -111,7 +111,8 @@ describe("health projection from recorded sources", () => {
       expect(projectRepositoryHealth(input).measures.freshness).toMatchObject({
         coverage: "partial",
         value: {
-          stale: null,
+          stale: 74,
+          verificationDue: null,
           evaluated: null,
           cycleStale: 74,
           safety: 1,
@@ -230,10 +231,11 @@ describe("health projection from recorded sources", () => {
       terminalPreparedCount: 0,
     });
   });
-  it("keeps stale/evaluated/unevaluated counts separate from cycle summaries and missing lint", () => {
+  it("calls only the stage's findings stale and counts verification due apart (ADR-0887)", () => {
     const result = projectRepositoryHealth(sources());
     expect(result.measures.freshness.value).toMatchObject({
-      stale: 71,
+      stale: 74,
+      verificationDue: 71,
       evaluated: 186,
       unevaluated: 1504,
       cycleStale: 74,
@@ -268,7 +270,8 @@ describe("health projection from recorded sources", () => {
     missing.staleness = null;
     missing.maintenance = null;
     expect(projectRepositoryHealth(missing).measures.freshness.value).toMatchObject({
-      stale: null,
+      stale: 74,
+      verificationDue: null,
       cycleStale: 74,
       safety: 1,
     });
@@ -278,7 +281,7 @@ describe("health projection from recorded sources", () => {
     expect(projectRepositoryHealth(stale).measures.freshness).toMatchObject({
       status: "gap",
       coverage: "partial",
-      value: { stale: null, cycleStale: 74 },
+      value: { stale: 74, verificationDue: null, cycleStale: 74 },
     });
   });
 
