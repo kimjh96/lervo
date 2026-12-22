@@ -1,4 +1,4 @@
-# ADR-0879: Count a missing back-link by the planner's own answer
+# ADR-0880: Count a missing back-link by the planner's own answer
 
 Status: `accepted`
 Decision date: 2026-12-22

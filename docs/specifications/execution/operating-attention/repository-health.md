@@ -126,7 +126,7 @@ checked); see lervo knowledge convergence status.`
   after an hour so an idle repository's measure does not expire.
   The first two findings are gaps. A summary older than one day, or a failed
   rebuild, is unknown. Amendments not linked back come from the relation web
-  ([ADR-0879](../../../decisions/knowledge/documents/links/0879-count-a-missing-back-link-by-the-planners-own-answer.md));
+  ([ADR-0880](../../../decisions/knowledge/documents/links/0880-count-a-missing-back-link-by-the-planners-own-answer.md));
   when it cannot refresh, only that count is unknown and coverage is partial.
   This measure never invokes lint.
 - **Find:** the reader keeps whole stage history and only eight days of per-turn

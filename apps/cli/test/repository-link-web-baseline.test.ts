@@ -17,7 +17,7 @@ const BASELINE = "apps/cli/test/repository-link-web-baseline.json";
 
 /**
  * ADR-0852 section 7: the repository's own link web may not gain an accepted amendment its target
- * does not name back (ADR-0879), or a canonical document that nothing links to. The baseline lists each entry
+ * does not name back (ADR-0880), or a canonical document that nothing links to. The baseline lists each entry
  * on `main` when the check landed. An entry not in it fails, so a repair elsewhere cannot make room
  * for a new gap; an entry repaired fails until the same change removes it, so the list only
  * shrinks. `docs:check` runs this test, so a change of documentation alone is checked too.

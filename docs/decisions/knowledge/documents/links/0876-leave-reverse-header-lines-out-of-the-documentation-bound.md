@@ -28,7 +28,7 @@ Decision records are written up to the bound. Each later amendment adds one link
 ## Consequences
 
 - The 59 refused lines can be planned. They reach the repository through the back-link step and its store proposals, at most 8 documents per cycle.
-- This decision alone does not bring the count of missing back-links to zero. Of the 99 pairs in the baseline, 35 are never declared to the planner, so it writes no line for them. In 17 the declaring record is `proposed`, which ADR-0716 leaves out until it is accepted. In 13 the amended record names the ADR in its header without a link, and in 5 it names it elsewhere in the document. The planner accepts any naming, while the count requires a link. [ADR-0879](0879-count-a-missing-back-link-by-the-planners-own-answer.md) gives the count and the planner one definition.
+- This decision alone does not bring the count of missing back-links to zero. Of the 99 pairs in the baseline, 35 are never declared to the planner, so it writes no line for them. In 17 the declaring record is `proposed`, which ADR-0716 leaves out until it is accepted. In 13 the amended record names the ADR in its header without a link, and in 5 it names it elsewhere in the document. The planner accepts any naming, while the count requires a link. [ADR-0880](0880-count-a-missing-back-link-by-the-planners-own-answer.md) gives the count and the planner one definition.
 - A record amended many times keeps a long list of links. The bound no longer limits that list, because it grows with the decision web, not with the record's own text.
 
 ## Verification
