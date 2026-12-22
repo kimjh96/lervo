@@ -1,7 +1,11 @@
 import { resolve } from "node:path";
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { ProviderCliProbeResult } from "@lervo/repository-knowledge-compiler";
-import type { ProviderCliAdmissionProjection, ProviderCliObservation } from "@lervo/sync-contract";
+import type {
+  ProviderCliAdmissionProjection,
+  ProviderCliObservation,
+  ProviderCliSkipReason,
+} from "@lervo/sync-contract";
 export type { ProviderCliAdmissionProjection } from "@lervo/sync-contract";
 import {
   defaultProviderCliDetectionPorts,
@@ -26,7 +30,7 @@ import { recordProviderCliAdmission } from "./provider-cli-events.js";
 import { withProviderCliCacheLock } from "./provider-cli-cache-lock.js";
 import { probeOnce } from "./provider-cli-probe-guard.js";
 import type { KnowledgeProviderAdmissionState } from "./provider-admission.js";
-import { providerCliProbeSkipped } from "./provider-cli-probe-failure.js";
+import { providerCliProbeSkipReason } from "./provider-cli-probe-failure.js";
 
 export interface ResolveProviderCliInput {
   storage: ProjectStorage;
@@ -82,6 +86,24 @@ async function recheckedProbeResult(
   };
 }
 
+/** A detected candidate this resolution did not probe, named by why it did not. */
+function skippedObservation(
+  identity: ProviderCliIdentity,
+  reason: ProviderCliSkipReason,
+): ProviderCliObservation {
+  const { provider, version, executableHash } = identity;
+  return { provider, version, executableHash, admitted: false, reason, exposedTools: [] };
+}
+
+/** Why an unpaused candidate with no cached result was not probed. */
+function unprobed(
+  input: ResolveProviderCliInput,
+  provider: BackgroundProvider,
+): ProviderCliSkipReason {
+  if (!input.allowed.includes(provider)) return "outside_delegation";
+  return input.admissionMode === "cached" ? "cached_observer" : "earlier_candidate_admitted";
+}
+
 async function admitProviderCli(input: ResolveProviderCliInput) {
   const ports = input.ports ?? defaultProviderCliDetectionPorts();
   const now = input.now ?? new Date();
@@ -107,6 +129,8 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
   for (const provider of order) {
     const pause = await input.providerPaused?.(provider);
     let paused = typeof pause === "boolean" ? pause : pause?.paused === true;
+    // A refused probe pauses the provider's remaining paths for the reason that refused it.
+    let pausedBy: ProviderCliSkipReason = "provider_paused";
     const reprobe =
       paused &&
       typeof pause === "object" &&
@@ -149,14 +173,9 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
             selected !== null))
       ) {
         if (cached !== undefined) entries.push(cached);
-        observations.push({
-          provider,
-          version: identity.version,
-          executableHash: identity.executableHash,
-          admitted: false,
-          reason: null,
-          exposedTools: [],
-        });
+        observations.push(
+          skippedObservation(identity, paused ? pausedBy : unprobed(input, provider)),
+        );
         continue;
       }
       const retry =
@@ -178,17 +197,12 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
         try {
           result = await probeOnce(identity, input.probe);
         } catch (error) {
-          if (!providerCliProbeSkipped(error)) throw error;
+          const skipped = providerCliProbeSkipReason(error);
+          if (skipped === null) throw error;
           paused = true;
+          pausedBy = skipped;
           if (cached !== undefined) entries.push(cached);
-          observations.push({
-            provider,
-            version: identity.version,
-            executableHash: identity.executableHash,
-            admitted: false,
-            reason: null,
-            exposedTools: [],
-          });
+          observations.push(skippedObservation(identity, skipped));
           continue;
         }
         entry = {

@@ -201,8 +201,18 @@ it("does not probe during cached-only observation or before a known reset", asyn
   await f.run(["claude"], "cached");
   expect(probeProviderCli).not.toHaveBeenCalled();
   await f.pause("known reset", new Date(origin.getTime() + 5 * hour).toISOString());
-  await f.run();
+  const paused = await f.run();
   expect(probeProviderCli).not.toHaveBeenCalled();
+  // pli_91e2319f: the paused candidate names its pause in the projection and the waiting finding.
+  expect(paused.projection.providers).toEqual([
+    expect.objectContaining({ admitted: false, reason: "provider_paused" }),
+  ]);
+  expect(providerCliFindings(paused.projection)).toContainEqual(
+    expect.objectContaining({
+      code: "provider_not_admitted",
+      detail: expect.stringMatching(/:provider_paused$/u),
+    }),
+  );
 });
 
 it("requires a paid native Codex availability result after its model-input contract passes", async () => {
@@ -321,7 +331,13 @@ it("skips every provider a spent probe budget denies, with no native re-probe an
   vi.mocked(reserveConvergenceProviderCall).mockRejectedValue(
     Object.assign(new Error("budget denied"), { code: "normalization_budget_exceeded" }),
   );
-  expect((await f.run(["codex", "claude"])).selected).toBeNull();
+  const spent = await f.run(["codex", "claude"]);
+  expect(spent.selected).toBeNull();
+  // pli_91e2319f: each refused candidate names the spent budget, not a bare pause.
+  expect(spent.projection.providers.map((cli) => [cli.provider, cli.reason])).toEqual([
+    ["codex", "probe_budget_spent"],
+    ["claude", "probe_budget_spent"],
+  ]);
   expect(reserveConvergenceProviderCall).toHaveBeenCalledTimes(2);
   expect(createNoCapabilityProviderJsonRunner).not.toHaveBeenCalled();
   expect(probeProviderCli).toHaveBeenCalledTimes(1);
