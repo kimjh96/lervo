@@ -18,9 +18,9 @@ import {
 } from "./hosted-launch-records.js";
 import { closeUnusedPlace, type UnusedPlace } from "./hosted-workspace-retire.js";
 import { hostedWorkspaceRetireEffects } from "./hosted-workspace-retire-effects.js";
+import { madeWorktrees } from "./made-worktrees.js";
 import { unusedPlaces, type UnusedPlaces } from "./unused-agent-places.js";
 import { listWorktrees } from "./workspace-start-effects.js";
-import { madeWorktrees } from "./made-worktrees.js";
 import { worktreesIn } from "./workspace-worktree.js";
 
 /** The most places one start of the core closes; the next start goes on. */
