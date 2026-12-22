@@ -86,20 +86,20 @@ An entry the agent records itself rests on its own words and its checked evidenc
 
 ## Memory from work records
 
-No AI reads an agent's turn for memory ([ADR-0701](../../../decisions/knowledge/store/0701-take-agent-memory-from-work-records-not-from-reading-turns.md)). The command that changes a work record or closes a plan item writes the entry its change makes, with no AI call, as `origin: observed`. Its text is built only from the record's own fields, never from a turn's words, and its evidence is checked as above. The change is made first: an entry that cannot be written never undoes it, and the command says why on stderr (`Lervo kept no agent memory of this change (<reason>)`).
+No AI reads an agent's turn for memory ([ADR-0701](../../../decisions/knowledge/store/0701-take-agent-memory-from-work-records-not-from-reading-turns.md)). The command that changes a work record or closes a plan item writes the entry its change makes, with no AI call, as `origin: observed`. Its text is built only from what the command was given and the record's own fields, never from a turn's words, and its evidence is checked as above. The change is made first: an entry that cannot be written never undoes it, and the command says why on stderr (`Lervo kept no agent memory of this change (<reason>)`).
 
-| Change                                                              | Entry                                                                                                                                                                                                   |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lervo work done --commit` with no verdict                          | The worker's `result` on `plan/<id>`: the work's title and finished-when condition, with the commit as evidence.                                                                                        |
-| `lervo work done --problem`                                         | `feedback` for the reviewed work's worker on `review/<id>`: the reviewer, the commit, and the work's title. The verdict's reason goes to each worker it sends work back to, in the call (work records). |
-| `lervo plan done` in an agent's session                             | That agent's `result` on `plan/<id>`: the item's title and close reason, with the plan item and its commits and release tags as evidence.                                                               |
-| `lervo plan cancel` or `lervo plan supersede` in an agent's session | That agent's `decision` on `plan/<id>`: the item's title and the reason given.                                                                                                                          |
+| Change                                                              | Entry                                                                                                                                                                         |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lervo work done --problem`                                         | `feedback` for the author of the reviewed work: the reviewer's reason, on the files it is about ([what a review sent back](agent-memory-capture.md#what-a-review-sent-back)). |
+| `lervo plan done` in an agent's session                             | That agent's `result` on `plan/<id>`: the item's title and close reason, with the plan item and its commits and release tags as evidence.                                     |
+| `lervo plan cancel` or `lervo plan supersede` in an agent's session | That agent's `decision` on `plan/<id>`: the item's title and the reason given.                                                                                                |
 
 Nothing else writes an entry:
 
 - An approval, with or without `--commit`, because the reviewer did not do that work.
-- Work sent back without a commit, because a result needs evidence.
-- A close of a work record, whether its own change writes it, such as an accepted result or a dropped work, or an agent closes it with `lervo plan`, because the work's `done` already wrote the result and the agent that closes it did not do the work.
+- A committed result, because the record holds it and the worker's own `--learned` keeps the lesson (ADR-0726).
+- Work sent back with `lervo work return`, because that command carries no reason.
+- A close of a work record, whether its own change writes it, such as an accepted result or a dropped work, or an agent closes it with `lervo plan`, because the work's record holds the result and the agent that closes it did not do the work.
 - A plan close outside an agent's session, which names no one.
 - An answered `lervo work ask`, whose record holds no answer. An agent that took a decision from an answer records it with `lervo agent memory record`.
 
@@ -125,7 +125,7 @@ Each correction that becomes memory is named in the after-the-fact notice as `ow
 
 - **Effect.** After each queued turn is read, the resident records `knowledge.memory.effect_recorded` for every entry whose text a delivery gave the turn's session between its prompt and its `Stop`. The record holds three outcomes:
   - the turn's checks from its verification steps: `passed` when every one passed, `failed` when any failed, `none` when none ran, and `unknown` when some ran without an outcome that says;
-  - whether the work the entry is about was found wanting: its agent holds `feedback` anchored to the same plan item, recorded after the entry and before the turn ended, which a reviewer's `problem` verdict writes;
+  - whether the work the entry is about was found wanting: its agent holds `feedback` anchored to the same plan item, recorded after the entry and before the turn ended. A review's lesson has no anchor (ADR-0885), so a `problem` verdict does not count here;
   - whether the turn reverted a commit the entry rests on.
 
   The deliveries are read once per cycle for all queued turns, never once per turn. A cycle used to read every delivery in the store again for each of its up to 64 turns. Under the resident's launchd `Background` priority, one read of the axli store's 89,729 deliveries took 81 s (3.5 s at default priority), so a cycle of 49 turns held its stage for over an hour and lervo's 125 for nearly three. A repository upgrade, admitted only at a stage boundary (ADR-0574), let its 15-minute wait expire (pli_8eed97c4). The read starts after the knowledge store sequence the earliest queued turn kept at its prompt, so its cost follows the turns' windows and not the store's history (pli_0411f564, rule_e340d7b8):

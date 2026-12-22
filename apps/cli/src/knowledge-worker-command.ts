@@ -140,8 +140,10 @@ export async function runKnowledgeWorkerCommand(
           ? {}
           : { refreshHealth: () => options.refreshHealth!(storage.paths.repositoryRoot) }),
         onCycle: (result) => io.stdout(`${JSON.stringify({ ...stamp(), result })}\n`),
-        onFailure: (error) =>
-          io.stderr(knowledgeWorkerFailureLine(error, storage.paths.repositoryRoot, stamp())),
+        onFailure: (error, subject) =>
+          io.stderr(
+            knowledgeWorkerFailureLine(error, storage.paths.repositoryRoot, stamp(), subject),
+          ),
       });
       try {
         await asCliResident("knowledge_worker", untilTerminated);

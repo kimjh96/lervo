@@ -18,11 +18,12 @@ vi.mock("../src/cli-resident-record.js", () => ({
 vi.mock("../src/knowledge-host-residents.js", () => ({
   startHostKnowledgeResidents: (input: {
     onCycle: (root: string, result: unknown, cost: unknown) => void;
-    onFailure: (root: string, error: unknown) => void;
+    onFailure: (root: string, error: unknown, subject?: string) => void;
   }) => {
     resident.whileRunning = async () => {
       input.onCycle("/work/repo", { status: "processed" }, { gitProcesses: 1 });
       input.onFailure("/work/repo", new RepositoryKnowledgeError("source_bytes_changed", "x"));
+      input.onFailure("/work/repo", { code: "git_ignored_paths_unavailable" }, "health_refresh");
     };
     return async () => {};
   },
@@ -43,17 +44,18 @@ vi.mock("@lervo/repository-knowledge-runtime", async (importOriginal) => ({
   localBaseKeeper: () => async () => {},
   startAutonomousKnowledgeWorker: (input: {
     onCycle: (result: unknown) => void;
-    onFailure: (error: unknown) => void;
+    onFailure: (error: unknown, subject?: string) => void;
   }) => {
     resident.whileRunning = async () => {
       input.onCycle({ status: "processed" });
       input.onFailure(new RepositoryKnowledgeError("source_bytes_changed", "x"));
+      input.onFailure({ code: "git_ignored_paths_unavailable" }, "health_refresh");
     };
     return async () => {};
   },
 }));
 
-const times = ["2026-12-19T00:00:01.000Z", "2026-12-19T00:00:02.000Z"];
+const times = ["2026-12-19T00:00:01.000Z", "2026-12-19T00:00:02.000Z", "2026-12-19T00:00:03.000Z"];
 
 function captured() {
   const io = { cwd: "/work/repo", out: [] as string[], err: [] as string[] };
@@ -128,6 +130,7 @@ describe("host resident command (knowledge-host.log)", () => {
     });
     expect(io.err).toEqual([
       `${times[1]} pid 4242 lervo 0.103.0 Knowledge convergence failed in /work/repo: source_bytes_changed (x)\n`,
+      `${times[2]} pid 4242 lervo 0.103.0 Repository health refresh failed in /work/repo: git_ignored_paths_unavailable\n`,
     ]);
   });
 
@@ -168,6 +171,7 @@ describe("repository resident command (knowledge worker --watch)", () => {
     ]);
     expect(io.err).toEqual([
       `${times[1]} pid 4242 lervo 0.103.0 Knowledge convergence failed in /work/repo: source_bytes_changed (x)\n`,
+      `${times[2]} pid 4242 lervo 0.103.0 Repository health refresh failed in /work/repo: git_ignored_paths_unavailable\n`,
     ]);
   });
 

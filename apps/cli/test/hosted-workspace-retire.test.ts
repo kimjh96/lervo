@@ -70,6 +70,7 @@ function effects(state: {
   wordsFail?: boolean;
   /** Whether handing the work on fails. */
   leaveFails?: boolean;
+  membersForgotten?: boolean;
 }) {
   let kept = false;
   let leaving = state.leavingChecks ?? 0;
@@ -84,6 +85,7 @@ function effects(state: {
           ? launch
           : state.launch,
     sessionsOf: async () => ["session-a", "session-b"],
+    membersForgotten: async () => state.membersForgotten === true,
     membersOf: async (workspaceId) => state.members?.[workspaceId] ?? [],
     repositoryRoot: async (projectId) => (projectId === "prj_1" ? "/repo" : null),
     worktreeOf: async (_root, branch) =>
@@ -679,6 +681,20 @@ describe("an owner's removal of a conversation with members (ADR-0884)", () => {
     expect(await retireHostedWorkspace("wsp_a", none)).not.toHaveProperty("leftWorktrees");
   });
 
+  it("removes nothing when it cannot read which folders it would leave", async () => {
+    const { port, changes } = effects(withMember);
+    const unreadable = Object.assign(new Error("unreadable"), { code: "worktrees_unreadable" });
+    const failing = {
+      ...port,
+      worktreesElsewhere: async (_root: string, branch: string) => {
+        if (branch === launch.branch) throw unreadable;
+        return [];
+      },
+    };
+    await expect(retireHostedWorkspace("wsp_a", failing)).rejects.toBe(unreadable);
+    expect(changes).toEqual([]);
+  });
+
   describe("names the folders it left when asked again", () => {
     const elsewhere = {
       [launch.branch]: ["/old/fix"],
@@ -720,6 +736,14 @@ describe("an owner's removal of a conversation with members (ADR-0884)", () => {
       expect(await readLeftWorktrees("wsp_a", port)).toEqual({
         workspaceId: "wsp_a",
         leftWorktrees: answer.leftWorktrees,
+      });
+    });
+
+    it("and fails, naming those it found, when a member's record is gone", async () => {
+      const { port } = effects({ ...withMember, elsewhere, membersForgotten: true });
+      await expect(readLeftWorktrees("wsp_a", port)).rejects.toMatchObject({
+        code: "workspace_members_unknown",
+        details: left,
       });
     });
 

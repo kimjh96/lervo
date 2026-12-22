@@ -2,7 +2,7 @@ import { assertCompleteRepositoryKnowledgeScan } from "./scan-coverage.js";
 import { createHash } from "node:crypto";
 
 import { createKnowledgeInstructionBootstrapPlan } from "./instruction-bootstrap.js";
-import { createKnowledgeInstructionBridgePlan } from "./instruction-bridge.js";
+import { planInstructionBridgeAfterMigration } from "./instruction-bridge.js";
 import {
   createKnowledgeMigrationPlan,
   scanCompleteConfiguredRepositoryKnowledge,
@@ -46,13 +46,18 @@ export async function inspectRepositoryKnowledgeCurrency(
     options.preparedScan ?? (await scanCompleteConfiguredRepositoryKnowledge(repositoryRoot)).scan;
   assertCompleteRepositoryKnowledgeScan(repositoryRoot, scan);
   const shared = { preparedScan: scan };
-  const [bootstrap, layout, migration, bridge, normalization] = await Promise.all([
+  const [bootstrap, layout, migration, normalization] = await Promise.all([
     createKnowledgeInstructionBootstrapPlan({ repositoryRoot, ...shared }),
     createRepositoryLayoutMigrationPlan({ repositoryRoot, ...shared }),
     createKnowledgeMigrationPlan({ repositoryRoot, mode: "migrate", ...shared }),
-    createKnowledgeInstructionBridgePlan({ repositoryRoot, provider: "claude", ...shared }),
     inspectConfiguredDocumentNormalization({ repositoryRoot, ...shared }),
   ]);
+  // ADR-0872: with no canonical entrypoint yet, the bridge stays pending behind the migration.
+  const bridge = await planInstructionBridgeAfterMigration(migration, {
+    repositoryRoot,
+    provider: "claude",
+    ...shared,
+  });
   const lint = await lintRepositoryKnowledge(repositoryRoot, {
     ...shared,
     preparedNormalization: normalization,
@@ -64,7 +69,7 @@ export async function inspectRepositoryKnowledgeCurrency(
   if (layout.status !== "current") reasons.push("layout_migration_pending");
   if (migration.operations.some((operation) => operation.action !== "unchanged"))
     reasons.push("knowledge_migration_pending");
-  if (bridge.status !== "current") reasons.push("instruction_bridge_pending");
+  if (bridge === null || bridge.status !== "current") reasons.push("instruction_bridge_pending");
   if (normalization.pendingDocuments.length > 0) reasons.push("normalization_pending");
   if (lint.coverage !== "complete" || !lint.valid) reasons.push("knowledge_lint_invalid");
   const candidates = await listCanonicalizationCandidates(repositoryRoot);

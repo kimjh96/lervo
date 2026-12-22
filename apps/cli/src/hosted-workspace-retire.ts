@@ -104,6 +104,8 @@ async function lookAtEach(
     await effects.conversation.assertRetirable(root, workspaceId);
     const own = await effects.latestLaunch(workspaceId);
     const worktree = own === null ? null : await worktreeOf(effects, root, own);
+    // Only that they can be read: the removal names them.
+    if (own !== null) await leftWorktreesOfPlace(effects, root, own);
     if (worktree === null) continue;
     await assertLeft(effects, worktree, workspaceId, waitMs);
     await look(workspaceId, worktree);
@@ -270,6 +272,8 @@ async function removeWorkspace(
     left.push(...((await removeWorkspace(joined, effects, options, closing)).leftWorktrees ?? []));
   }
   const worktree = await worktreeOf(effects, root, launch);
+  // Read before anything goes, so one that cannot be read stops the removal with all in place.
+  left.push(...(await leftWorktreesOfPlace(effects, root, launch)));
   let keptChanges: KeptChanges | undefined;
   let outcome: WorkspaceRetireResult["worktree"] = "absent";
   if (worktree !== null) {
@@ -297,7 +301,6 @@ async function removeWorkspace(
       branch = removable ? "deleted" : "kept";
     }
   }
-  left.push(...(await leftWorktreesOfPlace(effects, root, launch)));
   await effects.removeSessionSettings(await effects.sessionsOf(workspaceId));
   await effects.markRetired(workspaceId);
   if (launch.room === undefined) {

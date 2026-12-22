@@ -227,13 +227,12 @@ export async function recordObservedTerminalTurn(input: {
       steps,
       query,
       consultedPaths,
-      changedPaths: linked
-        ? await changedTerminalPaths(checkout, payload, input.lifecycle)
-        : change
-          ? (JSON.parse(change.manifestContent) as { paths: { path: string }[] }).paths.map(
-              (item) => item.path,
-            )
-          : [],
+      changedPaths: await changedTerminalPaths(
+        checkout,
+        payload,
+        input.lifecycle,
+        new Date(context.occurredAt),
+      ),
     };
   } finally {
     if (contextEventId !== null)

@@ -9,6 +9,12 @@ export type AutonomousKnowledgeWorkerResult = Awaited<
   ReturnType<typeof runAutonomousKnowledgeWorker>
 >;
 
+/**
+ * What a resident's failure belongs to. A `health_refresh` failure leaves the convergence result as
+ * it was: the refresh only redraws read-only projections, and the resident offers it again.
+ */
+export type ResidentFailureSubject = "convergence" | "health_refresh";
+
 /** What a resident is composed from; see startAutonomousKnowledgeWorker. */
 export interface AutonomousKnowledgeWorkerInput {
   storage: ProjectStorage;
@@ -31,7 +37,8 @@ export interface AutonomousKnowledgeWorkerInput {
    */
   refreshHealth?: () => Promise<void>;
   projectionMaximumAgeMilliseconds?: number;
-  onFailure: (error: unknown) => void;
+  /** An absent subject is `convergence`. */
+  onFailure: (error: unknown, subject?: ResidentFailureSubject) => void;
   intervalMilliseconds?: number;
   reconcileCeilingMilliseconds?: number;
   /** ADR-0466 owner fence; absent keeps the legacy single-host resident. */

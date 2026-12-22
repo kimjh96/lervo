@@ -158,6 +158,8 @@ class Host {
   rootsFail = false;
   /** Each failure a look said before it reached a call. */
   readonly lookFailures: unknown[] = [];
+  /** The reader of the owner's words a record comes from (ADR-0882); none when absent. */
+  ownerWords: WorkRoomPorts["ownerWords"] = undefined;
   private next = 1;
   room = this.start();
 
@@ -248,6 +250,7 @@ class Host {
         return `sha256:${hex.padEnd(64, "0").slice(0, 64)}`;
       },
       ...(this.offers === undefined ? {} : { offers: this.offers }),
+      ...(this.ownerWords === undefined ? {} : { ownerWords: this.ownerWords }),
       callTraced: (trace) => this.traces.push(trace),
       lookFailed: (error) => this.lookFailures.push(error),
       now: () => this.now,
@@ -2876,5 +2879,105 @@ describe("a call that comes while its agent's turn runs (ADR-0700, pli_e6d6146a)
     host.done("juno", work);
     expect(await host.end("juno")).toEqual([]);
     expect(of(await host.end("yuna"))).toContain("yuna");
+  });
+});
+
+describe("the owner's words a call carries (ADR-0882)", () => {
+  const words = "Keep every line the store writes; nothing may drop silently.";
+  const message = (itemId: string) => itemId.replace(/^pli_/u, "msg_");
+
+  it("shows them to each agent the work is handed on to, and above the result it gives back", async () => {
+    const host = new Host();
+    const asked: string[] = [];
+    host.ownerWords = async (_root, origin) => {
+      asked.push(origin);
+      const turn = { messageId: message(origin), saidAt: at, words, cut: 0 };
+      return { origin, reading: { turns: [turn], beyondBound: 0, unreadable: 0, unaddressed: 0 } };
+    };
+    host.restart();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const said = `- ${message(root)}, said ${at}:\n${words}`;
+    const work = host.assign("yuna", "juno", root);
+    const first = await host.end("yuna");
+    expect(of(first)).toEqual(["juno"]);
+    expect(first[0]!.text).toContain(said);
+    await host.deliver(first);
+    const step = host.assign("juno", "orin", work);
+    const second = await host.end("juno");
+    expect(of(second)).toEqual(["orin"]);
+    expect(second[0]!.text).toContain(said);
+    await host.deliver(second);
+    host.done("orin", step);
+    const back = await host.end("orin");
+    expect(of(back)).toEqual(["juno"]);
+    const text = back[0]!.text;
+    expect(text.split(said)).toHaveLength(2);
+    expect(text.indexOf(said)).toBeLessThan(text.indexOf("[Lervo room] Results:"));
+    expect(new Set(asked)).toEqual(new Set([root]));
+  });
+
+  it("shows those only a result it gives back comes from, where the called work names none", async () => {
+    const host = new Host();
+    host.ownerWords = async (_root, origin) => {
+      const turn = { messageId: message(origin), saidAt: at, words, cut: 0 };
+      return { origin, reading: { turns: [turn], beyondBound: 0, unreadable: 0, unaddressed: 0 } };
+    };
+    host.restart();
+    const [own, step] = [id(900), id(901)];
+    const given = { doneWhen: "it is finished", after: [], now: at };
+    host.apply(
+      assignWork(host.ledger, {
+        ...{ itemId: own, by: agent("yuna"), to: agent("juno"), title: "alone", ...given },
+      }),
+    );
+    // In a turn on the owner's message, Juno hands Orin a step of the work no message started.
+    await host.owner("juno");
+    const root = [...host.ledger.records.keys()].at(-1)!;
+    host.apply(
+      assignWork(host.ledger, {
+        ...{ itemId: step, by: agent("juno"), to: agent("orin"), title: "step", ...given },
+        ...{ parentId: own, turnItemId: root },
+      }),
+    );
+    expect(host.ledger.records.get(own)!.origin).toBeUndefined();
+    expect(host.ledger.records.get(step)!.origin).toBe(root);
+    // The end calls Orin to the step and Juno to its own work; Juno rests from that turn too.
+    await host.deliver(await host.end("juno"));
+    await host.deliver(await host.end("juno"));
+    host.done("orin", step);
+    const back = await host.end("orin");
+    expect(of(back)).toEqual(["juno"]);
+    expect(back[0]!.text).toContain(own);
+    expect(back[0]!.text).toContain(`- ${message(root)}, said ${at}:\n${words}`);
+  });
+
+  it("says it could not show them, with its code, where no reader is wired", async () => {
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    host.assign("yuna", "juno", root);
+    const turns = await host.end("yuna");
+    expect(turns[0]!.text).toContain(
+      `[Lervo room] Lervo could not show the owner's words this work comes from (${message(root)}, owner_words_unread)`,
+    );
+  });
+
+  it("shows nothing of them for work no owner's message started", async () => {
+    const host = new Host();
+    host.ownerWords = async () => {
+      throw new Error("no record names a message, so nothing is read");
+    };
+    host.restart();
+    const work = id(900);
+    host.apply(
+      assignWork(host.ledger, {
+        ...{ itemId: work, by: agent("yuna"), to: agent("juno"), title: "alone" },
+        ...{ doneWhen: "it is finished", after: [], now: at },
+      }),
+    );
+    const turns = await host.end("yuna");
+    expect(of(turns)).toEqual(["juno"]);
+    expect(turns[0]!.text).not.toContain("owner's words");
   });
 });
