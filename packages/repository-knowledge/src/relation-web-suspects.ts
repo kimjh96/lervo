@@ -1,3 +1,4 @@
+import { relationChangedDirectories, removedDirectories } from "./relation-web-directories.js";
 import {
   commandNode,
   packageNode,
@@ -91,25 +92,6 @@ function headerEdgeKey(edge: RelationEdge): string {
   return `${edge.kind}\u0000${edge.from}\u0000${edge.to}`;
 }
 
-function ancestors(path: string): string[] {
-  const segments = path.split("/");
-  return segments.slice(1).map((_segment, index) => segments.slice(0, index + 1).join("/"));
-}
-
-function removedDirectories(web: RelationWeb, deleted: ReadonlySet<string>): Set<string> {
-  const deletedBelow = new Map<string, number>();
-  for (const path of deleted)
-    if (web.trackedFiles.has(path))
-      for (const directory of ancestors(path))
-        deletedBelow.set(directory, (deletedBelow.get(directory) ?? 0) + 1);
-  const removed = new Set<string>();
-  for (const path of deleted)
-    for (const directory of ancestors(path))
-      if ((web.directoryFileCounts.get(directory) ?? 0) - (deletedBelow.get(directory) ?? 0) <= 0)
-        removed.add(directory);
-  return removed;
-}
-
 /** Command groups whose every catalog command was removed, such as `lervo loop`. */
 function removedGroups(web: RelationWeb, removed: ReadonlySet<string>): string[] {
   const groups = new Set<string>();
@@ -188,13 +170,11 @@ export function documentAboutDirectory(
 }
 
 function flagChangedPaths({ web, removedPaths, flag }: SuspectScope, paths: string[]): void {
-  // A changed document reaches the documents naming it through its header, not as a path change.
-  // A top-level directory such as `packages/` names a repository area, not a changed part.
   const changedTargets = new Map<string, string>();
   for (const path of paths) {
     if (markdownPattern.test(path)) continue;
     if (!removedPaths.has(path)) changedTargets.set(path, path);
-    for (const directory of ancestors(path).slice(1))
+    for (const directory of relationChangedDirectories(path))
       if (!removedPaths.has(directory) && !changedTargets.has(directory))
         changedTargets.set(directory, path);
   }

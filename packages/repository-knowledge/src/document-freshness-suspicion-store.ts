@@ -231,6 +231,8 @@ export interface DocumentFreshnessUncheckedChange {
   baseRevision?: string;
   /** Which step failed, such as `policy` or `git_range`, so the reason says what to look at. */
   failedStep?: string;
+  /** The checkout a commit was made in, so the end of the turn that made it clears the record. */
+  checkoutDigest?: string;
 }
 
 const UNCHECKED_PATH = `${DOCUMENT_FRESHNESS_SUSPICION_ROOT}/unchecked.json`;
@@ -252,7 +254,7 @@ function validUncheckedChange(item: unknown): item is DocumentFreshnessUnchecked
     typeof change.changeDigest === "string" &&
     reasonCodes.has(change.reasonCode as string) &&
     validDocumentFreshnessTime(change.occurredAt) &&
-    ["baseRevision", "failedStep"].every(
+    ["baseRevision", "failedStep", "checkoutDigest"].every(
       (key) => change[key] === undefined || typeof change[key] === "string",
     )
   );
@@ -267,12 +269,17 @@ export interface DocumentFreshnessUncheckedStore {
   /** Records dropped for capacity since the store began; records a check cleared are not counted. */
   droppedCount: number;
   lastDroppedAt: string | null;
+  /**
+   * Records a later check covered and removed since the store began, so how many checks missed
+   * stays known: kept, dropped, and covered.
+   */
+  coveredCount: number;
 }
 
 export async function readDocumentFreshnessUncheckedStore(
   root: string,
 ): Promise<DocumentFreshnessUncheckedStore> {
-  const empty = { changes: [], droppedCount: 0, lastDroppedAt: null };
+  const empty = { changes: [], droppedCount: 0, lastDroppedAt: null, coveredCount: 0 };
   try {
     const path = resolve(root, UNCHECKED_PATH);
     const stat = await lstat(path);
@@ -282,6 +289,7 @@ export async function readDocumentFreshnessUncheckedStore(
     return {
       changes: value.changes.filter(validUncheckedChange),
       droppedCount: Number.isSafeInteger(value.droppedCount) ? (value.droppedCount as number) : 0,
+      coveredCount: Number.isSafeInteger(value.coveredCount) ? (value.coveredCount as number) : 0,
       lastDroppedAt: validDocumentFreshnessTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
     };
   } catch {
@@ -295,8 +303,13 @@ export async function readDocumentFreshnessUncheckedChanges(
   return (await readDocumentFreshnessUncheckedStore(root)).changes;
 }
 
+/**
+ * A resident range is known by its start. Commits and turns of two checkouts can start at one
+ * revision, so each of those is known by its own change.
+ */
 function uncheckedKey(change: DocumentFreshnessUncheckedChange): string {
-  return `${change.enforcementPoint}\u0000${change.baseRevision ?? change.changeDigest}`;
+  const start = change.enforcementPoint === "resident" ? change.baseRevision : undefined;
+  return `${change.enforcementPoint}\u0000${start ?? change.changeDigest}`;
 }
 
 /**
@@ -306,17 +319,21 @@ function uncheckedKey(change: DocumentFreshnessUncheckedChange): string {
 async function updateUncheckedChanges(
   root: string,
   now: Date,
-  update: (changes: DocumentFreshnessUncheckedChange[]) => DocumentFreshnessUncheckedChange[],
+  update: (changes: DocumentFreshnessUncheckedChange[]) => {
+    changes: DocumentFreshnessUncheckedChange[];
+    covered: number;
+  },
 ): Promise<void> {
   await withSuspicionStoreLock(root, async () => {
     const store = await readDocumentFreshnessUncheckedStore(root);
-    const updated = update(store.changes);
+    const { changes: updated, covered } = update(store.changes);
     const changes = updated.slice(-MAXIMUM_UNCHECKED_CHANGES);
     const dropped = updated.length - changes.length;
     await writeBounded(root, UNCHECKED_PATH, {
       schemaVersion: 1,
       changes,
       droppedCount: store.droppedCount + dropped,
+      coveredCount: store.coveredCount + covered,
       lastDroppedAt: dropped > 0 ? now.toISOString() : store.lastDroppedAt,
     });
   });
@@ -331,19 +348,20 @@ export async function recordDocumentFreshnessUncheckedChange(
   root: string,
   change: DocumentFreshnessUncheckedChange,
 ): Promise<void> {
-  await updateUncheckedChanges(root, new Date(change.occurredAt), (changes) => [
-    ...changes.filter((item) => uncheckedKey(item) !== uncheckedKey(change)),
-    change,
-  ]);
+  await updateUncheckedChanges(root, new Date(change.occurredAt), (changes) => ({
+    changes: [...changes.filter((item) => uncheckedKey(item) !== uncheckedKey(change)), change],
+    covered: 0,
+  }));
 }
 
-/** Removes the unchecked changes a later check covered. */
+/** Removes the unchecked changes a later check covered, and counts them. */
 export async function clearDocumentFreshnessUncheckedChanges(
   root: string,
   covered: (change: DocumentFreshnessUncheckedChange) => boolean,
 ): Promise<void> {
   // Removing records never passes the bound, so the time of a drop is never needed here.
-  await updateUncheckedChanges(root, new Date(), (changes) =>
-    changes.filter((item) => !covered(item)),
-  );
+  await updateUncheckedChanges(root, new Date(), (changes) => {
+    const kept = changes.filter((item) => !covered(item));
+    return { changes: kept, covered: changes.length - kept.length };
+  });
 }

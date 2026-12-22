@@ -297,7 +297,19 @@ Measured on 2026-12-23 on a copy of the owner's records on the owner's Mac, befo
 | Eight gates at once, wall time, median / p90              | 48           | 1,546 / 1,711 ms  | 1,082 / 1,539 ms |
 | Another process holds the store's lock for 3 s, wall time | 3            | 3,053 to 3,090 ms | 349 to 816 ms    |
 
-The p90 of one gate at a time did not improve. These runs carried no hook claim, so they wrote no record, and the third change is held by a test, not by this table. The check itself still reads the whole relation web, about 300 ms with eight gates at once, whatever the commit changes. That is the next change of pli_a46381fb.
+The p90 of one gate at a time did not improve. These runs carried no hook claim, so they wrote no record, and the third change is held by a test, not by this table. The check itself was the fourth cause.
+
+- **The whole relation web for one commit.** The check read every edge, document, and tracked file of the stored relation web, and the whole file of stored suspicions, whatever the commit changed. It now reads only the rows that touch the changed paths and their directories ([the part one commit reads](../../../specs/repository-knowledge-compilation/relation-web.md#the-part-one-commit-reads)), and the stored suspicions only when the commit has a suspicion.
+
+Measured on 2026-12-23 on a copy of the owner's stored web (about 17,200 edges and 2,068 documents) with the paths of real commits, a new process for each check, the two builds in alternation, at a load average of 30 to 32 on 10 cores. Times are of the check alone, under its unchanged 500 ms bound:
+
+| Condition                                | Runs of each | Before             | After             |
+| ---------------------------------------- | ------------ | ------------------ | ----------------- |
+| One check at a time, median / p90 / max  | 24           | 127 / 181 / 427 ms | 56 / 85 / 184 ms  |
+| Eight checks at once, median / p90 / max | 40           | 305 / 539 / 616 ms | 74 / 160 / 199 ms |
+| Eight checks at once, left unchecked     | 40           | 8                  | 0                 |
+
+In the first ten checks of each condition, reading the web took 65 to 94 ms before and 9 to 23 ms after one at a time, and 156 to 216 ms before and 13 to 95 ms after with eight at once. An earlier run of the same comparison, at a load average that rose from 30 to 37, was slower on both sides: with eight checks at once, 35 of 40 were left unchecked before and 4 of 40 after. So a busy enough host can still run a check out of time. Each such miss now names the step that ran out, and the turn's end or the resident check covers it later ([change-time checks](../document-freshness/change-time-checks.md)). The turn-end check's own refresh still reads the whole web.
 
 ## Two live sessions of one agent
 

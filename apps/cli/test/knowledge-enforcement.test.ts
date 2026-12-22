@@ -1,6 +1,7 @@
 // The acknowledgement gate and change delivery of ADR-0687 (delivery, "Next tool call after a
 // change", "Acknowledgement", and "Enforcement points"), through the provider pre-tool hook, the
 // check Lervo's Git hooks and the claim command run, and the failed-open marker.
+import { execFileSync } from "node:child_process";
 import {
   access,
   appendFile,
@@ -1233,6 +1234,8 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
     await launched();
     await sessionBeforeChange(root);
     await changePathRule(root);
+    await writeFile(resolve(root, "staged.txt"), "a change to commit\n");
+    execFileSync("git", ["-C", root, "add", "staged.txt"]);
     const ran = await gate(root, true);
     // The commit already ran: holding now would refuse nothing, so the gate only records.
     expect(ran.status).toBe(0);

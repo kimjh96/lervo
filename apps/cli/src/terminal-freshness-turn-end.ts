@@ -177,7 +177,13 @@ async function checkTurn(input: {
   const found = await preparedTurnChange(input, deadlineAt);
   if (found === null) return null;
   const { roots, change } = found;
-  if (typeof change === "string") return unchecked(roots, input, change);
+  if (typeof change === "string")
+    return unchecked(
+      roots,
+      input,
+      change,
+      change === "store_unavailable" ? "prepared_snapshot" : "turn_change",
+    );
   if (change === null) return null;
   return checkDocumentFreshnessAtTurnEnd({
     root: roots.executionRoot,
@@ -198,6 +204,7 @@ async function unchecked(
   roots: { evidenceRoot: string },
   input: { observationId: string; now: Date; record: boolean },
   reasonCode: "store_unavailable" | "deadline_exceeded",
+  failedStep: "prepared_snapshot" | "turn_change" | "hook_bound",
 ): Promise<DocumentFreshnessTurnEnd> {
   if (input.record)
     await recordDocumentFreshnessUncheckedChange(roots.evidenceRoot, {
@@ -205,6 +212,7 @@ async function unchecked(
       changeDigest: sha256(`turn\0${input.observationId}`),
       reasonCode,
       occurredAt: input.now.toISOString(),
+      failedStep,
     }).catch(() => undefined);
   return {
     status: "unchecked",
@@ -233,7 +241,7 @@ export async function freshnessBlockAtStop(input: {
   ).catch(async () => {
     // The core stops recording at its own bound, so a late result writes nothing.
     const roots = await resolveTerminalRoots(input.workingDirectory).catch(() => null);
-    return roots === null ? null : unchecked(roots, record, "deadline_exceeded");
+    return roots === null ? null : unchecked(roots, record, "deadline_exceeded", "hook_bound");
   });
   if (checked === null || checked.status === "unchecked") return null;
   return checked.blockReason;

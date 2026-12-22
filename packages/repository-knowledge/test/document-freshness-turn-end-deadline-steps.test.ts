@@ -87,6 +87,14 @@ afterEach(async () => {
 });
 
 const ORDER = ["web", "policy", "headers", "sets", "hash"] as const;
+/** The step the unchecked record names when the bound passes after each mocked step. */
+const FAILED_STEP = {
+  web: "relation_web",
+  policy: "policy",
+  headers: "headers",
+  sets: "suspicion_sets",
+  hash: "judgment",
+} as const;
 
 it("starts no later step and records no set once the bound passes after any step (pli_0112a7d7)", async () => {
   const root = await mkdtemp(join(tmpdir(), "lervo-turn-end-steps-"));
@@ -154,9 +162,14 @@ it("starts no later step and records no set once the bound passes after any step
       step,
     ).toBe(passAfter === null ? base : head);
     expect(
-      (await readDocumentFreshnessUncheckedChanges(root)).map((change) => change.reasonCode),
+      (await readDocumentFreshnessUncheckedChanges(root)).map((change) => [
+        change.reasonCode,
+        change.failedStep,
+      ]),
       step,
-    ).toEqual(["deadline_exceeded"]);
+    ).toEqual([
+      ["deadline_exceeded", passAfter === null ? "before_check" : FAILED_STEP[passAfter]],
+    ]);
   }
 
   // Within the bound, every step runs in this order and the turn end records its set.

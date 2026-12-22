@@ -1,5 +1,6 @@
 // A check a gate decided and published whose record the knowledge store refused (pli_6de1981d):
 // the checkout keeps it whole, and the next Lervo call there records it as it was decided.
+import { execFileSync } from "node:child_process";
 import { access, chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -194,6 +195,8 @@ describe("what runs before the record, which waits for the store's one writer (p
   it("checks a commit's documents in time when the gate could not decide", async () => {
     const root = await repository(29);
     await sessionStart(root, "startup");
+    await writeFile(join(root, "staged.txt"), "a change to commit\n");
+    execFileSync("git", ["-C", root, "add", "staged.txt"]);
     const release = await lockedStore(root);
     // The gate cannot tell who commits, so its check fails without a decision.
     const environment = new Proxy<NodeJS.ProcessEnv>(

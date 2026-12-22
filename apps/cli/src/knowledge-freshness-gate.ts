@@ -103,6 +103,7 @@ export async function freshnessNoticeAtCommit(input: {
       stagedPaths: paths,
       now: input.now,
       deadlineMs: Math.min(DOCUMENT_FRESHNESS_COMMIT_GATE_MS, left()),
+      callerStep: listing <= 0 ? "before_check" : "staged_paths",
     });
     if (checked.notice === null || scope === "staged" || checked.status === "unchecked")
       return checked.notice;

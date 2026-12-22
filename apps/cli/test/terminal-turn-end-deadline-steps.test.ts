@@ -140,16 +140,19 @@ async function turnWithChange() {
       step,
     ).toBe(base);
     expect(await readDocumentFreshnessSuspicionSets(root), step).toEqual([]);
+    const missed = await readDocumentFreshnessUncheckedChanges(root);
     expect(
-      (await readDocumentFreshnessUncheckedChanges(root)).map((change) => change.reasonCode),
+      missed.map((change) => change.reasonCode),
       step,
     ).toEqual(["deadline_exceeded"]);
+    return missed[0]?.failedStep;
   };
   return { stop, expectStopped };
 }
 
 it("starts no Git command, web write, or suspicion set once the turn end's bound passes at any step (pli_0112a7d7)", async () => {
   const { stop, expectStopped } = await turnWithChange();
+  const failedSteps = new Set<string | undefined>();
   for (git.bound = 1; ; git.bound += 1) {
     const bound = git.bound;
     const block = await stop();
@@ -161,8 +164,11 @@ it("starts no Git command, web write, or suspicion set once the turn end's bound
     const step = `after Git command ${bound}`;
     expect(git.started, step).toEqual(Array.from({ length: bound }, (_, index) => index));
     expect(git.lateReads, step).toEqual([]);
-    await expectStopped(block, step);
+    failedSteps.add(await expectStopped(block, step));
   }
+  // The record says whether reading the turn, or which step of the check, used the time.
+  expect([...failedSteps].slice(0, 3)).toEqual(["turn_change", "before_check", "relation_web"]);
+  expect(failedSteps).not.toContain(undefined);
   // The turn end reads the turn's change, its authored files, and the core's tracked files and head.
   expect(git.bound).toBeGreaterThan(10);
 }, 60_000);
