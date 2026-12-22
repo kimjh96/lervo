@@ -126,41 +126,40 @@ async function callsMemory(
  * state. `session` adjusts the state first: it empties it after a compaction, or marks that the
  * session's pre-tool hook ran. With `enforcement`, the pre-tool hook's, a consequential action the
  * session has not acknowledged the rules for is held, and an unacknowledged change is told once
- * before the call's own rules. A repository with no readable store delivers nothing; the caller's
- * own context still goes out.
+ * before the call's own rules. A store that cannot open fails the delivery as any other step does,
+ * after the adjustment is kept (pli_9928a4a4): the caller says or records the failure, and its own
+ * context still goes out.
  */
 export async function deliverTerminalKnowledge(
   input: TerminalKnowledgeDeliveryInput,
 ): Promise<TerminalKnowledgeAnswer> {
   const answering = () => input.answering?.() ?? input.enforcement?.answering() ?? true;
-  let storage;
-  try {
-    storage = await step("open_store", () => openKnowledgeStoreStorage(input.evidenceRoot));
-  } catch {
-    // pli_c15a8772: a write the pre-tool hook could not check still runs; its turn counts it.
-    if (input.enforcement !== undefined) await appendCallWrites(input, null);
-    return NOTHING;
-  }
-  // The session's state as read and as `session` adjusted it, once both are known.
+  // The session's state as read and as `session` adjusted it, once both are known. It lives outside
+  // the store, so a store that cannot open still keeps the adjustment.
   let read: { stored: TerminalKnowledgeSession; adjusted: TerminalKnowledgeSession } | null = null;
+  let storage: KnowledgeStoreStorage | null = null;
   try {
     // Each awaited step runs in a named scope, so a context server that exits while one still
     // runs can say which (resident-context-socket.md).
-    const rules = await step("rules", () =>
-      readDeliverableKnowledgeRules(storage, input.executionRoot, sha256(input.providerSessionId)),
-    );
     const stored = await step("session_read", () =>
       readTerminalKnowledgeSession(input.evidenceRoot, input.provider, input.providerSessionId),
+    );
+    const adjusted = input.session?.(stored) ?? stored;
+    read = { stored, adjusted };
+    // pli_9928a4a4: a store that cannot open throws; the pre-tool hook's caller then records the
+    // call's actions and writes as unchecked (pli_c15a8772).
+    const opened = await step("open_store", () => openKnowledgeStoreStorage(input.evidenceRoot));
+    storage = opened;
+    const rules = await step("rules", () =>
+      readDeliverableKnowledgeRules(opened, input.executionRoot, sha256(input.providerSessionId)),
     );
     const triggers = await step("triggers", () =>
       Promise.all(input.calls.map((call) => trigger(input.executionRoot, call))),
     );
-    const adjusted = input.session?.(stored) ?? stored;
-    read = { stored, adjusted };
     let session = withSessionEnforcementState(adjusted, rules, triggers);
     // ADR-0726: a session without an agent selects no memory, so it has none to time.
     const meter = input.agentId === null ? undefined : input.memoryMeter;
-    const record = knowledgeDeliveryRecorder(storage, rules, input, answering, meter);
+    const record = knowledgeDeliveryRecorder(opened, rules, input, answering, meter);
     if (!input.calls.some((call) => call.kind === "session_start"))
       session = await step("carried_rules", () =>
         recordCarriedRuleParts({ ...input, rules, session, record }),
@@ -172,7 +171,7 @@ export async function deliverTerminalKnowledge(
         environment: input.environment ?? process.env,
         rules,
         session,
-        storage,
+        storage: opened,
         record,
       }),
     );
@@ -185,7 +184,7 @@ export async function deliverTerminalKnowledge(
     if (input.enforcement !== undefined) {
       const enforcement = input.enforcement;
       const enforced = await step("enforcement", () =>
-        enforceAndTell(enforcement, { storage, rules, session, triggers, input, record }),
+        enforceAndTell(enforcement, { storage: opened, rules, session, triggers, input, record }),
       );
       session = enforced.session;
       texts.push(...enforced.texts);
@@ -195,7 +194,7 @@ export async function deliverTerminalKnowledge(
     const versionLine = knowledgeVersionLine(rules);
     const memory = denied
       ? null
-      : await step("memory", () => callsMemory(input, storage, session.delivered, meter));
+      : await step("memory", () => callsMemory(input, opened, session.delivered, meter));
     // Recorded once every call has chosen, so the first delivery recorded here carries the selection
     // time of all of them (one recorded above, before memory was read, carries none), a later call's that records nothing included (ADR-0726).
     const chosen: Omit<TerminalDeliveryRecord, "session">[] = [];
@@ -272,7 +271,8 @@ export async function deliverTerminalKnowledge(
     if (read !== null) await keepAdjustment(input, read, error);
     throw error;
   } finally {
-    await step("close_store", () => storage.close());
+    const opened = storage;
+    if (opened !== null) await step("close_store", () => opened.close());
   }
 }
 
