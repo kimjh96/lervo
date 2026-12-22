@@ -209,6 +209,7 @@ export {
 } from "./owner-rule-turn-evidence.js";
 export {
   agentWrittenRecords,
+  storedAssignmentsGivenOut,
   turnWrittenRecords,
   type TurnWrittenRecord,
   type WrittenAssignment,

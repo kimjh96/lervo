@@ -1,8 +1,10 @@
-// ADR-0877: a hook's read of the work records its session's agent wrote in a stretch of the
-// transcript, from the store of the checkout the session works in.
+// ADR-0877: reads of the work records agents wrote, from the store of the checkout they work in: a
+// hook's, of those its session's agent wrote in a stretch of the transcript, and a report's, of
+// the work handed out in a period (ADR-0883).
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   agentWrittenRecords,
+  storedAssignmentsGivenOut,
   turnWrittenRecords,
   type TurnWrittenRecord,
 } from "@lervo/repository-knowledge-runtime";
@@ -33,4 +35,14 @@ export function sessionWrittenRecords(
       }
     },
   });
+}
+
+/** The items by which agents gave each other work since then; a store that cannot be read rejects. */
+export async function assignmentsHandedOut(root: string, since: Date): Promise<string[]> {
+  const storage = await openProjectStorage(root);
+  try {
+    return await storedAssignmentsGivenOut(storage, since);
+  } finally {
+    await storage.close();
+  }
 }

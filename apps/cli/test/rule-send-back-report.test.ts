@@ -43,6 +43,7 @@ describe("the send-back report (ADR-0854)", () => {
         ],
         unreadable: 1,
       },
+      [],
       new Date("2026-12-20T00:00:00.000Z"),
       new Date("2026-12-20T10:00:00.000Z"),
     );
@@ -99,6 +100,7 @@ describe("the send-back report (ADR-0854)", () => {
         ],
         unreadable: 0,
       },
+      ["pli_a", "pli_d", "pli_unseen"],
       new Date("2026-12-20T00:00:00.000Z"),
       now,
     );
@@ -110,12 +112,27 @@ describe("the send-back report (ADR-0854)", () => {
       unchecked: 2,
       pending: 1,
     });
+    expect(summary.assignments.unseen).toBe(1);
     const text = formatSendBackSummary(summary).join("\n");
+    expect(text).toContain("1 more handed out in the period are in no session's record");
     expect(text).toContain(
       "(ADR-0883): 6: 2 narrower (1 sent back at a tool call), 1 not narrower",
     );
     expect(text).toContain("2 older ones left the sessions' records; their outcomes are unknown.");
     expect(text).toContain('pli_c "Rust 폴더": the owner said "누구나 겪는 문제예요"');
+  });
+
+  it("says how much handed work no judgment took up is unknown when the ledger is unreadable", () => {
+    const summary = sendBackSummary(
+      { records: [], unreadable: 0 },
+      null,
+      new Date("2026-12-20T00:00:00.000Z"),
+      new Date("2026-12-20T10:00:00.000Z"),
+    );
+    expect(summary.assignments.unseen).toBeNull();
+    expect(formatSendBackSummary(summary).join("\n")).toContain(
+      "The work ledger could not be read, so how much handed work no judgment took up is unknown.",
+    );
   });
 
   it("says the records are per session when asked for one agent", () => {

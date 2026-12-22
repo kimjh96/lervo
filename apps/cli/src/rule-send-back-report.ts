@@ -2,7 +2,8 @@
 // shows it beside the turn judgments: each break sent back, with its rule and words, whether a
 // tool call delivered it, and what the session's next judged words did; and the words no line
 // check read, counted instead of passed. Beside them, what the judge of handed work found
-// (ADR-0883): each assignment by outcome, one never judged counted as unchecked.
+// (ADR-0883): each assignment by outcome, one never judged counted as unchecked, and those the
+// work ledger holds that no judgment took up, whatever kept it from them.
 import {
   ASSIGNMENT_SCOPE_CLAIM_MS,
   type AssignmentScopeEntry,
@@ -36,6 +37,11 @@ export interface AssignmentScopeSummary {
   outcomes: Record<AssignmentScopeEntry["result"], number>;
   /** Assignments the sessions' records let go of at their bound; their outcomes are unknown. */
   dropped: number;
+  /**
+   * Assignments made in the period that no session's record holds: no judgment took them up, or a
+   * record let go of them. Null when the work ledger could not be read.
+   */
+  unseen: number | null;
   narrower: {
     at: string;
     itemId: string;
@@ -49,6 +55,7 @@ export interface AssignmentScopeSummary {
 /** `now` tells a judgment still running from one that never came back. */
 function assignmentScopeSummary(
   records: readonly RuleSendBackRecord[],
+  handedOut: readonly string[] | null,
   since: Date,
   now: Date,
 ): AssignmentScopeSummary {
@@ -62,8 +69,15 @@ function assignmentScopeSummary(
       pending: 0,
     },
     dropped: 0,
+    unseen: null,
     narrower: [],
   };
+  if (handedOut !== null) {
+    const taken = new Set(
+      records.flatMap(({ assignments }) => assignments?.entries.map(({ itemId }) => itemId) ?? []),
+    );
+    summary.unseen = handedOut.filter((itemId) => !taken.has(itemId)).length;
+  }
   for (const { assignments } of records) {
     summary.dropped += assignments?.dropped.count ?? 0;
     for (const entry of assignments?.entries ?? []) {
@@ -85,8 +99,10 @@ function assignmentScopeSummary(
 const stateOf = (item: RuleSendBack): SendBackState =>
   item.deliveredAt === undefined ? "undelivered" : item.outcome;
 
+/** `handedOut`: the assignments the work ledger holds since then; null when it could not be read. */
 export function sendBackSummary(
   read: { records: readonly RuleSendBackRecord[]; unreadable: number },
+  handedOut: readonly string[] | null,
   since: Date,
   now: Date,
 ): SendBackSummary {
@@ -116,7 +132,7 @@ export function sendBackSummary(
     states,
     unchecked,
     sendBacks,
-    assignments: assignmentScopeSummary(read.records, since, now),
+    assignments: assignmentScopeSummary(read.records, handedOut, since, now),
   };
 }
 
@@ -127,12 +143,25 @@ const STATE_TEXT: Record<SendBackState, string> = {
   broken_again: "broken again after",
 };
 
-function assignmentScopeLines({ outcomes, dropped, narrower }: AssignmentScopeSummary): string[] {
+function assignmentScopeLines({
+  outcomes,
+  dropped,
+  unseen,
+  narrower,
+}: AssignmentScopeSummary): string[] {
   const total = Object.values(outcomes).reduce((sum, count) => sum + count, 0);
   const delivered = narrower.filter((item) => item.delivered).length;
   const lines = [
     `Handed work judged against the owner's words (ADR-0883): ${total}: ${outcomes.narrower} narrower (${delivered} sent back at a tool call), ${outcomes.covers} not narrower, ${outcomes.not_confirmed} not confirmed by the second answer, ${outcomes.unrelated} with no owner words about it, ${outcomes.unchecked} unchecked, ${outcomes.pending} still being judged.`,
   ];
+  if (unseen === null)
+    lines.push(
+      "  The work ledger could not be read, so how much handed work no judgment took up is unknown.",
+    );
+  else if (unseen > 0)
+    lines.push(
+      `  ${unseen} more handed out in the period are in no session's record that could be read, so whether they are narrower is unknown: no judgment took them up yet, or the record let them go.`,
+    );
   if (dropped > 0)
     lines.push(`  ${dropped} older ones left the sessions' records; their outcomes are unknown.`);
   for (const item of narrower)

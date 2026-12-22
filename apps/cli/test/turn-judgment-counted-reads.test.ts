@@ -87,6 +87,8 @@ describe("the counted rules a report reads (ADR-0770)", () => {
     expect(JSON.parse(output.stdout.join(""))).toMatchObject({
       countedRules: [LANGUAGE_RULE],
       violations: [{ ruleId: LANGUAGE_RULE, counted: true, holdAwaited: false }],
+      // The work ledger was read: a store with no work records hands none out (ADR-0883).
+      sendBacks: { assignments: { unseen: 0 } },
     });
   });
 

@@ -85,8 +85,9 @@ const settle = (
 
 /**
  * Claims the assignments among `records` no judgment claimed before and reads the owner's words
- * each author had by then, so the calls that follow read nothing of the session. Never rejects: a
- * claim that could not be written is left for the next judgment that reads the records.
+ * each author had by then, so the calls that follow read nothing of the session. Never rejects: an
+ * assignment whose claim could not be written is in no session's record, and the report counts it
+ * from the work ledger unless a later judgment claims it.
  */
 export async function claimAssignmentScopes(
   input: AssignmentScopeInput,

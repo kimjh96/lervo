@@ -23,8 +23,8 @@ const unchecked = (
 /**
  * What the owner's words say of one assignment. A call that fails, an answer outside its contract,
  * or a quote found in no message read leaves it unchecked. So does every answer but a confirmed
- * narrower one when some of the owner's words could not be read: they may ask for what it leaves
- * out.
+ * narrower one when the judge was not given all the owner's words, whether they could not be read or
+ * a bound left them out: they may ask for what it leaves out.
  */
 export async function judgeAssignmentScope(input: {
   assignment: AssignmentScopeSubject["assignment"];
@@ -33,7 +33,11 @@ export async function judgeAssignmentScope(input: {
   ask: OwnerRuleTurnAsk;
 }): Promise<AssignmentScopeOutcome> {
   const { assignment, otherAssignments, words, ask } = input;
-  const whole = words.unreadable === 0 && words.unaddressed === 0;
+  const whole =
+    words.unreadable === 0 &&
+    words.unaddressed === 0 &&
+    words.beyondBound === 0 &&
+    words.turns.every(({ cut }) => cut === 0);
   const unlessPartial = (result: "covers" | "unrelated" | "not_confirmed") =>
     whole ? { result } : unchecked("owner_words_incomplete");
   const ownerWords = words.turns

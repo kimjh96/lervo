@@ -62,15 +62,20 @@ describe("judging one assignment against the owner's words (ADR-0883)", () => {
     expect(requests).toEqual([]);
   });
 
-  it("is unchecked, never passed, when some of the owner's words could not be read", async () => {
+  it("is unchecked, never passed, when the judge was not given all the owner's words", async () => {
     const incomplete = { result: "unchecked", reason: "owner_words_incomplete" };
-    for (const missing of [{ unreadable: 1 }, { unaddressed: 1 }]) {
+    for (const missing of [{ unreadable: 1 }, { unaddressed: 1 }, { beyondBound: 98 }]) {
       expect((await judged([answer("covers")], words(missing))).outcome).toEqual(incomplete);
       expect((await judged([], words({ ...missing, turns: [] }))).outcome).toEqual(incomplete);
       expect((await judged([NARROWER, refuses], words(missing))).outcome).toEqual(incomplete);
       // What the words read do ask for stands whatever the others say.
       expect((await judged([NARROWER, confirms], words(missing))).outcome.result).toBe("narrower");
     }
+    const cut = words();
+    const shortened = { ...cut, turns: cut.turns.map((turn) => ({ ...turn, cut: 5000 })) };
+    expect((await judged([answer("covers")], shortened)).outcome).toEqual(incomplete);
+    expect((await judged([NARROWER, refuses], shortened)).outcome).toEqual(incomplete);
+    expect((await judged([NARROWER, confirms], shortened)).outcome.result).toBe("narrower");
   });
 
   it.each([

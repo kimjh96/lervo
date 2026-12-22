@@ -17,6 +17,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   agentWrittenRecords,
+  assignmentsGivenOut,
+  storedAssignmentsGivenOut,
   turnWrittenRecords,
   workRecordsWritten,
 } from "../src/owner-rule-turn-written-records.js";
@@ -156,6 +158,24 @@ describe("the work records an agent wrote in a stretch (ADR-0877)", () => {
     ).toEqual(["work 4"]);
   });
 
+  it("count as handed out when made since then by an agent for another one", () => {
+    const byLervo = assigned(6).map((event) => {
+      const payload = event.payload as unknown as Record<string, unknown>;
+      return { ...event, payload: { ...payload, by: { kind: "lervo" } } } as WorkLedgerEvent;
+    });
+    const ledger = ledgerOf(
+      assigned(1),
+      assigned(2),
+      assigned(3, juno),
+      assigned(4, agent("orin", "wsp_other")),
+      byLervo,
+    );
+    expect(assignmentsGivenOut(ledger, new Date(ms(2))).sort()).toEqual([
+      given(2, []).assignment.itemId,
+      given(4, []).assignment.itemId,
+    ]);
+  });
+
   it("carry what an assignment is judged with, but not work the agent keeps or old neighbours", () => {
     const early = assigned(1).map(
       (event) =>
@@ -256,13 +276,10 @@ describe("the work records an agent wrote in a stretch (ADR-0877)", () => {
       },
     } as unknown as Parameters<typeof agentWrittenRecords>[0];
     const span = { since: ms(1), until: ms(2) };
+    const current = { ...failing, writableEventSchemaVersion: workRecordEventSchemaVersion };
     expect(await agentWrittenRecords(failing, yuna, span)).toEqual([]);
-    await expect(
-      agentWrittenRecords(
-        { ...failing, writableEventSchemaVersion: workRecordEventSchemaVersion },
-        yuna,
-        span,
-      ),
-    ).rejects.toThrow("locked");
+    expect(await storedAssignmentsGivenOut(failing, new Date(ms(1)))).toEqual([]);
+    await expect(storedAssignmentsGivenOut(current, new Date(ms(1)))).rejects.toThrow("locked");
+    await expect(agentWrittenRecords(current, yuna, span)).rejects.toThrow("locked");
   });
 });

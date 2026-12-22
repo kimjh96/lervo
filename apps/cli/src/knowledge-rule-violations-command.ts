@@ -32,6 +32,7 @@ import {
 } from "./turn-judgment-correction.js";
 import { UNHELD_WITHIN_MS } from "./turn-judgment-hold.js";
 import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
+import { assignmentsHandedOut } from "./turn-written-records.js";
 import type { CliIo } from "./types.js";
 
 const RESULTS = ["kept", "violated", "cleared", "not_judgeable", "unchecked"] as const;
@@ -258,9 +259,11 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
         now,
       }),
       agentId === null
-        ? readSendBackRecords(roots.evidenceRoot, since).then((read) =>
-            sendBackSummary(read, since, now),
-          )
+        ? Promise.all([
+            readSendBackRecords(roots.evidenceRoot, since),
+            // Unreadable, the report says the count is unknown; the rest of it still stands.
+            assignmentsHandedOut(roots.evidenceRoot, since).catch(() => null),
+          ]).then(([read, handedOut]) => sendBackSummary(read, handedOut, since, now))
         : Promise.resolve(null),
     ]);
     const report = ruleViolationsReport({

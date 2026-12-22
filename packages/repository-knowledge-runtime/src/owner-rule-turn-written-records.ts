@@ -11,6 +11,7 @@ import {
   type OwnerRuleTurnWrittenRecord,
   type WorkAgent,
   type WorkLedger,
+  type WorkParty,
 } from "@lervo/repository-knowledge";
 
 import { findLineBefore } from "./owner-rule-turn-evidence.js";
@@ -48,6 +49,10 @@ export interface WrittenRecordsSpan {
   readonly until: number;
 }
 
+/** Whether a record gives work to an agent other than the one that made it. */
+const givesOut = (worker: WorkParty, writer: WorkParty): boolean =>
+  worker.kind === "agent" && writer.kind === "agent" && worker.agentId !== writer.agentId;
+
 /**
  * The records `writer` made within `span`, oldest first, in an order later changes never move:
  * who made a record stays its writer when its requester changes. One Lervo made in the agent's
@@ -74,10 +79,7 @@ export function workRecordsWritten(
         Date.parse(left.createdAt) - Date.parse(right.createdAt) ||
         (left.itemId < right.itemId ? -1 : 1),
     );
-  const given = made.filter(
-    ({ worker }) =>
-      worker.kind === "agent" && writer.kind === "agent" && worker.agentId !== writer.agentId,
-  );
+  const given = made.filter(({ worker }) => givesOut(worker, writer));
   const assignmentOf = ({ itemId, createdAt }: (typeof made)[number]): WrittenAssignment => ({
     itemId,
     createdAt,
@@ -102,20 +104,56 @@ export function workRecordsWritten(
     }));
 }
 
+type WrittenRecordsStorage = Pick<ProjectStorage, "events" | "writableEventSchemaVersion"> &
+  Partial<Pick<ProjectStorage, "paths">>;
+
+/** The store's work ledger, null where it keeps no work records yet; one not read whole throws. */
+async function writtenLedger(storage: WrittenRecordsStorage): Promise<WorkLedger | null> {
+  if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) return null;
+  const ledger = await readWorkLedgerWithin(storage, performance.now() + WRITTEN_RECORDS_READ_MS);
+  if (ledger === null) throw new Error("The work ledger was not read to its end in time.");
+  return ledger;
+}
+
 /**
  * `workRecordsWritten` from this store; none where the repository keeps no work records yet. A store
  * that cannot be read, or not to its end in time, throws: no record read is not no record written.
  */
 export async function agentWrittenRecords(
-  storage: Pick<ProjectStorage, "events" | "writableEventSchemaVersion"> &
-    Partial<Pick<ProjectStorage, "paths">>,
+  storage: WrittenRecordsStorage,
   writer: WorkAgent,
   span: WrittenRecordsSpan,
 ): Promise<WrittenWorkRecord[]> {
-  if ((storage.writableEventSchemaVersion ?? 1) < workRecordEventSchemaVersion) return [];
-  const ledger = await readWorkLedgerWithin(storage, performance.now() + WRITTEN_RECORDS_READ_MS);
-  if (ledger === null) throw new Error("The work ledger was not read to its end in time.");
-  return workRecordsWritten(ledger, writer, span);
+  const ledger = await writtenLedger(storage);
+  return ledger === null ? [] : workRecordsWritten(ledger, writer, span);
+}
+
+/** The items by which any agent gave another one work at or after `since` (ADR-0883). */
+export function assignmentsGivenOut(
+  ledger: Pick<WorkLedger, "records" | "changedAt" | "writtenBy">,
+  since: Date,
+): string[] {
+  // A record's last change is never before it was made, so none made since is missed here.
+  const near = new Date(since.getTime() - 1).toISOString();
+  return changedSince(ledger, near).flatMap(([itemId]) => {
+    const record = ledger.records.get(itemId);
+    const by = ledger.writtenBy.get(itemId);
+    return record !== undefined &&
+      by !== undefined &&
+      Date.parse(record.createdAt) >= since.getTime() &&
+      givesOut(record.worker, by)
+      ? [itemId]
+      : [];
+  });
+}
+
+/** `assignmentsGivenOut` from this store, read as `agentWrittenRecords` reads it. */
+export async function storedAssignmentsGivenOut(
+  storage: WrittenRecordsStorage,
+  since: Date,
+): Promise<string[]> {
+  const ledger = await writtenLedger(storage);
+  return ledger === null ? [] : assignmentsGivenOut(ledger, since);
 }
 
 /** The time of the first of `lines` that says one. */
