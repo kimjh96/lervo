@@ -139,6 +139,14 @@ export function commandAnswer(
             finished: arguments_.finished === true,
           }),
       };
+    case "workspace.left": {
+      const left = handlers.leftWorktrees;
+      return optional(
+        left && ((args) => left(workspaceIdArgument(args))),
+        arguments_,
+        "This core names no left folders.",
+      );
+    }
     case "workspace.restore": {
       // A new workspace and session; the retired session never resumes.
       const restore = handlers.restoreWorkspace;
