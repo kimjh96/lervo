@@ -140,14 +140,17 @@ function restsOnReverted(stored: StoredAgentMemory, reverts: readonly RevertPair
   return commitsOf(stored).some((sha) => reverts.some((pair) => sameCommit(pair.reverted, sha)));
 }
 
-const planItemsOf = (stored: StoredAgentMemory): string[] =>
-  stored.entry.anchors.flatMap((anchor) => (anchor.kind === "plan_item" ? [anchor.itemId] : []));
+/** The work an entry is about. A review's reason names it as evidence only, never as an anchor. */
+const planItemsOf = ({ entry }: StoredAgentMemory): string[] =>
+  [...entry.anchors, ...entry.source.evidence].flatMap((named) =>
+    named.kind === "plan_item" ? [named.itemId] : [],
+  );
 
 /**
  * For one settled turn: its effect records. Whether a revert put a result to rest is decided
  * from the base branch's state, by `scanRevertedResults`, never from one turn's commits. A reached
  * entry counts as corrected when its agent holds `feedback` on the same work, recorded after the
- * entry and before the turn ended: a reviewer's `problem` verdict (ADR-0701 decision 4).
+ * entry and before the turn ended: why a review sent it back (ADR-0885, ADR-0895).
  */
 export async function settleTurnEffects(input: {
   store: KnowledgeStoreStorage;

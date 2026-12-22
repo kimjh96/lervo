@@ -1,50 +1,64 @@
-// ADR-0885: the reason `lervo work done --problem` gives is also its author's lesson, on the files
-// it is about, so the next edit there brings it. The call that sends the work back carries the
-// reason once; the lesson is what later sessions on the same files are given.
+// The reason work was sent back for is also its author's lesson, on the files it is about, so the
+// next edit there brings it: a review's `--problem` (ADR-0885), and the `--reason` a result is
+// returned with (ADR-0895). The call that sends the work back carries the reason once; the lesson is
+// what later sessions on the same files are given.
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
+  lessonPaths,
   sentBackPaths,
+  type SentBackWork,
   type WorkAgent,
   type WorkLedger,
   type WorkRecord,
 } from "@lervo/repository-knowledge";
 
-import { problemReasonOf } from "./work-command-arguments.js";
 import { DEFAULT_TRACKING_REF } from "./work-default-branch.js";
-import { commitFiles, lessonPaths } from "./work-learned-paths.js";
+import { commitFiles } from "./work-learned-paths.js";
 import { keepWorkMemory } from "./work-memory.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
 const FILES_READ_MS = 5_000;
 
-interface SentBack {
-  readonly storage: ProjectStorage;
-  readonly roots: { readonly evidenceRoot: string; readonly executionRoot: string };
-  readonly ledger: Pick<WorkLedger, "records">;
-  /** The review's record, with the verdict just written. */
-  readonly review: WorkRecord;
-  readonly reviewer: WorkAgent;
-  /** The commit the command named, if any. */
-  readonly commit: string | null;
-  readonly now: Date;
+/** Whose work goes back, and what was judged. */
+export interface SentBack {
+  readonly author: WorkAgent;
+  readonly work: SentBackWork;
 }
 
-/** Whose work the review sends back: the reviewed record's worker, else who asked for the review. */
-function authorOf({ ledger, review, reviewer }: SentBack): WorkAgent | null {
+/**
+ * What a review's problem sends back: the reviewed record's worker, else who asked for the review,
+ * is the author, and the commit is the one named, the verdict's own, else the reviewed result's.
+ * Null when no other agent made the work.
+ */
+export function problemSentBack(
+  ledger: Pick<WorkLedger, "records">,
+  review: WorkRecord,
+  said: { readonly by: WorkAgent; readonly commit: string | null; readonly reason: string },
+): SentBack | null {
   const reviewed = review.reviews === null ? undefined : ledger.records.get(review.reviews);
   const author = reviewed?.worker ?? review.requester;
-  return author.kind === "agent" && author.agentId !== reviewer.agentId ? author : null;
+  if (author.kind !== "agent" || author.agentId === said.by.agentId) return null;
+  const commit = said.commit ?? review.verdicts.at(-1)?.commit ?? reviewed?.result?.commit ?? null;
+  return {
+    author,
+    work: { itemId: review.itemId, reviewed: review.reviews, commit, reason: said.reason },
+  };
 }
 
-/** The commit the verdict judged: the one named, the verdict's own, else the reviewed result's. */
-function judgedCommit({ ledger, review, commit }: SentBack): string | null {
-  const reviewed = review.reviews === null ? undefined : ledger.records.get(review.reviews);
-  return commit ?? review.verdicts.at(-1)?.commit ?? reviewed?.result?.commit ?? null;
+/** What a return sends back: the record as it stood before, whose result the return clears. */
+export function returnSentBack(
+  before: WorkRecord,
+  said: { readonly by: WorkAgent; readonly reason: string },
+): SentBack | null {
+  const { worker, itemId, result } = before;
+  if (worker.kind !== "agent" || worker.agentId === said.by.agentId) return null;
+  const commit = result?.commit ?? null;
+  return { author: worker, work: { itemId, reviewed: null, commit, reason: said.reason } };
 }
 
 interface Files {
   readonly files: readonly string[];
-  /** What Git could not tell, in words for the reviewer. */
+  /** What Git could not tell, in words for the sender. */
   readonly unread: string | null;
 }
 
@@ -86,36 +100,36 @@ async function repositoryFiles(root: string, commit: string): Promise<Files> {
 }
 
 /**
- * Keeps the reason as the author's lesson. Returns the line that tells the reviewer what was not
- * kept, or an empty one; the verdict stands either way.
+ * Keeps the reason as the author's lesson. Returns the line that tells the sender what was not
+ * kept, or an empty one; the change stands either way.
  */
-export async function keepSentBackLesson(problem: string, sentBack: SentBack): Promise<string> {
-  const author = authorOf(sentBack);
-  if (author === null) return "";
-  const reason = problemReasonOf(problem);
-  const commit = judgedCommit(sentBack);
-  const root = sentBack.roots.executionRoot;
+export async function keepSentBackLesson(
+  { author, work }: SentBack,
+  at: { readonly storage: ProjectStorage; readonly executionRoot: string; readonly now: Date },
+): Promise<string> {
+  const { commit, reason } = work;
+  const root = at.executionRoot;
   const [changed, repository] = await Promise.all([
     commit === null ? { files: [], unread: null } : changedFiles(root, commit),
     repositoryFiles(root, commit ?? "HEAD"),
   ]);
   const about = sentBackPaths(reason, { changed: changed.files, repository: repository.files });
   const missed = await keepWorkMemory({
-    storage: sentBack.storage,
+    storage: at.storage,
     repositoryRoot: root,
     change: {
       kind: "sent_back",
       author: { agentId: author.agentId, workspaceId: author.workspaceId },
-      review: { itemId: sentBack.review.itemId, commit, reason },
+      work,
       paths: lessonPaths(about),
     },
-    now: sentBack.now,
+    now: at.now,
   });
   if (missed !== null)
-    return `The verdict was written, but its reason was not kept as ${author.agentId}'s lesson (${missed}).`;
+    return `The work went back, but its reason was not kept as ${author.agentId}'s lesson (${missed}).`;
   const unread = [changed.unread, repository.unread].filter((said) => said !== null);
   if (about.length === 0) {
-    const why = commit === null ? "the review names no commit" : `Git gave no files for ${commit}`;
+    const why = commit === null ? "the work names no commit" : `Git gave no files for ${commit}`;
     return `The reason was kept as ${author.agentId}'s lesson, but on no files: ${[why, ...unread].join("; ")}. No later edit will bring it.`;
   }
   return unread.length === 0

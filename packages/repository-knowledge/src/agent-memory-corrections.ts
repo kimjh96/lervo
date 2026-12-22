@@ -7,6 +7,12 @@ import { knowledgeGlobMatch } from "./knowledge-delivery-scope.js";
  * it was corrected before. Pure: the caller reads the records, Git, and the knowledge store.
  */
 
+/**
+ * How far before a correction an earlier one on the same files makes it a repeat (ADR-0895). Both
+ * windows look back equally far: without a bound, the share rose with every day of records kept.
+ */
+export const AGENT_MEMORY_REPEAT_LOOK_BACK_MS = 24 * 60 * 60 * 1000;
+
 /** One committed piece of work, not a review. */
 export interface CorrectedWorkInput {
   readonly itemId: string;
@@ -50,8 +56,20 @@ export interface AgentMemoryCorrections {
   readonly beforeLesson: CorrectionRate;
   /** Works in the window whose paths had no lesson of their worker. */
   readonly withoutLesson: CorrectionRate;
-  /** Corrected works in the window whose worker was corrected before on one of the same paths. */
-  readonly repeated: { readonly corrected: number; readonly repeated: number };
+  /** Corrections in the window that came on files their worker was corrected on just before. */
+  readonly repeated: RepeatedCorrections;
+}
+
+export interface RepeatedCorrections {
+  /** Corrected works in the window whose files Git could read. */
+  readonly corrected: number;
+  /** Those with at least one repeated file; a work that changes many files meets one more easily. */
+  readonly repeated: number;
+  /**
+   * The mean over the corrected works of the share of their files that repeat, or null for none.
+   * Each work weighs the same however many files it changes, so this is what the target judges.
+   */
+  readonly fileShare: number | null;
 }
 
 function rate(works: readonly CorrectedWorkInput[], until: string): CorrectionRate {
@@ -117,32 +135,38 @@ export function measureAgentMemoryCorrections(input: {
   };
 }
 
-/** Of the corrected works in `measured`, those whose worker was corrected earlier on a shared path. */
+/**
+ * For each corrected work in `measured`, which of its files its worker was corrected on, by another
+ * work, within the look-back before its own first correction.
+ */
 function repeatedCorrections(
   known: readonly CorrectedWorkInput[],
   measured: readonly CorrectedWorkInput[],
   until: string,
-): AgentMemoryCorrections["repeated"] {
-  const firstCorrection = (work: CorrectedWorkInput) =>
-    work.correctedAt.find((at) => at < until) ?? null;
-  const correctedEarlier = known.filter(
-    (work) => work.paths !== null && correctedBefore(work, until),
-  );
-  let corrected = 0;
-  let repeated = 0;
+): RepeatedCorrections {
+  const shares: number[] = [];
   for (const work of measured) {
-    const at = firstCorrection(work);
-    if (at === null) continue;
-    corrected += 1;
-    const paths = new Set(work.paths);
-    const again = correctedEarlier.some(
-      (earlier) =>
-        earlier.itemId !== work.itemId &&
-        earlier.agentId === work.agentId &&
-        firstCorrection(earlier)! < at &&
-        earlier.paths!.some((path) => paths.has(path)),
+    const first = work.correctedAt.find((at) => at < until);
+    if (first === undefined) continue;
+    const from = new Date(Date.parse(first) - AGENT_MEMORY_REPEAT_LOOK_BACK_MS).toISOString();
+    const correctedOn = new Set(
+      known
+        .filter(
+          (earlier) =>
+            earlier.itemId !== work.itemId &&
+            earlier.agentId === work.agentId &&
+            earlier.correctedAt.some((at) => at >= from && at < first),
+        )
+        .flatMap((earlier) => earlier.paths ?? []),
     );
-    if (again) repeated += 1;
+    const paths = work.paths ?? [];
+    const again = paths.filter((path) => correctedOn.has(path)).length;
+    shares.push(paths.length === 0 ? 0 : again / paths.length);
   }
-  return { corrected, repeated };
+  return {
+    corrected: shares.length,
+    repeated: shares.filter((share) => share > 0).length,
+    fileShare:
+      shares.length === 0 ? null : shares.reduce((sum, share) => sum + share, 0) / shares.length,
+  };
 }

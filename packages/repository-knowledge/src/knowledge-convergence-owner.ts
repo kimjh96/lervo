@@ -155,8 +155,9 @@ export async function processKnowledgeConvergence(
   });
   await resumeDependencies(input, now(), replay, baseline.sourceSnapshotHash);
   reconcileKnowledgeConvergenceOutbox(input.events, replay(), now().toISOString());
-  for (let index = 0; index < (input.maximumStages ?? 8); index++) {
-    if (await stopsBeforeStage(input, index)) break;
+  let stages = 0;
+  while (stages < (input.maximumStages ?? 8)) {
+    if (await stopsBeforeStage(input, stages)) break;
     const [delivery] = input.events.claim({
       workerId: input.workerId,
       destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
@@ -169,21 +170,8 @@ export async function processKnowledgeConvergence(
     const row = replay().find(
       (item) => item.baseline.payload.obligationId === delivery.event.payload.obligationId,
     );
-    const terminal = input.events.get(
-      convergenceEventId([delivery.event.payload.obligationId, "terminal"]),
-    );
-    if (terminal?.type === "repository.knowledge.convergence.recorded") {
-      input.events.transact((transaction) => {
-        assertRepositoryKnowledgeJobLease({ events: input.events, delivery, now: now() });
-        transaction.acknowledge({
-          eventId: delivery.event.eventId,
-          destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
-          workerId: input.workerId,
-          acknowledgedAt: now().toISOString(),
-        });
-      });
-      continue;
-    }
+    if (clearsEndedObligation(input, delivery, now)) continue;
+    stages++;
     if (row === undefined)
       throw new Error("The convergence continuation has no canonical baseline.");
     if ((row.latest ?? row.baseline).eventId !== delivery.event.eventId)
@@ -326,9 +314,31 @@ function failedStageResult(
   };
 }
 
+/** Acknowledges a delivery whose obligation already ended. ADR-0893: that is not a stage. */
+function clearsEndedObligation(
+  input: OwnerInput,
+  delivery: ReturnType<OutboxStore["claim"]>[number],
+  now: () => Date,
+): boolean {
+  const terminal = input.events.get(
+    convergenceEventId([delivery.event.payload.obligationId, "terminal"]),
+  );
+  if (terminal?.type !== "repository.knowledge.convergence.recorded") return false;
+  input.events.transact((transaction) => {
+    assertRepositoryKnowledgeJobLease({ events: input.events, delivery, now: now() });
+    transaction.acknowledge({
+      eventId: delivery.event.eventId,
+      destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
+      workerId: input.workerId,
+      acknowledgedAt: now().toISOString(),
+    });
+  });
+  return true;
+}
+
 /** ADR-0485 yields only between stages; ADR-0752 admits every stage, the first included. */
-async function stopsBeforeStage(input: OwnerInput, index: number): Promise<boolean> {
-  if (index > 0 && (await input.shouldYield?.()) === true) return true;
+async function stopsBeforeStage(input: OwnerInput, stages: number): Promise<boolean> {
+  if (stages > 0 && (await input.shouldYield?.()) === true) return true;
   return (await input.stageAdmitted?.()) === false;
 }
 
