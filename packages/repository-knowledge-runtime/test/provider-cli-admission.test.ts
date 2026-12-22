@@ -355,6 +355,89 @@ it("reports a waiting projection with no detected candidate as none_detected", (
   ]);
 });
 
+it("names probe_budget_spent on every later path of a provider whose budget refusal paused it (pli_30515d4b)", async () => {
+  const f = await fixture();
+  const other = resolve(f.home, "other/claude");
+  await mkdir(resolve(other, ".."), { recursive: true });
+  await writeFile(other, "other bytes", { mode: 0o700 });
+  f.probe.mockRejectedValue(
+    Object.assign(new Error("budget denied"), { code: "normalization_budget_exceeded" }),
+  );
+  const { projection } = await resolveAdmittedProviderCli({
+    ...f.input,
+    preferred: "claude",
+    allowed: ["claude"],
+    executable: other,
+  });
+  // The refusal spends the one call; the provider's second path is skipped for the same reason.
+  expect(f.probe).toHaveBeenCalledTimes(1);
+  expect(projection.providers.map((cli) => [cli.provider, cli.reason])).toEqual([
+    ["claude", "probe_budget_spent"],
+    ["claude", "probe_budget_spent"],
+    ["codex", "outside_delegation"],
+  ]);
+});
+
+const waitingOn = (providers: readonly (string | null)[]) =>
+  ({
+    observedAt: "2026-10-31T00:00:00Z",
+    detectionFailure: null,
+    selected: null,
+    waiting: true,
+    providers: providers.map((reason, index) => ({
+      provider: "claude" as const,
+      version: `2.1.${index}`,
+      executableHash: `sha256:${"a".repeat(64)}`,
+      admitted: false,
+      reason,
+      exposedTools: [],
+    })),
+  }) as unknown as Parameters<typeof providerCliFindings>[0];
+
+it("shows a skip reason a projection from before skip reasons left null as unknown (pli_30515d4b)", () => {
+  expect(providerCliFindings(waitingOn([null]))).toEqual([
+    {
+      code: "provider_not_admitted",
+      severity: "attention",
+      actor: "provider admission",
+      detail: "claude:2.1.0:unknown",
+    },
+    {
+      code: "provider_cli_detected",
+      severity: "info",
+      actor: "provider admission",
+      detail: "claude:2.1.0",
+    },
+  ]);
+});
+
+it("keeps the waiting finding and every budget finding within 32 when many candidates are spent (pli_30515d4b)", () => {
+  const twenty = providerCliFindings(
+    waitingOn(Array.from({ length: 20 }, () => "probe_budget_spent")),
+  );
+  expect(twenty).toHaveLength(32);
+  expect(twenty[0]).toEqual(
+    expect.objectContaining({
+      code: "provider_not_admitted",
+      detail: Array.from(
+        { length: 20 },
+        (_, index) => `claude:2.1.${index}:probe_budget_spent`,
+      ).join(","),
+    }),
+  );
+  expect(
+    twenty.filter((finding) => finding.detail?.match(/^claude:2\.1\.\d+:probe_budget_spent$/)),
+  ).toHaveLength(20);
+  // Only plain detected lines give way: 32 - 1 waiting - 20 budget findings leaves 11.
+  expect(twenty.filter((finding) => finding.code === "provider_cli_detected")).toHaveLength(11);
+
+  const forty = providerCliFindings(
+    waitingOn(Array.from({ length: 40 }, () => "probe_budget_spent")),
+  );
+  expect(forty).toHaveLength(32);
+  expect(forty[0]?.detail?.split(",")).toHaveLength(40);
+});
+
 it("exposes detection, admission, rejection and waiting through continuity and agent-owned attention", async () => {
   const f = await fixture();
   const { projection } = await resolveAdmittedProviderCli(f.input);
