@@ -1,4 +1,4 @@
-// ADR-0897: what the knowledge store recorded of the rules each observed turn received and named:
+// ADR-0898: what the knowledge store recorded of the rules each observed turn received and named:
 // the deliveries its hooks answered with, what the observer then found of them in the provider's
 // transcript, and what the agent said it applied. It decides no state; the coverage report does.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";

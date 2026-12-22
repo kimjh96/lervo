@@ -1,4 +1,4 @@
-// ADR-0897: a turn's link to its knowledge deliveries is schema 32's; every earlier schema stays as it
+// ADR-0898: a turn's link to its knowledge deliveries is schema 32's; every earlier schema stays as it
 // shipped and refuses it.
 import { describe, expect, it } from "vitest";
 

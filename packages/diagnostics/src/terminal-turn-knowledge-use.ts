@@ -1,4 +1,4 @@
-// ADR-0897: which rules a turn was shown and which its agent said it applied, each with its source,
+// ADR-0898: which rules a turn was shown and which its agent said it applied, each with its source,
 // or unknown with why. Nothing here reads a delivery as injected, or an injection as used.
 import type { EventEnvelope, TerminalTurnKnowledgeUse } from "@lervo/schemas";
 

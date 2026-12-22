@@ -1,4 +1,4 @@
-// ADR-0897: each state of a turn's injected and used knowledge, with its source, or unknown with why.
+// ADR-0898: each state of a turn's injected and used knowledge, with its source, or unknown with why.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";

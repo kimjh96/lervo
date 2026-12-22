@@ -70,7 +70,7 @@ async function promptContextWithKnowledge(input: {
   ).catch(() => null);
   const agent = sessionAgent.then((found) => found?.agentId ?? null);
   // The rules and the memory read run side by side, and the rules may be recorded before the memory
-  // read sees the store, so the turn starts at the earlier of the two (ADR-0897).
+  // read sees the store, so the turn starts at the earlier of the two (ADR-0898).
   let knowledgeSeqAtPrompt: number | undefined;
   const opened = (seq: number) => {
     knowledgeSeqAtPrompt = Math.min(knowledgeSeqAtPrompt ?? seq, seq);

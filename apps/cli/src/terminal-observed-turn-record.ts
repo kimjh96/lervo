@@ -41,7 +41,7 @@ interface TurnKnowledgeEvidence {
 
 /**
  * What the turn's record says of its knowledge, each part null below the schema that admits it. The
- * link (ADR-0897) is the digest the knowledge store keeps for the session, and where that store
+ * link (ADR-0898) is the digest the knowledge store keeps for the session, and where that store
  * stood at the turn's own prompt; a marker that is not this turn's own leaves the start unknown.
  */
 export function turnKnowledgeEvidence(
@@ -65,7 +65,7 @@ export function turnKnowledgeEvidence(
 
 /**
  * The closing turn's `terminal.turn.observed` draft, written at the newest schema a field it carries
- * needs: `knowledgeLink` (ADR-0897), then `loaded` (ADR-0852, section 5), else as before.
+ * needs: `knowledgeLink` (ADR-0898), then `loaded` (ADR-0852, section 5), else as before.
  */
 export function observedTurnDraft(
   turn: {

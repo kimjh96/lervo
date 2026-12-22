@@ -1,4 +1,4 @@
-# ADR-0897: Link each observed turn to its knowledge deliveries
+# ADR-0898: Link each observed turn to its knowledge deliveries
 
 Status: `proposed`
 Decision date: 2026-12-23

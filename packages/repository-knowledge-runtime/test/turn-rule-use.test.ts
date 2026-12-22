@@ -1,4 +1,4 @@
-// ADR-0897: a turn's rule records are its own session's, from its prompt up to the next one, with the
+// ADR-0898: a turn's rule records are its own session's, from its prompt up to the next one, with the
 // observation that settled each delivery, wherever in the store that observation was recorded.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { expect, it } from "vitest";

@@ -127,7 +127,7 @@ const ruleIdsSchema = {
   uniqueItems: true,
 } as const;
 
-/** Why a turn's injected or used rules are not known (ADR-0897). */
+/** Why a turn's injected or used rules are not known (ADR-0898). */
 const ruleUseUnknownReasons = [
   /** No end of the turn was recorded. */
   "turn_not_observed",

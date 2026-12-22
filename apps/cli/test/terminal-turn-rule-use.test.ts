@@ -1,4 +1,4 @@
-// ADR-0897: from the prompt's hook to the coverage report, a turn shows the rules its transcript was
+// ADR-0898: from the prompt's hook to the coverage report, a turn shows the rules its transcript was
 // seen to hold and those its agent said it applied.
 import * as projectStorage from "@lervo/project-storage";
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";

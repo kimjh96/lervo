@@ -1,6 +1,6 @@
 # Turn knowledge use
 
-From schema 32, a closing turn's record leads to the owner rules its session received and named, so `lervo terminal coverage` can show `injected` and `used` beside `selected`, `referenced`, and `loaded` ([ADR-0897](../../../../decisions/knowledge/store/delivery-evidence/0897-link-each-observed-turn-to-its-knowledge-deliveries.md)).
+From schema 32, a closing turn's record leads to the owner rules its session received and named, so `lervo terminal coverage` can show `injected` and `used` beside `selected`, `referenced`, and `loaded` ([ADR-0898](../../../../decisions/knowledge/store/delivery-evidence/0898-link-each-observed-turn-to-its-knowledge-deliveries.md)).
 
 ## The link in the turn's record
 

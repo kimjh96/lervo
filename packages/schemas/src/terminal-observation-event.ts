@@ -493,7 +493,7 @@ const terminalTurnLoadedSchema = {
 } as const;
 
 /**
- * Schema 32 (ADR-0897). Which knowledge store session the turn ran in and where that store stood
+ * Schema 32 (ADR-0898). Which knowledge store session the turn ran in and where that store stood
  * at the turn's prompt, so a reader finds the deliveries the turn received. `startSeq` is null
  * when this turn's own prompt recorded none, so its start in the store is unknown.
  */
