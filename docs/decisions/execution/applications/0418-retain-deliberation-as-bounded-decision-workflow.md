@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-09-16
+- Amended by: [ADR-0454](../../coordination/conversations/agent-organization/0454-open-multi-responder-rooms-and-natural-staffing.md), [ADR-0460](../../coordination/deliberation/0460-trigger-tiered-deliberation-at-decision-points.md)
 
 Partially superseded by [ADR-0560](../../foundation/0560-remove-unused-subsystems-to-harden-the-core.md): the product-host composition part is removed. Lervo no longer ships the protocol v11 deliberation composition or `lervo application deliberation`. The deliberation core and the Node runtime's thread projection stay.
 

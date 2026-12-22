@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_067ef10c1ff622d7f4496a1a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Record the tokens of each owner-rule judgment call, and show them per agent and turn in the daily rule report beside the agent's own tokens."

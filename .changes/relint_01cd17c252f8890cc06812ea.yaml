@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_01cd17c252f8890cc06812ea"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Each time Lervo starts, it closes worktrees no agent works in any more: a member's older one in the same conversation, and one whose launch record is gone. A command brings each back for 30 days."
