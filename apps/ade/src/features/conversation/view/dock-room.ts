@@ -7,9 +7,9 @@ import { type RefObject, useLayoutEffect, useRef } from "react";
  * motion, rule 5; audit 15). It is written to the style, not rendered: a render forced inside the
  * observer's delivery mounted rows the observer could watch only in a later delivery, and the row a
  * reader held moved by their estimate (pli_ba4e80e1), while a render after the frame left the end
- * under the card for that frame. Away from the live end it stays as it was: the list lays out from
- * its end, so room that changed below the reader would move their rows, as when the dock grows by
- * the jump to the latest that shows once they leave the end. The first layout takes the dock's
+ * under the card for that frame. Away from the live end it stays as it was, so the jump
+ * to the latest, which shows in the dock once they leave the end, changes no height of the list
+ * they read. The first layout takes the dock's
  * height wherever the view opens.
  */
 export function useDockRoom(
@@ -23,7 +23,7 @@ export function useDockRoom(
     const box = dock.current;
     const target = frame.current;
     if (box === null || target === null) return;
-    // The end room's height reads it (`Conversation.module.css`, `.endRoom`).
+    // The last row's room reads it (`Conversation.module.css`, `.row[data-bottom]`).
     const keep = () => target.style.setProperty("--dock-room", `${String(box.offsetHeight)}px`);
     if (live || !written.current) keep();
     written.current = true;

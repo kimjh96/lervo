@@ -3,58 +3,55 @@
 Status: `active`
 As of: 2026-12-22
 
-Part of [ADE motion](../ade-motion.md), "Following the stream". It records how the conversation list is built, what was measured in the installed app's WebKit, and what the choice leaves moving (pli_ef44d94c).
+Part of [ADE motion](../ade-motion.md), "Following the stream". It records how the conversation list is built, what was measured in the installed app's WebKit, and what the choice leaves moving (pli_ef44d94c, pli_50a93aec).
 
 ## Decision
 
-The conversation list follows the principle of the owner's reference chat list (`RoomMessageList.tsx`): a virtual list in a scroller laid out from its end (`column-reverse`), its index 0 the newest row. The list writes the scroll only for an action of the reader. Nothing else writes it: not a row that is measured or changes size, not a page that lands, and not a row that arrives. Where the reader stands after any of those is what the browser's layout from the end makes of it.
+The conversation list is a virtual list in reading order from the top, and the virtualizer's own chat settings keep the reader's place: `anchorTo: "end"`, `followOnAppend`, and `scrollEndThreshold`. The interface adds no correction of its own. Besides the virtualizer, the scroll is written for a reader's action and when the view's height changes at the live end (`useEndInView`).
 
-The owner discarded the earlier list and its scroll checks on 2026-12-22 (pli_ef44d94c, #1989 closed unmerged). Every earlier version kept the reader's line by writing the scroll: the virtualizer's size adjustments, a held window, a room kept for dropped rows, a row held under a pressed line, a virtualizer anchor, and checks that drove each of them. Each write covered a symptom, and the owner judged the result on the installed preview as jumping, flickering, and standing in the wrong place. The full record of those devices and their measurements is this file at f57b3e30d.
+The list before this one, merged as #2001, was laid out from its end (`column-reverse`) and turned the virtualizer's place keeping off. The owner rejected its preview (`a9369d69c`) on 2026-12-22: it still jumped, while the reference chat list they had given (`RoomMessageList.tsx`) did not when they tried it. That list had been described as the same as the reference without a comparison of the settings. The reference leaves the virtualizer's place keeping on. "Do not correct" ruled out the interface's own added code, not the library's default behavior (pli_50a93aec).
 
-The list runs on `@tanstack/react-virtual` 3.13.12, the version the reference runs. Its virtualizer writes the scroll only when it attaches to the scroller, at offset 0, which is the end, and on an explicit `scrollToOffset`, `scrollToIndex`, or `scrollBy`, besides the size adjustment the list turns off. Later versions add an anchor that writes the scroll on its own (`anchorTo`, and a hold of each write after a wheel event from virtual-core 3.19.14), which is the kind of write this decision forbids, so the list does not take them and carries no patch.
+The list runs on `@tanstack/react-virtual` 3.15.4 (virtual-core 3.22.2), whose `anchorTo` and `followOnAppend` the earlier 3.13.12 did not have. The interface carries no patch of it.
 
 ## What the installed WebKit does
 
-Measured with an offscreen `WKWebView` on WebKit 605.1.15, macOS 26 (Darwin 25.5), the WebKit the installed app runs. Each case grows or inserts 100 px and reads how far a reference row in view moved, in px; negative is up.
+Measured in a hidden `WKWebView` on macOS 26.5.1, driven by trackpad wheel events, over the last 2,000 items of a real conversation. A picture of each painted frame was compared with where the wheel put it. The test page mounts the app's `Conversation`; it is not the installed app.
 
-| Case                                                | Normal flow | `column-reverse` |
-| --------------------------------------------------- | ----------: | ---------------: |
-| `CSS.supports("overflow-anchor", "auto")`           |       false |            false |
-| A row above the view grows (older rows in reverse)  |        +100 |                0 |
-| A row is inserted above the view                    |        +100 |              n/a |
-| A row below the view grows (newer rows in reverse)  |           0 |             -100 |
-| The newest row is inserted below the view           |         n/a |             -100 |
-| The reference row itself grows                      |           0 |             -100 |
-| At the end, a newest row is inserted: distance kept |         n/a |                0 |
+1. **A scroller laid out from its end paints a frame displaced by any change of its height during a scroll.** A virtual list's height changes each time a row is first measured, so reading up jumped again and again. The top-down list does not have this cause.
+2. **A large correction can blank the view.** After a wheel event the virtualizer holds its corrections until 150 ms pass without another, then writes them at once. When a new swipe starts on that write, WebKit continues for 1 to 3 frames from the old place, where no row is mounted. Tool lines are 25 to 28 px tall and were estimated at 72 px, so the held amount reached about 3,300 px. Rows are now estimated by kind and text (`estimatedRowHeight`), which leaves little to correct.
 
-Turning on WebKit's experimental `CSSScrollAnchoringEnabled` feature changed none of these numbers. Native anchoring is therefore not a mechanism the app can rely on, and the scroller keeps it off (`overflow-anchor: none`), as the reference does.
+WebKit has scroll anchoring only as an experimental feature that is off by default, so the scroller keeps it off (`overflow-anchor: none`) and no check depends on it.
+
+| List, estimates                | Swipes                          | Wrong-way moves  | Frames with a blank over 100 px |
+| ------------------------------ | ------------------------------- | ---------------- | ------------------------------- |
+| Top-down, 72 px                | 8 ordinary runs                 | up to -284 px    | 2 to 4 in 4 of the 8 runs       |
+| Top-down, by kind and text     | 3 runs: quiet, growing, slow    | 0                | 0                               |
+| The same, pages of 100         | 2 runs of 7 back-to-back swipes | 0 and 1 (-15 px) | 1 and 1                         |
+| The same, 30 at the very start | 2 runs of 7 back-to-back swipes | 2 and 1 (to -15) | 3 and 0                         |
 
 ## The mechanism
 
-- **The scroller** lays out from its end (`column-reverse`), so its scroll is 0 at the end and negative above it. The virtualizer reads the scroll's distance from the end (`observeElementOffset` through `distanceFromEnd`) and writes its negative (`scrollToFn`).
-- **Rows above the reader** hold still by the layout: a row above the view that grows, is measured, or a page of earlier rows that lands moves nothing below it.
-- **At the live end** the layout follows: the scroll stays 0 as a reply grows and a new row lands.
-- **A row that changes size** writes nothing: `shouldAdjustScrollPositionOnItemSizeChange` returns false, so the virtualizer only records the new size.
-- **Rows not measured yet** are estimated at 72 px (`ESTIMATED_ROW_PX`), except a row that shows nothing, which is estimated at its true 0 px, and are measured when they mount, to the fraction of a pixel the layout gives them, so the padding that stands for the rows not mounted is as tall as those rows were. A row shows nothing when its item is over or is a notice the view keeps silent (`showsNothing`), such as a reply repeated word for word.
-- **Pages** load when the view comes within 1.5 viewports of either edge of the window (`PREFETCH_VIEWPORTS`), heard at each scroll. When the window changes, the list asks again only at the edge that grew, so a page that drops the other edge does not ask for it again at once (`grownEdges`).
-- **The reader's actions** are the only writes: "Jump to latest" and a message the reader sends wait for the newest page and go to the end in the commit that shows it (`useJump`), and a question the reader asks to see is brought to the middle of the view (`scrollToIndex`, `Conversation`).
-- **One session's items** fill a view. An item id is the item's position in its session (`item_id` in `paging.rs`), so the window, the rows an earlier page shows over, and each row's measured size name items of one session only. The window records the session whose items it holds (`sessionId` in the conversation store): the rows a stopped session saved, the recent window of a live session, and the live session's own pages. Within one workspace view, a window that comes to hold another session's items, such as a stopped session reopened as a new one, starts a view of its own (`shownSession`), so nothing kept for one session reaches the other session's rows at the same ids. Work just sent and a conversation still opening hold no session's items, and the view they start continues into the session that answers. The new view shows its rows at once, as reopened content does (pli_3245e595, pli_885d6482).
-- **A line the reader presses** stays where it was pressed. A tool line, a failed command's line, and a notice that opens put their details above the line, in the DOM as on screen, so the space that opens or closes moves only the rows above the line: measured in this Mac's WebKit, the pressed line moved 0 px in every frame, the rows above it moved by the details' height, and the rows below it moved 0 px, with no scroll write (Mira, pli_b7875f57). The caret points toward the line's end while closed and turns up toward the opened details (`DisclosureCaret`, `turn="end-up"`).
-
-The list's layout stands on its boxes, never on a height React renders. The room under the newest row is `--dock-room` and the space between messages; the dock's own resize observer writes `--dock-room` to the style while the view follows the live end (`useDockRoom`), so the conversation's end sits on the dock in the frame the dock grew (motion audit 15). The earlier page's failure line stands in the flow above the rows, and the rows' padding is the room of the rows not mounted: what the virtualizer sums, less the two rooms as it counted them (`unmountedRoom`). Those two heights reach the virtualizer's offsets as ordinary updates after the frame (`useBoxHeight`).
+- **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, moved to where the first of them starts, inside a box as tall as every row.
+- **Above the reader**, a row that is measured or an earlier page that lands is kept from moving the row being read by the virtualizer (`anchorTo: "end"`).
+- **At the live end**, within 4 px of it (`END_PX`), the virtualizer follows a row that grows and a row that arrives. The room the dock covers belongs to the last row (`data-bottom`), so a dock that grows is followed the same way (`useDockRoom`).
+- **Below the reader**, a row that grows, is measured, or arrives moves nothing in view, because the layout runs from the top.
+- **A view that is resized** at the live end stays there: the browser keeps the view's top, so the list goes to the end in the frame of the resize (`useEndInView`).
+- **Pages** load when the view comes within 1.5 viewports of either edge of the window (`PREFETCH_VIEWPORTS`). The distance is read from the virtualizer's offset, since the element lags it while a correction is held; read from the element, one page asked for the next. When the window changes, the list asks again only at the edge that grew (`grownEdges`).
+- **The ends do not bounce** (`overscroll-behavior: none`): a bounce refused the scroll written as an earlier page landed.
+- **The reader's actions**: "Jump to latest" and a message the reader sends wait for the newest page and go to the end in the commit that shows it (`useJump`), and a question the reader asks to see is brought to the middle of the view.
+- **One session's items** fill a view. An item id is the item's position in its session (`item_id` in `paging.rs`), so the window, the rows an earlier page shows over, and each row's measured size name items of one session only. The window records the session whose items it holds (`sessionId` in the conversation store). Within one workspace view, a window that comes to hold another session's items, such as a stopped session reopened as a new one, starts a view of its own (`shownSession`). Work just sent and a conversation still opening hold no session's items, and the view they start continues into the session that answers. The new view shows its rows at once, as reopened content does (pli_3245e595, pli_885d6482).
+- **A line the reader presses** opens its details under it. Away from the live end, the line keeps its place. At the live end, the list follows the end, so the details come into view above the dock and the line rises by their height.
 
 ## What still moves
 
-These are limits of the decision, stated so a reader can test them. None is corrected by a scroll write.
+These are limits, stated so a reader can test them. None has a correction of the interface's own.
 
-1. Details taller than the room above the pressed line open past the view's top, so their start is out of view until the reader scrolls up to it. The line itself stays.
-2. A row below the reader that grows moves the rows in view up by its growth, as the table shows: a reply streaming just below a reader who scrolled a little way up, or a tool line below them whose state changes. A row that arrives below a reader who reads back moves them the same way, by its estimate and then by its measure.
-3. A row below the reader that is measured for the first time moves the rows in view by the difference between its height and its estimate. The list opens at its end and the reader reads up from there, so the rows below them were measured on the way; rows below a question the reader asked to see, and rows of a later page, were not.
-4. A later page that lands below the reader moves the rows in view up by its height. A window has later pages in two cases: rows arrive while the reader reads back and the window already holds `MAX_WINDOW_ITEMS` (600), so it takes no more and says more exists later (`atLiveEnd`); or a reconnect's newest page no longer holds the window's last item, so the items between are not known yet (`applyLatest`). The reader meets the page only on reading down to the window's end.
-5. A window whose width changes measures its rows again, which moves the view by the change of the rows below the reader.
-6. A view that starts for another session's items starts from the live end, with its message box mounted again: a reader who scrolled up in the rows a stopped session saved, or who typed in the message box, while that session reopened as a new one, finds the view at the end and the message box without focus. Its draft stays (`draftKey`).
-7. The window grows past `MAX_WINDOW_ITEMS` while the reader reads earlier pages, bounded by the conversation's length, and drops back to the bound at the live end.
+1. A swipe that starts just as a landed page's correction is written can show 1 to 3 blank frames (the last two rows of the table). Loading at the very start, pages of 30, a wider overscan, `scrollBy`, and a wheel listener that is not passive did not remove it. Pauses between swipes made it rarer: none in one run, one spell of 3 frames in the other.
+2. A line opened or closed at the live end moves by its details' height, 98 px in the measured case. Kept in place, its details would open behind the dock.
+3. A row taller or shorter than its estimate still leaves a small correction when it is first measured above the reader.
+4. A view that starts for another session's items starts from the live end, with its message box mounted again: a reader who scrolled up in the rows a stopped session saved, or who typed in the message box, finds the view at the end and the message box without focus. Its draft stays (`draftKey`).
+5. The window grows past `MAX_WINDOW_ITEMS` while the reader reads earlier pages, bounded by the conversation's length, and drops back to the bound at the live end.
 
 ## Checks
 
-No automated check judges the reader's scroll. The scroll checks that drove the earlier corrections were removed with them (pli_ef44d94c). The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the distance from the end and the live-end judgment, and `unmounted-room.test.ts` checks the rows' padding.
+No automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the distance from the end and the live-end judgment, and `row-estimate.test.ts` checks the estimates.

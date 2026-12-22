@@ -529,7 +529,22 @@ describe("the daily owner rule report (ADR-0743)", () => {
     expect(await readOwnerRuleDayReport(root, "2026-12-06")).toBeNull();
 
     const ci = vi.fn(async () => ({ status: "read" as const, results: 0, unresolved: [] }));
-    expect(await runOwnerRuleDayReportCycle({ root, now, rules: read, ci, actionChecks })).toEqual({
+    const cost = {
+      calls: { status: "absent" as const },
+      usage: { status: "read" as const, afterSeq: 0, throughSeq: 9 },
+      agents: [],
+    };
+    const judgmentCost = vi.fn(async () => cost);
+    expect(
+      await runOwnerRuleDayReportCycle({
+        root,
+        now,
+        rules: read,
+        ci,
+        actionChecks,
+        judgmentCost,
+      }),
+    ).toEqual({
       status: "written",
       day: "2026-12-06",
       pruned: 0,
@@ -541,7 +556,13 @@ describe("the daily owner rule report (ADR-0743)", () => {
       to: "2026-12-07T00:10:00.000Z",
       afterSeq: 0,
     });
+    // The usage scan bounds a later one the same way (ADR-0875).
+    expect(judgmentCost.mock.invocationCallOrder[0]).toBeLessThan(ci.mock.invocationCallOrder[0]!);
+    expect(judgmentCost).toHaveBeenCalledWith("2026-12-06", [
+      expect.objectContaining({ turnKey: "t1" }),
+    ]);
     const written = await readOwnerRuleDayReport(root, "2026-12-06");
+    expect(written?.judgmentCost).toEqual(cost);
     expect(written?.actionChecks).toMatchObject({
       status: "read",
       throughSeq: 2,

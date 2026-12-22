@@ -246,8 +246,7 @@ function frameOf(name: Surface) {
   const focused = control.contains(document.activeElement);
   const scrolled = Math.round(document.querySelector("[data-sidebar]")!.scrollTop * 100) / 100;
   const log = document.querySelector('[role="log"]')!;
-  // The conversation lays out from its end, where its scroll is 0 and above which it is negative.
-  const below = Math.round(-log.scrollTop);
+  const below = Math.round(log.scrollHeight - log.clientHeight - log.scrollTop);
   const around = { inert, focused, scrolled, below, live: log.hasAttribute("data-live") };
   if (shown === null) return { shows: false, opacity: 0, leaving: true, dx: 0, dy: 0, ...around };
   const box = shown.getBoundingClientRect();

@@ -32,8 +32,16 @@ const recorded = [
   assistant("msg_2", { type: "text", text: "빌드가 통과했어요." }),
 ];
 
+/** Claude Code stamps every line; these are a second apart. */
+const timed = recorded.map((text, at) =>
+  line({
+    ...JSON.parse(text),
+    timestamp: new Date(Date.UTC(2026, 11, 22, 3, 15, at)).toISOString(),
+  }),
+);
+
 describeKnowledgeTurnMessagesContract("claude", claudeKnowledge, {
-  lines: recorded,
+  lines: timed,
   firstMessage: "빌드를 확인해요.",
   toolName: "Bash",
   lastMessage: "빌드가 통과했어요.",

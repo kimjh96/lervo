@@ -34,6 +34,8 @@ import { mentionedAgents } from "./room-mentions.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { landedOf } from "./work-room-records.js";
 import { onMainOf } from "./work-room-landing.js";
+import type { StepTimes } from "./work-step-times.js";
+import type { TurnEndStep } from "./work-turn-end-cost.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 export interface TurnEndInput {
@@ -293,6 +295,7 @@ export async function saveTurnEnd(
   held: { readonly earlier?: readonly BackedName[]; readonly since: string | null } = {
     since: null,
   },
+  steps: Pick<StepTimes<TurnEndStep>, "time"> = { time: (_step, run) => run() },
 ): Promise<{
   readonly said: BackedName[] | null;
   readonly waited: boolean;
@@ -300,9 +303,13 @@ export async function saveTurnEnd(
 }> {
   const providerSessionDigest = await ports.sessionDigest(sessionId);
   // A names part leaves the calls its turn was told to the part that ends the turn.
-  const told = part === "names" ? [] : await toldIn(ports, providerSessionDigest);
+  const told =
+    part === "names" ? [] : await steps.time("told", () => toldIn(ports, providerSessionDigest));
   const commitsSince = commitsCountFrom(turn, told);
-  const read = commitsSince === null ? false : await ports.changedFiles(sessionId, commitsSince);
+  const read =
+    commitsSince === null
+      ? false
+      : await steps.time("commits", () => ports.changedFiles(sessionId, commitsSince));
   const changedFiles = typeof read === "boolean" ? read : null;
   if (typeof read !== "boolean")
     ports.commitsUnknown?.({
@@ -317,23 +324,27 @@ export async function saveTurnEnd(
     ...(turn === null ? [] : [turn.itemId, ...turn.shown.map(({ itemId }) => itemId)]),
     ...told.flatMap((call) => [call.itemId, ...call.shown.map(({ itemId }) => itemId)]),
   ];
-  const landed = await landedOf(ports, root, shown);
-  const onMain = await onMainOf(ports, root, shown);
+  const landed = await steps.time("landed", () => landedOf(ports, root, shown));
+  const onMain = await steps.time("on_main", () => onMainOf(ports, root, shown));
   // A names part keeps no heads: its held part, which ends the turn, reads them. One that could not
   // be read keeps none and is logged; its marker stays for the next end (pli_9fdc9c26).
   const pushes =
     part === "names"
       ? null
-      : ((await ports.pushed?.(sessionId).catch((error: unknown) => {
-          ports.pushesUnknown?.({
-            itemId: turn?.itemId ?? null,
-            agentId: agent.agentId,
-            session: providerSessionDigest,
-            error,
-          });
-          return null;
-        })) ?? null);
-  const saved = await ports.move(root, (ledger) =>
+      : await steps.time(
+          "pushed",
+          async () =>
+            (await ports.pushed?.(sessionId).catch((error: unknown) => {
+              ports.pushesUnknown?.({
+                itemId: turn?.itemId ?? null,
+                agentId: agent.agentId,
+                session: providerSessionDigest,
+                error,
+              });
+              return null;
+            })) ?? null,
+        );
+  const decide = (ledger: WorkLedger): WorkMove =>
     turnEndMove(ledger, {
       agent,
       turn,
@@ -352,15 +363,17 @@ export async function saveTurnEnd(
       ...(pushes === null ? {} : { pushed: pushes.heads }),
       ...(provider === undefined ? {} : { provider }),
       told,
-    }),
-  );
+    });
+  const saved = await steps.time("move", () => ports.move(root, decide));
   // What the turn did not take is called after it, as without the hook.
   if (saved.ok && part !== "names") await clearOffers(ports, providerSessionDigest);
   // A marker whose heads were not written stays for the next end.
   if (saved.ok) await pushes?.release().catch(() => undefined);
   const shownNames = mention(ports, sessionId, saved, part, held.earlier);
   if (part !== "held")
-    await tellNextSteps(ports, root, sessionId, { agent, turn, providerSessionDigest });
+    await steps.time("next", () =>
+      tellNextSteps(ports, root, sessionId, { agent, turn, providerSessionDigest }),
+    );
   const waited =
     saved.ok &&
     saved.events.some(

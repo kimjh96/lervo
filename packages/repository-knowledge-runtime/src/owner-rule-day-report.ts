@@ -22,6 +22,7 @@ import {
   ownerRuleActionCheckSection,
   type OwnerRuleActionCheckSection,
 } from "./owner-rule-action-check-section.js";
+import type { JudgmentCostSection } from "./judgment-cost-section.js";
 import type { OwnerRuleCiRead } from "./owner-rule-ci-results.js";
 import {
   ownerRuleDayReportPoints,
@@ -97,6 +98,8 @@ export interface OwnerRuleDayReport {
    * absent in a report written before Lervo counted them.
    */
   actionChecks?: OwnerRuleActionCheckSection;
+  /** ADR-0875: the day's judgment calls and tokens; absent in a report written before it. */
+  judgmentCost?: JudgmentCostSection;
 }
 
 /** The UTC day `value` names, or the day before `now` when it names none. */
@@ -161,6 +164,8 @@ export function ownerRuleDayReport(input: {
   ci?: OwnerRuleCiRead | undefined;
   /** The day's action checks, from `ownerRuleActionCheckSection`. */
   actionChecks?: OwnerRuleActionCheckSection | undefined;
+  /** The day's judgment calls and tokens, from `judgmentCostSection`. */
+  judgmentCost?: JudgmentCostSection | undefined;
   now: Date;
 }): OwnerRuleDayReport {
   const results = input.pointResults === "unreadable" ? "unreadable" : input.pointResults.results;
@@ -229,6 +234,7 @@ export function ownerRuleDayReport(input: {
         : { status: "read", skipped: input.pointResults.skipped },
     ...(input.ci === undefined ? {} : { ci: input.ci }),
     ...(input.actionChecks === undefined ? {} : { actionChecks: input.actionChecks }),
+    ...(input.judgmentCost === undefined ? {} : { judgmentCost: input.judgmentCost }),
   };
 }
 
@@ -322,6 +328,11 @@ export async function runOwnerRuleDayReportCycle(input: {
     to: string;
     afterSeq: number;
   }) => Promise<ActionCheckScan>;
+  /** Counts the day's judgment calls and tokens (ADR-0875). */
+  judgmentCost?: (
+    day: string,
+    entries: readonly TurnJudgmentEntry[],
+  ) => Promise<JudgmentCostSection>;
 }): Promise<OwnerRuleDayReportCycleResult> {
   const day = ownerRuleReportDay(undefined, input.now);
   if ((await lstat(ownerRuleDayReportPath(input.root, day)).catch(() => null)) !== null)
@@ -346,6 +357,7 @@ export async function runOwnerRuleDayReportCycle(input: {
           earlierReport: (earlier) => readOwnerRuleDayReport(input.root, earlier),
           scan,
         });
+  const judgmentCost = await input.judgmentCost?.(day, record.entries);
   // The CI results go into the day's point results before they are read for the report.
   const ci =
     input.ci === undefined
@@ -363,6 +375,7 @@ export async function runOwnerRuleDayReportCycle(input: {
       pointResults,
       ci,
       actionChecks,
+      judgmentCost,
       now: input.now,
     }),
   );

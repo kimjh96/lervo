@@ -86,9 +86,9 @@ export function addressedBy(
 /**
  * The words a call carries from a turn: each earlier message that ended a model answer or names
  * another agent, then the message the turn ended with. A Stop hook holds a turn after its answer is
- * shown, and the agent then ends without saying it again, often with one short line; that line
- * alone would leave the called agent without the words, named or not (pli_f04ac257). Null when the
- * turn said nothing.
+ * shown, and the agent then acts and ends without more words (ADR-0878); a turn whose last
+ * message came after the hold would otherwise leave the called agent without the words, named or
+ * not (pli_f04ac257). Null when the turn said nothing.
  */
 export function callWords(
   { text: last, said, shown }: TurnMessages,

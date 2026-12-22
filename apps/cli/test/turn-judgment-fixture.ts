@@ -83,6 +83,28 @@ export function englishJudge(calls: string[]): OwnerRuleTurnAsk {
   };
 }
 
+/** Answers that the turn's first record breaks the first rule, or that it kept it with no record. */
+export const recordJudge: OwnerRuleTurnAsk = async ({ stage, request }) => {
+  if (stage === "check")
+    return { status: "answered", value: { schemaVersion: 1, verdict: "violation" } };
+  const [record] = (
+    request as unknown as { untrustedTurn: { records: { position: number; doneWhen: string }[] } }
+  ).untrustedTurn.records;
+  const violations =
+    record === undefined
+      ? []
+      : [{ kind: "record", index: record.position, quote: record.doneWhen }];
+  return {
+    status: "answered",
+    value: {
+      schemaVersion: 1,
+      kept: record === undefined ? [0] : [],
+      notJudgeable: [],
+      violated: record === undefined ? [] : [{ rule: 0, violations }],
+    },
+  };
+};
+
 /**
  * Answers for RULE and OTHER: a message without Korean breaks RULE, and one with a TODO marker
  * breaks OTHER. Every check agrees, except a check of OTHER when `otherCheck` is `failed`.
@@ -138,6 +160,7 @@ export async function setUp(options: {
   contextEventId?: string;
   /** The agent's open work; by default the repository keeps no work records (ADR-0747). */
   openWork?: TurnJudgmentStopPorts["openWork"];
+  writtenRecords?: TurnJudgmentStopPorts["writtenRecords"];
   lastAssistantMessage?: string | null;
   /** Where the marker's own prompt is, and where a marker it replaced had started. */
   markerOffset?: number;
@@ -179,6 +202,7 @@ export async function setUp(options: {
           },
     agent: async () => ({ agentId: "agt_noel", conversationId: "wsp_1" }),
     openWork: options.openWork ?? (async () => null),
+    writtenRecords: options.writtenRecords ?? (async () => []),
     // The turn's rules, and the text of each rule `include` names, as the store gives an earlier
     // turn's rules with them.
     rules: async ({ include }) => {

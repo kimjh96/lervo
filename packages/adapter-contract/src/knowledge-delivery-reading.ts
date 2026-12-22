@@ -168,6 +168,13 @@ export interface KnowledgeDeliveryReading {
    */
   turnMessages?(transcriptLines: readonly string[]): KnowledgeTurnEntry[];
   /**
+   * When `transcriptLine` says it was recorded, in milliseconds since the epoch, or null for a line
+   * that says no time or does not read (ADR-0877). It places what the agent did outside the
+   * transcript, such as a work record it wrote, among the turn's lines. A provider that has
+   * `turnMessages` has it too: without it, none of the turn's work records would be judged.
+   */
+  lineTime?(transcriptLine: string): number | null;
+  /**
    * A reader of one turn's stretch of the transcript, given in order as parts of whole lines. Each
    * part returns the agent's own tool calls whose result that part records, in the order the calls
    * were made, each with its result (ADR-0761); a call answered in a later part is kept until then.

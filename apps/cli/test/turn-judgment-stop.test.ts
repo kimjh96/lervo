@@ -29,6 +29,7 @@ import {
   now,
   OTHER,
   record,
+  recordJudge,
   removeRoots,
   RULE,
   sendBackUnwritten,
@@ -60,6 +61,68 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
       rules: [{ ruleId: RULE.ruleId, result: "violated", contentHash: RULE.contentHash }],
       violations: [{ ruleId: RULE.ruleId, kind: "message", index: 0, quote: "Now the diffs." }],
     });
+  });
+
+  it("holds a turn for a work record it wrote that breaks a rule, with the record's words (ADR-0877)", async () => {
+    const read: unknown[] = [];
+    const { root, ports, input } = await setUp({
+      lines: [assistant("m1", "맡겼어요.")],
+      ask: recordJudge,
+      writtenRecords: async ({ agent, lines, starts }) => {
+        read.push([agent, lines.length, starts]);
+        return [{ title: "Rust 폴더", doneWhen: "Rust 결과물만 줄어요", at: 0 }];
+      },
+    });
+    expect(await turnJudgmentAtStop(input, ports)).toContain(
+      'In your written work record 1 of this turn: "Rust 결과물만 줄어요"',
+    );
+    expect(read).toEqual([[{ agentId: "agt_noel", conversationId: "wsp_1" }, 1, [0]]]);
+    expect((await record(root))[0]).toMatchObject({
+      violations: [{ kind: "record", index: 0, quote: "Rust 결과물만 줄어요" }],
+    });
+  });
+
+  it("leaves a turn unchecked, without a call, when its written records cannot be read", async () => {
+    const { root, ports, input, calls } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+      writtenRecords: async () => {
+        throw new Error("store");
+      },
+    });
+    expect(await turnJudgmentAtStop(input, ports)).toBeNull();
+    expect(calls).toEqual([]);
+    expect((await record(root))[0]).toMatchObject({
+      status: "unchecked",
+      reason: "work_unreadable",
+    });
+  });
+
+  it("records the calls of each Stop under the turn they judged (ADR-0875)", async () => {
+    const { root, ports, input, transcript, closeMarker } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+    });
+    await turnJudgmentAtStop(input, ports);
+    closeMarker();
+    transcript.lines.push(assistant("m2", "변경 내용을 확인했어요."));
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [entry] = await record(root);
+    const day = now.toISOString().slice(0, 10);
+    const starts = (
+      await readFile(resolve(root, `.lervo/state/knowledge/judgment-calls/${day}.jsonl`), "utf8")
+    )
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { kind: string; source: string })
+      .filter((line) => line.kind === "start");
+    expect(new Set(starts.map((line) => line.source))).toEqual(
+      new Set(["turn_end", "turn_after_hold"]),
+    );
+    for (const line of starts)
+      expect(line).toMatchObject({
+        sessionDigest: entry!.sessionDigest,
+        turnKey: entry!.turnKey,
+        wordsEnd: null,
+      });
   });
 
   it("records a session no Lervo agent runs with no conversation", async () => {
@@ -513,6 +576,7 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     };
     await walk(root);
     expect(files.sort()).toEqual([
+      ".lervo/state/knowledge/judgment-calls/2026-12-06.jsonl",
       ".lervo/state/knowledge/turn-judgments.json",
       ".lervo/state/knowledge/turn-judgments.json.lock",
     ]);

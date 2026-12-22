@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e84e8bed5c2abfea526178cd"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Removing a conversation yourself no longer deletes what may be the only copy: it refuses while another repository sits in a folder Git ignores, and it keeps other ignored files for 30 days with the command that brings them back."

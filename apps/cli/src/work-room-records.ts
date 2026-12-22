@@ -48,10 +48,8 @@ export async function recordedSenders(
 /** Each repository's records. One that cannot be read is reported and stops no other. */
 export async function* readable(
   ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable">,
-  skipped: ReadonlySet<string> = new Set(),
 ): AsyncGenerator<readonly [root: string, ledger: WorkLedger]> {
   for (const root of await ports.roots()) {
-    if (skipped.has(root)) continue;
     let ledger: WorkLedger;
     try {
       ledger = await ports.ledger(root);
@@ -79,19 +77,15 @@ export async function lastWorked(
 }
 
 /**
- * The next time records move by themselves: the earliest reset time of a usage limit that holds an
- * agent and is still to come, or the deadline of a wait on a pull request's checks.
+ * The next time a repository's records move by themselves: the earliest reset time of a usage limit
+ * that holds an agent and is still to come, or the deadline of a wait on a pull request's checks.
  */
-export async function nextRecordTime(
-  ports: Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable" | "now">,
-): Promise<string | null> {
-  const times: string[] = [];
-  for await (const [, ledger] of readable(ports)) {
-    for (const { reason, until } of ledger.holds.values())
-      if (reason === "limited" && until !== null && until > ports.now()) times.push(until);
-    // One that passed was run out by the last look; a write that failed waits for the next.
-    const wait = nextWaitEnd(ledger);
-    if (wait !== null && wait > ports.now()) times.push(wait);
-  }
+export function nextRecordTimeOf(ledger: WorkLedger, now: string): string | null {
+  const times = [...ledger.holds.values()].flatMap(({ reason, until }) =>
+    reason === "limited" && until !== null && until > now ? [until] : [],
+  );
+  // One that passed was run out by this look; a write that failed waits for the next.
+  const wait = nextWaitEnd(ledger);
+  if (wait !== null && wait > now) times.push(wait);
   return times.toSorted()[0] ?? null;
 }

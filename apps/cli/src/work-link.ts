@@ -13,6 +13,7 @@ import { WorkPassing } from "./work-link-pass.js";
 import { beginning, isInactive, keyOf, OwnerMessages } from "./work-messages.js";
 import { failureShown } from "./work-save-failures.js";
 import { callOf } from "./work-room-deliveries.js";
+import type { PartedLook } from "./work-room-look.js";
 import { type SessionEnd, WorkSession } from "./work-session.js";
 import { UnjudgedEnds } from "./work-session-ends.js";
 
@@ -80,6 +81,11 @@ export class WorkLink {
    */
   private waitingLook: Promise<void> | null = null;
   /**
+   * The look whose parts run now. One runs at a time, and the next is queued once it is over, so no
+   * two parts wait in the order together and an end waits for one at most (ADR-0873).
+   */
+  private activeLook: Promise<void> | null = null;
+  /**
    * The reports queued last whose step has not begun; a report said before then joins them, so the
    * records are read once for all (pli_c9284e4b). A new core hears every report the app kept, and
    * one step each held a turn's end behind 253 of them for 25s.
@@ -127,15 +133,15 @@ export class WorkLink {
   }
 
   /**
-   * Passes a step on in order. A look that has not begun when its place comes, and has a step
-   * queued after it, moves once behind the last step queued, and is the one look still: it reads
-   * the records when it begins, so it reads what those steps changed too. On 0.103.0 a look queued
+   * Passes a step on in order. A part of a look that has not begun when its place comes, and has a
+   * step queued after it, moves once behind the last step queued: it reads the records when it
+   * begins, so it reads what those steps changed too. On 0.103.0 a look queued
    * after every step said while another look waited, so 18 of 25 turn ends late in 4.2 hours waited
    * behind looks queued before them, 19 of their 33 steps ahead, at a p95 of 2,540 ms each
    * (pli_d9f2fa68). It moves once only: moving again while steps kept coming, it began only when
    * none came, and in Orin's probe of reports every 1 ms it began 3,004 and 5,903 ms after its
    * change, and a report queued with it waited as long. A step queued after it has moved waits for
-   * it, so an end waits behind one look at most.
+   * it, so an end waits behind one part of one look at most (ADR-0873).
    */
   private inOrder<T>(step: WorkStep, work: () => Promise<T>): Promise<T> {
     // A report said after this step is passed on after it, never with reports queued before it.
@@ -170,11 +176,10 @@ export class WorkLink {
     return { given: this.sessions.get(sessionId)?.ids ?? [], ahead, aheadBy };
   }
 
-  /** Settles when everything that arrived before was passed on, a look that moved behind it too. */
+  /** Settles when everything that arrived before was passed on, and the looks it asked for are over. */
   async settled(): Promise<void> {
-    const look = this.waitingLook;
     await this.inOrder("settle", async () => undefined);
-    await look;
+    await Promise.all([this.activeLook, this.waitingLook]);
   }
 
   private of(sessionId: string): Session {
@@ -317,14 +322,14 @@ export class WorkLink {
     // The stopped turn says nothing more, but what waited for its last words may start now.
     return session.ended(ended)
       ? this.judged(sessionId, ended)
-      : this.inOrder("due", async () => this.given(await this.room.due())).catch(() => []);
+      : this.inOrder("due", () => this.dueAfter()).catch(() => []);
   }
 
   /**
    * Judges an end of the session in its place in the order. Until that step begins, nothing is given
    * to the session: on 0.101.1 a look queued before Bora's 02:37Z end gave her the next call, and
    * the end, judged at 03:24:53Z, took the calls that new turn was told for its own (pli_3c0801e7).
-   * The step that judges it gives out what is due after it, so the call waits no longer.
+   * The step that judges it asks for the look that gives out what is due after it.
    */
   private judged(sessionId: string, ended: SessionEnd<End>): Promise<readonly RoomDelivery[]> {
     const before = this.messages.before();
@@ -342,23 +347,32 @@ export class WorkLink {
 
   /**
    * What a turn's end sets off; an end that could not be saved is tried once more, and shown. Its
-   * calls go out in the step that judged them, so a stop's step comes wholly before the judgment,
-   * which then holds them, or wholly after the calls went out (Bora, #1740).
+   * step only judges it: the look with its calls has its own place in the order, so the answer, and
+   * every end behind it, wait for no look (ADR-0873).
    */
   private turned(
     sessionId: string,
-    work: (context: RoomContext) => Promise<readonly RoomDelivery[]>,
+    work: (context: RoomContext) => Promise<void>,
     begun: () => void = () => undefined,
   ): Promise<readonly RoomDelivery[]> {
     return this.inOrder("end", async () => {
       // Also when the conversation cannot be read: an end that is never judged holds nothing back.
       begun();
-      let due: readonly RoomDelivery[] = [];
-      await this.passing.pass(sessionId, "work_turn_unrecorded", async (context) => {
-        due = await work(context);
-      });
-      return this.given(due);
+      await this.passing.pass(sessionId, "work_turn_unrecorded", work);
+      return this.dueAfter();
     }).catch(() => []);
+  }
+
+  /**
+   * What is due after a step, for its answer: nothing while an app asks for the turns, which gets
+   * them from the look asked for here. Before that they can only ride the answer, so the step looks
+   * itself. Either way a call is decided and goes out in one step, so a stop's step comes wholly
+   * before it, and holds it, or wholly after it went out (Bora, #1740).
+   */
+  private async dueAfter(): Promise<readonly RoomDelivery[]> {
+    if (this.push === null) return this.given(await this.room.due());
+    void this.look().catch(() => undefined);
+    return [];
   }
 
   /** How the app says a call, or a message of the owner's, went. */
@@ -496,22 +510,22 @@ export class WorkLink {
     // exits are judged and nothing is given to them meanwhile (pli_16b57b59).
     for (const sessionId of sessions.running) this.of(sessionId).began(null);
     void this.inOrder("watch", async () => {
-      // What cannot be read now, as while a core that replaced another upgrades the records, never
-      // keeps the records unwatched: the app took this ask for done and asks no more. The room keeps
-      // the turns it could not settle and settles them before it next gives out calls, as when the
-      // records change (ADR-0700).
+      // Messages that cannot be read now, as while a core that replaced another upgrades the
+      // records, keep neither the turns cut off before from being owed nor the records from being
+      // watched: the app took this ask for done and asks no more (pli_16b57b59).
       try {
         await this.messages.lookAtLeft([...sessions.running, ...sessions.unknown]);
-        // The app may not have listed a turn whose answer from here is still on its way.
-        const known = [...this.sessions].flatMap(([id, { running }]) => (running ? [id] : []));
-        const running = [...new Set([...sessions.running, ...known])];
-        this.give(await this.room.cutOff({ running, unknown: sessions.unknown }));
       } catch {
         // Reported where the records failed to read.
       }
+      // The app may not have listed a turn whose answer from here is still on its way.
+      const known = [...this.sessions].flatMap(([id, { running }]) => (running ? [id] : []));
+      const running = [...new Set([...sessions.running, ...known])];
+      await this.room.cutOff({ running, unknown: sessions.unknown });
       if (this.push !== push) return;
       this.stopWatch = await this.ports.watchRecords(() => void this.look().catch(() => undefined));
-      await this.arm();
+      // It settles the turns cut off before, then gives out what is due, in parts of its own.
+      void this.look().catch(() => undefined);
     }).catch(() => undefined);
     return { reported: (report) => this.reported(report), stop: () => this.stopWatching() };
   }
@@ -542,24 +556,48 @@ export class WorkLink {
   /** The records changed, or a limit was reset: what is due now goes to the app. */
   private look(): Promise<void> {
     if (this.waitingLook !== null) return this.waitingLook;
-    const look = this.inOrder("look", async () => {
-      if (this.waitingLook === look) this.waitingLook = null;
-      if (this.push === null) return;
-      this.give(await this.room.due());
-      await this.arm();
+    const begun = (): void => {
+      this.waitingLook = null;
+      this.activeLook = look;
+    };
+    const parts = () => this.lookInParts(begun);
+    const { activeLook } = this;
+    const look = (activeLook === null ? parts() : activeLook.then(parts, parts)).finally(() => {
+      if (this.activeLook === look) this.activeLook = null;
     });
     this.waitingLook = look;
     return look;
   }
 
-  /** The one timer there is: the reset time a provider named. */
-  private async arm(): Promise<void> {
+  /**
+   * Runs a look part by part, each a step of its own at the end of the order, and gives out the
+   * calls of each in the step that found them.
+   */
+  private async lookInParts(begun: () => void): Promise<void> {
+    const look = this.room.look();
+    let left = await this.inOrder("look", () => {
+      begun();
+      return this.lookPart(look);
+    });
+    while (left) left = await this.inOrder("look", () => this.lookPart(look));
+  }
+
+  /** Runs one part of a look; answers whether parts are left. */
+  private async lookPart(look: PartedLook): Promise<boolean> {
+    if (this.push === null) return false;
+    const { calls, over } = await look.next();
+    this.give(calls);
+    if (over !== null) this.arm(over.nextAt);
+    return over === null;
+  }
+
+  /** The one timer there is: the next time records move by themselves, as the last look read it. */
+  private arm(reset: string | null): void {
     this.stopTimer?.();
     this.stopTimer = null;
-    const reset = await this.room.nextReset();
     if (reset === null || this.push === null) return;
     const delay = Math.max(0, Date.parse(reset) - this.ports.now());
-    this.stopTimer = this.ports.schedule(() => void this.look(), delay);
+    this.stopTimer = this.ports.schedule(() => void this.look().catch(() => undefined), delay);
   }
 
   private give(turns: readonly RoomDelivery[]): void {
