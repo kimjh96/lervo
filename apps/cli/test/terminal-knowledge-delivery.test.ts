@@ -1,4 +1,4 @@
-import { access, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { access, chmod, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -8,6 +8,9 @@ import { KNOWLEDGE_HOOK_TOOLS } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
 import { runKnowledgeAck, runKnowledgeRules } from "../src/knowledge-store-command.js";
+import { terminalHookFailureReason } from "../src/terminal-hook-budget.js";
+import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
+import { knowledgeDeliveryStateDirectory } from "../src/terminal-knowledge-session.js";
 import { promptKnowledge } from "../src/terminal-session-knowledge.js";
 import {
   deliveries,
@@ -156,6 +159,51 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
       /Lervo could not deliver knowledge at this start \([a-z_]+\)\. Read the owner rules now with `lervo knowledge rules`\./u,
     );
     expect((await read()).hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
+  });
+
+  it("throws the store's failure first and the failed reset beside it, and names the first at the start (pli_21035689)", async () => {
+    const root = await repository();
+    await sessionStart(root, "startup");
+    expect(
+      (await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") })).hookSpecificOutput
+        ?.additionalContext,
+    ).toContain("Split CLI modules");
+    const state = (await knowledgeDeliveryStateDirectory(root, false))!;
+    const putBack = await breakStore(root);
+    // The session's file still reads, but no new one can be put in its place.
+    await chmod(state, 0o500);
+    let failure: unknown;
+    let start: string | undefined;
+    try {
+      failure = await deliverTerminalKnowledge({
+        evidenceRoot: root,
+        executionRoot: root,
+        provider: "claude",
+        providerSessionId: "session-1",
+        calls: [],
+        characterLimit: 1500,
+        occasion: "compact",
+        agentId: null,
+        deadlineMs: Number.POSITIVE_INFINITY,
+        now: new Date(),
+        session: (current) => ({ ...current, delivered: {} }),
+      }).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      start = (await sessionStart(root, "compact")).hookSpecificOutput?.additionalContext;
+    } finally {
+      await chmod(state, 0o700);
+      await putBack();
+    }
+    expect(failure).toBeInstanceOf(AggregateError);
+    const [delivery, reset, ...rest] = (failure as AggregateError).errors as unknown[];
+    expect(rest).toEqual([]);
+    expect((reset as NodeJS.ErrnoException).code).toBe("EACCES");
+    expect((delivery as NodeJS.ErrnoException).code).not.toBe("EACCES");
+    expect(start).toContain(
+      `Lervo could not deliver knowledge at this start (${terminalHookFailureReason(delivery)}).`,
+    );
   });
 
   it("carries every rule a denied write selects in one denial, so the next write runs (ADR-0823)", async () => {
