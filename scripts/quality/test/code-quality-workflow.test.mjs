@@ -58,8 +58,7 @@ describe("code-quality workflow", () => {
       for (const name of names) assert.match(name, /^check-[a-z-]+\.mjs$/u, `test:${suite}`);
       return names;
     });
-    // Each suite carries its own time limit, which `include` adds to the suite's combination: the
-    // scroll suite's drag scene outran the 15 minutes the other suites keep (run 49350346778).
+    // Each suite carries its own time limit, which `include` adds to the suite's combination.
     const { include } = workflow.jobs.layout.strategy.matrix;
     for (const suite of suites) {
       const limits = include.filter((entry) => entry.suite === suite);
@@ -80,7 +79,6 @@ describe("code-quality workflow", () => {
       "check-status-line",
       "check-motion-rules",
       "check-fade-clocks",
-      "check-scroll",
     ]) {
       assert.ok(checks.includes(`${check}.mjs`), check);
     }

@@ -9,6 +9,9 @@ export type Report = Record<string, number | boolean | string>;
 
 export const LOG = '[role="log"]';
 
+/** The scripted core's workspace over its 100,000 seeded items. */
+export const HISTORY = "Design the desktop app";
+
 /**
  * The time of the next frame. Its animation callbacks run right before it paints, so a change
  * made earlier is on screen at this time, give or take the compositor.

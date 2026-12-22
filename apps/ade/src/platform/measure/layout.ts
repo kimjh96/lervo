@@ -4,10 +4,17 @@
 // (`scripts/check-main-area.mjs`) guards it on every pull request; this scenario reads the same in
 // the release shell's own webview, over the scripted core's 100,000-item conversation.
 
-import { LOG, nextPaint, openWorkspace, replyField, type Report, type, waitFor } from "./page";
+import {
+  HISTORY,
+  LOG,
+  nextPaint,
+  openWorkspace,
+  replyField,
+  type Report,
+  type,
+  waitFor,
+} from "./page";
 
-/** The scripted core's workspace over its 100,000 seeded items. */
-const HISTORY = "Design the desktop app";
 /** Past the view's crossing from the start screen and the list's placing at its end. */
 const SETTLE_MS = 1_000;
 const TYPED = "Ship it";
