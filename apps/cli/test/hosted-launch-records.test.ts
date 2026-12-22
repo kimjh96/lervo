@@ -22,7 +22,7 @@ import {
   membersForgotten,
   conversationsLedBy,
 } from "../src/hosted-launch-conversations.js";
-import { SET_ASIDE_FILE_LIMIT, setAsideFiles } from "../src/hosted-launch-set-aside.js";
+import { SET_ASIDE_FILE_LIMIT, setAsideFiles, unreadFile } from "../src/hosted-launch-set-aside.js";
 import { launchRecordsAttentionItems } from "../src/launch-records-attention.js";
 import { resolveHostedSessionAdapter } from "../src/hosted-session-adapters.js";
 
@@ -375,6 +375,15 @@ describe("the records of a file that does not read as a whole", () => {
     );
     const path = await tornFile(full, cutLast);
     expect(await sessions(path)).toHaveLength(HOSTED_LAUNCH_RECORD_LIMIT - 1);
+  });
+
+  it("are in both places until the write replaces them, so a process may end in between", async () => {
+    const path = await tornFile([lead, member], cutLast);
+    const torn = await readFile(path, "utf8");
+    await (await unreadFile(path)).setAside();
+    expect(await readFile(path, "utf8")).toBe(torn);
+    const [kept] = await setAsideFiles(path);
+    expect(await readFile(kept!.path, "utf8")).toBe(torn);
   });
 
   it("leave at most the bound of kept files, the oldest going first", async () => {
