@@ -131,17 +131,15 @@ mod tests {
     /// writes.
     #[cfg(unix)]
     fn recording(directory: &Path) -> std::io::Result<(std::path::PathBuf, std::path::PathBuf)> {
-        use std::os::unix::fs::PermissionsExt;
         let executable = directory.join("session-host");
         let ran = directory.join("ran");
-        std::fs::write(
+        crate::test_program::write_program(
             &executable,
-            format!(
+            &format!(
                 "#!/bin/sh\nprintf '%s|%s' \"$*\" \"$PATH\" > '{}.part'\nmv '{0}.part' '{0}'\n",
                 ran.display()
             ),
         )?;
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700))?;
         Ok((executable, ran))
     }
 

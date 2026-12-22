@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f575c5071ce94066785b6c6e"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The shell's tests write their stand-in programs from a child process, so starting one on Linux no longer fails with Text file busy; the app itself is unchanged."

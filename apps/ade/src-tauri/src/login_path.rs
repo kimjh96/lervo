@@ -137,14 +137,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_shell_slower_than_three_seconds_still_answers() -> std::io::Result<()> {
-        use std::os::unix::fs::PermissionsExt;
         let directory = tempfile::tempdir()?;
         let shell = directory.path().join("slow-shell");
-        std::fs::write(
+        crate::test_program::write_program(
             &shell,
             "#!/bin/sh\nsleep 3.5\nprintf '__LERVO_PATH__/slow/bin__LERVO_PATH__'\n",
         )?;
-        std::fs::set_permissions(&shell, std::fs::Permissions::from_mode(0o700))?;
         let shell = shell.to_string_lossy().into_owned();
         assert_eq!(
             path_from(&shell, super::DEADLINE).as_deref(),
