@@ -31,6 +31,7 @@ import {
   TERMINAL_TURN_SETTLEMENT_FAILURES,
   terminalTurnSettlementFailures,
 } from "../src/terminal-turn-settlement-failures.js";
+import { readTurnGovernance, writeGoverningIndex } from "../src/turn-governance.js";
 import { inspectOperatingAttention } from "../src/operating-attention-inspection.js";
 import {
   terminalCachedBaseDirectory,
@@ -542,6 +543,98 @@ describe("turns that end without a Stop hook", () => {
       completionResult: "not_checked",
       repositoryChanged: false,
     });
+  }, 60_000);
+});
+
+describe("the governance check of a turn that ended without a Stop (ADR-0862)", () => {
+  const governance = ".lervo/state/turn-governance.json";
+  /** No canonical document names login.ts. */
+  const nameNothing = (root: string) =>
+    writeGoverningIndex(root, { documents: ["AGENTS.md"], entries: {} });
+
+  it("records the turn's own paths and asks the same session to name them", async () => {
+    const root = await repository(12);
+    await nameNothing(root);
+    await prompt(root, "turn-1");
+    const [first] = await events(root, ["terminal.context.prepared"]);
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
+    await prompt(root, "turn-2", "Go on.");
+    // Before the worker runs, the next turn puts the file back and writes another; the settled turn
+    // still changed the first, and never the second.
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 64;\n");
+    await writeFile(resolve(root, "later.ts"), "export const later = 1;\n");
+    await nameNothing(root);
+    expect(await settleTerminalTurns(root)).toBe(1);
+
+    const state = await readTurnGovernance(root);
+    expect(state?.turns).toMatchObject([
+      { turnKey: first!.eventId, changedCount: 1, codePathCount: 1, namedPathCount: 0 },
+    ]);
+    expect(state?.pending).toMatchObject([{ unnamed: ["login.ts"], shownAt: null }]);
+    expect(await readFile(resolve(root, governance), "utf8")).not.toContain("settle-session");
+    expect(await prompt(root, "turn-3", "And this.")).toContain(
+      "No canonical document names login.ts, which an earlier turn of this session changed.",
+    );
+  }, 60_000);
+
+  it("shows the same session the check its Stop recorded", async () => {
+    const root = await repository(12);
+    await prompt(root, "turn-1");
+    await nameNothing(root);
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
+    await hook(root, {
+      hook_event_name: "Stop",
+      session_id: "settle-session",
+      turn_id: "turn-1",
+      last_assistant_message: "Done.",
+    });
+    expect((await readTurnGovernance(root))?.turns).toHaveLength(1);
+    expect(await readFile(resolve(root, governance), "utf8")).not.toContain("settle-session");
+    expect(await prompt(root, "turn-2", "Go on.")).toContain(
+      "No canonical document names login.ts",
+    );
+  }, 60_000);
+
+  it("records a turn the session's restart ended", async () => {
+    const root = await repository(12);
+    await nameNothing(root);
+    await prompt(root, "turn-1");
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
+    await hook(root, {
+      hook_event_name: "SessionStart",
+      session_id: "settle-session",
+      source: "resume",
+    });
+    await nameNothing(root);
+    expect(await settleTerminalTurns(root)).toBe(1);
+    expect((await readTurnGovernance(root))?.turns).toMatchObject([
+      { changedCount: 1, codePathCount: 1, namedPathCount: 0 },
+    ]);
+  }, 60_000);
+
+  it("keeps a check it could not record as a failure and records it on the retry", async () => {
+    const root = await repository(12);
+    await nameNothing(root);
+    await prompt(root, "turn-1");
+    await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
+    await prompt(root, "turn-2", "Go on.");
+    await nameNothing(root);
+    // A directory where the record belongs: it can be neither read nor replaced.
+    await rm(resolve(root, governance), { force: true });
+    await mkdir(resolve(root, governance));
+    await settleTerminalTurns(root);
+    expect(await events(root, ["terminal.turn.observed"])).toHaveLength(1);
+    expect(await listTerminalTurnSettlements(root)).toMatchObject([{ attempts: 1 }]);
+    expect(await keptFailures(root)).toMatchObject([{ step: "request" }]);
+
+    await rm(resolve(root, governance), { recursive: true });
+    await settleTerminalTurns(root);
+    expect((await readTurnGovernance(root))?.turns).toMatchObject([
+      { changedCount: 1, codePathCount: 1, namedPathCount: 0 },
+    ]);
+    expect(await events(root, ["terminal.turn.observed"])).toHaveLength(1);
+    expect(await listTerminalTurnSettlements(root)).toEqual([]);
+    expect(await keptFailures(root)).toEqual([]);
   }, 60_000);
 });
 

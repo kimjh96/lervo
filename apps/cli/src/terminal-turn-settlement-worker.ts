@@ -1,7 +1,8 @@
 // The detached worker that records turns which ended without a Stop hook (event schema 12). A hook
 // wrote a settlement request; this records `terminal.turn.observed` with the turn's `ending` and
-// `completionResult: not_checked`, its repository change, and its skill assessment.
+// `completionResult: not_checked`, its repository change, its skill assessment, and its governance check.
 import { turnEndingEventSchemaVersion } from "@lervo/event-contract";
+import type { RepositorySnapshot } from "@lervo/orchestrator";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
@@ -12,6 +13,7 @@ import {
   enqueueTerminalSkillTurn,
   readRepositoryKnowledgeJobAdmission,
 } from "@lervo/repository-knowledge-runtime";
+import type { EventEnvelope } from "@lervo/schemas";
 
 import { detachedRunFailureCode } from "./detached-run-failures.js";
 import { terminalEventDraft } from "./terminal-event-coordinates.js";
@@ -21,6 +23,7 @@ import { appendTerminalRepositoryChange } from "./terminal-repository-change.js"
 import { gitHeadRevision } from "./terminal-repository-revision.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
+import { recordSettledTurnGovernance } from "./terminal-settled-turn-governance.js";
 import { preparedTurnExpectationFromContext } from "./terminal-turn-observation.js";
 import {
   listTerminalTurnSettlements,
@@ -52,13 +55,13 @@ async function settleTurn(
 ): Promise<boolean> {
   const eventId = settledTerminalTurnEventId(request.contextEventId);
   const context = storage.events.get(request.contextEventId);
-  if (
-    context === null ||
-    context.type !== "terminal.context.prepared" ||
-    storage.events.get(eventId) !== null ||
-    terminalTurnAlreadyObserved(storage, context)
-  )
+  if (context === null || context.type !== "terminal.context.prepared") return false;
+  const recorded = storage.events.get(eventId);
+  if (recorded !== null) {
+    await retrySettledTurnGovernance(root, storage, request, context, recorded, now);
     return false;
+  }
+  if (terminalTurnAlreadyObserved(storage, context)) return false;
   const payload = context.payload as Record<string, unknown>;
   const executionRoot = request.executionRoot;
   const linked = executionRoot !== root;
@@ -68,10 +71,7 @@ async function settleTurn(
     providerSessionDigest: request.providerSessionDigest,
   };
   const before = await readPreparedRepositorySnapshot(executionRoot, expectation.observationId);
-  const after =
-    request.afterObservationId === null
-      ? await captureTerminalRepositorySnapshot(executionRoot)
-      : await readPreparedRepositorySnapshot(executionRoot, request.afterObservationId);
+  const after = await settledTurnEndSnapshot(request);
   const lifecycle = await inspectTerminalLifecycle(root, expectation, undefined, executionRoot);
   const beforeRevision = before?.revision ?? expectation.repositoryRevision;
   const afterRevision = after?.revision ?? lifecycle.repositoryChange.afterRevision;
@@ -174,7 +174,67 @@ async function settleTurn(
     end: request.transcriptEnd,
     enqueuedAt: occurredAt,
   });
+  // Last, so a check that fails and is retried never costs the turn its own record.
+  if (changed && before !== null && after !== null)
+    await recordSettledTurnGovernance({
+      root,
+      storage,
+      request,
+      context,
+      before,
+      after,
+      endedAt: turnEndedAt(request, now),
+    });
   return true;
+}
+
+/** A turn whose end the worker captures itself ended, for its check, at that capture. */
+function turnEndedAt(request: TerminalTurnSettlementRequest, now: Date): Date {
+  return request.afterObservationId === null ? now : new Date(request.requestedAt);
+}
+
+/**
+ * The check of a turn an earlier attempt already recorded, when that attempt failed after the
+ * record. A turn whose change was not observed has none to check. The end a retry reads must be
+ * the one the record names; a checkout that moved on since is a failure, never another change.
+ */
+async function retrySettledTurnGovernance(
+  root: string,
+  storage: ProjectStorage,
+  request: TerminalTurnSettlementRequest,
+  context: EventEnvelope,
+  recorded: EventEnvelope,
+  now: Date,
+): Promise<void> {
+  const { repositoryChanged, repositoryRevisionAfter } = recorded.payload as Record<
+    string,
+    unknown
+  >;
+  const { observationId } = context.payload as Record<string, unknown>;
+  if (repositoryChanged !== true || typeof observationId !== "string") return;
+  const before = await readPreparedRepositorySnapshot(request.executionRoot, observationId);
+  const after = await settledTurnEndSnapshot(request);
+  if (before === null || after === null) return;
+  if (after.revision !== repositoryRevisionAfter)
+    throw new Error("The checkout no longer holds what the settled turn left.");
+  await recordSettledTurnGovernance({
+    root,
+    storage,
+    request,
+    context,
+    before,
+    after,
+    endedAt: turnEndedAt(request, now),
+  });
+}
+
+/** The snapshot the next prompt took, or for a session start, the checkout as it is now. */
+function settledTurnEndSnapshot(
+  request: TerminalTurnSettlementRequest,
+): Promise<RepositorySnapshot | null> {
+  return request.afterObservationId === null
+    ? captureTerminalRepositorySnapshot(request.executionRoot)
+    : readPreparedRepositorySnapshot(request.executionRoot, request.afterObservationId);
 }
 
 /**
