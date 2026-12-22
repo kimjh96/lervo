@@ -65,6 +65,8 @@ function effects(state: {
   carryFails?: boolean;
   /** Whether ending the conversation's claims fails. */
   releaseFails?: boolean;
+  /** Whether what was said on the open work cannot be kept. */
+  wordsFail?: boolean;
   /** Whether handing the work on fails. */
   leaveFails?: boolean;
 }) {
@@ -134,6 +136,10 @@ function effects(state: {
         return state.states?.shift() ?? REMOVE;
       },
       title: async () => "Fix the build",
+      keepWords: async () => {
+        if (state.wordsFail === true)
+          throw Object.assign(new Error("not kept"), { code: "conversation_not_recorded" });
+      },
       kept: async (_launch, { reason, closed, agentLeft }) =>
         void reports.push(
           `${closed ? "left" : "open"} ${reason}${agentLeft === true ? " by its agent" : ""}`,
@@ -149,7 +155,7 @@ function effects(state: {
           undo: async () => void changes.push(`forgot ${worktree}`),
         };
       },
-      leave: async (_root, workspaceId) => {
+      leave: async (_root, { workspaceId }) => {
         if (state.leaveFails === true) throw new Error("the store does not write");
         reports.push(`handed on ${workspaceId}`);
       },
@@ -457,6 +463,13 @@ describe("closing a finished conversation (ADR-0700)", () => {
     expect(await close(port)).toMatchObject({ worktree: "kept" });
     expect(steps(changes)).toEqual(["retired wsp_a"]);
     expect(reports).toEqual(["left not_removed", "not open", "handed on wsp_a"]);
+  });
+
+  it("removes nothing when what was said on its work cannot be kept (ADR-0879)", async () => {
+    const { port, changes, reports } = effects({ finished: true, wordsFail: true });
+    await expect(close(port)).rejects.toMatchObject({ code: "conversation_not_recorded" });
+    expect(changes).toEqual([]);
+    expect(reports).toEqual(["open not_removed"]);
   });
 
   it("changes nothing while work is open", async () => {

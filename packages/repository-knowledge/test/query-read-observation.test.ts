@@ -90,6 +90,22 @@ it("makes the whole record inexact when one stored-knowledge entry cannot be obs
   );
 });
 
+it("records every other entry before it returns when one fails at once", async () => {
+  const root = await repository();
+  await unobservable(root, ".lervo/state/knowledge/current/structural");
+  // Listed one level after another, this file is reached long after the link above has failed.
+  const deep = resolve(root, ".lervo/knowledge/claims", ...Array<string>(40).fill("deep"));
+  await mkdir(deep, { recursive: true });
+  await writeFile(resolve(deep, "claim.json"), "{}\n");
+
+  const recorder = new QueryReadRecorder(root, settled);
+  await recorder.storedKnowledge();
+
+  const record = recorder.finish();
+  expect(record.exact).toBe(false);
+  expect(record.files.map(([absolute]) => absolute)).toContain(resolve(deep, "claim.json"));
+});
+
 it("judges a record that cannot be observed again as not holding", async () => {
   const root = await repository();
   const loop = await unobservable(root, "loop");

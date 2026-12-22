@@ -78,14 +78,17 @@ export async function lastWorked(
 
 /**
  * The next time a repository's records move by themselves: the earliest reset time of a usage limit
- * that holds an agent and is still to come, or the deadline of a wait on a pull request's checks.
+ * that holds an agent, or the deadline of a wait that holds, later than `since`, when this look
+ * began on the repository. A time that passed after that is still answered, so the next look comes
+ * at once: this one may have settled the waits before it passed. A time that passed by `since` was
+ * this look's to settle; a write that failed waits for the next look, and arms no timer that would
+ * only fail again.
  */
-export function nextRecordTimeOf(ledger: WorkLedger, now: string): string | null {
+export function nextRecordTimeOf(ledger: WorkLedger, since: string): string | null {
   const times = [...ledger.holds.values()].flatMap(({ reason, until }) =>
-    reason === "limited" && until !== null && until > now ? [until] : [],
+    reason === "limited" && until !== null && until > since ? [until] : [],
   );
-  // One that passed was run out by this look; a write that failed waits for the next.
-  const wait = nextWaitEnd(ledger);
-  if (wait !== null && wait > now) times.push(wait);
+  const wait = nextWaitEnd(ledger, since);
+  if (wait !== null) times.push(wait);
   return times.toSorted()[0] ?? null;
 }

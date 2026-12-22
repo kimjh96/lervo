@@ -369,6 +369,26 @@ export function isConversationLead(record: HostedLaunchRecord, workspaceId: stri
   return record.workspaceId === workspaceId && leadsItsWorkspace(record);
 }
 
+/**
+ * The nearest open conversation above a sub-conversation (ADR-0666), passing the ones that were
+ * removed. Null when there is none, or when the host no longer keeps the record that says so.
+ */
+export function openConversationAbove(
+  records: readonly HostedLaunchRecord[],
+  { workspaceId, parent }: Pick<HostedLaunchRecord, "workspaceId" | "parent">,
+): string | null {
+  const seen = new Set([workspaceId]);
+  for (let above = parent; above !== undefined && !seen.has(above);) {
+    seen.add(above);
+    const id = above;
+    const lead = records.findLast((record) => isConversationLead(record, id));
+    if (lead === undefined) return null;
+    if (lead.retiredAt === undefined) return id;
+    above = lead.parent;
+  }
+  return null;
+}
+
 /** The conversation a session takes part in: its member workspace's conversation, or its own. */
 export function conversationOf(record: HostedLaunchRecord): string {
   return record.room ?? record.workspaceId;
