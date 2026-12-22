@@ -1,7 +1,7 @@
 // ADR-0854 (the build of ADR-0852 §4): a tool call's line check. It claims the session's words
-// written since its last check, judges them against every owner rule about the turn's words, and
-// records what it confirmed broken in the session's send-back record, from which a later tool call
-// is denied once with the rule and the words. The hook never waits for it: its reads run in the
+// written since its last check, with the work records written meanwhile (ADR-0877), judges them
+// against every owner rule about the turn's words, and records what it confirmed broken in the
+// session's send-back record, from which a later tool call is denied once with the rule and words. The hook never waits for it: its reads run in the
 // hook's slot, its judgment is parked, so the call runs while the check is made.
 import { lstat } from "node:fs/promises";
 
@@ -17,12 +17,15 @@ import {
   turnJudgmentEvidence,
   type LineCheckClaim,
   type OwnerRuleTurnJudgment,
+  type TurnWrittenRecord,
 } from "@lervo/repository-knowledge-runtime";
 
 import { lineWordsSince, type LineWords } from "./rule-line-words.js";
+import { lookUpSessionAgent, type SessionAgentLookup } from "./session-agent.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";
 import { turnWordsRules, type TurnJudgmentRule } from "./turn-judgment-rules.js";
+import { sessionWrittenRecords } from "./turn-written-records.js";
 
 /** How long one check's judgment may take; past it its words are counted unchecked. */
 export const LINE_CHECK_JUDGMENT_MS = 60_000;
@@ -46,6 +49,10 @@ export interface RuleLineCheckPorts {
     executionRoot: string;
     now: Date;
   }): Promise<TurnJudgmentRule[] | null>;
+  /** The session's agent, whose work records are judged with its words. */
+  agent(provider: "claude" | "codex", providerSessionId: string): Promise<SessionAgentLookup>;
+  /** The records the agent wrote in a stretch (ADR-0877); a store that cannot be read rejects. */
+  writtenRecords: typeof sessionWrittenRecords;
   now(): Date;
   /** The `performance.now()` clock the judgment's deadline is on. */
   clock(): number;
@@ -62,6 +69,33 @@ export type RuleLineCheckResult =
   /** Another call took the stretch over first; its finding stands. */
   | "superseded";
 
+/**
+ * The work records the session's agent wrote in the stretch, none for a session that is no agent's;
+ * null when that could not be read.
+ */
+async function writtenIn(
+  input: RuleLineCheckInput,
+  ports: RuleLineCheckPorts,
+  words: LineWords,
+): Promise<TurnWrittenRecord[] | null> {
+  try {
+    const found = await ports.agent(input.provider, input.providerSessionId);
+    if (found.status === "unreadable") return null;
+    if (found.status === "none" || found.agent.conversationId === null) return [];
+    return await ports.writtenRecords({
+      root: input.executionRoot,
+      agent: { agentId: found.agent.agentId, conversationId: found.agent.conversationId },
+      reading: input.reading,
+      path: input.transcriptPath,
+      from: words.start,
+      lines: words.lines,
+      starts: words.starts,
+    });
+  } catch {
+    return null;
+  }
+}
+
 /** The words the stretch holds and how the judgment went, as the cursor records it. */
 async function judged(
   input: RuleLineCheckInput,
@@ -74,9 +108,16 @@ async function judged(
 }> {
   const read = words.end - words.start;
   const messages = input.reading.turnMessages?.call(input.reading, words.lines) ?? [];
-  // Words with no message of the agent in them break no rule about its words: no call is made.
-  if (!messages.some((entry) => entry.kind === "text" && entry.text.trim() !== ""))
-    return { unchecked: words.skipped, judgment: null, rules: [] };
+  const spoke = messages.some((entry) => entry.kind === "text" && entry.text.trim() !== "");
+  const records = await writtenIn(input, ports, words);
+  // A stretch with no message and no record of the agent breaks no rule about its words: no call
+  // is made. One whose records could not be read is not known to be such a stretch.
+  if (!spoke && (records === null || records.length === 0))
+    return {
+      unchecked: words.skipped + (records === null ? read : 0),
+      judgment: null,
+      rules: [],
+    };
   const rules = await ports.rules({ ...input, now: ports.now() });
   if (rules === null) return { unchecked: words.skipped + read, judgment: null, rules: [] };
   if (rules.length === 0) return { unchecked: words.skipped, judgment: null, rules };
@@ -92,6 +133,7 @@ async function judged(
       lastMessage: null,
       executionRoot: input.executionRoot,
       openWork: [],
+      records: records ?? [],
     }),
     turnRunning: true as const,
   };
@@ -109,8 +151,9 @@ async function judged(
     now: ports.now,
   });
   const judgment = await judgeOwnerRuleTurn({ rules, evidence, ask });
+  // Records that could not be read leave the stretch unchecked; what its words broke still counts.
   return {
-    unchecked: words.skipped + (judgment.status === "judged" ? 0 : read),
+    unchecked: words.skipped + (judgment.status === "judged" && records !== null ? 0 : read),
     judgment,
     rules,
   };
@@ -180,6 +223,14 @@ export async function checkRuleLine(
   return claim === null ? "not_claimed" : finishClaim(input, ports, claim);
 }
 
+/** What a check reads of its checkout's store and of the session's agent. */
+type StorePort = "rules" | "agent" | "writtenRecords";
+const storePorts: Pick<RuleLineCheckPorts, StorePort> = {
+  rules: turnWordsRules,
+  agent: (provider, providerSessionId) => lookUpSessionAgent(provider, providerSessionId),
+  writtenRecords: sessionWrittenRecords,
+};
+
 /**
  * Starts the line check of a call already answered, in the checkout `roots` names, without
  * waiting for it. Its reads drain with the hook's slot; from its first provider call it is parked
@@ -188,7 +239,7 @@ export async function checkRuleLine(
 export function startRuleLineCheck(
   roots: Promise<{ evidenceRoot: string; executionRoot: string }>,
   call: Omit<RuleLineCheckInput, "evidenceRoot" | "executionRoot">,
-  ports: Omit<RuleLineCheckPorts, "rules"> & Partial<Pick<RuleLineCheckPorts, "rules">>,
+  ports: Omit<RuleLineCheckPorts, StorePort> & Partial<Pick<RuleLineCheckPorts, StorePort>>,
 ): Promise<RuleLineCheckResult | "failed"> {
   return parkedTurnJudgment(
     ports.openAsk,
@@ -197,7 +248,7 @@ export function startRuleLineCheck(
         const { evidenceRoot, executionRoot } = await roots;
         return await checkRuleLine(
           { ...call, evidenceRoot, executionRoot },
-          { rules: turnWordsRules, ...ports, openAsk },
+          { ...storePorts, ...ports, openAsk },
         );
       } catch {
         return "failed" as const;

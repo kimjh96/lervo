@@ -2205,7 +2205,7 @@
   },
   "workspace.retire.withChanges": {
     "defaultMessage": "Remove with changes",
-    "description": "Beside the refusal for uncommitted changes: asks to remove the workspace with them."
+    "description": "Under the refusal for uncommitted changes: asks to remove the workspace with them."
   },
   "workspace.retire.removing": {
     "defaultMessage": "Removing the workspace",
