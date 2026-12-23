@@ -33,8 +33,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
-    CallSink, ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors, CoreReport,
-    CoreReports, Failure, FailureCode, Launch, RunningTurns, StopHeard, TranscriptPage, TurnReport,
+    CallSink, CarriedDecoder, ChangeSink, CommandOutcome, ConversationMode, Core, CoreErrors,
+    CoreReport, CoreReports, Failure, FailureCode, Launch, RunningTurns, StopHeard, TranscriptPage,
+    TurnReport,
 };
 use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_protocol::codec::CodecError;
@@ -222,6 +223,15 @@ impl Core for CoreLink {
         )
     }
 
+    fn carried_decoder(&self, carried: CarriedDecoder) -> Option<LinkDecoder> {
+        let number = self.next_decoder.fetch_add(1, Ordering::Relaxed);
+        Some(LinkDecoder::carried(
+            self.clone(),
+            format!("dec_{number}"),
+            carried,
+        ))
+    }
+
     async fn open(
         &self,
         workspace_id: &str,
@@ -323,6 +333,10 @@ impl Core for CoreLink {
 
     fn wake(&self) {
         self.start_again();
+    }
+
+    fn processes(&self) -> Vec<u32> {
+        self.link.processes()
     }
 
     async fn report_turn(&self, report: &TurnReport) -> bool {

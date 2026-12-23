@@ -244,3 +244,22 @@ async fn ends_with_its_session_what_a_killed_tool_started_apart() {
     assert_eq!(daemons, vec![program]);
     assert_eq!((stayed, after), (true, false));
 }
+
+#[test]
+fn collects_a_child_that_ended_and_ends_one_that_does_not() {
+    let child = |script: &str| {
+        let mut command = std::process::Command::new("/bin/sh");
+        command.args(["-c", script]).spawn().unwrap().id()
+    };
+    let started = std::time::Instant::now();
+    let ended = child("exit 0");
+    lervo_session_stream::collect(ended, Duration::from_secs(30));
+    assert!(!runs(ended));
+    assert!(
+        started.elapsed() < Duration::from_secs(30),
+        "it waits no longer than the child"
+    );
+    let running = child("exec sleep 600");
+    lervo_session_stream::collect(running, Duration::from_millis(100));
+    assert!(!runs(running));
+}

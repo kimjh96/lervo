@@ -162,7 +162,7 @@ A jump that shows only now and then cannot be found from test scenes alone, so t
 
 - **What counts.** In each painted frame that changed, a row that both frames show should have moved by the reader's own scroll and by nothing else. The rest is the jump: the row's move on screen, plus the scroll place's change, less the part the virtualizer wrote. A jump of 2 px or more is recorded. At the live end the view follows what arrives, so there a frame that carries the rows up by 32 px or less, one line of text, is following and no jump. Frames within 150 ms of each other are one move, and one move covers at most about a second.
 - **Reading.** `useViewMoves` (`apps/ade/src/features/conversation/view/view-moves.ts`) reads where the mounted rows stand after a frame painted, and only while the view scrolls, receives rows, or changes size, and for 200 ms after. A scroll or a new size is read in the frame that shows it, so rows that twitch for a single frame are recorded. It writes nothing to the page. `ViewMoves` (`apps/ade/src/features/conversation/model/view-moves.ts`) judges the frames.
-- **Where it is kept.** The shell appends JSON lines to `view-moves.log` in the [host state directory](../ade-session-host-protocol.md#host-state-directory) (`apps/ade/src-tauri/src/view_moves.rs`). The interface gathers moves for one second and sends at most 64 in one call. Several apps can share one state directory, so a shell holds `view-moves.lock` while it writes and counts the file's size anew each time.
+- **Where it is kept.** The shell appends JSON lines to `view-moves.log` in the [host state directory](../ade-session-host-protocol.md#host-state-directory) (`apps/ade/src-tauri/src/view_moves.rs`). The interface gathers moves for one second and sends at most 64 in one call. Several apps can share one state directory, so a shell holds `view-moves.lock` while it writes and counts the file's size anew each time. It waits at most half a second for another shell that holds it (`LOCK_WAIT`). Then the write fails, as under "Failure".
 
 | Event                | Fields                                                | Meaning                                                                                                    |
 | -------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -177,7 +177,7 @@ A jump that shows only now and then cannot be found from test scenes alone, so t
 
 **Privacy.** Every field is a number, a flag, or one of `none`, `wheel`, `key`, and `pointer`. The shell refuses any other field or name, so no conversation text, key, or identifier can reach the file. Nothing sends the file anywhere.
 
-**Failure.** A move the shell could not write is counted and reported by the next call that succeeds. A log with no lines means that no move was recorded, not that the view never moved; the limits below say what it misses.
+**Failure.** A move the shell could not write is counted and reported by the next call that succeeds. A kill during a write can leave part of a line; the next write starts a line of its own after it (`apps/ade/bounded-log/src/lib.rs`), so only the cut line cannot be read. A log with no lines means that no move was recorded, not that the view never moved; the limits below say what it misses.
 
 **Limits.**
 

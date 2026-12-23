@@ -8,6 +8,7 @@
 
 use std::fs::File;
 use std::io;
+use std::time::{Duration, Instant};
 
 use lervo_bounded_log::BoundedLog;
 use lervo_session_transport::paths::Layout;
@@ -18,6 +19,11 @@ use tauri::State;
 const LOG_FILE_BYTES: u64 = 256 * 1024;
 /// Moves one call may bring. The interface holds no more than this between its calls.
 const MOVES_AT_ONCE: usize = 64;
+/// How long a write waits for the app that holds the log. The interface calls at most once a second,
+/// so no call waits behind another.
+const LOCK_WAIT: Duration = Duration::from_millis(500);
+/// How long a write that waits leaves between two tries.
+const LOCK_RETRY: Duration = Duration::from_millis(10);
 
 /// The moves could not be written; the interface counts them as dropped.
 const UNWRITTEN: &str = "view_moves_unwritten";
@@ -111,11 +117,20 @@ fn line(event: &'static str, fields: impl Serialize) -> Result<String, &'static 
     Ok(text + "\n")
 }
 
-/// Appends `lines` while no other app writes. The log is opened anew each time, so its size counts
+/// Appends `lines` while no other app writes, or fails after [`LOCK_WAIT`]: an app that stopped while
+/// it holds the log may never let it go. The log is opened anew each time, so its size counts
 /// what the others wrote and a file they rotated away is left alone.
 fn append(layout: &Layout, lines: &str) -> io::Result<()> {
     let mut lock = fd_lock::RwLock::new(File::create(&layout.view_moves_lock)?);
-    let _held = lock.write()?;
+    let until = Instant::now() + LOCK_WAIT;
+    let _held = loop {
+        match lock.try_write() {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock && Instant::now() < until => {
+                std::thread::sleep(LOCK_RETRY);
+            }
+            held => break held?,
+        }
+    };
     BoundedLog::open(layout.view_moves.clone(), LOG_FILE_BYTES)?.write(lines)
 }
 
@@ -131,11 +146,14 @@ pub fn record_view_moves(
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
+    use std::time::Instant;
+
     use lervo_bounded_log::rotated;
     use lervo_session_transport::paths::Layout;
     use serde_json::{Value, json};
 
-    use super::{LOG_FILE_BYTES, MOVES_AT_ONCE, ViewMove, ViewMoveLog};
+    use super::{LOCK_WAIT, LOG_FILE_BYTES, MOVES_AT_ONCE, ViewMove, ViewMoveLog};
 
     fn moved() -> Value {
         json!({
@@ -167,6 +185,27 @@ mod tests {
         for line in lines {
             assert_eq!(line["appVersion"], env!("CARGO_PKG_VERSION"));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn a_write_gives_up_on_a_log_another_app_keeps() -> Result<(), String> {
+        let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let layout = Layout::at(directory.path());
+        let log = ViewMoveLog::new(Some(layout.clone()));
+        let one: ViewMove = serde_json::from_value(moved()).map_err(|error| error.to_string())?;
+        let file = File::create(&layout.view_moves_lock).map_err(|error| error.to_string())?;
+        let mut lock = fd_lock::RwLock::new(file);
+        let held = lock.write().map_err(|error| error.to_string())?;
+        let began = Instant::now();
+        assert_eq!(
+            log.write(std::slice::from_ref(&one), 0),
+            Err("view_moves_unwritten")
+        );
+        assert!(began.elapsed() >= LOCK_WAIT && began.elapsed() < LOCK_WAIT * 4);
+        assert!(!layout.view_moves.exists());
+        drop(held);
+        log.write(&[one], 1)?;
         Ok(())
     }
 

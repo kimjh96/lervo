@@ -27,6 +27,7 @@ import { LocalSearchObservationStore, runLocalOperationalSearch } from "@lervo/s
 import type { ContextPreparationReport, DocumentRegistry } from "@lervo/schemas";
 
 import { contextSizedHits } from "./context-sized-hits.js";
+import { selectEvidenceCandidates } from "./evidence-omission.js";
 import { observeSearchPreparation } from "./search-preparation-observation.js";
 
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
@@ -242,7 +243,7 @@ export async function prepareManagedSearchContext(input: {
     instructionMaximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
     evidenceMaximumBytes: 12 * 1024,
     retrieval: "completed",
-    candidates: contextSizedHits(knowledge.hits).slice(0, 5),
+    candidates: selectEvidenceCandidates(knowledge.hits).candidates,
     sourceSnapshotId: knowledge.sourceSnapshotId,
     retrievalBuildId: knowledge.ranking?.adapterBuildId ?? "",
     projectedQueries: [query],

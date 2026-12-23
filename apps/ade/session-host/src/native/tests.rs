@@ -13,7 +13,7 @@ use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::Identifier;
 use tokio::sync::mpsc;
 
-use super::{FirstInput, IndexPlace, prepare};
+use super::{Ask, FirstInput, IndexPlace, Surroundings, prepare};
 use crate::diagnostics::Diagnostics;
 use crate::rooms::Room;
 use crate::session::{Command, Reply, SessionHandle};
@@ -183,7 +183,12 @@ fn recorded<D: StreamDecoder>(
         work,
         turns: Arc::clone(turns),
     };
-    prepared.start(crate::watch::spawn(), Box::new(|_, _, _| {}), room, first)
+    let around = Surroundings {
+        watchers: crate::watch::spawn(),
+        room,
+        ask: tokio::sync::watch::channel(Ask::GoOn).1,
+    };
+    prepared.start(around, Box::new(|_, _, _| {}), first)
 }
 
 /// Gives the session the owner's `text`, which kept `arrived` when it arrived, and answers where

@@ -9,6 +9,7 @@
 use lervo_session_core::ports::Decoded;
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue};
+use serde::{Deserialize, Serialize};
 
 /// The notice the core's decoder adds to a turn that did not succeed.
 const PROVIDER_TURN_FAILED: &str = "provider_turn_failed";
@@ -28,7 +29,8 @@ pub(crate) enum Outcome {
 }
 
 /// Follows a run's decoded events until the first finished turn decides the run.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct FirstTurn {
     /// The subtype of a `provider_turn_failed` notice the turn now ending carries.
     failing: Option<String>,
