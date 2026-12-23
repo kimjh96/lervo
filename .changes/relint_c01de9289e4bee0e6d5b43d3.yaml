@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c01de9289e4bee0e6d5b43d3"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo terminal coverage shows, for each turn, which owner rules reached the agent and which the agent said it applied, each with its evidence, or unknown with the reason."

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0ed8ad27b202e221ece00f19"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A workforce change waits at most 3 seconds in all for locks other writers hold, however often it rereads inputs another writer changed."
