@@ -139,6 +139,52 @@ async function freshnessCommand(root: string, args: string[]) {
   return { code, out: out.join(""), err: err.join("") };
 }
 
+/** Declares, as a turn that changed the runtime in `cwd`, that its canonical sources are current. */
+async function declareCurrentSources(cwd: string, observationId: string) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runTerminalDeclareCommand(
+    ["--provider", "claude", "--observation", observationId, "--stdin"],
+    {
+      cwd,
+      stdout: (message) => out.push(message),
+      stderr: (message) => err.push(message),
+      stdin: async () =>
+        JSON.stringify({
+          taskMode: "change",
+          canonicalizationDisposition: "canonical_sources_current",
+          canonicalizationOutcome: {
+            schemaVersion: 1,
+            kind: "no_durable_change",
+            reasonCode: "implementation_only",
+            summary: "The runtime changed.",
+            sourcePaths: ["src/runtime.ts"],
+          },
+          knowledgeDisposition: "pending_background",
+          deliberationDisposition: "not_requested",
+          deliberationId: null,
+        }),
+    },
+  );
+  return { code, out: out.join(""), err: err.join("") };
+}
+
+/** Puts a Git first on the path that runs `action` for arguments matching a shell pattern of `cases`. */
+async function breakGit(root: string, cases: readonly string[], action: string): Promise<void> {
+  const bin = `${root}-bin`;
+  roots.push(bin);
+  await mkdir(bin);
+  const git = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  await writeFile(
+    resolve(bin, "git"),
+    ["#!/bin/sh", `case " $* " in ${cases.join("|")}) ${action};; esac`, `exec ${git} "$@"`].join(
+      "\n",
+    ),
+    { mode: 0o755 },
+  );
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+}
+
 const roots: string[] = [];
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -471,22 +517,10 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     const at = await movedTurn();
     await at.write("src/runtime.ts", "export const alive = false;\n");
     await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
-    const bin = `${at.root}-bin`;
-    roots.push(bin);
-    await mkdir(bin);
-    const git = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
-    const targets = broken.map((which) => `*" ${which === "left" ? at.root : at.moved} "*`);
-    await writeFile(
-      resolve(bin, "git"),
-      [
-        "#!/bin/sh",
-        `case " $* " in *" ls-files "*" --others "*) case " $* " in ${targets.join("|")})`,
-        `${how === "hangs" ? "exec sleep 60" : "exit 128"};; esac;; esac`,
-        `exec ${git} "$@"`,
-      ].join("\n"),
-      { mode: 0o755 },
+    const cases = broken.map(
+      (which) => `*" ${which === "left" ? at.root : at.moved} "*"ls-files "*"--others "*`,
     );
-    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+    await breakGit(at.root, cases, how === "hangs" ? "exec sleep 60" : "exit 128");
     return { ...at, digestOf: { left: at.root, ended: at.moved } };
   }
 
@@ -537,6 +571,27 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     expect(atBoth.documents).toEqual([]);
     expect(atBoth.unchecked?.split("\n")).toHaveLength(2);
     expect(await both.misses()).toEqual([]);
+  });
+
+  it("names the checkout Git could not read in the refusal of a declaration", async () => {
+    const at = await turnWithBrokenGit("fails", ["left"]);
+    await openSessionTurn(at.root, "session-1", at.turn);
+    const run = await declareCurrentSources(at.moved, at.turn.observationId);
+    expect(run.code).toBe(1);
+    expect(run.err).toContain("canonical_sources_current is refused");
+    expect(run.err).toContain("(docs/specs/runtime.md)");
+    expect(run.err).toContain(`In ${at.root}: `);
+    expect(run.err).toContain("(turn_change_unavailable)");
+  });
+
+  it("records a turn whose checkouts Git could not list as Git's failure", async () => {
+    const at = await movedTurn();
+    await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
+    await breakGit(at.root, ['*" worktree list "*'], "exit 128");
+    expect(await at.block()).toBeNull();
+    expect(await at.misses()).toMatchObject([
+      { reasonCode: "turn_change_unavailable", failedStep: "prepared_snapshot" },
+    ]);
   });
 
   it("records one miss for each checkout Git could not read", async () => {
@@ -781,33 +836,9 @@ describe("lervo knowledge freshness confirm in an open turn (pli_1cef0c26)", () 
         `${turn.observationId}.json`,
       ),
     );
-    const out: string[] = [];
-    const err: string[] = [];
-    const code = await runTerminalDeclareCommand(
-      ["--provider", "claude", "--observation", turn.observationId, "--stdin"],
-      {
-        cwd: repo.root,
-        stdout: (message) => out.push(message),
-        stderr: (message) => err.push(message),
-        stdin: async () =>
-          JSON.stringify({
-            taskMode: "change",
-            canonicalizationDisposition: "canonical_sources_current",
-            canonicalizationOutcome: {
-              schemaVersion: 1,
-              kind: "no_durable_change",
-              reasonCode: "implementation_only",
-              summary: "The runtime changed.",
-              sourcePaths: ["src/runtime.ts"],
-            },
-            knowledgeDisposition: "pending_background",
-            deliberationDisposition: "not_requested",
-            deliberationId: null,
-          }),
-      },
-    );
-    expect(err.join("")).toContain("(store_unavailable)");
-    expect({ code, out: out.join("") }).toMatchObject({
+    const run = await declareCurrentSources(repo.root, turn.observationId);
+    expect(run.err).toContain("(store_unavailable)");
+    expect(run).toMatchObject({
       code: 0,
       out: expect.stringContaining("Terminal turn disposition declared."),
     });
