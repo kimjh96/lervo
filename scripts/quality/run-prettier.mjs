@@ -5,6 +5,7 @@ import { parseArgs, promisify } from "node:util";
 
 import * as prettier from "prettier";
 
+import { readFormatIgnore } from "./lib/format-ignore.mjs";
 import {
   frozenFormatListProblems,
   lervoLifecycleOwnedFormatPaths,
@@ -86,15 +87,15 @@ async function formatScope(repositoryRoot, base, changed) {
 /** Every owned file, or with `only`, the owned files among those paths. */
 async function formatTargets(repositoryRoot, only) {
   const lifecycleOwned = await lervoLifecycleOwnedFormatPaths(repositoryRoot);
-  const ignorePath = resolve(repositoryRoot, ".prettierignore");
+  const ignored = await readFormatIgnore(repositoryRoot);
   const targets = [];
   for (const path of await repositoryFiles(repositoryRoot)) {
-    if (lifecycleOwned.has(path) || (only !== null && !only.has(path))) continue;
+    if (lifecycleOwned.has(path) || (only !== null && !only.has(path)) || ignored(path)) continue;
     const absolute = resolve(repositoryRoot, path);
     const status = await lstat(absolute).catch(() => null);
     if (!status?.isFile()) continue;
-    const info = await prettier.getFileInfo(absolute, { ignorePath, withNodeModules: false });
-    if (!info.ignored && info.inferredParser !== null) targets.push({ absolute, path });
+    const { inferredParser } = await prettier.getFileInfo(absolute, { withNodeModules: true });
+    if (inferredParser !== null) targets.push({ absolute, path });
   }
   return targets;
 }
