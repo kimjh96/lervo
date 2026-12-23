@@ -773,7 +773,7 @@
   },
   "conversation.tool.omitted": {
     "defaultMessage": "{count, plural, one {# more line} other {# more lines}}",
-    "description": "Lines of a tool call's output or change left out of its preview; the full output stays in the provider's transcript."
+    "description": "Lines of a tool call's output or change left out of its preview. They may no longer be kept anywhere."
   },
   "conversation.tool.pdf": {
     "defaultMessage": "PDF",

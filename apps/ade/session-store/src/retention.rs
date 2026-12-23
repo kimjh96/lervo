@@ -66,7 +66,7 @@ pub fn enforce(
 }
 
 /// The bytes of the files in `directory`, or `None` when the directory is gone.
-fn directory_bytes(directory: &Path) -> io::Result<Option<u64>> {
+pub fn directory_bytes(directory: &Path) -> io::Result<Option<u64>> {
     let Some(files) = present(fs::read_dir(directory))? else {
         return Ok(None);
     };

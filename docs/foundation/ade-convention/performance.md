@@ -73,7 +73,7 @@ Every resource the ADE uses must be at its best: CPU, memory, GPU, disk, energy,
 
 A conversation can grow without limit. No layer may hold or render all of it.
 
-- **Canonical source.** The provider's own transcript stays the canonical conversation. The session host keeps a conversation index of append-only segments with a fixed item count, each with an offset table. The index is a rebuildable projection (invariant 4); deleting it loses nothing.
+- **Canonical source.** The provider's own transcript stays the canonical conversation. The session host keeps a conversation index of append-only segments with a fixed item count, each with an offset table. The index is a rebuildable projection (invariant 4), and deleting it loses nothing, except for items carried from an earlier session, whose only copy it holds ([ADR-0916](../../decisions/execution/providers/resource-limits/0916-bound-the-disk-that-carried-conversation-indexes-take.md)).
 - **Bounded memory.** The session host keeps the open segment and a bounded segment cache in memory. The UI keeps a bounded window around the viewport and requests older or newer ranges by item sequence number.
 - **Virtualized rendering.** The conversation list renders only visible items and a small overscan. Item heights are measured once and cached by item and width.
 - **Immutable history.** A completed message never renders again. Only the streaming tail updates.

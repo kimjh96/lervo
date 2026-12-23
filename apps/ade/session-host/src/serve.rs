@@ -12,6 +12,7 @@ use lervo_session_transport::handshake::HostIdentity;
 use lervo_session_transport::socket::bind;
 use lervo_session_transport::token::{self, Token, create_private_directory};
 
+use crate::carried_limit;
 use crate::claims::Claims;
 use crate::connection;
 use crate::core_errors;
@@ -153,6 +154,7 @@ pub async fn run_following<C: Core>(
     if let Some(delivered) = host.take_deliveries() {
         tokio::spawn(Arc::clone(&host).deliver_all(delivered));
     }
+    tokio::spawn(carried_limit::follow(Arc::downgrade(&host)));
     tokio::spawn(resident::follow(Arc::downgrade(&host), successor));
 
     tokio::pin!(shutdown);
