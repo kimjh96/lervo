@@ -117,10 +117,7 @@ fn serve(
 #[cfg(unix)]
 fn replacing(arguments: &[String]) -> Replace {
     let arguments = in_place(arguments);
-    Box::new(move |executable| {
-        let mut command = std::process::Command::new(executable);
-        std::os::unix::process::CommandExt::exec(command.args(&arguments))
-    })
+    Box::new(move |executable| lervo_session_stream::replace_program(executable, &arguments))
 }
 
 /// Starts the installed session host in this one's place with the same arguments, detached in its

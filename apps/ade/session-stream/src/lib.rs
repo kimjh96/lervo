@@ -8,6 +8,8 @@ mod collect;
 pub mod family;
 mod handed;
 mod lent;
+#[cfg(unix)]
+mod replace;
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -20,6 +22,8 @@ use tokio::sync::Mutex;
 pub use collect::collect;
 pub use handed::HandedProcess;
 pub use lent::LentFile;
+#[cfg(unix)]
+pub use replace::replace_program;
 
 const READ_BYTES: usize = 64 * 1024;
 

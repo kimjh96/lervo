@@ -10,6 +10,7 @@ mod place;
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use place::Place;
@@ -50,14 +51,7 @@ fn an_installed_program_takes_over_while_a_turn_runs() {
     place.until("provider.log", "turn", 1);
 
     install(&program, ":");
-    let installed = Instant::now();
-    while place
-        .lines("state/diagnostics.log", "host.taken_over")
-        .is_empty()
-    {
-        assert!(installed.elapsed() < BOUND, "nothing took over");
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    within_bound(&place, "host.taken_over");
     // One process all along, and the first turn still runs in it.
     assert_eq!(host.0.try_wait().unwrap(), None);
     place.until("core.log", "turns.watch", 2);
@@ -109,4 +103,83 @@ fn a_turn_goes_on_in_the_old_program_when_the_new_one_does_not_start() {
         place.lines("core.log", "session.exited"),
         Vec::<String>::new()
     );
+}
+
+#[test]
+fn a_session_host_that_was_not_replaced_outlives_a_provider_that_closed_its_input() {
+    let place = Place::new();
+    let program = place.file("lervo-session-host");
+    std::fs::copy(PROGRAM, &program).unwrap();
+    // The provider ends its turn with its input closed, so the next turn is written to nobody.
+    let provider = "d=$(dirname \"$0\"); read line; echo turn >> $d/provider.log
+while [ ! -e $d/go ]; do sleep 0.1; done
+exec 0<&-; echo done; exec sleep 60\n";
+    std::fs::write(place.file("provider.sh"), provider).unwrap();
+    let mut host = place.start(&program, "own");
+    place.until("provider.log", "turn", 1);
+    install(&program, "rm \"$0\"");
+    within_bound(&place, "host.replace_failed");
+
+    std::fs::write(place.file("go"), "").unwrap();
+    place.until("core.log", "decoder.send", 2);
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(host.0.try_wait().unwrap(), None);
+}
+
+#[test]
+fn a_session_taken_over_still_ends_what_its_finished_command_left() {
+    let place = Place::new();
+    let program = place.file("lervo-session-host");
+    std::fs::copy(PROGRAM, &program).unwrap();
+    // A command in a kernel session of its own leaves a program of the system, whose environment
+    // macOS shows to nobody: only a look while the command ran knows whose it is.
+    let provider = "d=$(dirname \"$0\"); echo $$ > $d/provider.pid
+read line; echo turn >> $d/provider.log
+perl -MPOSIX -e 'setsid(); exec @ARGV' sh -c \"nohup /bin/sleep 400 > /dev/null 2>&1 < /dev/null &
+echo \\$! > $d/left.pid; while [ ! -e $d/stop ]; do sleep 0.1; done\" &
+while [ ! -s $d/left.pid ]; do sleep 0.1; done
+sleep 1; echo done
+while read line; do echo turn >> $d/provider.log; done\n";
+    std::fs::write(place.file("provider.sh"), provider).unwrap();
+    let _host = place.start(&program, "own");
+    place.until("provider.log", "turn", 2);
+    // The end of the first turn was looked at by then; no entry says so.
+    std::thread::sleep(Duration::from_secs(3));
+    std::fs::write(place.file("stop"), "").unwrap();
+    let left = Left(place.lines("left.pid", "")[0].clone());
+    install(&program, ":");
+    within_bound(&place, "host.taken_over");
+    assert!(left.runs(), "it ended before its session did");
+
+    send("-KILL", &place.lines("provider.pid", "")[0]);
+    place.until("core.log", "session.exited", 1);
+    for _ in 0..100 {
+        if !left.runs() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    panic!("it still runs after its session ended");
+}
+
+/// A program a command left, ended with the test, also one that fails.
+struct Left(String);
+
+impl Left {
+    fn runs(&self) -> bool {
+        send("-0", &self.0)
+    }
+}
+
+impl Drop for Left {
+    fn drop(&mut self) {
+        send("-KILL", &self.0);
+    }
+}
+
+/// Sends `signal` to the process `pid`, and answers whether it was there.
+fn send(signal: &str, pid: &str) -> bool {
+    let mut kill = Command::new("kill");
+    kill.args([signal, pid]).stderr(Stdio::null());
+    kill.status().unwrap().success()
 }

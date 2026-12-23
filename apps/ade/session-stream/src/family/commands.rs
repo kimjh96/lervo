@@ -5,6 +5,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::{Deserialize, Serialize};
+
 use super::table::{Process, Table};
 
 /// Whose a kernel session is that has no leader any more.
@@ -19,7 +21,8 @@ pub(super) enum Whose {
 }
 
 /// The commands each kernel session was seen under, each known by its number and its start time.
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
 pub(super) struct Commands {
     of: BTreeMap<u32, BTreeMap<u32, String>>,
 }

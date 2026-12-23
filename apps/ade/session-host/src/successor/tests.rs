@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::version::{ask_version, version_in};
+use super::version::{HandOver, ask_hand_over, ask_version, version_in};
 use super::{Following, SETTLED, Successor, Watching, hand_over_format_line, stamp, version_line};
 use crate::diagnostics::Diagnostics;
 
@@ -249,4 +249,24 @@ async fn names_the_file_while_work_runs_only_when_it_can_take_over_in_place() {
         assert_eq!(found, in_place.then_some(path), "{answer}");
         assert!(handed.try_recv().is_err(), "work still runs");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn tells_a_file_that_refuses_the_hand_over_from_one_that_does_not_answer() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir().unwrap();
+    let path = executable(&directory);
+    let answers = |script: &str, deadline: Duration| {
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ask_hand_over(&path, deadline)
+    };
+    let long = Duration::from_secs(10);
+    let same = format!("echo '{}'", hand_over_format_line());
+    assert_eq!(answers(&same, long), HandOver::Same);
+    assert_eq!(answers(&format!("{same}0"), long), HandOver::Other);
+    assert_eq!(answers("exit 2", long), HandOver::None);
+    let short = Duration::from_millis(200);
+    assert_eq!(answers("exec sleep 30", short), HandOver::Unanswered);
 }

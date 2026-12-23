@@ -8,6 +8,7 @@ use lervo_session_core::ports::{CarriedDecoder, Core, StreamDecoder};
 use lervo_session_core::signals::BackgroundTask;
 use lervo_session_core::status::SessionEvent;
 use lervo_session_protocol::Identifier;
+use lervo_session_stream::family::CarriedFamily;
 use lervo_session_stream::{HandedProcess, StreamProcess};
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +29,8 @@ pub(crate) struct CarriedNative {
     waiting: VecDeque<(String, String)>,
     first_turn: FirstTurn,
     background: Option<CarriedBackground>,
+    /// What the provider started, as the looks found it.
+    family: Option<CarriedFamily>,
 }
 
 /// The work the provider last said it runs in the background.
@@ -64,6 +67,7 @@ impl<D: StreamDecoder> Native<D> {
                 .fanout
                 .background()
                 .map(|(tasks, unconfirmed)| CarriedBackground { tasks, unconfirmed }),
+            family: self.known.carry().await,
         })
     }
 
@@ -71,6 +75,7 @@ impl<D: StreamDecoder> Native<D> {
     fn resume(&mut self, carried: Resumed) {
         self.waiting = carried.waiting;
         self.first_turn = carried.first_turn;
+        self.known.resume(carried.family);
         self.fanout.change(SessionEvent::Launched);
         if carried.in_turn {
             self.set_turn(true);
@@ -92,6 +97,7 @@ struct Resumed {
     waiting: VecDeque<(String, String)>,
     first_turn: FirstTurn,
     background: Option<CarriedBackground>,
+    family: Option<CarriedFamily>,
 }
 
 /// Takes up a session on `channel` and goes on with it. Blocking while its index opens.
@@ -130,6 +136,7 @@ pub(crate) fn adopt<C: Core>(
         waiting: carried.waiting,
         first_turn: carried.first_turn,
         background: carried.background,
+        family: carried.family,
     });
     tokio::spawn(started.actor.follow(started.process, started.commands));
     Ok(started.handle)

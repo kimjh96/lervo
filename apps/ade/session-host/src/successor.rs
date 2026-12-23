@@ -17,7 +17,7 @@ use tokio::time::Instant;
 use crate::diagnostics::{Diagnostics, Field};
 use crate::host::Host;
 
-use version::{ASK_DEADLINE, ask_version, takes_hand_over};
+use version::{ASK_DEADLINE, HandOver, ask_hand_over, ask_version};
 pub use version::{hand_over_format_line, version_line};
 
 /// How long the installed file stands unchanged before it counts, as long as the shell waits for an
@@ -204,17 +204,18 @@ impl Successor {
             let executable = self.executable.clone();
             let asked = tokio::task::spawn_blocking(move || {
                 let version = ask_version(&executable, ASK_DEADLINE)?;
-                Some((version, takes_hand_over(&executable, ASK_DEADLINE)))
+                Some((version, ask_hand_over(&executable, ASK_DEADLINE)))
             })
             .await
             .ok()
             .flatten();
             match asked {
-                Some((version, in_place)) if version != self.own => {
-                    diagnostics.record("host.successor_found", &[]);
+                Some((version, hand_over)) if version != self.own => {
+                    let field = ("handOver", Field::Code(hand_over.code()));
+                    diagnostics.record("host.successor_found", &[field]);
                     self.found = Some(Found {
                         stamp: settled,
-                        in_place,
+                        in_place: hand_over == HandOver::Same,
                     });
                 }
                 Some(_) => self.watching.know(settled),
