@@ -129,15 +129,28 @@ export async function withVerificationSourceChanges<T>(
   }
 }
 
+/** The bytes of a private artifact by its content hash, or null when absent or altered. */
+export async function readEvidenceBytes(
+  artifacts: ArtifactStore,
+  hash: unknown,
+): Promise<Uint8Array | null> {
+  if (typeof hash !== "string" || !/^sha256:[a-f0-9]{64}$/u.test(hash)) return null;
+  try {
+    const bytes = await artifacts.get(`lervo-cas://sha256/${hash.slice(7)}`);
+    return sha256(bytes) === hash ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
 /** A private JSON evidence artifact by its content hash, or null when absent or altered. */
 export async function readEvidenceArtifact(
   artifacts: ArtifactStore,
   hash: unknown,
 ): Promise<Record<string, unknown> | null> {
-  if (typeof hash !== "string" || !/^sha256:[a-f0-9]{64}$/u.test(hash)) return null;
+  const bytes = await readEvidenceBytes(artifacts, hash);
+  if (bytes === null) return null;
   try {
-    const bytes = await artifacts.get(`lervo-cas://sha256/${hash.slice(7)}`);
-    if (sha256(bytes) !== hash) return null;
     return JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)) as Record<
       string,
       unknown

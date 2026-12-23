@@ -52,7 +52,11 @@ function validValue(key: (typeof KEYS)[number], v: Record<string, unknown>): boo
         nullable(v.since, time) &&
         text(v.owner) &&
         text(v.recovery) &&
-        nullable(v.residentState, text)
+        nullable(v.residentState, text) &&
+        (v.failureOutput === undefined ||
+          (object(v.failureOutput) &&
+            nullable(v.failureOutput.stderr, text) &&
+            nullable(v.failureOutput.stdout, text)))
       );
     case "longestStop":
       return (
