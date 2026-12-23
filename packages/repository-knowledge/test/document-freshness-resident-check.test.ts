@@ -16,11 +16,14 @@ import {
 } from "../src/document-freshness-resident-order.js";
 import {
   readDocumentFreshnessSuspicionSets,
+  recordDocumentFreshnessSuspicionSet,
+} from "../src/document-freshness-suspicion-store.js";
+import {
   readDocumentFreshnessUncheckedChanges,
   readDocumentFreshnessUncheckedStore,
-  recordDocumentFreshnessSuspicionSet,
   recordDocumentFreshnessUncheckedChange,
-} from "../src/document-freshness-suspicion-store.js";
+  clearDocumentFreshnessUncheckedChanges,
+} from "../src/document-freshness-unchecked-store.js";
 import { sha256 } from "../src/integrity.js";
 
 const roots: string[] = [];
@@ -515,7 +518,39 @@ describe("ADR-0716 resident check", () => {
     ]);
   });
 
-  it("counts the unchecked records the bound drops, a lasting one included", async () => {
+  it.each(["history_rewritten", "checkpoint_lost"])(
+    "reports a range nobody will check as the resident's after later checks succeed (%s)",
+    async (failedStep) => {
+      const repo = await repository(living);
+      repo.commit("start");
+      await repo.check();
+      if (failedStep === "history_rewritten") await forgetStart(repo.root);
+      else {
+        // A set the resident recorded remains, so the missing checkpoint was lost.
+        await repo.write("src/runtime.ts", "export const alive = false;\n");
+        repo.commit("change the runtime");
+        expect(await repo.check()).toMatchObject({ status: "checked" });
+        await rm(resolve(repo.root, residentPath));
+      }
+      expect(await repo.check()).toEqual({ status: "reset" });
+      await repo.write("docs/c.md", "# C\n");
+      repo.commit("after the reset");
+      const observed = await observeDocumentFreshnessFindings({
+        repositoryRoot: repo.root,
+        now: new Date(),
+      });
+      expect(observed.suspicionQueue).toMatchObject({
+        resident: { status: "checked" },
+        uncheckedCount: 1,
+        residentUncheckedCount: 1,
+      });
+      expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toMatchObject([
+        { failedStep },
+      ]);
+    },
+  );
+
+  it("drops a gate's oldest misses at the bound before a range nobody will check", async () => {
     const repo = await repository({ "docs/a.md": "# A\n" });
     repo.commit("start");
     await repo.check();
@@ -524,7 +559,7 @@ describe("ADR-0716 resident check", () => {
     expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toMatchObject([
       { enforcementPoint: "resident", failedStep: "history_rewritten" },
     ]);
-    // 257 later records push the lasting record and one more past the bound of 256.
+    // 257 later misses pass the bound of 256 by two; the resident still checks those changes.
     for (let index = 0; index < 257; index += 1)
       await recordDocumentFreshnessUncheckedChange(repo.root, {
         enforcementPoint: "commit_gate",
@@ -533,9 +568,14 @@ describe("ADR-0716 resident check", () => {
         occurredAt: "2026-12-05T01:00:00.000Z",
       });
     const store = await readDocumentFreshnessUncheckedStore(repo.root);
-    expect(store).toMatchObject({ droppedCount: 2, lastDroppedAt: "2026-12-05T01:00:00.000Z" });
+    expect(store).toMatchObject({
+      droppedCount: 2,
+      droppedResidentCount: 0,
+      lastDroppedAt: "2026-12-05T01:00:00.000Z",
+    });
     expect(store.changes).toHaveLength(256);
-    expect(store.changes.some((change) => change.enforcementPoint === "resident")).toBe(false);
+    expect(store.changes[0]).toMatchObject({ failedStep: "history_rewritten" });
+    expect(store.changes[1]?.changeDigest).toBe(`sha256:${"2".padStart(64, "0")}`);
     // The drop reaches the queue's health, which the cycle state and status report.
     const observed = await observeDocumentFreshnessFindings({
       repositoryRoot: repo.root,
@@ -543,7 +583,63 @@ describe("ADR-0716 resident check", () => {
     });
     expect(observed.suspicionQueue).toMatchObject({
       uncheckedCount: 256,
+      residentUncheckedCount: 1,
       droppedUncheckedCount: 2,
+      droppedResidentUncheckedCount: 0,
+    });
+    // With only resident ranges left, the oldest of them goes.
+    for (let index = 0; index < 256; index += 1)
+      await recordDocumentFreshnessUncheckedChange(repo.root, {
+        enforcementPoint: "resident",
+        changeDigest: `sha256:${String(index).padStart(64, "0")}`,
+        reasonCode: "relation_web_stale",
+        occurredAt: "2026-12-05T02:00:00.000Z",
+        baseRevision: String(index).padStart(40, "0"),
+      });
+    const ranges = await readDocumentFreshnessUncheckedStore(repo.root);
+    expect(ranges).toMatchObject({ droppedCount: 258, droppedResidentCount: 1 });
+    expect(ranges.changes).toHaveLength(256);
+    expect(ranges.changes.some((change) => change.failedStep === "history_rewritten")).toBe(false);
+  });
+
+  it("keeps counting a dropped range of the resident after every kept one was covered", async () => {
+    const repo = await repository({ "docs/a.md": "# A\n" });
+    repo.commit("start");
+    await repo.check();
+    for (let index = 0; index < 257; index += 1)
+      await recordDocumentFreshnessUncheckedChange(repo.root, {
+        enforcementPoint: "resident",
+        changeDigest: `sha256:${String(index).padStart(64, "0")}`,
+        reasonCode: "relation_web_stale",
+        occurredAt: "2026-12-05T02:00:00.000Z",
+        baseRevision: String(index).padStart(40, "0"),
+      });
+    await clearDocumentFreshnessUncheckedChanges(repo.root, () => true);
+    const observed = await observeDocumentFreshnessFindings({
+      repositoryRoot: repo.root,
+      now: new Date(),
+    });
+    expect(observed.suspicionQueue).toMatchObject({
+      uncheckedCount: 0,
+      droppedUncheckedCount: 1,
+      droppedResidentUncheckedCount: 1,
+    });
+  });
+
+  it("does not know whose misses an older store dropped, and keeps that unknown", async () => {
+    const repo = await repository({ "docs/a.md": "# A\n" });
+    const path = resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/unchecked.json");
+    await mkdir(dirname(path), { recursive: true });
+    const older = { schemaVersion: 1, changes: [], coveredCount: 0, lastDroppedAt: null };
+    await writeFile(path, JSON.stringify({ ...older, droppedCount: 0 }));
+    expect(await readDocumentFreshnessUncheckedStore(repo.root)).toMatchObject({
+      droppedResidentCount: 0,
+    });
+    await writeFile(path, JSON.stringify({ ...older, droppedCount: 22 }));
+    await clearDocumentFreshnessUncheckedChanges(repo.root, () => true);
+    expect(await readDocumentFreshnessUncheckedStore(repo.root)).toMatchObject({
+      droppedCount: 22,
+      droppedResidentCount: null,
     });
   });
 

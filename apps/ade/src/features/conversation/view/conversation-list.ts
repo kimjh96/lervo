@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { grownEdges } from "../model/grown-edges";
+import { useDockRoom } from "./dock-room";
 import { END_PX, standsAtEnd } from "./live-end";
 import { estimatedRowHeight } from "./row-estimate";
 import { useShownItems } from "./shown-rows";
@@ -41,8 +42,9 @@ const PREFETCH_VIEWPORTS = 1.5;
  * virtual list's height changes each time a row is first measured (conversation-scroll.md).
  *
  * `startRoom` is the room above the first row, where the earlier page's failure line stands. The
- * room under the newest row, which the dock covers, is part of that row, so the virtualizer follows
- * a dock that grows as it follows the row.
+ * room under the newest row, which `dock` covers, is the list's own end padding (`useDockRoom`).
+ * Held by the newest row, it passed from row to row as each arrived: both rows counted it for a
+ * frame, so the view went that far past the end and came back (pli_7a1de43e).
  */
 export function useConversationList<W extends ShownWindow>(input: {
   scroller: RefObject<HTMLDivElement | null>;
@@ -50,6 +52,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   /** The items whose rows show nothing, now or once they are over. */
   over: ReadonlySet<string>;
   startRoom: number;
+  /** What floats over the list's end, such as the reply card. */
+  dock: RefObject<HTMLElement | null>;
   /** Shows the list at once, when the view continues one already on screen. */
   continues: boolean;
   /** Whether the view around the list still arrives, so a list placed now fades with it alone. */
@@ -84,6 +88,9 @@ export function useConversationList<W extends ShownWindow>(input: {
     },
     [shown, startsConversation],
   );
+  const [atEnd, setAtEnd] = useState(true);
+  const live = atEnd && !window.hasLater;
+  const endRoom = useDockRoom(input.dock, live);
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
@@ -97,6 +104,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     getItemKey,
     overscan: OVERSCAN_ROWS,
     paddingStart: input.startRoom,
+    paddingEnd: endRoom,
     anchorTo: "end",
     followOnAppend: true,
     scrollEndThreshold: END_PX,
@@ -107,7 +115,7 @@ export function useConversationList<W extends ShownWindow>(input: {
       return box === undefined ? measureElement(element, entry, instance) : box.blockSize;
     },
   });
-  const live = useAtEnd(scroller, virtualizer, input, window) && !window.hasLater;
+  useEdges(scroller, virtualizer, input, window, setAtEnd);
   const standsAt = useEffectEvent((atLive: boolean) => input.onLiveEnd(atLive));
   const readBack = window.readBack === true;
   useEffect(() => {
@@ -115,24 +123,24 @@ export function useConversationList<W extends ShownWindow>(input: {
   }, [live, readBack]);
   const follow = useJump(virtualizer, window.hasLater);
   const placed = usePlacement(virtualizer, count > 0, input.continues, input.arriving);
-  useEndInView(scroller, virtualizer, live);
+  useEndInView(scroller, virtualizer, live, endRoom);
   return { shown, behind, virtualizer, live, placed, follow };
 }
 
 /**
- * Whether the view rests at the list's end, heard at each scroll. Each scroll also asks for the
+ * Tells whether the view rests at the list's end, heard at each scroll. Each scroll also asks for the
  * page at either edge the view is within reach of. A page that lands can show no row, as one inside
  * a turn longer than a page, so the list asks again at each edge the window grows at; an edge the
  * window only dropped items from asks for nothing, so a window within reach of both edges does not
  * trade one edge's page for the other's without end (`grownEdges`).
  */
-function useAtEnd(
+function useEdges(
   scroller: RefObject<HTMLDivElement | null>,
   virtualizer: Virtualizer<HTMLDivElement, Element>,
   loaders: { onLoadEarlier: () => void; onLoadLater: () => void },
   window: ShownWindow,
-): boolean {
-  const [atEnd, setAtEnd] = useState(true);
+  onAtEnd: (atEnd: boolean) => void,
+): void {
   const load = useEffectEvent((element: HTMLElement, edges = BOTH_EDGES) => {
     const reach = element.clientHeight * PREFETCH_VIEWPORTS;
     // The place in the list's layout: the element itself lags it while the virtualizer holds a
@@ -146,12 +154,12 @@ function useAtEnd(
     const element = scroller.current;
     if (element === null) return;
     const scrolled = () => {
-      setAtEnd(standsAtEnd(element));
+      onAtEnd(standsAtEnd(element));
       load(element);
     };
     element.addEventListener("scroll", scrolled, { passive: true });
     return () => element.removeEventListener("scroll", scrolled);
-  }, [scroller]);
+  }, [scroller, onAtEnd]);
   const [grown, setGrown] = useState({ items: NO_ITEMS, edges: BOTH_EDGES });
   if (grown.items !== window.items)
     setGrown({ items: window.items, edges: grownEdges(grown.items, window.items) });
@@ -159,18 +167,19 @@ function useAtEnd(
     const element = scroller.current;
     if (element !== null) load(element, grown.edges);
   }, [scroller, grown.edges]);
-  return atEnd;
 }
 
 /**
- * Keeps the live end in view when the view's height changes, as when the window is resized: the
- * browser keeps the view's top, and the virtualizer follows its rows, not its view. It goes there in
- * the frame that resized the view, before that frame paints.
+ * Keeps the live end in view when the view's height changes, as when the window is resized, or when
+ * the room the dock covers does: the browser keeps the view's top, and the virtualizer follows its
+ * rows, not its view or its padding. It goes there in the frame of the change, before that frame
+ * paints.
  */
 function useEndInView(
   scroller: RefObject<HTMLDivElement | null>,
   virtualizer: Virtualizer<HTMLDivElement, Element>,
   live: boolean,
+  endRoom: number,
 ): void {
   const resized = useEffectEvent(() => {
     if (live) virtualizer.scrollToEnd();
@@ -182,6 +191,7 @@ function useEndInView(
     observer.observe(element);
     return () => observer.disconnect();
   }, [scroller]);
+  useLayoutEffect(() => resized(), [endRoom]);
 }
 
 /** Both edges of the window. */

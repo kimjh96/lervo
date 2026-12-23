@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
@@ -93,6 +93,35 @@ describe("delivery scope", () => {
     // A literal path covers itself and what is below it, never a sibling sharing its prefix.
     expect(knowledgeGlobMatch("apps/cli", "apps/cli/src/a.ts")).not.toBeNull();
     expect(knowledgeGlobMatch("apps/cli", "apps/cli-two/a.ts")).toBeNull();
+  });
+
+  it("compiles a glob only when the text before its first wildcard can match", () => {
+    // Each tool call compares every kept memory's paths, so a compile for each one that names
+    // another folder made the call slower with every memory kept.
+    const compiled: string[] = [];
+    vi.stubGlobal(
+      "RegExp",
+      new Proxy(RegExp, {
+        construct(target, args: [string, string]) {
+          compiled.push(args[0]);
+          return new target(...args);
+        },
+      }),
+    );
+    try {
+      const path = "apps/cli/src/a.ts";
+      for (let index = 0; index < 100; index += 1) {
+        expect(knowledgeGlobMatch(`packages/kept-${index}/**`, path)).toBeNull();
+        expect(knowledgeGlobMatch(`packages/kept-${index}/a.ts`, path)).toBeNull();
+        expect(knowledgeGlobMatch(`docs/kept-${index}/`, path)).toBeNull();
+      }
+      expect(compiled).toEqual([]);
+      expect(knowledgeGlobMatch("apps/*/src/**", path)).not.toBeNull();
+      expect(knowledgeGlobMatch("**/a.ts", path)).not.toBeNull();
+      expect(compiled).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("brings a rule narrowed to edit at prompts and writes, never at reads, the start, or other actions", () => {

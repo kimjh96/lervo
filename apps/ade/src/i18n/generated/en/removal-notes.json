@@ -150,7 +150,7 @@
   "start.unreadFolders.workspace_members_unknown": [
     {
       "type": 0,
-      "value": "A removal may have left agents' folders on disk, but Lervo no longer has the records that name them. To look for them, run git worktree list in the project. ("
+      "value": "A removal may have left agents' folders on disk, but Lervo may no longer have the records that name them. To look for them, run git worktree list in the project. ("
     },
     {
       "type": 1,

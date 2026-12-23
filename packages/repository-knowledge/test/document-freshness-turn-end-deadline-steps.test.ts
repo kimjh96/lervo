@@ -12,6 +12,8 @@ const steps = vi.hoisted(() => ({
   started: [] as string[],
   passAfter: null as string | null,
   passed: false,
+  /** The step that fails for a reason other than the bound. */
+  failAt: null as string | null,
   /** A confirmation the stored sets return, so the turn end hashes a document after reading them. */
   confirmedAt: "",
 }));
@@ -66,6 +68,7 @@ function step<Arguments extends unknown[], Result>(
   };
   return (...args) => {
     steps.started.push(name);
+    if (steps.failAt === name) throw new Error(`${name} failed`);
     const result = run(...args);
     if (result instanceof Promise) return result.finally(finish) as Result;
     finish();
@@ -77,7 +80,7 @@ const { refreshRelationWeb } = await import("../src/relation-web-refresh.js");
 const { readRelationWebStore, RELATION_WEB_STATE_PATH } =
   await import("../src/relation-web-store.js");
 const { readDocumentFreshnessUncheckedChanges } =
-  await import("../src/document-freshness-suspicion-store.js");
+  await import("../src/document-freshness-unchecked-store.js");
 const { checkDocumentFreshnessAtTurnEnd } = await import("../src/document-freshness-turn-end.js");
 
 const roots: string[] = [];
@@ -87,8 +90,17 @@ afterEach(async () => {
 });
 
 const ORDER = ["web", "policy", "headers", "sets", "hash"] as const;
+/** The step the unchecked record names when the bound passes after each mocked step. */
+const FAILED_STEP = {
+  web: "relation_web",
+  policy: "policy",
+  headers: "headers",
+  sets: "suspicion_sets",
+  hash: "judgment",
+} as const;
 
-it("starts no later step and records no set once the bound passes after any step (pli_0112a7d7)", async () => {
+/** A turn that changed `src/runtime.ts`, which two documents name, and its recording turn end. */
+async function changedTurn() {
   const root = await mkdtemp(join(tmpdir(), "lervo-turn-end-steps-"));
   roots.push(root);
   const git = (...args: string[]) =>
@@ -126,6 +138,7 @@ it("starts no later step and records no set once the bound passes after any step
         headRevision: head,
         authoredPaths: ["src/runtime.ts"],
         createdCommits: [head],
+        commitStarts: [],
       },
       turnStartedAt,
       sessionDigest: "sha256:session",
@@ -136,7 +149,11 @@ it("starts no later step and records no set once the bound passes after any step
       deadlineAt: frozen + 1_000,
     });
   const uncheckedPath = resolve(root, ".lervo/state/knowledge/freshness-suspicions/unchecked.json");
+  return { root, base, head, turnEnd, uncheckedPath };
+}
 
+it("starts no later step and records no set once the bound passes after any step (pli_0112a7d7)", async () => {
+  const { root, base, head, turnEnd, uncheckedPath } = await changedTurn();
   for (const passAfter of [null, ...ORDER]) {
     await rm(uncheckedPath, { force: true });
     steps.started = [];
@@ -154,9 +171,14 @@ it("starts no later step and records no set once the bound passes after any step
       step,
     ).toBe(passAfter === null ? base : head);
     expect(
-      (await readDocumentFreshnessUncheckedChanges(root)).map((change) => change.reasonCode),
+      (await readDocumentFreshnessUncheckedChanges(root)).map((change) => [
+        change.reasonCode,
+        change.failedStep,
+      ]),
       step,
-    ).toEqual(["deadline_exceeded"]);
+    ).toEqual([
+      ["deadline_exceeded", passAfter === null ? "before_check" : FAILED_STEP[passAfter]],
+    ]);
   }
 
   // Within the bound, every step runs in this order and the turn end records its set.
@@ -167,4 +189,26 @@ it("starts no later step and records no set once the bound passes after any step
   expect(steps.started.slice(0, ORDER.length)).toEqual([...ORDER]);
   expect(steps.started).toContain("record");
   expect(readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH))?.observedRevision).toBe(head);
+});
+
+it("comes back unchecked, with the step and checkout, when a step fails (pli_c414a75e)", async () => {
+  const { root, turnEnd, uncheckedPath } = await changedTurn();
+  steps.passAfter = null;
+  steps.passed = false;
+  for (const failAt of ["web", "sets", "hash"] as const) {
+    await rm(uncheckedPath, { force: true });
+    steps.failAt = failAt;
+    expect(await turnEnd(), failAt).toMatchObject({
+      status: "unchecked",
+      reasonCode: "check_failed",
+    });
+    steps.failAt = null;
+    expect(await readDocumentFreshnessUncheckedChanges(root), failAt).toMatchObject([
+      {
+        reasonCode: "check_failed",
+        failedStep: FAILED_STEP[failAt],
+        checkoutDigest: "sha256:checkout",
+      },
+    ]);
+  }
 });

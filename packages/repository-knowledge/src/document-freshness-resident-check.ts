@@ -18,12 +18,14 @@ import {
   type DocumentFreshnessSuspicionSetV1,
 } from "./document-freshness-suspicion-queue.js";
 import {
-  clearDocumentFreshnessUncheckedChanges,
   readDocumentFreshnessSuspicionSets,
-  readDocumentFreshnessUncheckedChanges,
   recordDocumentFreshnessSuspicionSet,
-  recordDocumentFreshnessUncheckedChange,
 } from "./document-freshness-suspicion-store.js";
+import {
+  clearDocumentFreshnessUncheckedChanges,
+  readDocumentFreshnessUncheckedChanges,
+  recordDocumentFreshnessUncheckedChange,
+} from "./document-freshness-unchecked-store.js";
 import {
   documentFreshnessSuspicionsFor,
   type DocumentFreshnessSuspicion,

@@ -253,6 +253,47 @@ it.runIf(defaultRepositoryChangeWatchMode(process.platform) === "recursive")(
   30_000,
 );
 
+// The default where native recursive watching is missing, run on every host. Only a refresh opens a
+// watch on a directory made after startup, so this fails when a change no longer schedules one.
+it("follows directories made, moved, and removed after startup (directories)", async () => {
+  const root = await temporaryDirectory("lervo-watch-");
+  let stop: (() => void) | undefined;
+  try {
+    await execute("git", ["-C", root, "init"]);
+    await writeFile(join(root, "tracked.ts"), "first");
+    const notify = vi.fn();
+    const failed = vi.fn();
+    stop = await watchRepositoryChanges(root, notify, failed, { watchMode: "directories" });
+    await expectNotified(notify, join(root, "tracked.ts"));
+    const expectWatched = (directory: string, expected: boolean) =>
+      vi.waitFor(() => expect(watched.has(directory)).toBe(expected), { timeout: 10_000 });
+
+    await mkdir(join(root, "made/inner"), { recursive: true });
+    await writeFile(join(root, "made/inner/file.ts"), "first");
+    await expectWatched(join(root, "made/inner"), true);
+    notify.mockClear();
+    await expectNotified(notify, join(root, "made/inner/file.ts"));
+
+    await rename(join(root, "made"), join(root, "moved"));
+    await expectWatched(join(root, "moved/inner"), true);
+    await expectWatched(join(root, "made/inner"), false);
+    notify.mockClear();
+    await expectNotified(notify, join(root, "moved/inner/file.ts"));
+
+    await rm(join(root, "moved"), { recursive: true });
+    await expectWatched(join(root, "moved/inner"), false);
+    await mkdir(join(root, "fresh/inner"), { recursive: true });
+    await writeFile(join(root, "fresh/inner/file.ts"), "first");
+    await expectWatched(join(root, "fresh/inner"), true);
+    notify.mockClear();
+    await expectNotified(notify, join(root, "fresh/inner/file.ts"));
+    expect(failed).not.toHaveBeenCalled();
+  } finally {
+    stop?.();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
 it("watches a linked worktree and its outside common Git directory once each", async () => {
   const { main, linked, commonDirectory } = await linkedWorktree();
   let stop: (() => void) | undefined;

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readlinkSync } from "node:fs";
 import { mkdir, mkdtemp, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +11,7 @@ import {
   RELATION_WEB_STATE_PATH,
   writeRelationWebStore,
 } from "../../../packages/repository-knowledge/src/relation-web-store.js";
-import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
+import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
 import { buildRelationWeb } from "../../../packages/repository-knowledge/src/relation-web.js";
 
 import { runKnowledgeCommand } from "../src/knowledge-command.js";
@@ -227,6 +227,41 @@ describe("ADR-0716 commit gate in the CLI", () => {
     });
     expect(notice).toContain("(deadline_exceeded)");
     expect(listed).toBe(false);
+  });
+
+  it("names the commit HEAD was on in a miss, also from a linked worktree's hook (pli_a46381fb)", async () => {
+    const root = await stagedCodeChange();
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+    const linked = resolve(root, "../", `${basename(root)}-linked`);
+    roots.push(linked);
+    const first = git("rev-parse", "HEAD");
+    git("worktree", "add", "-q", "-b", "side", linked);
+    git("commit", "-q", "-m", "chore: go on");
+    const second = git("rev-parse", "HEAD");
+    const miss = (workingDirectory: string) =>
+      freshnessNoticeAtCommit({
+        workingDirectory,
+        now: new Date(),
+        listPaths: () => Promise.reject(new Error("no listing")),
+      });
+    await miss(root);
+    // Git names its directory to a hook of a linked worktree.
+    vi.stubEnv(
+      "GIT_DIR",
+      execFileSync("git", ["-C", linked, "rev-parse", "--absolute-git-dir"], {
+        encoding: "utf8",
+      }).trim(),
+    );
+    try {
+      await miss(linked);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    // This project is not registered on the host, so the linked worktree keeps its own record.
+    const starts = async (checkout: string) =>
+      (await readDocumentFreshnessUncheckedChanges(checkout)).map((item) => item.baseRevision);
+    expect([await starts(root), await starts(linked)]).toEqual([[second], [first]]);
   });
 
   it("lists the staged paths when less than a second is left", async () => {

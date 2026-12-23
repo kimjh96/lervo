@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { documentFreshnessLineHash } from "./document-freshness-commit-check.js";
+import { documentFreshnessCheckoutDigest } from "./document-freshness-kind.js";
 import {
   openDocumentFreshnessSuspicions,
   type DocumentFreshnessSuspicionSettlement,
@@ -12,8 +13,8 @@ import {
   readDocumentFreshnessSuspicionSets,
   recordDocumentFreshnessSuspicionSet,
   settleDocumentFreshnessSuspicion,
-  type DocumentFreshnessUncheckedChange,
 } from "./document-freshness-suspicion-store.js";
+import { type DocumentFreshnessUncheckedChange } from "./document-freshness-unchecked-store.js";
 import type { DocumentFreshnessSuspicion } from "./document-freshness-suspicion.js";
 import {
   checkDocumentFreshnessAtTurnEnd,
@@ -66,9 +67,11 @@ export async function confirmDocumentFreshnessSuspicion(input: {
   now: Date;
 }): Promise<DocumentFreshnessConfirmation> {
   const stateRoot = input.stateRoot ?? input.root;
-  const open = (await listOpenDocumentFreshnessSuspicions(stateRoot)).find(
-    (item) => item.document.documentPath === input.documentPath,
-  );
+  const checkoutDigest = documentFreshnessCheckoutDigest(input.root);
+  const open = openDocumentFreshnessSuspicions(
+    await readDocumentFreshnessSuspicionSets(stateRoot),
+    checkoutDigest,
+  ).find((item) => item.document.documentPath === input.documentPath);
   if (open === undefined) return confirmTurnSuspicion(input, stateRoot);
   const confirmation = await confirmationOf(input, open.document);
   if (confirmation === null) return { status: "document_missing" };
@@ -77,6 +80,7 @@ export async function confirmDocumentFreshnessSuspicion(input: {
     input.now,
     input.documentPath,
     confirmation,
+    checkoutDigest,
   );
   return settled === null
     ? { status: "not_suspect" }
