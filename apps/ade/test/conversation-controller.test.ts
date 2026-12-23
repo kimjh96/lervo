@@ -881,7 +881,7 @@ describe("the conversation controller", () => {
       const stop = useConversationStore.subscribe((state) => arrived.push(...state.arrived));
       const controller = new ConversationController(
         host.client,
-        { workspaceId: "wsp_1", sessionId: "ses_new" },
+        { workspaceId: "wsp_1", sessionId: "ses_new", pagesNameSequence: () => true },
         () => undefined,
         windows,
       );
