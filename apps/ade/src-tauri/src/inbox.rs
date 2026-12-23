@@ -113,6 +113,17 @@ mod tests {
     }
 
     #[test]
+    fn a_confirming_take_asked_again_lets_go_nothing_more() {
+        let inbox = Inbox::default();
+        inbox.open(1);
+        inbox.put(1, json!("a"));
+        inbox.put(1, json!("b"));
+        inbox.put(1, json!("c"));
+        assert_eq!(inbox.take(1, 1), [json!("b"), json!("c")]);
+        assert_eq!(inbox.take(1, 1), [json!("b"), json!("c")]);
+    }
+
+    #[test]
     fn a_replaced_connection_neither_adds_nor_takes() {
         let inbox = Inbox::default();
         inbox.open(1);
