@@ -66,6 +66,8 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
   conversationId?: string | null;
   now: Date;
   session?: (current: TerminalKnowledgeSession) => TerminalKnowledgeSession;
+  /** Told the store's newest sequence once it is open, before this delivery records anything. */
+  opened?: (knowledgeSeq: number) => void;
   /** The provider transcript, where the observer later checks what reached the model. */
   transcriptPath?: string;
   enforcement?: TerminalKnowledgeEnforcementInput;
@@ -178,6 +180,8 @@ export async function deliverTerminalKnowledge(
     // call's actions and writes as unchecked (pli_c15a8772).
     const opened = await step("open_store", () => openKnowledgeStoreStorage(input.evidenceRoot));
     storage = opened;
+    const seq = opened.events.latestSeq?.();
+    if (seq !== undefined) input.opened?.(seq ?? 0);
     const rules = await step("rules", () =>
       readDeliverableKnowledgeRules(opened, input.executionRoot, sha256(input.providerSessionId)),
     );

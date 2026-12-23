@@ -5,6 +5,10 @@ import {
   type TerminalTurnCoverage,
 } from "@lervo/schemas";
 import { terminalStageCoverage } from "./terminal-stage-coverage.js";
+import {
+  terminalTurnKnowledgeUse,
+  type TerminalRuleUseReader,
+} from "./terminal-turn-knowledge-use.js";
 import { collectEventsOfTypesBounded, type EventStore } from "@lervo/storage-contract";
 
 import { DiagnosticsError } from "./types.js";
@@ -275,6 +279,8 @@ export function createTerminalCoverageReport(input: {
   events: EventStore;
   provider?: "codex" | "claude";
   limit?: number;
+  /** Reads each turn's rule records; without it the report says nothing of injected or used. */
+  ruleUse?: TerminalRuleUseReader;
 }): TerminalCoverageReport {
   const limit = input.limit ?? 20;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
@@ -289,11 +295,19 @@ export function createTerminalCoverageReport(input: {
     )
     .sort((left, right) => right.seq - left.seq)
     .slice(0, limit);
+  const knowledgeUse =
+    input.ruleUse === undefined ? null : terminalTurnKnowledgeUse(contexts, events, input.ruleUse);
   const report: TerminalCoverageReport = {
     schemaVersion: 1,
     reportKind: "unmanaged_terminal_context",
     projectId: input.projectId,
-    reports: contexts.map((context) => reportForContext(context, events)),
+    reports: contexts.map((context) => {
+      const use = knowledgeUse?.get(context.eventId);
+      return {
+        ...reportForContext(context, events),
+        ...(use === undefined ? {} : { knowledgeUse: use }),
+      };
+    }),
   };
   const validation = validateSchema("terminalCoverageReport", report);
   if (!validation.valid)
