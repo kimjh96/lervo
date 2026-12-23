@@ -50,9 +50,9 @@ export class RoomMembers {
      * Whether the session host knows `follows`, so a lane receives a member's items without
      * keeping its provider running. An older session host keeps it running while the lane shows.
      */
-    private readonly follows = false,
+    private readonly follows: boolean,
     /** Whether the session host reached now can name a page's sequence. */
-    pagesNameSequence: () => boolean = () => false,
+    pagesNameSequence: () => boolean,
   ) {
     this.pages = new PageReader(client, pagesNameSequence);
     useRoomStore.setState({ leadAgentId, members: {}, unrouted: null });

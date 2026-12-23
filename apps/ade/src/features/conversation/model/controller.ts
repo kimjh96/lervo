@@ -50,7 +50,7 @@ export interface SessionTarget {
    */
   readonly running?: boolean;
   /** Whether the session host reached now can name a page's sequence; without it, none is asked. */
-  readonly pagesNameSequence?: () => boolean;
+  readonly pagesNameSequence: () => boolean;
 }
 
 /** The windows of conversations closed recently, shared by every controller. */
@@ -102,8 +102,7 @@ export class ConversationController implements ConversationSource {
         return { window, grownAt: Object.fromEntries(arrived) };
       });
     }, nextFrame);
-    const namesSequence = target.pagesNameSequence ?? (() => false);
-    this.pages = new PageReader(client, namesSequence, () => this.deltas.release());
+    this.pages = new PageReader(client, target.pagesNameSequence, () => this.deltas.release());
   }
 
   /**
