@@ -16,6 +16,7 @@ export interface RawCommandResult {
 function commandEnvironment(
   command: VerificationCommand,
   source: Readonly<Record<string, string | undefined>>,
+  runnerVariables: Readonly<Record<string, string>>,
 ): NodeJS.ProcessEnv {
   const result: NodeJS.ProcessEnv = {};
   for (const name of ["PATH", "Path"]) {
@@ -24,7 +25,7 @@ function commandEnvironment(
   for (const name of command.environmentVariableNames) {
     if (source[name] !== undefined) result[name] = source[name];
   }
-  return result;
+  return { ...result, ...runnerVariables };
 }
 
 function killProcessTree(child: ChildProcess): void {
@@ -45,6 +46,7 @@ export async function executeVerificationCommand(input: {
   signal?: AbortSignal;
   now: () => Date;
   environment: Readonly<Record<string, string | undefined>>;
+  runnerVariables: Readonly<Record<string, string>>;
 }): Promise<RawCommandResult> {
   const startedAt = input.now();
   const monotonicStart = performance.now();
@@ -54,7 +56,7 @@ export async function executeVerificationCommand(input: {
       child = spawn(input.command.executable, input.command.arguments, {
         cwd: input.cwd,
         detached: process.platform !== "win32",
-        env: commandEnvironment(input.command, input.environment),
+        env: commandEnvironment(input.command, input.environment, input.runnerVariables),
         shell: false,
         stdio: ["ignore", "pipe", "pipe"],
       });

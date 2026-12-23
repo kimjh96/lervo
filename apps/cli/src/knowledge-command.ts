@@ -14,7 +14,10 @@ import { runKnowledgeMaterializationRecovery } from "./knowledge-materialization
 import { runKnowledgeStructure } from "./knowledge-structure-command.js";
 import { runKnowledgeFreshness } from "./knowledge-freshness-command.js";
 import { writeCommandError } from "./command-error-output.js";
-import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
+import {
+  enclosingKnowledgeTransaction,
+  foregroundKnowledgeMaterializationSettlement,
+} from "./knowledge-materialization-wait.js";
 import { runKnowledgeMigration } from "./knowledge-migration-command.js";
 import { runKnowledgeRuleViolations } from "./knowledge-rule-violations-command.js";
 import {
@@ -83,13 +86,15 @@ export async function runKnowledgeCommand(
   > = {},
 ): Promise<number> {
   const subcommand = args[0];
+  let insideTransaction = false;
   if (subcommand !== undefined && !SELF_SETTLING_SUBCOMMANDS.has(subcommand)) {
     try {
-      await foregroundKnowledgeMaterializationSettlement({
+      const settlement = foregroundKnowledgeMaterializationSettlement({
         repositoryRoot: knowledgeCommandRoot(args, io.cwd),
         io,
         timing: services.knowledgeMaterializationWait,
-      }).settle();
+      });
+      insideTransaction = (await settlement.settle()) === "enclosed";
     } catch (error) {
       writeCommandError(io, error, { json: args.includes("--json") });
       return 1;
@@ -126,7 +131,12 @@ export async function runKnowledgeCommand(
       json = parsed.values.json === true;
       const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
       const supplementalSources = await collectLocalKnowledgeSources(repositoryRoot);
-      const linted = await lintRepositoryKnowledge(repositoryRoot, { supplementalSources });
+      // The suite that verifies an effect reads the repository as that open transaction left it.
+      const enclosing = insideTransaction ? enclosingKnowledgeTransaction() : null;
+      const linted = await lintRepositoryKnowledge(repositoryRoot, {
+        supplementalSources,
+        ...(enclosing === null ? {} : { allowTransactionPlanId: enclosing }),
+      });
       // ADR-0687 authority precedence: compared only where this host has the project's store.
       const authority = await lintKnowledgeAuthorityAgreement(repositoryRoot);
       const result = {

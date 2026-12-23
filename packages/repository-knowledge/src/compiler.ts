@@ -27,7 +27,10 @@ import type {
 import { RepositoryKnowledgeError } from "./types.js";
 import { documentConceptId, documentConceptTitle, isConceptDocument } from "./document-concepts.js";
 import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "./concept-registry-read.js";
-import { assertNoKnowledgeMaterializationTransaction } from "./materialization-owner.js";
+import {
+  assertNoKnowledgeMaterializationTransaction,
+  type EnclosingKnowledgeTransaction,
+} from "./materialization-owner.js";
 import { summarizeRepositoryAgentArtifacts } from "./agent-artifact-summary.js";
 import {
   repositoryPublicationMessages,
@@ -1154,7 +1157,9 @@ export async function createKnowledgeMigrationPlanForScan(input: {
 async function configuredRepositoryKnowledgeScan(
   repositoryRoot: string,
   options: RepositoryKnowledgeScanOptions &
-    RepositoryKnowledgePreparedScanOptions & { allowTransactionPlanId?: string } = {},
+    RepositoryKnowledgePreparedScanOptions & {
+      allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
+    } = {},
 ): Promise<{
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
   policy: Awaited<ReturnType<typeof loadRepositoryKnowledgePolicy>>;
@@ -1195,7 +1200,9 @@ async function configuredRepositoryKnowledgeScan(
 export async function scanConfiguredRepositoryKnowledge(
   repositoryRoot: string,
   options: RepositoryKnowledgeScanOptions &
-    RepositoryKnowledgePreparedScanOptions & { allowTransactionPlanId?: string } = {},
+    RepositoryKnowledgePreparedScanOptions & {
+      allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
+    } = {},
 ): Promise<{
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
   policy: Awaited<ReturnType<typeof loadRepositoryKnowledgePolicy>>;

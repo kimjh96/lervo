@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ce0851b0add8a3ecb4b0413f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge maintenance no longer stops when a repository's own check runs lervo knowledge lint: the check no longer waits for the change it verifies, and a stopped stage names its cause."

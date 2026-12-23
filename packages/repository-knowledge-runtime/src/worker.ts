@@ -52,8 +52,7 @@ const yieldedToUpgrade = {
 } as const;
 import { compactConvergenceWorkforce } from "./workforce-retention.js";
 import { compactConvergenceWorkspaces } from "./workspace-retention.js";
-import { withLintFailureStatus } from "./stage-lint-failure.js";
-import { withVerificationFailureStatus } from "./verification-failure-status.js";
+import { withStopCauseStatus } from "./stage-failure-cause.js";
 import { workerCycleBoundaries } from "./worker-cycle-boundaries.js";
 import { convergenceStageTurn } from "./convergence-stage-turn.js";
 import { convergenceStageAdmitted } from "./stage-admission-wait.js";
@@ -376,14 +375,12 @@ async function runKnowledgeWorkerCycle(
   if (result.status === "busy" || result.result === MATERIALIZATION_BUSY)
     return { status: "busy", ...kept };
   if (result.result === YIELDED_TO_UPGRADE) return { ...yieldedToUpgrade, ...kept };
-  // ADR-0562 section 3: the recorded stop names the failed verification command.
+  // ADR-0562 section 3: the recorded stop names its cause, such as the failed verification command.
   const convergence = result.result.convergence;
   await recordMaintenanceObservation({
     root,
     projectId: input.storage.manifest.projectId,
-    status: await withVerificationFailureStatus(input.storage, convergence)
-      .then((status) => withLintFailureStatus(input.storage, status))
-      .catch(() => convergence),
+    status: await withStopCauseStatus(input.storage, convergence).catch(() => convergence),
     owner,
     source: "worker",
   });
