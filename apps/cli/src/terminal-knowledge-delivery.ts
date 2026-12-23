@@ -40,6 +40,7 @@ import {
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
+import { writesByHeldRules } from "./terminal-held-rules.js";
 import { appendCallWrites } from "./terminal-turn-rules-record.js";
 import type { TerminalCallRoom } from "./terminal-call-selection.js";
 import { answerCallSteps } from "./terminal-call-steps.js";
@@ -144,6 +145,7 @@ async function shellWrites(
       rules: each,
       memory: each,
     })),
+    found: [],
     written: null,
     uncheckedCommit: false,
     after: (kept) => kept,
@@ -195,8 +197,8 @@ export async function deliverTerminalKnowledge(
     );
     const shell = await step("shell_writes", () => shellWrites(input, triggers, adjusted, rules));
     const calls = shell.steps.flatMap((each) => (each.memory === null ? [] : [each.rules]));
-    const found = shell.written === null ? [] : [shell.written];
-    let session = withSessionEnforcementState(adjusted, rules, [...calls, ...found]);
+    const written = shell.written === null ? [] : [shell.written];
+    let session = withSessionEnforcementState(adjusted, rules, [...calls, ...written]);
     const starts = input.calls.some((call) => call.kind === "session_start");
     // ADR-0853: after a start the context holds no earlier answer, so the next ending is recorded.
     if (starts) session = withoutRecordedEnding(session);
@@ -261,7 +263,7 @@ export async function deliverTerminalKnowledge(
     session = await step("record_ending", () => recordEnding(session, denied ? "deny" : "context"));
     session = shell.after(session, {
       denied,
-      writtenRulesLeft: found.length > 0 && answered?.writtenRulesGiven !== true,
+      writtenRulesLeft: written.length > 0 && answered?.writtenRulesGiven !== true,
     });
     // pli_c15a8772: past the deadline the hook counts the call's writes as unchecked instead. A
     // held call writes nothing, but what an earlier command wrote is written all the same.
@@ -269,8 +271,9 @@ export async function deliverTerminalKnowledge(
       await step("call_writes", () =>
         appendCallWrites(input, {
           ...rules,
-          triggers: denied ? found : [...calls, ...found],
+          triggers: denied ? [] : calls,
           delivered: adjusted.delivered,
+          found: writesByHeldRules(shell.found, adjusted),
           uncheckedCommit: shell.uncheckedCommit && !denied,
         }),
       );

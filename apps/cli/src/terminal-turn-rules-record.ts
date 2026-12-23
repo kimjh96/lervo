@@ -21,6 +21,7 @@ import {
   type KnowledgeTurnRulesChecked,
 } from "@lervo/repository-knowledge-runtime";
 
+import type { WritesUnderRules } from "./terminal-held-rules.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import {
@@ -34,6 +35,7 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 import {
   checkedWriteLine,
   endedTurnRecord,
+  foundWriteLines,
   parseTurnWriteLine,
   uncheckedWriteLine,
   type TurnWriteLine,
@@ -141,8 +143,9 @@ async function endRunningFile(
 }
 
 /**
- * Appends the writes one answered call accounts for, its own and those found in the checkout: judged against `judged.delivered`,
- * the set before this call's answer, since the call was written before the model read the answer.
+ * Appends the writes one answered call accounts for. Its own are judged against `judged.delivered`,
+ * the set before this call's answer, since the call was written before the model read the answer;
+ * those `found` in the checkout against what the session held when each was written (ADR-0908).
  * `uncheckedCommit` counts one more, for a commit of files Lervo could not look at. A call that ran
  * without a check is counted by `countUncheckedWrites`. A line that cannot be written is lost.
  */
@@ -159,11 +162,13 @@ export async function appendCallWrites(
     version: number;
     triggers: readonly KnowledgeDeliveryTrigger[];
     delivered: Readonly<Record<string, string>>;
+    found: readonly WritesUnderRules[];
     uncheckedCommit: boolean;
   },
 ): Promise<void> {
   const lines = [
     checkedWriteLine({ ...input, ...judged, adapter: input.provider }),
+    ...foundWriteLines({ ...input, ...judged, adapter: input.provider }),
     judged.uncheckedCommit ? oneUncheckedWrite(input) : null,
   ];
   for (const line of lines)
@@ -213,7 +218,14 @@ export async function startPromptTurn(input: {
   reset: boolean;
   now: Date;
 }): Promise<void> {
-  const { writtenPaths, everyReplyRecorded, unprovenWrites, ...next } = input.current;
+  const {
+    writtenPaths,
+    everyReplyRecorded,
+    unprovenWrites,
+    heldBefore: _goesWithUnproven,
+    writtenRulesDue,
+    ...next
+  } = input.current;
   if (unprovenWrites !== undefined)
     await appendTurnWriteLine(
       input.evidenceRoot,
@@ -222,7 +234,7 @@ export async function startPromptTurn(input: {
       oneUncheckedWrite(input),
     ).catch(() => undefined);
   await endTurnRuleChecks({ ...input, endedBy: "next_prompt" }).catch(() => undefined);
-  const ended = [writtenPaths, everyReplyRecorded, unprovenWrites];
+  const ended = [writtenPaths, everyReplyRecorded, unprovenWrites, writtenRulesDue];
   if (ended.every((field) => field === undefined) && !input.reset) return;
   await writeTerminalKnowledgeSession(
     input.evidenceRoot,
