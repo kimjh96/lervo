@@ -19,7 +19,7 @@ function duration(milliseconds: number): string {
 export function convergenceRecovery(
   status: Pick<
     KnowledgeConvergenceStatus,
-    "retry" | "recoveryCommand" | "verificationFailure" | "lintFailure"
+    "retry" | "recoveryCommand" | "verificationFailure" | "lintFailure" | "failureCause"
   > & {
     reason?: KnowledgeConvergenceStatus["reason"];
   },
@@ -43,5 +43,7 @@ export function convergenceRecovery(
   if (lint !== undefined)
     return `lint ${lint.code} at ${lint.path}${(status.lintFailure?.length ?? 0) > 1 ? ` and ${status.lintFailure!.length - 1} more` : ""}; it reruns when that file or the knowledge list changes (lervo knowledge refresh rebuilds the list)`;
   if (status.recoveryCommand) return `inspect ${status.recoveryCommand}`;
+  const cause = status.failureCause?.code ?? status.failureCause?.name;
+  if (cause) return `none recorded; caused by ${cause} (lervo knowledge convergence status)`;
   return "none recorded (lervo knowledge convergence status)";
 }

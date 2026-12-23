@@ -366,3 +366,15 @@ it("lets the nearest declaring cause decide in the chains the real readers throw
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it("names what a failed apply wraps, never its message", () => {
+  const applied = (cause?: Error) =>
+    Object.assign(new Error("apply"), { code: "knowledge_apply_failed", ...(cause && { cause }) });
+  const cause = Object.assign(new Error("private /path detail"), { code: "ENOSPC" });
+  const record = failureRecord("knowledge_apply_failed", applied(cause));
+  expect(record).toMatchObject({ cause: { code: "ENOSPC", name: "Error" } });
+  expect(JSON.stringify(record)).not.toContain("private");
+  expect(failureRecord("knowledge_apply_failed", applied())).toMatchObject({
+    cause: { code: null, name: null },
+  });
+});

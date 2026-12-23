@@ -1,4 +1,4 @@
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,18 +9,26 @@ import {
   type WorkAgent,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TurnWords, type PersistWords } from "../src/work-room-words.js";
+import { StepTimes } from "../src/work-step-times.js";
+import { TURN_END_STEPS } from "../src/work-turn-end-cost.js";
 import {
   EXCHANGE_CHARACTERS,
   KEPT_EXCHANGES,
   keepWorkWords,
   persistWorkWords,
   readWorkWords,
+  removeOldWorkWords,
   WORDS_FILE_BYTES,
   wordsFile,
 } from "../src/work-words-store.js";
+
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof import("node:fs/promises")>();
+  return { ...real, stat: vi.fn(real.stat) };
+});
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -98,21 +106,26 @@ describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
       called: new Map(),
       reached: new Map(),
     } as unknown as WorkLedger;
+    let ms = 0;
+    const steps = new StepTimes(TURN_END_STEPS, () => new Date(ms).toISOString());
     const words = new TurnWords(async (input) => {
       seen.push(input);
+      ms += 40;
       throw new Error("disk full");
     });
     const saved = await words.saved(
       { ledger: async () => ledger },
       { root: "/repo", agent: bora },
       "Found a problem: the cap evicts.",
-      "whole" as never,
+      "whole",
+      steps,
       async () => ({ changed: [item] }),
     );
     expect(saved).toEqual({ changed: [item] });
     expect(seen).toEqual([
       { ledger, agent: bora, itemIds: [item], text: "Found a problem: the cap evicts." },
     ]);
+    expect(steps.read().words).toBe(40);
   });
 
   it("keeps long Korean exchanges readable: the oldest leave until the file fits a read", async () => {
@@ -158,6 +171,52 @@ describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
     const kept = await readWorkWords(item, at);
     expect(kept.length).toBeGreaterThan(0);
     expect(kept.at(-1)!.revision).toBe(5);
+  });
+});
+
+describe("words nothing touched for 30 days (pli_8dca1c5b)", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const NOW = Date.parse("2026-12-24T00:00:00.000Z");
+  const aged = async (at: string, name: string, days: number) => {
+    await writeFile(join(at, name), "{}");
+    const time = new Date(NOW - days * DAY);
+    await utimes(join(at, name), time, time);
+  };
+
+  it("removes them, counts them, and keeps the rest", async () => {
+    const at = await directory();
+    await aged(at, "old.json", 31);
+    await aged(at, "recent.json", 29);
+    expect(await removeOldWorkWords(NOW, at)).toBe(1);
+    expect(await readdir(at)).toEqual(["recent.json"]);
+  });
+
+  it("leaves words a turn's end kept between its two looks at the file (pli_81646af6)", async () => {
+    const at = await directory();
+    await aged(at, `${item}.json`, 31);
+    vi.mocked(stat).mockImplementationOnce(async (path) => {
+      const old = await lstat(path);
+      await keepWorkWords([item], () => exchange(3, "kept meanwhile"), at);
+      return old;
+    });
+    expect(await removeOldWorkWords(NOW, at)).toBe(0);
+    expect(await readWorkWords(item, at)).toMatchObject([{ text: "kept meanwhile" }]);
+  });
+
+  it("removes nothing where no words were ever kept, and fails on a folder it cannot read", async () => {
+    const at = await directory();
+    expect(await removeOldWorkWords(NOW, join(at, "none"))).toBe(0);
+    await writeFile(join(at, "file"), "");
+    await expect(removeOldWorkWords(NOW, join(at, "file"))).rejects.toThrow("ENOTDIR");
+  });
+
+  it("is no part of keeping a turn's words, which reads only the records it keeps", async () => {
+    const at = await directory();
+    const other = "pli_00000000000000000000000f.json";
+    await writeFile(join(at, other), "{}");
+    await utimes(join(at, other), new Date(0), new Date(0));
+    await keepWorkWords([item], () => exchange(1, "finding"), at);
+    expect((await readdir(at)).toSorted()).toEqual([other, `${item}.json`]);
   });
 });
 

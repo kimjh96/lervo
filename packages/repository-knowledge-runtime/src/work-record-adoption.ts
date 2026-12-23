@@ -179,6 +179,15 @@ function writeAdopted(
   });
 }
 
+/**
+ * Whether a move of this project was ever written. From then on its old records decide nothing and
+ * no release that writes work records adds to them, so a later start only looks for what an old
+ * process may still have written, and nothing needs to wait for that.
+ */
+export function oldRecordsMovedBefore(storage: ProjectStorage): boolean {
+  return storage.events.list({ types: ["plan.work.adopted"], limit: 1 }).length > 0;
+}
+
 /** The digests of every source that moved. */
 function movedSources(storage: ProjectStorage): ReadonlySet<string> {
   return new Set(
@@ -192,7 +201,8 @@ const ATTEMPTS = 3;
 
 /**
  * Moves every old record of one project. `read` reads all sources; it runs again after the write,
- * and what changed meanwhile is added. Run twice, it changes nothing.
+ * and what changed meanwhile is added. Run twice, it changes nothing: when every source has moved
+ * as it is, it reads no ledger and takes no lock, so a start does not pay for the history.
  */
 export async function moveOldRecords(
   storage: ProjectStorage,
@@ -208,6 +218,7 @@ export async function moveOldRecords(
   let sources = await input.read();
   // A source that moved as it is stays moved: what names a hand-over may be gone by a later start.
   const moved = movedSources(storage);
+  if (sources.every(({ digest }) => moved.has(digest))) return { written: total, read: total };
   for (let attempt = 1; ; attempt += 1) {
     const all = sources;
     sources = all.filter(({ digest }) => !moved.has(digest));

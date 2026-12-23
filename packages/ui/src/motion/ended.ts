@@ -8,8 +8,9 @@ import { reducedMotion } from "./reduced-motion";
  * the element keeps the whole tree it was taken out with. The design system reads motions to
  * start them on their frame and to hear a leaving end, so each change of conversation left the old
  * view and its leaving copy in memory for as long as the window stayed open: the installed window
- * held 102 reply fields of which it drew one (pli_2e6bc861). Only taking the timeline away frees
- * them; `cancel` alone does not.
+ * held 102 reply fields of which it drew one (pli_2e6bc861). In the WebKit of macOS 26.5.1, which
+ * draws that window, only taking the timeline away frees them. Playwright's WebKit 27.2 frees them
+ * on `cancel` alone, so a check that runs there cannot tell the two apart.
  *
  * So `motionsOf` and `animate` are the only ways script reads or makes a motion: each one they
  * return is remembered here until it is over. The lint rule `lervo-ade-motion/met-motion` refuses

@@ -721,8 +721,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/operations/services/0475-judge-node-replacement-readiness-by-regression.md
 # sha256:bcb172da5c1403e82eac717aea0a82a408c49fc1f85535330b914e3e5eb1b1d9
 /docs/decisions/operations/services/0480-defer-node-cache-warmups-past-readiness.md
-# sha256:8ab798524bfe341a5653e7ae9a1932a9b0ea2a206935f6b16ed323aa1e6049fc
-/docs/decisions/operations/services/0484-keep-upgrades-exclusive-with-background-knowledge-work.md
 # sha256:b868963a9aaa937f917fbb17bc0803437623bd67d293ace3b089c7c903a9c0b3
 /docs/decisions/operations/services/0487-plan-and-apply-approval-free-upgrades-in-one-exclusive-window.md
 # sha256:0be8108a566f28d4d399c7a57b57f74ebe353271dec023f5f99884240648661c
@@ -2730,8 +2728,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/runtime/ownership-and-activation/runtime-ownership.md
 # sha256:84eac566f169ac1b3a40545de15165c5d1a47a0af1eab9ffc651bfd559e6ec05
 /docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits.md
-# sha256:226f0046f4ad09fcbbf67beab9bdb652fc579c7b17b2deeab7a9330f07947adf
-/docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/integrated-draft-evidence.md
 # sha256:c715a4b9597fefafaa29bea0eb6c99627be1c38c1c8c607e0e2ae87dbd13e7d8
 /docs/specs/background-knowledge-convergence/runtime/reviewed-output-commits/integration-preflight.md
 # sha256:ce76cf6eb60d643feeee13118e3b995b8613b32dab311d6af2fe7c27292583b6

@@ -1,10 +1,12 @@
 // Moving this host's old records into work records (ADR-0700, "Moving old records"). It runs when
 // the core starts, before anything is delivered, and again at every start: what has moved is not
-// moved twice. What could not move is said, with the reason, and the next start tries again.
+// moved twice, and nothing waits while a repository that moved before is only looked at again. What
+// could not move is said, with the reason, and the next start tries again.
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   moveOldRecords,
   oldOwedAnswers,
+  oldRecordsMovedBefore,
   type OldSource,
   WorkAdoptionError,
 } from "@lervo/repository-knowledge-runtime";
@@ -142,8 +144,28 @@ async function moveRepository(
   }
 }
 
-/** Moves what each repository of this host has; one that fails stops no other. */
-export async function moveHostRecords(ports: WorkMovePorts): Promise<WorkMoveOutcome> {
+/** Whether a repository moved before; one that cannot be read did not, so its move says why. */
+async function movedBefore(ports: WorkMovePorts, repositoryRoot: string): Promise<boolean> {
+  let storage: ProjectStorage | undefined;
+  try {
+    storage = await ports.open(repositoryRoot);
+    return oldRecordsMovedBefore(storage);
+  } catch {
+    return false;
+  } finally {
+    await storage?.close().catch(() => undefined);
+  }
+}
+
+/**
+ * Moves what each repository of this host has; one that fails stops no other. Repositories that
+ * never moved come first, and `firstMoved` is called once they are done: only they have old records
+ * that must be work records before anything is delivered. The others are then looked at again.
+ */
+export async function moveHostRecords(
+  ports: WorkMovePorts,
+  firstMoved: () => void = () => undefined,
+): Promise<WorkMoveOutcome> {
   const unmoved: UnmovedWork[] = [];
   const host = (code: WorkMoveCode, waiting: number | null = null) =>
     unmoved.push({ repositoryRoot: null, code, waiting });
@@ -168,10 +190,16 @@ export async function moveHostRecords(ports: WorkMovePorts): Promise<WorkMoveOut
   );
   if (lost.length > 0) host("old_conversation_unknown", lost.length);
   let moved = 0;
-  for (const repository of repositories) {
+  const move = async (repository: WorkMoveRepository) => {
     const outcome = await moveRepository(ports, repository, launches, readRoom);
     moved += outcome.moved;
     unmoved.push(...outcome.unmoved);
-  }
+  };
+  const again: WorkMoveRepository[] = [];
+  for (const repository of repositories)
+    if (await movedBefore(ports, repository.repositoryRoot)) again.push(repository);
+    else await move(repository);
+  firstMoved();
+  for (const repository of again) await move(repository);
   return { moved, unmoved };
 }

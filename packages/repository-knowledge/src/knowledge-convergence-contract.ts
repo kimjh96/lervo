@@ -157,6 +157,11 @@ export interface KnowledgeConvergenceStatus {
    * repository-relative file it is about, read from private evidence. At most 20.
    */
   lintFailure?: { code: string; path: string }[];
+  /**
+   * Present when the stopped stage's failure only wraps another one, such as
+   * `knowledge_apply_failed`: the deciding cause's code and error name, never its message.
+   */
+  failureCause?: { code: string | null; name: string | null };
   parked?: {
     count: number;
     sources: {

@@ -142,11 +142,12 @@ export function residentWorkLink(
   let notRaised: readonly RepositoryNotRaised[] = [];
   const room = new WorkRoom(residentRoomPorts(() => link, report, notice, joinFailures));
   // Before anything is recorded or given out, every repository gets records, and the old ones become
-  // records (ADR-0700). The old file is copied before anything can write it again.
+  // records (ADR-0700). The old file is copied before anything can write it again. A repository that
+  // moved before is looked at again meanwhile, and no turn's end waits for that (pli_4f552d28).
   const moveOldRecords = moveOldRecordsAtStart(report);
   void room.first(async () => {
     notRaised = await raiseRepositoriesAtStart(report);
-    await moveOldRecords();
+    await new Promise<void>((deliver) => void moveOldRecords(deliver));
   });
   link = new WorkLink(room, readWorkContext, {
     now: Date.now,

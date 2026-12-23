@@ -49,21 +49,30 @@ Repository knowledge scans only read. If another writer moves `HEAD` or a file d
 
 `createKnowledgeMaterializationSettlement` provides one bounded wait budget per foreground command:
 
-- `settle()` polls every 2 seconds while a live owner holds the marker. It returns `none` or `interrupted` and never touches the marker.
+- `settle()` polls every 2 seconds while a live owner holds the marker. It returns `none`, `interrupted`, or `enclosed` (see the next section) and never touches the marker.
 - `run(operation, refusedByMarker?)` settles first and immediately refuses an interrupted marker with the recovery command. If a new live owner refuses the operation through an error or a value recognized by `refusedByMarker`, settlement waits and retries the operation, with at most 32 attempts. Only operations that check the marker before any effect may use this retry.
 - The total command budget is 15 minutes from the first live observation. Exhaustion fails with `knowledge_materialization_wait_expired`; the message names the live owner and states that its transaction was left untouched.
 - Clock, sleep, wait, and poll interval are injectable. The CLI exposes them only through the `knowledgeMaterializationWait` service override for tests.
 
 The CLI applies settlement as follows:
 
-| Path | Behavior |
-| --- | --- |
-| `lervo upgrade` | Plans through `run`. During apply, each knowledge inspect-and-apply step, post-knowledge inspection, knowledge lint, and final plan use the same settlement. A stage blocked only by `knowledge_recovery_required` is planned again after the owner settles. |
-| `lervo knowledge <subcommand>` | Settles before dispatch. Excludes `worker` and `convergence`, which own marker handling, and `refresh`, whose migration settles itself. |
-| `lervo migrate knowledge`, `lervo knowledge refresh` | Settle before planning. |
-| `lervo state status`, `prune`, and `reset` | Settle before retention or reset classifies the marker. |
-| `lervo terminal status`, `lervo terminal declare` | Use the 15-minute foreground settlement for knowledge lifecycle inspection. |
-| Terminal hooks and attention inspection | Wait at most 10 seconds because provider hooks have a 30-second timeout, then report the precise refusal. |
+| Path                                                 | Behavior                                                                                                                                                                                                                                                     |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `lervo upgrade`                                      | Plans through `run`. During apply, each knowledge inspect-and-apply step, post-knowledge inspection, knowledge lint, and final plan use the same settlement. A stage blocked only by `knowledge_recovery_required` is planned again after the owner settles. |
+| `lervo knowledge <subcommand>`                       | Settles before dispatch. Excludes `worker` and `convergence`, which own marker handling, and `refresh`, whose migration settles itself.                                                                                                                      |
+| `lervo migrate knowledge`, `lervo knowledge refresh` | Settle before planning.                                                                                                                                                                                                                                      |
+| `lervo state status`, `prune`, and `reset`           | Settle before retention or reset classifies the marker.                                                                                                                                                                                                      |
+| `lervo terminal status`, `lervo terminal declare`    | Use the 15-minute foreground settlement for knowledge lifecycle inspection.                                                                                                                                                                                  |
+| Terminal hooks and attention inspection              | Wait at most 10 seconds because provider hooks have a 30-second timeout, then report the precise refusal.                                                                                                                                                    |
+
+### A command inside the owner's own transaction (2026-12-23)
+
+An effect is verified before its transaction commits, so the owner runs the repository's suite while its own journal is open. When a suite command was `lervo knowledge lint`, as in the default suite ([ADR-0655](../../knowledge/semantics/0655-give-a-repository-without-a-suite-a-default-knowledge-suite.md)), that command saw a live owner and waited for it, while the owner waited for the command. After the suite's 300-second limit the effect was rolled back. In one repository on this host this happened on all three attempts of 2026-12-23, each after about 300,010 ms, and the stop said only `knowledge_apply_failed`.
+
+- The runner of a convergence suite passes the open transaction that this process owns to every suite command as `LERVO_KNOWLEDGE_TRANSACTION=<owner pid>:<plan id>`. It passes nothing when the process owns none.
+- Settlement returns `enclosed` at once when the live journal has exactly that owner and plan. `run` then runs its operation once, and a refusal stands. Any other live owner is waited for as before, so a stale or copied value changes nothing.
+- `lervo knowledge lint` then reads the repository as the open transaction left it, which is what the suite verifies. Like every lint bound to a transaction it checks errors and leaves out document staleness, which reads committed history. No other subcommand passes the marker guard; one that needs it is refused immediately with `knowledge_recovery_required` instead of waiting.
+- A lifecycle effect keeps the code and evidence of a failure that already names itself, such as `knowledge_verification_timed_out`. Only a failure that no stage can classify becomes `knowledge_apply_failed`, and its record names the cause.
 
 While waiting, a foreground command prints one stderr line per live owner: `Waiting up to 15 min for the live knowledge materialization owned by process <pid> (plan <plan-id>, phase <phase>) to settle.` JSON stdout remains parseable. Hooks print no notice.
 
@@ -85,6 +94,7 @@ Focused tests must establish:
 - A live marker that settles allows the operation and prints one notice.
 - A live marker that outlasts the budget fails with `knowledge_materialization_wait_expired`, names its owner, and leaves journal bytes unchanged.
 - An interrupted marker immediately fails with `knowledge_recovery_required` and the recovery command, without sleeping or running the operation.
+- A command inside the owner's own transaction never sleeps, and a marker with another owner or plan is still waited for.
 - An operation refused by a new live owner runs again after that owner settles.
 - `lervo upgrade` plans and applies the same plan ID after waiting; `lervo knowledge lint` and `lervo state status` also wait.
 - A resident cycle cannot acquire full-cycle admission during `lervo upgrade --apply` but can acquire it afterward.

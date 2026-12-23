@@ -132,11 +132,11 @@ A look now loads each conversation once and uses it for every call it looks at (
 
 Of 91 turn ends that passed the answer's bound from 2026-12-20 to 2026-12-21, 27 had nothing ahead of them, and 2.8 to 15.1 seconds went by before their look with no line that said on what (pli_8dca1c5b). Now the resident core logs one line each time it saves a part of a turn's end:
 
-- Log line: `work_turn_end part=<names|held|whole> saved=<true|false> took_ms=<n> told_ms=<n> commits_ms=<n> landed_ms=<n> on_main_ms=<n> pushed_ms=<n> move_ms=<n> next_ms=<n> rest_ms=<n>`, in the core's error log.
+- Log line: `work_turn_end part=<names|held|whole> saved=<true|false> took_ms=<n> told_ms=<n> commits_ms=<n> landed_ms=<n> on_main_ms=<n> pushed_ms=<n> move_ms=<n> next_ms=<n> words_ms=<n> rest_ms=<n>`, in the core's error log.
   - `part`: `whole` for an end judged as it came, `names` for the names of an end that is held because what its turn started still runs, and `held` for that end when it is judged later.
   - `saved`: `false` when the end could not be saved. The link tries it once more, which logs its own line.
-  - `<step>_ms`: the calls the turn was told (`told`), its commits (`commits`), what its results landed (`landed`), what the default branch holds (`on_main`), what it pushed (`pushed`), the write (`move`), and its next steps (`next`). A step that did not run is 0.
-  - `rest_ms`: the time outside these steps, such as reading the records and keeping the turn's words.
+  - `<step>_ms`: the calls the turn was told (`told`), its commits (`commits`), what its results landed (`landed`), what the default branch holds (`on_main`), what it pushed (`pushed`), the write (`move`), its next steps (`next`), and keeping the turn's words on this host (`words`). A step that did not run is 0.
+  - `rest_ms`: the time outside these steps, such as reading the records before and after the write.
 - Privacy: the part, whether it was saved, and milliseconds. Never a path, an ID, or words.
 - Bound: at most two lines for each part of a turn's end, in the same log as the lines above.
 - Failure meaning: an end whose conversation cannot be read logs no line, and neither does a core from before this change. Loading the conversation is not counted, so `work_turn_late_settled` can show a longer time.

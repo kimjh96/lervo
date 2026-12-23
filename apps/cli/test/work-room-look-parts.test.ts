@@ -50,6 +50,8 @@ class Host {
   readonly running = new Set<string>();
   readonly looks: WorkLook[] = [];
   readonly ends: WorkTurnEndCost[] = [];
+  /** The sessions whose digest was read, in order. */
+  readonly digests: string[] = [];
   /** What one write costs on this host's clock, and how many writes fail. */
   moveMs = 0;
   failing = 0;
@@ -93,8 +95,10 @@ class Host {
     newItemId: () => id(this.next++),
     landed: async () => ({ landed: new Map(), misses: new Map() }),
     joinFailure: () => null,
-    sessionDigest: async (sessionId) =>
-      `sha256:${Buffer.from(sessionId).toString("hex").padEnd(64, "0")}`,
+    sessionDigest: async (sessionId) => {
+      this.digests.push(sessionId);
+      return `sha256:${Buffer.from(sessionId).toString("hex").padEnd(64, "0")}`;
+    },
     looked: (look) => this.looks.push(look),
     turnEndTimed: (cost) => this.ends.push(cost),
     now: () => new Date(this.ms).toISOString(),
@@ -209,6 +213,27 @@ describe("a look in parts (ADR-0873)", () => {
     expect(host.calledAgain("/a", work)).toBe(true);
   });
 
+  it("reads each session once for a repository, however many of its turns were given out (pli_8dca1c5b)", async () => {
+    const host = new Host();
+    const given = ["haru", "bora"].map((name) => host.assign("/a", name));
+    for (const call of await host.room.due()) await host.deliver(call);
+    host.running.clear();
+    await host.room.cutOff({ running: ["session-one", "session-two"], unknown: ["session-lost"] });
+    host.digests.length = 0;
+    await host.room.look().next();
+    expect(host.digests.toSorted()).toEqual(["session-lost", "session-one", "session-two"]);
+    expect(given.map((work) => host.calledAgain("/a", work))).toEqual([true, true]);
+  });
+
+  it("reads no session for a repository with no turn given out", async () => {
+    const host = new Host();
+    host.assign("/a", "haru");
+    await host.room.cutOff({ running: ["session-one"], unknown: ["session-lost"] });
+    host.digests.length = 0;
+    await host.room.look().next();
+    expect(host.digests).toEqual([]);
+  });
+
   it("gives out nothing more once the app comes back, until a look settles what is owed", async () => {
     const host = new Host();
     host.assign("/a", "haru");
@@ -316,9 +341,18 @@ describe("what a turn's end cost (pli_8dca1c5b)", () => {
   });
 
   it("logs its part, whether it was saved, and times only", () => {
-    const steps = { told: 1, commits: 2, landed: 3, on_main: 4, pushed: 5, move: 6, next: 7 };
+    const steps = {
+      told: 1,
+      commits: 2,
+      landed: 3,
+      on_main: 4,
+      pushed: 5,
+      move: 6,
+      next: 7,
+      words: 8,
+    };
     expect(workTurnEndLine({ part: "whole", saved: false, tookMs: 30, steps, restMs: 2 })).toBe(
-      "work_turn_end part=whole saved=false took_ms=30 told_ms=1 commits_ms=2 landed_ms=3 on_main_ms=4 pushed_ms=5 move_ms=6 next_ms=7 rest_ms=2",
+      "work_turn_end part=whole saved=false took_ms=30 told_ms=1 commits_ms=2 landed_ms=3 on_main_ms=4 pushed_ms=5 move_ms=6 next_ms=7 words_ms=8 rest_ms=2",
     );
   });
 });

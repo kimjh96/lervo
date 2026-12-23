@@ -333,4 +333,24 @@ describe("project verification", () => {
       }),
     ).rejects.toMatchObject({ code: "artifact_storage_failed" });
   });
+
+  it("tells every command what the runner itself knows, whatever the command declares", async () => {
+    const { root, artifacts } = await temporaryRepository();
+    const print = "process.stdout.write(`${process.env.RUNNER_NOTE}:${process.env.UNDECLARED}`)";
+    const execution = await runVerificationSuite(
+      {
+        suite: suite([command("print", print)]),
+        repositoryRoot: root,
+        repositoryRevision: REPOSITORY_REVISION,
+        captureRepositoryRevision: stableRepositoryRevision,
+        artifactStore: artifacts,
+      },
+      {
+        environment: { PATH: process.env.PATH, UNDECLARED: "kept back" },
+        runnerVariables: { RUNNER_NOTE: "told" },
+      },
+    );
+    const printed = execution.result.commands[0]!.stdoutArtifact!.uri;
+    expect(await artifactText(artifacts, printed)).toBe("told:undefined");
+  });
 });

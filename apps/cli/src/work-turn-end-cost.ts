@@ -6,7 +6,8 @@ import type { TurnEndPart } from "./work-room-turn-end.js";
 
 /**
  * The steps that save an end, in their order: the calls it was told, its commits, what its results
- * landed, what the default branch holds, what it pushed, the write, and its next steps.
+ * landed, what the default branch holds, what it pushed, the write, its next steps, and the
+ * turn's words kept with the records it reached.
  */
 export const TURN_END_STEPS = [
   "told",
@@ -16,6 +17,7 @@ export const TURN_END_STEPS = [
   "pushed",
   "move",
   "next",
+  "words",
 ] as const;
 export type TurnEndStep = (typeof TURN_END_STEPS)[number];
 
@@ -25,7 +27,7 @@ export interface WorkTurnEndCost {
   readonly saved: boolean;
   readonly tookMs: number;
   readonly steps: Readonly<Record<TurnEndStep, number>>;
-  /** The rest: the records read before and after the write, and the turn's words kept. */
+  /** The rest: the records read before and after the write. */
   readonly restMs: number;
 }
 

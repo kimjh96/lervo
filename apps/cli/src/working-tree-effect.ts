@@ -10,12 +10,14 @@ import {
 
 import { CommandFailure } from "./command-error-output.js";
 import {
+  compactEffectBackups,
   effectBackupKeptUntil,
   effectBackupUndoCommand,
   restoreEffectBackup,
   sealEffectBackup,
   takeEffectBackup,
   type BackedUpLayoutMove,
+  type UncompactedBackup,
 } from "./effect-backup.js";
 
 /**
@@ -24,7 +26,14 @@ import {
  * whose harvest carries it (ADR-0687).
  */
 export type WorkingTreeEffect =
-  | { status: "working_tree"; changedPaths: string[]; backupId: string; keptUntil: string }
+  | {
+      status: "working_tree";
+      changedPaths: string[];
+      backupId: string;
+      keptUntil: string;
+      /** Backups that still take their full size, because shrinking them failed (ADR-0916). */
+      uncompactedBackups?: UncompactedBackup[];
+    }
   | { status: "store_view" };
 
 /** The owner holds the repository; a command applies nothing either (ADR-0561). */
@@ -104,6 +113,8 @@ export async function applyWorkingTreeEffect<T>(input: {
     throw error;
   }
   await sealEffectBackup(repositoryRoot, backup);
+  // The effect is applied and its undo works, so a backup that cannot shrink is only reported.
+  const uncompactedBackups = await compactEffectBackups(repositoryRoot);
   return {
     receipt,
     effect: {
@@ -111,14 +122,30 @@ export async function applyWorkingTreeEffect<T>(input: {
       changedPaths: [...new Set(input.paths)].sort(),
       backupId: backup.backupId,
       keptUntil: effectBackupKeptUntil(now),
+      ...(uncompactedBackups.length === 0 ? {} : { uncompactedBackups }),
     },
     undo: effectBackupUndoCommand(backup.backupId),
   };
 }
 
-/** The after-the-fact notice line of a command-run effect: where its change is and its undo. */
+/** The after-the-fact notice of a command-run effect: where its change is and its undo. */
 export function workingTreeEffectLine(effect: WorkingTreeEffect, undo: string | null): string {
-  return effect.status === "store_view"
-    ? "Applied in the knowledge store view; harvest carries the change."
-    : `Left ${effect.changedPaths.length} changed paths in the working tree for you to commit.\nUndo: ${undo} (kept until ${effect.keptUntil})`;
+  if (effect.status === "store_view")
+    return "Applied in the knowledge store view; harvest carries the change.";
+  const lines = [
+    `Left ${effect.changedPaths.length} changed paths in the working tree for you to commit.`,
+    `Undo: ${undo} (kept until ${effect.keptUntil})`,
+  ];
+  const uncompacted = effect.uncompactedBackups ?? [];
+  if (uncompacted.length > 0) {
+    const codes = [...new Set(uncompacted.map(({ code }) => code))].join(", ");
+    // A pass that looked at no backup knows no count.
+    const backups = uncompacted.some(({ backupId }) => backupId === null)
+      ? "the older backups"
+      : `${uncompacted.length} backup(s)`;
+    lines.push(
+      `Lervo could not shrink ${backups} (${codes}). They still work, and the next effect tries again.`,
+    );
+  }
+  return lines.join("\n");
 }

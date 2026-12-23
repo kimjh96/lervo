@@ -19,6 +19,7 @@ import { applyAppended, applyDelta } from "../../src/features/conversation/model
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor } from "../../src/i18n/catalog";
+import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { type Piece, pieces, reply } from "./reply";
 
 const FRAME_MS = 1000 / 60;
@@ -304,21 +305,26 @@ const intl = createIntl({
 });
 const conversation = {};
 const nothing = () => undefined;
+const ADAPTERS = {
+  viewMoves: { record: nothing },
+} satisfies Partial<Adapters> as unknown as Adapters;
 
 startMotionsOnTheirFrame(document);
 createRoot(container).render(
   <RawIntlProvider value={intl}>
-    <ToolLinesProvider conversation={conversation}>
-      <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-        <Conversation
-          onLoadEarlier={nothing}
-          onRetryEarlier={nothing}
-          onLoadLater={nothing}
-          onLiveEnd={nothing}
-          onJumpToLatest={() => Promise.resolve(true)}
-          dock={() => null}
-        />
-      </div>
-    </ToolLinesProvider>
+    <AdaptersProvider adapters={ADAPTERS}>
+      <ToolLinesProvider conversation={conversation}>
+        <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+          <Conversation
+            onLoadEarlier={nothing}
+            onRetryEarlier={nothing}
+            onLoadLater={nothing}
+            onLiveEnd={nothing}
+            onJumpToLatest={() => Promise.resolve(true)}
+            dock={() => null}
+          />
+        </div>
+      </ToolLinesProvider>
+    </AdaptersProvider>
   </RawIntlProvider>,
 );

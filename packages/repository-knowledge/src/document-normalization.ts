@@ -64,6 +64,7 @@ import {
   protectedMarkdownFragments,
   resolvedMarkdownLinkTargetIdentity,
 } from "./document-markdown-fragments.js";
+import type { EnclosingKnowledgeTransaction } from "./materialization-owner.js";
 
 const MAX_ENVELOPE_DOCUMENTS = 2;
 const MAX_ENVELOPE_BYTES = 32 * 1024;
@@ -1914,7 +1915,7 @@ export async function inspectConfiguredDocumentNormalization(input: {
   repositoryRoot: string;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   preparedScan?: RepositoryKnowledgePreparedScanOptions["preparedScan"];
-  allowTransactionPlanId?: string;
+  allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
 }): Promise<DocumentNormalizationLifecycleInspection> {
   const root = resolve(input.repositoryRoot);
   const [{ policy, scan }, taxonomy] = await Promise.all([

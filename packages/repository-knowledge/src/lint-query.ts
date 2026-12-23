@@ -9,7 +9,10 @@ import { lintConceptPublication } from "./concept-publication-lint.js";
 import { sha256, stableId } from "./integrity.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
 import { lintKnowledgeStoreMode } from "./knowledge-store-lint.js";
-import { assertNoKnowledgeMaterializationTransaction } from "./materialization-owner.js";
+import {
+  assertNoKnowledgeMaterializationTransaction,
+  type EnclosingKnowledgeTransaction,
+} from "./materialization-owner.js";
 import {
   describeDocumentLayoutFinding,
   evaluateCurrentRepositoryDocumentLayout,
@@ -335,7 +338,7 @@ async function lintRepositoryLayout(root: string, issues: KnowledgeLintIssue[]):
 export async function lintRepositoryKnowledge(
   repositoryRoot: string,
   options: {
-    allowTransactionPlanId?: string;
+    allowTransactionPlanId?: string | EnclosingKnowledgeTransaction;
     preparedNormalization?: DocumentNormalizationLifecycleInspection;
     /** Background passes record the staleness projection; foreground lint only reads it. */
     documentStaleness?: DocumentStalenessLintMode;

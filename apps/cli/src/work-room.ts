@@ -278,7 +278,7 @@ export class WorkRoom {
       () => ports.now(),
       ports.turnEndTimed?.bind(ports),
       (steps) =>
-        this.words.saved(ports, at, words, part, () =>
+        this.words.saved(ports, at, words, part, steps, () =>
           saveTurnEnd(ports, at, ended, part, input, steps),
         ),
     );

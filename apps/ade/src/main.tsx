@@ -14,6 +14,7 @@ import { shellMenus } from "./platform/menus";
 import { tauriNotifier } from "./platform/notifications";
 import { SessionHostClient, SessionHostCommands, tauriTransport } from "./platform/session-host";
 import { localDrafts, localLists, localProjects } from "./platform/storage";
+import { shellViewMoves } from "./platform/view-moves";
 import { bindVisibility } from "./platform/visibility";
 // `index.html` links the document's styles (`app/global.css`, which imports `@lervo/ui/base.css`
 // first, and `app/launch.css`), so they apply before this script runs.
@@ -46,6 +47,7 @@ const adapters = {
   choosers: shellChoosers(),
   menus: shellMenus(),
   projects: localProjects(),
+  viewMoves: shellViewMoves(),
 };
 host.start();
 // The lists kept from the last launch show at once; the core's answer replaces them.

@@ -37,6 +37,8 @@ import pane from "../../src/features/conversation/view/ConversationPane.module.c
 import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
+import { type Adapters, AdaptersProvider } from "../../src/ports/context";
+import type { ViewMove } from "../../src/ports/view-moves";
 
 /** The words the harness shows; a harness has no catalog of its own. */
 const TITLE = "Fix the flaky test";
@@ -170,6 +172,12 @@ function ReplyCard() {
 
 const nothing = () => undefined;
 
+/** The moves the conversation recorded, for a driver to read; the page has no other port. */
+const moves: ViewMove[] = [];
+const ADAPTERS = {
+  viewMoves: { record: (move) => void moves.push(move) },
+} satisfies Partial<Adapters> as unknown as Adapters;
+
 /**
  * A workspace's view: its header, and under it the conversation with the reply card, and the
  * working line above the card while an agent works.
@@ -253,14 +261,16 @@ function show(
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <FrameBox folded={false}>
-          <nav className={frame.sidebar} />
-          <main className={frame.content}>
-            <ViewPresence view={String(view)}>
-              {view === "start" ? <Start /> : <Workspace working={ending !== undefined} />}
-            </ViewPresence>
-          </main>
-        </FrameBox>
+        <AdaptersProvider adapters={ADAPTERS}>
+          <FrameBox folded={false}>
+            <nav className={frame.sidebar} />
+            <main className={frame.content}>
+              <ViewPresence view={String(view)}>
+                {view === "start" ? <Start /> : <Workspace working={ending !== undefined} />}
+              </ViewPresence>
+            </main>
+          </FrameBox>
+        </AdaptersProvider>
       </RawIntlProvider>,
     );
   });
@@ -302,5 +312,8 @@ function grow(at: number): void {
   }));
 }
 
-const page = { show, deliver, arrive, grow };
+/** The moves recorded since the last call. */
+const takeMoves = (): ViewMove[] => moves.splice(0);
+
+const page = { show, deliver, arrive, grow, takeMoves };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;

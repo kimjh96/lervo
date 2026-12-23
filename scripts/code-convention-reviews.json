@@ -39,7 +39,7 @@
     },
     {
       "path": "apps/cli/src/work-room.ts",
-      "contentHash": "sha256:3df734dda2e6014ef800eb035191b61daf64c263c76b6282e75be7a641132d08",
+      "contentHash": "sha256:40befdef01aa595cd3b65b2896099cc0e04faec40a3986e6e2e13aaa3887b99d",
       "responsibility": "Ordering a conversation's arrivals into work ledger moves",
       "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, host reports read together, a look's parts and timing, turn-end timing, waits, words, and record reads are in their own modules.",
       "disposition": "cohesive"
@@ -130,7 +130,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:f12e380bbe8b9369d1b6a342de518cb664a39ee34b23810096f24c12da15720d",
+      "contentHash": "sha256:c8cf2224f4e0192ef6b36a682dcbb4c2115603874b406ae8448ba225ddd3a6b9",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers and document concept identity live in their own modules. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader stays partial-capable; private diagnostics live in scan-coverage.ts.",
       "disposition": "cohesive"
@@ -144,7 +144,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:0f9109d931b88f7d1d487e988b299d1a2c39cd092de9c07dcc547a5d4d2f494c",
+      "contentHash": "sha256:c11bba273cf9f8011433dd782398e5bea4c9c0c841825632f8fe8b97809d6690",
       "responsibility": "Reviewed document normalization lifecycle",
       "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split rule (ADR-0752), and bridge record rebinding (ADR-0912) are separate modules. The compiler applies the shared coverage guard before provider calls; ADR-0604 treats a same-snapshot mismatch as stale, and ADR-0653 asks the split layout about oversized documents.",
       "disposition": "cohesive"
@@ -186,7 +186,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/lint-query.ts",
-      "contentHash": "sha256:867916712573a95d647e0d98f1a6e4f74fe8498102fdb5c89c4c766c1356099e",
+      "contentHash": "sha256:e11b1af3c76684a8e931dc7a66e99eb382134573714dce85e6a7f97c3ed83ca1",
       "responsibility": "Repository knowledge lifecycle lint",
       "rationale": "Query behavior, safe publication access, drift findings, and absent publications were extracted; the rest validates manifests, layout, normalization, lineage, and semantic sidecars and composes drift, publication-root, and store-mode lint (ADR-0687, knowledge-store-lint.ts). Layout lint maps the shared evaluator's blocking findings to errors and capacity advisories to warnings (ADR-0583). Completeness admission stays in scan-completeness.ts.",
       "disposition": "cohesive"

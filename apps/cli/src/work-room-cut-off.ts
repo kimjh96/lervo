@@ -100,8 +100,16 @@ export class CutOffTurns {
     owed.tried.add(root);
     try {
       const ledger = await ports.ledger(root);
-      for (const record of openRecords(ledger))
-        await cutOffTurn(ports, root, ledger, record, sessions);
+      const given = openRecords(ledger).filter((record) => givenOut(ledger, record));
+      if (given.length > 0) {
+        // Read once for the repository: each session's digest reads the host's launch records, and
+        // once for each record held every turn end behind this part (pli_8dca1c5b).
+        const running = await workOfSessions(ports, ledger, sessions.running);
+        const unknown = await workOfSessions(ports, ledger, sessions.unknown);
+        for (const record of given)
+          if (!running.has(record.itemId))
+            await cutOffTurn(ports, root, record, unknown.has(record.itemId));
+      }
     } catch (error) {
       ports.unreadable(root, error);
       return false;
@@ -112,25 +120,40 @@ export class CutOffTurns {
   }
 }
 
+/** A record held as given out to an agent, whose turn may have been cut off. */
+function givenOut(ledger: WorkLedger, record: WorkRecord): boolean {
+  if (record.state !== "open" || record.with.kind !== "agent") return false;
+  const called = ledger.called.get(record.itemId) ?? 0;
+  if (called === 0 || called < record.callRevision) return false;
+  // A result nobody was called for yet has no turn that could have been cut off.
+  return record.result === null || called >= record.revision;
+}
+
+/** The records whose last call went to one of these sessions. */
+async function workOfSessions(
+  ports: Pick<Ports, "sessionDigest">,
+  ledger: WorkLedger,
+  sessionIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const digests = await Promise.all(sessionIds.map((id) => ports.sessionDigest(id)));
+  return new Set(
+    digests.flatMap((digest) => {
+      const call = digest === null ? undefined : ledger.sessions.get(digest);
+      return call === undefined ? [] : [call.itemId];
+    }),
+  );
+}
+
+/** Ends the turn of a record no running session has, or lists it when the app cannot tell. */
 async function cutOffTurn(
   ports: Ports,
   root: string,
-  ledger: WorkLedger,
   record: WorkRecord,
-  sessions: WatchedSessions,
+  unknown: boolean,
 ): Promise<void> {
   const party = record.with;
-  if (record.state !== "open" || party.kind !== "agent") return;
-  const called = ledger.called.get(record.itemId) ?? 0;
-  if (called === 0 || called < record.callRevision) return;
-  // A result nobody was called for yet has no turn that could have been cut off.
-  if (record.result !== null && called < record.revision) return;
-  const among = async (ids: readonly string[]) => {
-    const digests = await Promise.all(ids.map((id) => ports.sessionDigest(id)));
-    return digests.some((digest) => ledger.sessions.get(digest ?? "")?.itemId === record.itemId);
-  };
-  if (await among(sessions.running)) return;
-  if (await among(sessions.unknown)) {
+  if (party.kind !== "agent") return;
+  if (unknown) {
     await callMissed(ports, root, record, "unknown");
     return;
   }

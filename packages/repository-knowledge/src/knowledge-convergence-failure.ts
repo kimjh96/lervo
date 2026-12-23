@@ -101,8 +101,8 @@ function reviewContextLoadFailed(error: unknown): boolean {
   );
 }
 
-/** The identifiers of a review context failure's deciding cause, or nulls when it wraps nothing. */
-function reviewContextCause(error: unknown): { code: string | null; name: string | null } {
+/** The identifiers of a wrapping failure's deciding cause, or nulls when it wraps nothing. */
+function wrappedFailureCause(error: unknown): { code: string | null; name: string | null } {
   const chain = causeChain(error);
   return chain.length > 1
     ? unclassifiedFailureCause(reviewContextDecidingCause(chain))
@@ -282,10 +282,12 @@ export function convergenceStageFailureRecord(input: {
     ...(code === "knowledge_stage_failure_unclassified"
       ? { cause: unclassifiedFailureCause(error) }
       : {}),
-    // The review context error only wraps it: the record names the deciding cause (ADR-0820), so
-    // attention says what to fix whether or not the failure retries.
-    ...(code === REVIEW_CONTEXT_LOAD_FAILED || code === "review_context_unavailable"
-      ? { cause: reviewContextCause(error) }
+    // The review context error or the failed apply only wraps it: the record names the deciding
+    // cause (ADR-0820), so attention says what to fix whether or not the failure retries.
+    ...(code === REVIEW_CONTEXT_LOAD_FAILED ||
+    code === "review_context_unavailable" ||
+    code === "knowledge_apply_failed"
+      ? { cause: wrappedFailureCause(error) }
       : {}),
     ...(code === "knowledge_lint_failed" ? lintFailureDetail(error) : {}),
     // A refused claim waits only while a holder overlaps this stage's own paths.
