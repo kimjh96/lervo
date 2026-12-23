@@ -7,6 +7,7 @@ import * as knowledge from "@lervo/repository-knowledge";
 import { listAssignments, listWorkspaces } from "@lervo/agent-workforce";
 import { planWorkspaceCleanup } from "@lervo/orchestrator";
 import { GitWorkspaceHostAdapter } from "@lervo/workspace-host-git";
+// @ts-expect-error The verification scripts are plain ESM.
 import { observeRepositoryChange } from "../../../scripts/distribution/changed-verification/git-changes.mjs";
 import * as workspace from "../src/canonical-workspace.js";
 import { KnowledgeConvergenceRuntimeError } from "../src/failure.js";

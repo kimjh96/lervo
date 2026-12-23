@@ -62,6 +62,7 @@ import {
 import { runDocumentFreshnessCycleByWriteRoute } from "../../../packages/repository-knowledge-runtime/src/freshness-write-route.js";
 import { knowledgeStoreViewOf } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-location.js";
 import { syncKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-sync.js";
+// @ts-expect-error The verification scripts are plain ESM.
 import { observeRepositoryChange } from "../../../scripts/distribution/changed-verification/git-changes.mjs";
 import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
 import { runKnowledgeProposal } from "../src/knowledge-proposal-command.js";
