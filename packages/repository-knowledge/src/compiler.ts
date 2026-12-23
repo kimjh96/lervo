@@ -1,6 +1,6 @@
 import { assertCompleteRepositoryKnowledgeScan } from "./scan-coverage.js";
 import { lstat, readFile } from "node:fs/promises";
-import { basename, extname, relative, resolve, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
 
 import { loadProjectManifest } from "@lervo/project";
 import { stringify } from "yaml";
