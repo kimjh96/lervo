@@ -55,7 +55,7 @@ function nextBatch(
 /**
  * Settles an apply whose bytes were rolled back because the repository refuses the batch: it broke
  * links, or verification fails with it and passes without it. That shows the failure needs the
- * batch, not whether the rewrite or Lervo's apply is wrong (ADR-0919). Its documents regenerate
+ * batch, not whether the rewrite or Lervo's apply is wrong (ADR-0920). Its documents regenerate
  * with the reason until their bounded attempts run out and are then parked; convergence moves on
  * either way. Any other failure is thrown again.
  */

@@ -15,7 +15,7 @@ export type ParkedSourceStage = "canonical" | "normalization" | "lifecycle";
 
 /**
  * `review_rejected`: bounded regeneration with the reviewer's reasons was exhausted.
- * `verification_failed` (ADR-0919): bounded regeneration was exhausted and the repository's own
+ * `verification_failed` (ADR-0920): bounded regeneration was exhausted and the repository's own
  * verification refused at least one rewrite. New Lervo logic readmits it.
  * `owner_decision`: written only by versions before ADR-0561, which parked a source its generator
  * could not decide as an owner decision; it now parses as Lervo debt like `review_rejected`.
@@ -155,7 +155,7 @@ export function parkedSources(value: unknown): ParkedConvergenceSource[] {
   return Array.isArray(value) ? value.map(parkedSource).filter((item) => item !== null) : [];
 }
 
-/** Whether other logic settled the verification refusal that parked it (ADR-0919). */
+/** Whether other logic settled the verification refusal that parked it (ADR-0920). */
 export function judgedAnew({ verification }: ParkedConvergenceSource): boolean {
   return verification !== undefined && refusedByEarlierLogic(verification);
 }

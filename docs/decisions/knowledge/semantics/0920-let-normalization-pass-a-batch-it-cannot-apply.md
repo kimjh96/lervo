@@ -1,4 +1,4 @@
-# ADR-0919: Let normalization pass a batch it cannot apply
+# ADR-0920: Let normalization pass a batch it cannot apply
 
 Status: `accepted`
 Decision date: 2026-12-24

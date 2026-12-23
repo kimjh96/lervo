@@ -307,7 +307,7 @@ it("keeps the normalization cursor and the rejections of unchanged bytes (pli_e9
   });
 });
 
-it("carries verification refusals only under the logic that met them (ADR-0919)", async () => {
+it("carries verification refusals only under the logic that met them (ADR-0920)", async () => {
   const verification = {
     evaluationContract: "adr-0532:aaaa",
     failedCommand: { suiteId: "docs", commandId: "docs-check" },

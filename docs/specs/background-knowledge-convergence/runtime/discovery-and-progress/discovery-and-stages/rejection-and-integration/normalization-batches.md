@@ -1,6 +1,6 @@
 # Normalization batches that cannot be applied
 
-A normalization batch that cannot be applied never keeps the documents behind it waiting while one of them is free ([ADR-0919](../../../../../../decisions/knowledge/semantics/0919-let-normalization-pass-a-batch-it-cannot-apply.md)).
+A normalization batch that cannot be applied never keeps the documents behind it waiting while one of them is free ([ADR-0920](../../../../../../decisions/knowledge/semantics/0920-let-normalization-pass-a-batch-it-cannot-apply.md)).
 
 ## Choosing a batch
 

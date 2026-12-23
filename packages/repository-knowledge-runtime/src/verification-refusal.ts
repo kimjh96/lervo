@@ -5,7 +5,7 @@ import {
 
 /**
  * What the repository's own verification refused, kept apart from what a reviewer rejected
- * (ADR-0919): a suite that passes again without the batch cannot tell a bad rewrite from a defect
+ * (ADR-0920): a suite that passes again without the batch cannot tell a bad rewrite from a defect
  * in how Lervo applied a good one.
  */
 export interface VerificationRefusal {

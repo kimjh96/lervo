@@ -177,7 +177,7 @@ export interface KnowledgeConvergenceStatus {
         | "user_owned_content";
       attempts: number;
       /**
-       * Present only for `verification_failed` (ADR-0919): the command of the repository's own
+       * Present only for `verification_failed` (ADR-0920): the command of the repository's own
        * verification that failed, or null when its private result could not be read.
        */
       failedCommand?: { suiteId: string; commandId: string } | null;

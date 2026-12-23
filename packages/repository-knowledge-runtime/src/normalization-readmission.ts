@@ -9,7 +9,7 @@ import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { completeConvergenceStage } from "./stage-receipt.js";
 
 /**
- * ADR-0919: new logic requeues a parked stall at the stage that settled it, lifecycle verification,
+ * ADR-0920: new logic requeues a parked stall at the stage that settled it, lifecycle verification,
  * which cannot normalize. When earlier logic parked documents because verification refused them, the
  * obligation goes back to generation. The entries are dropped here, so it goes back once.
  */

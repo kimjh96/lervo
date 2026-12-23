@@ -296,7 +296,7 @@ const refuse = (records: Record<string, unknown>) =>
   recordNormalizationVerificationRejections(stored(records as never), oneDocument, failure);
 const REVIEWED = { "docs/a.md": { contentHash: HASH_A, attempts: 1, reasons: ["Lost a rule."] } };
 
-it("counts verification refusals apart and bounds both counts together (ADR-0919)", () => {
+it("counts verification refusals apart and bounds both counts together (ADR-0920)", () => {
   const once = refuse(REVIEWED);
   expect(once["docs/a.md"]).toMatchObject({
     attempts: 1,

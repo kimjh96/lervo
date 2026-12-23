@@ -62,7 +62,7 @@ afterEach(async () => {
   }
 });
 
-it("normalizes a document again after Lervo fixes the apply defect that parked it (ADR-0919)", async () => {
+it("normalizes a document again after Lervo fixes the apply defect that parked it (ADR-0920)", async () => {
   const f = await fixture(true);
   fixtures.push(f);
   await writeFile(resolve(f.root, "docs/specs/a.md"), "# A\n\nKeep this local contract.\n");

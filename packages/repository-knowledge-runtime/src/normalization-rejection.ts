@@ -31,7 +31,7 @@ interface RejectedGenerations {
 /**
  * One document's rejected generations for one exact content hash. `attempts` and `reasons` hold
  * what a reviewer or the link check rejected. `verification` holds what the repository's own
- * verification refused, and lasts only as long as the logic that applied those rewrites (ADR-0919).
+ * verification refused, and lasts only as long as the logic that applied those rewrites (ADR-0920).
  */
 export interface NormalizationRejection extends RejectedGenerations {
   contentHash: string;
