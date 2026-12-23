@@ -226,3 +226,56 @@ describe("freshness preparation for a waiting upgrade (ADR-0832)", () => {
     },
   );
 });
+
+/**
+ * In about 16 hours from 2026-12-22T15:00Z, the host log of two repositories with a standing backlog
+ * said only `yielded` for freshness, though 27 of its 82 cycles had prepared it.
+ */
+describe("what a cycle says about its freshness preparation", () => {
+  const cycle = (f: Awaited<ReturnType<typeof fixture>>, yieldToUpgrade?: () => Promise<boolean>) =>
+    runAutonomousKnowledgeWorker({
+      storage: f.storage,
+      workerId: "resident",
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      shouldYield: async () => true,
+      ...(yieldToUpgrade === undefined ? {} : { yieldToUpgrade }),
+    });
+
+  it(
+    "keeps the completed preparation beside a freshness step that yielded to convergence",
+    { timeout: 60_000 },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      const first = await cycle(f);
+      expect(first).toMatchObject({ status: "processed", freshness: { status: "yielded" } });
+      expect(first).not.toHaveProperty("freshnessPreparation");
+      await reserveFreshnessPreparation(f.root);
+      expect(await cycle(f)).toMatchObject({
+        status: "processed",
+        freshness: { status: "yielded" },
+        freshnessPreparation: { status: "completed", cycleId: expect.stringMatching(/^kfcy_/) },
+      });
+    },
+  );
+
+  it(
+    "keeps it when an upgrade stops the cycle after preparation",
+    { timeout: 60_000 },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      await reserveFreshnessPreparation(f.root);
+      await reserveFreshnessPreparation(f.root);
+      const prepared = () =>
+        f.events.list({ limit: 100, types: ["document.freshness.cycle.completed"] }).length > 0;
+      expect(await cycle(f, async () => prepared())).toMatchObject({
+        status: "busy",
+        reason: "knowledge_cycle_yielded_to_upgrade",
+        freshnessPreparation: { status: "completed" },
+      });
+    },
+  );
+});
