@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_07daf4857483212972670f8e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Continue knowledge maintenance when a repository returns to earlier content"

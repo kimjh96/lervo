@@ -14,6 +14,7 @@ import {
   SessionHostClient,
   type ShellMessage,
 } from "../src/platform/session-host";
+import { reachedHost } from "./reached-host";
 
 const item = (
   position: number,
@@ -74,6 +75,7 @@ async function scriptedHost(
   const transport: HostTransport = {
     async connect(onControl) {
       emit = onControl;
+      onControl(reachedHost);
     },
     async send(message) {
       sent.push(message);
@@ -217,6 +219,7 @@ describe("the conversation controller", () => {
       const controller = new ConversationController(
         host.client,
         {
+          pagesNameSequence: () => false,
           workspaceId: "wsp_1",
           sessionId: "ses_old",
           ...(running === undefined ? {} : { running }),
@@ -247,7 +250,7 @@ describe("the conversation controller", () => {
       const host = await scriptedHost({ refusals: [...refusals] });
       const controller = new ConversationController(
         host.client,
-        { workspaceId: "wsp_1", sessionId: "ses_new" },
+        { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
         () => undefined,
       );
       await controller.open();
@@ -268,7 +271,7 @@ describe("the conversation controller", () => {
     const host = await scriptedHost({ refusals: ["session_ended"] });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
       () => undefined,
     );
     await controller.open();
@@ -294,7 +297,7 @@ describe("the conversation controller", () => {
     const host = await scriptedHost();
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
       () => undefined,
     );
     await controller.open();
@@ -318,7 +321,7 @@ describe("the conversation controller", () => {
     const host = await scriptedHost({ earlier: ["request_timeout"] });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
       () => undefined,
     );
     await controller.open();
@@ -344,7 +347,7 @@ describe("the conversation controller", () => {
     const host = await scriptedHost({ earlier: ["range_invalid"] });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
       () => undefined,
     );
     await controller.open();
@@ -370,7 +373,7 @@ describe("the conversation controller", () => {
     const host = await scriptedHost({ latest: ["request_timeout"] });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
       () => undefined,
     );
     await controller.open();
@@ -404,7 +407,7 @@ describe("the conversation controller", () => {
       const host = await scriptedHost({ holdPages: true });
       const controller = new ConversationController(
         host.client,
-        { workspaceId: "wsp_1", sessionId: "ses_new" },
+        { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
         () => undefined,
       );
       await controller.open();
@@ -444,7 +447,7 @@ describe("the conversation controller", () => {
       const reader = (workspaceId: string) =>
         new ConversationController(
           host.client,
-          { workspaceId, sessionId: "ses_new" },
+          { pagesNameSequence: () => false, workspaceId, sessionId: "ses_new" },
           () => undefined,
         );
       const farBack = (text: string) => ({
@@ -485,7 +488,7 @@ describe("the conversation controller", () => {
     const host = await scriptedHost({ latest: ["request_timeout"] });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
       () => undefined,
     );
     await controller.open();
@@ -502,7 +505,7 @@ describe("the conversation controller", () => {
     const host = await scriptedHost({ silentRanges: 1 });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
       () => undefined,
       new RecentWindows(),
     );
@@ -546,7 +549,7 @@ describe("the conversation controller", () => {
     const host = await scriptedHost({ silentRanges: 1, attachAnswers: true });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
       () => undefined,
     );
     const opening = controller.open();
@@ -567,7 +570,7 @@ describe("the conversation controller", () => {
     const host = await scriptedHost({ silentRanges: 1 });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
       () => undefined,
     );
     const opening = controller.open();
@@ -589,7 +592,7 @@ describe("the conversation controller", () => {
     const host = await scriptedHost({ silentRanges: 2, attachAnswers: true });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
       () => undefined,
     );
     const attaches = () => host.sent.filter((message) => message.kind === "session.attach");
@@ -635,7 +638,7 @@ describe("the conversation controller", () => {
     const host = await scriptedHost();
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_new" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
       () => undefined,
       new RecentWindows(),
     );
@@ -663,7 +666,12 @@ describe("the conversation controller", () => {
     const host = await scriptedHost({ heldElsewhere: true });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_old", running: false },
+      {
+        pagesNameSequence: () => false,
+        workspaceId: "wsp_1",
+        sessionId: "ses_old",
+        running: false,
+      },
       () => undefined,
       new RecentWindows(),
     );
@@ -685,7 +693,12 @@ describe("the conversation controller", () => {
     recent.remember("ses_old", { items: [item(1, "Seen")], hasEarlier: false, hasLater: false });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_old", running: false },
+      {
+        pagesNameSequence: () => false,
+        workspaceId: "wsp_1",
+        sessionId: "ses_old",
+        running: false,
+      },
       () => undefined,
       recent,
     );
@@ -707,7 +720,12 @@ describe("the conversation controller", () => {
     const host = await scriptedHost({ stored: true, heldElsewhere: true });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_old", running: false },
+      {
+        pagesNameSequence: () => false,
+        workspaceId: "wsp_1",
+        sessionId: "ses_old",
+        running: false,
+      },
       () => undefined,
       new RecentWindows(),
     );
@@ -730,7 +748,12 @@ describe("the conversation controller", () => {
     const host = await scriptedHost({ stored: true, lateStored: true, heldElsewhere: true });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_old", running: false },
+      {
+        pagesNameSequence: () => false,
+        workspaceId: "wsp_1",
+        sessionId: "ses_old",
+        running: false,
+      },
       () => undefined,
       new RecentWindows(),
     );
@@ -753,7 +776,7 @@ describe("the conversation controller", () => {
     const host = await scriptedHost({ stored: true, heldElsewhere: true });
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_old" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_old" },
       () => undefined,
       new RecentWindows(),
     );
@@ -771,7 +794,12 @@ describe("the conversation controller", () => {
     const host = await scriptedHost();
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_old", running: false },
+      {
+        pagesNameSequence: () => false,
+        workspaceId: "wsp_1",
+        sessionId: "ses_old",
+        running: false,
+      },
       () => undefined,
     );
     await controller.open();
@@ -791,7 +819,7 @@ describe("the conversation controller", () => {
     const frames: (() => void)[] = [];
     const controller = new ConversationController(
       host.client,
-      { workspaceId: "wsp_1", sessionId: "ses_old" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_old" },
       (run) => frames.push(run),
     );
     await controller.open();

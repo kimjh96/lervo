@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cee009be5cdadfd1da82d3e4"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Tool hooks no longer slow down with every memory kept: a memory's path is compiled into a pattern only when it can match the call's path."

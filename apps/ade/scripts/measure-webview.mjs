@@ -20,6 +20,7 @@ import { comparisons, verdicts } from "./measure-verdicts.mjs";
 import { environment, serveScriptedCore, sleep, waitForFile } from "./scripted-core.mjs";
 import { sharedTargetDir, targetDir } from "./shared-target.mjs";
 import { rerunHolding } from "./target-lock.mjs";
+import { memoryGrowth, watchMemory } from "./webview-memory.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Cargo builds into the shared target in a linked worktree (`shared-target.mjs`).
@@ -33,6 +34,7 @@ const scenarios = [
   "idle-lone-field-opaque",
   "idle-hidden",
   "conversation",
+  "busy-conversation",
   "long-conversation-light",
   "long-conversation-dark",
   "streaming",
@@ -88,6 +90,7 @@ function processRole(process, shellPid) {
 async function measure(scenario) {
   const { state, close } = await serveScriptedCore(scriptedCore);
   const report = join(state, "report.json");
+  const growth = {};
   try {
     const webkitBefore = new Set(
       processes()
@@ -103,10 +106,25 @@ async function measure(scenario) {
       }),
       stdio: "ignore",
     });
+    const memory =
+      scenario === "busy-conversation"
+        ? watchMemory(
+            () =>
+              windowProcesses(window.pid, webkitBefore).find(
+                (process) => processRole(process, window.pid) === "WebContent",
+              )?.pid,
+          )
+        : null;
     try {
-      await waitForFile(report, REPORT_WAIT_MS);
+      await waitForFile(report, REPORT_WAIT_MS).finally(async () => {
+        const samples = await memory?.stop();
+        if (samples !== undefined)
+          Object.assign(growth, memoryGrowth(samples), {
+            memorySamplesMb: samples.map(({ bytes }) => Math.round(bytes / 1024 / 1024)),
+          });
+      });
       const page = JSON.parse(readFileSync(report, "utf8"));
-      const result = { ...page };
+      const result = { ...page, ...growth };
       if (page.error !== undefined) return result;
       if (scenario === "cold-start") {
         const round = (value) => Math.round(value * 100) / 100;
