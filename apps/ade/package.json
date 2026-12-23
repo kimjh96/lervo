@@ -1,6 +1,6 @@
 {
   "name": "@lervo/ade",
-  "version": "0.27.15",
+  "version": "0.27.16",
   "engines": {
     "lervo": ">=0.105.2"
   },
