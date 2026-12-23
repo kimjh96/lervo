@@ -13,7 +13,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use place::Place;
+use place::{Place, copy_program};
 
 /// The session host this test builds.
 const PROGRAM: &str = env!("CARGO_BIN_EXE_lervo-session-host");
@@ -26,9 +26,11 @@ fn install(path: &Path, after_asked: &str) {
     let script = format!(
         "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'lervo-session-host 99.0.0'; exit; fi\nif [ \"$1\" = --hand-over-format ]; then '{PROGRAM}' \"$1\"; {after_asked}; exit; fi\nexec '{PROGRAM}' \"$@\"\n"
     );
+    let source = path.with_extension("source");
+    std::fs::write(&source, script).unwrap();
+    std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o755)).unwrap();
     let staged = path.with_extension("new");
-    std::fs::write(&staged, script).unwrap();
-    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+    copy_program(&source, &staged);
     std::fs::rename(staged, path).unwrap();
 }
 
@@ -45,7 +47,7 @@ fn within_bound(place: &Place, event: &str) {
 fn an_installed_program_takes_over_while_a_turn_runs() {
     let place = Place::new();
     let program = place.file("lervo-session-host");
-    std::fs::copy(PROGRAM, &program).unwrap();
+    copy_program(Path::new(PROGRAM), &program);
     let mut host = place.start(&program, "next");
     place.until("core.log", r#""outcome":"written""#, 1);
     place.until("provider.log", "turn", 1);
@@ -78,7 +80,7 @@ fn an_installed_program_takes_over_while_a_turn_runs() {
 fn a_turn_goes_on_in_the_old_program_when_the_new_one_does_not_start() {
     let place = Place::new();
     let program = place.file("lervo-session-host");
-    std::fs::copy(PROGRAM, &program).unwrap();
+    copy_program(Path::new(PROGRAM), &program);
     let mut host = place.start(&program, "next");
     place.until("core.log", r#""outcome":"written""#, 1);
     place.until("provider.log", "turn", 1);
@@ -109,7 +111,7 @@ fn a_turn_goes_on_in_the_old_program_when_the_new_one_does_not_start() {
 fn a_session_host_that_was_not_replaced_outlives_a_provider_that_closed_its_input() {
     let place = Place::new();
     let program = place.file("lervo-session-host");
-    std::fs::copy(PROGRAM, &program).unwrap();
+    copy_program(Path::new(PROGRAM), &program);
     // The provider ends its turn with its input closed, so the next turn is written to nobody.
     let provider = "d=$(dirname \"$0\"); read line; echo turn >> $d/provider.log
 while [ ! -e $d/go ]; do sleep 0.1; done
@@ -130,7 +132,7 @@ exec 0<&-; echo done; exec sleep 60\n";
 fn a_session_taken_over_still_ends_what_its_finished_command_left() {
     let place = Place::new();
     let program = place.file("lervo-session-host");
-    std::fs::copy(PROGRAM, &program).unwrap();
+    copy_program(Path::new(PROGRAM), &program);
     // A command in a kernel session of its own leaves a program of the system, whose environment
     // macOS shows to nobody: only a look while the command ran knows whose it is.
     let provider = "d=$(dirname \"$0\"); echo $$ > $d/provider.pid

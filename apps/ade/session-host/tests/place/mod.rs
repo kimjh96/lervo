@@ -11,7 +11,7 @@ impl Place {
     pub fn new() -> Self {
         let place = Self(tempfile::tempdir().unwrap());
         let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/cutting-core.sh");
-        std::fs::copy(core, place.file("lervo")).unwrap();
+        copy_program(&core, &place.file("lervo"));
         place
     }
 
@@ -53,6 +53,14 @@ impl Place {
             .map(Host)
             .unwrap()
     }
+}
+
+/// Copies the program `from` to `to` through `cp`, so this process never holds the copy open for
+/// writing. Linux does not start a file that any process holds open so (`ETXTBSY`), and a child
+/// that a test on another thread forks meanwhile holds what this process does until its `exec`.
+pub fn copy_program(from: &Path, to: &Path) {
+    let copied = Command::new("cp").arg(from).arg(to).status().unwrap();
+    assert!(copied.success(), "{} was not copied", from.display());
 }
 
 /// The running program, ended with the test that started it, also one that fails.
