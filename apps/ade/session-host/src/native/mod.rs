@@ -5,12 +5,10 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use lervo_session_core::paging::item_id;
 use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_core::status::{EndReason, SessionEvent};
-use lervo_session_core::transcript::{Change, Content, Input, Transcript, coalesce};
+use lervo_session_core::transcript::{Content, Input, Transcript};
 use lervo_session_protocol::RequestFailedMessageCode;
-use lervo_session_protocol::codec::encode;
 use lervo_session_stream::StreamProcess;
 use tokio::sync::mpsc;
 
@@ -20,10 +18,10 @@ use crate::messages;
 use crate::rooms::Room;
 use crate::session::{Command, Fanout, linger, undelivered};
 use deliveries::Outage;
-use lervo_session_core::content::ToolStatus;
 use lervo_session_core::ports::{Decoded, SentImage, StreamDecoder};
 
 mod brake;
+mod changes;
 mod deliveries;
 mod ending;
 mod first_input;
@@ -324,9 +322,7 @@ impl<D: StreamDecoder> Native<D> {
                     self.fanout.change(event);
                 }
                 Decoded::Conversation(input) => {
-                    if ends_a_command(&input) {
-                        self.known.command_ended();
-                    }
+                    self.known.heard(&input);
                     pending.extend(self.transcript.apply(input));
                 }
                 Decoded::Delivery(mut delivery) => {
@@ -341,8 +337,7 @@ impl<D: StreamDecoder> Native<D> {
                     self.fanout.signal(|signals| signals.activity(activity))
                 }
                 Decoded::Background(tasks) => {
-                    // One of them may have ended.
-                    self.known.command_ended();
+                    self.known.background_changed();
                     self.fanout.signal(|signals| signals.background(tasks))
                 }
                 Decoded::Reset { lost } => self.fanout.signal(|signals| signals.reopened(lost)),
@@ -350,49 +345,6 @@ impl<D: StreamDecoder> Native<D> {
         }
         self.flush(&mut pending);
     }
-
-    fn flush(&mut self, pending: &mut Vec<Change>) {
-        for change in coalesce(std::mem::take(pending)) {
-            self.change(change);
-        }
-    }
-
-    fn change(&mut self, change: Change) {
-        let message = match change {
-            Change::Appended(item) | Change::Completed(item) => {
-                let Some(wire) = to_wire(&item) else {
-                    self.index.damage();
-                    return;
-                };
-                if !item.streaming {
-                    match encode(&wire) {
-                        Ok(record) => self.index.append(item.position, record),
-                        Err(_) => self.index.damage(),
-                    }
-                }
-                let sequence = self.fanout.next_sequence();
-                messages::appended(self.fanout.session(), sequence, vec![wire])
-            }
-            Change::Delta { position, text } => {
-                let sequence = self.fanout.next_sequence();
-                let Some(message) =
-                    messages::delta(self.fanout.session(), sequence, &item_id(position), &text)
-                else {
-                    return;
-                };
-                message
-            }
-        };
-        self.fanout.broadcast(&message);
-    }
-}
-
-/// Whether a tool of the provider finished, which may have been a command.
-fn ends_a_command(input: &Input) -> bool {
-    let Input::Item { content, .. } = input else {
-        return false;
-    };
-    matches!(content, Content::ToolActivity { status, .. } if *status != ToolStatus::Running)
 }
 
 fn now_ms() -> u64 {

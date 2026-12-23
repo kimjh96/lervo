@@ -121,7 +121,7 @@ Every end of a native session ends its provider together with what the provider 
 
 ## What a finished command leaves
 
-A command can end while programs it started run on, such as test workers whose runner was killed. The session host ends them while the session goes on ([ADR-0909](../../../../decisions/coordination/work-records/0909-end-what-a-command-leaves-when-it-ends.md)).
+A command can end while programs it started run on, such as test workers whose runner was killed. The session host ends them while the session goes on ([ADR-0909](../../../../decisions/coordination/work-records/left-programs/0909-end-what-a-command-leaves-when-it-ends.md)).
 
 - **When it looks.** Half a second after a tool of the provider finished or its background work changed, and at once when a turn finished. While a told program still runs, it looks again every quarter of a second.
 - **What counts as left.** All of these hold: the program's environment names this provider's run (`LERVO_SESSION_TAG`), no line of parents reaches the provider, and the leader of its kernel session is gone. Each command's shell leads a kernel session of its own, so a command that still runs keeps what it started. A program whose environment cannot be read counts when an earlier look saw it under the provider, or when it shares its kernel session with one that counts.

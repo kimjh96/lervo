@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use lervo_session_core::content::ToolStatus;
+use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::Identifier;
 use lervo_session_stream::family::{Ended, Family, Left, Root};
 
@@ -51,9 +53,23 @@ impl Known {
         }
     }
 
-    /// A command of the provider ended, or its background work changed: what the command left is
-    /// told so soon.
-    pub(super) fn command_ended(&self) {
+    /// Hears what the provider says: a tool that finished may have been a command.
+    pub(super) fn heard(&self, input: &Input) {
+        if let Input::Item { content, .. } = input
+            && let Content::ToolActivity { status, .. } = content
+            && *status != ToolStatus::Running
+        {
+            self.command_ended();
+        }
+    }
+
+    /// The provider's background work changed: a command of it may have ended.
+    pub(super) fn background_changed(&self) {
+        self.command_ended();
+    }
+
+    /// A command of the provider ended: what it left is told so soon.
+    fn command_ended(&self) {
         self.due.store(true, Ordering::SeqCst);
         if !self.looking.swap(true, Ordering::SeqCst) {
             tokio::spawn(self.clone().look_in_a_row());

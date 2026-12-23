@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-23
-Amends: [ADR-0703](0703-let-nothing-of-lervos-keep-a-finished-worktree.md) (decision 5: "A turn's end ends nothing")
-Related: [turns the core starts](../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md), [ADR-0730](0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md)
+Amends: [ADR-0703](../0703-let-nothing-of-lervos-keep-a-finished-worktree.md) (decision 5: "A turn's end ends nothing")
+Related: [turns the core starts](../../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md), [ADR-0730](../0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md)
 
 ## Context
 
