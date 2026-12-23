@@ -13,7 +13,13 @@ import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { COVERED_HELP, GATE_EXIT, GATE_SCENARIOS, judgeRealApp } from "./real-app-gate.mjs";
+import {
+  COVERED_HELP,
+  GATE_EXIT,
+  GATE_SCENARIOS,
+  judgeCovered,
+  judgeRealApp,
+} from "./real-app-gate.mjs";
 import { sharedTargetDir } from "./shared-target.mjs";
 import { rerunHolding } from "./target-lock.mjs";
 import { windowSeen } from "./window-seen.mjs";
@@ -42,15 +48,12 @@ function step(command, args) {
   }
 }
 
-/** Ends the check on a covered screen, saying what to do and that the app was not judged. */
-function endCovered(when) {
-  process.stdout.write(`${COVERED_HELP}\nreal-app check: SCREEN COVERED ${when}\n`);
-  process.exit(GATE_EXIT.covered);
-}
-
 // Asked once the lock is held, since another build can hold it for minutes.
 const screen = windowSeen();
-if (screen.state === "covered") endCovered("before building");
+if (screen.state === "covered") {
+  process.stdout.write(`${COVERED_HELP}\nreal-app check: SCREEN COVERED before building\n`);
+  process.exit(GATE_EXIT.covered);
+}
 // The measurement itself still stops on a covered window, so an unanswered question skips nothing.
 if (screen.state === "unknown")
   process.stderr.write(
@@ -100,7 +103,12 @@ if (report === null)
   process.stdout.write(
     `the measurement printed no report (exit ${measured.status ?? measured.signal}); its error is above\n`,
   );
-const ended = measured.status === 0 ? outcome : "failed";
-if (ended === "covered") endCovered("while measuring");
-process.stdout.write(`real-app check: ${ended === "passed" ? "passed" : "FAILED"}\n`);
+let ended = measured.status === 0 ? outcome : "failed";
+if (ended === "covered") {
+  const covered = judgeCovered(windowSeen());
+  process.stdout.write(`${covered.line}\n`);
+  ended = covered.outcome;
+}
+const SAYS = { passed: "passed", failed: "FAILED", covered: "SCREEN COVERED while measuring" };
+process.stdout.write(`real-app check: ${SAYS[ended]}\n`);
 process.exitCode = GATE_EXIT[ended];

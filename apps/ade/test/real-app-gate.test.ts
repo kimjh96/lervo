@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // @ts-expect-error The gate is a plain build script without type declarations.
-import { GATE_SCENARIOS, judgeRealApp } from "../scripts/real-app-gate.mjs";
+import { GATE_SCENARIOS, judgeCovered, judgeRealApp } from "../scripts/real-app-gate.mjs";
 // @ts-expect-error The probe is a plain build script without type declarations.
 import { windowSeen } from "../scripts/window-seen.mjs";
 import { watchCovered } from "../src/platform/measure/covered";
@@ -110,6 +110,22 @@ describe("a covered screen, told apart from a broken app (pli_81946501)", () => 
       verdicts: [verdict("light", null), verdict("dark", 1)],
     });
     expect(judged.outcome).toBe("failed");
+  });
+
+  it("blames the screen only when it covers the check's own window too", () => {
+    expect(judgeCovered({ state: "covered" })).toMatchObject({ outcome: "covered" });
+  });
+
+  it("fails an app whose window nobody saw on a screen that shows one", () => {
+    const judged = judgeCovered({ state: "seen" });
+    expect(judged.outcome).toBe("failed");
+    expect(judged.line).toContain("The app may not show its window");
+  });
+
+  it("fails without blaming either when the screen could not be asked again", () => {
+    const judged = judgeCovered({ state: "unknown", why: "osascript timed out" });
+    expect(judged.outcome).toBe("failed");
+    expect(judged.line).toContain("is unknown: osascript timed out");
   });
 
   it("asks for a window of the ADE's own size, and takes only the answers it knows", () => {
