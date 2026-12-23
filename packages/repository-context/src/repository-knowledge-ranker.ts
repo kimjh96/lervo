@@ -5,6 +5,9 @@ import {
   LexicalV2SearchIndex,
   LexicalV2FieldAnalysisCache,
 } from "@lervo/search-adapter-lexical-v2";
+import { SEARCH_MAX_RESULTS } from "@lervo/search";
+
+import { searchSourceParts } from "./search-source-parts.js";
 
 export const productDefaultRepositoryKnowledgeRanker: RepositoryKnowledgeQueryRanker = {
   prepare(entries, reuse) {
@@ -18,17 +21,18 @@ export const productDefaultRepositoryKnowledgeRanker: RepositoryKnowledgeQueryRa
               ? { header: header.fields, entries: previous?.entries }
               : null,
           );
+    const documents = entries.map((entry) => ({
+      conceptId: entry.conceptId,
+      parts: searchSourceParts(entry),
+    }));
+    const sources = documents.flatMap((document) => document.parts);
+    const conceptOf = new Map(
+      documents.flatMap(({ conceptId, parts }) =>
+        parts.map((part) => [part.sourceId, conceptId] as const),
+      ),
+    );
     const index = new LexicalV2SearchIndex(
-      entries.map((entry) => ({
-        kind: "verified_knowledge" as const,
-        sourceId: entry.conceptId,
-        contentHash: entry.contentHash,
-        path: entry.path,
-        title: entry.title,
-        labels: entry.labels,
-        text: entry.text,
-        ...(entry.projectionKey === undefined ? {} : { projectionKey: entry.projectionKey }),
-      })),
+      sources,
       fields === undefined ? {} : { fieldCache: fields },
     );
     const projection = fields?.snapshot();
@@ -44,16 +48,28 @@ export const productDefaultRepositoryKnowledgeRanker: RepositoryKnowledgeQueryRa
             },
           }),
       rank(input) {
-        return index
-          .search(
-            input.query,
-            input.limit,
-            input.exclude === undefined ? {} : { excludeSourceIds: input.exclude },
-          )
-          .hits.map((hit) => ({
-            conceptId: hit.source.sourceId,
-            score: hit.score,
-          }));
+        const { exclude } = input;
+        const excludeSourceIds =
+          exclude === undefined
+            ? undefined
+            : new Set(
+                sources
+                  .map((source) => source.sourceId)
+                  .filter((sourceId) => exclude.has(conceptOf.get(sourceId)!)),
+              );
+        // Parts of one document may fill several places, so the page asks for that many more.
+        const limit = Math.min(SEARCH_MAX_RESULTS, input.limit + sources.length - entries.length);
+        const best = new Map<string, number>();
+        for (const hit of index.search(
+          input.query,
+          limit,
+          excludeSourceIds === undefined ? {} : { excludeSourceIds },
+        ).hits) {
+          const conceptId = conceptOf.get(hit.source.sourceId)!;
+          // Hits come best first: a document stands where its best part does.
+          if (!best.has(conceptId)) best.set(conceptId, hit.score);
+        }
+        return [...best].slice(0, input.limit).map(([conceptId, score]) => ({ conceptId, score }));
       },
     };
   },
