@@ -25,6 +25,8 @@ pub struct StreamCommand {
     /// Variables of this process's environment the child must not inherit.
     pub environment_remove: Vec<String>,
     pub working_directory: PathBuf,
+    /// Names this run and no other, in the environment of the process and all it starts.
+    pub run: String,
 }
 
 /// Why the process failed.
@@ -68,6 +70,7 @@ impl StreamInput {
 /// A running provider process.
 pub struct StreamProcess {
     child: Child,
+    run: String,
     stdin: StreamInput,
     stdout: ChildStdout,
     buffer: Vec<u8>,
@@ -97,6 +100,7 @@ impl StreamProcess {
                     .iter()
                     .map(|(name, value)| (name, value)),
             )
+            .env(family::RUN, &command.run)
             .current_dir(&command.working_directory)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -108,6 +112,7 @@ impl StreamProcess {
         let stdout = child.stdout.take().ok_or(StreamError::InputClosed)?;
         Ok(Self {
             child,
+            run: command.run.clone(),
             stdin,
             stdout,
             buffer: vec![0_u8; READ_BYTES],
@@ -128,6 +133,12 @@ impl StreamProcess {
     /// The process's number, while it was not waited for.
     pub fn id(&self) -> Option<u32> {
         self.child.id()
+    }
+
+    /// The process as the root of what it starts, while it was not waited for.
+    pub fn root(&self) -> Option<family::Root> {
+        let run = self.run.clone();
+        self.id().map(|pid| family::Root { pid, run })
     }
 
     /// The standard input, to write to beside the process.

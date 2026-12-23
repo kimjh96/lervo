@@ -10,9 +10,15 @@ publish.workspace = true
 thiserror = "2"
 tokio = { version = "1", features = ["io-util", "process", "rt", "sync"] }
 
-# SIGTERM lets a provider run its own shutdown; nix is already in the tree through portable-pty.
+# Signals let programs run their own shutdown, and the kernel session tells what a command left; nix
+# is already in the tree through portable-pty.
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.28", default-features = false, features = ["signal"] }
+nix = { version = "0.28", default-features = false, features = ["process", "signal"] }
+
+# Only the kernel still shows the environment of a program that wrote over its title, and `ps` does
+# not; reading it directly would take unsafe code, which this workspace forbids.
+[target.'cfg(target_os = "macos")'.dependencies]
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["io-util", "macros", "process", "rt", "sync", "time"] }
