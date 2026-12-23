@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4478dd68fb6b29aed3270a4b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge query moves a document that names only a parent folder up by no more than the share that folder narrows"
