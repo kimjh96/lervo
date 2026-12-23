@@ -59,16 +59,19 @@ async function write(root: string, files: Record<string, string>) {
 }
 
 /**
- * A bridged repository on `main`, and an integration ref one commit ahead with `onRef`. Root apply
- * left the same bytes, uncommitted, in the working tree.
+ * A bridged repository on `main`, whose record is `record`, and an integration ref one commit ahead
+ * with `onRef`. Root apply left the same bytes, uncommitted, in the working tree.
  */
-async function ahead(onRef: Record<string, string>) {
+async function ahead(
+  onRef: Record<string, string>,
+  record = bridge(BASE["AGENTS.md"], BASE["CLAUDE.md"]),
+) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-integration-bridge-"));
   roots.push(root);
   git(root, "init", "-q", "-b", "main");
   git(root, "config", "user.email", "test@example.com");
   git(root, "config", "user.name", "Test");
-  await write(root, { ...BASE, [RECORD]: bridge(BASE["AGENTS.md"], BASE["CLAUDE.md"]) });
+  await write(root, { ...BASE, [RECORD]: record });
   git(root, "add", ".");
   git(root, "commit", "-q", "-m", "base");
   git(root, "checkout", "-q", "-b", "knowledge-integration");
@@ -103,6 +106,16 @@ describe("a bridge record on the integration ref (ADR-0912)", () => {
     const root = await ahead({ "AGENTS.md": AGENTS, [RECORD]: owned });
     git(root, "checkout", "-q", "--", RECORD);
     git(root, "commit", "-qam", "root apply");
+    const before = git(root, "rev-parse", ref);
+    expect(await synchronize(root)).toBe("unchanged");
+    expect(git(root, "rev-parse", ref)).toBe(before);
+  });
+
+  it("does not merge over a stale record the owner bound again while no entrypoint changed", async () => {
+    const stale = bridge("# Older instructions\n", BASE["CLAUDE.md"]);
+    const root = await ahead({ [RECORD]: bridge(BASE["AGENTS.md"], BASE["CLAUDE.md"]) }, stale);
+    git(root, "checkout", "-q", "--", RECORD);
+    git(root, "commit", "-q", "--allow-empty", "-m", "later work");
     const before = git(root, "rev-parse", ref);
     expect(await synchronize(root)).toBe("unchanged");
     expect(git(root, "rev-parse", ref)).toBe(before);

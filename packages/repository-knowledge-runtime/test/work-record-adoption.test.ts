@@ -168,9 +168,12 @@ describe("moving the old records of a project (ADR-0700)", () => {
 
   it("reads no ledger and takes no lock when every source has moved, and still moves a new one", async () => {
     const { storage, before } = await project([{}]);
-    expect(oldRecordsMovedBefore(storage)).toBe(false);
+    expect(oldRecordsMovedBefore(storage, [])).toBe(false);
     await moveOldRecords(storage, { read: reading(storage), directory, now });
-    expect(oldRecordsMovedBefore(storage)).toBe(true);
+    const moved = await reading(storage)();
+    expect(oldRecordsMovedBefore(storage, moved)).toBe(true);
+    const unread = oldOwedAnswers([], [{ id: "unread", workspaceId: null }]);
+    expect(oldRecordsMovedBefore(storage, [...moved, unread])).toBe(false);
     const used: string[] = [];
     const watched: ProjectStorage = {
       ...storage,
