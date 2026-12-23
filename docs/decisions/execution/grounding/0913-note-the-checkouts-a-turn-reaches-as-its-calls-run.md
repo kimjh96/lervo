@@ -31,7 +31,7 @@ Stop, the declaration, and the settlement of a turn without a Stop add the noted
 - **Unchanged since then:** the checkout is not named. The turn only passed through.
 - **Every changed path was named by the turn's file tools:** the change is the turn's. It is counted and its documents are checked.
 - **Anything else changed:** the reason is `turn_authorship_unknown`. Another session may work in that checkout, and Git does not say which of them wrote a path. A shell command's change is in this case too.
-- **The notes exist and cannot be read:** the reason is `store_unavailable`. It is never read as no checkout.
+- **The notes exist and cannot be read, or one line of them is not a note:** the reason is `store_unavailable`. It is never read as no checkout.
 
 A settled turn is judged after the next one started, so a noted checkout that changed gets `next_turn_started`, as the checkout a turn moved to already does.
 
@@ -42,6 +42,7 @@ A settled turn is judged after the next one started, so a noted checkout that ch
 - A file stops naming written paths at 1 MiB. Checkouts are still noted, so a change past it is of unknown authorship and never none.
 - A settlement request gains the optional `reached`: the noted checkouts with their times, or null when the notes could not be read. Earlier readers ignore it.
 - `turn_authorship_unknown` joins the reasons of `untold` in the governance record and of `unchecked.json`. The turn is not blocked for it.
+- A damaged line stays in its file, so the turn after it is `store_unavailable` too, until a later turn's notes replace the file. A new note starts its own line after one that was cut short.
 - A note that cannot be written never changes the call's answer.
 
 ## Consequences
@@ -65,7 +66,7 @@ A settled turn is judged after the next one started, so a noted checkout that ch
 
 ## Verification
 
-- `apps/cli/test/terminal-turn-reached-checkouts.test.ts` covers what is noted, another repository left out, a full file, the next prompt, and notes that cannot be read.
+- `apps/cli/test/terminal-turn-reached-checkouts.test.ts` covers what is noted, another repository left out, a full file, the next prompt, a damaged line, a line without its end, and notes that cannot be read.
 - `apps/cli/test/terminal-moved-turn.test.ts` covers whole turns through the real hooks that edit another checkout and come back, one that only reads there, one whose change is of unknown authorship, one without a Stop, and unreadable notes.
 - `apps/cli/test/terminal-freshness-turn-end.test.ts` covers the freshness check in a reached checkout and its unchecked record.
 - `packages/adapter-contract/test/shell-statement-calls.test.ts` covers the directory a shell statement runs in.

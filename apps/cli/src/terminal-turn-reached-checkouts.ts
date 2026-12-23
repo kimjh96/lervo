@@ -63,26 +63,47 @@ function isNote(value: unknown): value is ReachedNote {
 /** What a note says apart from its time, by which a repeated one is recognized. */
 const noteKey = ({ checkout, written }: Omit<ReachedNote, "at">) => `${checkout}\0${written ?? ""}`;
 
-/** The notes of one file in order, none when it is absent; a line cut short is skipped. */
-async function readNotes(path: string): Promise<ReachedNote[]> {
+/** One file of notes as it was read. */
+interface NotesFile {
+  /** The notes that could be read, in order. */
+  notes: ReachedNote[];
+  /** A line is not a note, so the file may have named a checkout that `notes` does not. */
+  damaged: boolean;
+  /** The last line has no end, so what is appended next must not continue it. */
+  lineOpen: boolean;
+}
+
+/** Reads one file of notes; an absent one holds none. */
+async function readNotes(path: string): Promise<NotesFile> {
   const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(
     (error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return null;
       throw error;
     },
   );
-  if (handle === null) return [];
+  const file: NotesFile = { notes: [], damaged: false, lineOpen: false };
+  if (handle === null) return file;
   try {
-    return (await handle.readFile("utf8")).split("\n").flatMap((line) => {
-      try {
-        const note: unknown = JSON.parse(line);
-        return isNote(note) ? [note] : [];
-      } catch {
-        return [];
-      }
-    });
+    const text = await handle.readFile("utf8");
+    file.lineOpen = text !== "" && !text.endsWith("\n");
+    for (const line of text.split("\n")) {
+      if (line === "") continue;
+      const note = parsedNote(line);
+      if (note === null) file.damaged = true;
+      else file.notes.push(note);
+    }
+    return file;
   } finally {
     await handle.close();
+  }
+}
+
+function parsedNote(line: string): ReachedNote | null {
+  try {
+    const note: unknown = JSON.parse(line);
+    return isNote(note) ? note : null;
+  } catch {
+    return null;
   }
 }
 
@@ -150,7 +171,8 @@ export async function noteReachedCheckouts(input: {
     const directory = await terminalIntegrationDirectory(roots.evidenceRoot, "turn-reached", true);
     const digest = terminalProviderSessionDigest(input.provider, input.providerSessionId);
     const path = resolve(directory, notesName(digest));
-    const known = new Set((await readNotes(path)).map(noteKey));
+    const file = await readNotes(path);
+    const known = new Set(file.notes.map(noteKey));
     const evidence = await realpath(roots.evidenceRoot);
     const notes: Omit<ReachedNote, "at">[] = [];
     for (const [root, written] of reached) {
@@ -166,7 +188,7 @@ export async function noteReachedCheckouts(input: {
     await appendNotes(
       path,
       notes.filter((note) => !known.has(noteKey(note))),
-      input.now,
+      { now: input.now, lineOpen: file.lineOpen },
     );
   } catch {
     // Host-private observation must never change a tool call's answer.
@@ -176,7 +198,7 @@ export async function noteReachedCheckouts(input: {
 async function appendNotes(
   path: string,
   notes: readonly Omit<ReachedNote, "at">[],
-  now: Date,
+  { now, lineOpen }: { now: Date; lineOpen: boolean },
 ): Promise<void> {
   if (notes.length === 0) return;
   const handle = await open(
@@ -193,7 +215,7 @@ async function appendNotes(
       return [line];
     });
     // One write, so calls that run side by side append whole lines.
-    if (lines.length > 0) await handle.write(lines.join(""));
+    if (lines.length > 0) await handle.write(`${lineOpen ? "\n" : ""}${lines.join("")}`);
   } finally {
     await handle.close();
   }
@@ -202,7 +224,7 @@ async function appendNotes(
 /**
  * The checkouts the session's turn reached between its start and `until`, apart from `except`,
  * which the turn's snapshot already covers. None when nothing was noted; it throws when the notes
- * are there and cannot be read.
+ * are there and any of them cannot be read.
  */
 export async function reachedCheckouts(input: {
   evidenceRoot: string;
@@ -224,11 +246,11 @@ export async function reachedCheckouts(input: {
   const except = new Set(
     await Promise.all(input.except.map((root) => realpath(root).catch(() => root))),
   );
-  const notes = (
-    await Promise.all(
-      NOTES_FILES.map((name) => readNotes(resolve(directory, name(input.providerSessionDigest)))),
-    )
-  ).flat();
+  const files = await Promise.all(
+    NOTES_FILES.map((name) => readNotes(resolve(directory, name(input.providerSessionDigest)))),
+  );
+  if (files.some(({ damaged }) => damaged)) throw new Error("Damaged reached-checkout notes");
+  const notes = files.flatMap((file) => file.notes);
   const reached = new Map<string, { root: string; since: Date; written: Set<string> }>();
   for (const { at, checkout, written } of notes) {
     const since = new Date(at);

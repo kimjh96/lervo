@@ -1,6 +1,7 @@
 // What the pre-tool hook notes of the checkouts a turn reaches, and what the turn's end reads back.
 import { execFileSync } from "node:child_process";
 import {
+  appendFile,
   mkdir,
   mkdtemp,
   readdir,
@@ -109,18 +110,48 @@ it("keeps the ended turn's notes apart from those of the next one", async () => 
   await note(1, write(join(side, "a.ts")));
   await setReachedCheckoutsAside(main, DIGEST, at(5));
   // The same file again: the next turn's own call, not one already noted.
-  await note(6, write(join(side, "a.ts")));
-  expect(await read({ from: 0, until: 5 })).toMatchObject([{ since: at(1) }]);
-  expect(await read({ from: 5 })).toMatchObject([{ since: at(6), written: new Set(["a.ts"]) }]);
+  await note(6, write(join(side, "a.ts"), join(side, "b.ts")));
+  expect(await read({ from: 0, until: 5 })).toEqual([
+    { root: side, since: at(1), written: new Set(["a.ts"]) },
+  ]);
+  expect(await read({ from: 5 })).toEqual([
+    { root: side, since: at(6), written: new Set(["a.ts", "b.ts"]) },
+  ]);
 });
 
 it("still names the checkout when the notes are full, so its change is not read as none", async () => {
+  const { main, side, notes, note, read } = await repositories();
+  await note(1, { kind: "action", action: "commit" });
+  const [file] = await readdir(notes);
+  const long = { at: at(1).toISOString(), checkout: main, written: "x".repeat(1024 * 1024) };
+  await writeFile(join(notes, file!), `${JSON.stringify(long)}\n`);
+  await note(2, write(join(side, "a.ts")));
+  expect(await read({ from: 0 })).toEqual([{ root: side, since: at(2), written: new Set() }]);
+});
+
+it.each([
+  ["a line cut short", '{"at":"2026-'],
+  ["a line that is no note", '{"checkout":"side"}\n'],
+])("throws after %s, whatever is noted next", async (_, damage) => {
   const { side, notes, note, read } = await repositories();
   await note(1, { kind: "action", action: "commit" });
   const [file] = await readdir(notes);
-  await writeFile(join(notes, file!), `${"x".repeat(1024 * 1024)}\n`);
+  await appendFile(join(notes, file!), damage);
+  await expect(read({ from: 0 })).rejects.toThrow("Damaged reached-checkout notes");
   await note(2, write(join(side, "a.ts")));
-  expect(await read({ from: 0 })).toEqual([{ root: side, since: at(2), written: new Set() }]);
+  await expect(read({ from: 0 })).rejects.toThrow("Damaged reached-checkout notes");
+});
+
+it("starts a new line after one that only lacks its end, so both notes are read", async () => {
+  const { side, notes, note, read } = await repositories();
+  await note(1, write(join(side, "a.ts")));
+  const [name] = await readdir(notes);
+  const file = join(notes, name!);
+  await writeFile(file, (await readFile(file, "utf8")).trimEnd());
+  await note(2, write(join(side, "b.ts")));
+  expect(await read({ from: 0 })).toEqual([
+    { root: side, since: at(1), written: new Set(["a.ts", "b.ts"]) },
+  ]);
 });
 
 it("throws when the notes are there and cannot be read", async () => {
