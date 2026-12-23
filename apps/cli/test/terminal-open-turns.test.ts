@@ -162,6 +162,15 @@ it("keeps the knowledge store's sequence at the prompt, and binds no marker whos
   }
 });
 
+it("keeps the knowledge store's digest of the session, and binds no marker whose digest is malformed", async () => {
+  const path = await root();
+  const knowledgeSessionDigest = `sha256:${"e".repeat(64)}`;
+  await openTerminalTurn(path, { ...marker("a"), knowledgeSessionDigest });
+  expect(await singleOpenTerminalTurn(path, now)).toMatchObject({ knowledgeSessionDigest });
+  await openTerminalTurn(path, { ...marker("a"), knowledgeSessionDigest: "session-1" });
+  expect(await singleOpenTerminalTurn(path, now)).toMatchObject({ knowledgeSessionDigest });
+});
+
 it("starts a turn's judgment where its marker says, or at a first prompt's absent transcript", () => {
   const at = (offset: number) => ({
     path: "/tmp/session.jsonl",

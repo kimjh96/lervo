@@ -16,6 +16,10 @@ import type {
   UnmanagedTerminalCoordinates,
 } from "./terminal-hook-contract.js";
 import type { OpenTerminalTurn } from "./terminal-open-turns.js";
+import {
+  writableTurnKnowledgeLink,
+  type TurnKnowledgeLink,
+} from "./terminal-turn-knowledge-link.js";
 import type { TerminalTurnLoaded } from "./terminal-turn-reads.js";
 import type { verifiedCurrentWorkstream } from "./workstream-services.js";
 
@@ -36,7 +40,7 @@ export interface StoppedTerminalTurn {
 
 interface TurnKnowledgeEvidence {
   loaded: TerminalTurnLoaded | null;
-  knowledgeLink: { sessionDigest: string; startSeq: number | null } | null;
+  knowledgeLink: TurnKnowledgeLink | null;
 }
 
 /**
@@ -53,13 +57,13 @@ export function turnKnowledgeEvidence(
   const writer = storage.writableEventSchemaVersion ?? 1;
   return {
     loaded: writer < knowledgeUseObservedEventSchemaVersion ? null : loaded(),
-    knowledgeLink:
-      writer < turnKnowledgeLinkEventSchemaVersion
-        ? null
-        : {
-            sessionDigest: sha256(input.hookInput.providerSessionId),
-            startSeq: ownMarker?.knowledgeSeqAtPrompt ?? null,
-          },
+    knowledgeLink: writableTurnKnowledgeLink(
+      {
+        sessionDigest: sha256(input.hookInput.providerSessionId),
+        startSeq: ownMarker?.knowledgeSeqAtPrompt ?? null,
+      },
+      writer,
+    ),
   };
 }
 

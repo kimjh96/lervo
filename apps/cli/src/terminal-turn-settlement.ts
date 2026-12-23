@@ -16,6 +16,11 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
+import {
+  isTurnKnowledgeLink,
+  markedTurnKnowledgeLink,
+  type TurnKnowledgeLink,
+} from "./terminal-turn-knowledge-link.js";
 
 const MAXIMUM_REQUESTS = 128;
 const MAXIMUM_AGE_MS = 6 * 60 * 60 * 1000;
@@ -52,6 +57,8 @@ export interface TerminalTurnSettlementRequest {
    * Stop recorded it, and a later session start or prompt only asked again.
    */
   owedCheck?: OwedTurnCheck;
+  /** Where the turn's knowledge deliveries are (ADR-0898). A request from before it lacks it. */
+  knowledgeLink?: TurnKnowledgeLink;
 }
 
 /** What a settled turn's check needs that the checkout and its snapshots may no longer hold. */
@@ -119,7 +126,8 @@ function isRequest(value: unknown): value is TerminalTurnSettlementRequest {
     Number.isSafeInteger(item.attempts) &&
     item.attempts >= 0 &&
     item.attempts < MAXIMUM_SETTLEMENT_ATTEMPTS &&
-    (item.owedCheck === undefined || isOwedCheck(item.owedCheck))
+    (item.owedCheck === undefined || isOwedCheck(item.owedCheck)) &&
+    (item.knowledgeLink === undefined || isTurnKnowledgeLink(item.knowledgeLink))
   );
 }
 
@@ -264,6 +272,7 @@ export async function requestOpenTerminalTurnSettlement(input: {
   const marker = await sessionOpenTerminalTurn(input.root, input.providerSessionDigest, input.now);
   if (marker === null || !openTurnSettlesHere(marker, input.provider, input.executionRoot))
     return false;
+  const knowledgeLink = markedTurnKnowledgeLink(marker);
   return writeTerminalTurnSettlement(input.root, {
     schemaVersion: 1,
     provider: input.provider,
@@ -276,6 +285,7 @@ export async function requestOpenTerminalTurnSettlement(input: {
     transcriptEnd: input.transcriptEnd,
     requestedAt: input.now.toISOString(),
     attempts: 0,
+    ...(knowledgeLink === null ? {} : { knowledgeLink }),
   });
 }
 

@@ -18,8 +18,8 @@ export interface TurnRuleUseWindow {
   /** The store's newest sequence at the turn's prompt. */
   afterSeq: number;
   from: string;
-  /** When the turn's first `Stop` was recorded; a held turn goes on after it. */
-  stoppedAt: string;
+  /** When the turn's first `Stop` was recorded; a held turn goes on after it. Null without one. */
+  stoppedAt: string | null;
   /** The session's next prompt, not itself in the turn; null when none followed. */
   before: string | null;
 }
@@ -71,7 +71,7 @@ function deliver(
 interface TurnRecords {
   window: TurnRuleUseWindow;
   delivered: Map<string, DeliveredAnswer>;
-  /** Session starts after the `Stop`: the turn's own only if the session then worked on. */
+  /** Session starts that may have ended the turn: its own only if the session then worked on. */
   restarts: [key: string, answer: DeliveredAnswer][];
   applied: Set<string>;
 }
@@ -118,8 +118,13 @@ export function scanTurnRuleUse(
         const rules = fullRules(payload);
         const answer = { rules, observable: observable(text(payload.adapter) ?? "") };
         const key = `${session}\0${text(payload.turnDigest)}`;
-        if (payload.trigger === SESSION_START && at >= Date.parse(window.stoppedAt)) {
-          // A compaction or clear between turns answers the next prompt, not this turn's.
+        const { stoppedAt } = window;
+        if (
+          payload.trigger === SESSION_START &&
+          (stoppedAt === null || at >= Date.parse(stoppedAt))
+        ) {
+          // A compaction or clear between turns answers the next prompt, not this turn's. Without
+          // a `Stop`, any session start may be the one that ended the turn.
           if (rules.length > 0) restarts.push([key, answer]);
           continue;
         }
