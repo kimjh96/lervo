@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_37dc03e3bb35775591e4df11"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep an agent's older conversation when stored conversations reach their size limit, and record every stored conversation the limit removes."

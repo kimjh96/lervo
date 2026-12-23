@@ -1,4 +1,4 @@
-//! Applies the cap on all conversation indexes in one directory.
+//! Applies the cap on the conversation indexes in one directory that can be rebuilt.
 
 use std::fs;
 use std::io;
@@ -15,14 +15,25 @@ pub fn touch(directory: &Path) -> std::io::Result<()> {
     fs::write(directory.join(OPENED_MARKER), [])
 }
 
-/// Removes the least recently opened indexes under `root` until all fit within `cap` bytes, and
-/// returns the names it removed. Indexes named in `keep` stay; those named in `held` go last.
+/// What applying the cap did.
+#[derive(Debug, Default)]
+pub struct Enforced {
+    /// The indexes it removed.
+    pub removed: Vec<String>,
+    /// The indexes it could not remove, or not whole, and why. The next start tries them again.
+    pub failed: Vec<(String, io::Error)>,
+}
+
+/// Removes the least recently opened indexes under `root` until those that can be rebuilt fit
+/// within `cap` bytes. Indexes named in `keep` stay. An index `only_copy` answers `true` for
+/// stays too and takes nothing from the cap, so what cannot be rebuilt never pushes out what can.
+/// An index that cannot be removed hides none of the removals beside it.
 pub fn enforce(
     root: &Path,
     cap: u64,
     keep: &[&str],
-    held: &[&str],
-) -> std::io::Result<Vec<String>> {
+    only_copy: impl Fn(&Path) -> io::Result<bool>,
+) -> io::Result<Enforced> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(root)? {
         let entry = entry?;
@@ -32,6 +43,9 @@ pub fn enforce(
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
+        if present(only_copy(&entry.path()))?.unwrap_or(false) {
+            continue;
+        }
         let Some(bytes) = directory_bytes(&entry.path())? else {
             continue;
         };
@@ -41,11 +55,14 @@ pub fn enforce(
             name,
         });
     }
-    let removed = evictions(entries, cap, keep, held);
-    for name in &removed {
-        present(fs::remove_dir_all(root.join(name)))?;
+    let mut enforced = Enforced::default();
+    for name in evictions(entries, cap, keep) {
+        match present(fs::remove_dir_all(root.join(&name))) {
+            Ok(_) => enforced.removed.push(name),
+            Err(error) => enforced.failed.push((name, error)),
+        }
     }
-    Ok(removed)
+    Ok(enforced)
 }
 
 /// The bytes of the files in `directory`, or `None` when the directory is gone.
