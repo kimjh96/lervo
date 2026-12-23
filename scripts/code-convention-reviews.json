@@ -39,7 +39,7 @@
     },
     {
       "path": "apps/cli/src/work-room.ts",
-      "contentHash": "sha256:3df734dda2e6014ef800eb035191b61daf64c263c76b6282e75be7a641132d08",
+      "contentHash": "sha256:40befdef01aa595cd3b65b2896099cc0e04faec40a3986e6e2e13aaa3887b99d",
       "responsibility": "Ordering a conversation's arrivals into work ledger moves",
       "rationale": "Every method puts one arrival (an owner's message, a turn's start or end, a stop, a host report, a look for due calls) through one in-order queue and one map of what each session's turn is for, so no arrival acts on a turn an earlier one has not settled. It decides nothing itself: owner acts, turn ends, held ends, cut-offs, deliveries, host reports read together, a look's parts and timing, turn-end timing, waits, words, and record reads are in their own modules.",
       "disposition": "cohesive"

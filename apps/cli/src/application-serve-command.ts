@@ -33,6 +33,7 @@ import { roomAnswers } from "./room-answers.js";
 import { readWork } from "./work-read.js";
 import { readOwnerAttention } from "./owner-attention-read.js";
 import { RestingOutputPasses, startRestingOutputPass } from "./resting-output-passes.js";
+import { removeOldWorkWords } from "./work-words-store.js";
 import { closeUnusedPlaces, hostUnusedPlaceClosing } from "./unused-agent-places-close.js";
 
 const transcripts = new WorkspaceTranscripts();
@@ -173,6 +174,14 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
         if (pruned.length > 0) process.stderr.write(`merged_branches_pruned ${pruned.length}\n`);
       },
       () => process.stderr.write("merged_branches_prune_failed\n"),
+    )
+    // Last, the words of work nothing touched for 30 days, away from the turn ends that keep words.
+    .then(() => removeOldWorkWords(Date.now()))
+    .then(
+      (removed) => {
+        if (removed > 0) process.stderr.write(`work_words_removed ${removed}\n`);
+      },
+      () => process.stderr.write("work_words_removal_failed\n"),
     );
   void cleanup;
   const end = await server.serve(process.stdin);

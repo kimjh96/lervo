@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6e1bc467afdbf4e51c92f109"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A turn's end no longer looks through every kept words file, and settling cut-off turns reads each session once for a repository"
