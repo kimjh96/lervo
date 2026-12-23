@@ -275,10 +275,10 @@ describe("a team's work from the owner's message to its end (ADR-0700)", () => {
       await at.end(at.juno, root);
       expect(await at.called()).toEqual([at.haru]);
       await at.begin(at.haru);
-      expect((await at.run(at.haru, "done")).code).toBe("ok");
+      expect((await at.run(at.haru, "done", "--learned", "none")).code).toBe("ok");
       await at.end(at.haru, parser);
       await at.begin(at.juno);
-      expect((await at.run(at.juno, "done")).code).toBe("ok");
+      expect((await at.run(at.juno, "done", "--learned", "none")).code).toBe("ok");
       await at.end(at.juno, root);
       expect(await at.open()).toEqual([]);
     } finally {
@@ -291,7 +291,9 @@ describe("a team's work from the owner's message to its end (ADR-0700)", () => {
     try {
       const { root, parser } = await begun(at);
       await at.move((ledger) => ownerStopped(ledger, party(at.haru)));
-      expect((await at.run(at.haru, "done")).code).toBe("work_you_are_stopped");
+      expect((await at.run(at.haru, "done", "--learned", "none")).code).toBe(
+        "work_you_are_stopped",
+      );
       expect(await at.called()).toEqual([]);
       // Juno cannot take it over, or have another do it.
       await at.owner(at.juno);
@@ -302,14 +304,14 @@ describe("a team's work from the owner's message to its end (ADR-0700)", () => {
       const other = await at.owner(at.haru);
       expect(await at.called()).toEqual([]);
       expect((await at.run(at.haru, "return", parser)).code).toBe("ok");
-      expect((await at.run(at.haru, "done")).code).toBe("ok");
+      expect((await at.run(at.haru, "done", "--learned", "none")).code).toBe("ok");
       await at.end(at.haru, other);
       expect(await at.called()).toEqual([at.haru]);
       await at.begin(at.haru);
-      expect((await at.run(at.haru, "done")).code).toBe("ok");
+      expect((await at.run(at.haru, "done", "--learned", "none")).code).toBe("ok");
       await at.end(at.haru, parser);
       await at.begin(at.juno);
-      expect((await at.run(at.juno, "done")).code).toBe("ok");
+      expect((await at.run(at.juno, "done", "--learned", "none")).code).toBe("ok");
       expect(await at.open()).toEqual([]);
     } finally {
       await at.cleanUp();
@@ -329,10 +331,10 @@ describe("a team's work from the owner's message to its end (ADR-0700)", () => {
       await at.end(at.juno, parser);
       expect(await at.called()).toEqual([at.orin]);
       await at.begin(at.orin);
-      expect((await at.run(at.orin, "done")).code).toBe("ok");
+      expect((await at.run(at.orin, "done", "--learned", "none")).code).toBe("ok");
       await at.end(at.orin, parser);
       expect(await at.begin(at.juno)).toBe(root);
-      expect((await at.run(at.juno, "done")).code).toBe("ok");
+      expect((await at.run(at.juno, "done", "--learned", "none")).code).toBe("ok");
       expect(await at.open()).toEqual([]);
     } finally {
       await at.cleanUp();
@@ -351,14 +353,14 @@ describe("a team's work from the owner's message to its end (ADR-0700)", () => {
       await at.end(at.juno, root);
       expect(await at.called()).toEqual([at.haru]);
       await at.begin(at.haru);
-      expect((await at.run(at.haru, "done")).code).toBe("ok");
+      expect((await at.run(at.haru, "done", "--learned", "none")).code).toBe("ok");
       await at.end(at.haru, one);
       expect(await at.called()).toEqual([at.orin]);
       await at.begin(at.orin);
-      expect((await at.run(at.orin, "done")).code).toBe("ok");
+      expect((await at.run(at.orin, "done", "--learned", "none")).code).toBe("ok");
       await at.end(at.orin, two.itemId!);
       await at.begin(at.juno);
-      expect((await at.run(at.juno, "done")).code).toBe("ok");
+      expect((await at.run(at.juno, "done", "--learned", "none")).code).toBe("ok");
       expect(await at.open()).toEqual([]);
     } finally {
       await at.cleanUp();

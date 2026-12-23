@@ -561,7 +561,7 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     );
     expect(() => check(["done", "--commit", "abc1234", "--learned", "none"])).not.toThrow();
     expect(() => check(["done", "--commit", "abc1234", "--approve"])).not.toThrow();
-    expect(() => check(["done"])).not.toThrow();
+    expect(() => check(["done", "pli_0123456789abcdef01234567"])).not.toThrow();
     expect(() => check(["done", "--learned-path", "a.ts"])).toThrow(/goes with --learned/u);
     expect(() =>
       check(["ask", "--learned", "x", "--learned-subject", "a", "--learned-new-subject", "b"]),

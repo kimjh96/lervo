@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8dd5ec85d52098f22cdbe337"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Refuse a lervo work done that names neither its work nor what came of it, so typing it to read its usage closes nothing."

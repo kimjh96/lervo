@@ -151,6 +151,12 @@ export interface KnowledgeConvergenceStatus {
     status: string;
     exitCode: number | null;
     durationMs: number | null;
+    /**
+     * ADR-0921: the redacted end of what the command printed on each stream, for owner-local
+     * status only. Empty when it printed nothing there; null when the output could not be read.
+     * Absent in an observation an earlier Lervo wrote.
+     */
+    output?: { stderr: string | null; stdout: string | null };
   };
   /**
    * Present only for `knowledge_lint_failed`: the findings that stopped the stage, each with the

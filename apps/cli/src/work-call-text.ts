@@ -86,9 +86,9 @@ function why(
   if (record.with.kind === "owner")
     return `The owner holds this work (${ownerReason(record, ledger.causes.get(record.itemId))}), and you act for the owner. Take its result with \`lervo work done ${record.itemId}\`, send it back with \`lervo work return ${record.itemId} --reason <text>\` (an answer takes \`--answer <text>\` instead), or drop it with \`lervo work drop ${record.itemId}\`. What you leave stays in the owner's list.`;
   if (record.result !== null && !leavingTakes(record))
-    return `This result came up to you: ${nameOf(record.requester)}, who asked for it, sent it back before. Take it with \`lervo work done\`, or send it back with \`lervo work return --reason <text>\`; leaving it sends it one step up.`;
+    return `This result came up to you: ${nameOf(record.requester)}, who asked for it, sent it back before. Take it with \`lervo work done ${record.itemId}\`, or send it back with \`lervo work return --reason <text>\`; leaving it sends it one step up.`;
   if (record.result !== null)
-    return "This result is yours to take or to send back. Take it with `lervo work done`, or by leaving it as this turn ends; send it back with `lervo work return --reason <text>`.";
+    return `This result is yours to take or to send back. Take it with \`lervo work done ${record.itemId}\`, or by leaving it as this turn ends; send it back with \`lervo work return --reason <text>\`.`;
   if (record.question)
     return `${nameOf(record.worker)} asks you. Answer with \`lervo work return --answer <text>\`; they read it with the record at once.`;
   // ADR-0789: a push of this work reached the default branch, and the record names no result.
@@ -102,7 +102,7 @@ function why(
   const minutes = `${MAXIMUM_WAIT_MINUTES} minutes`;
   // pli_16a8adf0: what the worker committed could not be read twice, so it may have brought the work.
   if (ledger.causes.get(record.itemId) === "unread" && record.worker.kind === "agent")
-    return `Lervo could not read what ${nameOf(record.worker)} committed in its last turn, so this work came up to you. Look at its branch: take what it brought with \`lervo work done\`, send it back with what is missing, hand it to another agent, or drop it.`;
+    return `Lervo could not read what ${nameOf(record.worker)} committed in its last turn, so this work came up to you. Look at its branch: take what it brought with \`lervo work done ${record.itemId}\`, send it back with what is missing, hand it to another agent, or drop it.`;
   if (record.worker.kind === "agent" && nameOf(record.with) !== nameOf(record.worker))
     return `${nameOf(record.worker)} stopped without a result${wait?.ended === "timeout" ? `, after what its turn left running went past ${minutes}` : ""}. Send it back with what is missing, hand it to another agent, or drop it.`;
   if (wait?.ended === "watch")
