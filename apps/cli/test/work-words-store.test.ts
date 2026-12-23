@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,7 +9,7 @@ import {
   type WorkAgent,
   type WorkLedger,
 } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TurnWords, type PersistWords } from "../src/work-room-words.js";
 import { StepTimes } from "../src/work-step-times.js";
@@ -24,6 +24,11 @@ import {
   WORDS_FILE_BYTES,
   wordsFile,
 } from "../src/work-words-store.js";
+
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof import("node:fs/promises")>();
+  return { ...real, stat: vi.fn(real.stat) };
+});
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -184,6 +189,18 @@ describe("words nothing touched for 30 days (pli_8dca1c5b)", () => {
     await aged(at, "recent.json", 29);
     expect(await removeOldWorkWords(NOW, at)).toBe(1);
     expect(await readdir(at)).toEqual(["recent.json"]);
+  });
+
+  it("leaves words a turn's end kept between its two looks at the file (pli_81646af6)", async () => {
+    const at = await directory();
+    await aged(at, `${item}.json`, 31);
+    vi.mocked(stat).mockImplementationOnce(async (path) => {
+      const old = await lstat(path);
+      await keepWorkWords([item], () => exchange(3, "kept meanwhile"), at);
+      return old;
+    });
+    expect(await removeOldWorkWords(NOW, at)).toBe(0);
+    expect(await readWorkWords(item, at)).toMatchObject([{ text: "kept meanwhile" }]);
   });
 
   it("removes nothing where no words were ever kept, and fails on a folder it cannot read", async () => {

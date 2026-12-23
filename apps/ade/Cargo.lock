@@ -2248,7 +2248,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-bounded-log"
-version = "0.27.17"
+version = "0.27.18"
 dependencies = [
  "tempfile",
 ]

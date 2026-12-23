@@ -43,14 +43,14 @@ The core log of the installed product, from 2026-12-20 10:37Z to 2026-12-22 05:2
 ## Verification
 
 - `work-room-look-parts.test.ts`: two parts for each repository; calls decided on the records after what came between parts; one repository owed and tried again; a turn begun after the app's list is not cut off, and one already recorded is; nothing given once the app comes back until a look settles; the `work_turn_end` line, for a failed save too; each session read once for a repository, and none when no record is given out.
-- `work-words-store.test.ts`: keeping words leaves an old file of other work alone, and the start's removal takes old files only, counts them, and fails when the folder cannot be read.
+- `work-words-store.test.ts`: keeping words leaves an old file of other work alone, and the start's removal takes old files only, leaves one written again between its two looks, counts them, and fails when the folder cannot be read.
 - `work-link.test.ts`: an end waits behind one part, one look runs at a time, and a stop holds or comes after a call.
 - `work-room-look-cost.test.ts`: both parts' times, and `longest_ms`.
 
 ## Follow-up
 
 - After a release with decision 7, count the late ends and the longest wait over one day of use, and compare them with the first installed day below (`pli_8dca1c5b`). Not measured yet.
-- Five of the 25 late ends below had the app's request for turns ahead of them, which took 10.1 to 36.0 seconds. What took that time is unknown.
+- Five of the 25 late ends below had the app's request for turns ahead of them, which took 10.1 to 36.0 seconds. In all five the core had just started. The request, `lookAtLeft` in `apps/cli/src/work-link.ts`, waited in the work room's queue for the start's work, which upgraded every repository and read its old records before anything else. That work took 3.2 to 33.2 seconds of each wait, and most of the rest was the steps of other turn ends (`pli_4f552d28`). A start now waits only for repositories whose old records never moved ([work records](../../../specifications/knowledge/work-records.md)). Not measured yet in the installed product.
 
 ## First installed day
 

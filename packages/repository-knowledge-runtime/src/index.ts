@@ -31,6 +31,7 @@ export {
 export {
   moveOldRecords,
   oldOwedAnswers,
+  oldRecordsMovedBefore,
   readOldCommitments,
   WorkAdoptionError,
   type OldSource,

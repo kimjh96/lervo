@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 
 import { loadProjectManifest } from "@lervo/project";
 import { canonicalJson } from "@lervo/repository-knowledge";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { runCli as runUnisolatedCli } from "../src/main.js";
 import type { KnowledgeMaterializationWaitTiming } from "../src/knowledge-materialization-wait.js";
@@ -19,6 +19,7 @@ const roots: string[] = [];
 const children: ChildProcess[] = [];
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   for (const child of children.splice(0)) child.kill();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
@@ -200,5 +201,39 @@ describe("foreground commands and a knowledge materialization marker", () => {
       expect(stderr.join(""), args.join(" ")).toContain(`process ${ownerPid}`);
       expect(sleeps, args.join(" ")).toEqual([2_000]);
     }
+  }, 60_000);
+
+  it("lints inside the live transaction whose owner started it, without waiting", async () => {
+    const root = await repository();
+    const lint = async (timing: KnowledgeMaterializationWaitTiming) => {
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      const code = await runCli(["knowledge", "lint", "--json"], io(root, stdout, stderr), {
+        knowledgeMaterializationWait: timing,
+      });
+      // A lint bound to a transaction compares errors only; staleness reads committed history.
+      const { valid, issues } = JSON.parse(stdout.join("")) as {
+        valid: boolean;
+        issues: { severity: string }[];
+      };
+      const errors = issues.filter(({ severity }) => severity === "error");
+      return { code, valid, errors, stderr: stderr.join("") };
+    };
+    const settled = await lint(fakeTiming().timing);
+    const ownerPid = liveProcess();
+    await writeMarker(root, ownerPid);
+
+    vi.stubEnv("LERVO_KNOWLEDGE_TRANSACTION", `${ownerPid}:${PLAN_ID}`);
+    const enclosed = fakeTiming();
+    expect(await lint(enclosed.timing)).toEqual(settled);
+    expect(enclosed.sleeps).toEqual([]);
+
+    // Another plan's identity grants nothing: the live owner is waited for as before.
+    vi.stubEnv("LERVO_KNOWLEDGE_TRANSACTION", `${ownerPid}:knormplan_${"e".repeat(24)}`);
+    const foreign = fakeTiming(async () => {
+      await rm(resolve(root, MARKER), { recursive: true });
+    });
+    await lint(foreign.timing);
+    expect(foreign.sleeps).toEqual([2_000]);
   }, 60_000);
 });

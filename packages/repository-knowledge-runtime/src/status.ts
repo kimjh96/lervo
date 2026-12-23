@@ -17,8 +17,7 @@ import {
 import { withNormalizationScopeGap } from "./normalization-scope-gap.js";
 import { withParkedSourcesStatus } from "./convergence-parking.js";
 import { withVerificationChangesStatus } from "./verification-source-changes.js";
-import { withLintFailureStatus } from "./stage-lint-failure.js";
-import { withVerificationFailureStatus } from "./verification-failure-status.js";
+import { withStopCauseStatus } from "./stage-failure-cause.js";
 import { readMaintenanceObservation } from "./maintenance-observation.js";
 import { knowledgeStoreViewInspectionStorage } from "./knowledge-store-view-inspection.js";
 
@@ -42,8 +41,7 @@ export function convergenceQueueStatus(
   return withNormalizationScopeGap(storage, status, replay)
     .then((next) => withParkedSourcesStatus(storage, next, replay))
     .then((next) => withVerificationChangesStatus(storage, next, replay))
-    .then((next) => withVerificationFailureStatus(storage, next, replay))
-    .then((next) => withLintFailureStatus(storage, next, replay));
+    .then((next) => withStopCauseStatus(storage, next, replay));
 }
 
 /**
