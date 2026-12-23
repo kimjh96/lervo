@@ -352,6 +352,25 @@ describe("a turn's end that keeps its pushed heads (ADR-0789)", () => {
     expect(await readdir(lervo)).toEqual([]);
   });
 
+  it("keeps the pushed heads for their checks, and the marker when it could not (ADR-0896)", async () => {
+    const { top, lervo } = await checkout([`${a} ${ref} ${pushedAt}`]);
+    const { ports, turnAt } = room(top);
+    const failure = new Error("disk full");
+    const unread: TurnPushesUnread[] = [];
+    const keepPushed = vi.fn().mockRejectedValueOnce(failure).mockResolvedValue(undefined);
+    const keeping = {
+      ...ports,
+      keepPushed,
+      pushesUnknown: (each: TurnPushesUnread) => unread.push(each),
+    };
+    await saveTurnEnd(keeping, turnAt, ended, "whole");
+    expect(unread.map(({ error }) => error)).toEqual([failure]);
+    expect(await readdir(lervo)).toHaveLength(1);
+    await saveTurnEnd(keeping, turnAt, ended, "whole");
+    expect(keepPushed).toHaveBeenLastCalledWith(top, { agent: juno, heads: [{ commit: a, ref }] });
+    expect(await readdir(lervo)).toEqual([]);
+  });
+
   it("leaves the marker to the held part when only the names are saved", async () => {
     const { top, lervo } = await checkout([`${a} refs/heads/juno/work ${pushedAt}`]);
     const { ports, turnAt, claims, ledger } = room(top);

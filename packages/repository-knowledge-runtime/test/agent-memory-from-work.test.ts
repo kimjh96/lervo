@@ -99,6 +99,22 @@ describe("agent memory from work (ADR-0701, ADR-0885)", () => {
     expect((await readAgentMemory(storage, agentId)).entries).toEqual([]);
   });
 
+  it("keeps a failed check as the pushing agent's lesson, on its files, with the commit", () => {
+    const lesson = {
+      subject: "failed-check/0123456789abcdef",
+      text: 'Check "Test" failed: broke.',
+    };
+    const change = { kind: "check_failed", agent: worker, commit, lesson, paths: ["src/a.ts"] };
+    const entries = workMemoryEntries(change as Parameters<typeof workMemoryEntries>[0], now);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      kind: "feedback",
+      ...lesson,
+      source: { origin: "observed", evidence: [{ kind: "commit", sha: commit }] },
+    });
+    expect(JSON.stringify(entries[0])).toContain("src/a.ts");
+  });
+
   it("records a plan close: done as a result, cancelled or superseded as a decision", async () => {
     const closer = worker;
     const item = { itemId, title: "Batch the capture queue" };

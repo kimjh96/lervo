@@ -89,6 +89,20 @@ A session receives each of its open pieces of work as one current state, folded 
 
 Before an edit, these lessons come ahead of other memory on the same file, the newest review first and its parts in order. A session start names one only when the session's work touches its files. When the lesson cannot be written, or no file is known, the verdict stands and the command says so.
 
+## What a failed check said
+
+A check that failed on a commit an agent pushed becomes that agent's lesson ([ADR-0896](../../../decisions/knowledge/store/agent-memory/0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md)), with `origin: observed` and kind `feedback`. No agent is called for it.
+
+- **Queue:** at a turn's end each pushed commit is kept in `.lervo/state/knowledge/agent-memory/pushed/<commit>.json` with its agent, conversation, branch, and time. It is private state: names and commits, no content. It holds at most 256 commits, for at most seven days.
+- **When it is read:** once a later push replaced it, the default branch holds it, or a day passed, and at least ten minutes after the push. A commit whose checks still run, or could not be read, is tried again after an hour. When no remote is on a GitHub host `gh` knows, the commits are let go with a count. That includes a GitHub Enterprise host `gh` is not signed in to: its later pushes are read after `gh auth login` for that host. After a day it is read as it is, and a reason that still cannot be read is written as unread.
+- **Which failures:** those no later run of the same check passed or failed again. A run is of the same check when the same workflow ran the same job; a check that only shares the name is another one. A cancelled or skipped run judged nothing. A check that posted a result without running a job counts only when no job failed. A job that started after another of its group failed, and names no file of the change, is named in that job's lesson; one that followed only a cancelled job of its attempt is left out, unless its reason could not be read.
+- **Text:** the check's name, the commit, and the last lines of its reason that fit the entry's bound, with how many earlier lines were not kept. The reason is the check's failure annotations, else its summary, else the output of the step that failed.
+- **Subject:** `failed-check/<digest>` of the name and the text without commits and numbers, so the same failure on a later commit is a new version of one lesson.
+- **Files:** those the reason names among the files of the change and of the branch's next push, and those that push changed. When the reason names none and that push changed none of the change's files, every file of the change.
+- **Evidence:** the commit.
+
+Before an edit, these lessons come after what a review sent back and ahead of other memory on the same file.
+
 ## Concurrent writers
 
 One agent may run several sessions at once, and several agents share a piece of work.
