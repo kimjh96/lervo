@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_73e2883b5c970b6358a82e50"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Tool hooks check the event writer coordinate against its own schema version only, so each read no longer grows with every new version."
