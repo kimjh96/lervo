@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_01c85d2098e083a044723c8e"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Check the real app before installing while another app covers its window"
