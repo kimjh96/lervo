@@ -379,6 +379,7 @@ export {
   withDocumentFreshnessOwnerLock,
   type DocumentFreshnessStatusReport,
 } from "./freshness-review.js";
+export { type HeldFreshnessCandidate } from "./freshness-held-candidates.js";
 export { assertFreshnessEventsWritable } from "./freshness-events.js";
 export {
   countUnreadTerminalText,

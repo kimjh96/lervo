@@ -194,7 +194,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
       });
       expect(f.eventsOf("document.freshness.candidate.verified")).toHaveLength(0);
       expect(await f.read("AGENTS.md")).toBe(ORIGINAL);
-      expect(await listDocumentFreshnessReview(f.root)).toEqual([]);
+      expect(await listDocumentFreshnessReview(f.root, new Date(testNow()))).toEqual([]);
       expect((await documentFreshnessAttentionSources(f.root, new Date(testNow()))).held).toEqual(
         [],
       );
@@ -290,7 +290,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
           crossCheck: "unavailable",
           deliberationRunId: candidate!.crossCheckReview!.runId,
         });
-        const [held] = await listDocumentFreshnessReview(f.root);
+        const [held] = await listDocumentFreshnessReview(f.root, minutes(1));
         expect(held!.retryAt).toBe(
           new Date(Date.parse(candidate!.crossCheckReview!.settledAt!) + 3_600_000).toISOString(),
         );
@@ -317,6 +317,53 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         expect(tokensUsed).toBe(retried!.tokensObserved);
       },
     );
+
+  it(
+    "holds a due retry today's budget cannot pay, with its reason and the next day, then runs it (ADR-0914)",
+    { timeout: 120_000 },
+    async () => {
+      const f = await setup({ crossCheck: "fail" });
+      await f.cycle(minutes(1));
+      await plan(f, {});
+      const retryDue = minutes(1 + 61);
+      const state = await readFreshnessCycleState(f.root);
+      await writeFreshnessCycleState(f.root, {
+        ...state,
+        budget: {
+          ...state.budget,
+          day: retryDue.toISOString().slice(0, 10),
+          tokensUsed: 150_000 - 28_499,
+        },
+      });
+      await f.cycle(retryDue);
+      // A cycle that runs for another reason must not arm the retry either.
+      await writeFreshnessCycleState(f.root, {
+        ...(await readFreshnessCycleState(f.root)),
+        observationKey: null,
+      });
+      expect((await f.cycle(retryDue)).status).not.toBe("unchanged");
+      expect(await f.providerCalls()).toHaveLength(2);
+      const nextDay = new Date(Date.parse(retryDue.toISOString().slice(0, 10)) + 86_400_000);
+      const shown = {
+        state: "verified_pending_cross_check",
+        crossCheckReview: { unavailableReason: "cross_check_provider_failed" },
+        retryAt: nextDay.toISOString(),
+        waitsForDailyBudget: true,
+      };
+      expect(await listDocumentFreshnessReview(f.root, retryDue)).toMatchObject([shown]);
+      const attention = await documentFreshnessAttentionSources(f.root, retryDue);
+      expect(attention.held).toMatchObject([shown]);
+      const status = await inspectDocumentFreshnessStatus(f.root, retryDue);
+      expect(status.summary.awaitingReviewCount).toBe(1);
+      expect(status.oldestOpen).toMatchObject({ documentPath: "AGENTS.md" });
+
+      await f.cycle(new Date(nextDay.getTime() + 60_000));
+      expect(await listFreshnessCandidates(f.root)).toMatchObject([
+        { state: "partially_applied", crossCheck: "agreement", crossCheckReview: { retries: 1 } },
+      ]);
+      expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_BEFORE));
+    },
+  );
 
   it(
     "rejects a cross-check that would exceed the candidate budget and holds the finding as debt",
@@ -447,7 +494,7 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         state: "generated",
         crossCheckReview: { status: "pending", deferrals: 1 },
       });
-      expect(await listDocumentFreshnessReview(f.root)).toEqual([]);
+      expect(await listDocumentFreshnessReview(f.root, new Date(testNow()))).toEqual([]);
       expect(f.eventsOf("document.freshness.candidate.verified")).toHaveLength(0);
       expect(await f.read("AGENTS.md")).toBe(ORIGINAL);
 

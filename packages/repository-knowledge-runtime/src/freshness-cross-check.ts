@@ -17,6 +17,10 @@ import {
 import type { ProjectStorage } from "@lervo/project-storage";
 
 import { freshnessEstimatedRequestTokens } from "./freshness-call-estimate.js";
+import {
+  freshnessCrossCheckCallBound,
+  freshnessCrossCheckPending,
+} from "./freshness-cross-check-budget.js";
 import { recordFreshnessCandidateOutcome } from "./freshness-events.js";
 import {
   freshnessCallRunId,
@@ -67,10 +71,6 @@ export async function prepareFreshnessCrossCheck(input: {
     state: "generated",
     crossCheckReview: pendingDocumentFreshnessCrossCheck(stored.contentHash),
   };
-}
-
-export function freshnessCrossCheckPending(candidate: DocumentFreshnessCandidateV1): boolean {
-  return candidate.state === "generated" && candidate.crossCheckReview?.status === "pending";
 }
 
 async function readCrossCheckInput(
@@ -126,22 +126,6 @@ function roundContext(
 }
 
 /**
- * ADR-0766: what the candidate may have spent when a round ends. Generation and the first round
- * share one candidate budget; the second agreement ADR-0561 requires brings one more, so a round
- * has one candidate budget for each round asked so far, its own included. ADR-0914: a call that
- * settled without an answer stays charged to the day, but takes nothing from the round's retry.
- */
-export function freshnessCrossCheckRoundBudget(
-  candidate: Pick<DocumentFreshnessCandidateV1, "crossCheckRounds" | "crossCheckUnansweredTokens">,
-  maximumTokens: number,
-): number {
-  return (
-    maximumTokens * ((candidate.crossCheckRounds?.length ?? 0) + 1) +
-    (candidate.crossCheckUnansweredTokens ?? 0)
-  );
-}
-
-/**
  * One ADR-0557 Tier 0 round in a fresh no-capability session, separate from the generation call
  * and from every earlier round. It shares generation's admission, ceilings, and usage records, and
  * its tokens count inside the candidate budget. Every failure settles as `unavailable` with its
@@ -192,13 +176,7 @@ async function runFreshnessCrossCheckRound(input: {
     ],
     sourceRevision: stored.document.hash,
   };
-  const remaining = Math.max(
-    0,
-    freshnessCrossCheckRoundBudget(candidate, input.maximumTokens) - candidate.tokensObserved,
-  );
-  // ADR-0766: one call is charged at most one candidate budget, which every day that admits the
-  // stage can pay, so a round never waits for a day larger than the daily budget.
-  const bound = Math.min(remaining, input.maximumTokens);
+  const bound = freshnessCrossCheckCallBound(candidate, input.maximumTokens);
   // ADR-0756: the round is estimated as it is sent, with the fixed cost every call is charged.
   const estimated = freshnessEstimatedRequestTokens({
     source,

@@ -1,10 +1,11 @@
 import {
-  documentFreshnessCrossCheckRetryAt,
   projectDocumentFreshnessDebt,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessDebt,
+  type DocumentFreshnessPolicy,
 } from "@lervo/repository-knowledge";
 
+import { freshnessCrossCheckDay, freshnessCrossChecksDue } from "./freshness-cross-check-budget.js";
 import type { FreshnessCycleState } from "./freshness-state-store.js";
 
 const HOUR = 3_600_000;
@@ -45,10 +46,11 @@ export function nextFreshnessZeroSuccessHold(
 }
 
 /**
- * Whether a held cross-check, a debt retry, the zero-success hold, or the end of a provider's
+ * Whether a pending or held cross-check, a debt retry, the zero-success hold, or the end of a provider's
  * usage pause is due to run now. ADR-0598:
  * a debt retry generates again, so it counts only when today's budget can pay for one candidate,
  * like the ADR-0580 pending review; the day in the fence reopens the stage with a new budget.
+ * ADR-0914: a cross-check too counts only when today's budget can pay for its call.
  * ADR-0735: a retry runs only for a finding the stage admits, so a debt counts only while the
  * latest cycle observed its finding (`firstSeen`). A debt whose finding is gone, because the
  * document changed or detection no longer reports it, can never be retried; counting it reopened
@@ -58,15 +60,13 @@ export function freshnessBackoffDue(
   state: FreshnessCycleState,
   candidates: readonly DocumentFreshnessCandidateV1[],
   now: Date,
-  options: { debtAffordable?: boolean } = {},
+  policy: Pick<DocumentFreshnessPolicy, "maximumTokensPerCandidate" | "maximumTokensPerDay">,
 ): boolean {
   const hold = state.zeroSuccessHold;
+  const day = freshnessCrossCheckDay(state.budget, policy, now);
   return (
-    candidates.some((candidate) => {
-      const retryAt = documentFreshnessCrossCheckRetryAt(candidate);
-      return retryAt !== null && retryAt <= now;
-    }) ||
-    ((options.debtAffordable ?? true) &&
+    freshnessCrossChecksDue(candidates, day).size > 0 ||
+    (policy.maximumTokensPerCandidate <= day.dailyRemaining &&
       (state.debt ?? []).some(
         (debt) =>
           Date.parse(debt.retryAt) <= now.getTime() &&
