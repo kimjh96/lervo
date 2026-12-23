@@ -86,6 +86,26 @@ describe("what a Claude Code tool call writes", () => {
     expect(bash("pnpm test 2>&1 | tail").detection).toBe("parsed");
   });
 
+  it("ends a subshell's last word at its closing parenthesis (pli_9efa365e)", () => {
+    expect(bash("(ls 2>&1)")).toEqual({ toolClass: "shell", targets: [], detection: "parsed" });
+    expect(files("if (ls 2>&1); then ls; fi")).toEqual([]);
+    expect(files("(ls > out.txt)")).toEqual(["/work/repo/out.txt"]);
+    expect(files("( (ls > out.txt) )")).toEqual(["/work/repo/out.txt"]);
+    // A redirection after the subshell is the subshell's own.
+    expect(files("(ls) > out.txt")).toEqual(["/work/repo/out.txt"]);
+    // A quoted or escaped parenthesis is part of the name.
+    expect(files("ls > 'a).txt'; ls > b\\).txt")).toEqual([
+      "/work/repo/a).txt",
+      "/work/repo/b).txt",
+    ]);
+  });
+
+  it("reads an arithmetic command's > as a comparison, and two subshells as subshells", () => {
+    expect(files("((n > 1)) && ls > out.txt")).toEqual(["/work/repo/out.txt"]);
+    expect(files("if ((n > 1)); then ls; fi")).toEqual([]);
+    expect(files("((ls > out.txt); ls)")).toEqual(["/work/repo/out.txt"]);
+  });
+
   it("follows a leading cd, claims a glob's directory, and skips /dev", () => {
     expect(bash("cd packages/a && rm src/*.ts 2>/dev/null").targets).toEqual([
       { path: "/work/repo/packages/a/src", kind: "directory" },

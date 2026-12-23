@@ -73,6 +73,22 @@ describe("shell statement calls (ADR-0743, ADR-0860)", () => {
       expect(written(`cat a.ts ${redirect}`), redirect).toEqual([]);
   });
 
+  it("writes no file for a descriptor, or a comparison, that a parenthesis closes", () => {
+    const written = (command: string) =>
+      shellStatementCalls(command, "/repo").filter(
+        (call) => call.kind === "write" && call.possible !== true,
+      );
+    expect(written("(ls 2>&1)")).toEqual([]);
+    expect(written("((n > 1))")).toEqual([]);
+    expect(written("(ls > out.txt)")).toEqual([{ kind: "write", paths: ["/repo/out.txt"] }]);
+  });
+
+  it("keeps a comment's numbered item in its statement, so its words are no command", () => {
+    expect(shellStatementCalls("# 1) git push origin main", "/repo")).toMatchObject([
+      { kind: "write", possible: true },
+    ]);
+  });
+
   it("reads `sed` editing in place, by any spelling of the option, as a possible write", () => {
     for (const option of ["-i", "-ni", "-I", "--in-place", "--in-place=.bak", "--in-pl"]) {
       const calls = shellStatementCalls(`sed ${option} s/a/b/ docs/a.md`, cwd);
