@@ -1,32 +1,27 @@
-import { randomUUID } from "node:crypto";
-import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-
-import { withSqliteFileLock } from "@lervo/sqlite-connection";
+import { lstat, readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
 import {
+  DOCUMENT_FRESHNESS_SUSPICION_ROOT,
+  MAXIMUM_SUSPICION_FILE_BYTES,
+  withSuspicionStoreLock,
+  writeSuspicionFile,
+} from "./document-freshness-suspicion-files.js";
+import {
   openDocumentFreshnessSuspicions,
-  type DocumentFreshnessEnforcementPoint,
   type DocumentFreshnessSuspicionSetV1,
   type DocumentFreshnessSuspicionSettlement,
 } from "./document-freshness-suspicion-queue.js";
 import {
-  documentFreshnessEnforcementPoints,
   validDocumentFreshnessSuspicionSet,
   validDocumentFreshnessTime,
 } from "./document-freshness-suspicion-validation.js";
-import { canonicalJson } from "./integrity.js";
 
-/** ADR-0716 section 7: private, rebuildable suspicion state. */
-const DOCUMENT_FRESHNESS_SUSPICION_ROOT = ".lervo/state/knowledge/freshness-suspicions";
 const SETS_PATH = `${DOCUMENT_FRESHNESS_SUSPICION_ROOT}/sets.json`;
-const MAXIMUM_BYTES = 8 * 1024 * 1024;
 /** Bounded retention: at most this many sets, and fully settled sets only for this long. */
 const MAXIMUM_SUSPICION_SETS = 512;
 const SETTLED_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60 * 1000;
 export { MAXIMUM_CHECKED_COMMITS } from "./document-freshness-suspicion-validation.js";
-/** Short, because the commit gate has 500 ms in all. */
-const STORE_LOCK_WAIT_MS = 200;
 /**
  * The stored sets and what retention had to drop to stay bounded. An unreadable store holds none,
  * and invalid sets prove nothing.
@@ -45,7 +40,8 @@ export async function readDocumentFreshnessSuspicionStore(
   try {
     const path = resolve(root, SETS_PATH);
     const stat = await lstat(path);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_BYTES) return empty;
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_SUSPICION_FILE_BYTES)
+      return empty;
     const value = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
     if (value.schemaVersion !== 1 || !Array.isArray(value.sets)) return empty;
     return {
@@ -119,7 +115,7 @@ export async function updateDocumentFreshnessSuspicionSets(
       (await update(store.sets)).filter(validDocumentFreshnessSuspicionSet),
       now,
     );
-    await writeBounded(root, SETS_PATH, {
+    await writeSuspicionFile(root, SETS_PATH, {
       schemaVersion: 1,
       sets: kept,
       droppedSetCount: store.droppedSetCount + dropped,
@@ -127,39 +123,6 @@ export async function updateDocumentFreshnessSuspicionSets(
     });
     return { sets: kept, dropped };
   });
-}
-
-/**
- * Every read, change, and write of the store holds one lock, so the commit gate, the turn end,
- * `confirm`, and the resident never lose each other's sets. A wait that runs out throws, and the
- * caller reports the check as unchecked (`store_unavailable`).
- */
-async function withSuspicionStoreLock<T>(root: string, update: () => Promise<T>): Promise<T> {
-  await mkdir(resolve(root, DOCUMENT_FRESHNESS_SUSPICION_ROOT), { recursive: true, mode: 0o700 });
-  return withSqliteFileLock(
-    resolve(root, `${DOCUMENT_FRESHNESS_SUSPICION_ROOT}/store.lock`),
-    update,
-    {
-      waitMs: STORE_LOCK_WAIT_MS,
-    },
-  );
-}
-
-async function writeBounded(root: string, relative: string, value: unknown): Promise<void> {
-  const bytes = canonicalJson(value);
-  if (Buffer.byteLength(bytes) > MAXIMUM_BYTES)
-    throw Object.assign(new Error("Freshness suspicion capacity exceeded."), {
-      code: "freshness_suspicion_capacity",
-    });
-  const path = resolve(root, relative);
-  const temporary = `${path}.${randomUUID()}.tmp`;
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  try {
-    await writeFile(temporary, bytes, { mode: 0o600, flag: "wx" });
-    await rename(temporary, path);
-  } finally {
-    await rm(temporary, { force: true });
-  }
 }
 
 /** Adds one suspicion set. */
@@ -206,196 +169,4 @@ export async function settleDocumentFreshnessSuspicion(
     );
   });
   return settled;
-}
-
-/**
- * ADR-0716 section 6: a change a gate could not check (`document.freshness.gate.unchecked`, kept in
- * private state until the event joins the next schema). The turn end, else the resident, checks it.
- */
-export interface DocumentFreshnessUncheckedChange {
-  enforcementPoint: DocumentFreshnessEnforcementPoint;
-  changeDigest: string;
-  /**
-   * ADR-0716 section 7's codes, plus `staged_paths_unavailable`: Git could not list the paths a
-   * commit changes, so the commit gate checked nothing.
-   */
-  reasonCode:
-    | "relation_web_missing"
-    | "relation_web_stale"
-    | "deadline_exceeded"
-    | "store_unavailable"
-    | "staged_paths_unavailable";
-  occurredAt: string;
-  /**
-   * Where the unchecked change starts. For the resident, its range: one record per start, which a
-   * later check that covers the range clears. For the commit gate, the commit HEAD was on, by which
-   * the turn end knows whether it checked the commit made from there; absent when the gate could
-   * not know it, as before a command that may switch branches.
-   */
-  baseRevision?: string;
-  /** Which step failed, such as `policy` or `git_range`, so the reason says what to look at. */
-  failedStep?: string;
-  /** The checkout a commit was made in; only a turn end there can have checked it. */
-  checkoutDigest?: string;
-}
-
-const UNCHECKED_PATH = `${DOCUMENT_FRESHNESS_SUSPICION_ROOT}/unchecked.json`;
-const MAXIMUM_UNCHECKED_CHANGES = 256;
-const reasonCodes = new Set([
-  "relation_web_missing",
-  "relation_web_stale",
-  "deadline_exceeded",
-  "store_unavailable",
-  "staged_paths_unavailable",
-]);
-
-function validUncheckedChange(item: unknown): item is DocumentFreshnessUncheckedChange {
-  const change = item as Record<string, unknown> | null;
-  return (
-    typeof change === "object" &&
-    change !== null &&
-    documentFreshnessEnforcementPoints.has(change.enforcementPoint as string) &&
-    typeof change.changeDigest === "string" &&
-    reasonCodes.has(change.reasonCode as string) &&
-    validDocumentFreshnessTime(change.occurredAt) &&
-    ["baseRevision", "failedStep", "checkoutDigest"].every(
-      (key) => change[key] === undefined || typeof change[key] === "string",
-    )
-  );
-}
-
-/**
- * The kept unchecked changes and what the bound had to drop. A dropped record is a change no
- * check covered, so it is counted and reported beside the kept ones, never lost silently.
- */
-export interface DocumentFreshnessUncheckedStore {
-  changes: DocumentFreshnessUncheckedChange[];
-  /** Records dropped for capacity since the store began; records a check cleared are not counted. */
-  droppedCount: number;
-  lastDroppedAt: string | null;
-  /**
-   * Records a later check covered and removed since the store began, so how many checks missed
-   * stays known: kept, dropped, and covered.
-   */
-  coveredCount: number;
-}
-
-export async function readDocumentFreshnessUncheckedStore(
-  root: string,
-): Promise<DocumentFreshnessUncheckedStore> {
-  const empty = { changes: [], droppedCount: 0, lastDroppedAt: null, coveredCount: 0 };
-  try {
-    const path = resolve(root, UNCHECKED_PATH);
-    const stat = await lstat(path);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_BYTES) return empty;
-    const value = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-    if (!Array.isArray(value.changes)) return empty;
-    return {
-      changes: value.changes.filter(validUncheckedChange),
-      droppedCount: Number.isSafeInteger(value.droppedCount) ? (value.droppedCount as number) : 0,
-      coveredCount: Number.isSafeInteger(value.coveredCount) ? (value.coveredCount as number) : 0,
-      lastDroppedAt: validDocumentFreshnessTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
-    };
-  } catch {
-    return empty;
-  }
-}
-
-export async function readDocumentFreshnessUncheckedChanges(
-  root: string,
-): Promise<DocumentFreshnessUncheckedChange[]> {
-  return (await readDocumentFreshnessUncheckedStore(root)).changes;
-}
-
-/**
- * A resident range is known by its start. Turns of two checkouts can start at one revision, so each
- * is known by its own change. A commit's change names only its paths, which commits of two branches
- * or checkouts can share, so it is known by where it was made too, or by its time when it names no
- * start: two such misses may be two commits.
- */
-function uncheckedKey(change: DocumentFreshnessUncheckedChange): string {
-  const { enforcementPoint, changeDigest, baseRevision, checkoutDigest, occurredAt } = change;
-  const known =
-    enforcementPoint === "resident"
-      ? [baseRevision ?? changeDigest]
-      : enforcementPoint === "commit_gate"
-        ? [changeDigest, checkoutDigest ?? "", baseRevision ?? occurredAt]
-        : [changeDigest];
-  return [enforcementPoint, ...known].join("\u0000");
-}
-
-/**
- * The changes the bound keeps, in their order. The oldest misses of a gate go first, because the
- * resident still checks those changes; a range of the resident has no later check, so it goes only
- * when nothing else is left to drop.
- */
-function withinUncheckedBound(
-  changes: DocumentFreshnessUncheckedChange[],
-): DocumentFreshnessUncheckedChange[] {
-  const excess = changes.length - MAXIMUM_UNCHECKED_CHANGES;
-  if (excess <= 0) return changes;
-  const resident = (change: DocumentFreshnessUncheckedChange) =>
-    change.enforcementPoint === "resident";
-  const dropped = new Set(
-    [...changes.filter((change) => !resident(change)), ...changes.filter(resident)].slice(
-      0,
-      excess,
-    ),
-  );
-  return changes.filter((change) => !dropped.has(change));
-}
-
-/**
- * Replaces the unchecked changes with `update(current)` under the store lock. Each one the bound
- * drops is counted in `droppedCount`.
- */
-async function updateUncheckedChanges(
-  root: string,
-  now: Date,
-  update: (changes: DocumentFreshnessUncheckedChange[]) => {
-    changes: DocumentFreshnessUncheckedChange[];
-    covered: number;
-  },
-): Promise<void> {
-  await withSuspicionStoreLock(root, async () => {
-    const store = await readDocumentFreshnessUncheckedStore(root);
-    const { changes: updated, covered } = update(store.changes);
-    const changes = withinUncheckedBound(updated);
-    const dropped = updated.length - changes.length;
-    await writeBounded(root, UNCHECKED_PATH, {
-      schemaVersion: 1,
-      changes,
-      droppedCount: store.droppedCount + dropped,
-      coveredCount: store.coveredCount + covered,
-      lastDroppedAt: dropped > 0 ? now.toISOString() : store.lastDroppedAt,
-    });
-  });
-}
-
-/**
- * Records one unchecked change. A record for the same change, or for the same resident start,
- * is replaced, so a check that keeps failing stays one record. A commit's miss that names no start
- * is the exception: every attempt adds one, since two such misses may be two commits. At most
- * `MAXIMUM_UNCHECKED_CHANGES` are kept, and the others are counted as dropped.
- */
-export async function recordDocumentFreshnessUncheckedChange(
-  root: string,
-  change: DocumentFreshnessUncheckedChange,
-): Promise<void> {
-  await updateUncheckedChanges(root, new Date(change.occurredAt), (changes) => ({
-    changes: [...changes.filter((item) => uncheckedKey(item) !== uncheckedKey(change)), change],
-    covered: 0,
-  }));
-}
-
-/** Removes the unchecked changes a later check covered, and counts them. */
-export async function clearDocumentFreshnessUncheckedChanges(
-  root: string,
-  covered: (change: DocumentFreshnessUncheckedChange) => boolean,
-): Promise<void> {
-  // Removing records never passes the bound, so the time of a drop is never needed here.
-  await updateUncheckedChanges(root, new Date(), (changes) => {
-    const kept = changes.filter((item) => !covered(item));
-    return { changes: kept, covered: changes.length - kept.length };
-  });
 }

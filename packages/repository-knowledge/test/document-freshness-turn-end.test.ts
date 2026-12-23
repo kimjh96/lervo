@@ -9,12 +9,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { checkDocumentFreshnessAtCommit } from "../src/document-freshness-commit-check.js";
 import { confirmDocumentFreshnessSuspicion } from "../src/document-freshness-confirmation.js";
 import { recordResidentDocumentFreshnessSuspicions } from "../src/document-freshness-resident-check.js";
+import { readDocumentFreshnessSuspicionSets } from "../src/document-freshness-suspicion-store.js";
 import {
-  readDocumentFreshnessSuspicionSets,
   readDocumentFreshnessUncheckedChanges,
   readDocumentFreshnessUncheckedStore,
   recordDocumentFreshnessUncheckedChange,
-} from "../src/document-freshness-suspicion-store.js";
+} from "../src/document-freshness-unchecked-store.js";
 import { checkDocumentFreshnessAtTurnEnd } from "../src/document-freshness-turn-end.js";
 import {
   documentFreshnessTurnDelta,

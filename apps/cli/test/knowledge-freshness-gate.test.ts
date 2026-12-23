@@ -11,7 +11,7 @@ import {
   RELATION_WEB_STATE_PATH,
   writeRelationWebStore,
 } from "../../../packages/repository-knowledge/src/relation-web-store.js";
-import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
+import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
 import { buildRelationWeb } from "../../../packages/repository-knowledge/src/relation-web.js";
 
 import { runKnowledgeCommand } from "../src/knowledge-command.js";

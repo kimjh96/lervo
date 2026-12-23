@@ -67,8 +67,10 @@ const { refreshRelationWeb } =
   await import("../../../packages/repository-knowledge/src/relation-web-refresh.js");
 const { readRelationWebStore, RELATION_WEB_STATE_PATH } =
   await import("../../../packages/repository-knowledge/src/relation-web-store.js");
-const { readDocumentFreshnessSuspicionSets, readDocumentFreshnessUncheckedChanges } =
+const { readDocumentFreshnessSuspicionSets } =
   await import("../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js");
+const { readDocumentFreshnessUncheckedChanges } =
+  await import("../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js");
 const { freshnessBlockAtStop } = await import("../src/terminal-freshness-turn-end.js");
 const { writePreparedRepositorySnapshot } = await import("../src/terminal-prepared-snapshot.js");
 const { captureTerminalRepositorySnapshot } =

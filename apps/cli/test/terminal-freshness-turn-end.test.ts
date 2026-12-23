@@ -9,10 +9,8 @@ import { documentFreshnessCheckoutDigest, sha256 } from "@lervo/repository-knowl
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { confirmDocumentFreshnessSuspicion } from "../../../packages/repository-knowledge/src/document-freshness-confirmation.js";
-import {
-  readDocumentFreshnessSuspicionSets,
-  readDocumentFreshnessUncheckedStore,
-} from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
+import { readDocumentFreshnessSuspicionSets } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
+import { readDocumentFreshnessUncheckedStore } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
 import { refreshRelationWeb } from "../../../packages/repository-knowledge/src/relation-web-refresh.js";
 import { RELATION_WEB_STATE_PATH } from "../../../packages/repository-knowledge/src/relation-web-store.js";
 import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";

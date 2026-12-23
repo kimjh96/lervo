@@ -21,10 +21,12 @@ import {
 import {
   MAXIMUM_CHECKED_COMMITS,
   readDocumentFreshnessSuspicionSets,
-  recordDocumentFreshnessUncheckedChange,
   updateDocumentFreshnessSuspicionSets,
-  type DocumentFreshnessUncheckedChange,
 } from "./document-freshness-suspicion-store.js";
+import {
+  recordDocumentFreshnessUncheckedChange,
+  type DocumentFreshnessUncheckedChange,
+} from "./document-freshness-unchecked-store.js";
 import {
   clearMissesOfCheckedCommits,
   type DocumentFreshnessCommitStart,

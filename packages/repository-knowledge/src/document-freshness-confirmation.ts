@@ -13,8 +13,8 @@ import {
   readDocumentFreshnessSuspicionSets,
   recordDocumentFreshnessSuspicionSet,
   settleDocumentFreshnessSuspicion,
-  type DocumentFreshnessUncheckedChange,
 } from "./document-freshness-suspicion-store.js";
+import { type DocumentFreshnessUncheckedChange } from "./document-freshness-unchecked-store.js";
 import type { DocumentFreshnessSuspicion } from "./document-freshness-suspicion.js";
 import {
   checkDocumentFreshnessAtTurnEnd,

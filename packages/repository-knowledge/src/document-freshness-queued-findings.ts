@@ -13,10 +13,8 @@ import {
   recordResidentDocumentFreshnessSuspicions,
   type ResidentFreshnessCheck,
 } from "./document-freshness-resident-check.js";
-import {
-  readDocumentFreshnessSuspicionStore,
-  readDocumentFreshnessUncheckedStore,
-} from "./document-freshness-suspicion-store.js";
+import { readDocumentFreshnessSuspicionStore } from "./document-freshness-suspicion-store.js";
+import { readDocumentFreshnessUncheckedStore } from "./document-freshness-unchecked-store.js";
 import { sha256 } from "./integrity.js";
 
 /**

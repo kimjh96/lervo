@@ -77,7 +77,7 @@ const { refreshRelationWeb } = await import("../src/relation-web-refresh.js");
 const { readRelationWebStore, RELATION_WEB_STATE_PATH } =
   await import("../src/relation-web-store.js");
 const { readDocumentFreshnessUncheckedChanges } =
-  await import("../src/document-freshness-suspicion-store.js");
+  await import("../src/document-freshness-unchecked-store.js");
 const { checkDocumentFreshnessAtTurnEnd } = await import("../src/document-freshness-turn-end.js");
 
 const roots: string[] = [];

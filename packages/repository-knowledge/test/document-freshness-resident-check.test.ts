@@ -16,11 +16,13 @@ import {
 } from "../src/document-freshness-resident-order.js";
 import {
   readDocumentFreshnessSuspicionSets,
+  recordDocumentFreshnessSuspicionSet,
+} from "../src/document-freshness-suspicion-store.js";
+import {
   readDocumentFreshnessUncheckedChanges,
   readDocumentFreshnessUncheckedStore,
-  recordDocumentFreshnessSuspicionSet,
   recordDocumentFreshnessUncheckedChange,
-} from "../src/document-freshness-suspicion-store.js";
+} from "../src/document-freshness-unchecked-store.js";
 import { sha256 } from "../src/integrity.js";
 
 const roots: string[] = [];

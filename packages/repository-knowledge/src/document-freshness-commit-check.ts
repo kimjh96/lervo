@@ -23,9 +23,11 @@ import {
 import {
   readDocumentFreshnessSuspicionSets,
   recordDocumentFreshnessSuspicionSet,
+} from "./document-freshness-suspicion-store.js";
+import {
   recordDocumentFreshnessUncheckedChange,
   type DocumentFreshnessUncheckedChange,
-} from "./document-freshness-suspicion-store.js";
+} from "./document-freshness-unchecked-store.js";
 import type { DocumentFreshnessSuspicion } from "./document-freshness-suspicion.js";
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";

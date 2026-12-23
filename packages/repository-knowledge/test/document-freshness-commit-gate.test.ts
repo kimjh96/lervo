@@ -20,9 +20,9 @@ import {
 } from "../src/document-freshness-suspicion-queue.js";
 import {
   readDocumentFreshnessSuspicionSets,
-  readDocumentFreshnessUncheckedChanges,
   updateDocumentFreshnessSuspicionSets,
 } from "../src/document-freshness-suspicion-store.js";
+import { readDocumentFreshnessUncheckedChanges } from "../src/document-freshness-unchecked-store.js";
 import type { DocumentFreshnessSuspicion } from "../src/document-freshness-suspicion.js";
 import { RELATION_WEB_STATE_PATH, writeRelationWebStore } from "../src/relation-web-store.js";
 import { buildRelationWeb } from "../src/relation-web.js";

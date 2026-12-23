@@ -1,6 +1,6 @@
 // Which of the commit gate's misses a turn end makes up for (ADR-0716): the gate records a miss
 // before the commit exists, so the commit that followed is found by where HEAD was.
-import { clearDocumentFreshnessUncheckedChanges } from "./document-freshness-suspicion-store.js";
+import { clearDocumentFreshnessUncheckedChanges } from "./document-freshness-unchecked-store.js";
 
 export interface DocumentFreshnessCommitStart {
   /** The commit HEAD was on when the commit was made. */

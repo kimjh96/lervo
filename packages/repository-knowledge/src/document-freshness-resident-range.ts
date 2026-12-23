@@ -1,7 +1,7 @@
 import { promisify } from "node:util";
 
 import { execFile } from "@lervo/bounded-process";
-import type { DocumentFreshnessUncheckedChange } from "./document-freshness-suspicion-store.js";
+import type { DocumentFreshnessUncheckedChange } from "./document-freshness-unchecked-store.js";
 
 /**
  * ADR-0716 section 4, amended by ADR-0887: where a resident check starts and which paths its range
