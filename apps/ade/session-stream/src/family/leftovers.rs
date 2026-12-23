@@ -67,7 +67,8 @@ pub(super) fn is_daemon(table: &Table, provider: u32, pid: u32) -> bool {
 
 /// What finished commands of `root` left, the daemons they started, and what may be a running
 /// command's. One nobody can read is theirs when an earlier look `seen` it, or when it shares its
-/// kernel session with one of them, and then it is sorted as that one is.
+/// kernel session with one of them, and then it is sorted as that one is. The kernel session of the
+/// provider itself says nothing: the session host and the providers of its other sessions share it.
 fn leftovers(
     table: &Table,
     root: &Root,
@@ -110,8 +111,13 @@ fn leftovers(
             }
         }
     }
+    // Without a provider to ask, no kernel session is known to be another one than its own.
+    let own_session = table.get(&root.pid).and_then(|provider| provider.session);
     for (pid, process) in untied {
-        let shares = |ids: &BTreeSet<u32>| process.session.is_some_and(|id| ids.contains(&id));
+        let of_a_command = own_session.is_some() && process.session != own_session;
+        let shares = |ids: &BTreeSet<u32>| {
+            of_a_command && process.session.is_some_and(|id| ids.contains(&id))
+        };
         if process.mark != Mark::Unreadable {
             continue;
         }

@@ -299,3 +299,40 @@ fn ends_with_its_session_a_daemon_a_look_saw_under_the_provider() {
     never.sort_left(&commands(), Instant::now(), 10);
     assert!(!alive(&commands(), &never.seen).contains(&60));
 }
+
+/// Two providers in the kernel session of a session host whose leader ended: 20, which left 92,
+/// and 90, whose program 91 nobody can read.
+const SHARED: &str = "\
+  20 10 20 S Wed Dec  2 20:01:00 2026
+  90 10 90 S Wed Dec  2 20:01:00 2026
+  91 90 90 S Wed Dec  2 20:02:00 2026
+  92 1 92 S Wed Dec  2 20:02:00 2026
+";
+
+#[test]
+fn leaves_another_sessions_program_in_the_kernel_session_all_providers_share() {
+    let environments = "  20 LERVO_SESSION_TAG=ses_1:7
+  90 LERVO_SESSION_TAG=ses_2:7
+  92 LERVO_SESSION_TAG=ses_1:7
+";
+    let mut shared = table(SHARED, environments);
+    for process in shared.values_mut() {
+        process.session = Some(9);
+    }
+    let mut family = Family::of(&root(), None);
+    let (_, tell) = family.sort_left(&shared, Instant::now(), 10);
+    assert_eq!(tell, vec![92]);
+    assert!(
+        !family.seen.contains_key(&91),
+        "its session ends it neither"
+    );
+
+    // While a command of 20 runs, 92 may be its, and 91 is still nobody's of this run.
+    let mut busy = shared.clone();
+    let mut command = busy[&20].clone();
+    (command.parent, command.group, command.session) = (20, 21, Some(21));
+    busy.insert(21, command);
+    let mut family = Family::of(&root(), None);
+    let (found, tell) = family.sort_left(&busy, Instant::now(), 10);
+    assert_eq!((found.unsure, tell), (vec![92], vec![]));
+}
