@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_348dd847dd40207f6f1d4dde"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "When Lervo cannot remove a workspace, the reason opens under the trash button and reads whole, so the header's title and buttons stay where they are in a narrow window."
