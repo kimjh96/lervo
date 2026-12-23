@@ -1,6 +1,5 @@
 [package]
 name = "lervo-bounded-log"
-version.workspace = true
 description = "A log file that rotates before it passes its limit, readable only by its owner."
 edition.workspace = true
 rust-version.workspace = true

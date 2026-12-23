@@ -1,13 +1,19 @@
 import type { RepositoryHealthProjectionV1 } from "@lervo/application-contract";
+import { cutDiagnosticText } from "@lervo/event-contract";
 
 export const MAXIMUM_HEALTH_SECTION_BYTES = 520;
+/** A shortened excerpt line below this many bytes would hold little more than its own label. */
+const MINIMUM_SHORTENED_LINE_BYTES = 80;
 
 function singleLine(value: string): string {
   return value.replace(/[\r\n\u0000-\u001f\u007f]/gu, " ");
 }
 
-/** Whole lines survive the cap; no recommendation or inspect command is cut in half. */
-function capped(lines: string[], age: string): string {
+/**
+ * Whole lines survive the cap; no recommendation or inspect command is cut in half. Only what a
+ * failed command printed is shortened to the room left, because its start still tells the cause.
+ */
+function capped(lines: string[], excerpts: ReadonlySet<string>, age: string): string {
   const kept: string[] = [];
   for (const line of lines) {
     const remaining = lines.length - kept.length - 1;
@@ -15,8 +21,10 @@ function capped(lines: string[], age: string): string {
       remaining > 0
         ? `\nLervo health: omitted ${remaining}; lervo application attention --json.`
         : "";
-    if (Buffer.byteLength([...kept, line].join("\n") + tail) > MAXIMUM_HEALTH_SECTION_BYTES) break;
-    kept.push(line);
+    const room = MAXIMUM_HEALTH_SECTION_BYTES - Buffer.byteLength([...kept, ""].join("\n") + tail);
+    const fits = Buffer.byteLength(line) <= room;
+    if (!fits && !(excerpts.has(line) && room >= MINIMUM_SHORTENED_LINE_BYTES)) break;
+    kept.push(fits ? line : cutDiagnosticText(line, room));
   }
   const omitted = lines.length - kept.length;
   if (omitted > 0)
@@ -77,6 +85,24 @@ export function convergenceStopLine(
   const v = measure.value;
   const since = v.since === null ? null : now.getTime() - Date.parse(v.since);
   return `Lervo health: knowledge stopped ${duration(since)} (${v.reason ?? v.state}); ${v.owner}; recovery: ${v.recovery}.`;
+}
+
+/**
+ * ADR-0921: what the command that stopped knowledge printed, one line per stream, so that the
+ * section's bound can shorten or drop an excerpt without touching the stop line above it.
+ */
+function failureOutputLines(health: RepositoryHealthProjectionV1): string[] {
+  const output = health.measures.convergence.value?.failureOutput;
+  if (output === undefined) return [];
+  if (output.stderr === "" && output.stdout === "")
+    return ["Lervo health: that command printed nothing."];
+  return (["stderr", "stdout"] as const)
+    .filter((stream) => output[stream] !== "")
+    .map((stream) =>
+      output[stream] === null
+        ? `Lervo health: that command's ${stream} could not be read.`
+        : `Lervo health: that command's ${stream} ends: ${output[stream]}`,
+    );
 }
 
 /**
@@ -147,6 +173,11 @@ export function formatRepositoryHealth(
     lines.push(
       `Lervo health: notice, ${missing.length} credential${missing.length === 1 ? "" : "s"} missing: ${singleLine(missing[0]!.recommendation)} (${missing[0]!.inspectCommand}); Lervo continues without ${missing.length === 1 ? "it" : "them"}.`,
     );
+  // ADR-0921: a failed command waits for someone to fix it, so its stop and its cause come before
+  // debt that needs no action.
+  const stopLine = convergenceStopLine(projection, now);
+  const failureLines = stopLine === null ? [] : failureOutputLines(projection);
+  if (stopLine !== null && failureLines.length > 0) lines.push(stopLine, ...failureLines);
   // The sources clear differently: Lervo retries a held effect, but a captured decision waits for an
   // agent to record or dismiss it, so the line claims no retry and points at each item's own step.
   if (debt !== null && debt.count > 0)
@@ -156,11 +187,9 @@ export function formatRepositoryHealth(
         .map((item) => `${item.source} ${item.count}`)
         .join(", ")}); what clears each: lervo application attention --json.`,
     );
-  const stopLine = convergenceStopLine(projection, now);
-  const convergenceGap = stopLine !== null;
-  if (stopLine !== null) lines.push(stopLine);
+  if (stopLine !== null && failureLines.length === 0) lines.push(stopLine);
   // The longest stop repeats the convergence line when one stop is current.
-  if (!convergenceGap && m.longestStop.status === "gap" && m.longestStop.value !== null) {
+  if (stopLine === null && m.longestStop.status === "gap" && m.longestStop.value !== null) {
     const v = m.longestStop.value;
     const reporting =
       v.reportedAt !== null
@@ -225,5 +254,5 @@ export function formatRepositoryHealth(
       `Lervo health: unknown: ${unknown.join(", ")} (lervo application attention --json).`,
     );
   if (lines[0] !== undefined) lines[0] += ` [age ${age}]`;
-  return capped(lines.map(singleLine), age);
+  return capped(lines.map(singleLine), new Set(failureLines.map(singleLine)), age);
 }
