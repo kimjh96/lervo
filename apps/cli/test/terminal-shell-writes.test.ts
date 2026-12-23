@@ -162,6 +162,10 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
       kind: "written",
       paths: ["apps/a.ts"],
     });
+    // A turn that only edited has no write to look for, so only the rules left keep them due.
+    const edited = await at([read], proven, after(2));
+    expect(edited.after(proven, { ...given, writtenRulesLeft: true }).writtenRulesDue).toBe(true);
+    expect(edited.after(proven, given).writtenRulesDue).toBeUndefined();
     const { writtenRulesDue: _due, ...settled } = proven;
     expect((await at([read], settled, after(3))).written).toBeNull();
     expect(look.looks).toBe(1);
@@ -177,12 +181,19 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     look.changed = null;
     const failed = await at([read], emptied, after(2));
     expect(look.looks).toBe(1);
-    expect(failed.written).toEqual({ kind: "written", paths: [] });
+    expect(failed.written).toEqual({ kind: "written", paths: [], unseen: true });
+    // A file it knows of does not hide that the look failed.
+    const known = await at([read], { ...emptied, writtenPaths: ["apps/a.ts"] }, after(2));
+    expect(known.written).toEqual({ kind: "written", paths: ["apps/a.ts"], unseen: true });
+    look.looks = 1;
     const left = failed.after({ ...emptied, delivered: held }, given);
     expect(left.writtenRulesDue).toBe(true);
-    // The next look waits its interval, and comes though no rule for any file is awaited.
+    // The next look waits its interval, and comes though no rule for any file is awaited. Until
+    // then each call can bring the rules that did not fit.
     look.changed = ["apps/b.ts"];
-    expect((await at([read], left, after(10_001))).written).toBeNull();
+    const between = await at([read], left, after(10_001));
+    expect(between.written).toEqual({ kind: "written", paths: [], unseen: true });
+    expect(between.after(left, given).writtenRulesDue).toBe(true);
     expect(look.looks).toBe(1);
     const looked = await at([read], left, after(10_002));
     expect(looked.written).toEqual({ kind: "written", paths: ["apps/b.ts"] });

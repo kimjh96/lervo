@@ -32,8 +32,8 @@ export interface ShellWrites {
   found: WrittenFile[];
   /**
    * Selects the rules for those files, and for all the turn wrote when its context was emptied
-   * since (ADR-0908); null when there are none. It names no path when that is due and the look
-   * failed, which selects the rules for editing any file.
+   * since (ADR-0908); null when there are none. While those are due and the last look failed it
+   * says so with `unseen`, and without a known path it selects the rules for editing any file.
    */
   written: Extract<KnowledgeDeliveryTrigger, { kind: "written" }> | null;
   /** Whether the call commits what Lervo could not look at. */
@@ -107,6 +107,8 @@ export async function readShellWrites(input: {
   const failed = changed === null || written === null;
   const found = written ?? [];
   const due = session.writtenRulesDue === true;
+  // A failed look stays the last one until the next, so rules that did not fit come in between.
+  const unseen = due && (failed || (!looks && unproven?.lookedAt !== undefined));
   const ruled = [
     ...new Set([...(due ? (session.writtenPaths ?? []) : []), ...found.map(({ path }) => path)]),
   ];
@@ -124,7 +126,10 @@ export async function readShellWrites(input: {
   return {
     steps,
     found,
-    written: ruled.length === 0 && !(due && failed) ? null : { kind: "written", paths: ruled },
+    written:
+      ruled.length === 0 && !unseen
+        ? null
+        : { kind: "written", paths: ruled, ...(unseen ? { unseen } : {}) },
     uncheckedCommit: committing && changed === null,
     after: (kept, answer) => {
       const { unprovenWrites: _looked, heldBefore, writtenRulesDue, ...settled } = kept;
@@ -137,7 +142,7 @@ export async function readShellWrites(input: {
             : unproven;
       // The rules stay due as long: the files a failed look missed may have rules of their own.
       const rest =
-        writtenRulesDue === true && (left !== undefined || answer.denied || answer.writtenRulesLeft)
+        writtenRulesDue === true && (left !== undefined || answer.writtenRulesLeft)
           ? { ...settled, writtenRulesDue }
           : settled;
       const before = left === undefined || heldBefore === undefined ? {} : { heldBefore };
