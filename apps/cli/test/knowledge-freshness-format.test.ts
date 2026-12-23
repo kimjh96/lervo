@@ -31,6 +31,8 @@ describe("ADR-0716 suspicion queue in freshness status", () => {
         resident: { status: "unchecked", reasonCode: "relation_web_stale", failedStep: "policy" },
         droppedSetCount: 88,
         uncheckedCount: 2,
+        lastUncheckedAt: "2026-12-05T01:00:00.000Z",
+        residentUncheckedCount: 1,
         droppedUncheckedCount: 3,
       }),
     );

@@ -1,16 +1,21 @@
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import { stopPastDeadline, WorkDeadlineExceededError } from "@lervo/repository-knowledge";
+import { execFile } from "@lervo/bounded-process";
+import {
+  stopPastDeadline,
+  WorkDeadlineExceededError,
+  type DocumentFreshnessTurnChange,
+} from "@lervo/repository-knowledge";
 
-import { pathsDifferingFromCommit } from "./terminal-commit-file-hashes.js";
+import { gitTimeLimit, pathsDifferingFromCommit } from "./terminal-commit-file-hashes.js";
 
 const run = promisify(execFile);
 const MAXIMUM_TIPS = 16;
 
 /**
- * Runs one Git command in `root`. Past `deadlineAt` (`performance.now()`), it starts none and throws
- * `WorkDeadlineExceededError`, so every Git step of a bounded turn end checks the bound first.
+ * Runs one Git command in `root`. Past `deadlineAt` (`performance.now()`), it starts none, stops one
+ * still running, and throws `WorkDeadlineExceededError`, so no Git step of a bounded turn end, a hung
+ * one included, outlives the bound.
  */
 export async function turnGit(
   root: string,
@@ -19,13 +24,23 @@ export async function turnGit(
   stdin?: string,
 ): Promise<string> {
   stopPastDeadline(deadlineAt);
-  const running = run("git", ["-C", root, ...args], { maxBuffer: 32 * 1024 * 1024 });
+  const running = run("git", ["-C", root, ...args], {
+    maxBuffer: 32 * 1024 * 1024,
+    ...gitTimeLimit(deadlineAt),
+  });
   if (stdin !== undefined) {
     // A Git that exits before reading its input fails the command itself, which `running` reports.
     running.child.stdin?.on("error", () => undefined);
     running.child.stdin?.end(stdin);
   }
-  return (await running).stdout;
+  try {
+    return (await running).stdout;
+  } catch (error) {
+    // Only the time limit kills it; Git's own failure carries its exit code instead.
+    if ((error as { killed?: boolean }).killed === true)
+      throw new WorkDeadlineExceededError({ cause: error });
+    throw error;
+  }
 }
 
 const nulList = (output: string) => output.split("\0").filter((path) => path !== "");
@@ -64,39 +79,52 @@ const endSecond = (end: TurnEnd | undefined) =>
   end === undefined ? Number.POSITIVE_INFINITY : Math.floor(end.at.getTime() / 1000);
 
 /** A commit this checkout created since the turn began, and the commit HEAD was on before it. */
-interface CreatedCommit {
+export interface CreatedCommit {
   hash: string;
   previous: string | null;
   subject: string;
 }
+
+/** One step of HEAD in this checkout's reflog; the time is in the reflog's whole seconds. */
+interface HeadStep {
+  hash: string;
+  time: number;
+  subject: string;
+}
+
+/** HEAD's steps in this checkout, newest first. */
+async function headSteps(root: string, deadlineAt: number | undefined): Promise<HeadStep[]> {
+  const output = await turnGit(
+    root,
+    ["reflog", "show", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD"],
+    deadlineAt,
+  );
+  return output.split("\n").map((line) => {
+    const [hash = "", selector = "", subject = ""] = line.split("\0");
+    return { hash, time: Number(/@\{(\d+)\}$/u.exec(selector)?.[1]), subject };
+  });
+}
+
+const createsCommit = (subject: string) => CREATING_ENTRY.test(subject) && !movesHead(subject);
 
 /**
  * The turn's created commits from HEAD's reflog, which keeps the host's own time of each step, even
  * when a rebase keeps author dates as commit dates. Null means the reflog cannot be read, and the
  * commit dates of unpublished commits decide alone.
  */
-async function createdCommits(
+export async function createdCommits(
   root: string,
   started: number,
   deadlineAt: number | undefined,
   ended = Number.POSITIVE_INFINITY,
 ): Promise<CreatedCommit[] | null> {
   try {
-    const entries = (
-      await turnGit(
-        root,
-        ["reflog", "show", "--date=unix", "--format=%H%x00%gd%x00%gs", "HEAD"],
-        deadlineAt,
-      )
-    )
-      .split("\n")
-      .map((line) => line.split("\0"));
-    return entries.flatMap(([hash, selector, subject = ""], index) => {
-      const time = Number(/@\{(\d+)\}$/u.exec(selector ?? "")?.[1]);
-      const creates = CREATING_ENTRY.test(subject) && !movesHead(subject);
-      if (!hash || !Number.isFinite(time) || time < started || time > ended || !creates) return [];
+    const steps = await headSteps(root, deadlineAt);
+    return steps.flatMap(({ hash, time, subject }, index) => {
+      if (!hash || !Number.isFinite(time) || time < started || time > ended) return [];
+      if (!createsCommit(subject)) return [];
       // Newest first, so the next entry is where HEAD was before this one.
-      return [{ hash, previous: entries[index + 1]?.[0] || null, subject }];
+      return [{ hash, previous: steps[index + 1]?.hash || null, subject }];
     });
   } catch (error) {
     if (error instanceof WorkDeadlineExceededError) throw error;
@@ -104,14 +132,44 @@ async function createdCommits(
   }
 }
 
-/** The hashes of the commits this checkout created since the turn began, or null when unreadable. */
-export async function reflogCreated(
+/**
+ * The commit this checkout was on when the turn began: HEAD's last step before it, or, for a
+ * checkout made during the turn, the commit it was made at. Null when the reflog does not say.
+ */
+export async function headBeforeTurn(
   root: string,
-  started: number,
-  deadlineAt?: number,
-): Promise<Set<string> | null> {
-  const created = await createdCommits(root, started, deadlineAt);
-  return created && new Set(created.map((commit) => commit.hash));
+  turnStartedAt: Date,
+  deadlineAt: number | undefined,
+): Promise<string | null> {
+  const started = Math.floor(turnStartedAt.getTime() / 1000);
+  const steps = (await headSteps(root, deadlineAt)).filter(
+    ({ hash, time }) => hash !== "" && Number.isFinite(time),
+  );
+  const before = steps.find(({ time }) => time < started);
+  if (before !== undefined) return before.hash;
+  const first = steps.at(-1);
+  return first === undefined || createsCommit(first.subject) ? null : first.hash;
+}
+
+const AMENDING_ENTRY = /^commit \(amend\)/u;
+
+/**
+ * Where HEAD was before each created commit. A commit the turn amended is held by the one that
+ * replaced it, so its start leads there.
+ */
+export function commitStarts(
+  created: readonly CreatedCommit[],
+): DocumentFreshnessTurnChange["commitStarts"] {
+  const heldBy = new Map<string, string>();
+  const starts = [];
+  // Newest first, so an amended commit's replacement is known before the commit itself.
+  for (const { hash, previous, subject } of created) {
+    if (previous === null) continue;
+    const commit = heldBy.get(hash) ?? hash;
+    if (AMENDING_ENTRY.test(subject)) heldBy.set(previous, commit);
+    starts.push({ from: previous, commit });
+  }
+  return starts;
 }
 
 /**

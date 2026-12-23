@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 
-import { stopPastDeadline } from "@lervo/repository-knowledge";
+import { stopPastDeadline, WorkDeadlineExceededError } from "@lervo/repository-knowledge";
 
 const SYMLINK_MODE = "120000";
 
@@ -10,14 +10,30 @@ interface CommitFile {
   object: string;
 }
 
-/** Streams one Git command's output to `read`, and fails when Git does. */
+/** The `timeout` of a Git command that has to end by `deadlineAt` (`performance.now()`), if any. */
+export function gitTimeLimit(deadlineAt: number | undefined): { timeout?: number } {
+  // Node takes whole milliseconds, and reads 0 as no limit.
+  return deadlineAt === undefined
+    ? {}
+    : { timeout: Math.max(1, Math.ceil(deadlineAt - performance.now())) };
+}
+
+/**
+ * Streams one Git command's output to `read`, and fails when Git does. Past `deadlineAt`, it starts
+ * none, stops one still running, and throws `WorkDeadlineExceededError`.
+ */
 async function streamGit(
   root: string,
   args: readonly string[],
   stdin: string,
   read: (chunk: Buffer) => void,
+  deadlineAt: number | undefined,
 ): Promise<void> {
-  const child = spawn("git", ["-C", root, ...args], { stdio: ["pipe", "pipe", "ignore"] });
+  stopPastDeadline(deadlineAt);
+  const child = spawn("git", ["-C", root, ...args], {
+    stdio: ["pipe", "pipe", "ignore"],
+    ...gitTimeLimit(deadlineAt),
+  });
   const exit = new Promise<number | null>((done, fail) => {
     child.once("error", fail);
     child.once("close", done);
@@ -27,6 +43,7 @@ async function streamGit(
   child.stdin.end(stdin);
   child.stdout.on("data", read);
   const code = await exit;
+  if (code !== 0 && child.killed) throw new WorkDeadlineExceededError();
   if (code !== 0) throw new Error(`git ${args[0]} ended with ${code ?? "a signal"}.`);
 }
 
@@ -35,9 +52,11 @@ async function commitFiles(
   root: string,
   commit: string,
   paths: ReadonlySet<string>,
+  deadlineAt: number | undefined,
 ): Promise<Map<string, CommitFile>> {
   const chunks: Buffer[] = [];
-  await streamGit(root, ["ls-tree", "-r", "-z", commit], "", (chunk) => chunks.push(chunk));
+  const read = (chunk: Buffer) => chunks.push(chunk);
+  await streamGit(root, ["ls-tree", "-r", "-z", commit], "", read, deadlineAt);
   const files = new Map<string, CommitFile>();
   for (const entry of Buffer.concat(chunks).toString("utf8").split("\0")) {
     const tab = entry.indexOf("\t");
@@ -54,7 +73,11 @@ async function commitFiles(
  * each object as `<object> blob <size>`, its bytes, and a newline; the bytes are hashed as they
  * arrive, so a large file is never held whole.
  */
-async function snapshotHashes(root: string, files: readonly CommitFile[]): Promise<string[]> {
+async function snapshotHashes(
+  root: string,
+  files: readonly CommitFile[],
+  deadlineAt: number | undefined,
+): Promise<string[]> {
   const hashes: string[] = [];
   let header = Buffer.alloc(0);
   let hash: ReturnType<typeof createHash> | null = null;
@@ -89,6 +112,7 @@ async function snapshotHashes(root: string, files: readonly CommitFile[]): Promi
     ["cat-file", "--batch"],
     files.map((file) => `${file.object}\n`).join(""),
     read,
+    deadlineAt,
   );
   if (hashes.length !== files.length)
     throw new Error("Git did not return every file of the commit.");
@@ -99,7 +123,7 @@ async function snapshotHashes(root: string, files: readonly CommitFile[]): Promi
  * Which of `paths` differ between `files`, a repository snapshot's hashes, and `commit`. It reads
  * only the repository's objects, so what the checkout holds now does not matter. A file Git
  * converts at checkout, such as its line endings, has other bytes than its commit and reads as
- * differing. Past `deadlineAt` (`performance.now()`), it starts no further Git command.
+ * differing. Past `deadlineAt` (`performance.now()`), no Git command starts or goes on.
  */
 export async function pathsDifferingFromCommit(input: {
   root: string;
@@ -109,13 +133,12 @@ export async function pathsDifferingFromCommit(input: {
   deadlineAt: number | undefined;
 }): Promise<Set<string>> {
   if (input.paths.length === 0) return new Set();
-  stopPastDeadline(input.deadlineAt);
-  const held = await commitFiles(input.root, input.commit, new Set(input.paths));
+  const held = await commitFiles(input.root, input.commit, new Set(input.paths), input.deadlineAt);
   const both = input.paths.filter((path) => held.has(path) && input.files[path] !== undefined);
-  stopPastDeadline(input.deadlineAt);
   const hashes = await snapshotHashes(
     input.root,
     both.map((path) => held.get(path)!),
+    input.deadlineAt,
   );
   const same = new Set(both.filter((path, index) => hashes[index] === input.files[path]));
   return new Set(
@@ -123,4 +146,26 @@ export async function pathsDifferingFromCommit(input: {
       (path) => !same.has(path) && (held.has(path) || input.files[path] !== undefined),
     ),
   );
+}
+
+/**
+ * The hash a repository snapshot of `commit` gives each of `paths` it holds; a path it does not
+ * hold is left out. Past `deadlineAt` (`performance.now()`), no Git command starts or goes on.
+ */
+export async function commitFileHashes(input: {
+  root: string;
+  commit: string;
+  paths: readonly string[];
+  deadlineAt: number | undefined;
+}): Promise<Record<string, string>> {
+  if (input.paths.length === 0) return {};
+  const held = [
+    ...(await commitFiles(input.root, input.commit, new Set(input.paths), input.deadlineAt)),
+  ];
+  const hashes = await snapshotHashes(
+    input.root,
+    held.map(([, file]) => file),
+    input.deadlineAt,
+  );
+  return Object.fromEntries(held.map(([path], index) => [path, hashes[index]!]));
 }

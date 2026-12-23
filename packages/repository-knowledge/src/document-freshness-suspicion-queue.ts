@@ -116,6 +116,42 @@ function decides(
 }
 
 /**
+ * One entry per document from the newest set that decides it. `entryOf` returns undefined when the
+ * set does not decide the document and null when it leaves nothing to act on. A turn that moved to
+ * another worktree records one set per checkout at one time; neither is newer, so a document
+ * settled in one never hides the other's entry. Of two such entries `checkoutDigest`'s comes first.
+ */
+function newestPerDocument<Entry>(
+  sets: readonly DocumentFreshnessSuspicionSetV1[],
+  entryOf: (
+    set: DocumentFreshnessSuspicionSetV1,
+    document: DocumentFreshnessSuspectDocument,
+  ) => Entry | null | undefined,
+  checkoutDigest?: string,
+): Entry[] {
+  const own = (set: DocumentFreshnessSuspicionSetV1) =>
+    checkoutDigest !== undefined && set.checkoutDigest === checkoutDigest ? 0 : 1;
+  const newestFirst = [...sets].sort((left, right) =>
+    left.occurredAt === right.occurredAt
+      ? own(left) - own(right)
+      : left.occurredAt < right.occurredAt
+        ? 1
+        : -1,
+  );
+  const decided = new Map<string, { occurredAt: string; entry: Entry | null }>();
+  for (const set of newestFirst)
+    for (const document of set.documents) {
+      const newest = decided.get(document.documentPath);
+      if (newest !== undefined && (newest.entry !== null || newest.occurredAt !== set.occurredAt))
+        continue;
+      const entry = entryOf(set, document);
+      if (entry !== undefined)
+        decided.set(document.documentPath, { occurredAt: set.occurredAt, entry });
+    }
+  return [...decided.values()].flatMap(({ entry }) => (entry === null ? [] : [entry]));
+}
+
+/**
  * ADR-0716 section 5: the suspicions the freshness stage reads, one per document: those queued at
  * once (commits no turn end checked) and those a turn left unresolved after their work's grace
  * period. The newest entry that decides a document wins, so a later update, confirmation, or open
@@ -125,24 +161,17 @@ export function queuedDocumentFreshnessSuspicions(
   sets: readonly DocumentFreshnessSuspicionSetV1[],
   now: Date,
 ): QueuedDocumentFreshnessSuspicion[] {
-  const decided = new Set<string>();
-  const queued: QueuedDocumentFreshnessSuspicion[] = [];
-  const newestFirst = [...sets].sort((left, right) =>
-    left.occurredAt < right.occurredAt ? 1 : left.occurredAt > right.occurredAt ? -1 : 0,
-  );
-  for (const set of newestFirst)
-    for (const document of set.documents) {
-      if (decided.has(document.documentPath) || !decides(set, document)) continue;
-      decided.add(document.documentPath);
-      if (!documentFreshnessEntryQueued(set, document, now)) continue;
-      queued.push({
-        suspicionSetId: set.suspicionSetId,
-        occurredAt: set.occurredAt,
-        baseRevision: set.baseRevision,
-        headRevision: set.headRevision,
-        document,
-      });
-    }
+  const queued = newestPerDocument(sets, (set, document) => {
+    if (!decides(set, document)) return undefined;
+    if (!documentFreshnessEntryQueued(set, document, now)) return null;
+    return {
+      suspicionSetId: set.suspicionSetId,
+      occurredAt: set.occurredAt,
+      baseRevision: set.baseRevision,
+      headRevision: set.headRevision,
+      document,
+    };
+  });
   return queued.sort((left, right) =>
     left.document.documentPath < right.document.documentPath ? -1 : 1,
   );
@@ -159,28 +188,27 @@ export interface OpenDocumentFreshnessSuspicion {
 /**
  * The suspicions still open, one per document, newest first by path: the newest set naming the
  * document left it unsettled, `unresolved`, or `queued`. `lervo knowledge freshness suspects`
- * lists them and `confirm` settles them.
+ * lists them and `confirm` settles them, its own checkout's first when `checkoutDigest` names it.
  */
 export function openDocumentFreshnessSuspicions(
   sets: readonly DocumentFreshnessSuspicionSetV1[],
+  checkoutDigest?: string,
 ): OpenDocumentFreshnessSuspicion[] {
-  const decided = new Set<string>();
-  const open: OpenDocumentFreshnessSuspicion[] = [];
-  for (const set of [...sets].sort((left, right) =>
-    left.occurredAt < right.occurredAt ? 1 : left.occurredAt > right.occurredAt ? -1 : 0,
-  ))
-    for (const document of set.documents) {
-      if (decided.has(document.documentPath)) continue;
-      decided.add(document.documentPath);
+  const open = newestPerDocument(
+    sets,
+    (set, document) => {
       const settlement = document.settlement?.settlement ?? null;
-      if (settlement !== null && settlement !== "unresolved" && settlement !== "queued") continue;
-      open.push({
+      if (settlement !== null && settlement !== "unresolved" && settlement !== "queued")
+        return null;
+      return {
         suspicionSetId: set.suspicionSetId,
         enforcementPoint: set.enforcementPoint,
         occurredAt: set.occurredAt,
         document,
-      });
-    }
+      };
+    },
+    checkoutDigest,
+  );
   return open.sort((left, right) =>
     left.document.documentPath < right.document.documentPath ? -1 : 1,
   );

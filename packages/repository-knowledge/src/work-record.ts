@@ -220,6 +220,8 @@ export interface WorkWait {
   readonly ended: WorkWaitEnd | "left" | "called" | null;
   /** The revision its end's own change left, so that call can say why it came; else null. */
   readonly endedAt: number | null;
+  /** Whether its worker, called by that end, then made the record wait for another (`waits_for`). */
+  readonly answered: boolean;
   /** How many of the core's own waits the record has had; a handed wait does not count. */
   readonly count: number;
   /** What a wait the agent handed Lervo waits for; null for the core's own wait (ADR-0730). */
@@ -583,6 +585,7 @@ function foldWait(
       revision,
       ended,
       endedAt: null,
+      answered: false,
       count,
       on,
       commit: payload.commit ?? null,
@@ -778,6 +781,13 @@ function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: n
   const wait = waits.get(record.itemId);
   if (wait?.ended === null && !withWorker(record, wait.agent))
     waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
+  else if (
+    wait !== undefined &&
+    wait.endedAt === record.callRevision &&
+    change.cause === "waits_for" &&
+    sameParty(change.by, wait.agent)
+  )
+    waits.set(record.itemId, { ...wait, answered: true });
   causedBy.set(record.itemId, change.by);
   if (!sameParty(change.by, record.worker)) notByWorker.set(record.itemId, record.revision);
   if (changedForOwner(current, record, change.by)) forOwner.add(record.itemId);
