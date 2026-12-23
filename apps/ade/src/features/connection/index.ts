@@ -1,6 +1,6 @@
 export { type AppUpdate, bindConnection, type HostUpdate, useConnectionStore } from "./model/store";
 export { appUpdateFor, bindAppUpdate, nextAppUpdate, restartApp } from "./model/app-update";
-export { useHostKnows } from "./model/identity";
+export { useAskHostKnows, useHostKnows } from "./model/identity";
 export type { HostFeature } from "./model/update";
 export {
   bindHostUpdate,

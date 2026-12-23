@@ -34,6 +34,8 @@ const HOST_RELEASES = {
   follows: "0.22.0",
   /** `attention.read` joined the core link's results in this release. */
   attentionRead: "0.27.13",
+  /** `conversation.range` takes `withSequence`, so a page names the newest change it holds. */
+  pageSequence: "0.27.14",
 } as const;
 
 /** A request or field that only some session host releases know. */
