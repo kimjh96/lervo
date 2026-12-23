@@ -2314,6 +2314,7 @@ dependencies = [
 name = "lervo-session-store"
 version = "0.27.17"
 dependencies = [
+ "flate2",
  "lervo-session-core",
  "tempfile",
  "thiserror 2.0.21",

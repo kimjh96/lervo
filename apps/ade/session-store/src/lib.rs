@@ -3,17 +3,21 @@
 //! Items are stored as length-prefixed records in segment files of `ITEMS_PER_SEGMENT` items.
 //! The index is a rebuildable projection of the provider's transcript, so appends skip `fsync`
 //! and a torn final record is truncated when the index opens. Sealed segments are cached in a
-//! byte-bounded cache; the open segment is read from the file.
+//! byte-bounded cache; the open segment is read from the file. A full segment may be packed
+//! (`packed`), which changes how its file is stored, never where an item is.
 
+pub mod packed;
 pub mod retention;
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use lervo_session_core::cache::ByteBoundedCache;
 use lervo_session_core::paging::{ITEMS_PER_SEGMENT, locate};
+
+use packed::Form;
 
 /// The largest encoded item, matching the protocol's frame limit.
 pub const MAX_RECORD_BYTES: usize = 1024 * 1024;
@@ -113,9 +117,8 @@ impl ConversationStore {
         if self.read_only {
             return Err(StoreError::ReadOnly);
         }
-        if item.len() > MAX_RECORD_BYTES {
-            return Err(StoreError::RecordTooLarge { bytes: item.len() });
-        }
+        let mut record = Vec::with_capacity(HEADER_BYTES + item.len());
+        push_record(&mut record, item)?;
         let position = self.total;
         let location = locate(position);
         if location.slot == 0 || self.writer.is_none() {
@@ -126,11 +129,6 @@ impl ConversationStore {
                     .open(segment_path(&self.directory, location.segment))?,
             );
         }
-        let length = u32::try_from(item.len())
-            .map_err(|_| StoreError::RecordTooLarge { bytes: item.len() })?;
-        let mut record = Vec::with_capacity(HEADER_BYTES + item.len());
-        record.extend_from_slice(&length.to_be_bytes());
-        record.extend_from_slice(item);
         if let Some(writer) = self.writer.as_mut() {
             writer.write_all(&record)?;
         }
@@ -160,15 +158,16 @@ impl ConversationStore {
         let cut = match location.slot.checked_sub(1) {
             None => None,
             Some(last) => {
-                let bytes = fs::read(&path)?;
+                let contents = packed::read(&path)?;
                 let end = usize::try_from(last)
                     .ok()
-                    .and_then(|last| spans(&bytes).spans.get(last).copied())
+                    .filter(|_| contents.undamaged)
+                    .and_then(|last| spans(&contents.bytes).spans.get(last).copied())
                     .map(|(_, end)| end)
                     .ok_or(StoreError::Corrupt {
                         segment: location.segment,
                     })?;
-                Some(end)
+                Some((contents.bytes, end))
             }
         };
         self.writer = None;
@@ -181,11 +180,17 @@ impl ConversationStore {
                 fs::remove_file(segment_path(&self.directory, id))?;
             }
         }
-        if let Some(end) = cut {
-            OpenOptions::new()
-                .write(true)
-                .open(&path)?
-                .set_len(end as u64)?;
+        if let Some((mut bytes, end)) = cut {
+            // The next append continues this segment, so a packed one becomes plain again.
+            if packed::form_at(&path)? == Form::Plain {
+                OpenOptions::new()
+                    .write(true)
+                    .open(&path)?
+                    .set_len(end as u64)?;
+            } else {
+                bytes.truncate(end);
+                packed::replace(&path, &bytes)?;
+            }
         }
         self.total = length;
         Ok(())
@@ -195,8 +200,8 @@ impl ConversationStore {
     /// segment: what a cut into that segment can keep when `truncate` finds it damaged. A segment
     /// with no file has none.
     pub fn intact(&self, segment: u64) -> Result<Vec<Vec<u8>>, StoreError> {
-        let bytes = match fs::read(segment_path(&self.directory, segment)) {
-            Ok(bytes) => bytes,
+        let bytes = match packed::read(&segment_path(&self.directory, segment)) {
+            Ok(contents) => contents.bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(error) => return Err(error.into()),
         };
@@ -247,10 +252,10 @@ impl ConversationStore {
     }
 
     fn load(&self, segment: u64, expected: u64) -> Result<Segment, StoreError> {
-        let mut bytes = Vec::new();
-        File::open(segment_path(&self.directory, segment))?.read_to_end(&mut bytes)?;
+        let packed::Contents { bytes, undamaged } =
+            packed::read(&segment_path(&self.directory, segment))?;
         let spans = spans(&bytes);
-        if spans.complete != bytes.len() || spans.spans.len() as u64 != expected {
+        if !undamaged || spans.complete != bytes.len() || spans.spans.len() as u64 != expected {
             return Err(StoreError::Corrupt { segment });
         }
         Ok(Segment {
@@ -278,6 +283,17 @@ pub fn remove(directory: &Path) -> Result<(), StoreError> {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error.into()),
         _ => Ok(()),
     }
+}
+
+/// Adds `item` to `bytes` as one length-prefixed record.
+fn push_record(bytes: &mut Vec<u8>, item: &[u8]) -> Result<(), StoreError> {
+    let length = u32::try_from(item.len())
+        .ok()
+        .filter(|_| item.len() <= MAX_RECORD_BYTES)
+        .ok_or(StoreError::RecordTooLarge { bytes: item.len() })?;
+    bytes.extend_from_slice(&length.to_be_bytes());
+    bytes.extend_from_slice(item);
+    Ok(())
 }
 
 struct Spans {
@@ -320,7 +336,13 @@ fn stored_total(
     if segments.iter().copied().ne(0..=last) {
         return Err(StoreError::Corrupt { segment: last });
     }
-    Ok(last * ITEMS_PER_SEGMENT + records(&segment_path(directory, last))?)
+    let path = segment_path(directory, last);
+    // Only a full segment is packed, so a packed one has no tail to count or repair.
+    let held = match packed::form_at(&path)? {
+        Form::Plain => records(&path)?,
+        Form::Packed | Form::Shortened => ITEMS_PER_SEGMENT,
+    };
+    Ok(last * ITEMS_PER_SEGMENT + held)
 }
 
 /// The complete records the open segment holds, leaving a torn final record in place.
@@ -345,7 +367,8 @@ fn segment_path(directory: &Path, segment: u64) -> PathBuf {
     directory.join(format!("{segment:016x}.{SEGMENT_EXTENSION}"))
 }
 
-fn segment_ids(directory: &Path) -> Result<Vec<u64>, StoreError> {
+/// The segments of the index in `directory`, in order.
+pub fn segment_ids(directory: &Path) -> Result<Vec<u64>, StoreError> {
     let mut ids = Vec::new();
     for entry in fs::read_dir(directory)? {
         let path = entry?.path();

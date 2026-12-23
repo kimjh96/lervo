@@ -1,9 +1,14 @@
 //! Which conversation indexes to remove when those that can be rebuilt exceed their cap (sessions
 //! specification, "Conversation index"). Only an index its session's transcript can rebuild
-//! belongs here; one that holds the only copy of anything is never a candidate (ADR-0910).
+//! is ever removed; one that holds the only copy of anything has a limit of its own, met by
+//! storing less of it (ADR-0910, ADR-0917).
 
 /// Bytes the conversation indexes on a host that can be rebuilt may use together.
 pub const INDEX_CAP_BYTES: u64 = 1024 * 1024 * 1024;
+
+/// Bytes the indexes that hold carried items may use together before the oldest tool output in
+/// their carried items is shortened (ADR-0917). Nothing else in them is dropped to meet it.
+pub const CARRIED_LIMIT_BYTES: u64 = 512 * 1024 * 1024;
 
 /// One index on disk.
 #[derive(Clone, Debug, PartialEq, Eq)]

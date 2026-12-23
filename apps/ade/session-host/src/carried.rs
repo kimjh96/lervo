@@ -12,10 +12,12 @@
 
 mod awaiting;
 mod capped;
+mod limit;
 mod merge;
 
 pub(crate) use awaiting::{chain, forget, resolve};
 pub(crate) use capped::enforce_cap;
+pub(crate) use limit::{Outcome, Pass};
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
