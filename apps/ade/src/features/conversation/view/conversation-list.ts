@@ -15,12 +15,12 @@ import {
   useState,
 } from "react";
 
-import { grownEdges } from "../model/grown-edges";
 import { useDockRoom } from "./dock-room";
 import { judgeHeight } from "./first-height";
 import { measureNow, useGrowthInFrame } from "./growth-in-frame";
 import { END_PX, standsAtEnd } from "./live-end";
 import { useMeasuredAbove } from "./measure-above";
+import { useEdges } from "./page-edges";
 import { estimatedRowHeight } from "./row-estimate";
 import { rowRoom } from "./row-marks";
 import { firstInFlow } from "./rows-to-mount";
@@ -38,8 +38,6 @@ interface ShownWindow {
 const FIRST_ROW = "first-row";
 /** How many rows mount past each edge of the view. */
 const OVERSCAN_ROWS = 8;
-/** How many viewports from either edge the next page loads, so it lands out of sight. */
-const PREFETCH_VIEWPORTS = 1.5;
 
 /**
  * The conversation's virtualized list, in reading order from the top. The virtualizer's own chat
@@ -158,48 +156,6 @@ export function useConversationList<W extends ShownWindow>(input: {
   const rows = virtualizer.getVirtualItems();
   const flowFrom = firstInFlow(virtualizer.range, OVERSCAN_ROWS);
   return { shown, behind, virtualizer, rows, flowFrom, live, placed, follow };
-}
-
-/**
- * Asks at each scroll for the page at either edge the view is within reach of. A page that lands can
- * show no row, as one inside a turn longer than a page, so the list asks again at each edge the
- * window grows at; an edge the window only dropped items from asks for nothing, so a window within
- * reach of both edges does not trade one edge's page for the other's without end (`grownEdges`).
- *
- * It asks only once the list has settled at its end. Until then its offset is the top it starts at,
- * and each opening loaded an earlier page that nobody had scrolled to.
- */
-function useEdges(
-  scroller: RefObject<HTMLDivElement | null>,
-  virtualizer: Virtualizer<HTMLDivElement, Element>,
-  loaders: { onLoadEarlier: () => void; onLoadLater: () => void },
-  window: ShownWindow,
-  settled: boolean,
-): void {
-  const load = useEffectEvent((element: HTMLElement, edges = BOTH_EDGES) => {
-    if (!settled) return;
-    const reach = element.clientHeight * PREFETCH_VIEWPORTS;
-    // The place in the list's layout: the element itself lags it while the virtualizer holds a
-    // landed page's correction, so read from the element one page would ask for the next.
-    const toStart = virtualizer.scrollOffset ?? 0;
-    const toEnd = virtualizer.getDistanceFromEnd();
-    if (edges.earlier && window.hasEarlier && toStart < reach) loaders.onLoadEarlier();
-    if (edges.later && window.hasLater && toEnd < reach) loaders.onLoadLater();
-  });
-  useEffect(() => {
-    const element = scroller.current;
-    if (element === null) return;
-    const scrolled = () => load(element);
-    element.addEventListener("scroll", scrolled, { passive: true });
-    return () => element.removeEventListener("scroll", scrolled);
-  }, [scroller]);
-  const [grown, setGrown] = useState({ items: NO_ITEMS, edges: BOTH_EDGES });
-  if (grown.items !== window.items)
-    setGrown({ items: window.items, edges: grownEdges(grown.items, window.items) });
-  useEffect(() => {
-    const element = scroller.current;
-    if (element !== null) load(element, grown.edges);
-  }, [scroller, grown.edges, settled]);
 }
 
 /**
@@ -339,14 +295,6 @@ function showsItsEnd(
 
 /** The farthest an element scrolls. */
 const endOf = (element: HTMLElement) => element.scrollHeight - element.clientHeight;
-
-/** Both edges of the window. */
-const BOTH_EDGES: { readonly earlier: boolean; readonly later: boolean } = {
-  earlier: true,
-  later: true,
-};
-/** No items, as before the first window. */
-const NO_ITEMS: readonly ConversationItem[] = [];
 
 /**
  * The jump to the latest, which the reader asks for: it waits for `read` of the newest page, and

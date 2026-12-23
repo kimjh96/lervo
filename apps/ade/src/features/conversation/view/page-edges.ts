@@ -1,0 +1,64 @@
+import type { ConversationItem } from "@lervo/session-host-contract";
+import type { Virtualizer } from "@tanstack/react-virtual";
+import { type RefObject, useEffect, useEffectEvent, useState } from "react";
+
+import { grownEdges } from "../model/grown-edges";
+
+/** A window of the conversation's items, and whether pages lie before or after it. */
+interface PagedWindow {
+  readonly items: readonly ConversationItem[];
+  readonly hasEarlier: boolean;
+  readonly hasLater: boolean;
+}
+
+/** How many viewports from either edge the next page loads, so it lands out of sight. */
+const PREFETCH_VIEWPORTS = 1.5;
+/** Both edges of the window. */
+const BOTH_EDGES: { readonly earlier: boolean; readonly later: boolean } = {
+  earlier: true,
+  later: true,
+};
+/** No items, as before the first window. */
+const NO_ITEMS: readonly ConversationItem[] = [];
+
+/**
+ * Asks at each scroll for the page at either edge the view is within reach of. A page that lands can
+ * show no row, as one inside a turn longer than a page, so the list asks again at each edge the
+ * window grows at; an edge the window only dropped items from asks for nothing, so a window within
+ * reach of both edges does not trade one edge's page for the other's without end (`grownEdges`).
+ *
+ * It asks only once the list has settled at its end. Until then its offset is the top it starts at,
+ * and each opening loaded an earlier page that nobody had scrolled to.
+ */
+export function useEdges(
+  scroller: RefObject<HTMLDivElement | null>,
+  virtualizer: Virtualizer<HTMLDivElement, Element>,
+  loaders: { onLoadEarlier: () => void; onLoadLater: () => void },
+  window: PagedWindow,
+  settled: boolean,
+): void {
+  const load = useEffectEvent((element: HTMLElement, edges = BOTH_EDGES) => {
+    if (!settled) return;
+    const reach = element.clientHeight * PREFETCH_VIEWPORTS;
+    // The place in the list's layout: the element itself lags it while the virtualizer holds a
+    // landed page's correction, so read from the element one page would ask for the next.
+    const toStart = virtualizer.scrollOffset ?? 0;
+    const toEnd = virtualizer.getDistanceFromEnd();
+    if (edges.earlier && window.hasEarlier && toStart < reach) loaders.onLoadEarlier();
+    if (edges.later && window.hasLater && toEnd < reach) loaders.onLoadLater();
+  });
+  useEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    const scrolled = () => load(element);
+    element.addEventListener("scroll", scrolled, { passive: true });
+    return () => element.removeEventListener("scroll", scrolled);
+  }, [scroller]);
+  const [grown, setGrown] = useState({ items: NO_ITEMS, edges: BOTH_EDGES });
+  if (grown.items !== window.items)
+    setGrown({ items: window.items, edges: grownEdges(grown.items, window.items) });
+  useEffect(() => {
+    const element = scroller.current;
+    if (element !== null) load(element, grown.edges);
+  }, [scroller, grown.edges, settled]);
+}
