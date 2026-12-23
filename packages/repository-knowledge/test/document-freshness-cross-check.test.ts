@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   documentFreshnessAutoApplicableHunks,
+  documentFreshnessProposedCandidate,
   documentFreshnessUserOwnedChange,
 } from "../src/document-freshness-candidate-state.js";
 import type {
@@ -606,5 +607,41 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         observed: new Set(),
       }),
     ).toEqual([]);
+  });
+});
+
+describe("a candidate reopened in a knowledge store view (ADR-0909)", () => {
+  const suggested = { ...candidate([userStatement]), state: "suggested" as const };
+
+  it("reopens a suggestion by its checks, whether or not its bytes were already proposed", () => {
+    for (const stored of [suggested, { ...suggested, userOwnedBytes: "proposed" as const }]) {
+      expect(documentFreshnessProposedCandidate(stored)).toMatchObject({
+        userOwnedBytes: "proposed",
+        state: "verified_pending_cross_check",
+      });
+      expect(
+        documentFreshnessProposedCandidate({ ...stored, crossCheck: "agreement" }),
+      ).toMatchObject({ userOwnedBytes: "proposed", state: "verified" });
+    }
+  });
+
+  it("never reopens an archive as verified", () => {
+    expect(
+      documentFreshnessProposedCandidate({
+        ...suggested,
+        operation: "archive",
+        hunks: [],
+        archive: archivePlan,
+      }),
+    ).toMatchObject({ userOwnedBytes: "proposed", state: "verified_pending_cross_check" });
+  });
+
+  it("returns a proposed candidate that is not a suggestion unchanged", () => {
+    const verified = {
+      ...suggested,
+      state: "verified" as const,
+      userOwnedBytes: "proposed" as const,
+    };
+    expect(documentFreshnessProposedCandidate(verified)).toBe(verified);
   });
 });

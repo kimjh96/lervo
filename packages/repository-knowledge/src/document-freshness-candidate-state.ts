@@ -119,18 +119,19 @@ const REOPENED_STATES: ReadonlySet<DocumentFreshnessCandidateState> = new Set([
 ]);
 
 /**
- * An open candidate stored in a knowledge store view before its user-owned bytes were proposed
- * there. A suggestion is no longer its end: it applies when nothing needs a cross-check, and
+ * An open candidate as a knowledge store view holds it: its user-owned bytes are proposed there. No
+ * suggestion is an end in a view, whether the candidate predates the field or an earlier version
+ * returned a proposed candidate to `suggested` after a rollback: it applies when nothing needs a cross-check, and
  * otherwise waits for one; one that was never checked kept no check input, so recovery drafts it
  * again (`documentFreshnessCandidateNeedsRegeneration`). Any other candidate is returned unchanged.
  */
 export function documentFreshnessProposedCandidate(
   candidate: DocumentFreshnessCandidateV1,
 ): DocumentFreshnessCandidateV1 {
-  if (candidate.userOwnedBytes === "proposed" || !REOPENED_STATES.has(candidate.state))
-    return candidate;
+  if (!REOPENED_STATES.has(candidate.state)) return candidate;
   const proposed = { ...candidate, userOwnedBytes: "proposed" as const };
-  if (candidate.state !== "suggested") return proposed;
+  if (candidate.state !== "suggested")
+    return candidate.userOwnedBytes === "proposed" ? candidate : proposed;
   return {
     ...proposed,
     state:

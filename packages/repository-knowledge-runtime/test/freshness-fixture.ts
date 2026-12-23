@@ -185,8 +185,9 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
         return [];
       }
     },
-    cycle(now = new Date(testNow())) {
+    cycle(now = new Date(testNow()), effects: "prepare" | "apply" = "apply") {
       return runDocumentFreshnessCycle({
+        effects,
         context: {
           storage: base.storage,
           provider: "claude",

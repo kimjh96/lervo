@@ -18,7 +18,7 @@ A second cause lay behind the first. A user-owned edit in the view was meant to 
 1. **One gate per write authority.** `documentWriteMayLand` in `freshness-convergence-gate.ts` answers whether a document write may land beside convergence. Under `repository` authority it still waits until convergence is parked. Under `store` authority it waits only while a stage is `running` or its transaction is in `recovery_required`. Back links and freshness edits ask the same function.
 2. **The reserved cycle applies in the view.** The step that runs on every third cycle applies what it verified when the gate allows it. It only prepares when a stage is in flight, when the last convergence state is unknown, and always under `repository` authority.
 3. **A candidate says where its user-owned bytes go.** A candidate made in a store view records `userOwnedBytes: "proposed"`. Its user-owned hunks then take the agreeing rounds ADR-0561 sets for them, and apply in the view after those agree. Without the field, user-owned bytes stay a suggestion, as AGENTS.md invariant 5 requires in a checkout.
-4. **Stored suggestions reopen once.** An open candidate stored in a view before this decision gains the field. One that was never cross-checked kept no check input, so it is superseded and drafted again. The stage fence includes the field, so an unchanged repository does not skip this.
+4. **No suggestion is an end in a view.** An open candidate stored in a view before this decision gains the field. A suggestion reopens whether or not it has the field: a version before this decision returns a proposed candidate to `suggested` and keeps the field, so after a rollback and an upgrade the edit continues from the checks it already has. One that was never cross-checked kept no check input, so it is superseded and drafted again. The stage fence includes the field, so an unchanged repository does not skip this.
 
 ## Rejected
 
@@ -31,10 +31,11 @@ A second cause lay behind the first. A user-owned edit in the view was meant to 
 
 - A backlog no longer keeps a verified edit out of the store. The checkout and the repository's `HEAD` are not written.
 - User-owned edits in a view now spend cross-check calls inside the existing daily budget.
+- An apply beside a convergence batch that is still moving costs that batch one repeated turn: a review probe applied its document on turn 5 instead of 4.
 - One candidate is admitted per reserved cycle, as before. This decision does not raise that rate.
 - The installed product has not shown an applied edit yet. That count is the measure of this decision.
 
 ## Verification
 
-- `freshness-store-view-apply.test.ts`: an edit applies in the view after two agreements, a disagreement writes nothing, a stored suggestion is drafted again and applied, and the reserved cycle applies or prepares by authority and convergence state.
+- `freshness-store-view-apply.test.ts`: an edit applies in the view after two agreements, a disagreement writes nothing, a stored suggestion is drafted again and applied, an agreed edit that a rollback returned to a suggestion applies, and the reserved cycle applies or prepares by authority and convergence state.
 - `freshness-convergence-gate.test.ts` and `document-freshness-cross-check.test.ts` hold the gate and the candidate states.

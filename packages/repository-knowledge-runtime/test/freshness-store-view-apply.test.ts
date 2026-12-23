@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeConvergenceStatus } from "@lervo/repository-knowledge";
 
 import type { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
-import { listFreshnessCandidates } from "../src/freshness-state-store.js";
+import { listFreshnessCandidates, writeFreshnessCandidate } from "../src/freshness-state-store.js";
 import {
   MAINTENANCE_OBSERVATION_PATH,
   recordMaintenanceObservation,
@@ -128,6 +128,29 @@ describe("user-owned freshness edits in the knowledge store view (ADR-0687)", ()
     await f.cycle(minutes(3));
     expect(await f.cycle(minutes(4))).toEqual({ status: "unchanged" });
   });
+
+  it(
+    "applies an agreed edit that an earlier version returned to a suggestion",
+    { timeout: 120_000 },
+    async () => {
+      store.view = true;
+      const f = await setup();
+      await f.cycle(minutes(1), "prepare");
+      const [prepared] = await listFreshnessCandidates(f.root);
+      expect(prepared).toMatchObject({
+        state: "verified",
+        crossCheck: "agreement",
+        userOwnedBytes: "proposed",
+      });
+      // What a version before ADR-0909 stores for it: it keeps the field it does not know.
+      await writeFreshnessCandidate(f.root, { ...prepared!, state: "suggested" });
+      await f.cycle(minutes(2));
+      expect(await listFreshnessCandidates(f.root)).toEqual([
+        expect.objectContaining({ candidateId: prepared!.candidateId, state: "applied" }),
+      ]);
+      expect(await f.read("README.md")).toBe(EDITED);
+    },
+  );
 
   it("writes nothing when the cross-check disagrees", { timeout: 120_000 }, async () => {
     store.view = true;
