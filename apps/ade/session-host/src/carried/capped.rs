@@ -1,63 +1,67 @@
-//! The cap on all indexes, applied with the carries that still wait (ADR-0821). Their indexes go
-//! only after every other index, so a lane keeps its conversation while the cap allows. A carry
-//! whose index the cap removed can never be made whole, so it goes with its record. At most
+//! The cap on the indexes that can be rebuilt, applied with what a carry leaves (ADR-0821,
+//! ADR-0910). The core removes a continued session's transcript once the next session has run, so
+//! an index that carried items holds the only copy of them: no cap removes it. An index a carry
+//! still waits for may be such a copy already, so it stays until the carry is done. At most
 //! `MAX_WAITING_CARRIES` wait at once, so the records of lanes whose last session never starts
-//! again stay bounded too.
+//! again stay bounded. Such a lane's transcript is still there, because only a later start of
+//! that session removes it, so its index can be rebuilt and goes back under the cap.
 
+use std::fs;
 use std::io;
 use std::path::Path;
 
 use lervo_session_store::retention;
 
+use super::MARKER;
 use super::awaiting::{forget, waiting};
 
 /// Carries that may wait at once; the most recently recorded stay.
 const MAX_WAITING_CARRIES: usize = 256;
 
-/// Why a carry was dropped before it was made.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Dropped {
-    /// The cap on all indexes removed an index the carry needs.
-    IndexCap,
-    /// More carries waited than `MAX_WAITING_CARRIES`, and this one was among the oldest.
-    WaitingBound,
+/// What applying the cap removed.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Capped {
+    /// The indexes the cap removed.
+    pub(crate) indexes: Vec<String>,
+    /// The sessions whose carries were dropped, because more than `MAX_WAITING_CARRIES` waited.
+    pub(crate) carries: Vec<String>,
 }
 
-impl Dropped {
-    pub(crate) fn code(self) -> &'static str {
-        match self {
-            Self::IndexCap => "index_cap",
-            Self::WaitingBound => "waiting_bound",
-        }
-    }
-}
-
-/// Removes the least recently opened indexes under `root` until all fit within `cap` bytes,
-/// never those named in `keep` and those a carry waits for last, and drops the carries this
-/// leaves without an index. Returns the sessions whose carries it dropped, and why.
-pub(crate) fn enforce_cap(
-    root: &Path,
-    cap: u64,
-    keep: &[&str],
-) -> io::Result<Vec<(String, Dropped)>> {
-    let mut carries = waiting(root)?;
-    let mut dropped = Vec::new();
-    for carry in carries.split_off(carries.len().min(MAX_WAITING_CARRIES)) {
+/// Removes the least recently opened indexes under `root` until those that can be rebuilt fit
+/// within `cap` bytes, and the oldest carries past `MAX_WAITING_CARRIES`. Never removes an index
+/// named in `keep`, one that holds carried items, or one a carry waits for.
+pub(crate) fn enforce_cap(root: &Path, cap: u64, keep: &[&str]) -> io::Result<Capped> {
+    let mut waits = waiting(root)?;
+    let mut capped = Capped::default();
+    for carry in waits.split_off(waits.len().min(MAX_WAITING_CARRIES)) {
         forget(root, &carry.session)?;
-        dropped.push((carry.session, Dropped::WaitingBound));
+        capped.carries.push(carry.session);
     }
-    let held: Vec<&str> = carries
-        .iter()
-        .flat_map(|carry| carry.indexes.iter().map(String::as_str))
-        .collect();
-    let removed = retention::enforce(root, cap, keep, &held)?;
-    for carry in carries {
-        if carry.indexes.iter().any(|index| removed.contains(index)) {
-            forget(root, &carry.session)?;
-            dropped.push((carry.session, Dropped::IndexCap));
+    capped.indexes = retention::enforce(root, cap, keep, |directory| {
+        let waited = waits
+            .iter()
+            .flat_map(|carry| &carry.indexes)
+            .any(|index| directory.ends_with(index));
+        Ok(waited || holds_carried(directory)?)
+    })?;
+    Ok(capped)
+}
+
+/// Whether the index in `directory` has a carry's marker, whichever session it is named for and
+/// whether or not it can be read: a join or a rename that stopped leaves carried items under
+/// another name, and a damaged marker says nothing about the items.
+fn holds_carried(directory: &Path) -> io::Result<bool> {
+    for entry in fs::read_dir(directory)? {
+        let name = entry?.file_name();
+        let marked = name
+            .as_encoded_bytes()
+            .strip_prefix(MARKER.as_bytes())
+            .is_some_and(|rest| rest.starts_with(b"."));
+        if marked {
+            return Ok(true);
         }
     }
-    Ok(dropped)
+    Ok(false)
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lervo_session_core::ports::{ConversationMode, Decoded, Launch, StreamDecoder};
+use lervo_session_core::retention::INDEX_CAP_BYTES;
 use lervo_session_core::status::SessionEvent;
 use lervo_session_protocol::Identifier;
 use tokio::sync::{Notify, mpsc};
@@ -278,4 +279,40 @@ async fn writes_no_first_instruction_stopped_while_the_session_was_prepared() {
         std::fs::read_to_string(&kept).is_ok_and(|text| text == "next words\n")
     })
     .await;
+}
+
+/// A start past the cap records each index it removed, and keeps the one with carried items.
+#[tokio::test]
+async fn a_start_records_the_index_the_cap_removed_and_keeps_carried_items() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("indexes");
+    for name in ["ses_carried", "ses_old"] {
+        std::fs::create_dir_all(root.join(name)).unwrap();
+        // A sparse file, so an index past the cap takes no disk.
+        std::fs::File::create(root.join(name).join("segment"))
+            .unwrap()
+            .set_len(INDEX_CAP_BYTES + 1)
+            .unwrap();
+    }
+    std::fs::write(root.join("ses_carried/carried.ses_carried"), "{}").unwrap();
+    let log = directory.path().join("diagnostics.log");
+    let place = IndexPlace {
+        root: root.clone(),
+        in_use: Vec::new(),
+        diagnostics: Diagnostics::open(log.clone(), 64 * 1024),
+    };
+    let session = Identifier::try_from("ses_1").unwrap();
+    let launch = provider(&directory.path().join("gate"));
+    let _prepared = prepare(&launch, session, 1, Lines::default(), &place, None).unwrap();
+
+    assert!(root.join("ses_carried").is_dir());
+    assert!(!root.join("ses_old").exists());
+    let recorded = || std::fs::read_to_string(&log).unwrap_or_default();
+    until("the removal is recorded", || {
+        recorded().contains("session.index_removed")
+    })
+    .await;
+    let lines = recorded();
+    assert!(lines.contains("ses_old") && lines.contains("index_cap"));
+    assert!(!lines.contains("ses_carried"));
 }

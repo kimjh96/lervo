@@ -39,7 +39,7 @@ pub(crate) struct IndexPlace {
     pub(crate) root: PathBuf,
     /// Sessions whose indexes are in use and must survive the cap.
     pub(crate) in_use: Vec<String>,
-    /// Where a carry the cap dropped is recorded.
+    /// Where an index the cap removed and a carry that was dropped are recorded.
     pub(crate) diagnostics: Diagnostics,
 }
 
@@ -75,12 +75,18 @@ pub(crate) fn prepare<D: StreamDecoder>(
     retention::touch(&directory)?;
     let mut keep: Vec<&str> = indexes.in_use.iter().map(String::as_str).collect();
     keep.push(session.as_str());
-    for (later, dropped) in carried::enforce_cap(&indexes.root, INDEX_CAP_BYTES, &keep)? {
-        let fields = [
-            ("session", Field::Code(&later)),
-            ("reason", Field::Code(dropped.code())),
-        ];
-        indexes.diagnostics.record("session.carry_dropped", &fields);
+    let capped = carried::enforce_cap(&indexes.root, INDEX_CAP_BYTES, &keep)?;
+    for (event, sessions, reason) in [
+        ("session.index_removed", &capped.indexes, "index_cap"),
+        ("session.carry_dropped", &capped.carries, "waiting_bound"),
+    ] {
+        for of in sessions {
+            let fields = [
+                ("session", Field::Code(of)),
+                ("reason", Field::Code(reason)),
+            ];
+            indexes.diagnostics.record(event, &fields);
+        }
     }
     let opened = rebuild::open_synced(&directory, SEGMENT_CACHE_BYTES, transcript)?;
     if let Some(reason) = opened.mark_dropped {

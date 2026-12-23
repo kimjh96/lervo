@@ -1,4 +1,4 @@
-//! Applies the cap on all conversation indexes in one directory.
+//! Applies the cap on the conversation indexes in one directory that can be rebuilt.
 
 use std::fs;
 use std::io;
@@ -15,13 +15,15 @@ pub fn touch(directory: &Path) -> std::io::Result<()> {
     fs::write(directory.join(OPENED_MARKER), [])
 }
 
-/// Removes the least recently opened indexes under `root` until all fit within `cap` bytes, and
-/// returns the names it removed. Indexes named in `keep` stay; those named in `held` go last.
+/// Removes the least recently opened indexes under `root` until those that can be rebuilt fit
+/// within `cap` bytes, and returns the names it removed. Indexes named in `keep` stay. An index
+/// `only_copy` answers `true` for stays too and takes nothing from the cap, so what cannot be
+/// rebuilt never pushes out what can.
 pub fn enforce(
     root: &Path,
     cap: u64,
     keep: &[&str],
-    held: &[&str],
+    only_copy: impl Fn(&Path) -> io::Result<bool>,
 ) -> std::io::Result<Vec<String>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(root)? {
@@ -32,6 +34,9 @@ pub fn enforce(
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
+        if present(only_copy(&entry.path()))?.unwrap_or(false) {
+            continue;
+        }
         let Some(bytes) = directory_bytes(&entry.path())? else {
             continue;
         };
@@ -41,7 +46,7 @@ pub fn enforce(
             name,
         });
     }
-    let removed = evictions(entries, cap, keep, held);
+    let removed = evictions(entries, cap, keep);
     for name in &removed {
         present(fs::remove_dir_all(root.join(name)))?;
     }
