@@ -1,7 +1,7 @@
 //! What the core reports for the diagnostics log (session-host protocol, "Privacy and failure"):
 //! a stream decoder that opened without routing its conversation, one routed again, one that
-//! moved to another process inside a turn, a resident process that could not be started, and one
-//! that ended. Each entry holds identifiers, numbers, and codes, never message
+//! moved to another process inside a turn, a resident process that could not be started, one that
+//! ended, and a session's end that none of them took. Each entry holds identifiers, numbers, and codes, never message
 //! text.
 
 use lervo_session_core::ports::{CoreReport, CoreReports};
@@ -121,6 +121,13 @@ fn record(diagnostics: &Diagnostics, report: &CoreReport) {
             );
             diagnostics.record("core.exited", &fields);
         }
+        CoreReport::SessionExitUnreported { session_id, cause } => diagnostics.record(
+            "session.exit_unreported",
+            &[
+                ("session", Field::Code(session_id)),
+                ("cause", Field::Code(cause)),
+            ],
+        ),
     }
 }
 

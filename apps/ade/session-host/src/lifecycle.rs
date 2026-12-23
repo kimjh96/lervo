@@ -105,7 +105,7 @@ impl<C: Core> Host<C> {
 
     /// Reports the session's exit to the core once its process ends, after the request that
     /// started it has long been answered.
-    fn exit_report(&self, session: &Identifier) -> ExitReport {
+    pub(crate) fn exit_report(&self, session: &Identifier) -> ExitReport {
         let core = Arc::clone(&self.core);
         let session = session.as_str().to_owned();
         Box::new(move |exit_code, decoder, background| {
@@ -201,9 +201,7 @@ impl<C: Core> Host<C> {
                 .await
                 .map_err(|_| start_failed(request, "task_failed"))
                 .and_then(|prepared| prepared.map_err(|error| native_failed(request, &error)))
-                .map(|prepared| {
-                    prepared.start(self.watch.clone(), on_exit, self.room.clone(), first_input)
-                })
+                .map(|prepared| prepared.start(self.surroundings(), on_exit, first_input))
             }
         };
         match started {
@@ -312,7 +310,12 @@ impl<C: Core> Host<C> {
 
     /// Releases the session's claim once the process `channel` started ends, unless a later
     /// process of the same session took the claim over.
-    fn release_at_end(&self, session: &Identifier, channel: u32, handle: &SessionHandle) {
+    pub(crate) fn release_at_end(
+        &self,
+        session: &Identifier,
+        channel: u32,
+        handle: &SessionHandle,
+    ) {
         let (claims, session, handle) = (
             Arc::clone(&self.claims),
             session.as_str().to_owned(),

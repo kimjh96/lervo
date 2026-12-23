@@ -59,6 +59,16 @@ pub(super) struct Late {
     read: Vec<Decoded>,
 }
 
+impl Late {
+    /// Whether no output waits to be decoded, shown, or counted as lost.
+    pub(super) fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+            && self.again.is_empty()
+            && self.unsure.is_none()
+            && self.read.is_empty()
+    }
+}
+
 impl LinkDecoder {
     /// Keeps `waiting`, a `decoder.output` request that did not answer in time.
     pub(super) fn keep_late(&mut self, waiting: Waiting<Asked>, pin: Option<Pin>) -> Failure {
