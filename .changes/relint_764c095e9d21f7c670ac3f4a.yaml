@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_764c095e9d21f7c670ac3f4a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Stop keeping a full copy of the event store before each writer activation, and remove the copy an earlier release left in the rollback point at the next lervo upgrade"
