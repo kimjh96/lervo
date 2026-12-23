@@ -13,35 +13,49 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-/** A primary checkout with the suite's own scripts, whose `pnpm` only records that it was asked. */
-function workspace(changed) {
+/**
+ * A checkout with the suite's own scripts, whose `pnpm` records what it was asked and fails a
+ * build. The change is left uncommitted in the primary checkout, or committed in a linked worktree
+ * as canonical integration does before it verifies.
+ */
+function workspace(changed, { committed = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "lervo-built-workspace-"));
   roots.push(root);
   cpSync(scripts, join(root, "scripts/distribution"), { recursive: true });
+  let checkout = root;
   const write = (path, content) => {
-    mkdirSync(resolve(root, path, ".."), { recursive: true });
-    writeFileSync(join(root, path), content);
+    mkdirSync(resolve(checkout, path, ".."), { recursive: true });
+    writeFileSync(join(checkout, path), content);
   };
   write("docs/guide.md", "before\n");
   write("packages/core/src/index.ts", "export const value = 1;\n");
   const git = (...args) =>
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
-      cwd: root,
+      cwd: checkout,
+      stdio: ["ignore", "ignore", "pipe"],
     });
   git("init", "-q");
   git("add", ".");
   git("commit", "-qm", "base");
+  if (committed) {
+    const linked = join(root, "candidate");
+    git("worktree", "add", "--detach", linked, "HEAD");
+    checkout = linked;
+  }
   write(changed, "after\n");
+  if (committed) git("commit", "-qam", "candidate");
   const tools = mkdtempSync(join(tmpdir(), "lervo-built-workspace-tools-"));
   roots.push(tools);
-  writeFileSync(join(tools, "pnpm"), "#!/bin/sh\necho asked-pnpm $*\nexit 7\n", { mode: 0o755 });
+  writeFileSync(join(tools, "pnpm"), "#!/bin/sh\necho asked-pnpm $*\n[ $1 = install ]\n", {
+    mode: 0o755,
+  });
   return (script, ...args) => {
     try {
       const stdout = execFileSync(
         process.execPath,
-        [join(root, "scripts/distribution", script), ...args],
+        [join(checkout, "scripts/distribution", script), ...args],
         {
-          cwd: root,
+          cwd: checkout,
           encoding: "utf8",
           env: { ...process.env, PATH: `${tools}:${process.env.PATH}` },
           stdio: ["ignore", "pipe", "pipe"],
@@ -100,5 +114,27 @@ describe("what a change needs from a built workspace", () => {
     const code = workspace("packages/core/src/index.ts")(runner, "1/4");
     expect(code.code).not.toBe(0);
     expect(JSON.parse(code.stdout).mode).toBe("related");
+  });
+
+  it("reads a committed change as the same change", () => {
+    const committed = { committed: true };
+    const prepare = "prepare-isolated-verification-workspace.mjs";
+    const runner = "run-changed-runtime-verification-v8.mjs";
+    const typecheck = "run-changed-static-verification.mjs";
+
+    const documents = workspace("docs/guide.md", committed);
+    expect(documents(prepare).stdout).toContain("build skipped");
+    expect(JSON.parse(documents(runner, "1/4").stdout)).toMatchObject({
+      mode: "unaffected",
+      changedPathCount: 1,
+    });
+
+    const code = workspace("packages/core/src/index.ts", committed);
+    expect(code(prepare).stdout).toContain("asked-pnpm build");
+    expect(JSON.parse(code(runner, "1/4").stdout)).toMatchObject({
+      mode: "related",
+      changedPathCount: 1,
+    });
+    expect(code(typecheck, "typecheck").stdout).toContain('"mode":"full"');
   });
 });

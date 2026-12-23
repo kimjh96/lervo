@@ -75,6 +75,8 @@ Decision date: 2026-12-24.
 
 `scripts/distribution/prepare-isolated-verification-workspace.mjs` then installs dependencies and stops. `scripts/distribution/run-changed-runtime-verification-v8.mjs` prints its summary with mode `unaffected` and starts no Vitest.
 
+**What counts as the change.** `scripts/distribution/changed-verification/git-changes.mjs` compares the files with the commit the checkout started from. Canonical integration commits its drafts before it verifies them, so a comparison with `HEAD` would find nothing changed and skip the build whatever the commit holds. A linked worktree therefore compares with the first commit in its own `HEAD` log, the one it was provisioned from, and fails when that log names none. Lint, type checking, and the test shards read the same list, so they now check committed code too. The primary checkout still compares with `HEAD`: its commits are the repository's history, not the change. An empty list then means that nothing differs from that starting commit.
+
 **What stays the same.** The suite, its hash, and the documentation check do not change, and `docs:check` runs from sources in a workspace that was never built. A test that reads a document through the filesystem was not selected before either; the pull request's checks run it.
 
 **Limits.** This removes the cost per batch. It changes neither how many documents a batch may hold nor what counts as pending. A merge between two stages still restarts the obligation at assessment. The effect on the installed backlog is measured after the merge.
