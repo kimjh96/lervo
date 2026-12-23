@@ -5,7 +5,9 @@ import { motion } from "@lervo/design-tokens";
 import {
   MarkCount,
   Presence,
+  onItsWay,
   reducedMotion,
+  startMotion,
   useArrivals,
   useDepartingInPlace,
   useItemSpace,
@@ -143,14 +145,14 @@ function useCutMove(mark: RefObject<HTMLElement | null>, cut: boolean) {
   useLayoutEffect(() => {
     const element = mark.current;
     if (element === null) return;
-    const from = move.current?.playState === "running" ? cutOf(element) : settled.current;
+    const from = onItsWay(move.current) ? cutOf(element) : settled.current;
     move.current?.cancel();
     move.current = null;
     const to = cutOf(element);
     settled.current = to;
     if (from === null || from === to || reducedMotion() || typeof element.animate !== "function")
       return;
-    move.current = element.animate([{ "--mark-cut": from }, { "--mark-cut": to }], {
+    move.current = startMotion(element, [{ "--mark-cut": from }, { "--mark-cut": to }], {
       duration: cut ? motion.enterMs : motion.leaveMs,
       easing: motion.fadeEasing,
     });
