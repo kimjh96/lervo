@@ -21,6 +21,7 @@ import {
   type KnowledgeStoreViewLocation,
   type KnowledgeStoreViewRegistration,
 } from "./knowledge-store-view-location.js";
+import { recordVerificationBase } from "./verification-base.js";
 
 async function register(
   location: KnowledgeStoreViewLocation,
@@ -115,6 +116,8 @@ export async function syncKnowledgeStoreView(
     await viewGit(location.viewRoot, ["clean", "-fd"], "clean");
     moved = true;
   }
+  // Before the registration: a sync that stops here runs again and records it again.
+  await recordVerificationBase(location.viewRoot, commit);
   await register(location, {
     baseCommit: commit,
     baseDigest: base.digest,

@@ -502,8 +502,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/verification/0623-use-fork-backed-runtime-shards.md
 # sha256:118a83083004a2450051e44a6dc5282551bf167bccd8143ed114b90f848e2ae8
 /docs/decisions/execution/verification/0624-bound-test-deadlines-for-busy-host-shards.md
-# sha256:9b8f01f56205b5a9973151b6030eacb8d981b4af7c0b46e9b3dcdc2d2161bd5f
-/docs/decisions/execution/verification/0625-prepare-isolated-candidate-verification-workspaces.md
 # sha256:586ba9f8270e771553e56a7721747c25e24182cec918a7a42ddaffcf17513f20
 /docs/decisions/execution/verification/0626-cover-busy-host-verification-stage-leases.md
 # sha256:2f03bf2d589b8939155897b4c641ff09c7ddf41c053ca25c74fcc316c950c34f
