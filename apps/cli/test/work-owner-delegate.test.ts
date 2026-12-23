@@ -13,6 +13,7 @@ import {
   pendingWorkCalls,
   sha256,
   returnWork,
+  SEND_BACKS_WITHOUT_A_COMMIT,
   shownResults,
   type WorkAgent,
   type WorkLedger,
@@ -148,7 +149,7 @@ async function room() {
     expect((await ledger()).records.get(itemId)?.with).toEqual(OWNER);
     return itemId;
   };
-  /** Orin's result of work Juno gave, sent back twice with nothing new, so rule 2 sent it to the owner. */
+  /** Orin's result of work Juno gave, sent back until rule 2 sent it to the owner. */
   const resultAtTop = async () => {
     const itemId = `pli_${"b".repeat(24)}`;
     const by = (agentId: string) => party(agentId);
@@ -167,7 +168,7 @@ async function room() {
         }),
       juno,
     );
-    for (let round = 0; round < 2; round += 1) {
+    for (let round = 0; round <= SEND_BACKS_WITHOUT_A_COMMIT; round += 1) {
       await move(
         (current) =>
           finishWork(current, {
