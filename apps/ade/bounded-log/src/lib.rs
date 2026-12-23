@@ -11,37 +11,40 @@ pub struct BoundedLog {
     path: PathBuf,
     limit: u64,
     file: File,
-    size: u64,
 }
 
 impl BoundedLog {
     /// Opens the log at `path`, whose current file holds at most `limit` bytes.
     pub fn open(path: PathBuf, limit: u64) -> io::Result<Self> {
         let file = open_file(&path)?;
-        let size = file.metadata()?.len();
-        Ok(Self {
-            path,
-            limit,
-            file,
-            size,
-        })
+        Ok(Self { path, limit, file })
     }
 
     /// Appends `line`, on a line of its own also after one that a kill or a failed write cut short.
     pub fn write(&mut self, line: &str) -> io::Result<()> {
-        let bytes = line.len() as u64;
-        if self.size > 0 && self.size + bytes > self.limit {
-            fs::rename(&self.path, rotated(&self.path))?;
-            self.file = open_file(&self.path)?;
-            self.size = 0;
-        }
-        // Counted before it is written: a write that fails may have left some of it.
-        self.size += bytes;
-        if ends_in_part_of_a_line(&mut self.file)? {
-            self.size += 1;
-            self.file.write_all(b"\n")?;
+        // Read from the file each time: a write that fails leaves some of its bytes or none.
+        let size = self.file.seek(SeekFrom::End(0))?;
+        let ends_line: &[u8] = if ends_in_part_of_a_line(&mut self.file, size)? {
+            b"\n"
+        } else {
+            b""
+        };
+        if size > 0 && size + (ends_line.len() + line.len()) as u64 > self.limit {
+            self.rotate()?;
+        } else {
+            self.file.write_all(ends_line)?;
         }
         self.file.write_all(line.as_bytes())
+    }
+
+    fn rotate(&mut self) -> io::Result<()> {
+        match fs::rename(&self.path, rotated(&self.path)) {
+            // An earlier rotation moved the file and then could not open a new one.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            moved => moved?,
+        }
+        self.file = open_file(&self.path)?;
+        Ok(())
     }
 }
 
@@ -52,8 +55,8 @@ pub fn rotated(path: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-fn ends_in_part_of_a_line(file: &mut File) -> io::Result<bool> {
-    if file.seek(SeekFrom::End(0))? == 0 {
+fn ends_in_part_of_a_line(file: &mut File, size: u64) -> io::Result<bool> {
+    if size == 0 {
         return Ok(false);
     }
     let mut last = [0];
@@ -111,6 +114,52 @@ mod tests {
                 "{\"number\":2}"
             ]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn writes_that_fail_do_not_count_toward_the_limit() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("some.log");
+        let earlier = "{\"number\":0}\n";
+        std::fs::write(&path, earlier)?;
+        let mut log = BoundedLog::open(path.clone(), 40)?;
+        // A file open only for reading refuses each write, as a full disk does.
+        let writable = std::mem::replace(&mut log.file, std::fs::File::open(&path)?);
+        for _ in 0..10 {
+            assert!(log.write("{\"number\":1}\n").is_err());
+        }
+        log.file = writable;
+        log.write("{\"number\":2}\n")?;
+        assert!(!rotated(&path).exists());
+        assert_eq!(
+            std::fs::read_to_string(&path)?,
+            format!("{earlier}{{\"number\":2}}\n")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn goes_on_after_a_rotation_that_could_not_open_a_new_file() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("some.log");
+        let mut log = BoundedLog::open(path.clone(), 20)?;
+        log.write("{\"number\":0}\n")?;
+        std::fs::rename(&path, rotated(&path))?;
+        log.write("{\"number\":1}\n")?;
+        assert_eq!(std::fs::read_to_string(&path)?, "{\"number\":1}\n");
+        assert_eq!(std::fs::read_to_string(rotated(&path))?, "{\"number\":0}\n");
+        Ok(())
+    }
+
+    #[test]
+    fn the_line_end_after_a_cut_line_counts_toward_the_limit() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("some.log");
+        std::fs::write(&path, "0123456")?;
+        BoundedLog::open(path.clone(), 10)?.write("ab\n")?;
+        assert_eq!(std::fs::read_to_string(&path)?, "ab\n");
+        assert_eq!(std::fs::read_to_string(rotated(&path))?, "0123456");
         Ok(())
     }
 }
