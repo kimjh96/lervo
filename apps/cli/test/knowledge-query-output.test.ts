@@ -78,7 +78,7 @@ describe("the knowledge query's text output", () => {
     expect(readKnowledgeQueryOutput(line)).toBeUndefined();
   });
 
-  it("prints each unstored preparation cache code first, after scan coverage and before the hits", () => {
+  it("prints each unsearched document reason and unstored cache code, after scan coverage and before the hits", () => {
     const hit = {
       score: 9,
       title: "Runtime",
@@ -92,6 +92,10 @@ describe("the knowledge query's text output", () => {
       coverage: "complete",
       skippedForBudget: { count: 0, bytes: 0, classes: [] },
       retention: { observedOnly: { count: 0, bytes: 0, classes: [] } },
+      unsearchedDocuments: [
+        { reason: "file_size_limit", count: 7, paths: ["a.md", "b.md", "c.md", "d.md", "e.md"] },
+        { reason: "unreadable", count: 1, paths: ["f.md"] },
+      ],
       unstoredPreparationCaches: [
         {
           cache: "source-units",
@@ -114,6 +118,8 @@ describe("the knowledge query's text output", () => {
     expect(lines).toEqual([
       knowledgeQueryHeadline(1),
       "Scan coverage: complete; skipped for budget: 0 sources, 0 bytes.",
+      "file_size_limit: Lervo could not search 7 current documents: a.md, b.md, c.md, d.md, e.md, and 2 more.",
+      "unreadable: Lervo could not search 1 current document: f.md.",
       "preparation_cache_oversize: Lervo could not store the source-units preparation cache: it is 134217801 bytes, over the 134217728-byte bound. The next query prepares it again.",
       "preparation_cache_directory_unsafe: Lervo could not store the corpus-witness preparation cache: its directory under .lervo/state is missing, not a directory, or a link. The next query prepares it again.",
       "preparation_cache_write_failed: Lervo could not store the ranker preparation cache: the write failed with ENOSPC. The next query prepares it again.",
@@ -125,7 +131,11 @@ describe("the knowledge query's text output", () => {
       hits: [{ title: hit.title, path: hit.path, freshness: hit.freshness }],
     });
     expect(
-      knowledgeQueryResultLines({ ...result, unstoredPreparationCaches: [] }, "built", evidence),
-    ).toEqual([lines[0], lines[1], lines[5]]);
+      knowledgeQueryResultLines(
+        { ...result, unsearchedDocuments: [], unstoredPreparationCaches: [] },
+        "built",
+        evidence,
+      ),
+    ).toEqual([lines[0], lines[1], lines[7]]);
   });
 });

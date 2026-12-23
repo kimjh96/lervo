@@ -25,6 +25,7 @@ import type {
   RepositoryEntrypointDisposition,
 } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
+import { documentConceptId, documentConceptTitle, isConceptDocument } from "./document-concepts.js";
 import { KNOWLEDGE_CONCEPT_MAXIMUM_BYTES } from "./concept-registry-read.js";
 import { assertNoKnowledgeMaterializationTransaction } from "./materialization-owner.js";
 import { summarizeRepositoryAgentArtifacts } from "./agent-artifact-summary.js";
@@ -100,25 +101,6 @@ interface ConceptSidecar {
 
 function yaml(value: unknown): string {
   return stringify(value, { lineWidth: 0, sortMapEntries: true });
-}
-
-function titleFor(
-  source: RepositorySource,
-  language = "en",
-  fallbackTitle = "Repository source",
-): string {
-  const firstHeading = source.content?.match(/^#\s+(.+?)\s*$/m)?.[1]?.trim();
-  if (firstHeading !== undefined && !(language === "en" && /[\u3131-\uD79D]/u.test(firstHeading)))
-    return firstHeading;
-  const segments = source.path.split("/");
-  const fallback =
-    basename(source.path).toLocaleLowerCase() === "skill.md"
-      ? (segments.at(-2) ?? "skill")
-      : basename(source.path, extname(source.path));
-  const normalized = fallback.replaceAll(/[-_]/g, " ");
-  return language === "en" && /[\u3131-\u318E\uAC00-\uD7A3]/u.test(normalized)
-    ? fallbackTitle
-    : normalized;
 }
 
 function conceptType(source: RepositorySource): ConceptSidecar["type"] {
@@ -275,7 +257,7 @@ function sourceNavigationLine(
   messages: RepositoryPublicationMessages,
   historical: boolean,
 ): string {
-  const title = titleFor(source, language, messages.sourceTitleFallback).slice(0, 160);
+  const title = documentConceptTitle(source, language, messages.sourceTitleFallback).slice(0, 160);
   const label = historical ? ` — ${messages.historicalLabel}` : "";
   return `- [${title}](${markdownLink(path, source.path)}) — \`${source.path}\`${label}`;
 }
@@ -656,20 +638,10 @@ function desiredOutputs(input: {
     agents: disposition("AGENTS.md", "agent", "create_generated"),
     claude: disposition("CLAUDE.md", "provider_agent", "provider_bridge_required"),
   };
-  const documents = input.scan.sources.filter((source) => {
-    if (
-      source.status !== "included" ||
-      source.content === undefined ||
-      (!source.path.endsWith(".md") && !source.path.endsWith(".mdx"))
-    )
-      return false;
-    if (source.kind === "documentation" || source.kind === "instruction") return true;
-    return (
-      source.agentArtifact?.role === "skill" ||
-      source.agentArtifact?.role === "legacy_command" ||
-      source.agentArtifact?.role === "agent_definition"
-    );
-  });
+  const documents = input.scan.sources.filter(
+    (source) =>
+      source.status === "included" && source.content !== undefined && isConceptDocument(source),
+  );
   const instructionRouteBlock = instructionRouteBlockOf(input.scan, input.rulesInStore);
   const publicationSnapshotId = repositoryKnowledgePublicationSnapshotId(input.scan);
   const bundleId = stableId("bundle", {
@@ -749,15 +721,12 @@ function desiredOutputs(input: {
     if (sourceUnit === undefined) continue;
     concepts.push({
       schemaVersion: 1,
-      conceptId: stableId("concept", {
-        projectId: input.scan.projectId,
-        sourceId: source.sourceId,
-      }),
+      conceptId: documentConceptId(input.scan.projectId, source.sourceId),
       bundleId,
       type: conceptType(source),
       publicationProfile: profile(source),
       publicationLanguage: input.publication.language,
-      title: titleFor(source, input.publication.language, messages.sourceTitleFallback),
+      title: documentConceptTitle(source, input.publication.language, messages.sourceTitleFallback),
       path: source.path,
       ownership: "user",
       publicationStatus: "stable",

@@ -8,6 +8,7 @@ import {
   type KnowledgeQueryResult,
 } from "@lervo/repository-knowledge";
 import {
+  contextSizedHits,
   collectInteractiveKnowledgeSources,
   withRetrievalPreparationBudget,
   type RepositoryQualityInput,
@@ -98,7 +99,7 @@ function queryQualityInput(input: {
     instructionMaximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
     evidenceMaximumBytes: 12 * 1024,
     retrieval: "completed",
-    candidates: input.result.hits.slice(0, 5),
+    candidates: contextSizedHits(input.result.hits).slice(0, 5),
     sourceSnapshotId: input.result.sourceSnapshotId,
     retrievalBuildId: input.result.ranking?.adapterBuildId ?? "",
     projectedQueries: [input.projectedQuery],

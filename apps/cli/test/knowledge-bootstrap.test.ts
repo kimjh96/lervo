@@ -108,7 +108,7 @@ describe("fresh-checkout knowledge bootstrap", () => {
     );
   });
 
-  it("says a zero-result query comes from an unbuilt checkout", async () => {
+  it("searches the documents of an unbuilt checkout and says it is unbuilt", async () => {
     const root = await initializedCheckout(true);
     const output: string[] = [];
 
@@ -120,7 +120,10 @@ describe("fresh-checkout knowledge bootstrap", () => {
       }),
     ).toBe(0);
 
-    expect(JSON.parse(output.join(""))).toMatchObject({ knowledgeBuild: "not_built", hits: [] });
+    expect(JSON.parse(output.join(""))).toMatchObject({
+      knowledgeBuild: "not_built",
+      hits: [{ path: "README.md" }],
+    });
   });
 
   it("tells the agent to build manually when no hook runtime can start a worker", async () => {

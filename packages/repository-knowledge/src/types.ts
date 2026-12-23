@@ -382,6 +382,8 @@ export interface KnowledgeQueryHit {
   assurance: "unreviewed" | "human_reviewed";
   freshness: KnowledgeFreshness;
   contentHash: string;
+  /** The document's size, so a caller that takes only bounded sources can leave it out. */
+  byteCount: number;
   /** Present only on a historical document returned because the query targets history. */
   historical?: true;
 }
@@ -452,6 +454,24 @@ export type UnstoredPreparationCache =
   | { cache: PreparationCacheName; code: "preparation_cache_directory_unsafe" }
   | { cache: PreparationCacheName; code: "preparation_cache_write_failed"; reason: string };
 
+/** Why a query could not search a current document's text. */
+export type UnsearchedDocumentReason =
+  /** Over the policy's `limits.maxFileBytes`. */
+  | "file_size_limit"
+  | "binary_content"
+  | "invalid_utf8"
+  /** Its text was released to keep the scan within `limits.maxTotalBytes`. */
+  | "scan_budget"
+  /** It changed or could not be read safely after the scan; the next query reads it again. */
+  | "unreadable";
+
+/** Current documents left out of a query for one reason; `paths` names the first few. */
+export interface UnsearchedDocuments {
+  reason: UnsearchedDocumentReason;
+  count: number;
+  paths: string[];
+}
+
 export interface KnowledgeQueryResult {
   schemaVersion: 1;
   query: string;
@@ -463,6 +483,8 @@ export interface KnowledgeQueryResult {
   coverage: RepositoryKnowledgeScan["coverage"];
   skippedForBudget: RepositoryKnowledgeScan["skippedForBudget"];
   retention: RepositoryKnowledgeScan["retention"];
+  /** Current documents this query could not search; empty when it searched every one. */
+  unsearchedDocuments: UnsearchedDocuments[];
   /** Empty when every projection this preparation computed was stored. */
   unstoredPreparationCaches: UnstoredPreparationCache[];
   sourceSnapshotId: string;

@@ -21,6 +21,7 @@ function entry(conceptId: string, title: string, path: string, text: string) {
       assurance: "unreviewed",
       freshness: "current",
       contentHash: HASH,
+      byteCount: 1,
     },
     get searchText() {
       reads.count++;
@@ -40,6 +41,7 @@ function prepared(
     coverage: {} as PreparedKnowledgeQueryData["coverage"],
     skippedForBudget: { count: 0, bytes: 0, classes: [] },
     retention: {} as PreparedKnowledgeQueryData["retention"],
+    unsearchedDocuments: [],
     unstoredPreparationCaches: [],
     sourceSnapshotId: "snapshot",
     impactReportId: "impact",

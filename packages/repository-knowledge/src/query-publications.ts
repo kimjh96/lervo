@@ -7,6 +7,7 @@ import type { StoredConcept, StoredValue } from "./store-reader.js";
 export interface PublicationText {
   content: string;
   contentHash: string;
+  byteCount: number;
 }
 
 /** A concept's publication as the query holds it, with the concept file it was registered by. */
@@ -15,8 +16,14 @@ export interface KnowledgeQueryPublication extends PublicationText {
   concept: StoredConcept;
 }
 
+/** The publications a query reads, and the paths of those it asked for and could not read. */
+export interface KnowledgeQueryPublications {
+  publications: KnowledgeQueryPublication[];
+  unread: string[];
+}
+
 /**
- * Fresh publication observations in registry order, with the existing per-file safety checks. A
+ * Fresh publication observations in the given order, with the existing per-file safety checks. A
  * publication `kept` returns text for is not read: the caller vouches that it reads the same.
  */
 export async function readKnowledgeQueryPublications(
@@ -25,7 +32,8 @@ export async function readKnowledgeQueryPublications(
   maximumBytes: number,
   signal?: AbortSignal,
   kept?: (file: string, concept: StoredConcept) => PublicationText | undefined,
-): Promise<KnowledgeQueryPublication[]> {
+): Promise<KnowledgeQueryPublications> {
+  const unread: string[] = [];
   const publications = await mapKnowledgeReads(
     concepts,
     async ({ file, value: concept }): Promise<KnowledgeQueryPublication | null> => {
@@ -34,18 +42,20 @@ export async function readKnowledgeQueryPublications(
       if (text !== undefined) return { file, concept, ...text };
       try {
         const bytes = await readSafePublication(root, concept.path, maximumBytes);
-        if (bytes === null) return null;
+        if (bytes === null) throw new TypeError("The publication could not be read safely.");
         return {
           file,
           concept,
           content: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
           contentHash: sha256(bytes),
+          byteCount: bytes.byteLength,
         };
       } catch {
+        unread.push(concept.path);
         return null;
       }
     },
     signal,
   );
-  return publications.filter((publication) => publication !== null);
+  return { publications: publications.filter((publication) => publication !== null), unread };
 }

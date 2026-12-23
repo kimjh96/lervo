@@ -207,12 +207,18 @@ describe("prepared concept reads (pli_6dcbd9c3)", () => {
     await prepared(root);
     const edited = await runtimeConceptFile(root);
     const file = resolve(root, edited);
-    await writeFile(file, (await readFile(file, "utf8")).replace(/^title: .*$/mu, "title: Moved"));
+    // A document's title follows its text (ADR-0902); its assurance is what the file registers.
+    await writeFile(
+      file,
+      (await readFile(file, "utf8")).replace(/^assurance: .*$/mu, "assurance: human_reviewed"),
+    );
     pastRacyWindow();
     const after = await prepared(root);
     expect(after.results).toEqual(after.expected);
     expect(after.read.concepts).toEqual([edited]);
-    expect(after.results[1]!.hits.map((hit) => hit.title)).toContain("Moved");
+    expect(
+      after.results[1]!.hits.find(({ path }) => path === "docs/specifications/runtime.md"),
+    ).toMatchObject({ assurance: "human_reviewed" });
     // Nothing changed since: the whole prepared corpus is reused, so it holds the new read.
     const again = await prepared(root);
     expect(again.read.concepts).toEqual([]);
