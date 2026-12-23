@@ -34,8 +34,7 @@ import { ArrivingRow } from "./ArrivingRow";
 import { EarlierFailureLine } from "./EarlierFailureLine";
 import { LatestFailureCard } from "./LatestFailureCard";
 import { useBoxHeight } from "./box-height";
-import { useDockRoom } from "./dock-room";
-import { useEndRow, useOver } from "./shown-rows";
+import { useOver } from "./shown-rows";
 
 /** A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). */
 function useTimeline() {
@@ -94,10 +93,6 @@ function ConversationRow(props: {
   at: number;
   measure: (node: HTMLDivElement | null) => void;
   marks: RowMarks | undefined;
-  /** Whether it is the last row that shows something. */
-  last: boolean;
-  /** Whether it is the list's last row, which holds the room the dock covers. */
-  bottom: boolean;
   arrived: boolean;
   room: Pick<ReturnType<typeof useTimeline>, "changes" | "speakers" | "judgments">;
   over: ReadonlySet<string>;
@@ -112,10 +107,6 @@ function ConversationRow(props: {
       data-index={props.at}
       {...props.marks}
       className={styles.row}
-      // The conversation's last row leaves the room below it to the dock, so the working line sits
-      // as far under a reply as under a tool line (pli_ddb19275).
-      data-last={props.last ? "" : undefined}
-      data-bottom={props.bottom ? "" : undefined}
       arrived={props.arrived}
     >
       <RowItem item={props.item} over={props.over} room={props.room} history={props.history} />
@@ -206,7 +197,6 @@ export function Conversation(props: {
   const arrived = useConversationStore((store) => store.arrived);
   // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
   const roomArrived = useRoomStore((store) => store.arrived);
-  const frame = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
@@ -216,14 +206,13 @@ export function Conversation(props: {
     window,
     over,
     startRoom: earlierHeight,
+    dock,
     continues: props.continues === true,
     arriving: useContext(Arriving),
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
-  useDockRoom(dock, frame, live);
-  const end = useEndRow(shown, over, window.hasLater);
   // A reply sent while the agent worked says it waits until the agent's next item arrives.
   const queuedSince = props.queuedSince ?? null;
   const queued = useMemo(
@@ -239,7 +228,7 @@ export function Conversation(props: {
 
   return (
     <Questions view={questions}>
-      <div ref={frame} className={styles.frame}>
+      <div className={styles.frame}>
         <div
           ref={scroller}
           className={styles.scroller}
@@ -273,8 +262,6 @@ export function Conversation(props: {
                       at={row.index}
                       measure={virtualizer.measureElement}
                       marks={rowMarks(window.items, row.index + behind, over)}
-                      last={item.itemId === end}
-                      bottom={row.index === shown.length - 1}
                       arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
                       room={room}
                       over={over}

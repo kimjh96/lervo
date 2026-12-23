@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e80997d69ef4e6af402c1b53"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep the conversation still at its end when a message, a tool line, or a growing reply arrives. Rows no longer rise too far and drop back."
