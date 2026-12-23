@@ -1,4 +1,4 @@
-import { convergenceAssessmentSources } from "./assessment-scope.js";
+import { convergenceAssessmentSources, rebindAssessmentSources } from "./assessment-scope.js";
 import {
   canonicalJson,
   sha256,
@@ -26,7 +26,8 @@ import { approvedCanonicalAdvance } from "./canonical-isolation.js";
 
 /**
  * The stage result of an integrated batch: the cursor and held sources from
- * `approvedCanonicalAdvance`, and coverage for the sources it decided (ADR-0858).
+ * `approvedCanonicalAdvance`, coverage for the sources it decided (ADR-0858), and the bytes its
+ * drafts left for the assessments still to come.
  */
 function canonicalIntegrationResult(
   context: ConvergenceRuntimeContext,
@@ -34,14 +35,24 @@ function canonicalIntegrationResult(
   batch: CanonicalBatch | null,
   sourceCount: number,
 ) {
-  const advance =
-    batch === null
-      ? {
-          held: new Set<string>(),
-          nextStage: "normalization_generation" as const,
-          stageData: { canonicalOffset: sourceCount },
-        }
-      : approvedCanonicalAdvance(state, batch);
+  const approved = batch === null ? null : approvedCanonicalAdvance(state, batch);
+  const advance = approved ?? {
+    held: new Set<string>(),
+    nextStage: "normalization_generation" as const,
+    stageData: { canonicalOffset: sourceCount },
+  };
+  // A held source settles nothing here; its own workset records its decision (ADR-0858).
+  const canonicalCoverage = [
+    ...((state.stageData.canonicalCoverage as { path: string }[] | undefined) ?? []),
+    ...(batch?.assessment.decisions ?? [])
+      .filter((decision) => !advance.held.has(decision.path))
+      .map((decision) => ({
+        path: decision.path,
+        contentHash: decision.contentHash,
+        disposition: decision.disposition,
+        assessmentHash: sha256(canonicalJson(batch!.assessment)),
+      })),
+  ];
   return (proof: unknown, additional: Record<string, unknown> = {}) =>
     completeConvergenceStage({
       sources: convergenceSourceObservation(context),
@@ -53,18 +64,18 @@ function canonicalIntegrationResult(
         ...advance.stageData,
         canonicalBatch: null,
         canonicalTargetParked: null,
-        // A held source settles nothing here; its own workset records its decision (ADR-0858).
-        canonicalCoverage: [
-          ...((state.stageData.canonicalCoverage as unknown[] | undefined) ?? []),
-          ...(batch?.assessment.decisions ?? [])
-            .filter((decision) => !advance.held.has(decision.path))
-            .map((decision) => ({
-              path: decision.path,
-              contentHash: decision.contentHash,
-              disposition: decision.disposition,
-              assessmentHash: sha256(canonicalJson(batch!.assessment)),
+        canonicalCoverage,
+        ...(batch === null || approved === null || batch.assessment.drafts.length === 0
+          ? {}
+          : rebindAssessmentSources(state, {
+              offset: approved.stageData.canonicalOffset,
+              settled: new Set(canonicalCoverage.map((item) => item.path)),
+              held: approved.stageData.canonicalHeldSources,
+              written: batch.assessment.drafts.map((draft) => ({
+                path: draft.path,
+                contentHash: sha256(draft.content),
+              })),
             })),
-        ],
         ...additional,
       },
       approvedEffects: (batch?.assessment.drafts ?? []).map((draft) => ({
