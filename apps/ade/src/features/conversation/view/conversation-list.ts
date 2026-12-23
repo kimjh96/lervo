@@ -121,7 +121,6 @@ export function useConversationList<W extends ShownWindow>(input: {
   const growth = useGrowthInFrame(live);
   const above = useMeasuredAbove(
     live,
-    width,
     count,
     getItemKey,
     (index) => shows(index + behind),

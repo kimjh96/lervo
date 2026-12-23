@@ -1,10 +1,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useMeasuredAbove } from "../src/features/conversation/view/measure-above";
 
-const WIDTH = 1200;
 const ROWS = [
   { index: 0, key: "reply" },
   { index: 1, key: "next" },
@@ -19,7 +18,6 @@ function twoRows(live = true) {
     made.push(
       useMeasuredAbove(
         live,
-        WIDTH,
         ROWS.length,
         (index) => ROWS[index]?.key ?? index,
         (index) => texts[index] ?? "",
@@ -36,6 +34,10 @@ function twoRows(live = true) {
 }
 
 describe("useMeasuredAbove", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("measures a mounted row once, with the commit that changed it", () => {
     const { above, texts, measureNow } = twoRows();
     above.measured(0);
@@ -49,7 +51,9 @@ describe("useMeasuredAbove", () => {
     expect(measureNow.mock.calls).toEqual([[1]]);
   });
 
-  it("measures a row again that unmounted after a commit changed it", () => {
+  it("measures a row again, in a frame of its own, that unmounted after a commit changed it", () => {
+    const frames: (() => void)[] = [];
+    vi.stubGlobal("requestAnimationFrame", (frame: () => void) => frames.push(frame));
     const { above, texts } = twoRows(false);
     const heights = new Map(ROWS.map(({ key }) => [key, 26]));
     // The view stands on a third row, below both.
@@ -63,8 +67,27 @@ describe("useMeasuredAbove", () => {
     above.committed(heights, ROWS, 2);
     expect(aside()).not.toContain(1);
     above.committed(heights, [], 2);
+    expect(aside()).not.toContain(1);
+    for (const frame of frames) frame();
     expect(aside()).toContain(1);
     expect(aside()).not.toContain(0);
+  });
+
+  it("lets a row whose height no longer holds wait as a jump down puts it above the view", () => {
+    const { above, texts } = twoRows(false);
+    above.measured(0);
+    above.measured(1);
+    above.committed(new Map(ROWS.map(({ key }) => [key, 26])), [], 0);
+    texts[1] = "next, at another width";
+    const mounted = above.rangeExtractor({ startIndex: 2, endIndex: 2, overscan: 0, count: 3 });
+    expect(mounted).toEqual([2]);
+  });
+
+  it("measures a row never measured at once away from the live end", () => {
+    const { above } = twoRows(false);
+    above.committed(new Map(), [], 0);
+    const mounted = above.rangeExtractor({ startIndex: 2, endIndex: 2, overscan: 0, count: 3 });
+    expect(mounted).toEqual([0, 1, 2]);
   });
 
   it("leaves a mounted row that was never measured to the browser", () => {

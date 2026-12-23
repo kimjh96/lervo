@@ -31,6 +31,9 @@ const READ_WHEELS = 40;
 /** Pages that fill the window, all loaded, and the row a reader partway up them stands at. */
 const FULL_PAGES = 6;
 const PARTWAY_ROW = 300;
+/** Where a reader stands near the start, and where they jump down to, as shares of the scroll. */
+const NEAR_START = 0.02;
+const JUMPS_TO = 0.7;
 
 /** The most rows above the view that one frame may measure (`ROWS_A_FRAME` in `measure-above.ts`). */
 const MEASURED_MOST = 4;
@@ -48,6 +51,20 @@ const countAside = (page) =>
       seen.most = Math.max(seen.most, added);
     }).observe(document.querySelector('[role="log"]'), { childList: true, subtree: true });
   });
+
+/** That rows were measured again since `countAside`, a few in each frame. */
+async function measuredAgain(page) {
+  const { all, most } = await page.evaluate(() => globalThis.__asideSeen);
+  assert.ok(all > MEASURED_MOST, `only ${all} rows above the view were measured again`);
+  assert.ok(most <= MEASURED_MOST, `one frame measured ${most} rows above the view`);
+}
+
+/** Puts the view at a share of the list's scroll at once, as a drag of the scroll bar does. */
+const jumpsTo = (page, share) =>
+  page.evaluate((at) => {
+    const view = document.querySelector('[role="log"]');
+    view.scrollTop = Math.round((view.scrollHeight - view.clientHeight) * at);
+  }, share);
 
 /** Wheels up until `arrived` answers so, or `most` times. */
 async function wheelsUp(page, arrived, most = WHEELS_MOST) {
@@ -102,6 +119,20 @@ const landsAtNewWidth = (settle) => [
   },
 ];
 
+/** Shows a full window at the wide size, its rows measured, with the reader at the live end. */
+async function showsFullWindow(page, settle) {
+  await page.setViewportSize(WIDE);
+  await page.evaluate((shown) => globalThis.__mainArea.show(shown, "light"), SHOWN_FIRST);
+  await settle(page);
+  await page.locator('[role="log"]').hover();
+  await page.evaluate(
+    (history) => globalThis.__mainArea.readBack(...history),
+    [FULL_PAGES, 0, FULL_PAGES],
+  );
+  await settle(page);
+  await measured(page);
+}
+
 /**
  * A full window whose rows were measured before the window became narrower. The list trusted those
  * heights, and corrected each row as the reader came to it (pli_e2c8fe42).
@@ -109,16 +140,7 @@ const landsAtNewWidth = (settle) => [
 const readsAtNewWidth = (settle, from, goes) => [
   `rows measured before the window became narrower move no row as they are read, from ${from}`,
   async (page) => {
-    await page.setViewportSize(WIDE);
-    await page.evaluate((shown) => globalThis.__mainArea.show(shown, "light"), SHOWN_FIRST);
-    await settle(page);
-    await page.locator('[role="log"]').hover();
-    await page.evaluate(
-      (history) => globalThis.__mainArea.readBack(...history),
-      [FULL_PAGES, 0, FULL_PAGES],
-    );
-    await settle(page);
-    await measured(page);
+    await showsFullWindow(page, settle);
     assert.ok(await goes(page), `the reader is not at ${from}`);
     await settle(page);
     await measured(page);
@@ -126,11 +148,34 @@ const readsAtNewWidth = (settle, from, goes) => [
     await page.setViewportSize(NARROW);
     await settle(page);
     await measured(page);
-    const { all, most } = await page.evaluate(() => globalThis.__asideSeen);
-    assert.ok(all > MEASURED_MOST, `only ${all} rows above the view were measured again`);
-    assert.ok(most <= MEASURED_MOST, `one frame measured ${most} rows above the view`);
+    await measuredAgain(page);
     await followRows(page);
     assert.ok(await wheelsUp(page, () => standsAtStart(page)), "the reader is not at the start");
+    await movedNoRow(page);
+  },
+];
+
+/**
+ * The rows below a reader near the start as the window became narrower. They are above the view once
+ * the reader jumps down, and were all measured in the frame of the jump: 383 of them.
+ */
+const jumpsAtNewWidth = (settle) => [
+  "rows passed by a jump down after the window became narrower are measured a few in each frame",
+  async (page) => {
+    await showsFullWindow(page, settle);
+    await jumpsTo(page, NEAR_START);
+    await settle(page);
+    await measured(page);
+    await page.setViewportSize(NARROW);
+    await settle(page);
+    await measured(page);
+    await countAside(page);
+    await jumpsTo(page, JUMPS_TO);
+    await settle(page);
+    await measured(page);
+    await measuredAgain(page);
+    await followRows(page);
+    await wheelsUp(page, () => false, READ_WHEELS);
     await movedNoRow(page);
   },
 ];
@@ -142,4 +187,5 @@ export const resizeChecks = (settle) => [
   readsAtNewWidth(settle, "partway up", (page) =>
     wheelsUp(page, async () => (await indexInView(page)) <= PARTWAY_ROW),
   ),
+  jumpsAtNewWidth(settle),
 ];

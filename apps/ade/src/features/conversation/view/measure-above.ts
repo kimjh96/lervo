@@ -28,14 +28,15 @@ const ROWS_A_FRAME = 4;
  *
  * A height holds for what the row showed as it was measured (`shows`), which rows before it can
  * change while it is not mounted: another agent's item that lands between two rows gives the second
- * a speaker line. Such a row is measured again as one never measured is. Trusted, its old height
- * was corrected as the reader came to it: 34 or 50 px on each of 48 rows of a room, and each write
- * dropped the first event of the next flick (pli_b8625522).
+ * a speaker line. Trusted, its old height was corrected as the reader came to it: 34 or 50 px on
+ * each of 48 rows of a room, and each write dropped the first event of the next flick
+ * (pli_b8625522). `shows` counts the view's width too, which breaks a row's lines elsewhere:
+ * trusted after a resize, the old heights made 2 or 3 moves of 23 to 149 px against the wheel
+ * (pli_e2c8fe42).
  *
- * `shows` counts the view's `width` too, which breaks a row's lines elsewhere. Trusted after a
- * resize, the heights of the old width were corrected as the reader came to them: 2 or 3 moves of
- * 23 to 149 px against the wheel (pli_e2c8fe42). A new width takes every height at once, so those
- * rows wait for their frames also away from the live end.
+ * A row whose height no longer holds is measured again, and waits for its frame wherever the reader
+ * is: a new width takes every height at once, and 383 rows were measured in the frame a reader then
+ * jumped down past them.
  *
  * `measured` is told of each row the list measures. `committed` is told of each commit's rows: the
  * heights measured so far once the list has settled at its end, and null before, when only the rows
@@ -44,11 +45,10 @@ const ROWS_A_FRAME = 4;
  * with it (`measureNow`): the browser tells of a height only before it paints, and by then other
  * agents' items can have unmounted the row, which kept the height it had before the change. What
  * the change brought can also still be opening its space, so once the row unmounts it is measured
- * again as one never measured is.
+ * again.
  */
 export function useMeasuredAbove(
   live: boolean,
-  width: number,
   count: number,
   keyOf: (index: number) => Key,
   shows: (index: number) => string,
@@ -65,8 +65,6 @@ export function useMeasuredAbove(
 } {
   const [, render] = useReducer((renders: number) => renders + 1, 0);
   const known = useRef<Heights | null>(null);
-  /** The width at which the rows to measure were last put to wait. */
-  const wide = useRef(0);
   /** What each row showed as it was measured, and the mounted rows measured since they mounted. */
   const shown = useRef(new Map<Key, string>());
   const watched = useRef(new Set<Key>());
@@ -82,6 +80,8 @@ export function useMeasuredAbove(
     if (landedMeasured(index)) return true;
     return known.current?.has(key) === true && shown.current.get(key) === shows(index);
   };
+  /** Whether a row waits for its frame: one never measured does only at the live end. */
+  const waits = (index: number) => live || known.current?.has(keyOf(index)) === true;
   /** The rows as last committed, which the frame after it takes from. */
   const rows = useRef({ count, keyOf, holds });
   useEffect(
@@ -108,11 +108,10 @@ export function useMeasuredAbove(
   return {
     rangeExtractor: (range) => {
       if (known.current === null) return defaultRangeExtractor(range);
-      const paced = live || wide.current !== width;
       return withRowsToMeasure(range, (index) => {
         if (holds(index)) return false;
         const key = keyOf(index);
-        return taken.current.has(key) || !(paced || waiting.current.has(key));
+        return taken.current.has(key) || !(waits(index) || waiting.current.has(key));
       });
     },
     measured: (index) => {
@@ -139,12 +138,10 @@ export function useMeasuredAbove(
         shown.current.delete(key);
       }
       if (heights === null) return;
-      if (live || wide.current !== width)
-        for (let index = 0; index < flowFrom; index += 1) {
-          const key = keyOf(index);
-          if (!holds(index) && !taken.current.has(key)) waiting.current.add(key);
-        }
-      wide.current = width;
+      for (let index = 0; index < flowFrom; index += 1) {
+        const key = keyOf(index);
+        if (waits(index) && !holds(index) && !taken.current.has(key)) waiting.current.add(key);
+      }
       if (waiting.current.size > 0) frame.current ??= requestAnimationFrame(take);
     },
   };
