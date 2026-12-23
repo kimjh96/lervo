@@ -39,7 +39,7 @@ const followChange = (page, [call, ...args], back) =>
                 moved: Math.max(...tops) - Math.min(...tops),
                 rest:
                   log.getBoundingClientRect().bottom -
-                  log.querySelector("[data-placed]").getBoundingClientRect().bottom,
+                  log.querySelector("[data-list-end]").getBoundingClientRect().bottom,
                 gained: newest() - before,
                 frames: tops.length,
               });

@@ -45,7 +45,7 @@ const followRows = (page) =>
   page.evaluate((rows) => {
     const seen = { back: [], frames: 0, lengths: [] };
     globalThis.__readSeen = seen;
-    const list = document.querySelector('[role="log"] > *');
+    const end = document.querySelector("[data-list-end]");
     let before = new Map();
     const follow = () => {
       const observer = new IntersectionObserver((entries) => {
@@ -63,7 +63,7 @@ const followRows = (page) =>
         if (back > 0) seen.back.push(back);
         before = now;
         seen.frames += 1;
-        if (seen.lengths.at(-1) !== list.offsetHeight) seen.lengths.push(list.offsetHeight);
+        if (seen.lengths.at(-1) !== end.offsetTop) seen.lengths.push(end.offsetTop);
         requestAnimationFrame(follow);
       });
       for (const row of document.querySelectorAll(rows)) observer.observe(row);
