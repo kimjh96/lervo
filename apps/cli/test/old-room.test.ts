@@ -140,6 +140,19 @@ describe("copies of the room's old file (ADR-0700)", () => {
     expect((await readOldRoomCopies(resolve(root, "old-room"))).room.owed).toHaveLength(1);
     expect(move).toBeTypeOf("function");
   });
+
+  it("lets deliveries go when the move cannot run, and says how long they waited", async () => {
+    const root = await directory();
+    await writeFile(resolve(root, "hosted-launches.json"), "{");
+    const said: string[] = [];
+    let delivered = 0;
+    await moveOldRecordsAtStart((line) => said.push(line), {
+      LERVO_USER_STATE_DIRECTORY: root,
+    })(() => (delivered += 1));
+    expect(delivered).toBeGreaterThan(0);
+    expect(said[0]).toMatch(/^work_records_moved took_ms=\d+ waited_ms=\d+ moved=0$/u);
+    expect(said).toContain("launch_records_unreadable");
+  });
 });
 
 describe("messages that were held (ADR-0700)", () => {

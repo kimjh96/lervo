@@ -129,6 +129,32 @@ describe("moving a host's old records at start (ADR-0700)", () => {
     expect((await records(one)).items).toHaveLength(1);
   });
 
+  it("lets deliveries go once new repositories moved, before it looks at the others again", async () => {
+    const [one, two] = [await repository("prj_project_one"), await repository("prj_project_two")];
+    await moveHostRecords(ports({ prj_project_one: one }));
+    const order: string[] = [];
+    const late = { ...owed, atMs: 2 };
+    const host = ports(
+      { prj_project_one: one, prj_project_two: two },
+      {
+        room: async () => found({ owed: [owed, { ...late, agentId: id("agt", "c") }] }),
+        commitments: async (root) => (
+          order.push(root === one ? "again" : "first"),
+          oldOwedAnswers([])
+        ),
+      },
+    );
+    const outcome = await moveHostRecords(host, () => order.push("deliver"));
+    expect(order.filter((step, at) => step !== order[at - 1])).toEqual([
+      "first",
+      "deliver",
+      "again",
+    ]);
+    // What an old process wrote since is still moved.
+    expect(outcome).toEqual({ moved: 1, unmoved: [] });
+    expect((await records(one)).items).toHaveLength(2);
+  });
+
   it("goes on where a start was cut off", async () => {
     const root = await repository("prj_project_one");
     const cut = ports(
