@@ -57,7 +57,9 @@ export async function keepClosedWords(
       (exchange) => exchange.revision === revision && exchange.by.agentId === by.agentId,
     );
     if (same.some(({ closed }) => closed !== undefined)) continue;
-    const turn = same.find(({ reason, answer }) => reason !== true && answer !== true);
+    const turn = same.find(
+      ({ reason, answer, question }) => reason !== true && answer !== true && question !== true,
+    );
     const text =
       turn?.text ??
       (await readBack(launch.sessionId, at, addressedBy(team, by.agentId))) ??

@@ -46,13 +46,13 @@ Text calls no agent. An agent gives work to another with `lervo work`, and the c
 
 ## What each session knows
 
-- At its start and at each turn, Lervo's hook context gives the session a room block:
+- At its start and at each turn, Lervo's hook context gives the session a room block. Its guidance on giving, finishing, and waiting for work is the same at every start, so a session whose launch carries [the session block](ade-sessions.md#the-session-block) has that part in its system prompt instead:
   - who it is;
   - the conversation's participants;
   - the project's team agents with their roles and IDs;
   - how work is given (`lervo work assign`), that its result comes back as a turn, that an agent names the agent it assigns, asks, or returns work to with `@Name` in that message so the hand-over shows (rule_5a63f6742d2f8d6e96164197), and that a name in text calls nobody;
   - that an agent it gives work to joins and works in its own worktree, and that no role, the product owner's included, routes work;
-  - that it keeps working until its work is done or blocked, gives the result with `lervo work done` or asks with `lervo work ask`, and says so in its last message; that the conversation's lead keeps the owner informed and raises what only the owner can decide; and that anyone speaks to the owner directly when only the owner can answer (ADR-0661);
+  - that it keeps working until its work is done or blocked, gives the result with `lervo work done <item-id>` or asks with `lervo work ask --question <text>`, and says so in its last message; that the conversation's lead keeps the owner informed and raises what only the owner can decide; and that anyone speaks to the owner directly when only the owner can answer (ADR-0661);
   - that it commits in its own worktree, lands finished, committed work as the project's instructions say, names the commits in its report, and reads but never writes the other agents' worktrees, with each agent's worktree path; `lervo workspace seal` does not exist yet (coordination slice 2), so the block never names it; a reader from before ADR-0661 hears instead that it reads only;
   - how to start a conversation, only for a topic of its own, for itself or handed to the teammate whose topic it is with `--lead` (ADR-0657);
   - that work on an open sub-conversation's topic is given to its lead there with `lervo work assign --in`, with the open ones (ADR-0666);
@@ -147,7 +147,7 @@ The resident core decodes every hosted session's output, so it sees each turn en
 A conversation an agent starts from another is that conversation's sub-conversation ([ADR-0666](../../../decisions/coordination/conversations/agent-organization/0666-let-a-conversation-hold-sub-conversations.md)):
 
 - **Parent.** Every hosted session carries its conversation's ID as `LERVO_CONVERSATION_ID`, and `lervo workspace start --started-by` records it as the new conversation's `parent`. `workspace.list` reports it as `parentWorkspaceId`, and the conversations above it, nearest first, as `ancestorWorkspaceIds`, closed ones included, up to 16. The sidebar and the header place a sub-conversation whose parent was closed under its nearest listed ancestor (ADR-0666, amended 2026-11-29).
-- **Results up, answers down.** The work of a sub-conversation is a record its starter asked for. Its lead gives the result with `lervo work done` and asks with `lervo work ask`; both reach the starter in the conversation the work was given in, and the answer comes back down. Nothing else crosses.
+- **Results up, answers down.** The work of a sub-conversation is a record its starter asked for. Its lead gives the result with `lervo work done <item-id>` and asks with `lervo work ask --question <text>`; both reach the starter in the conversation the work was given in, and the answer comes back down. Nothing else crosses.
 - **When to open one.** The room block names it: a long, separate stream of work, a deep exchange between specialists, or parallel work. Short work, answers, decisions, and coordination stay in the conversation. Work on an open sub-conversation's topic is given to its lead there with `lervo work assign --in`. The block lists the conversation's open sub-conversations, at most 12.
 - **Closing.** A sub-conversation is finished once all its work has ended ([closing](../../knowledge/work-records/closing.md)). `doneAt` in its host-side profile says so, and `workspace.list` reports it. Once no session of it works or waits on the owner, and the owner is not reading it, the ADE asks the core to close it with `workspace.retire` and `finished: true`. A refused close leaves it open, and is not tried again while the ADE runs.
 - **The sidebar and the header.** See [Lervo ADE motion](ade-motion.md), "Moving a row" and "Working status", and ADR-0666.

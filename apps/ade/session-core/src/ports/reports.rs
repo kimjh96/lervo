@@ -85,6 +85,13 @@ pub enum CoreReport {
         /// Why it ended, as a code: on its own, let go by the session host, or killed.
         cause: &'static str,
     },
+    /// No process of the core took the report that a session's provider ended, so the core may
+    /// hold the session as running.
+    SessionExitUnreported {
+        session_id: String,
+        /// Why, as a code: the process could not be asked what it takes, or did not take it.
+        cause: &'static str,
+    },
 }
 
 /// Where a core adapter sends its reports. It must not block: the adapter calls it while it

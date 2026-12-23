@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::version::{ask_version, version_in};
-use super::{Following, SETTLED, Successor, Watching, stamp, version_line};
+use super::version::{HandOver, ask_hand_over, ask_version, version_in};
+use super::{Following, SETTLED, Successor, Watching, hand_over_format_line, stamp, version_line};
 use crate::diagnostics::Diagnostics;
 
 const OWN: &str = "0.28.0+1111111111111111";
@@ -17,9 +17,14 @@ const OTHER: &str = "0.28.1+2222222222222222";
 /// renamed over the old one.
 #[cfg(unix)]
 fn install(path: &Path, line: &str) {
+    install_script(path, &format!("echo '{line}'"));
+}
+
+#[cfg(unix)]
+fn install_script(path: &Path, script: &str) {
     use std::os::unix::fs::PermissionsExt;
     let next = path.with_extension("next");
-    std::fs::write(&next, format!("#!/bin/sh\necho '{line}'\n")).unwrap();
+    std::fs::write(&next, format!("#!/bin/sh\n{script}\n")).unwrap();
     std::fs::set_permissions(&next, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::rename(&next, path).unwrap();
 }
@@ -219,3 +224,49 @@ fn ends_a_file_that_does_not_answer_in_time() {
 
 #[cfg(unix)]
 mod follow;
+
+#[cfg(unix)]
+#[tokio::test]
+async fn names_the_file_while_work_runs_only_when_it_can_take_over_in_place() {
+    // A program from before the takeover prints its version whatever it is asked; one of another
+    // format names a number this program does not write.
+    let format = hand_over_format_line();
+    for (answer, in_place) in [
+        (format.clone(), true),
+        (version_line(OTHER), false),
+        (format!("{format}0"), false),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut successor, mut handed) = following(&directory);
+        let diagnostics = Diagnostics::disabled();
+        let path = executable(&directory);
+        let version = version_line(OTHER);
+        let script = format!("[ \"$1\" = --version ] && echo '{version}' || echo '{answer}'");
+        install_script(&path, &script);
+        let start = Instant::now();
+        successor.check(start, || true, &diagnostics).await;
+        let found = successor.check(start, || true, &diagnostics).await;
+        assert_eq!(found, in_place.then_some(path), "{answer}");
+        assert!(handed.try_recv().is_err(), "work still runs");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn tells_a_file_that_refuses_the_hand_over_from_one_that_does_not_answer() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir().unwrap();
+    let path = executable(&directory);
+    let answers = |script: &str, deadline: Duration| {
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        ask_hand_over(&path, deadline)
+    };
+    let long = Duration::from_secs(10);
+    let same = format!("echo '{}'", hand_over_format_line());
+    assert_eq!(answers(&same, long), HandOver::Same);
+    assert_eq!(answers(&format!("{same}0"), long), HandOver::Other);
+    assert_eq!(answers("exit 2", long), HandOver::None);
+    let short = Duration::from_millis(200);
+    assert_eq!(answers("exec sleep 30", short), HandOver::Unanswered);
+}

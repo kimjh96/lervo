@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e026fc2a07a54687db7e97b3"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge refreshes no longer pile up full copies in .lervo/data/backups: a backup keeps only what the change replaced, and every announced undo still works"

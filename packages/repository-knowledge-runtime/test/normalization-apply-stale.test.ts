@@ -30,6 +30,7 @@ vi.mock("../src/stage-receipt.js", () => ({
 vi.mock("../src/source-observation.js", () => ({
   convergenceSourceObservation: vi.fn(() => ({})),
 }));
+vi.mock("../src/convergence-path-hold.js", () => ({ convergenceHeldPaths: async () => [] }));
 vi.mock("../src/workforce.js", () => ({
   withConvergenceAssignment: vi.fn(async (input: { run(authority: unknown): unknown }) =>
     input.run({

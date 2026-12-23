@@ -25,6 +25,7 @@ import type { CanonicalDraft } from "./canonical-assessment-contract.js";
 import type { ConvergenceAssignmentAuthority } from "./workforce.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { convergenceEffectCheckpoint } from "./effect-checkpoint.js";
+import { recordVerificationBase } from "./verification-base.js";
 import { convergenceWorkspacePath } from "./convergence-workspace-location.js";
 import {
   captureGitKeptSnapshot,
@@ -122,6 +123,7 @@ export async function provisionCanonicalWorkspace(
     workspace.leaseGeneration !== authority.assignment.lease!.generation
   )
     throw new KnowledgeConvergenceRuntimeError("knowledge_effect_uncertain");
+  await recordVerificationBase(path, plan.baseCommit);
   const sessionId = authority.assignment.lease!.sessionId;
   if (workspace.state === "ready") {
     const stored = await readWorkspace(root, workspace.workspaceId);

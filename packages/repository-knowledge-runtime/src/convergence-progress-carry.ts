@@ -9,6 +9,7 @@ import {
   carriedCanonicalApproval,
   carriedCanonicalAssessment,
 } from "./canonical-assessment-carry.js";
+import { boundNormalizationRejections } from "./normalization-rejection.js";
 
 /** The exact bytes a canonical review span judged, recorded with the span. */
 export interface JudgedSource {
@@ -105,7 +106,10 @@ export function boundHeldSources(
  * ADR-0847: what a superseded obligation proved about bytes the successor still has. A rejected
  * canonical workset keeps its one feedback retry, a halved span keeps its limit, and parked sources
  * stay parked, so a repository that changes faster than a review round still reaches isolation.
- * The cursor is not carried: settled sources already left the successor's scope. A finished
+ * The canonical cursor is not carried: settled sources already left the successor's scope. The
+ * normalization cursor is, because it only says where the next batch starts among documents that are
+ * still pending, and so are the rejections of unchanged bytes: without them every new commit began
+ * again at the first documents and forgot why they failed (pli_e9fd6a48). A finished
  * assessment that was not used yet goes along over unchanged bytes, with its review approval
  * when it has one (ADR-0852 §6). A source held back from an approved batch stays held, so the
  * successor still judges it alone (ADR-0858).
@@ -126,6 +130,8 @@ export async function carriedConvergenceProgress(
   );
   const assessment = carriedCanonicalAssessment(predecessor, baseline, scope);
   const approval = assessment === null ? null : carriedCanonicalApproval(predecessor);
+  const cursor = predecessor.stageData.normalizationCursor;
+  const rejections = boundNormalizationRejections(predecessor, baseline.sources);
   return {
     ...(retry === null ? {} : { canonicalReviewRetry: retry }),
     ...(assessment === null ? {} : { carriedAssessment: assessment }),
@@ -133,5 +139,7 @@ export async function carriedConvergenceProgress(
     ...(isolation === null ? {} : { canonicalIsolation: isolation }),
     ...(parked.length === 0 ? {} : { parkedSources: parked }),
     ...(held.length === 0 ? {} : { canonicalHeldSources: held }),
+    ...(typeof cursor === "string" && cursor !== "" ? { normalizationCursor: cursor } : {}),
+    ...(Object.keys(rejections).length === 0 ? {} : { normalizationRejections: rejections }),
   };
 }

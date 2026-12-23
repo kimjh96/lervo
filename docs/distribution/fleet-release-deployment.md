@@ -81,7 +81,8 @@ The ADE's resident `lervo application serve` and `lervo-session-host serve` keep
   3. Bundles with `LERVO_ADE_REQUIRE_SIGNING=1`, verifies the signature, and refuses a bundle whose `CFBundleShortVersionString` is not the tag's version.
   4. Copies the bundle beside `/Applications/Lervo.app` and verifies the copy. Any failure up to the swap removes the copy.
   5. Renames the installed app straight to `releases/ade-<version>/replaced-Lervo.app-<stamp>`, which is the undo, then renames the copy into its place. The release directory must be on the volume of `/Applications`; when it is not, the first rename refuses with `ade_install_keep_failed` and nothing has moved. When the second rename fails, the old app is renamed back.
-  6. Writes `installed-<stamp>.json` in the release directory with the tag, its commit, the check's last lines, and the SHA-256 of each executable.
+  6. Removes the replaced apps of earlier installs from every `releases/ade-*` directory, so only the newest stays; each is about 19 MB, and 24 had piled up (pli_f4c19a7b). One that cannot be removed is printed as `ade_install_replaced_kept` with its path and reason, and does not stop the install.
+  7. Writes `installed-<stamp>.json` in the release directory with the tag, its commit, the check's last lines, the SHA-256 of each executable, and what step 6 removed or could not (`earlierReplaced`).
 
   Every refusal prints its code and what `/Applications/Lervo.app` is then. Up to the swap, and when a first install cannot take its place, it is unchanged. When only the record cannot be written (`ade_install_record_failed`), it is the tag's build. When the swap and the way back both fail (`ade_install_restore_failed`), it is missing, and the message names where the old app is. Any other error says to check the app. An open Lervo window keeps its build until it restarts, and its sidebar offers Restart.
 

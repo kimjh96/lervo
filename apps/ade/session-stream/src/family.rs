@@ -5,6 +5,7 @@
 //! provider's run, unless it made itself a daemon that no look saw under the provider. A process nobody can tell about is not ended,
 //! and neither is one that Lervo runs behind a session.
 
+mod carried;
 mod commands;
 mod leftovers;
 mod table;
@@ -12,6 +13,7 @@ mod table;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
+pub use carried::CarriedFamily;
 use commands::Commands;
 pub use leftovers::Left;
 use leftovers::is_daemon;
@@ -117,25 +119,32 @@ pub struct Family {
     commands: Commands,
 }
 
+impl Family {
+    /// The provider alone, before any look.
+    fn unseen(root: &Root) -> Self {
+        Self {
+            provider: root.clone(),
+            seen: BTreeMap::new(),
+            members: BTreeSet::new(),
+            work: false,
+            left: false,
+            blind: false,
+            first: None,
+            told: BTreeMap::new(),
+            stays: BTreeMap::new(),
+            unsure: BTreeMap::new(),
+            commands: Commands::default(),
+        }
+    }
+}
+
 #[cfg(unix)]
 impl Family {
     /// The provider with what `earlier` found of it, before a look.
     fn of(root: &Root, earlier: Option<Self>) -> Self {
         let mut family = earlier
             .filter(|earlier| earlier.provider == *root && !earlier.blind)
-            .unwrap_or_else(|| Self {
-                provider: root.clone(),
-                seen: BTreeMap::new(),
-                members: BTreeSet::new(),
-                work: false,
-                left: false,
-                blind: false,
-                first: None,
-                told: BTreeMap::new(),
-                stays: BTreeMap::new(),
-                unsure: BTreeMap::new(),
-                commands: Commands::default(),
-            });
+            .unwrap_or_else(|| Self::unseen(root));
         family.members.insert(root.pid);
         (family.work, family.left, family.first) = (false, false, None);
         family

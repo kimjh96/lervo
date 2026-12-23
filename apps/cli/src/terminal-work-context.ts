@@ -18,6 +18,7 @@ import type { SessionAgent } from "./session-agent.js";
 import { answersOf, type QuestionEnded } from "./work-answer-words.js";
 import { workLine } from "./work-command-text.js";
 import { moveHint, ownerHint, ownWork, waitHint, type OwnWork } from "./work-own-records.js";
+import { questionsOf, type QuestionAsked } from "./work-question-words.js";
 
 /** At most this many of each reach a turn; the rest stay one `lervo work list` away. */
 const MAXIMUM_WORK_LINES = 6;
@@ -152,6 +153,7 @@ export async function terminalWorkContext(
   if (agent === null) return NONE;
   let own: OwnWork;
   let answers: QuestionEnded[];
+  let questions: QuestionAsked[];
   let fromOwner: boolean;
   let named: string | null;
   try {
@@ -159,6 +161,8 @@ export async function terminalWorkContext(
     own = ownWork(ledger, agent, delegate === true);
     // pli_d1c21572: a record whose question was just answered is read with the answer.
     answers = await answersOf(ledger, own.move);
+    // pli_eb6c143a: a question to answer is read with what it asks.
+    questions = await questionsOf(ledger, [...own.move, ...own.ownerHeld]);
     fromOwner = startedByOwner(ledger, agent, sessionDigest);
     named = namedNobodyLine(ledger.unbacked.get(partyKey(agent)) ?? [], names);
   } catch {
@@ -188,19 +192,21 @@ export async function terminalWorkContext(
     headline: [`Lervo work: ${counts.join(", ")} (\`lervo work list\`).`, ...notes].join("\n"),
     lines: [
       ...lines(mine, (record) =>
-        own.move.includes(record) ? moveHint(record, answers) : waitHint(record, agent, own),
+        own.move.includes(record)
+          ? moveHint(record, answers, questions)
+          : waitHint(record, agent, own),
       ),
       ...(forOwner.length === 0
         ? []
         : [
             "Waiting for the owner; take up what the owner's message answers with `lervo work return`:",
-            ...lines(forOwner, ownerHint),
+            ...lines(forOwner, (record) => ownerHint(record)),
           ]),
       ...(ownerHeld.length === 0
         ? []
         : [
-            "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done`, `lervo work return --reason <text>`, or `lervo work drop`:",
-            ...lines(ownerHeld, ownerHint),
+            "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done <item-id>`, `lervo work return --reason <text>`, or `lervo work drop`:",
+            ...lines(ownerHeld, (record) => ownerHint(record, questions)),
           ]),
     ],
   };

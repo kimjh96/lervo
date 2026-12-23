@@ -8,12 +8,13 @@ import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { readSessionCheckpoints, sessionCheckpointDirectory } from "./session-checkpoint.js";
 import {
-  resumeBlock,
+  resumeSections,
   type ResumeInput,
   type ShownExchange,
   workstreamFreshness,
 } from "./session-resume.js";
 import type { SessionAgent } from "./session-agent.js";
+import type { StartSection } from "./session-start-sections.js";
 import { terminalWorkContext } from "./terminal-work-context.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
 import { readWorkWords, workWordsDirectory } from "./work-words-store.js";
@@ -74,7 +75,7 @@ function openWorkChanges(
   return times;
 }
 
-export async function readResumeBlock(input: ResumeReadInput): Promise<string | null> {
+export async function readResumeSections(input: ResumeReadInput): Promise<StartSection[] | null> {
   const checkpoints = await readSessionCheckpoints(
     input.checkpointDirectory ?? sessionCheckpointDirectory(),
   ).catch(() => []);
@@ -115,7 +116,7 @@ export async function readResumeBlock(input: ResumeReadInput): Promise<string | 
     work,
     input.wordsDirectory ?? workWordsDirectory(),
   ).catch(() => new Map<string, ShownExchange[]>());
-  return resumeBlock({
+  return resumeSections({
     sessionId: input.sessionId,
     exchanges,
     ...(language === undefined ? {} : { language }),

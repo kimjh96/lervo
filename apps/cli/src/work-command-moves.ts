@@ -10,7 +10,9 @@ import {
   dropWork,
   finishWork,
   handWork,
+  openQuestionOf,
   returnWork,
+  sameParty,
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
@@ -19,6 +21,7 @@ import { moveWork, readWorkLedger } from "@lervo/repository-knowledge-runtime";
 import { CommandFailure } from "./command-error-output.js";
 import type { WorkCaller } from "./work-caller.js";
 import {
+  askedWordsOf,
   ITEM_ID,
   lineOf,
   questionOf,
@@ -33,6 +36,7 @@ import { receiverOf, resultCommit } from "./work-named-inputs.js";
 import { broughtChanges, sentBackCommit } from "./work-newness.js";
 import { decideWithSteps, nameNextSteps, type NextStepsCaller } from "./work-next-steps.js";
 import { ownerDelegateFor } from "./work-owner-delegate.js";
+import { givesNewWords } from "./work-question-words.js";
 import { refuseRuleDeniedMove } from "./work-rule-move-refusal.js";
 import {
   addCheckedMove,
@@ -56,6 +60,8 @@ export interface Context {
   /** The records named as next steps, `[]` for none, undefined when none were named. */
   readonly next: readonly string[] | undefined;
   readonly now: Date;
+  /** Where this host keeps what is said beside the records. */
+  readonly environment: NodeJS.ProcessEnv;
   readonly executedBy: string | null;
   /** The merges Git would not count as carrying an approved commit, kept for a refusal's text. */
   readonly misses: RefusalMisses;
@@ -185,6 +191,14 @@ const ask: Action = async (context, ledger) => {
   const changedFiles = await broughtChanges(context, ledger.records.get(itemId));
   // pli_98646d07: the worker's question for the owner is a record that work can wait for.
   if (to === "owner") {
+    // The owner's list shows a question by its title, and the work's own title asks nothing.
+    const worker = ledger.records.get(itemId)?.worker;
+    if (named.title === null && worker !== undefined && sameParty(worker, agent))
+      throw new WorkUsageError(
+        "A question for the owner needs --title <text>: the owner's list shows it as the question.",
+      );
+    const open = named.title === null ? undefined : openQuestionOf(ledger, itemId, named.title);
+    const asked = askedWordsOf(context.values);
     const question = {
       itemId,
       questionId: `pli_${randomBytes(12).toString("hex")}`,
@@ -192,6 +206,8 @@ const ask: Action = async (context, ledger) => {
       ...named,
       now: context.now.toISOString(),
       changedFiles,
+      newWords:
+        open !== undefined && (await givesNewWords(ledger, open, asked, context.environment)),
     };
     return (latest) => askOwner(latest, question);
   }

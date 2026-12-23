@@ -34,13 +34,17 @@ import { openRanWorkspace, providerRan, providerRanWorkspace } from "./provider-
 import { joinWorkspaceRoom, routeRoomTurn } from "../src/workspace-room.js";
 import { pendingStart, pendingStartsPath } from "../src/room-starts.js";
 import { startAgentConversation as startConversation } from "../src/workspace-agent-start.js";
-import { roomBlock } from "../src/room-context.js";
+import { roomSections } from "../src/room-context.js";
 import {
   hostedLaunchRecordsPath,
   recordHostedLaunch,
   markHostedWorkspaceRetired,
 } from "../src/hosted-launch-records.js";
 import { roomSessionRecords } from "../src/hosted-launch-conversations.js";
+
+/** The room text a start shows when all of it fits. */
+const roomText = async (...input: Parameters<typeof roomSections>) =>
+  (await roomSections(...input))?.map((section) => section.text).join("\n\n") ?? null;
 
 const execute = promisify(execFile);
 
@@ -856,7 +860,7 @@ describe("agents joining a conversation", () => {
       source: { via: "terminal", messageIds: [], saidAt: "2026-12-03T00:00:00.000Z" },
     });
     // Each agent's session learns who it is, who else is here, and how a mention works.
-    const block = await roomBlock(started.sessionId);
+    const block = await roomText(started.sessionId);
     expect(block).toContain(
       "The owner's instructions for you, in the owner's own words; follow them in every reply:\n- (persona) 차분하고 짧게 말해요.",
     );
@@ -869,7 +873,7 @@ describe("agents joining a conversation", () => {
     );
     expect(block).toContain("joins this conversation and works in its own worktree");
     expect(block).not.toContain("cannot change files");
-    const member = await roomBlock(joined.sessionId);
+    const member = await roomText(joined.sessionId);
     expect(member).toContain(`you are ${researcher.displayName}, the Researcher`);
     // Another agent's instructions are never in a session's room.
     expect(member).not.toContain("The owner's instructions for you");
@@ -884,7 +888,7 @@ describe("agents joining a conversation", () => {
     expect(member).toContain("Open a sub-conversation of this one for a long, separate stream");
     expect(member).toContain("add `--lead <agent ID>` to give it to the teammate whose work it is");
     expect(member).toContain("Never message another session through a provider's own tools");
-    expect(await roomBlock("00000000-0000-4000-8000-000000000000")).toBeNull();
+    expect(await roomText("00000000-0000-4000-8000-000000000000")).toBeNull();
 
     // Joining again continues the member's session in its own worktree, and reopening still
     // opens the lead's, once the provider ran the member's session.
@@ -1015,7 +1019,7 @@ describe("conversations an agent starts", () => {
     expect(listed).toMatchObject({ parentWorkspaceId: parent.workspaceId });
     expect(listed?.doneAt).toBeUndefined();
     // The parent's block names it among its open sub-conversations.
-    expect(await roomBlock(parent.sessionId)).toContain(
+    expect(await roomText(parent.sessionId)).toContain(
       `"Retry budget" (${sub.workspaceId}), led by`,
     );
     // Closed with its worktree left on disk, it is no conversation of the list any more.

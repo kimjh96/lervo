@@ -444,7 +444,7 @@ A newer app still met the session host that an older one started, because the se
 
 ### Installing only a checked tag build
 
-On 2026-12-08 ADE 0.26.2 reached `/Applications` as a bundle built by hand in a development worktree. Its interface was not the tag's build, and no real-app check ran, because the ADE had no install step. `pnpm --filter @lervo/ade install:app ade-v<version>` is that step now: it builds the tag in a clean worktree, runs the real-app check there, and replaces the installed app by rename only after the check passed and the signed bundle carries the tag's version. The replaced app and a record naming the tag's commit stay in the release directory ([fleet release deployment](../distribution/fleet-release-deployment.md), "The ADE app on this Mac"). A test shows that a failed check bundles, copies, and renames nothing.
+On 2026-12-08 ADE 0.26.2 reached `/Applications` as a bundle built by hand in a development worktree. Its interface was not the tag's build, and no real-app check ran, because the ADE had no install step. `pnpm --filter @lervo/ade install:app ade-v<version>` is that step now: it builds the tag in a clean worktree, runs the real-app check there, and replaces the installed app by rename only after the check passed and the signed bundle carries the tag's version. The replaced app and a record naming the tag's commit stay in the release directory, and the apps earlier installs replaced are removed ([fleet release deployment](../distribution/fleet-release-deployment.md), "The ADE app on this Mac"). A test shows that a failed check bundles, copies, and renames nothing.
 
 ### Restarting into a newer installed app
 

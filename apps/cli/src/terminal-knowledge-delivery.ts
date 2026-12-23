@@ -152,6 +152,20 @@ async function shellWrites(
   };
 }
 
+/** The room the calls have once the notice of rules that no longer apply takes its own. */
+function roomBeside(
+  input: TerminalKnowledgeDeliveryInput,
+  notice: string | null,
+): TerminalKnowledgeDeliveryInput {
+  if (input.textCharacterLimit === undefined || notice === null) return input;
+  const left = Math.max(0, input.textCharacterLimit - notice.length - "\n\n".length);
+  return {
+    ...input,
+    characterLimit: Math.min(input.characterLimit, left),
+    textCharacterLimit: left,
+  };
+}
+
 /** The session's state without the ending it last recorded, so the next one is recorded again. */
 function withoutRecordedEnding(session: TerminalKnowledgeSession): TerminalKnowledgeSession {
   const { everyReplyRecorded, ...rest } = session;
@@ -253,9 +267,10 @@ export async function deliverTerminalKnowledge(
       : await step("memory", () => callsMemory(input, opened, session.delivered, meter));
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.
+    const room = roomBeside(input, launched.notice);
     const answered = denied
       ? null
-      : answerCallSteps({ room: input, rules, memory, meter, versionLine, shell, session, texts });
+      : answerCallSteps({ room, rules, memory, meter, versionLine, shell, session, texts });
     if (answered !== null) ({ session, denied } = answered);
     const chosen = answered?.chosen ?? [];
     for (const { call, delivery } of chosen)

@@ -3,7 +3,8 @@
 //! provider's process and keeps the claim until that process ends, so a second session host that
 //! serves from another state directory refuses the session instead of resuming it beside the
 //! first. A claim is an exclusive lock on a file named by the digest of the session's identifier;
-//! the OS releases it when the session host exits, however it exits.
+//! the OS releases it when the session host exits, however it exits. A program that takes over in
+//! place keeps the claims of the one before it (`in_place`).
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, TryLockError};
@@ -11,6 +12,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use lervo_session_stream::LentFile;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// How often a claim retries a file another session host removed between its open and its lock.
@@ -32,7 +35,16 @@ struct Held {
     generation: u64,
     path: PathBuf,
     /// Holds the lock until it drops.
-    _file: File,
+    file: File,
+}
+
+/// One claim as the next program of this session host takes it over, its lock never let go.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct LentClaim {
+    session: String,
+    generation: u64,
+    file: LentFile,
 }
 
 /// The claims this session host holds, by session, in one shared directory.
@@ -66,7 +78,7 @@ impl Claims {
             Held {
                 generation,
                 path,
-                _file: file,
+                file,
             },
         );
         Ok(())
@@ -84,6 +96,55 @@ impl Claims {
         {
             let _ = fs::remove_file(&claim.path);
         }
+    }
+
+    /// Lets the next program inherit every claim. `take_back` undoes it.
+    pub(crate) fn lend(&self) -> io::Result<Vec<LentClaim>> {
+        let held = self.held();
+        let lent = held.iter().map(|(session, claim)| {
+            Ok(LentClaim {
+                session: session.clone(),
+                generation: claim.generation,
+                file: LentFile::lend(&claim.file)?,
+            })
+        });
+        lent.collect()
+    }
+
+    /// No program started from now on inherits a claim. Reports how many could not be taken back.
+    pub(crate) fn take_back(&self) -> usize {
+        let held = self.held();
+        let kept = held.values().map(|claim| LentFile::take_back(&claim.file));
+        kept.filter(Result::is_err).count()
+    }
+
+    /// Holds the claims the last program lent. Returns the sessions whose claim was lost, which run
+    /// on without one, as after a claim the system could not record. Before `sweep`, and blocking.
+    pub(crate) fn adopt(&self, lent: Vec<LentClaim>) -> Vec<String> {
+        let mut held = self.held();
+        let mut lost = Vec::new();
+        for claim in lent {
+            // Linux lets go of the lock as the file is taken over; macOS keeps it.
+            let locked = claim.file.take().and_then(|file| {
+                file.try_lock()?;
+                Ok(file)
+            });
+            let Ok(file) = locked else {
+                lost.push(claim.session);
+                continue;
+            };
+            let path = self.directory.join(file_name(&claim.session));
+            let generation = claim.generation;
+            held.insert(
+                claim.session,
+                Held {
+                    generation,
+                    path,
+                    file,
+                },
+            );
+        }
+        lost
     }
 
     /// Removes the files of claims no session host holds, such as those a session host left when
@@ -190,6 +251,22 @@ mod tests {
         assert!(matches!(second.claim("ses_1", 1), Err(ClaimError::Held)));
         first.release("ses_1", 2);
         assert!(second.claim("ses_1", 1).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hands_its_claims_to_the_next_program() {
+        let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let (last, next, other) = (claims(&directory), claims(&directory), claims(&directory));
+        assert!(last.claim("ses_1", 7).is_ok());
+        let lent = last.lend().unwrap_or_else(|error| panic!("{error}"));
+        // The program that lent them is gone once the next one runs.
+        std::mem::forget(last);
+        assert_eq!(next.adopt(lent), Vec::<String>::new());
+        next.sweep();
+        assert!(matches!(other.claim("ses_1", 1), Err(ClaimError::Held)));
+        next.release("ses_1", 7);
+        assert_eq!(files(&directory), 0);
     }
 
     #[test]

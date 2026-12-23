@@ -483,8 +483,8 @@ describe("the work a turn is shown (ADR-0700)", () => {
       try {
         expect(await shown(async () => true)).toEqual([
           "Lervo work: 1 held by the owner (`lervo work list`).",
-          "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done`, `lervo work return --reason <text>`, or `lervo work drop`:",
-          `- ${itemId} "Pick a launch date": it asks the owner`,
+          "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done <item-id>`, `lervo work return --reason <text>`, or `lervo work drop`:",
+          `- ${itemId} "Pick a launch date": it asks the owner; its words were not kept on this host`,
         ]);
       } finally {
         whole.mockRestore();

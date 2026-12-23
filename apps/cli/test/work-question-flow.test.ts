@@ -25,8 +25,12 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { runAgentCommand } from "../src/agent-command.js";
 import { workChangeBeforeTool } from "../src/terminal-work-change.js";
+import { terminalWorkContext } from "../src/terminal-work-context.js";
 import { questionEnded } from "../src/work-answer-words.js";
+import { readWorkAttention } from "../src/work-attention.js";
+import { workAttentionItems } from "../src/work-attention-items.js";
 import { runWorkCommand } from "../src/work-command.js";
+import { questionAsked } from "../src/work-question-words.js";
 import { readWorkWords } from "../src/work-words-store.js";
 import { withLearned } from "./work-learned-fixture.js";
 import {
@@ -80,10 +84,10 @@ async function team() {
   await runAgentCommand(["hire", "--role", "designer", "--write", "--json"], hired.value);
   const mira = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
   await launchSession(mira);
-  const store = async <T>(use: (storage: ProjectStorage) => T): Promise<T> => {
+  const store = async <T>(use: (storage: ProjectStorage) => T | Promise<T>): Promise<T> => {
     const storage = await openProjectStorage(root);
     try {
-      return use(storage);
+      return await use(storage);
     } finally {
       await storage.close();
     }
@@ -104,6 +108,7 @@ async function team() {
     mira,
     commit,
     move,
+    store,
     ledger,
     owner: async (agentId: string) => {
       messages += 1;
@@ -219,14 +224,15 @@ describe("work chained after the owner's answer (pli_98646d07)", () => {
     await at.end(at.yuna, root);
     await at.begin(at.mira);
     expect((await at.run(at.mira, "ask", "--title", "A or B?")).code).toBe("work_usage");
-    // Without a title it is named after the work it asks about, and asked once.
-    const first = await at.run(at.mira, "ask", "--to", "owner");
+    // Asked again with the same title, it is the one already open.
+    const args = ["ask", "--to", "owner", "--title", "A or B?"];
+    const first = await at.run(at.mira, ...args);
     expect((await at.ledger()).records.get(first.itemId!)).toMatchObject({
-      title: "Doc conflicts",
+      title: "A or B?",
       doneWhen: "The owner answers.",
       parentId: work,
     });
-    expect((await at.run(at.mira, "ask", "--to", "owner")).itemId).toBe(first.itemId);
+    expect((await at.run(at.mira, ...args)).itemId).toBe(first.itemId);
   });
 
   // pli_293d7c2c: replays pli_f8456c4b. Its worker asked the owner from a sub-conversation, the merge
@@ -292,7 +298,7 @@ describe("an answer given while its asker's turn runs (pli_d1c21572)", () => {
     ).itemId!;
     await at.end(at.yuna, root);
     expect(await at.begin(at.mira)).toBe(work);
-    expect((await at.run(at.mira, "ask")).code).toBe("ok");
+    expect((await at.run(at.mira, "ask", "--question", "Publish now?")).code).toBe("ok");
     await at.end(at.mira, work);
     expect(await at.begin(at.yuna)).toBe(work);
     // The owner writes to Mira: that turn runs while Yuna answers.
@@ -498,7 +504,9 @@ describe("an answer given while its asker's turn runs (pli_d1c21572)", () => {
     await at.end(at.yuna, root);
     expect(await at.begin(at.mira)).toBe(work);
     // Mira asks Yuna and works on while Yuna answers.
-    expect((await at.run(at.mira, "ask", "--to", at.yuna)).code).toBe("ok");
+    expect((await at.run(at.mira, "ask", "--to", at.yuna, "--question", "Publish now?")).code).toBe(
+      "ok",
+    );
     const hook = await askerHook(at.root, at.mira);
     await hook();
     const answer = "Publish after #1494 lands.";
@@ -506,5 +514,181 @@ describe("an answer given while its asker's turn runs (pli_d1c21572)", () => {
     const line = await hook();
     expect(line).toContain("Lervo work changed while you work on it");
     expect(line).toContain(`${at.yuna} answered your question:\n  ${answer}`);
+  });
+});
+
+/**
+ * pli_eb6c143a: on 2026-12-24 at 01:03 Eren typed `lervo work ask` alone to read its usage. The work
+ * of the turn went to its requester as a question, and nothing on the record said what was asked.
+ */
+describe("a question and its words (pli_eb6c143a)", () => {
+  const list = async (root: string, agentId: string, ...args: string[]) => {
+    const session = io(root);
+    expect(await runWorkCommand(["list", ...args], session.value, caller(agentId))).toBe(0);
+    return session.stdout.join("");
+  };
+
+  async function working() {
+    const at = await team();
+    const root = await at.owner(at.yuna);
+    const given = await at.run(
+      at.yuna,
+      ...["assign", "--to", at.mira, ...words("Publish the patch"), "--parent", root],
+    );
+    await at.end(at.yuna, root);
+    expect(await at.begin(at.mira)).toBe(given.itemId);
+    return { at, work: given.itemId! };
+  }
+
+  it.each([
+    [[], "--question"],
+    [["--question", "  "], "--question"],
+    [["--to", "owner"], "--question"],
+    [["--to", "owner", "--question", "A or B?"], "--title"],
+  ])("asks nothing with %j, says what is missing, and leaves the record", async (args, missing) => {
+    const { at, work } = await working();
+    const before = await at.ledger();
+    const session = io(at.root);
+    const code = await runWorkCommand(["ask", ...args], session.value, caller(at.mira));
+    expect(code).toBe(1);
+    const [refusal] = session.stderr.join("").split("\n");
+    expect(refusal).toContain(missing);
+    expect(refusal).not.toContain("Unknown option");
+    const after = await at.ledger();
+    expect(after.records.get(work)).toEqual(before.records.get(work));
+    expect(after.changes).toBe(before.changes);
+    expect((await at.run(at.mira, "ask", ...args)).code).toBe("work_usage");
+  });
+
+  it("is read by the asked agent in its list and at the start of its turn", async () => {
+    const { at, work } = await working();
+    const question = "Publish before #1494 lands?\nIt needs a day.";
+    expect((await at.run(at.mira, "ask", "--question", question)).code).toBe("ok");
+    const said = `a question to answer, from ${at.mira}:\n  Publish before #1494 lands?\n  It needs a day.`;
+    expect(await list(at.root, at.yuna)).toContain(said);
+    expect(JSON.parse(await list(at.root, at.yuna, "--json")).questions).toEqual([
+      { itemId: work, by: party(at.mira), words: question },
+    ]);
+    const context = await at.store((storage) =>
+      terminalWorkContext(storage, { agentId: at.yuna, conversationId: CONVERSATION }),
+    );
+    expect(context.lines.join("\n")).toContain("Publish before #1494 lands?");
+  });
+
+  it("never reads an earlier question as the one asked now", async () => {
+    const { at, work } = await working();
+    expect((await at.run(at.mira, "ask", "--question", "First?")).code).toBe("ok");
+    expect((await at.run(at.yuna, "return", work, "--answer", "Yes.")).code).toBe("ok");
+    // An older CLI, or a write that failed, keeps no words of the second question.
+    await at.move((current) =>
+      askWork(current, { itemId: work, by: party(at.mira), changedFiles: true }),
+    );
+    const said = await list(at.root, at.yuna);
+    expect(said).not.toContain("First?");
+    expect(said).toContain("its words were not kept on this host");
+  });
+
+  it("says nothing more of a question record whose title is the whole question", async () => {
+    const { at } = await working();
+    const args = ["ask", "--to", "owner", "--title", "A or B?"];
+    const { itemId } = await at.run(at.mira, ...args);
+    const [ledger, words] = [await at.ledger(), await readWorkWords(itemId!)];
+    const record = ledger.records.get(itemId!)!;
+    expect(words).toMatchObject([{ question: true, text: "A or B?" }]);
+    expect(questionAsked(ledger, record, words)).toBeNull();
+    expect(questionAsked(ledger, record, [])).toBeNull();
+  });
+
+  it("tells the asker when its words could not be kept, and still asks", async () => {
+    const { at, work } = await working();
+    keeping.probe = () => Promise.reject(new Error("disk full"));
+    onTestFinished(() => {
+      keeping.probe = null;
+    });
+    const session = io(at.root);
+    const args = ["ask", "--question", "Publish now?"];
+    expect(await runWorkCommand(args, session.value, caller(at.mira))).toBe(0);
+    expect(session.stdout.join("")).toContain("were not kept");
+    expect(session.stdout.join("")).toContain("disk full");
+    expect((await at.ledger()).records.get(work)).toMatchObject({ question: true });
+  });
+
+  it("keeps a passed-on question's title, which the record itself does not take", async () => {
+    const { at, work } = await working();
+    expect((await at.run(at.mira, "ask", "--question", "First?")).code).toBe("ok");
+    expect(await at.begin(at.yuna)).toBe(work);
+    const passed = ["ask", "--to", "owner", "--title", "Publish now?", "--question", "It is late."];
+    expect((await at.run(at.yuna, ...passed)).itemId).toBe(work);
+    const kept = (await readWorkWords(work)).filter(({ question }) => question === true);
+    expect(kept.map(({ text }) => text)).toEqual(["First?", "Publish now?\nIt is late."]);
+  });
+
+  /** The owner's list as the attention report reads it, and as `lervo application attention` says it. */
+  const ownersList = async (at: Awaited<ReturnType<typeof team>>) => {
+    const attention = await at.store((storage) => readWorkAttention(storage, at.root, new Date()));
+    return workAttentionItems(attention).filter((item) => item.kind === "work_for_owner");
+  };
+
+  it("keeps new words of a question asked again, on the question that is open", async () => {
+    const { at } = await working();
+    const ask = ["ask", "--to", "owner", "--title", "A or B?"];
+    const { itemId } = await at.run(at.mira, ...ask);
+    const more = [...ask, "--question", "B needs a paid key; A is free."];
+    const session = io(at.root);
+    expect(await runWorkCommand(more, session.value, caller(at.mira))).toBe(0);
+    expect(session.stdout.join("")).toContain(`Updated the open question ${itemId}`);
+    const ledger = await at.ledger();
+    expect([...ledger.questions]).toEqual([itemId]);
+    const asked = () => readWorkWords(itemId!);
+    expect(questionAsked(ledger, ledger.records.get(itemId!)!, await asked())).toMatchObject({
+      words: "B needs a paid key; A is free.",
+    });
+    expect(await ownersList(at)).toMatchObject([
+      { workItemId: itemId, question: { words: "B needs a paid key; A is free." } },
+    ]);
+    // The same words, or the title alone, say nothing new, so nothing is written.
+    for (const again of [more, ask]) {
+      const same = io(at.root);
+      expect(await runWorkCommand(again, same.value, caller(at.mira))).toBe(0);
+      expect(same.stdout.join("")).toContain("already open; no second one was made");
+    }
+    expect((await at.ledger()).changes).toBe(ledger.changes);
+    // What ends the question is taken from the newest ask too.
+    await at.run(at.mira, ...ask, "--done-when", "The owner names one");
+    expect((await at.ledger()).records.get(itemId!)).toMatchObject({
+      doneWhen: "The owner names one",
+    });
+    expect(await ownersList(at)).toMatchObject([
+      { question: { words: "B needs a paid key; A is free." } },
+    ]);
+  });
+
+  it("shows the owner what a record asks when its own title says nothing of it", async () => {
+    const { at, work } = await working();
+    expect((await at.run(at.mira, "ask", "--question", "First?")).code).toBe("ok");
+    expect((await at.run(at.yuna, "return", work, "--answer", "Yes.")).code).toBe("ok");
+    // Yuna was asked before and nothing is new, so this goes to the owner by itself.
+    expect((await at.run(at.mira, "ask", "--question", "Second: pay for the key?")).code).toBe(
+      "ok",
+    );
+    expect(await ownersList(at)).toMatchObject([
+      {
+        workItemId: work,
+        title: "Publish the patch",
+        reason: "question",
+        question: { words: "Second: pay for the key?" },
+      },
+    ]);
+  });
+
+  it("shows the owner a question an agent above passes on without a title", async () => {
+    const { at, work } = await working();
+    expect((await at.run(at.mira, "ask", "--question", "First?")).code).toBe("ok");
+    expect(await at.begin(at.yuna)).toBe(work);
+    const passed = ["ask", "--to", "owner", "--question", "Pay for the key?"];
+    expect((await at.run(at.yuna, ...passed)).itemId).toBe(work);
+    expect(await ownersList(at)).toMatchObject([
+      { workItemId: work, question: { words: "Pay for the key?" } },
+    ]);
   });
 });

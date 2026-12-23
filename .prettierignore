@@ -502,8 +502,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/verification/0623-use-fork-backed-runtime-shards.md
 # sha256:118a83083004a2450051e44a6dc5282551bf167bccd8143ed114b90f848e2ae8
 /docs/decisions/execution/verification/0624-bound-test-deadlines-for-busy-host-shards.md
-# sha256:9b8f01f56205b5a9973151b6030eacb8d981b4af7c0b46e9b3dcdc2d2161bd5f
-/docs/decisions/execution/verification/0625-prepare-isolated-candidate-verification-workspaces.md
 # sha256:586ba9f8270e771553e56a7721747c25e24182cec918a7a42ddaffcf17513f20
 /docs/decisions/execution/verification/0626-cover-busy-host-verification-stage-leases.md
 # sha256:2f03bf2d589b8939155897b4c641ff09c7ddf41c053ca25c74fcc316c950c34f
@@ -2693,8 +2691,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress.md
 # sha256:499ad42f054ce7e3054677a9aeb434252eb0637049ac621fb30e86c8ae006d86
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages.md
-# sha256:46a86440d9d4d23fcb03e662da74f8efeec497fd9d72855ba33f2ef2aa43a6c8
-/docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/rejection-and-integration.md
 # sha256:e8b3b690cd855b34736a11f41cae24714875bbe783e975179993c0fd1c28b0c1
 # sha256:2f77d9d58596949667c182654208dc9a399d6b64a24d35f44e3013884238b57c
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/rejection-and-integration/integration-preconditions.md
@@ -2716,7 +2712,7 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/runtime/events-and-status.md
 # sha256:bea285d60fdb7fc704d7062eaa3defc5e5db03b0c51016cfd39e7e5a02c5d3dd
 /docs/specs/background-knowledge-convergence/runtime/events-and-status/canonical-events.md
-# sha256:573cc6d58fc09b3e8bc4169fb929b214b7271e19ba7b9a90d5363f9b41006d95
+# sha256:c1f7f6490e1bb4154d8f48a4632de1f1df703a3c1c066ec309b1eefa7b8888f9
 /docs/specs/background-knowledge-convergence/runtime/events-and-status/privacy-and-retention.md
 # sha256:dae1baef5b31b2fd9d2a5cd42479b26906afe94a961894516d5bfaa6553c9266
 /docs/specs/background-knowledge-convergence/runtime/ownership-and-activation.md

@@ -30,6 +30,11 @@ export interface TerminalCallRoom {
   partHandlersCarry?: boolean;
   /** The largest answer the provider takes whole; a longer rule for every action is named. */
   answerCharacterLimit?: number;
+  /**
+   * The room all of this knowledge has in an answer that carries more (ADR-0919). A rule for every
+   * action that passes it comes with the next delivery and is not recorded as delivered here.
+   */
+  textCharacterLimit?: number;
 }
 
 /** The length of the answer `texts` make so far, joined as the answer joins them. */
@@ -66,5 +71,8 @@ export function callSelection(
     ...(input.answerCharacterLimit === undefined
       ? {}
       : { answerCharacterLimit: input.answerCharacterLimit }),
+    ...(input.textCharacterLimit === undefined
+      ? {}
+      : { textCharacterLimit: input.textCharacterLimit - answerLength(texts) }),
   });
 }

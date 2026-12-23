@@ -45,7 +45,7 @@ const rules = {
 };
 
 async function start(root: string) {
-  const base = await prepareTerminalSessionStart({
+  const parts = await prepareTerminalSessionStart({
     root,
     provider: "claude",
     session: {
@@ -54,12 +54,13 @@ async function start(root: string) {
       source: "resume",
       transcriptPath,
     },
+    knowledgeCharacterLimit: 9_000,
     deadline: performance.now() + 60_000,
     now: new Date("2026-11-24T00:00:00.000Z"),
   });
   const path = terminalEpochPath(root, "claude", "session-1");
   return {
-    base,
+    base: [parts.epoch, ...parts.repository, parts.knowledge ?? ""].join("\n\n"),
     epoch: JSON.parse(await readFile(path, "utf8")) as TerminalContextEpoch,
     mode: (await stat(path)).mode & 0o777,
   };

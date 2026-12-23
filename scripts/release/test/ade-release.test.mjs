@@ -25,7 +25,10 @@ async function write(root, path, content) {
   await writeFile(resolve(root, path), content);
 }
 
-/** An ADE with two crates at `version`, and a CLI intent that ADE preparation must not touch. */
+/**
+ * An ADE with two programs at `version`, a library without one, and a CLI intent that ADE
+ * preparation must not touch.
+ */
 async function ade(version = "0.1.0", engines = { lervo: ">=0.42.0" }) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-ade-release-"));
   roots.push(root);
@@ -42,7 +45,7 @@ async function ade(version = "0.1.0", engines = { lervo: ">=0.42.0" }) {
   await write(
     root,
     "apps/ade/Cargo.toml",
-    `[workspace]\nmembers = ["src-tauri", "session-host"]\n\n[workspace.package]\nversion = "${version}"\nedition = "2024"\n`,
+    `[workspace]\nmembers = ["src-tauri", "session-host", "session-core"]\n\n[workspace.package]\nversion = "${version}"\nedition = "2024"\n`,
   );
   await write(
     root,
@@ -54,10 +57,13 @@ async function ade(version = "0.1.0", engines = { lervo: ">=0.42.0" }) {
     "apps/ade/session-host/Cargo.toml",
     `[package]\nname = "lervo-session-host"\nversion.workspace = true\n`,
   );
+  await write(root, "apps/ade/src-tauri/src/main.rs", "fn main() {}\n");
+  await write(root, "apps/ade/session-host/src/main.rs", "fn main() {}\n");
+  await write(root, "apps/ade/session-core/Cargo.toml", `[package]\nname = "lervo-session-core"\n`);
   await write(
     root,
     "apps/ade/Cargo.lock",
-    `version = 4\n\n[[package]]\nname = "lervo-ade"\nversion = "${version}"\n\n[[package]]\nname = "lervo-session-host"\nversion = "${version}"\n\n[[package]]\nname = "serde"\nversion = "1.0.228"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n`,
+    `version = 4\n\n[[package]]\nname = "lervo-ade"\nversion = "${version}"\n\n[[package]]\nname = "lervo-session-core"\nversion = "0.0.0"\n\n[[package]]\nname = "lervo-session-host"\nversion = "${version}"\n\n[[package]]\nname = "serde"\nversion = "1.0.228"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n`,
   );
   await createReleaseIntent(root, {
     impact: "patch",
@@ -98,6 +104,7 @@ describe("ADE release preparation (ADR-0615)", () => {
     const lock = await read("apps/ade/Cargo.lock");
     expect(lock).toContain('name = "lervo-ade"\nversion = "0.2.0"');
     expect(lock).toContain('name = "lervo-session-host"\nversion = "0.2.0"');
+    expect(lock).toContain('name = "lervo-session-core"\nversion = "0.0.0"');
     expect(lock).toContain('name = "serde"\nversion = "1.0.228"');
     expect(await read(adeReleaseNotesPath)).toBe(
       [
@@ -184,6 +191,38 @@ describe("ADE release preparation (ADR-0615)", () => {
     await expect(planAdeRelease(unnamed)).rejects.toMatchObject({
       code: "ade_minimum_cli_missing",
     });
+  });
+
+  it("stays valid when a library lands while a release is being prepared", async () => {
+    const root = await ade();
+    await createReleaseIntent(root, { impact: "patch", summary, target: "ade" });
+    await applyAdeRelease(root, await planAdeRelease(root, untagged));
+    // The library was written against 0.1.0 and merged first; the release never saw it.
+    const change = async (path, from, to) =>
+      write(root, path, (await readFile(resolve(root, path), "utf8")).replace(from, to));
+    await change("apps/ade/Cargo.toml", '"session-core"]', '"session-core", "bounded-log"]');
+    await write(root, "apps/ade/bounded-log/Cargo.toml", `[package]\nname = "lervo-bounded-log"\n`);
+    await change(
+      "apps/ade/Cargo.lock",
+      "version = 4\n",
+      'version = 4\n\n[[package]]\nname = "lervo-bounded-log"\nversion = "0.0.0"\n',
+    );
+    expect(await checkAdeRelease(root)).toMatchObject({ valid: true, version: "0.1.1" });
+  });
+
+  it("refuses a library that names a version and a program that does not inherit one", async () => {
+    for (const version of ["version.workspace = true", 'version = "0.1.0"']) {
+      const library = await ade();
+      const path = "apps/ade/session-core/Cargo.toml";
+      await write(library, path, `[package]\nname = "lervo-session-core"\n${version}\n`);
+      expect((await checkAdeRelease(library)).diagnostics).toEqual([
+        `ade_version_mismatch: ${path}`,
+      ]);
+    }
+    const program = await ade();
+    const path = "apps/ade/session-host/Cargo.toml";
+    await write(program, path, `[package]\nname = "lervo-session-host"\nversion = "0.1.0"\n`);
+    expect((await checkAdeRelease(program)).diagnostics).toEqual([`ade_version_mismatch: ${path}`]);
   });
 
   it("tags a prepared release once, and never while intents are pending", async () => {

@@ -1,7 +1,10 @@
-const RELATED_TEST_ARGUMENTS = [
+/** What is not committed yet: the only comparison left when no starting commit is recorded. */
+const UNCOMMITTED = "HEAD";
+
+const relatedTestArguments = (comparedWith) => [
   "run",
   "--changed",
-  "HEAD",
+  comparedWith,
   "--passWithNoTests",
   "--pool=threads",
   "--maxWorkers=1",
@@ -48,7 +51,12 @@ function assertRepositoryPath(path) {
   }
 }
 
-export function createChangedRuntimeVerificationPlan(changedPaths) {
+/**
+ * `base` is the commit `changedPaths` was measured from, or null when none is recorded. Vitest
+ * finds the changed files again by itself, so it must compare with the same commit: against `HEAD`
+ * it selects no test for a change that is already committed.
+ */
+export function createChangedRuntimeVerificationPlan(changedPaths, base = null) {
   const normalizedPaths = [...new Set(changedPaths)].sort();
   const escalationTriggers = [];
   for (const path of normalizedPaths) {
@@ -60,7 +68,8 @@ export function createChangedRuntimeVerificationPlan(changedPaths) {
   const mode = escalationTriggers.length === 0 ? "related" : "full";
   return {
     mode,
-    arguments: [...(mode === "full" ? FULL_TEST_ARGUMENTS : RELATED_TEST_ARGUMENTS)],
+    arguments:
+      mode === "full" ? [...FULL_TEST_ARGUMENTS] : relatedTestArguments(base ?? UNCOMMITTED),
     changedPathCount: normalizedPaths.length,
     escalationTriggers,
   };

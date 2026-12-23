@@ -153,7 +153,7 @@ export async function reviewKnowledgeJson(input: {
     key: sha256(
       canonicalJson([
         input.context.provider,
-        input.context.providerCliIdentityHash ?? null,
+        input.context.providerCliAnswerHash ?? null,
         input.state.obligationId,
         input.state.snapshotHash,
         input.state.baseline.delegationHash,

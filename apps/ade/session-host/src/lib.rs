@@ -12,6 +12,7 @@ mod dispatch;
 mod holders;
 mod host;
 mod images;
+mod in_place;
 mod index;
 mod index_damage;
 mod items;
