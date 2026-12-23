@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-17
 Amends: [Lervo ADE rooms](../../../../specifications/execution/product-surfaces/ade-rooms.md) (a member's session keeps its context for the life of the conversation)
-Related: [ADR-0740](0740-compact-a-hosted-session-at-a-context-budget.md) (compaction at a context budget), [ADR-0726](../../../knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (the working state a new session restores), [ADR-0730](../../../coordination/work-records/0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (a resting agent's provider ends), pli_88888e9d
+Related: [ADR-0740](0740-compact-a-hosted-session-at-a-context-budget.md) (compaction at a context budget), [ADR-0726](../../../knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (the working state a new session restores), [ADR-0730](../../../coordination/work-records/0730-let-an-agent-hand-lervo-a-wait-that-outlives-its-session.md) (a resting agent's provider ends), [ADR-0910](0910-keep-a-conversation-index-that-holds-the-only-copy.md) (the cap on indexes never removes carried items), pli_88888e9d
 
 ## Context
 
@@ -48,6 +48,7 @@ The file still matters in two ways:
 ## Consequences
 
 - Disk per agent place is bounded by about twice `HOSTED_TRANSCRIPT_BOUND_BYTES`, plus what one session writes before it next rests, and the session directories of those two sessions. Claude Code's own cleanup removes only transcripts, so the core removes a continued session's directory itself; on 2026-12-17 the team's session directories held 206 MB in 143 directories.
+- Once the old transcript is gone, the session host's index holds the only copy of the conversation before the rotation. The cap on indexes therefore never removes it (ADR-0910).
 - An existing transcript past the bound starts a new session at the agent's next rested turn. Its file is removed at the turn after that.
 - The provider's own conversation memory resets at a rotation, as it does at a compaction. Lervo's working state, open work, lessons, and owner rules reach the new session through its `SessionStart` and session block.
 - The ADE keeps each agent's conversation across the change of session ID only once the session host carries the old session's index forward. The core rotates only for a launcher that says it does (`carriesContinues`), so a core released before the session host resumes every session as before, and transcripts keep growing until the session host that sends it is installed. The session host change is tracked apart from the core change.
