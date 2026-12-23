@@ -25,10 +25,7 @@ import {
   readRecordedTerminalRepositoryKnowledge,
 } from "./terminal-knowledge-lifecycle-inspection.js";
 import { inspectTerminalRepositoryReplicaService } from "./terminal-repository-replica-service-inspection.js";
-import {
-  latestTerminalTurnDeclaration,
-  terminalDeliberationDeclarationMatches,
-} from "./terminal-turn-observation.js";
+import { inspectTurnDeclaration } from "./terminal-turn-declaration-inspection.js";
 import { inspectTerminalWorkspace } from "./terminal-workspace-lifecycle.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
 
@@ -164,57 +161,13 @@ export async function inspectTerminalLifecycle(
       repositoryChange.changed &&
       (await terminalTurnDeclarationRequired(root))
     ) {
-      const declaration = latestTerminalTurnDeclaration(
+      const declared = inspectTurnDeclaration(
         workstreamStorage.events,
-        expected.contextEventId,
-        expected.provider,
+        expected,
+        currentRepository.revision,
       );
-      if (declaration === null) {
-        issues.push({
-          code: "turn_declaration_missing",
-          command: `lervo terminal declare --provider ${expected.provider} --observation ${expected.observationId} --stdin`,
-        });
-      } else {
-        const declarationRevisionCurrent =
-          declaration.payload.repositoryRevision === currentRepository.revision;
-        if (!declarationRevisionCurrent) {
-          issues.push({
-            code: "turn_declaration_stale",
-            command: `lervo terminal declare --provider ${expected.provider} --observation ${expected.observationId} --stdin`,
-          });
-        }
-        if (declaration.payload.canonicalizationDisposition === "not_applicable_read_only") {
-          issues.push({
-            code: "canonicalization_disposition_invalid",
-            command: "review canonical repository sources and redeclare the turn",
-          });
-        }
-        if (declaration.payload.knowledgeDisposition === "not_applicable_read_only") {
-          issues.push({
-            code: "knowledge_disposition_invalid",
-            command: "run lervo migrate knowledge and redeclare the turn",
-          });
-        }
-        // ADR-0561: no declaration waits for the owner. `pending_background` (and a stored
-        // `pending_user_approval`) leaves lifecycle work to Lervo's background reviewer, which
-        // reports it in attention; the background canonical reviewer resolves any candidate.
-        const deliberationCurrent = terminalDeliberationDeclarationMatches(
-          workstreamStorage.events,
-          declaration.payload,
-        );
-        if (!deliberationCurrent) {
-          issues.push({
-            code: "deliberation_declaration_invalid",
-            command: "complete or accurately redeclare the requested deliberation lifecycle",
-          });
-        }
-        repositoryKnowledgeInspectionRequired =
-          declarationRevisionCurrent &&
-          declaration.payload.knowledgeDisposition !== "not_applicable_read_only" &&
-          declaration.payload.knowledgeDisposition !== "pending_background" &&
-          declaration.payload.knowledgeDisposition !== "pending_user_approval" &&
-          deliberationCurrent;
-      }
+      issues.push(...declared.issues);
+      repositoryKnowledgeInspectionRequired = declared.knowledgeInspectionRequired;
     }
   } catch {
     issues.push({ code: "workstream_state_invalid", command: "lervo workstream current --json" });
