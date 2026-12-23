@@ -11,8 +11,11 @@ interface PagedWindow {
   readonly hasLater: boolean;
 }
 
-/** How many viewports from either edge the next page loads, so it lands out of sight. */
-const PREFETCH_VIEWPORTS = 1.5;
+/**
+ * How many viewports from either edge the next page loads: far enough that an earlier page is read
+ * and measured, and the wheel has rested, before the reader is near the top.
+ */
+const PREFETCH_VIEWPORTS = 3;
 /** Both edges of the window. */
 const BOTH_EDGES: { readonly earlier: boolean; readonly later: boolean } = {
   earlier: true,
@@ -27,7 +30,8 @@ const NO_ITEMS: readonly ConversationItem[] = [];
  * window grows at; an edge the window only dropped items from asks for nothing, so a window within
  * reach of both edges does not trade one edge's page for the other's without end (`grownEdges`).
  *
- * It asks only once the list has settled at its end. Until then its offset is the top it starts at,
+ * It asks only while `ready`: once a page that waits to land has landed (`usePageLanding`), and once
+ * the list has settled at its end. Until then its offset is the top it starts at,
  * and each opening loaded an earlier page that nobody had scrolled to.
  */
 export function useEdges(
@@ -35,10 +39,10 @@ export function useEdges(
   virtualizer: Virtualizer<HTMLDivElement, Element>,
   loaders: { onLoadEarlier: () => void; onLoadLater: () => void },
   window: PagedWindow,
-  settled: boolean,
+  ready: boolean,
 ): void {
   const load = useEffectEvent((element: HTMLElement, edges = BOTH_EDGES) => {
-    if (!settled) return;
+    if (!ready) return;
     const reach = element.clientHeight * PREFETCH_VIEWPORTS;
     // The place in the list's layout: the element itself lags it while the virtualizer holds a
     // landed page's correction, so read from the element one page would ask for the next.
@@ -60,5 +64,5 @@ export function useEdges(
   useEffect(() => {
     const element = scroller.current;
     if (element !== null) load(element, grown.edges);
-  }, [scroller, grown.edges, settled]);
+  }, [scroller, grown.edges, ready]);
 }

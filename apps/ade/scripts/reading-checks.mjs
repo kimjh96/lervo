@@ -34,6 +34,13 @@ const WHEEL_GAP_MS = 12;
 const WHEELS_MOST = 1000;
 /** How long rows are followed after the last wheel event, in ms: past the virtualizer's wait. */
 const FOLLOWED_MS = 500;
+/** A gentle wheel event, and how many of them follow a page that has arrived. */
+const GENTLE_PX = 4;
+const GENTLE_WHEELS = 30;
+/** How many views from the top the reader slows down: within the reach that asks for a page. */
+const ASKS_WITHIN = 2.5;
+/** Fewer rows than a page brings, and more than stand above the reader before it lands. */
+const PAGE_ROWS_FEWEST = 50;
 /** How far a row may go back up, in px: a scroll rests on whole pixels. */
 const BACK_TOLERANCE = 1;
 
@@ -105,54 +112,108 @@ const standsAtStart = (page) =>
       globalThis.__mainArea.readWhole() && document.querySelector('[role="log"]').scrollTop === 0,
   );
 
+/** How many views the reader stands from the list's top. */
+const viewsFromTop = (page) =>
+  page.evaluate(() => {
+    const view = document.querySelector('[role="log"]');
+    return view.scrollTop / view.clientHeight;
+  });
+
+/** The index in the list of the first row in view, which a page that lands above it moves up. */
+const indexInView = (page) =>
+  page.evaluate((rows) => {
+    const top = document.querySelector('[role="log"]').getBoundingClientRect().top;
+    const inView = [...document.querySelectorAll(rows)].find(
+      (row) => row.getBoundingClientRect().bottom > top,
+    );
+    return Number(inView.dataset.index);
+  }, ROWS);
+
+/**
+ * A page that arrives while the wheel runs lands once it rests (`page-landing.ts`). It landed at
+ * once, and the frame that measured its rows took 46 to 53 ms of a scroll (pli_3376eb5c). The list's
+ * length does not tell it: the virtualizer writes that at rest whenever the page lands.
+ */
+const landsAtRest = (settle) => [
+  "a page that arrives while the wheel runs lands once the wheel rests, and moves no row",
+  async (page) => {
+    await page.evaluate((shown) => globalThis.__mainArea.show(shown, "light"), SHOWN_FIRST);
+    await settle(page);
+    await page.locator('[role="log"]').hover();
+    await page.evaluate((history) => globalThis.__mainArea.readBack(...history), [2, LATE_MS, 1]);
+    await settle(page);
+    await measured(page);
+    await followRows(page);
+    // Quickly until the list asks for the page, then gently past the time it arrives.
+    let gentle = 0;
+    for (let wheels = 0; wheels < WHEELS_MOST && gentle < GENTLE_WHEELS; wheels += 1) {
+      const asked = (await viewsFromTop(page)) < ASKS_WITHIN;
+      await page.mouse.wheel(0, asked ? -GENTLE_PX : -WHEEL_PX);
+      await page.waitForTimeout(WHEEL_GAP_MS);
+      if (await page.evaluate(() => globalThis.__mainArea.readWhole())) gentle += 1;
+    }
+    assert.equal(gentle, GENTLE_WHEELS, "the page did not arrive");
+    assert.ok((await viewsFromTop(page)) > 1, "the reader came within a view of the top");
+    const wheeled = await indexInView(page);
+    assert.ok(wheeled < PAGE_ROWS_FEWEST, `the page landed while the wheel ran (row ${wheeled})`);
+    await page.waitForTimeout(FOLLOWED_MS);
+    const rested = await indexInView(page);
+    assert.ok(rested > PAGE_ROWS_FEWEST, `the page did not land at rest (row ${rested})`);
+    const { back } = await page.evaluate(() => globalThis.__readSeen);
+    assert.ok(Math.max(0, ...back) <= BACK_TOLERANCE, `rows went back up ${back.join(", ")} px`);
+  },
+];
+
 /** The reading checks, each reading in each font; `settle` waits for the page to rest. */
 export function readingChecks(settle) {
-  return Object.entries(READINGS).flatMap(([reading, { pages, loaded, closing, joining }]) =>
-    Object.entries(FONTS).map(([name, family]) => [
-      `rows never go back up while a reader wheels up ${reading}, in ${name}`,
-      async (page) => {
-        if (family !== null)
-          await page.addStyleTag({ content: `* { font-family: ${family} !important; }` });
-        await page.evaluate((shown) => globalThis.__mainArea.show(shown, "light"), SHOWN_FIRST);
-        await settle(page);
-        await page.locator('[role="log"]').hover();
-        await page.evaluate(
-          (history) => globalThis.__mainArea.readBack(...history),
-          [pages, LATE_MS, loaded, closing],
-        );
-        await settle(page);
-        if (joining !== undefined) {
-          await page.evaluate((agents) => globalThis.__mainArea.joinPages(agents), joining);
+  const readings = Object.entries(READINGS).flatMap(
+    ([reading, { pages, loaded, closing, joining }]) =>
+      Object.entries(FONTS).map(([name, family]) => [
+        `rows never go back up while a reader wheels up ${reading}, in ${name}`,
+        async (page) => {
+          if (family !== null)
+            await page.addStyleTag({ content: `* { font-family: ${family} !important; }` });
+          await page.evaluate((shown) => globalThis.__mainArea.show(shown, "light"), SHOWN_FIRST);
           await settle(page);
-        }
-        await measured(page);
-        await followRows(page);
-        let wheels = 0;
-        let reached = false;
-        while (wheels < WHEELS_MOST && !reached) {
-          await page.mouse.wheel(0, -WHEEL_PX);
-          await page.waitForTimeout(WHEEL_GAP_MS);
-          wheels += 1;
-          reached = await standsAtStart(page);
-        }
-        await page.waitForTimeout(FOLLOWED_MS);
-        assert.ok(reached, `the reader is not at the start after ${wheels} wheels`);
-        const { back, frames, lengths } = await page.evaluate(() => globalThis.__readSeen);
-        const far = back.filter((px) => px > BACK_TOLERANCE);
-        assert.equal(
-          far.length,
-          0,
-          `rows went back up ${far.length} times in ${frames} frames: ${far.map((px) => px.toFixed(1)).join(", ")} px`,
-        );
-        // Each change is a correction the virtualizer writes once the wheel rests; in the app's
-        // WebKit the write drops the first event of the next flick.
-        if (loaded === pages)
-          assert.equal(
-            lengths.length,
-            1,
-            `rows already measured changed the list's length ${lengths.length - 1} times: ${lengths.join(", ")} px`,
+          await page.locator('[role="log"]').hover();
+          await page.evaluate(
+            (history) => globalThis.__mainArea.readBack(...history),
+            [pages, LATE_MS, loaded, closing],
           );
-      },
-    ]),
+          await settle(page);
+          if (joining !== undefined) {
+            await page.evaluate((agents) => globalThis.__mainArea.joinPages(agents), joining);
+            await settle(page);
+          }
+          await measured(page);
+          await followRows(page);
+          let wheels = 0;
+          let reached = false;
+          while (wheels < WHEELS_MOST && !reached) {
+            await page.mouse.wheel(0, -WHEEL_PX);
+            await page.waitForTimeout(WHEEL_GAP_MS);
+            wheels += 1;
+            reached = await standsAtStart(page);
+          }
+          await page.waitForTimeout(FOLLOWED_MS);
+          assert.ok(reached, `the reader is not at the start after ${wheels} wheels`);
+          const { back, frames, lengths } = await page.evaluate(() => globalThis.__readSeen);
+          const far = back.filter((px) => px > BACK_TOLERANCE);
+          assert.equal(
+            far.length,
+            0,
+            `rows went back up ${far.length} times in ${frames} frames: ${far.map((px) => px.toFixed(1)).join(", ")} px`,
+          );
+          // Each change is a correction the virtualizer writes once the wheel rests; in the app's
+          // WebKit the write drops the first event of the next flick.
+          if (loaded === pages)
+            assert.equal(
+              lengths.length,
+              1,
+              `rows already measured changed the list's length ${lengths.length - 1} times: ${lengths.join(", ")} px`,
+            );
+        },
+      ]),
   );
+  return [...readings, landsAtRest(settle)];
 }

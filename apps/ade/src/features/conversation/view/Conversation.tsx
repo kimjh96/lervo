@@ -212,9 +212,8 @@ export function Conversation(props: {
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
   const over = useOver(window.items);
-  const history = [window.items[0]?.itemId, ...room.listed].join(" ");
-  const { scrollTo, rowsShown } = useViewMoves(scroller, flow);
-  const { shown, behind, virtualizer, rows, flowFrom, live, placed, follow } = useConversationList({
+  const { writes, rowsShown } = useViewMoves(scroller, flow);
+  const list = useConversationList({
     scroller,
     window,
     over,
@@ -223,11 +222,13 @@ export function Conversation(props: {
     dock,
     continues: props.continues === true,
     arriving: useContext(Arriving),
-    scrollTo,
+    writes,
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
+  const { shown, behind, virtualizer, rows, flowFrom, live, placed, follow } = list;
+  const history = [shown[0]?.itemId, ...room.listed].join(" ");
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
   // A reply sent while the agent worked says it waits until the agent's next item arrives.
   const queuedSince = props.queuedSince ?? null;
@@ -267,7 +268,7 @@ export function Conversation(props: {
             >
               <ListPaces value={paces}>
                 {rows.map((row) => {
-                  const item = shown[row.index];
+                  const item = window.items[row.index + behind];
                   if (item === undefined) return null;
                   return (
                     <ConversationRow
@@ -275,14 +276,14 @@ export function Conversation(props: {
                       item={item}
                       at={row.index}
                       aside={row.index < flowFrom}
-                      measure={virtualizer.measureElement}
+                      measure={row.index < 0 ? list.measure : virtualizer.measureElement}
                       marks={rowMarks(window.items, row.index + behind, over)}
                       arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
                       room={room}
                       over={over}
                       history={history}
                       queued={queued.has(item.itemId)}
-                      leads={row.index === 0 && !window.hasEarlier}
+                      leads={row.index + behind === 0 && !window.hasEarlier}
                       lead={props.lead}
                     />
                   );

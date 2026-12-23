@@ -12,7 +12,7 @@ const LAYOUT_PARTS = 64;
  * read from where it stands, so far down a list it is off by some millionths of a pixel, and each
  * was corrected as a new height once the row mounted again.
  */
-const laidOutHeight = (element: Element) =>
+export const laidOutHeight = (element: Element) =>
   Math.round(element.getBoundingClientRect().height * LAYOUT_PARTS) / LAYOUT_PARTS;
 
 /** Measures the mounted row of `index` now, also while the reader scrolls. */

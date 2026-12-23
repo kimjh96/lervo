@@ -15,7 +15,8 @@ const ROWS_A_FRAME = 4;
  * up, each row shorter than its estimate left a correction that WebKit cannot take while the wheel
  * runs; the virtualizer wrote their sum at the top, and pulled the rows back (pli_68ce27a5).
  *
- * Away from the live end, the rows of a page that lands are measured in the frame it lands in, so
+ * Away from the live end, a page lands with its rows measured already (`landedMeasured`,
+ * `usePageLanding`). Those it could not wait for are measured in the frame it lands in, so
  * the reader's place moves once, by the page's true height. They unmount in the same frame, so none
  * paints.
  *
@@ -45,6 +46,7 @@ export function useMeasuredAbove(
   keyOf: (index: number) => Key,
   shows: (index: number) => string,
   measureNow: (index: number) => void,
+  landedMeasured: (index: number) => boolean,
 ): {
   rangeExtractor: (range: Range) => number[];
   measured: (index: number) => void;
@@ -64,6 +66,7 @@ export function useMeasuredAbove(
   /** Whether the height known of a row is that of what it shows now. */
   const holds = (index: number) => {
     const key = keyOf(index);
+    if (landedMeasured(index)) return true;
     return known.current?.has(key) === true && shown.current.get(key) === shows(index);
   };
   /** The rows as last committed, which the frame after it takes from. */

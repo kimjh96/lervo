@@ -1,10 +1,12 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { elementScroll } from "@tanstack/react-virtual";
+import type { Virtualizer } from "@tanstack/react-virtual";
 import { type RefObject, useLayoutEffect, useState } from "react";
 
 import { type LastInput, useViewMoveLog, type ViewMove, type ViewMoveLog } from "../../../ports";
 import { ViewMoves } from "../model/view-moves";
 import { END_PX } from "./live-end";
+
+type ScrollWrite = Virtualizer<HTMLDivElement, Element>["options"]["scrollToFn"];
 
 /** How long the view stays still before its frames are no longer read. */
 const STILL_MS = 200;
@@ -87,13 +89,15 @@ class ViewWatch {
     this.log = log;
   }
 
-  /** The virtualizer's scroll write, whose distance is the list's move and not the reader's. */
-  readonly scrollTo: typeof elementScroll = (offset, options, instance) => {
-    const element = instance.scrollElement;
-    const before = element instanceof Element ? element.scrollTop : 0;
-    elementScroll(offset, options, instance);
-    if (element instanceof Element) this.written += element.scrollTop - before;
-  };
+  /** The virtualizer's scroll write, noting its distance: the list's move and not the reader's. */
+  readonly writes =
+    (write: ScrollWrite): ScrollWrite =>
+    (offset, options, instance) => {
+      const element = instance.scrollElement;
+      const before = element instanceof Element ? element.scrollTop : 0;
+      write(offset, options, instance);
+      if (element instanceof Element) this.written += element.scrollTop - before;
+    };
 
   /** Notes which rows came with a commit, before the first row it had and after the last. */
   readonly rowsShown = (items: readonly ConversationItem[]): void => {
@@ -219,13 +223,13 @@ class ViewWatch {
 
 /**
  * Records the moves of the conversation's view that no reader made. `scroller` scrolls and `flow`
- * holds the mounted rows; the list scrolls through `scrollTo` and tells each commit's rows to
+ * holds the mounted rows; the list writes its scroll through `writes` and tells each commit's rows to
  * `rowsShown`.
  */
 export function useViewMoves(
   scroller: RefObject<HTMLElement | null>,
   flow: RefObject<HTMLElement | null>,
-): Pick<ViewWatch, "scrollTo" | "rowsShown"> {
+): Pick<ViewWatch, "writes" | "rowsShown"> {
   const log = useViewMoveLog();
   const [watch] = useState(() => new ViewWatch(log));
   useLayoutEffect(() => {

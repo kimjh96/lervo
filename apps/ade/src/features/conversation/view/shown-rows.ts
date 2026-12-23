@@ -1,10 +1,10 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
 import { itemsOver } from "../model/items-over";
 
 /**
- * The items a window shows. A row depends on the items before it: its spacing and speaker line on
+ * Where the items a window shows begin. A row depends on the items before it: its spacing and speaker line on
  * the one just before, and a turn's closing line on the turn's first message. So a window with
  * earlier history shows from its first whole turn, and keeps what comes before only as context.
  * The rows shown then never change when the page before them lands; they did, and their words
@@ -12,18 +12,13 @@ import { itemsOver } from "../model/items-over";
  * every item it holds: what the later page changes in its rows lands below the reader, and the
  * list keeps the reader's rows across the heights that change there (`useConversationList`).
  */
-export function useShownItems(window: {
-  items: readonly ConversationItem[];
-  hasEarlier: boolean;
-  hasLater: boolean;
-}) {
-  const behind = useMemo(() => {
-    if (!window.hasEarlier || window.items.length < 2) return 0;
-    const turn = window.items.findIndex((item, index) => index > 0 && item.kind === "user_message");
-    return turn === -1 ? 1 : turn;
-  }, [window.items, window.hasEarlier]);
-  const shown = useMemo(() => window.items.slice(behind), [window.items, behind]);
-  return { behind, shown };
+export function firstWholeTurn(window: {
+  readonly items: readonly ConversationItem[];
+  readonly hasEarlier: boolean;
+}): number {
+  if (!window.hasEarlier || window.items.length < 2) return 0;
+  const turn = window.items.findIndex((item, index) => index > 0 && item.kind === "user_message");
+  return turn === -1 ? 1 : turn;
 }
 
 /**

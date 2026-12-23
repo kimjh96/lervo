@@ -22,6 +22,7 @@ function twoRows(live = true) {
         (index) => ROWS[index]?.key ?? index,
         (index) => texts[index] ?? "",
         measureNow,
+        () => false,
       ),
     );
     return null;

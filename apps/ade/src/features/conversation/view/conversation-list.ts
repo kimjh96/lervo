@@ -1,10 +1,5 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import {
-  type elementScroll,
-  useVirtualizer,
-  type VirtualItem,
-  type Virtualizer,
-} from "@tanstack/react-virtual";
+import { useVirtualizer, type VirtualItem, type Virtualizer } from "@tanstack/react-virtual";
 import {
   type RefObject,
   useCallback,
@@ -15,16 +10,18 @@ import {
   useState,
 } from "react";
 
+import { distanceScroll } from "./distance-scroll";
 import { useDockRoom } from "./dock-room";
 import { judgeHeight } from "./first-height";
 import { measureNow, useGrowthInFrame } from "./growth-in-frame";
 import { END_PX, standsAtEnd } from "./live-end";
 import { useMeasuredAbove } from "./measure-above";
 import { useEdges } from "./page-edges";
+import { usePageLanding, type WaitingRow } from "./page-landing";
 import { estimatedRowHeight } from "./row-estimate";
 import { rowRoom } from "./row-marks";
 import { firstInFlow } from "./rows-to-mount";
-import { useShownItems } from "./shown-rows";
+import type { useViewMoves } from "./view-moves";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
 interface ShownWindow {
@@ -33,6 +30,9 @@ interface ShownWindow {
   readonly hasLater: boolean;
   readonly readBack?: boolean;
 }
+
+/** A row to mount: one of the virtualizer's, or one of a page that waits to land (`usePageLanding`). */
+type ListRow = Pick<VirtualItem, "key" | "index" | "start"> | WaitingRow;
 
 /** The key of the conversation's first row. */
 const FIRST_ROW = "first-row";
@@ -70,8 +70,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   continues: boolean;
   /** Whether the view around the list still arrives, so a list placed now fades with it alone. */
   arriving: boolean;
-  /** Writes the scroll, and notes how far, for the record of the view's moves. */
-  scrollTo: typeof elementScroll;
+  /** Notes how far each write moves the scroll, for the record of the view's moves. */
+  writes: ReturnType<typeof useViewMoves>["writes"];
   onLoadEarlier: () => void;
   onLoadLater: () => void;
   /**
@@ -85,8 +85,10 @@ export function useConversationList<W extends ShownWindow>(input: {
   behind: number;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   /** The rows to mount, and the index the rows in view flow from; those before are measured aside. */
-  rows: readonly VirtualItem[];
+  rows: readonly ListRow[];
   flowFrom: number;
+  /** Measures a row of a page that waits to land. */
+  measure: (node: HTMLElement | null) => void;
   /** Whether the view stands at the conversation's live end. */
   live: boolean;
   placed: "now" | "arrive" | null;
@@ -94,8 +96,12 @@ export function useConversationList<W extends ShownWindow>(input: {
   follow: (read: Promise<boolean>) => void;
 } {
   const { scroller, window } = input;
-  const { behind, shown } = useShownItems(window);
-  const startsConversation = !window.hasEarlier;
+  const [atEnd, setAtEnd] = useState(true);
+  const live = atEnd && !window.hasLater;
+  const shows = (at: number) => rowRoom(window.items, at, input.over, input.changes);
+  const landing = usePageLanding(window, live, shows);
+  const { behind, shown } = landing;
+  const startsConversation = !window.hasEarlier && behind === 0;
   const count = shown.length;
   // The conversation's first item keeps one key, so the session's copy of the first message
   // replaces the stand-in of work just sent in place instead of mounting its row again.
@@ -105,16 +111,19 @@ export function useConversationList<W extends ShownWindow>(input: {
     },
     [shown, startsConversation],
   );
-  const [atEnd, setAtEnd] = useState(true);
-  const live = atEnd && !window.hasLater;
   const endRoom = useDockRoom(input.dock, live);
+  const [scroll] = useState(() => {
+    const options = distanceScroll();
+    return { ...options, scrollToFn: input.writes(options.scrollToFn) };
+  });
   const growth = useGrowthInFrame(live);
   const above = useMeasuredAbove(
     live,
     count,
     getItemKey,
-    (index) => rowRoom(window.items, index + behind, input.over, input.changes),
+    (index) => shows(index + behind),
     (index) => measureNow(virtualizer, index),
+    (index) => landing.holds(index + behind),
   );
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
@@ -123,10 +132,10 @@ export function useConversationList<W extends ShownWindow>(input: {
     count,
     rangeExtractor: above.rangeExtractor,
     getScrollElement: () => scroller.current,
-    scrollToFn: input.scrollTo,
     estimateSize: (index) => {
       const item = shown[index];
-      return item === undefined ? 0 : estimatedRowHeight(item, input.over);
+      if (item === undefined) return 0;
+      return landing.heightOf(item.itemId) ?? estimatedRowHeight(item, input.over);
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,
@@ -134,10 +143,13 @@ export function useConversationList<W extends ShownWindow>(input: {
     paddingEnd: endRoom,
     anchorTo: "end",
     scrollEndThreshold: END_PX,
+    ...scroll,
     ...growth,
     measureElement: (element, entry, list) => {
       judgeHeight(list, element);
-      above.measured(list.indexFromElement(element));
+      const index = list.indexFromElement(element);
+      above.measured(index);
+      landing.taken(shown[index]?.itemId);
       return growth.measureElement(element, entry, list);
     },
   });
@@ -151,11 +163,21 @@ export function useConversationList<W extends ShownWindow>(input: {
   useLayoutEffect(() => {
     above.committed(settled ? virtualizer.itemSizeCache : null, virtualizer.getVirtualItems());
   });
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    landing.committed(
+      !virtualizer.isScrolling,
+      virtualizer.scrollOffset ?? 0,
+      element.clientHeight,
+    );
+  });
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
-  useEdges(scroller, virtualizer, input, window, settled);
-  const rows = virtualizer.getVirtualItems();
+  useEdges(scroller, virtualizer, input, window, settled && !landing.waits);
+  const rows = [...landing.rows, ...virtualizer.getVirtualItems()];
   const flowFrom = firstInFlow(virtualizer.range, OVERSCAN_ROWS);
-  return { shown, behind, virtualizer, rows, flowFrom, live, placed, follow };
+  const { measure } = landing;
+  return { shown, behind, virtualizer, rows, measure, flowFrom, live, placed, follow };
 }
 
 /**
