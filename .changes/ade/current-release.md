@@ -1,9 +1,8 @@
-<!-- lervo-release package="@lervo/ade" version="0.27.15" schema="1" -->
+<!-- lervo-release package="@lervo/ade" version="0.27.16" schema="1" -->
 
 Needs the Lervo CLI 0.105.2 or later.
 
 ## What's changed
 
-- An open conversation holds less graphics memory, since each message is drawn on its own instead of into one surface as wide as the window.
-- Changing conversations holds less graphics memory, since neither the conversation's pane nor its bottom fade is drawn as a picture as large as the window while the views cross.
-- Check the real app before installing while another app covers its window
+- A conversation that messages keep arriving in holds less graphics memory, since a new message no longer has the whole window drawn again and nothing is drawn around the window ahead of a scroll it never makes.
+- The window takes the session host's messages as data, so WebKit no longer keeps a script for each message and memory grows less.
