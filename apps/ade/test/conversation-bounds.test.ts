@@ -18,7 +18,8 @@ function host() {
   const listeners = new Set<(message: HostMessage) => void>();
   const port: SessionHost = {
     connection: "connected",
-    async request(message) {
+    async request(given) {
+      const message = typeof given === "function" ? given() : given;
       if (message.kind !== "conversation.range") throw new Error(message.kind);
       return {
         kind: "conversation.page",

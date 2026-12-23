@@ -60,8 +60,9 @@ function host() {
     connection: "connected",
     post: async () => undefined,
     send: async () => undefined,
-    request: (message: ClientMessage) =>
+    request: (build: () => ClientMessage) =>
       new Promise((resolve) => {
+        const message = typeof build === "function" ? build() : build;
         if (message.kind !== "conversation.range") return;
         asked.push(message);
         waiting.push(resolve);

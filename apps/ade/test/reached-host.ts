@@ -1,8 +1,8 @@
 import type { ShellMessage } from "../src/platform/session-host";
 
 /**
- * What the shell says once a connection's handshake is done, which makes the client connected. A
- * test's transport sends it as it connects, as the shell does before any host message.
+ * What the shell says once a connection's handshake is done; the client holds what it sends until
+ * then. A test's transport says it as it connects.
  */
 export const reachedHost: ShellMessage = {
   kind: "host.identified",

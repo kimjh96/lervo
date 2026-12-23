@@ -135,27 +135,41 @@ describe("the session-host client", () => {
     expect(fake.replaced()).toBe(1);
   });
 
-  it("is connected once the handshake names the session host, on every connection", async () => {
+  it("holds what is sent, in order, until the handshake names the session host", async () => {
     const fake = fakeTransport(0, false);
     const scheduler = manualScheduler();
     const client = new SessionHostClient(fake.transport, scheduler.schedule);
-    const seen: string[] = [];
-    client.onState((state) => seen.push(`${state} ${client.identity?.hostVersion}`));
+    const send = (sessionId: string) => client.send({ kind: "session.detach", sessionId });
+    // The version read as the message is built is this connection's, not the last one's.
+    const versioned = () =>
+      client.send(() => ({
+        kind: "session.detach",
+        sessionId: client.identity?.hostVersion ?? "none",
+      }));
+    const sentIds = () => fake.sent.map((message) => (message as { sessionId: string }).sessionId);
     client.start();
     await flush();
-    // The shell took the connect call, and nothing says yet which session host answers.
-    expect(client.connection).toBe("connecting");
-    await expect(client.send({ kind: "sessions.watch" })).rejects.toThrow(
-      "session_host_unavailable",
-    );
+    const first = [versioned(), send("second")];
+    await flush();
+    expect(sentIds()).toEqual([]);
     fake.emit({ ...reachedHost, hostVersion: "0.27.14" });
+    await Promise.all(first);
+    expect(sentIds()).toEqual(["0.27.14", "second"]);
+
     fake.emit({ kind: "host.disconnected" });
     scheduler.fire();
     await flush();
-    // Another session host may answer now, so the last one's identity must not stand for it.
-    expect(client.connection).toBe("reconnecting");
+    // This connection ends before its handshake: what it held fails and is never sent.
+    const lost = Promise.allSettled([send("lost"), send("lost too")]);
+    await flush();
+    fake.emit({ kind: "host.disconnected" });
+    expect((await lost).map((outcome) => outcome.status)).toEqual(["rejected", "rejected"]);
+    scheduler.fire();
+    await flush();
+    const last = versioned();
     fake.emit({ ...reachedHost, hostVersion: "0.27.12" });
-    expect(seen).toEqual(["connected 0.27.14", "reconnecting 0.27.14", "connected 0.27.12"]);
+    await last;
+    expect(sentIds()).toEqual(["0.27.14", "second", "0.27.12"]);
   });
 
   it("waits longer after each connection that ends before its handshake", async () => {

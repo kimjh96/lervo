@@ -37,7 +37,8 @@ function host(
       if (!runs(message.sessionId)) throw new RequestFailure("session_not_found");
       fake.attaches.push(message);
     },
-    async request(message: { sessionId: string }) {
+    async request(build: () => { sessionId: string }) {
+      const message = build();
       if (range !== undefined) return range();
       return runs(message.sessionId) ? page : { ...page, items: [said], stored: true };
     },
