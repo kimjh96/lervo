@@ -1,15 +1,14 @@
-<!-- lervo-release package="@lervo/cli" version="0.105.6" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.105.7" schema="1" -->
 
 ## What's changed
 
-- A commit is checked for the documents it affects without waiting for another process that writes the Lervo store, and finding a checkout no longer rereads every removed conversation workspace.
-- A commit's document check reads only the part of the relation web its paths touch, names the step that ran out of time, and clears a commit's miss once the turn end covers it.
-- A shell command that only reads is no longer held for the rules for editing. Lervo reads from the checkout which files a command wrote, brings the rules for them afterwards, and holds a commit until they have arrived.
-- Answer attention.read with what only a person can solve, so the application can show it
-- Before an automatic rollback, the host follower asks the previous CLI whether it reads every repository; if not, the failed release stays active and the status names the repositories and the next step.
-- Check document freshness for a turn that moves to another worktree, in the checkout it began in and the one it ends in, instead of recording the turn as unchecked.
-- Creating or claiming an assignment waits up to 3 seconds for a workforce lock another writer holds, instead of ending workforce_busy after eight quick tries.
-- Keep an answer Git or another process already gave when Lervo was blocked past that call's time limit, instead of reading it as empty
-- Keep the record of a commit Lervo could not check when one command switches branches and commits, in repositories without Lervo's commit hook.
-- Repository health no longer reports a lasting freshness gap for commit and turn-end document checks missed more than a day ago; it still counts them, keeps the gap for ranges no later check covers, and says when the last resident check could not finish
-- When an agent makes a work record wait for another record after a time or program wait it handed Lervo has ended, Lervo no longer calls the agent for the old end.
+- A workforce change waits at most 3 seconds in all for locks other writers hold, however often it rereads inputs another writer changed.
+- Keep a check that failed on a commit an agent pushed as that agent's lesson, with its reason and files, and bring it before the next edit of those files.
+- Keep a document freshness gap when a range the resident could not check was dropped for capacity, and say how many were dropped or that the number is unknown.
+- Keep the end of a wait an agent handed Lervo until a call tells it, so a later result beside an open step no longer hides it
+- lervo terminal coverage and terminal budget read only the runs of the turns they show instead of verifying and reading the whole event history
+- lervo terminal coverage shows, for each turn, which owner rules reached the agent and which the agent said it applied, each with its evidence, or unknown with the reason.
+- Repository watches notice the first file put into an empty or just-created directory, instead of missing it until another change in the checkout.
+- The knowledge resident reads the repository once each time its watch arms, so a change made while the watch was down or before it first started is no longer left until the next edit.
+- Tool hooks check the event writer coordinate against its own schema version only, so each read no longer grows with every new version.
+- Tool hooks no longer slow down with every memory kept: a memory's path is compiled into a pattern only when it can match the call's path.
