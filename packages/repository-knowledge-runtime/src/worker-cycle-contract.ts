@@ -86,9 +86,10 @@ export type KnowledgeWorkerCycleOutcome =
       /** The step after convergence, which applies edits; `yielded` while convergence has work. */
       freshness?: DocumentFreshnessCycleResult;
       /**
-       * Every third cycle's step before the other stages, which applies nothing; absent on the
-       * others and when it did not finish. It is kept apart from `freshness`: while a backlog held convergence open, each
-       * line said only `yielded`, although preparation had checked the repository.
+       * Every third cycle's step before the other stages, which applies only in the store view;
+       * absent on the others and when it did not finish. It is kept apart from `freshness`: while a
+       * backlog held convergence open, each line said only `yielded`, although preparation had
+       * checked the repository.
        */
       freshnessPreparation?: DocumentFreshnessCycleResult;
       ownerTurns?: OwnerTurnCaptureWorkResult;

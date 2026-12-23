@@ -550,7 +550,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/documents/0367-bound-human-readme-normalization-to-package-guide.md
 # sha256:cba428ecf27cec7df007223c63d13f96de118e5ae74b180ad6d8a71dbb6914f9
 /docs/decisions/knowledge/documents/0457-degrade-knowledge-intake-per-file-and-consolidate-documents.md
-# sha256:23da1ffba7fcdb82e71bdc02c7bcfff0b674beb8269bc4af6677a14c51ff0175
+# sha256:369115ee92f9344cd911c2e2627274fcb97099f2ac7b14912e697ea863bd9b23
 /docs/decisions/knowledge/documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md
 # sha256:ad64305c3de1c727459d05bccba0530cf03e1c38ad889e6497eda476e819d960
 /docs/decisions/knowledge/documents/0464-report-document-drift-and-historical-documents.md

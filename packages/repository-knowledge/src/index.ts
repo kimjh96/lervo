@@ -227,7 +227,7 @@ export {
 } from "./document-freshness-response.js";
 export {
   documentFreshnessAutoApplicableHunks,
-  documentFreshnessProposableHunks,
+  documentFreshnessProposedCandidate,
   documentFreshnessUserOwnedChange,
 } from "./document-freshness-candidate-state.js";
 export {

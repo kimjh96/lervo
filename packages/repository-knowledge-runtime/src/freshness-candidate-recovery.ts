@@ -1,6 +1,7 @@
 import {
   documentFreshnessCandidateNeedsRegeneration,
   documentFreshnessHeldStates,
+  documentFreshnessProposedCandidate,
   documentFreshnessUserOwnedChange,
   sha256,
   type DocumentFreshnessCandidateV1,
@@ -12,6 +13,7 @@ import { freshnessDependenciesCurrent } from "./freshness-dependencies.js";
 import { supersedeFreshnessCandidate } from "./freshness-apply.js";
 import { applyVerifiedFreshness } from "./freshness-auto-apply.js";
 import { retireRecordFreshnessWork } from "./freshness-record-retirement.js";
+import { freshnessUserOwnedBytes } from "./freshness-user-owned-bytes.js";
 
 /**
  * Technical invalidation preserves old evidence and never creates approval or an owner hold. A
@@ -24,7 +26,13 @@ export async function recoverFreshnessCandidates(
   candidates: DocumentFreshnessCandidateV1[],
 ): Promise<DocumentFreshnessCandidateV1[]> {
   const result = [];
-  for (const candidate of await retireRecordFreshnessWork(context, candidates)) {
+  // A suggestion an earlier version left in a store view is reopened: its bytes are proposed there.
+  const { userOwnedBytes } = await freshnessUserOwnedBytes(context.storage.paths.repositoryRoot);
+  for (const stored of await retireRecordFreshnessWork(context, candidates)) {
+    const candidate =
+      userOwnedBytes === "proposed" ? documentFreshnessProposedCandidate(stored) : stored;
+    if (candidate !== stored)
+      await writeFreshnessCandidate(context.storage.paths.repositoryRoot, candidate);
     if (documentFreshnessCandidateNeedsRegeneration(candidate)) {
       const next: DocumentFreshnessCandidateV1 = {
         ...candidate,
