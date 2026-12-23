@@ -48,6 +48,7 @@ export interface DocumentFreshnessCandidateInput {
   source: Uint8Array;
   currentHash: string;
   documentOwnership: DocumentFreshnessOwnership;
+  userOwnedBytes?: DocumentFreshnessCandidateV1["userOwnedBytes"];
   /** Null when the provider response failed the response contract. */
   proposal: DocumentFreshnessProposal | null;
   evidence: readonly DocumentFreshnessEvidenceItem[];
@@ -69,6 +70,7 @@ function baseCandidate(
     findingDigest: input.finding.findingDigest,
     bundleHash: input.bundleHash,
     documentPath: input.finding.documentPath,
+    ...(input.userOwnedBytes === undefined ? {} : { userOwnedBytes: input.userOwnedBytes }),
     sourceHash: sha256(input.source),
     priorityClass: input.priorityClass,
     operation: input.proposal?.operation ?? "edit",
@@ -220,8 +222,8 @@ function editCandidate(
   return finish({
     ...candidate,
     afterHash: sha256(output),
-    // AGENTS.md invariant 5: user-owned hunks stay a suggestion; managed hunks may still apply.
-    state: documentFreshnessVerifiedState(hunks, crossCheck),
+    // AGENTS.md invariant 5: in a checkout user-owned hunks stay a suggestion; managed ones may apply.
+    state: documentFreshnessVerifiedState(candidate),
     pendingHunkIds: hunks.map((hunk) => hunk.hunkId),
   });
 }
@@ -296,8 +298,8 @@ function archiveCandidate(
     ...candidate,
     afterHash: sha256(applied.targetContent),
     // ADR-0561: the archive and its inbound link rewrites wait for two agreeing cross-checks; an
-    // archive that writes user-owned bytes stays a suggestion (AGENTS.md invariant 5).
-    state: documentFreshnessUserOwnedChange({ operation: "archive", hunks: [], archive: plan })
+    // archive that writes user-owned bytes stays a suggestion in a checkout (AGENTS.md invariant 5).
+    state: documentFreshnessUserOwnedChange(candidate)
       ? "suggested"
       : crossCheckRequired
         ? "verified_pending_cross_check"

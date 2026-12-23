@@ -1,6 +1,7 @@
 import type { DocumentFreshnessEvidenceItem } from "./document-freshness-candidate.js";
 import {
   documentFreshnessCandidateRequiredAgreements,
+  documentFreshnessHunkStaysSuggestion,
   documentFreshnessUserOwnedChange,
   documentFreshnessVerifiedState,
 } from "./document-freshness-candidate-state.js";
@@ -83,18 +84,21 @@ export function boundedDocumentFreshnessUtf8(
 export function documentFreshnessCandidateNeedsCrossCheck(
   candidate: Pick<
     DocumentFreshnessCandidateV1,
-    "operation" | "hunks" | "state" | "crossCheck" | "archive"
+    "operation" | "hunks" | "state" | "crossCheck" | "archive" | "userOwnedBytes"
   >,
 ): boolean {
   return (
     candidate.crossCheck === "unavailable" &&
     (candidate.state === "verified" || candidate.state === "verified_pending_cross_check") &&
-    // AGENTS.md invariant 5: user-owned bytes are never applied, so they need no cross-check.
+    // AGENTS.md invariant 5: a hunk that stays a suggestion is never applied, so it needs no check.
     ((candidate.operation === "archive" &&
       candidate.archive !== null &&
       !documentFreshnessUserOwnedChange(candidate)) ||
       (candidate.operation === "edit" &&
-        candidate.hunks.some((hunk) => hunk.crossCheckRequired && hunk.ownership !== "user_owned")))
+        candidate.hunks.some(
+          (hunk) =>
+            hunk.crossCheckRequired && !documentFreshnessHunkStaysSuggestion(candidate, hunk),
+        )))
   );
 }
 
@@ -284,9 +288,9 @@ export function settleDocumentFreshnessCrossCheck(
   const pending = new Set(candidate.pendingHunkIds);
   return {
     ...settled,
-    state: documentFreshnessVerifiedState(
-      candidate.hunks.filter((hunk) => pending.has(hunk.hunkId)),
-      outcome,
-    ),
+    state: documentFreshnessVerifiedState({
+      ...settled,
+      hunks: candidate.hunks.filter((hunk) => pending.has(hunk.hunkId)),
+    }),
   };
 }

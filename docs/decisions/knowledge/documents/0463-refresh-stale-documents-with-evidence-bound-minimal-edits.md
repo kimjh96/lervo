@@ -7,6 +7,7 @@ Amends: [ADR-0023](0023-evidence-based-document-staleness.md), [ADR-0457](0457-d
 Amended by: [ADR-0557](freshness/0557-cross-check-freshness-candidates-in-an-independent-no-capability-session.md) (Tier 0 in an independent no-capability session), [ADR-0580](../maintenance/0580-let-a-resident-with-parked-work-back-off.md) (a pending no-change review reopens the stage only when the day's budget can pay for it)
 Superseded in part by: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (owner authority, apply, and attention)
 Amended by: [ADR-0535](../../execution/applications/0535-project-core-health-with-actor-owned-attention.md), [ADR-0558](freshness/0558-treat-never-tracked-path-mentions-as-not-removed.md), [ADR-0562](../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0631](links/0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md), [ADR-0716](freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md), [ADR-0751](freshness/0751-bound-a-freshness-request-by-its-token-budget-before-the-call.md)
+Amended by: [ADR-0909](freshness/0909-apply-freshness-edits-in-the-store-view-beside-queued-convergence.md) (a verified edit applies in the store view beside queued convergence)
 Part of: [ADR-0452 open collaboration platform](../../foundation/0452-open-collaboration-by-default-with-authority-at-consequential-effects.md)
 Contract: [Document freshness specification](../../../specifications/knowledge/document-freshness.md)
 

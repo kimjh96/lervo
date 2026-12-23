@@ -2,7 +2,6 @@ import { documentFreshnessRequiredAgreements } from "./document-freshness-classi
 import type {
   DocumentFreshnessCandidateState,
   DocumentFreshnessCandidateV1,
-  DocumentFreshnessCrossCheck,
   DocumentFreshnessHunk,
 } from "./document-freshness-contract.js";
 
@@ -12,10 +11,23 @@ import type {
  * candidate recorded the agreement its required number of independent checks produced.
  */
 
-function autoApplicable(hunk: DocumentFreshnessHunk, crossCheck: DocumentFreshnessCrossCheck) {
-  // AGENTS.md invariant 5: user-owned bytes are never applied automatically.
-  if (hunk.ownership === "user_owned") return false;
-  return !hunk.crossCheckRequired || crossCheck === "agreement";
+/**
+ * AGENTS.md invariant 5: whether Lervo leaves the hunk to its owner. User-owned bytes are never
+ * applied in a checkout; in a knowledge store view they are only proposed (ADR-0687).
+ */
+export function documentFreshnessHunkStaysSuggestion(
+  candidate: Pick<DocumentFreshnessCandidateV1, "userOwnedBytes">,
+  hunk: Pick<DocumentFreshnessHunk, "ownership">,
+): boolean {
+  return hunk.ownership === "user_owned" && candidate.userOwnedBytes !== "proposed";
+}
+
+function autoApplicable(
+  candidate: Pick<DocumentFreshnessCandidateV1, "crossCheck" | "userOwnedBytes">,
+  hunk: DocumentFreshnessHunk,
+): boolean {
+  if (documentFreshnessHunkStaysSuggestion(candidate, hunk)) return false;
+  return !hunk.crossCheckRequired || candidate.crossCheck === "agreement";
 }
 
 /**
@@ -39,15 +51,17 @@ function insertOnlyReverseHeader(
  * documents, counts; so does an edit whose pending hunks are all user-owned. Lervo keeps such a
  * candidate as a suggestion (`suggested`) and never applies it. An edit that mixes Lervo-managed and
  * user-owned hunks applies the managed hunks and leaves the user-owned ones as the suggestion.
+ * A candidate whose user-owned bytes are proposed has no such remainder.
  */
 export function documentFreshnessUserOwnedChange(
   candidate: Pick<
     DocumentFreshnessCandidateV1,
-    "operation" | "hunks" | "archive" | "mechanical"
+    "operation" | "hunks" | "archive" | "mechanical" | "userOwnedBytes"
   > & {
     pendingHunkIds?: readonly string[];
   },
 ): boolean {
+  if (candidate.userOwnedBytes === "proposed") return false;
   if (candidate.operation === "archive")
     return (
       candidate.archive === null ||
@@ -69,31 +83,14 @@ export function documentFreshnessUserOwnedChange(
 export function documentFreshnessAutoApplicableHunks(
   candidate: Pick<
     DocumentFreshnessCandidateV1,
-    "hunks" | "crossCheck" | "pendingHunkIds" | "mechanical"
+    "hunks" | "crossCheck" | "pendingHunkIds" | "mechanical" | "userOwnedBytes"
   >,
 ): DocumentFreshnessHunk[] {
   const pending = new Set(candidate.pendingHunkIds);
   return candidate.hunks.filter(
     (hunk) =>
       pending.has(hunk.hunkId) &&
-      (autoApplicable(hunk, candidate.crossCheck) || insertOnlyReverseHeader(candidate, hunk)),
-  );
-}
-
-/**
- * Under store authority (ADR-0687), the pending hunks freshness applies in its convergence view:
- * there an applied hunk only becomes a document proposal, which a person applies in a pull request,
- * so user-owned bytes are proposed like any other. A hunk that needs a cross-check still waits for
- * its agreement.
- */
-export function documentFreshnessProposableHunks(
-  candidate: Pick<DocumentFreshnessCandidateV1, "hunks" | "crossCheck" | "pendingHunkIds">,
-): DocumentFreshnessHunk[] {
-  const pending = new Set(candidate.pendingHunkIds);
-  return candidate.hunks.filter(
-    (hunk) =>
-      pending.has(hunk.hunkId) &&
-      (!hunk.crossCheckRequired || candidate.crossCheck === "agreement"),
+      (autoApplicable(candidate, hunk) || insertOnlyReverseHeader(candidate, hunk)),
   );
 }
 
@@ -102,14 +99,45 @@ export function documentFreshnessProposableHunks(
  * Without agreement, a hunk that requires the cross-check waits for Lervo's retried call.
  */
 export function documentFreshnessVerifiedState(
-  hunks: readonly DocumentFreshnessHunk[],
-  crossCheck: DocumentFreshnessCrossCheck,
+  candidate: Pick<DocumentFreshnessCandidateV1, "hunks" | "crossCheck" | "userOwnedBytes">,
 ): DocumentFreshnessCandidateState {
-  if (hunks.some((hunk) => autoApplicable(hunk, crossCheck))) return "verified";
+  const { hunks } = candidate;
+  if (hunks.some((hunk) => autoApplicable(candidate, hunk))) return "verified";
   // AGENTS.md invariant 5: only user-owned hunks remain, so the candidate is a suggestion.
-  return hunks.length > 0 && hunks.every((hunk) => hunk.ownership === "user_owned")
+  return hunks.length > 0 &&
+    hunks.every((hunk) => documentFreshnessHunkStaysSuggestion(candidate, hunk))
     ? "suggested"
     : "verified_pending_cross_check";
+}
+
+const REOPENED_STATES: ReadonlySet<DocumentFreshnessCandidateState> = new Set([
+  "generated",
+  "verified",
+  "verified_pending_cross_check",
+  "suggested",
+  "partially_applied",
+]);
+
+/**
+ * An open candidate stored in a knowledge store view before its user-owned bytes were proposed
+ * there. A suggestion is no longer its end: it applies when nothing needs a cross-check, and
+ * otherwise waits for one; one that was never checked kept no check input, so recovery drafts it
+ * again (`documentFreshnessCandidateNeedsRegeneration`). Any other candidate is returned unchanged.
+ */
+export function documentFreshnessProposedCandidate(
+  candidate: DocumentFreshnessCandidateV1,
+): DocumentFreshnessCandidateV1 {
+  if (candidate.userOwnedBytes === "proposed" || !REOPENED_STATES.has(candidate.state))
+    return candidate;
+  const proposed = { ...candidate, userOwnedBytes: "proposed" as const };
+  if (candidate.state !== "suggested") return proposed;
+  return {
+    ...proposed,
+    state:
+      candidate.operation === "edit"
+        ? documentFreshnessVerifiedState(proposed)
+        : "verified_pending_cross_check",
+  };
 }
 
 /**

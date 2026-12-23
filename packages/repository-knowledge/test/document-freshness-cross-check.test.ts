@@ -296,6 +296,19 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
     );
   });
 
+  it("proposes a user-owned hunk only after its agreement where its bytes are proposed", () => {
+    const proposed = { ...candidate([userStatement]), userOwnedBytes: "proposed" as const };
+    expect(documentFreshnessUserOwnedChange(proposed)).toBe(false);
+    expect(
+      documentFreshnessAutoApplicableHunks({ ...proposed, crossCheck: "unavailable" }),
+    ).toEqual([]);
+    expect(
+      documentFreshnessAutoApplicableHunks({ ...proposed, crossCheck: "agreement" }).map(
+        (item) => item.hunkId,
+      ),
+    ).toEqual([userStatement.hunkId]);
+  });
+
   it("needs two independent agreements for a Lervo-managed safety hunk", () => {
     for (const required of [hunk({ changeClass: "safety_or_policy" })]) {
       const first = settleDocumentFreshnessCrossCheck(candidate([required]), {
