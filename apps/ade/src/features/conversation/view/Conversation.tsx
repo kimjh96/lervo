@@ -91,6 +91,8 @@ function ConversationRow(props: {
   item: ConversationItem;
   /** The row's index in the virtual list. */
   at: number;
+  /** Whether the row is mounted only to be measured, out of the flow of those in view. */
+  aside: boolean;
   measure: (node: HTMLDivElement | null) => void;
   marks: RowMarks | undefined;
   arrived: boolean;
@@ -107,6 +109,7 @@ function ConversationRow(props: {
       data-index={props.at}
       {...props.marks}
       className={styles.row}
+      data-aside={props.aside || undefined}
       arrived={props.arrived}
     >
       <RowItem item={props.item} over={props.over} room={props.room} history={props.history} />
@@ -201,7 +204,7 @@ export function Conversation(props: {
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
   const over = useOver(window.items);
-  const { shown, behind, virtualizer, live, placed, follow } = useConversationList({
+  const { shown, behind, virtualizer, rows, flowFrom, live, placed, follow } = useConversationList({
     scroller,
     window,
     over,
@@ -224,7 +227,6 @@ export function Conversation(props: {
     const index = shown.findIndex((item) => item.itemId === itemId);
     if (index !== -1) virtualizer.scrollToIndex(index, { align: "center" });
   });
-  const rows = virtualizer.getVirtualItems();
 
   return (
     <Questions view={questions}>
@@ -245,10 +247,14 @@ export function Conversation(props: {
             style={{ height: virtualizer.getTotalSize() }}
           >
             <EarlierFailureLine ref={earlier} window={window} onRetry={props.onRetryEarlier} />
-            {/* The mounted rows lie in one flow that starts where the first of them does, so each
-                keeps its place under the one before it in the frame that one changes height. They
+            {/* The rows around the view lie in one flow that starts where the first of them does, so
+                each keeps its place under the one before it in the frame that one changes height.
+                Rows above, mounted only to be measured, are laid aside (`.row[data-aside]`). They
                 are placed by layout, never by a transform, which kept memory (`.list`). */}
-            <div className={styles.rows} style={{ insetBlockStart: rows[0]?.start ?? 0 }}>
+            <div
+              className={styles.rows}
+              style={{ insetBlockStart: rows.find(({ index }) => index >= flowFrom)?.start ?? 0 }}
+            >
               <ListPaces value={paces}>
                 {rows.map((row) => {
                   const item = shown[row.index];
@@ -258,6 +264,7 @@ export function Conversation(props: {
                       key={row.key}
                       item={item}
                       at={row.index}
+                      aside={row.index < flowFrom}
                       measure={virtualizer.measureElement}
                       marks={rowMarks(window.items, row.index + behind, over)}
                       arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}

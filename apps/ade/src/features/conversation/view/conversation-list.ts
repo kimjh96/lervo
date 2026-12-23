@@ -1,5 +1,5 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { defaultRangeExtractor, useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
+import { useVirtualizer, type VirtualItem, type Virtualizer } from "@tanstack/react-virtual";
 import {
   type RefObject,
   useCallback,
@@ -12,10 +12,12 @@ import {
 
 import { grownEdges } from "../model/grown-edges";
 import { useDockRoom } from "./dock-room";
+import { judgeHeight } from "./first-height";
 import { useGrowthInFrame } from "./growth-in-frame";
 import { END_PX, standsAtEnd } from "./live-end";
+import { useMeasuredAbove } from "./measure-above";
 import { estimatedRowHeight } from "./row-estimate";
-import { withUnmeasuredAbove } from "./rows-to-mount";
+import { firstInFlow } from "./rows-to-mount";
 import { useShownItems } from "./shown-rows";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
@@ -74,6 +76,9 @@ export function useConversationList<W extends ShownWindow>(input: {
   shown: readonly ConversationItem[];
   behind: number;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
+  /** The rows to mount, and the index the rows in view flow from; those before are measured aside. */
+  rows: readonly VirtualItem[];
+  flowFrom: number;
   /** Whether the view stands at the conversation's live end. */
   live: boolean;
   placed: "now" | "arrive" | null;
@@ -96,19 +101,13 @@ export function useConversationList<W extends ShownWindow>(input: {
   const live = atEnd && !window.hasLater;
   const endRoom = useDockRoom(input.dock, live);
   const growth = useGrowthInFrame(live);
-  /** The heights of the rows measured so far, once the list has settled at its end. */
-  const measured = useRef<ReadonlyMap<unknown, number> | null>(null);
+  const { rangeExtractor, committed } = useMeasuredAbove(live, count, getItemKey);
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer<HTMLDivElement, Element>({
     count,
-    rangeExtractor: (range) => {
-      const heights = measured.current;
-      return heights === null
-        ? defaultRangeExtractor(range)
-        : withUnmeasuredAbove(range, (index) => heights.has(getItemKey(index)));
-    },
+    rangeExtractor,
     getScrollElement: () => scroller.current,
     estimateSize: (index) => {
       const item = shown[index];
@@ -121,6 +120,10 @@ export function useConversationList<W extends ShownWindow>(input: {
     anchorTo: "end",
     scrollEndThreshold: END_PX,
     ...growth,
+    measureElement: (element, entry, list) => {
+      judgeHeight(list, element);
+      return growth.measureElement(element, entry, list);
+    },
   });
   const standsAt = useEffectEvent((atLive: boolean) => input.onLiveEnd(atLive));
   const readBack = window.readBack === true;
@@ -130,11 +133,13 @@ export function useConversationList<W extends ShownWindow>(input: {
   const follow = useJump(virtualizer, window.hasLater, setAtEnd);
   const settled = useEndInView(scroller, virtualizer, !window.hasLater, shown, endRoom, setAtEnd);
   useLayoutEffect(() => {
-    measured.current = settled ? virtualizer.itemSizeCache : null;
+    committed(settled ? virtualizer.itemSizeCache : null);
   });
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
   useEdges(scroller, virtualizer, input, window, settled);
-  return { shown, behind, virtualizer, live, placed, follow };
+  const rows = virtualizer.getVirtualItems();
+  const flowFrom = firstInFlow(virtualizer.range, OVERSCAN_ROWS);
+  return { shown, behind, virtualizer, rows, flowFrom, live, placed, follow };
 }
 
 /**

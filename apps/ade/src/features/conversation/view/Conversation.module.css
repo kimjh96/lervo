@@ -128,6 +128,16 @@
   box-sizing: border-box;
 }
 
+/* A row above the view that is mounted only to be measured. It ends where the rows in view start and
+   reaches up from there, so its height moves none of them and never lengthens the list. While the
+   wheel runs, the virtualizer places a height a frame after it is laid out: in the flow, it moved
+   the rows in view for that frame (pli_e67cf4bc). */
+.row[data-aside] {
+  position: absolute;
+  inset-block-end: 100%;
+  visibility: hidden;
+}
+
 /* An agent's words, another session's message, which is its sender's (pli_2d319229), a question's
    quiet line under the words that ask it (approved mockup "B", pli_bfbc69c6), and a run of tool
    lines sit closer to what comes before them. */

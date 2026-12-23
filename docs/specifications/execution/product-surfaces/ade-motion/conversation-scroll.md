@@ -7,7 +7,7 @@ Part of [ADE motion](../ade-motion.md), "Following the stream". It records how t
 
 ## Decision
 
-The conversation list is a virtual list in reading order from the top, and the virtualizer's own chat settings keep the reader's place: `anchorTo: "end"` and `scrollEndThreshold`. The interface adds no correction of its own. Besides the virtualizer, the scroll is written for a reader's action, and to go to the end when the rows, their measured length, the view's height, or the dock's room change while the view stands at the live end (`useEndInView`). The list no longer uses the virtualizer's `followOnAppend`, which knows only a new last row (pli_108b245e).
+The conversation list is a virtual list in reading order from the top, and the virtualizer's own chat settings keep the reader's place: `anchorTo: "end"` and `scrollEndThreshold`. The interface adds no correction of its own. It tells the virtualizer one thing about them: from where a row's first height moves the reader's place (`first-height.ts`). Besides the virtualizer, the scroll is written for a reader's action, and to go to the end when the rows, their measured length, the view's height, or the dock's room change while the view stands at the live end (`useEndInView`). The list no longer uses the virtualizer's `followOnAppend`, which knows only a new last row (pli_108b245e).
 
 The list before this one, merged as #2001, was laid out from its end (`column-reverse`) and turned the virtualizer's place keeping off. The owner rejected its preview (`a9369d69c`) on 2026-12-22: it still jumped, while the reference chat list they had given (`RoomMessageList.tsx`) did not when they tried it. That list had been described as the same as the reference without a comparison of the settings. The reference leaves the virtualizer's place keeping on. "Do not correct" ruled out the interface's own added code, not the library's default behavior (pli_50a93aec).
 
@@ -138,9 +138,9 @@ In one run of each with rows as layers, 150 seconds of messages stayed between 2
 
 ## The mechanism
 
-- **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, placed by layout (`inset-block-start`) where the first of them starts, inside a box as tall as every row. They are never placed by a transform ([What the whole list as a layer costs](#what-the-whole-list-as-a-layer-costs)).
+- **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, placed by layout (`inset-block-start`) where the first of them starts, inside a box as tall as every row. Rows mounted above them only to be measured lie aside, hidden and out of that flow (`data-aside`, `firstInFlow`), so they displace nothing in view. No row is placed by a transform ([What the whole list as a layer costs](#what-the-whole-list-as-a-layer-costs)).
 - **An opening list** is hidden until every row in view is measured and the view stands at the end (`showsItsEnd`, `useEndInView`), whether or not a reply is growing. The view that holds it then fades in, unless it continues a view already shown, and the edges start to ask for pages.
-- **Above the reader**, a row that is measured or an earlier page that lands is kept from moving the row being read by the virtualizer (`anchorTo: "end"`).
+- **Above the reader**, a row that is measured or an earlier page that lands is kept from moving the row being read by the virtualizer (`anchorTo: "end"`). A row's first height counts as above the reader when the row starts above the lower edge of the room over the first row (`judgeHeight`); any later height keeps the virtualizer's own rule.
 - **At the live end**, within 4 px of it (`END_PX`), the list goes to the end itself in the commit that changes its rows, wherever a row joins, its measured length, or the room the dock covers, which is its end padding (`useDockRoom`, `useEndInView`). It is judged by where the element stood just before that commit, not by the last scroll event. "Jump to latest" shows by the same judgment, so rows that grow never bring it. A row that grows there is laid out in the frame that measures it (`useGrowthInFrame`).
 - **Below the reader**, a row that grows, is measured, or arrives moves nothing in view, because the layout runs from the top.
 - **A view that is resized** at the live end stays there: the browser keeps the view's top, so the list goes to the end in the frame of the resize (`useEndInView`).
@@ -158,7 +158,8 @@ These are limits, stated so a reader can test them. None has a correction of the
 2. A line opened or closed at the live end moves by its details' height, 98 px in the measured case. Kept in place, its details would open behind the dock.
 3. The frame an earlier page lands in is longer, because it lays out the whole page (below). A page of 100 items took a median of 27 ms in Playwright's WebKit instead of 20 to 21 ms, and 29 ms at most instead of 27 ms (two rounds of 12 openings each, 16 lines of code in every reply). With bulleted replies the median was 30 to 31 ms and the longest frame 38 ms, over the 33 ms budget. In review, in the same engine, the frame a page of long replies landed in took 70 to 88 ms instead of 26 to 30 ms, one such frame a run (`f06dffcd3`). In review's real-window captures of `244dc6345`, layouts stood 12 to 35 ms apart as 32 pages landed, in 5 runs. That is the time between two layouts, not the cost of one frame, and which of those pages held long replies was not recorded.
 4. A view that starts for another session's items starts from the live end, with its message box mounted again: a reader who scrolled up in the rows a stopped session saved, or who typed in the message box, finds the view at the end and the message box without focus. Its draft stays (`draftKey`).
-5. The window grows past `MAX_WINDOW_ITEMS` while the reader reads earlier pages, bounded by the conversation's length, and drops back to the bound at the live end.
+5. A reader who starts to wheel before the rows of a window just opened are measured, about 2.5 s for 600, and wheels to the very top without a pause of 150 ms, is pulled back there once: 239 px in the app's font and 61 to 100 px in Verdana. The list before `c56bbf13e` does the same (239 and 61 px). A pause of 150 ms anywhere on the way lets the correction be written unseen.
+6. The window grows past `MAX_WINDOW_ITEMS` while the reader reads earlier pages, bounded by the conversation's length, and drops back to the bound at the live end.
 
 ## Earlier pages are measured as they land
 
@@ -166,7 +167,25 @@ A row taller or shorter than its estimate moves the rows below it when it is fir
 
 The same write can do worse. In review's real-window captures of `390967f84`, which lacks this change, a sum of -854 px was written while the wheel turned in 2 of 3 runs (the third could not be judged). In one, `scrollTop` then stayed at 763 px for 40 s of wheeling, with the top 512 px of the view blank, until the next page landed (pli_272c5b0c). The record shows the write and the stop in one frame. That WebKit's painted place and `scrollTop` parted there is inferred. Whether the list on main can stop so is not known; it makes the same write.
 
-So the list mounts every row above the view from the first one not yet measured (`withUnmeasuredAbove`). The rows of a landed page are measured in the frame it lands in, and unmount in the same frame, so none paints. No correction is left for the way up. In Playwright's WebKit, wheeling without a pause through three pages that each landed 400 ms late, the rows went back 4 times in each of 6 runs before (121 px at most), and never in 6 runs after: 3 in the app's font and 3 in Verdana each time. In review's real-window captures of `244dc6345`, which has this change, one run in light and two in dark showed no pull-back, no stop, and no blank taller than 120 px.
+So the list measures the rows above the view before the reader comes to them (`useMeasuredAbove`):
+
+- **Away from the live end**, the rows of a page that lands are measured in the frame it lands in, and unmount in the same frame, so none paints.
+- **At the live end**, what lands can be a whole window: the one a conversation opens with, or the pages of every agent in a room. Those rows wait, and four are measured in each frame (`ROWS_A_FRAME`), the nearest to the view first. Rows still waiting when the reader leaves the end keep that pace.
+
+In Playwright's WebKit, wheeling without a pause through three pages that each landed 400 ms late, the rows went back 4 times in each of 6 runs before (121 px at most), and never in 6 runs after: 3 in the app's font and 3 in Verdana each time. In review's real-window captures of `244dc6345`, which has this change, one run in light and two in dark showed no pull-back, no stop, and no blank taller than 120 px.
+
+**A window measured in one frame held it.** The first version (`c56bbf13e`) measured the window a conversation opens with in one frame too, and the cost grew faster than the rows did (pli_e67cf4bc). The longest gap between two frames while a conversation opened, in Playwright's WebKit, 3 runs of each, and 11 at 600 for the first and last columns:
+
+| Messages | Before any of this (`01709e823`) | All in one frame (`c56bbf13e`) | Four a frame |
+| -------- | -------------------------------- | ------------------------------ | ------------ |
+| 100      | 18 to 21 ms                      | 23 to 27 ms                    | 18 ms        |
+| 400      | 18 to 25 ms                      | 163 to 240 ms                  | 19 to 23 ms  |
+| 600      | 18 to 28 ms                      | 348 to 355 ms                  | 18 to 28 ms  |
+| 1,000    | 22 to 26 ms                      | 1,014 to 1,050 ms              | 18 to 26 ms  |
+
+A window holds 600 at most at the live end (`MAX_WINDOW_ITEMS`). It was not measured in the installed app.
+
+**A short last row went uncorrected.** A reader who waits at the very top for a page has the room above the first row there. The page lands above that row, so its last row, when shorter than the room, starts inside the view. The virtualizer corrects a first height only for a row that starts above the view's top, so the error of that row's estimate moved the rows being read against the wheel: 16 px once in a real window, and 10 px in 14 of 14 runs in review (pli_67f729ff). Main does the same. The first height now counts from the room's lower edge, where the reader's rows begin (`judgeHeight`). With pages that end with a one-line reply, the rows went back at both landings in 4 of 4 runs before and in 0 of 10 after, half of them in Verdana.
 
 A closer estimate is not the fix. One was tried and removed on 2026-12-23: it repeated the style sheets' sizes, the shapes of Markdown, and WebKit's line breaking in a second place, took five commits to follow them, and missed again with another font.
 
@@ -176,8 +195,14 @@ A closer estimate is not the fix. One was tried and removed on 2026-12-23: it re
 
 It opens a conversation in the app's own pane too, with a first window that lands before the wait is named and after. It fails when "Opening the conversation" stays over the messages, when "Jump to latest" shows in any frame, when the newest row is more than 1 px from its place in a frame that shows the list, or when an earlier page is asked for (`opening-checks.mjs`). The list of `b1dd4e556` fails it.
 
-It reads back through a history too: it wheels up without a pause through pages that land late, in the app's font and in Verdana, and fails when a row goes back up more than 1 px between two painted frames (`reading-checks.mjs`). The list of `aa642a150` fails it in both.
+It reads back through a history too: it wheels up without a pause through pages that land late, through such pages that end with a one-line reply, and through a full window whose rows are measured, each in the app's font and in Verdana. It fails when a row goes back up more than 1 px between two painted frames (`reading-checks.mjs`). The list of `aa642a150` fails the first in both fonts, and the list of `c56bbf13e` the second.
+
+It opens a full window, and joins the pages of five agents, and fails when one task mounts more than 60 rows, when any row is never mounted, or when the view ends more than 1 px from its end (`opening-checks.mjs`). The list of `c56bbf13e` fails it. It counts rows, not time, so a loaded machine does not decide it.
 
 `list-layer-checks.mjs`, which it runs, opens a conversation that arrives and fails when anything between the scroller and a row could make the list a layer, or when the scroller does not run the arrival. It checks the cause and measures no memory. The `busy-conversation` scenario of `measure-webview.mjs` measures the memory in the release shell ([performance](../../../../foundation/ade-convention/performance.md)).
 
-No other automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the live-end judgment, and `row-estimate.test.ts` checks the estimates.
+No other automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the live-end judgment, `row-estimate.test.ts` the estimates, `rows-to-mount.test.ts` which rows mount and which lie aside, and `first-height.test.ts` from where a first height moves the reader.
+
+## Where the code is
+
+All under `apps/ade/src/features/conversation/view/`: `conversation-list.ts` builds the list and keeps the live end, `growth-in-frame.ts` lays a grown row out in its frame, `measure-above.ts` paces the rows measured above the view, `rows-to-mount.ts` names the rows to mount and those aside, `first-height.ts` judges a first height, and `row-estimate.ts` estimates a row before it is measured.

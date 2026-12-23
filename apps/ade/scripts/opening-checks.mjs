@@ -6,7 +6,7 @@
 // before it had come to its end, 22 px short of it for a frame, and read its first place as the top,
 // so each opening loaded an earlier page too. It then waited for its end to hold still, so one opened
 // while a reply grew each frame stayed hidden until the reply stopped (pli_4b6e6082).
-/* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
+/* global document, Element, getComputedStyle, MutationObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 /** Before the wait is named (300 ms), as a kept page lands, and well after its words are whole. */
@@ -115,6 +115,72 @@ const openWhileBusy = (page, theme, messages, kind) =>
     [theme, messages, kind, BUSY_MS],
   );
 
+/** The pages of a full window (`MAX_WINDOW_ITEMS`), and the agents whose pages join at once. */
+const FULL_PAGES = 6;
+const JOINING = 5;
+/** Fewer rows than either brings, so a scene that brought only a few does not pass. */
+const MANY_ROWS = 300;
+/**
+ * The most rows one task may mount: a view's, the overscan on both sides, and the few measured in a
+ * frame (`measure-above.ts`). The list of `c56bbf13e` mounted every row above the view in one, and
+ * a window of 600 held the frame for about 0.4 s (pli_e67cf4bc).
+ */
+const MOUNTED_MOST = 60;
+/** How long the rows above may take to be measured, in ms: many slow frames. */
+const MEASURED_MS = 20_000;
+
+/**
+ * What brings many rows to the live end at once: the view it brings them to, whose rows all stay in
+ * the list, and the call that does.
+ */
+const MANY = {
+  "a full window opens": [["open"], ["readBack", FULL_PAGES, 0, FULL_PAGES]],
+  "the pages of five agents join": [
+    ["show", 20],
+    ["joinPages", JOINING],
+  ],
+};
+
+/**
+ * Brings many rows to the live end at once, and answers how many rows the list then has, the most
+ * any one task mounted, how many were mounted at some time once all were or the time was over, and
+ * how far above its end the view then stood. Rows are counted as they mount, not by their index,
+ * which moves as others join before them.
+ */
+const mountMany = (page, theme, [[view, ...shown], [bring, ...given]]) =>
+  page.evaluate(
+    ([mode, before, call, limit]) =>
+      new Promise((done) => {
+        globalThis.__mainArea[before[0]](...before.slice(1), mode);
+        const ROW = "[data-index]";
+        let mounted = document.querySelectorAll(ROW).length;
+        let most = 0;
+        const within = (node) =>
+          node instanceof Element
+            ? [...(node.matches(ROW) ? [node] : []), ...node.querySelectorAll(ROW)]
+            : [];
+        new MutationObserver((changes) => {
+          const added = new Set(
+            changes.flatMap(({ addedNodes }) => [...addedNodes].flatMap(within)),
+          );
+          most = Math.max(most, added.size);
+          mounted += added.size;
+        }).observe(document.body, { childList: true, subtree: true });
+        const start = performance.now();
+        globalThis.__mainArea[call[0]](...call.slice(1));
+        const wait = () => {
+          const rows = Number([...document.querySelectorAll(ROW)].at(-1)?.dataset.index ?? -1) + 1;
+          if ((rows === 0 || mounted < rows) && performance.now() - start < limit)
+            return requestAnimationFrame(wait);
+          const log = document.querySelector('main [role="log"]');
+          const off = log.scrollHeight - log.clientHeight - log.scrollTop;
+          done({ rows, most, mounted, off });
+        };
+        requestAnimationFrame(wait);
+      }),
+    [theme, [view, ...shown], [bring, ...given], MEASURED_MS],
+  );
+
 export const openingChecks = (theme, messages) => [
   ...Object.entries(BUSY).flatMap(([what, kind]) =>
     [1, messages].map((count) => [
@@ -127,6 +193,16 @@ export const openingChecks = (theme, messages) => [
       },
     ]),
   ),
+  ...Object.entries(MANY).map(([what, calls]) => [
+    `the rows above the view are measured a few at a time when ${what}, in ${theme}`,
+    async (page) => {
+      const { rows, most, mounted, off } = await mountMany(page, theme, calls);
+      assert.ok(rows > MANY_ROWS, `${theme}: only ${rows} rows came`);
+      assert.ok(most <= MOUNTED_MOST, `${theme}: one task mounted ${most} rows`);
+      assert.ok(mounted >= rows, `${theme}: only ${mounted} of ${rows} rows were measured`);
+      assert.ok(off <= 1, `${theme}: the view stood ${off} px above the end`);
+    },
+  ]),
   ...LANDS.map(({ when, afterMs, named }) => [
     `a conversation that lands ${when} shows whole at its end, with no opening words left over it, in ${theme}`,
     async (page) => {

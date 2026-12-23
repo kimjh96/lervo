@@ -8,6 +8,8 @@
 const QUIET_FRAMES = 10;
 /** How long a page may take to settle before the check names what it still waits for. */
 const SETTLE_LIMIT_MS = 10_000;
+/** The same for a page whose list has thousands of rows to measure, a few in each frame. */
+export const MEASURING_LIMIT_MS = 40_000;
 
 /**
  * Counts the page's timers from its first script on, so `settle` sees a change the page set to
@@ -40,11 +42,11 @@ export function watchTimers(page) {
 /**
  * Waits until no animation with an end still runs and no timer is due within the limit, for
  * `QUIET_FRAMES` frames in a row. A breath or a sweep, which never ends, does not count, nor does
- * a timer set past the limit. A page that still has work after `SETTLE_LIMIT_MS` fails, naming it.
+ * a timer set past `SETTLE_LIMIT_MS`. A page that still has work after `limit` fails, naming it.
  */
-export async function settle(page) {
+export async function settle(page, limit = SETTLE_LIMIT_MS) {
   const left = await page.evaluate(
-    ([quietFrames, limit]) =>
+    ([quietFrames, limit, within]) =>
       new Promise((resolve, reject) => {
         if (globalThis.__dueTimers === undefined) {
           reject(new Error("settle needs watchTimers before the page opens"));
@@ -64,7 +66,7 @@ export async function settle(page) {
               (animation) =>
                 animation.animationName ?? animation.transitionProperty ?? "an animation",
             );
-          const timers = globalThis.__dueTimers(limit);
+          const timers = globalThis.__dueTimers(within);
           return timers === 0 ? moving : [...moving, `${timers} timers`];
         };
         const frame = () => {
@@ -76,8 +78,8 @@ export async function settle(page) {
         };
         requestAnimationFrame(frame);
       }),
-    [QUIET_FRAMES, SETTLE_LIMIT_MS],
+    [QUIET_FRAMES, limit, SETTLE_LIMIT_MS],
   );
   if (left.length > 0)
-    throw new Error(`the page has not settled after ${SETTLE_LIMIT_MS} ms: ${left.join(", ")}`);
+    throw new Error(`the page has not settled after ${limit} ms: ${left.join(", ")}`);
 }

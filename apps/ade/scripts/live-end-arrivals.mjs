@@ -6,7 +6,7 @@
 /* global document, IntersectionObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
-export const ROWS = '[role="log"] [data-index]';
+export const ROWS = '[role="log"] [data-index]:not([data-aside])';
 
 /** What arrives at the live end, in turn. */
 const ARRIVALS = ["tool", "tool", "reply", "message", "growing", "tool", "reply", "message"];

@@ -29,7 +29,7 @@ import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { listLayerChecks } from "./list-layer-checks.mjs";
 import { liveEndChecks } from "./live-end-checks.mjs";
 import { openingChecks } from "./opening-checks.mjs";
-import { settle, watchTimers } from "./page-settle.mjs";
+import { MEASURING_LIMIT_MS, settle, watchTimers } from "./page-settle.mjs";
 import { readingChecks } from "./reading-checks.mjs";
 
 const HEIGHT = 700;
@@ -40,12 +40,12 @@ const LOG = '[role="log"]';
 const FIELD = "textarea";
 const RESIZE_LOOP = "ResizeObserver loop completed with undelivered notifications";
 
-const show = async (page, view, theme, ending) => {
+const show = async (page, view, theme, ending, limit) => {
   await page.evaluate(
     ([shown, mode, end]) => globalThis.__mainArea.show(shown, mode, end ?? undefined),
     [view, theme, ending ?? null],
   );
-  await settle(page);
+  await settle(page, limit);
 };
 
 /** A conversation short enough to show its end at once, and long enough to reach the dock. */
@@ -287,7 +287,7 @@ const checks = Object.fromEntries([
     [
       `a long conversation fits the window as the first view, in ${theme}`,
       async (page) => {
-        await show(page, MESSAGES, theme);
+        await show(page, MESSAGES, theme, undefined, MEASURING_LIMIT_MS);
         await assertFits(page, `first view, ${theme}`);
         await assertWorks(page, `first view, ${theme}`);
       },
@@ -296,7 +296,7 @@ const checks = Object.fromEntries([
       `a long conversation fits the window after a change of view, in ${theme}`,
       async (page) => {
         await show(page, "start", theme);
-        await show(page, MESSAGES, theme);
+        await show(page, MESSAGES, theme, undefined, MEASURING_LIMIT_MS);
         await assertFits(page, `after a change, ${theme}`);
         await assertWorks(page, `after a change, ${theme}`);
       },

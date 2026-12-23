@@ -343,6 +343,17 @@ function join(at: number): void {
   useRoomStore.setState({ members: { [MEMBER.sessionId]: lane } });
 }
 
+/** Brings a page of each of `agents` other agents at once, their items between those already there. */
+function joinPages(agents: number): void {
+  const members = Array.from({ length: agents }, (_, at) => {
+    const sessionId = `${MEMBER.sessionId}_${at}`;
+    const items = itemsOf(PAGE_ITEMS).map((item) => ({ ...item, itemId: `${at}_${item.itemId}` }));
+    const window = { items, hasEarlier: false, hasLater: false };
+    return [sessionId, { agentId: `${MEMBER.agentId}_${at}`, sessionId, window }] as const;
+  });
+  useRoomStore.setState({ members: Object.fromEntries(members) });
+}
+
 /** Holds the conversation's first `messages` items, with later ones left to load when `hasLater`. */
 function hold(messages: number, hasLater: boolean): void {
   useConversationStore.setState({ window: { ...windowOf(messages), hasLater } });
@@ -362,6 +373,7 @@ const page = {
   send,
   grow,
   join,
+  joinPages,
   hold,
 };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;
