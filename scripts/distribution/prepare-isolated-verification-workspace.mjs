@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { lstatSync } from "node:fs";
 
+import { builtWorkspaceUnneeded } from "./changed-verification/built-workspace-need.mjs";
+import { collectChangedRepositoryPaths } from "./changed-verification/git-changes.mjs";
 import {
   archiveVerificationBuild,
   recordVerificationBuild,
@@ -22,15 +24,23 @@ const run = (label, args, timeout) => {
   }
 };
 if (gitMetadata.isFile()) run("install", ["install", "--frozen-lockfile", "--offline"], 300_000);
-// Rebuilding identical inputs cannot change outputs; documentation-only effects reuse the build.
-const digest = verificationBuildInputDigest(".");
-if (verificationBuildCurrent(".", digest, builtOutputs)) {
-  console.log(`Isolated verification build reused for ${digest}.`);
-} else if (restoreVerificationBuild(".", digest, builtOutputs)) {
-  recordVerificationBuild(".", digest);
-  console.log(`Isolated verification build restored for ${digest}.`);
+if (builtWorkspaceUnneeded(await collectChangedRepositoryPaths("."))) {
+  console.log("Isolated verification build skipped: no later command reads it for this change.");
 } else {
-  run("build", ["build"], 1_200_000);
-  recordVerificationBuild(".", digest);
-  archiveVerificationBuild(".", digest);
+  prepareBuild();
+}
+
+/** Rebuilding identical inputs cannot change outputs, so a recorded or archived build is reused. */
+function prepareBuild() {
+  const digest = verificationBuildInputDigest(".");
+  if (verificationBuildCurrent(".", digest, builtOutputs)) {
+    console.log(`Isolated verification build reused for ${digest}.`);
+  } else if (restoreVerificationBuild(".", digest, builtOutputs)) {
+    recordVerificationBuild(".", digest);
+    console.log(`Isolated verification build restored for ${digest}.`);
+  } else {
+    run("build", ["build"], 1_200_000);
+    recordVerificationBuild(".", digest);
+    archiveVerificationBuild(".", digest);
+  }
 }

@@ -32,11 +32,10 @@ The preparation script owns only isolated workspace dependency preparation and b
 - Otherwise, skip installation.
 - A missing `.git` fails during inspection.
 
-The script then computes the build-input digest. Reuse requires all three paths to exist:
+The script then skips the build for a change no later command needs it for ([below](#a-change-of-documents-alone-builds-nothing)). Otherwise it computes the build-input digest. Reuse requires both paths to exist:
 
 - `apps/cli/dist/bin.js`
 - `apps/node-runtime/dist/bin.js`
-- `apps/hub-runtime/dist/bin.js`
 
 On a cache miss, it runs `pnpm build` with a 1,200,000-millisecond child timeout and records the marker only after a zero exit status. Spawn errors and nonzero or absent exit statuses throw. Child limits are separate from the suite's 30-minute outer limit. The script does not clean up or roll back partial build outputs.
 
@@ -62,6 +61,23 @@ A reuse message establishes only that the marker and existence checks passed. It
 - Invalidation after a source edit.
 
 The supplied file contains no execution receipt. It does not test malformed markers, symlink behavior, output tampering, child-process timeouts, or installed suite acceptance. Those results must be observed separately before making corresponding verification claims.
+
+## A change of documents alone builds nothing
+
+Decision date: 2026-12-24.
+
+**Cause.** Normalization and canonical integration change only documents and Lervo state, yet each verification paid for code it could not affect. On 2026-12-23 at 15:11Z this repository's first applied batch of three documents took 950 seconds to verify. The build took 492 seconds, because the build-input digest is new after every merge of code. The four test shards took 446 seconds, and each walked the module graph to report `No test files found`. The documentation check, the one command that read the batch, took 12 seconds. The seven verifications that failed at the documentation check that day first spent between 1 and 378 seconds on preparation. In the 97 minutes to 15:51Z the resident applied that one batch, and the pending normalization debt went from 1,367 to 1,366 because new documents arrived.
+
+**Rule.** `scripts/distribution/changed-verification/built-workspace-need.mjs` decides once whether a change can reach anything that runs built or compiled code. It needs no built workspace only when both hold:
+
+- `static-verification-plan.mjs` says the change cannot alter lint or type checking.
+- `verification-plan.mjs` ([ADR-0352](0352-escalate-opaque-runtime-changes.md)) names no escalation. Markdown inside a package, an app, or `scripts/` still builds and runs every test.
+
+`scripts/distribution/prepare-isolated-verification-workspace.mjs` then installs dependencies and stops. `scripts/distribution/run-changed-runtime-verification-v8.mjs` prints its summary with mode `unaffected` and starts no Vitest.
+
+**What stays the same.** The suite, its hash, and the documentation check do not change, and `docs:check` runs from sources in a workspace that was never built. A test that reads a document through the filesystem was not selected before either; the pull request's checks run it.
+
+**Limits.** This removes the cost per batch. It changes neither how many documents a batch may hold nor what counts as pending. A merge between two stages still restarts the obligation at assessment. The effect on the installed backlog is measured after the merge.
 
 ## References
 
