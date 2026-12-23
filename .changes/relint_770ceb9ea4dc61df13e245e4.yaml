@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_770ceb9ea4dc61df13e245e4"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A launch records file kept aside keeps its restore note even when several files were set aside at the same moment."
