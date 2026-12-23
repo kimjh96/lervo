@@ -534,6 +534,7 @@ describe("attention authority at consequential effects", () => {
       title: "Fix the stop",
       reason: "question",
       code: null,
+      question: { words: "Stop it now,\nor after the release?" },
       agentId: "agt_juno",
       workspaceId: "wsp_room",
       since: healthNow.toISOString(),
@@ -686,8 +687,9 @@ describe("attention authority at consequential effects", () => {
     },
   } satisfies Record<OperatingAttentionItemV1["kind"], OperatingAttentionItemV1>;
 
-  it.each(Object.values(items))("describes a $kind item in the report", (item) => {
-    const report = formatOperatingAttention({
+  /** The report's line for its only item. */
+  const lineOf = (item: OperatingAttentionItemV1) =>
+    formatOperatingAttention({
       schemaVersion: 1,
       kind: "operating_attention.report",
       projectId: "prj_test",
@@ -709,8 +711,22 @@ describe("attention authority at consequential effects", () => {
       },
       items: [item],
       limitations: [],
-    });
-    const line = report.split("\n").find((each) => each.startsWith(`  ${item.kind} `));
+    })
+      .split("\n")
+      .find((each) => each.startsWith(`  ${item.kind} `));
+
+  it("says what a question asks on its line, and when that is unknown (pli_eb6c143a)", () => {
+    const asks = (question: { words: string | null } | null) =>
+      lineOf({ ...items.work_for_owner, question });
+    expect(asks({ words: "Stop it now,\nor after the release?" })).toContain(
+      " · asks: Stop it now, or after the release? · ",
+    );
+    expect(asks({ words: null })).toContain(" · asks: unknown, its words were not kept");
+    expect(asks(null)).not.toContain("asks:");
+  });
+
+  it.each(Object.values(items))("describes a $kind item in the report", (item) => {
+    const line = lineOf(item);
     expect(line).toMatch(/ · owner [^·]+ · \S/u);
     expect(line).not.toContain("undefined");
     // ADR-0852: the turn the resident has waited longest to judge shows in the line.

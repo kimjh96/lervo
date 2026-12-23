@@ -11,7 +11,8 @@ export const workUsage = [
   "  lervo work assign --to <agent-id> --title <text> --done-when <text> [--parent <item-id>] [--after <item-id>]... [--reviews <item-id>] [--in <workspace-id>] [--root <path>] [--json]",
   "  lervo work assign <item-id> --to <agent-id> [--in <workspace-id>] [--root <path>] [--json]   (hands the work over)",
   "  lervo work done [<item-id>] [--commit <sha> [--branch <name>]] [--approve | --problem <reason>] [--rule-kept <rule-id>...] [--rule-violated <rule-id>...] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
-  "  lervo work ask [<item-id>] [--to <agent-id|owner>] [--title <text>] [--done-when <text>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
+  "  lervo work ask [<item-id>] --question <text> [--to <agent-id>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
+  "  lervo work ask [<item-id>] --to owner --title <text> [--question <text>] [--done-when <text>] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work return <item-id> [--answer <text> | --reason <text>] [--commit <sha> [--branch <name>]] [--learned <text>|none [--learned-kind <result|decision|feedback>] [--learned-path <path>...] [--learned-subject <subject> | --learned-new-subject <subject>]] [--root <path>] [--json]",
   "  lervo work drop <item-id> [--aside] [--root <path>] [--json]",
   "  lervo work wait [<item-id>] --run [--within <duration>] [--root <path>] [--json] -- <program> [<argument>...]",
@@ -35,6 +36,7 @@ export const workUsage = [
   "    tested runs the program after -- in your checkout and records the run, the commit HEAD names and whether the checkout stayed on it with no tracked file changed, as evidence for the tests check of the worker's role that --check names, on the work or on the work a review reviews; done judges that check from the latest unchanged run of the work's commit (ADR-0859). A checkout whose tracked files differ from HEAD, or a check the role does not name, runs nothing.",
   "    --problem <reason> sends the review back with why: the call to each worker it reaches carries that reason, apart from the rest of your turn's words.",
   "    --answer <text> answers a question another agent asked, and such a return needs it: the asker reads the answer wherever it reads the record, at once, apart from the rest of your turn's words.",
+  "    --question <text> is what you ask, and an ask needs it: the asked agent reads it with the record at once. The owner's list shows the --title, so a question for the owner has one, and --question says the rest.",
   "    --reason <text> says why a result goes back, and a return of a result without --commit needs it: its worker reads it with the call, and keeps it as a lesson on the files it names (ADR-0895).",
   "    --rule-kept and --rule-violated name the owner rules with a review point that the verdict judged (ADR-0743); the day's rule report counts them. An approval names no violated rule.",
   "    --learned keeps what you learned or decided (ADR-0726) as the whole text of a lesson: a new one named from its files, or the one --learned-subject names, which it replaces; a result with --commit, and a fix sent back with --commit, need it or `--learned none`.",
@@ -45,6 +47,9 @@ export const AGENT_ID = /^agt_[a-f0-9]{24}$/u;
 export const WORKSPACE_ID = /^wsp_[a-f0-9]{24}$/u;
 /** The longest `--title` and `--done-when` an event holds. */
 export const MAXIMUM_WORK_LINE = 240;
+
+/** The most characters of `--question`: what one exchange keeps, with a title and its line end. */
+const QUESTION_CHARACTERS = EXCHANGE_CHARACTERS - MAXIMUM_WORK_LINE - 1;
 
 /** Whether an event holds it as a title or as when the work is finished. */
 export const isWorkLine = (text: string): boolean =>
@@ -99,6 +104,7 @@ function parseOptions(args: string[]) {
       approve: { type: "boolean" },
       problem: { type: "string" },
       answer: { type: "string" },
+      question: { type: "string" },
       reason: { type: "string" },
       aside: { type: "boolean" },
       run: { type: "boolean" },
@@ -150,7 +156,7 @@ const OPTIONS: Readonly<Record<WorkAction | "list", readonly Option[]>> = {
     "next",
     ...LEARNED,
   ],
-  ask: ["to", "title", "done-when", "next", ...LEARNED],
+  ask: ["to", "title", "question", "done-when", "next", ...LEARNED],
   return: ["answer", "reason", "commit", "branch", "next", ...LEARNED],
   drop: ["aside", "next"],
   next: [],
@@ -208,6 +214,7 @@ export function checkWorkArguments(
       `${action} takes --check <check-id>: the role check the run is evidence for.`,
     );
   checkLearned(action, values);
+  if (action === "ask") askedWordsOf(values);
   if (values.problem !== undefined) problemReasonOf(values.problem);
   if (values.answer !== undefined) answerTextOf(values.answer);
   if (values.reason !== undefined) returnReasonOf(values.reason);
@@ -246,6 +253,36 @@ export function answerTextOf(value: string): string {
       `--answer takes the answer, 1 to ${EXCHANGE_CHARACTERS} characters: what the asker reads.`,
     );
   return answer;
+}
+
+/** The words of `--question` (pli_eb6c143a): what the asked agent reads as the question. */
+function questionTextOf(value: string): string {
+  const question = value.trim();
+  if (question === "" || [...question].length > QUESTION_CHARACTERS)
+    throw new WorkUsageError(
+      `--question takes the question, 1 to ${QUESTION_CHARACTERS} characters: what the asked agent reads.`,
+    );
+  return question;
+}
+
+/** What an `ask` says: its title for the owner, its question, or both. */
+export interface AskedWords {
+  readonly title: string | null;
+  readonly question: string | null;
+}
+
+/**
+ * The words an `ask` gives, checked before anything changes: one without any is refused, so typing
+ * the command to read its usage never sends the turn's own work to whoever asked for it.
+ */
+export function askedWordsOf(values: WorkValues): AskedWords {
+  const { title } = questionOf(values);
+  const question = values.question === undefined ? null : questionTextOf(values.question);
+  if (title === null && question === null)
+    throw new WorkUsageError(
+      "Say what you ask with --question <text>, or with --to owner --title <text>; nothing was asked.",
+    );
+  return { title, question };
 }
 
 /**

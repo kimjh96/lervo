@@ -10,6 +10,8 @@ import type {
 } from "@lervo/application-contract";
 import type { OwnerWork } from "@lervo/repository-knowledge";
 
+import type { QuestionAsked } from "./work-question-words.js";
+
 export interface UnavailableWorkRecords {
   readonly path: string;
   readonly reason: "inactive" | "unreadable";
@@ -25,6 +27,8 @@ export type UnkeptWorkLedgerFold = Pick<
 /** What the work records give the attention report. */
 export interface WorkAttention {
   readonly work?: readonly OwnerWork[] | null;
+  /** What the listed questions ask when their titles do not say it (pli_eb6c143a). */
+  readonly questions?: readonly QuestionAsked[] | null;
   readonly unavailableWorkRecords?: readonly UnavailableWorkRecords[] | null;
   readonly unkeptWorkLedgerFolds?: readonly UnkeptWorkLedgerFold[] | null;
   /** Old records that have not become work records. */
@@ -126,6 +130,10 @@ export function workAttentionItems(input: WorkAttention): WorkAttentionItem[] {
   const work = (input.work ?? []).map(({ record, reason, code, since }) => {
     const waits = reason === "waiting";
     const { agentId, workspaceId } = record.worker;
+    const asked =
+      reason === "question"
+        ? input.questions?.find(({ itemId }) => itemId === record.itemId)
+        : undefined;
     return {
       schemaVersion: 1 as const,
       kind: "work_for_owner" as const,
@@ -135,6 +143,7 @@ export function workAttentionItems(input: WorkAttention): WorkAttentionItem[] {
       title: record.title,
       reason,
       code,
+      question: asked === undefined ? null : { words: asked.words },
       agentId,
       workspaceId,
       since,
