@@ -154,12 +154,27 @@ export interface KnowledgeDeliveryReading {
    */
   namedPaths(toolName: string, input: unknown, workingDirectory: string, home: string): string[];
   /**
-   * The hook context the provider recorded as given to the model, from the transcript lines a
-   * delivery was followed by. Output the provider cut or moved to a file is not returned, so a
-   * rule found here reached the model whole (`provider_transcript_match`). Absent for a provider
-   * whose transcript shows no hook context Lervo can read: its deliveries are never observed.
+   * The hook text the provider recorded as given to the model, from the transcript lines a delivery
+   * was followed by: context a hook added, and the reason a hook held a call for. Each line is read
+   * alone, so its place says when the model received it. Output the provider cut or moved to a file
+   * is not returned, so a rule found here reached the model whole (`provider_transcript_match`).
+   * Absent for a provider whose transcript shows no hook context Lervo can read: its deliveries are
+   * never observed.
    */
   modelContexts?(transcriptLines: readonly string[]): string[];
+  /**
+   * The tool use IDs of the calls whose result `transcriptLines` record, a held or failed call's as
+   * well. What a pre-tool hook gave the model for a call is recorded no later than that call's
+   * result, so a delivery made for the call is settled once the result shows (ADR-0900). Absent for
+   * a provider whose transcript does not name the call a result answers.
+   */
+  answeredCalls?(transcriptLines: readonly string[]): string[];
+  /**
+   * The transcript that records the calls of the session's subagent `subagentId`, beside the
+   * session's own at `transcriptPath`; null when the two do not name one. Absent for a provider
+   * that records a subagent's calls in the session's transcript, or nowhere Lervo can read.
+   */
+  subagentTranscript?(transcriptPath: string, subagentId: string): string | null;
   /**
    * The agent's own text messages and tool calls in `transcriptLines`, in order (ADR-0738). The
    * lines are one turn's stretch of the transcript, from where its prompt was recorded; a line

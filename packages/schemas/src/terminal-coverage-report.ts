@@ -140,7 +140,9 @@ const ruleUseUnknownReasons = [
   "no_rule_delivery",
   /** A delivery carried rules, and the observer has not read the transcript past it. */
   "not_observed_yet",
-  /** The observer read the transcript and found none of the delivered rules. */
+  /** The provider's transcript shows no hook text Lervo can read, so nothing is ever observed. */
+  "delivery_not_observable",
+  /** The observer found none of the delivered rules, or no transcript past them for a day. */
   "transcript_unmatched",
   /** The agent named no rule it applied. */
   "no_acknowledgement",

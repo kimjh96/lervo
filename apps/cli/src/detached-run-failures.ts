@@ -120,16 +120,22 @@ export class DetachedRunFailures<Step extends string> {
               failures: (was?.failures ?? 0) + 1,
             },
           ];
-    await writePrivateJsonFile(resolve(root, this.file), {
-      schemaVersion: 1,
-      steps: Object.fromEntries(steps.map(({ step: name, ...failure }) => [name, failure])),
-    });
+    await this.#write(root, steps);
   }
 
-  /** Clears every kept step, writing only when one was kept or the record did not read. */
-  async clear(root: string): Promise<void> {
+  /** Clears `steps`, every one by default, writing only when one was kept or none reads. */
+  async clear(root: string, steps: readonly Step[] = this.steps): Promise<void> {
     const reading = await this.read(root);
-    if (reading.status === "read" && reading.failures.length === 0) return;
-    await writePrivateJsonFile(resolve(root, this.file), { schemaVersion: 1, steps: {} });
+    const kept = reading.status === "read" ? reading.failures : [];
+    const left = kept.filter(({ step }) => !steps.includes(step));
+    if (reading.status === "read" && left.length === kept.length) return;
+    await this.#write(root, left);
+  }
+
+  #write(root: string, failures: readonly DetachedRunFailure<Step>[]): Promise<void> {
+    return writePrivateJsonFile(resolve(root, this.file), {
+      schemaVersion: 1,
+      steps: Object.fromEntries(failures.map(({ step, ...failure }) => [step, failure])),
+    });
   }
 }

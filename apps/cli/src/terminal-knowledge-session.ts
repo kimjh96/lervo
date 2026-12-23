@@ -12,11 +12,6 @@ import {
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
-import {
-  observationField,
-  type TerminalKnowledgeObservation,
-} from "./terminal-pending-observation.js";
-
 export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState {
   /**
    * When this session's pre-tool hook first ran. Until then its prompts carry its rules
@@ -40,11 +35,6 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
   replayFailureTold?: string;
   /** Repository-relative paths this turn's tool calls wrote, newest last; emptied at each prompt. */
   writtenPaths?: string[];
-  /**
-   * Deliveries whose arrival in the model's context is not yet checked, newest last, and where to
-   * check: the provider transcript, read from the size it had when the delivery was made.
-   */
-  observation?: TerminalKnowledgeObservation;
   /**
    * How often each delivered item went again because its observation did not find it in the
    * transcript, keyed `<item>@<content hash>`, so one that never shows is not sent forever.
@@ -238,30 +228,6 @@ function enforcementFields(
   };
 }
 
-/** Every session with deliveries still to observe, for the observer that runs after a turn. */
-export async function listPendingKnowledgeObservations(
-  root: string,
-): Promise<TerminalKnowledgeObservation[]> {
-  const directory = await knowledgeDeliveryStateDirectory(root, false);
-  if (directory === null) return [];
-  const found: TerminalKnowledgeObservation[] = [];
-  for (const name of await readdir(directory)) {
-    if (!/^[a-f0-9]{32}\.json$/u.test(name)) continue;
-    const stats = await lstat(resolve(directory, name)).catch(() => null);
-    if (stats === null || !stats.isFile() || stats.size > MAXIMUM_BYTES) continue;
-    try {
-      const { observation } = observationField(
-        (JSON.parse(await readFile(resolve(directory, name), "utf8")) as Record<string, unknown>)
-          .observation,
-      );
-      if (observation !== undefined && observation.pending.length > 0) found.push(observation);
-    } catch {
-      continue;
-    }
-  }
-  return found;
-}
-
 /** The session's state; a session never seen, or one whose file is unreadable, received nothing. */
 export async function readTerminalKnowledgeSession(
   root: string,
@@ -287,7 +253,6 @@ export async function readTerminalKnowledgeSession(
       preToolHookObservedAt:
         typeof parsed.preToolHookObservedAt === "string" ? parsed.preToolHookObservedAt : null,
       ...enforcementFields(parsed),
-      ...observationField(parsed.observation),
       ...redeliveredField(parsed.redelivered),
       ...memoryShownField(parsed.memoryShown),
     };
