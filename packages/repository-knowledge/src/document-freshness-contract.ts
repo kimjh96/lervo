@@ -294,6 +294,11 @@ export interface DocumentFreshnessCandidateV1 {
    */
   crossCheckRounds?: DocumentFreshnessCrossCheckReview[];
   /**
+   * Additive (ADR-0914): the part of `tokensObserved` charged for cross-check calls that settled
+   * `unavailable` and wait for a retry. It bought no answer, so a round's bound leaves it out.
+   */
+  crossCheckUnansweredTokens?: number;
+  /**
    * Additive (ADR-0687): `proposed` on a candidate made in a knowledge store view, where an apply
    * only becomes a document proposal, so its user-owned bytes are cross-checked and applied like any
    * other. Absent means they stay a suggestion (AGENTS.md invariant 5).
