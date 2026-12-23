@@ -20,7 +20,10 @@ import { createConvergenceRuntimeHost } from "./host.js";
 import { convergenceRuntimeContext } from "./convergence-runtime-context.js";
 import { convergenceRecoveryStatus } from "./recovery-status.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
-import { runDocumentFreshnessCycleByWriteRoute } from "./freshness-write-route.js";
+import {
+  runDocumentFreshnessCycleByWriteRoute,
+  runReservedFreshnessCycle,
+} from "./freshness-write-route.js";
 import { documentFreshnessMayRun } from "./freshness-convergence-gate.js";
 import { runBackLinkStep, type BackLinkStepResult } from "./back-link-step.js";
 import { runNonOwnerCycle } from "./non-owner-cycle.js";
@@ -158,16 +161,22 @@ async function documentUpkeep(
 }
 
 /**
- * Every third cycle's freshness step before the other stages. It observes and drafts but applies
- * nothing, because a convergence batch may be open. `null`: this cycle's turn does not prepare.
+ * Every third cycle's freshness step before the other stages. Where an apply is a commit it only
+ * observes and drafts, because a convergence batch may be open; in the store view it also applies.
+ * `null`: this cycle's turn does not prepare.
  */
 async function prepareDocumentFreshness(
   root: string,
   context: Parameters<typeof runDocumentFreshnessCycleByWriteRoute>[0]["context"],
 ): Promise<DocumentFreshnessCycleResult | null> {
   if (!(await reserveFreshnessPreparation(root))) return null;
+  const observed = await readMaintenanceObservation(root, context.storage.manifest.projectId);
   return withProcessCostScope("freshness_prepare", () =>
-    runDocumentFreshnessCycleByWriteRoute({ context, effects: "prepare", maximumCandidates: 1 }),
+    runReservedFreshnessCycle({
+      context,
+      maximumCandidates: 1,
+      convergence: observed?.status ?? null,
+    }),
   );
 }
 

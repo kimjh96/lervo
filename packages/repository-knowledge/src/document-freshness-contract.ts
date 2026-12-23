@@ -107,8 +107,8 @@ export type DocumentFreshnessCandidateState =
   | "verified_pending_cross_check"
   | "waiting_authority"
   /**
-   * ADR-0561 with AGENTS.md invariant 5: a verified change to user-owned bytes. Lervo never
-   * applies it; it stays as a suggestion the owner can apply by hand until the document changes.
+   * ADR-0561 with AGENTS.md invariant 5: a verified change to user-owned bytes in a checkout.
+   * Lervo never applies it; it stays as a suggestion the owner can apply by hand until the document changes.
    */
   | "suggested"
   | "applied"
@@ -293,6 +293,12 @@ export interface DocumentFreshnessCandidateV1 {
    * independent agreeing checks. `crossCheckReview` is always the latest round.
    */
   crossCheckRounds?: DocumentFreshnessCrossCheckReview[];
+  /**
+   * Additive (ADR-0687): `proposed` on a candidate made in a knowledge store view, where an apply
+   * only becomes a document proposal, so its user-owned bytes are cross-checked and applied like any
+   * other. Absent means they stay a suggestion (AGENTS.md invariant 5).
+   */
+  userOwnedBytes?: "proposed";
   evidenceCount: number;
   evidenceTruncated: boolean;
   /**

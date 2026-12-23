@@ -8,7 +8,6 @@ import {
   loadRepositoryKnowledgePolicy,
   observeDocumentFreshnessFindings,
   stableId,
-  DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
 } from "@lervo/repository-knowledge";
 
 import { appendFreshnessEvent, FRESHNESS_EVENT_SCHEMA_VERSION } from "./freshness-events.js";
@@ -86,17 +85,7 @@ export async function runDocumentFreshnessCycle(input: {
   if (state.budget.day !== day) state.budget = { day, tokensUsed: 0, attempts: 0, verified: 0 };
   const holds = await listFreshnessHolds(root);
   let candidates = await listFreshnessCandidates(root);
-  const key = await observationKey(root, {
-    policy,
-    evidenceContract: DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
-    day,
-    holds: holds.map((hold) => [hold.findingDigest, hold.until]),
-    candidates: candidates.map((candidate) => [
-      candidate.candidateId,
-      candidate.state,
-      candidate.updatedAt,
-    ]),
-  });
+  const key = await stageFence(root, { policy, day, holds, candidates });
   // ADR-0580: a pending no-change assessment reopens the stage only when today's budget can pay
   // for its review. Otherwise every cycle would observe again, append the same cycle event, and
   // wake the resident that just finished; the day in the key reopens the stage with a new budget.
@@ -329,16 +318,11 @@ export async function runDocumentFreshnessCycle(input: {
     admission.skippedForCycleLimit === 0 &&
     !crossChecks.pending &&
     crossChecks.disagreements + findingWork.disagreements === 0
-      ? await observationKey(root, {
+      ? await stageFence(root, {
           policy,
-          evidenceContract: DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
           day,
-          holds: (await listFreshnessHolds(root)).map((hold) => [hold.findingDigest, hold.until]),
-          candidates: finalCandidates.map((candidate) => [
-            candidate.candidateId,
-            candidate.state,
-            candidate.updatedAt,
-          ]),
+          holds: await listFreshnessHolds(root),
+          candidates: finalCandidates,
         })
       : null;
   await writeFreshnessCycleState(root, next);
@@ -382,7 +366,7 @@ import {
   freshnessCycleNewsworthy,
   freshnessDebtSummary,
   freshnessOutcomeDigest,
-  observationKey,
+  stageFence,
   prioritizeCommittedFindings,
   summarize,
 } from "./freshness-cycle-observation.js";
