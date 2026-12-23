@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_89eb8228ce86dc503ba82d69"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Changing conversations holds less graphics memory, since neither the conversation's pane nor its bottom fade is drawn as a picture as large as the window while the views cross."
