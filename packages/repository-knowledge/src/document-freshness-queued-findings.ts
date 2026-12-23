@@ -51,17 +51,20 @@ export interface DocumentFreshnessQueueHealth {
   resident: ResidentFreshnessCheck;
   /** Sets the store dropped for capacity since it began; none is dropped silently. */
   droppedSetCount: number;
-  /** Changes a gate or the resident could not check, kept for the turn end or the resident. */
-  uncheckedCount: number;
-  /** When the newest kept unchecked change was missed; null when none is kept. */
+  /**
+   * Changes a gate or the resident could not check, kept for the turn end or the resident. Null,
+   * like the counts below, when the store that keeps them could not be read.
+   */
+  uncheckedCount: number | null;
+  /** When the newest kept unchecked change was missed; null when none is kept or known. */
   lastUncheckedAt: string | null;
   /**
    * How many of them are ranges of the resident. The resident is the last check, so one it did not
    * clear waits for its retry or, when its start is lost, is never checked.
    */
-  residentUncheckedCount: number;
-  /** Unchecked changes dropped past the bound since the store began; none is dropped silently. */
-  droppedUncheckedCount: number;
+  residentUncheckedCount: number | null;
+  /** Unchecked changes dropped since the store began; none is dropped silently. */
+  droppedUncheckedCount: number | null;
   /** How many of the dropped are ranges of the resident; null when an older store did not say. */
   droppedResidentUncheckedCount: number | null;
 }
@@ -100,20 +103,20 @@ export async function queuedLivingSuspicions(
   for (const item of queuedDocumentFreshnessSuspicions(store.sets, now))
     if (!documentFreshnessRecord(item.document.documentPath, recordRoots))
       queued.set(item.document.documentPath, item);
+  const kept = unchecked.unreadable === null ? unchecked.changes : null;
   return {
     queued,
     health: {
       resident,
       droppedSetCount: store.droppedSetCount,
-      uncheckedCount: unchecked.changes.length,
+      uncheckedCount: kept?.length ?? null,
       lastUncheckedAt:
-        unchecked.changes
-          .map((change) => change.occurredAt)
+        kept
+          ?.map((change) => change.occurredAt)
           .sort()
           .at(-1) ?? null,
-      residentUncheckedCount: unchecked.changes.filter(
-        (change) => change.enforcementPoint === "resident",
-      ).length,
+      residentUncheckedCount:
+        kept?.filter((change) => change.enforcementPoint === "resident").length ?? null,
       droppedUncheckedCount: unchecked.droppedCount,
       droppedResidentUncheckedCount: unchecked.droppedResidentCount,
     },
