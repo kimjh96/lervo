@@ -80,9 +80,10 @@ Decision date: 2026-12-24.
 
 - `packages/repository-knowledge-runtime/src/canonical-workspace.ts` records the provisioned base of a worker or integrator workspace.
 - `packages/repository-knowledge-runtime/src/knowledge-store-view-sync.ts` records the view's new base before it registers it.
-- `scripts/distribution/changed-verification/git-changes.mjs` compares the files with the recorded commit. Lint, type checking, and the test shards read the same list, so in these checkouts they now check committed code too.
+- `scripts/distribution/changed-verification/git-changes.mjs` compares the files with the recorded commit. Lint, type checking, and the test shards read the same list, so in these checkouts they check committed code too.
+- `scripts/distribution/run-changed-runtime-verification-v8.mjs` also gives the recorded commit to Vitest (`--changed <commit>`). Vitest finds the changed files again by itself, so against `HEAD` a shard listed a committed source file and still selected no test. Suites older than version eight keep comparing with `HEAD`.
 
-**When no base is recorded.** A primary checkout, an agent's own worktree, and a checkout made by an earlier CLI have none. The list is then what is not committed yet, as before, and the build and the test shards always run, because commits made there are unknown. The saving therefore starts with a CLI release that records the base. A recorded commit that Git cannot read fails the verification.
+**When no base is recorded.** A primary checkout, an agent's own worktree, and a checkout made by an earlier CLI have none. The list is then what is not committed yet, as before, and the build and the test shards always run, because commits made there are unknown. A shard there selects tests for uncommitted code only, unless an escalation runs them all. The saving therefore starts with a CLI release that records the base. A recorded commit that Git cannot read fails the verification.
 
 **What stays the same.** The suite, its hash, and the documentation check do not change, and `docs:check` runs from sources in a workspace that was never built. A test that reads a document through the filesystem was not selected before either; the pull request's checks run it.
 
