@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_875a7126d93db22d7318fcd3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "After a cd whose directory Lervo cannot read, a relative path is unknown instead of a file of the working directory, so a write elsewhere is no longer refused as another agent's file"

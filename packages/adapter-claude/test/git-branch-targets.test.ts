@@ -92,6 +92,10 @@ describe("the branches a git push writes", () => {
       "git push origin 'refs/heads/*:refs/heads/*'",
       "git -C $DIR push",
       "git --git-dir=/elsewhere/.git push",
+      "cd $DIR && git push",
+      "cd ~/x && git push origin HEAD:lervo/x",
+      "cd ~/x && git -C sub push",
+      "cd ~/x && git switch --detach origin/main",
     ]) {
       const found = branches(command);
       expect(found.length, command).toBeGreaterThan(0);
@@ -101,6 +105,17 @@ describe("the branches a git push writes", () => {
       ).toBe(true);
     }
     expect(branches("git push --all origin")[0]?.operand).toBe("git push --all origin");
+  });
+
+  it("reads a branch again where an absolute directory follows one it cannot read", () => {
+    for (const command of [
+      "cd ~/x && git -C /w/other push",
+      "cd ~/x && cd /w/other && git push",
+      "git -C $DIR -C /w/other push",
+    ])
+      expect(branches(command), command).toMatchObject([
+        { directory: "/w/other", resolvable: true },
+      ]);
   });
 
   it("claims no branch for a tag push", () => {

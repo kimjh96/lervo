@@ -20,7 +20,10 @@ export interface HostedWriteTarget {
  */
 export interface HostedBranchTarget {
   readonly operation: "push" | "detach";
-  /** Where Git runs: the session's working directory after a leading `cd` and `git -C`. */
+  /**
+   * Where Git runs: the session's working directory after each `cd` and `git -C`. When one of
+   * them cannot be read it is the working directory itself, and `resolvable` is false.
+   */
   readonly directory: string;
   /** The remote or URL a push names, or null when it names none. */
   readonly remote: string | null;
@@ -33,7 +36,8 @@ export interface HostedBranchTarget {
   readonly destination: string | null;
   /**
    * False when the command's target cannot be read without running it: a shell expansion, a
-   * pattern refspec, or a push of every branch, such as `--all` or `--mirror`.
+   * directory that cannot be read, a pattern refspec, or a push of every branch, such as `--all`
+   * or `--mirror`.
    */
   readonly resolvable: boolean;
   /** The shell words the target was read from, for a refusal to show. */
