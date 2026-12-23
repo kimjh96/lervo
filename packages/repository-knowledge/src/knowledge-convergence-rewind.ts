@@ -1,6 +1,8 @@
-import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
+import type { EventDraftV4 } from "@lervo/event-contract";
+import type { KnowledgeConvergenceStage } from "@lervo/schemas";
+import type { ArtifactStore, OutboxDelivery, OutboxStore } from "@lervo/storage-contract";
 
-import { canonicalJson } from "./integrity.js";
+import { canonicalJson, stableId } from "./integrity.js";
 import {
   KNOWLEDGE_CONVERGENCE_DESTINATION,
   MAXIMUM_CONVERGENCE_OBLIGATIONS,
@@ -21,6 +23,134 @@ export const MAXIMUM_OBLIGATION_REWINDS = 3;
 /** The attention an obligation settles with once its effects were undone too often. */
 export const KNOWLEDGE_EFFECT_UNDONE_REPEATEDLY = "knowledge_effect_undone_repeatedly";
 
+/** The obligation that discovery opens, or finds already recorded, for one observed baseline. */
+export interface ObligationOpening {
+  obligationId: string;
+  /** The obligation is already in the history and was not superseded. */
+  recorded: boolean;
+  /** Superseded obligations of the same baseline, oldest first. */
+  earlier: readonly string[];
+  /** How many of `earlier` were superseded after their own commits, which these bytes undo. */
+  undone: number;
+}
+
+/**
+ * ADR-0902: a superseded obligation never runs again, so a repository that returns to its bytes needs another
+ * one. Each opening has its own id, derived from the first and its place in the sequence. The walk
+ * reads two events for each earlier return to exactly this baseline, not the history.
+ */
+export function obligationOpening(events: OutboxStore, firstId: string): ObligationOpening {
+  const earlier: string[] = [];
+  let undone = 0;
+  for (;;) {
+    const obligationId =
+      earlier.length === 0
+        ? firstId
+        : stableId("kconv", { first: firstId, opening: earlier.length });
+    const baseline = events.get(convergenceEventId([obligationId, "baseline"]));
+    if (baseline === null) return { obligationId, recorded: false, earlier, undone };
+    const terminal = events.get(convergenceEventId([obligationId, "terminal"]));
+    const outcome = terminal?.payload as
+      { terminalState?: unknown; snapshotHash?: unknown } | undefined;
+    if (outcome?.terminalState !== "superseded")
+      return { obligationId, recorded: true, earlier, undone };
+    if (
+      outcome.snapshotHash !==
+      (baseline.payload as { sourceSnapshotHash: string }).sourceSnapshotHash
+    )
+      undone++;
+    earlier.push(obligationId);
+  }
+}
+
+/**
+ * ADR-0902: the attention a new opening settles with, or null when it may run. Superseding an
+ * obligation must not reset the count of undone effects, or work the owner reverted would be
+ * applied again each time the repository passes through other bytes.
+ */
+export async function openingAttention(input: {
+  events: OutboxStore;
+  artifacts: ArtifactStore;
+  host: Pick<KnowledgeConvergenceHost, "evaluationContract">;
+  opening: ObligationOpening;
+  baseline: KnowledgeConvergenceBaseline;
+}): Promise<{ dependencyHash: string } | null> {
+  if (input.opening.undone === 0) return null;
+  const rewinds = countObligationRewinds(input.events, input.opening.earlier);
+  if (input.opening.undone + rewinds <= MAXIMUM_OBLIGATION_REWINDS) return null;
+  return {
+    dependencyHash: await undoneRepeatedlyDependency(input, input.opening.undone + rewinds),
+  };
+}
+
+/** Attention needs a dependency (event contract). It is bound to the bytes the repository is at. */
+async function undoneRepeatedlyDependency(
+  input: {
+    artifacts: ArtifactStore;
+    host: Pick<KnowledgeConvergenceHost, "evaluationContract">;
+    baseline: KnowledgeConvergenceBaseline;
+  },
+  rewinds: number,
+): Promise<string> {
+  const dependency = await input.artifacts.put(
+    canonicalJson({
+      schemaVersion: 1,
+      kind: "stage_failure",
+      code: KNOWLEDGE_EFFECT_UNDONE_REPEATEDLY,
+      evaluationContract:
+        input.host.evaluationContract ?? KNOWLEDGE_STAGE_FAILURE_EVALUATION_CONTRACT,
+      snapshotHash: input.baseline.sourceSnapshotHash,
+      delegationHash: input.baseline.delegationHash,
+      evidenceHash: null,
+      rewinds,
+    }),
+  );
+  return dependency.contentHash;
+}
+
+/** The record that stops an obligation whose effects were undone too often. */
+export function undoneRepeatedlyStage(input: {
+  predecessor: OutboxDelivery["event"];
+  obligationId: string;
+  stage: KnowledgeConvergenceStage;
+  snapshotHash: string;
+  attemptCount: number;
+  inputArtifactHash: string | null;
+  resultArtifactHash: string | null;
+  dependencyHash: string;
+  occurredAt: string;
+}): EventDraftV4 {
+  const { predecessor } = input;
+  return {
+    eventId: convergenceEventId([predecessor.eventId, KNOWLEDGE_EFFECT_UNDONE_REPEATEDLY]),
+    projectId: predecessor.projectId,
+    runId: predecessor.runId,
+    sessionId: predecessor.sessionId,
+    actor: { kind: "system" },
+    schemaVersion: 4,
+    policyVersion: predecessor.policyVersion,
+    type: "repository.knowledge.stage.recorded",
+    occurredAt: input.occurredAt,
+    payload: {
+      obligationId: input.obligationId,
+      predecessorEventId: predecessor.eventId,
+      predecessorEventHash: predecessor.eventHash,
+      stage: input.stage,
+      state: "attention_required",
+      snapshotHash: input.snapshotHash,
+      assignmentId: null,
+      leaseGeneration: null,
+      attemptCount: input.attemptCount,
+      inputArtifactHash: input.inputArtifactHash,
+      resultArtifactHash: input.resultArtifactHash,
+      nextObligationId: null,
+      dependencyHash: input.dependencyHash,
+      failureCode: KNOWLEDGE_EFFECT_UNDONE_REPEATEDLY,
+      occurredAt: input.occurredAt,
+    },
+  };
+}
+
 /**
  * ADR-0600: the repository is back at this obligation's own baseline bytes while its latest stage
  * went stale at a later snapshot, so a reset undid the commits it made. Its id is the one discovery
@@ -32,11 +162,12 @@ export async function reconcileUndoneObligation(input: {
   host: Pick<KnowledgeConvergenceHost, "evaluationContract">;
   artifacts: ArtifactStore;
   rows: readonly KnowledgeConvergenceProjection[];
-  obligationId: string;
+  opening: ObligationOpening;
   baseline: KnowledgeConvergenceBaseline;
   now: Date;
 }): Promise<void> {
-  const row = input.rows.find((item) => item.baseline.payload.obligationId === input.obligationId);
+  const { obligationId } = input.opening;
+  const row = input.rows.find((item) => item.baseline.payload.obligationId === obligationId);
   const latest = row?.latest ?? null;
   if (
     row === undefined ||
@@ -48,52 +179,25 @@ export async function reconcileUndoneObligation(input: {
   )
     return;
   const occurredAt = input.now.toISOString();
-  const rewinds = countObligationRewinds(input.events, input.obligationId);
+  const rewinds =
+    input.opening.undone +
+    countObligationRewinds(input.events, [...input.opening.earlier, obligationId]);
   if (rewinds >= MAXIMUM_OBLIGATION_REWINDS) {
-    // Attention needs a dependency (event contract). It is bound to the bytes the repository is at
-    // now, so it holds while they stay and any byte change lets discovery supersede the obligation.
-    const dependency = await input.artifacts.put(
-      canonicalJson({
-        schemaVersion: 1,
-        kind: "stage_failure",
-        code: KNOWLEDGE_EFFECT_UNDONE_REPEATEDLY,
-        evaluationContract:
-          input.host.evaluationContract ?? KNOWLEDGE_STAGE_FAILURE_EVALUATION_CONTRACT,
-        snapshotHash: input.baseline.sourceSnapshotHash,
-        delegationHash: input.baseline.delegationHash,
-        evidenceHash: null,
-        rewinds,
-      }),
-    );
+    const dependencyHash = await undoneRepeatedlyDependency(input, rewinds);
     input.events.transact((transaction) => {
-      transaction.append({
-        eventId: convergenceEventId([latest.eventId, KNOWLEDGE_EFFECT_UNDONE_REPEATEDLY]),
-        projectId: latest.projectId,
-        runId: latest.runId,
-        sessionId: latest.sessionId,
-        actor: { kind: "system" },
-        schemaVersion: 4,
-        policyVersion: latest.policyVersion,
-        type: "repository.knowledge.stage.recorded",
-        occurredAt,
-        payload: {
-          obligationId: input.obligationId,
-          predecessorEventId: latest.eventId,
-          predecessorEventHash: latest.eventHash,
+      transaction.append(
+        undoneRepeatedlyStage({
+          predecessor: latest,
+          obligationId,
           stage: latest.payload.stage,
-          state: "attention_required",
           snapshotHash: latest.payload.snapshotHash,
-          assignmentId: null,
-          leaseGeneration: null,
           attemptCount: latest.payload.attemptCount,
           inputArtifactHash: latest.payload.inputArtifactHash,
           resultArtifactHash: latest.payload.resultArtifactHash,
-          nextObligationId: null,
-          dependencyHash: dependency.contentHash,
-          failureCode: KNOWLEDGE_EFFECT_UNDONE_REPEATEDLY,
+          dependencyHash,
           occurredAt,
-        },
-      });
+        }),
+      );
     });
     return;
   }
@@ -109,7 +213,7 @@ export async function reconcileUndoneObligation(input: {
   );
   const draft = queuedConvergenceStage({
     predecessor: latest,
-    obligationId: input.obligationId,
+    obligationId,
     stage: "assessment",
     snapshotHash: input.baseline.sourceSnapshotHash,
     inputArtifactHash: row.baseline.payload.inputArtifactHash,
@@ -134,10 +238,11 @@ export async function reconcileUndoneObligation(input: {
 }
 
 /**
- * Rewinds this obligation already made. A rewind is its only queued stage record that names a
+ * Rewinds these obligations already made. A rewind is its only queued stage record that names a
  * dependency: other queued handoffs carry none. Discovery reads this only when a rewind is due.
  */
-function countObligationRewinds(events: OutboxStore, obligationId: string): number {
+function countObligationRewinds(events: OutboxStore, obligationIds: readonly string[]): number {
+  const counted = new Set<unknown>(obligationIds);
   let count = 0;
   let afterSeq = 0;
   for (;;) {
@@ -156,7 +261,7 @@ function countObligationRewinds(events: OutboxStore, obligationId: string): numb
       };
       if (
         event.type === "repository.knowledge.stage.recorded" &&
-        payload.obligationId === obligationId &&
+        counted.has(payload.obligationId) &&
         payload.state === "queued" &&
         typeof payload.dependencyHash === "string"
       )
