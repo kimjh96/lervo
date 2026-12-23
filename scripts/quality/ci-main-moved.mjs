@@ -28,9 +28,9 @@
 import { appendFileSync } from "node:fs";
 
 import {
-  PULL_REQUEST_FILE_LIMIT,
   affectedPullRequests,
   changedPaths,
+  comparedPaths,
   everyPullRequestReason,
   isRevision,
   settleDecision,
@@ -51,14 +51,14 @@ import { GITHUB_API_RELEASE_RESERVE, spendableGitHubApi } from "./lib/github-api
 
 export { sweep };
 
-/** The paths a pull request changes, or null when GitHub may not list them all or a read fails. */
-async function pullRequestFiles(api, repository, number) {
+/**
+ * The paths the pull request at `head` changes against `main`, or null when GitHub may not list
+ * them all or a read fails. A pull request's own file list compares with the base GitHub recorded
+ * for it, so after a merge of `main` into the branch it also names files only `main` changed.
+ */
+async function pullRequestFiles(api, repository, main, head) {
   try {
-    const files = await allPages(api, `repos/${repository}/pulls/${number}/files`, undefined, {
-      pageLimit: PULL_REQUEST_FILE_LIMIT / 100,
-    });
-    if (files.length >= PULL_REQUEST_FILE_LIMIT) return null;
-    return files.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean));
+    return comparedPaths(await api(`repos/${repository}/compare/${main}...${head}`));
   } catch (error) {
     if (error instanceof BudgetSpentError) throw error;
     return null;
@@ -135,7 +135,7 @@ export async function hold({ api, repository, before, after, runUrl, sleep, log 
     pullRequests.push({
       number: pullRequest.number,
       head: pullRequest.head?.sha,
-      files: needFiles ? await pullRequestFiles(api, repository, pullRequest.number) : [],
+      files: needFiles ? await pullRequestFiles(api, repository, after, pullRequest.head?.sha) : [],
     });
   }
   const affected = affectedPullRequests({ changed, listed, pullRequests }).filter((pullRequest) =>

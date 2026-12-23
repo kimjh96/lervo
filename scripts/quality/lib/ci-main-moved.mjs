@@ -9,8 +9,6 @@ export const REQUIRED_CHECK = "CI verification (lervo-ci-v1)";
 export const MAIN_MOVED_HOLD_TITLE = "Verification on current main";
 /** GitHub's compare lists at most 300 files; a list that long may be cut off. */
 export const COMPARE_FILE_LIMIT = 300;
-/** GitHub lists at most 3,000 files of a pull request. */
-export const PULL_REQUEST_FILE_LIMIT = 3000;
 
 const revisionPattern = /^[a-f0-9]{40}$/u;
 
@@ -30,15 +28,22 @@ export function sharedInput(path) {
 }
 
 /**
+ * The paths the head of GitHub's compare changes against the merge base, or null when they are
+ * unknown: no list, or as many files as GitHub shows at most. A renamed file counts under both
+ * names. A `diverged` comparison still lists only the head's side.
+ */
+export function comparedPaths(comparison) {
+  const files = comparison?.files;
+  if (!Array.isArray(files) || files.length >= COMPARE_FILE_LIMIT) return null;
+  return files.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean));
+}
+
+/**
  * The paths a push to `main` changed, from GitHub's compare of the push's `before` and `after`, or
- * null when they are unknown: a comparison that is not `ahead` or lists as many files as GitHub
- * shows at most. A renamed file counts under both names.
+ * null when they are unknown, as in a comparison that is not `ahead`.
  */
 export function changedPaths(comparison) {
-  const files = comparison?.files;
-  if (comparison?.status !== "ahead" || !Array.isArray(files)) return null;
-  if (files.length >= COMPARE_FILE_LIMIT) return null;
-  return files.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean));
+  return comparison?.status === "ahead" ? comparedPaths(comparison) : null;
 }
 
 /**

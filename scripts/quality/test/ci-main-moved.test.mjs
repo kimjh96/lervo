@@ -139,10 +139,14 @@ function holdRoutes({
       workflow_runs: baseChangeRuns,
     },
   };
-  for (const [number, paths] of Object.entries(files))
-    routes[`GET repos/${repository}/pulls/${number}/files`] = paths.map((filename) => ({
-      filename,
-    }));
+  // `files` is what each head changes against `main`; a head behind `main` compares as `diverged`.
+  for (const [number, paths] of Object.entries(files)) {
+    const { sha } = open.find((pullRequest) => pullRequest.number === Number(number)).head;
+    routes[`GET repos/${repository}/compare/${after}...${sha}`] = {
+      status: "diverged",
+      files: paths.map((filename) => ({ filename })),
+    };
+  }
   return routes;
 }
 
@@ -664,7 +668,7 @@ describe("#1391 replayed on the main that took e6831f286", () => {
     // is held, and no pull request file list is read.
     assert.deepEqual(outcomes, [{ number: 1391, reason: "shared_input", outcome: "rerun" }]);
     assert.equal(
-      calls.some(({ path }) => path.includes("/files")),
+      calls.some(({ path }) => path.includes(`/compare/${push.after}...`)),
       false,
     );
     const created = calls.find(
@@ -1106,12 +1110,53 @@ describe("holding on a push", () => {
     assert.equal(outcomes[0].reason, "changes_unknown");
   });
 
+  it("holds by what the head changes, not by GitHub's list against the recorded base", async () => {
+    // On 2026-12-23 the push 3a8728cb0 held #2029, whose list named 83 files. Its branch had merged
+    // main, so 41 of them were main's own changes; the compare with main lists the other 42.
+    const main = "docs/changed-on-main.md";
+    const { outcomes, calls } = await holdWith({
+      compare: { status: "ahead", files: [{ filename: main }] },
+      files: { 7: ["docs/a.md"] },
+      routes: {
+        [`GET repos/${repository}/pulls/7/files`]: [{ filename: "docs/a.md" }, { filename: main }],
+      },
+    });
+    assert.deepEqual(outcomes, []);
+    assert.deepEqual(writesOf(calls), []);
+  });
+
+  it("holds a head that renamed a file away from a path the push changed", async () => {
+    const { outcomes } = await holdWith({
+      compare: { status: "ahead", files: [{ filename: "docs/old.md" }] },
+      routes: {
+        [`GET repos/${repository}/compare/${after}...${head1391}`]: {
+          status: "diverged",
+          files: [{ filename: "docs/new.md", previous_filename: "docs/old.md" }],
+        },
+      },
+    });
+    assert.equal(outcomes[0].reason, "same_path");
+  });
+
+  it("holds a pull request whose comparison may be cut off or lists no files", async () => {
+    const full = Array.from({ length: COMPARE_FILE_LIMIT }, (_, index) => ({
+      filename: `docs/${index}.md`,
+    }));
+    for (const answer of [{ status: "diverged", files: full }, { status: "diverged" }]) {
+      const { outcomes } = await holdWith({
+        compare: { status: "ahead", files: [{ filename: "docs/z.md" }] },
+        routes: { [`GET repos/${repository}/compare/${after}...${head1391}`]: answer },
+      });
+      assert.equal(outcomes[0].reason, "files_unknown");
+    }
+  });
+
   it("holds a pull request whose files cannot be read, and stops at the release reserve", async () => {
     const shared = { status: "ahead", files: [{ filename: "docs/z.md" }] };
     const unreadable = await holdWith({
       compare: shared,
       routes: {
-        [`GET repos/${repository}/pulls/7/files`]: () => {
+        [`GET repos/${repository}/compare/${after}...${head1391}`]: () => {
           throw new GitHubCallError("HTTP 500", 500);
         },
       },
@@ -1121,7 +1166,7 @@ describe("holding on a push", () => {
       holdWith({
         compare: shared,
         routes: {
-          [`GET repos/${repository}/pulls/7/files`]: () => {
+          [`GET repos/${repository}/compare/${after}...${head1391}`]: () => {
             throw new BudgetSpentError("spent");
           },
         },

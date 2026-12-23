@@ -23,7 +23,9 @@ Branch protection on `main` requires `CI verification (lervo-ci-v1)` with `stric
    - every pull request, with reason `shared_input`, when the push changed a file every verification reads. These are repository root files other than Markdown, such as the lockfile and the lint, format, and TypeScript settings, and the files under `scripts/quality/` or `.github/workflows/`;
    - every pull request, with reason `changes_unknown`, when the compare failed, was not `ahead`, or listed 300 files, the most GitHub shows;
    - each pull request that changed a path the push changed (`same_path`), counting a rename under both names;
-   - each pull request whose file list failed or reached 3,000 files (`files_unknown`).
+   - each pull request whose own changes could not be read or reached 300 files (`files_unknown`).
+
+   A pull request's changes are the compare of the push's `after` with its head, which starts at their merge base. Its file list on GitHub starts at the base GitHub recorded, so a branch that merged `main` also lists `main`'s changes: on 2026-12-23 #2029 listed 83 files and changed 42, and #1584 listed 80 and changed 22 (`pli_b6cc30f0563ef470654cc34f`).
 
    Selection reads only `main`'s side for shared inputs. A pull request that itself changes a shared input is selected only through a shared path.
 
