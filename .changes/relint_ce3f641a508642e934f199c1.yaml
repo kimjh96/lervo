@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ce3f641a508642e934f199c1"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "`lervo work ask` needs `--question <text>`, or `--to owner --title <text>`, and changes nothing without it. The question is kept with the record, and the asked agent reads it in its list, at the start of its turn, and in its call."

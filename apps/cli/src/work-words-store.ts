@@ -41,6 +41,11 @@ export interface WorkExchange {
    */
   readonly answer?: true;
   /**
+   * The words of `ask --question` for this record (pli_eb6c143a): the question itself, kept with
+   * the move that asked, which the asked agent reads with the record at once.
+   */
+  readonly question?: true;
+  /**
    * The conversation the words were written in, when it closed and its open work went on above
    * (ADR-0879): its title, and the branch its agent worked on. The words are then the only copy
    * Lervo reads, since a session's transcript cannot be read once its worktree is gone.
@@ -70,12 +75,13 @@ function exchangesOf(value: unknown): WorkExchange[] {
   );
 }
 
-/** The same exchange kept again: one agent, one revision, and a reason, an answer, or a turn's words. */
+/** The same exchange kept again: one agent, one revision, and a reason, an answer, a question, or a turn's words. */
 const sameExchange = (one: WorkExchange, other: WorkExchange): boolean =>
   one.revision === other.revision &&
   one.by.agentId === other.by.agentId &&
   one.reason === other.reason &&
-  one.answer === other.answer;
+  one.answer === other.answer &&
+  one.question === other.question;
 
 /** A record's file as it is written, the one form whose size a write measures. */
 export function wordsFile(itemId: string, exchanges: readonly WorkExchange[]): string {

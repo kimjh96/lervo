@@ -11,6 +11,7 @@ import {
   finishWork,
   handWork,
   returnWork,
+  sameParty,
   type WorkLedger,
   type WorkMove,
 } from "@lervo/repository-knowledge";
@@ -185,6 +186,12 @@ const ask: Action = async (context, ledger) => {
   const changedFiles = await broughtChanges(context, ledger.records.get(itemId));
   // pli_98646d07: the worker's question for the owner is a record that work can wait for.
   if (to === "owner") {
+    // The owner's list shows a question by its title, and the work's own title asks nothing.
+    const worker = ledger.records.get(itemId)?.worker;
+    if (named.title === null && worker !== undefined && sameParty(worker, agent))
+      throw new WorkUsageError(
+        "A question for the owner needs --title <text>: the owner's list shows it as the question.",
+      );
     const question = {
       itemId,
       questionId: `pli_${randomBytes(12).toString("hex")}`,

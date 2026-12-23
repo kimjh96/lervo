@@ -147,14 +147,27 @@ Of 91 turn ends that passed the answer's bound from 2026-12-20 to 2026-12-21, 27
 `lervo work ask --to owner` by the worker of a record now makes a question record of its own. Work that waits for the owner's answer is assigned in the same turn with `--after` that question, so it starts by itself when the owner answers.
 
 ```text
-lervo work ask [<item-id>] --to owner [--title <text>] [--done-when <text>]
+lervo work ask [<item-id>] --to owner --title <text> [--question <text>] [--done-when <text>]
 ```
 
-- **What it makes.** A record whose requester and worker are the asker, with the owner, `question: true`, under the record asked about. Its title is `--title`, or the title of the record asked about. Its `doneWhen` is `--done-when`, or "The owner answers." The command prints its ID.
+- **What it makes.** A record whose requester and worker are the asker, with the owner, `question: true`, under the record asked about. Its title is `--title`, which the command needs from the record's worker: the title of the record asked about says nothing about the question. Its `doneWhen` is `--done-when`, or "The owner answers." The command prints its ID.
 - **What waits.** The record asked about waits for the question as for any work under it, so rule 2 does not send it up and nobody is called. `lervo work assign --after <question-id>` gives the work that follows the answer; it goes under the record asked about, as `--after` already does.
 - **The answer ends it.** In the turn the owner's message starts, the asker runs `lervo work return <question-id>`. An agent above may answer for the owner, as before. Either way the question closes (`answered`, state `done`), and in the same write the work after it becomes ready and is called, and the record asked about goes on once nothing else under it is open. `lervo work drop` of the question also lets what waits for it go on.
 - **Asked again.** An open question under the same record with the same title is the one already asked; no second record is made.
 - **Who it is for.** Any agent of any role that is the worker of the record it asks about. An agent above that was asked, and passes the question on to the owner, still asks on the same record, as before.
+
+## A question goes with the record it asks about
+
+`lervo work ask --question <text>` keeps the question's words with the record (pli_eb6c143a). Before, `ask` took no words: the asked agent could read what was asked only in the asking turn's last message, and `lervo work ask` typed alone moved the turn's own record to its requester as a question.
+
+- **Refused without words.** An `ask` with neither `--question` nor `--to owner --title` is `work_usage`. It is refused before the records are opened, so nothing changes, and the message names the missing option.
+- **Where it is kept.** In this host's work words (`work-words/<item-id>.json`), as an exchange with `question: true`, at the revision the ask leaves the record. As with an answer, the words are kept before the move is written. A question for the owner keeps its `--title` when no `--question` is given. A question passed on to the owner on the same record keeps both, title first, because the record keeps its own title.
+- **Where it is read.** By the asked agent in `lervo work list` (and `questions` in `--json`: `itemId`, `by`, `words`), in the turn's work context, and in the call, as a "Question from `<name>`" block, for as long as the question is open. A question whose title is all it says gets no block: the title is already there.
+- **Which words are read.** Only those kept at the revision of the record's last ask. The fold keeps that revision for each record (`askedRevision`), so an earlier question is never read as the open one, and a move of Lervo's that takes the question further up keeps it.
+
+No event or cause is new; the words file gains the optional `question` field, and kept folds are rebuilt with the new map. Privacy: the question is the asker's own words, kept on this host only, like an answer. Failure meaning: words that could not be kept leave the question asked, and the command tells the asker to send them with an @mention; the asked agent reads "its words were not kept on this host", as it does for a question from a CLI before this change. A question record is named by what it asks, so for one without kept words the reader sees its title and no such line.
+
+On 2026-12-23 at 16:03Z Eren typed `lervo work ask` to read its usage. The turn's own pli_b8625522 went to Yuna as a question, and nothing on the record said what was asked. Under this rule the command changes nothing and names `--question`.
 
 ## The asker takes its question back
 

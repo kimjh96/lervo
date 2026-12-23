@@ -15,6 +15,7 @@ import type { QuestionEnded } from "./work-answer-words.js";
 import type { WorkAction } from "./work-command-arguments.js";
 import { heldTargetText } from "./work-held-target.js";
 import { moveHint, ownerHint, waitHint, type OwnWork } from "./work-own-records.js";
+import type { QuestionAsked } from "./work-question-words.js";
 import { workRoleChecksText } from "./work-role-check-text.js";
 import type { WorkRoleChecks } from "./work-role-checks.js";
 
@@ -122,7 +123,7 @@ const REFUSALS: Readonly<Record<WorkRefusalCode, string>> = {
   work_not_yours: "It is not your move on this work.",
   work_not_above: "You can ask only those who asked for this work, or the owner.",
   work_upward:
-    "This agent stands above you on this work, so you cannot assign to it. Ask it: `lervo work ask`.",
+    "This agent stands above you on this work, so you cannot assign to it. Ask it: `lervo work ask --question <text>`.",
   work_circle: "The work would wait for itself.",
   work_waits: "Other work under this one is still open. Wait for it, or drop it.",
   work_not_approved:
@@ -172,15 +173,19 @@ export function ownWorkText(
   own: OwnWork,
   agent: WorkAgent,
   answers: readonly QuestionEnded[] = [],
+  questions: readonly QuestionAsked[] = [],
 ): string {
   const parts = [
-    ["Your move:", own.move.map((record) => workLine(record, moveHint(record, answers)))],
+    [
+      "Your move:",
+      own.move.map((record) => workLine(record, moveHint(record, answers, questions))),
+    ],
     ["Waiting:", own.waits.map((record) => workLine(record, waitHint(record, agent, own)))],
     ["Waiting for the owner:", own.forOwner.map((record) => workLine(record, ownerHint(record)))],
     ["Given to others:", own.given.map((record) => workLine(record, `with ${who(record.with)}`))],
     [
       "Held by the owner, yours to act on for the owner:",
-      own.ownerHeld.map((record) => workLine(record, ownerHint(record))),
+      own.ownerHeld.map((record) => workLine(record, ownerHint(record, questions))),
     ],
   ] as const;
   const shown = parts.filter(([, lines]) => lines.length > 0);

@@ -19,6 +19,7 @@ import type { QuestionTold } from "./work-answer-words.js";
 import { askedHead } from "./work-closed-words.js";
 import { holdingText } from "./work-holding-text.js";
 import { type LandedReading, landedMissText } from "./work-landed.js";
+import type { QuestionAsked } from "./work-question-words.js";
 import { handedWaitWhy } from "./work-wait-text.js";
 
 const MARK = "[Lervo room]";
@@ -158,6 +159,8 @@ export function workCallText(input: {
   readonly problems?: readonly { readonly by: WorkParty; readonly text: string }[];
   /** Each answer kept for this record since its last call that no question below holds. */
   readonly answers?: readonly { readonly by: WorkParty; readonly text: string }[];
+  /** What the record asks while its question is open (pli_eb6c143a). */
+  readonly question?: QuestionAsked | null;
   /** ADR-0882: the owner's words the record and its shown results come from, as lines. */
   readonly ownerWords?: string | null;
   /** Each question it waited for that ended since its last call, in the order they ended. */
@@ -175,6 +178,9 @@ export function workCallText(input: {
       ({ by, text }) => `${MARK} Answer from ${nameOf(by)}:\n${text.trim()}`,
     ),
     ...questionLines(input.questions ?? [], nameOf),
+    ...(input.question?.words == null
+      ? []
+      : [`${MARK} Question from ${nameOf(input.question.by)}:\n${input.question.words.trim()}`]),
     [
       `${MARK} Work ${record.itemId}: "${record.title}"`,
       `Asked by: ${nameOf(record.requester)}. Finished when: ${record.doneWhen}`,
