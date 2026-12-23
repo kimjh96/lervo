@@ -1,5 +1,10 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { measureElement, useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
+import {
+  type elementScroll,
+  measureElement,
+  useVirtualizer,
+  type Virtualizer,
+} from "@tanstack/react-virtual";
 import {
   type RefObject,
   useCallback,
@@ -58,6 +63,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   continues: boolean;
   /** Whether the view around the list still arrives, so a list placed now fades with it alone. */
   arriving: boolean;
+  /** Writes the scroll, and notes how far, for the record of the view's moves. */
+  scrollTo: typeof elementScroll;
   onLoadEarlier: () => void;
   onLoadLater: () => void;
   /**
@@ -97,6 +104,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   const virtualizer = useVirtualizer({
     count,
     getScrollElement: () => scroller.current,
+    scrollToFn: input.scrollTo,
     estimateSize: (index) => {
       const item = shown[index];
       return item === undefined ? 0 : estimatedRowHeight(item, input.over);

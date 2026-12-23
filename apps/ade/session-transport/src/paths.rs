@@ -21,6 +21,9 @@ pub struct Layout {
     pub diagnostics: PathBuf,
     /// The resident core's standard error, with one rotated file beside it.
     pub core_errors: PathBuf,
+    /// The moves of the conversation's view no reader made, with one rotated file beside it. The
+    /// shell writes it, not the session host.
+    pub view_moves: PathBuf,
     /// The turns the core may not have heard about, and the sessions the owner stopped.
     pub turns: PathBuf,
     /// Where the session host claims each provider session it runs, so a second session host
@@ -46,6 +49,7 @@ impl Layout {
             indexes: root.join("conversations"),
             diagnostics: root.join("diagnostics.log"),
             core_errors: root.join("core-stderr.log"),
+            view_moves: root.join("view-moves.log"),
             turns: root.join("turns.json"),
             claims: root.join(CLAIMS),
             without_login_path: root.join("session-host.no-login-path"),

@@ -14,6 +14,7 @@ mod measure;
 mod notifications;
 #[cfg(all(test, unix))]
 mod test_program;
+mod view_moves;
 mod window;
 
 use std::process::ExitCode;
@@ -39,6 +40,7 @@ fn main() -> ExitCode {
         .plugin(material::plugin())
         .plugin(measure::plugin(measurement.as_ref()))
         .manage(relay)
+        .manage(view_moves::ViewMoveLog::new(Layout::for_user()))
         .manage(measurement.clone())
         .manage(focus)
         .manage(app_update::Relaunch::new(focus))
@@ -70,7 +72,8 @@ fn main() -> ExitCode {
             files::describe_files,
             files::read_image_file,
             files::reveal_file,
-            files::open_folder
+            files::open_folder,
+            view_moves::record_view_moves
         ])
         .run(tauri::generate_context!());
     match result {
