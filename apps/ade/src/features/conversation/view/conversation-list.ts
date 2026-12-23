@@ -233,8 +233,9 @@ function useEndInView(
   const [settled, setSettled] = useState(false);
   const length = virtualizer.getTotalSize();
   /**
-   * The list as last laid out: its length, and the end the view last had to stand at, which is the
-   * farthest its element scrolled at the height the observer last answered. A commit can come
+   * The list as last laid out: the length that commit gave it, not one that rows measured since
+   * then make, and the end the view last had to stand at, which is the farthest its element
+   * scrolled at the height the observer last answered. A commit can come
    * between a new height and the observer's word of it, or between a row's growth and the
    * virtualizer's following it, and the end there is one the view has not gone to yet.
    */
@@ -298,7 +299,7 @@ function useEndInView(
     const end = element.scrollHeight - heard.current;
     const behind = stood.current && !standsAtEnd(element.scrollTop, end);
     laidOut.current = {
-      length: virtualizer.getTotalSize(),
+      length,
       end: behind ? Math.min(laidOut.current.end, end) : end,
     };
     // A cleanup runs before the next commit's refs and effects, so before anything there scrolls.

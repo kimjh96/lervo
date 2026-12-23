@@ -13,7 +13,14 @@ import assert from "node:assert/strict";
 const LANDS = [
   { when: "before its wait is named", afterMs: 100, named: false },
   { when: "after its wait is named", afterMs: 700, named: true },
+  { when: "with rows part of a pixel taller", afterMs: 100, named: false, tallerPx: 0.6 },
 ];
+/**
+ * Makes each row taller by part of a pixel, as some fonts do. WebKit scrolls to whole pixels, so
+ * each height corrected above the view then leaves it up to a pixel short of the end, which the list
+ * makes up for only by going there again (Linux CI, `ef9b068aa`).
+ */
+const TALLER = (px) => `[data-index]::after { content: ""; display: block; height: ${px}px; }`;
 /** Past the wait's 300 ms, the dwell's 800 ms, and a fade, from the opening on. */
 const FOLLOWED_MS = 1500;
 
@@ -203,9 +210,10 @@ export const openingChecks = (theme, messages) => [
       assert.ok(off <= 1, `${theme}: the view stood ${off} px above the end`);
     },
   ]),
-  ...LANDS.map(({ when, afterMs, named }) => [
+  ...LANDS.map(({ when, afterMs, named, tallerPx }) => [
     `a conversation that lands ${when} shows whole at its end, with no opening words left over it, in ${theme}`,
     async (page) => {
+      if (tallerPx !== undefined) await page.addStyleTag({ content: TALLER(tallerPx) });
       const frames = await followOpening(page, theme, messages, afterMs);
       const before = frames.filter((frame) => !frame.landed);
       const after = frames.filter((frame) => frame.landed);
