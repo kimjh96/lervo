@@ -11,7 +11,7 @@ The conversation list is a virtual list in reading order from the top, and the v
 
 The list before this one, merged as #2001, was laid out from its end (`column-reverse`) and turned the virtualizer's place keeping off. The owner rejected its preview (`a9369d69c`) on 2026-12-22: it still jumped, while the reference chat list they had given (`RoomMessageList.tsx`) did not when they tried it. That list had been described as the same as the reference without a comparison of the settings. The reference leaves the virtualizer's place keeping on. "Do not correct" ruled out the interface's own added code, not the library's default behavior (pli_50a93aec).
 
-The owner accepted the preview of this list (`f21b27c01`) on 2026-12-22. It merged in #2013 as `25b5a930b` and first shipped in ADE 0.27.12 (`2b7767fa0`), installed the same day. The owner rejected the installed app the same day: each time a message arrived, the view twitched upward ("스크롤 또 왜 망가졌냐. 메시지 새로 올라올때마다 위로 움찔거리잖아", pli_fccd7b72). The scroll code is the same in the accepted preview and in 0.27.12. The preview had been judged by reading up, and nothing had measured what arrives at the live end. [What arrives at the live end](#what-arrives-at-the-live-end) names the cause. The fix (`1d97306ec`) waits for the owner's verdict on its preview (pli_24a68018), and no real app window has been measured with it yet (pli_9713a311).
+The owner accepted the preview of this list (`f21b27c01`) on 2026-12-22. It merged in #2013 as `25b5a930b` and first shipped in ADE 0.27.12 (`2b7767fa0`), installed the same day. The owner rejected the installed app the same day: each time a message arrived, the view twitched upward ("스크롤 또 왜 망가졌냐. 메시지 새로 올라올때마다 위로 움찔거리잖아", pli_fccd7b72). The scroll code is the same in the accepted preview and in 0.27.12. The preview had been judged by reading up, and nothing had measured what arrives at the live end. [What arrives at the live end](#what-arrives-at-the-live-end) names the cause. The owner accepted the preview of the fix (`1d97306ec`, pli_24a68018).
 
 The list runs on `@tanstack/react-virtual` 3.15.4 (virtual-core 3.22.2), whose `anchorTo` and `followOnAppend` the earlier 3.13.12 did not have. The interface carries no patch of it.
 
@@ -51,6 +51,11 @@ A row now holds only the room above it, which is known when it mounts, so no row
 | Mixed items in a window at `MAX_WINDOW_ITEMS` | 20 (156 px)                     | 0     |
 
 A dock that grows and shrinks by 48 px moves the rows by 48 px before and after the fix: the end follows the dock. Messages of other agents, code, and tables were not measured.
+
+Known limits of this list, left to #2046 (pli_7a1de43e):
+
+- The virtualizer follows only a new last row that was appended. Another agent's reply that joins before the newest row leaves the end 44 px below the view, as in 0.27.12. A last row replaced by another without the count growing leaves it 58 px below, where 0.27.12 stayed at the end.
+- When the last page lands under a reader at a loaded end, the row they read moves 540 px, as in 0.27.12.
 
 ## The mechanism
 
