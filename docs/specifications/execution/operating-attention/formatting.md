@@ -15,7 +15,7 @@ Descriptions depend on item kind:
 - Applied freshness shows state, document path, approval source, and the first twelve commit-hash characters when present.
 - Blocked freshness shows reason code and attempt count.
 - Remaining lifecycle descriptions show issue code and non-null detail.
-- Confirmed owner-rule violations, one or repeated, end with how many confirmations read again were wrong, or that this is unknown ([ADR-0922](../../../decisions/knowledge/store/turn-judgment/0922-show-how-often-a-confirmed-violation-is-wrong-beside-its-count.md)).
+- Confirmed owner-rule violations, one or repeated, end by saying that how often a confirmation of that rule is wrong is unknown, and what a sample read again held ([ADR-0924](../../../decisions/knowledge/store/turn-judgment/0924-show-how-often-a-confirmed-violation-is-wrong-beside-its-count.md)).
 
 Values come from the report, except that last measurement, which is a constant of `@lervo/repository-knowledge`. Formatting establishes no additional validation or redaction.
 

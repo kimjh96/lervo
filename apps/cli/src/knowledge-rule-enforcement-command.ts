@@ -1,7 +1,7 @@
 // ADR-0743: `lervo knowledge rules enforcement` lists where each owner rule in force is checked,
 // and `enforcement set` stores one rule's profile, or every profile of a `--from` file, as one new
 // store version; `lervo knowledge rules report` shows one row per rule for a UTC day with what each
-// point recorded. A point whose results Lervo does not record says so, never a count it did not see.
+// point recorded, and how often a confirmed violation proved wrong in a sample (ADR-0924). A point whose results Lervo does not record says so, never a count it did not see.
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -10,6 +10,8 @@ import {
   knowledgeRuleEnforcementLines,
   knowledgeRuleUncoveredActions,
   knowledgeRuleUnenforced,
+  OWNER_RULE_JUDGMENT_ERROR_SAMPLE,
+  OWNER_RULE_JUDGMENT_ERROR_TEXT,
 } from "@lervo/repository-knowledge";
 import {
   OWNER_RULE_REPORT_RETENTION_DAYS,
@@ -262,6 +264,8 @@ export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
   const lines = [
     `Owner rules on ${report.day} (UTC), read at ${report.readAt}: ${turns.judged} turns judged, ${turns.unchecked} unchecked, ${turns.unjudged} unjudged, ${turns.pending} pending.`,
   ];
+  if (report.rules.some((row) => row.turnJudge.violated > 0))
+    lines.push(OWNER_RULE_JUDGMENT_ERROR_TEXT);
   for (const row of report.rules) {
     lines.push(
       `${row.ruleId}  ${row.title ?? "(no longer in force)"}${row.unenforced === null ? "" : `  [owner_rule_unenforced: ${row.unenforced}]`}`,
@@ -360,7 +364,11 @@ export async function runKnowledgeRuleReport(args: string[], io: CliIo): Promise
       throw new Error(
         `The judgment record keeps ${TURN_JUDGMENT_RETENTION_MS / DAY_MS} days and the daily reports ${OWNER_RULE_REPORT_RETENTION_DAYS}, and no report is kept for ${day}.`,
       );
-    io.stdout(json ? `${JSON.stringify(report, null, 2)}\n` : formatOwnerRuleDayReport(report));
+    io.stdout(
+      json
+        ? `${JSON.stringify({ ...report, judgmentErrorSample: OWNER_RULE_JUDGMENT_ERROR_SAMPLE }, null, 2)}\n`
+        : formatOwnerRuleDayReport(report),
+    );
     return 0;
   } catch (error) {
     writeCommandError(io, error, { json });

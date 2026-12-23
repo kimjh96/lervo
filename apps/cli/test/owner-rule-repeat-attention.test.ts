@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import {
-  ownerRuleJudgmentErrorText,
+  OWNER_RULE_JUDGMENT_ERROR_TEXT,
   TURN_PROMISE_REQUIREMENT_ID,
 } from "@lervo/repository-knowledge";
 import {
@@ -246,7 +246,7 @@ describe("the second step in an agent's prompt (ADR-0744)", () => {
 
     const [mira] = await ownerRuleRepeatPromptLines(root, session("agt_mira"), now);
     expect(mira).toBe(
-      `Lervo (ADR-0744): you broke owner rule ${LANGUAGE} in 2 turns of the last day, as turn judgments confirmed: 2026-12-06T14:16:22.505Z (session ses-mira-2, conversation wsp_room) "Sending the mock."; 2026-12-06T14:04:40.454Z (session and conversation not recorded) "Checking the layout.". ${ownerRuleJudgmentErrorText(LANGUAGE)} Keep it in this turn. Read it with \`lervo knowledge rules show ${LANGUAGE}\`.`,
+      `Lervo (ADR-0744): you broke owner rule ${LANGUAGE} in 2 turns of the last day, as turn judgments confirmed: 2026-12-06T14:16:22.505Z (session ses-mira-2, conversation wsp_room) "Sending the mock."; 2026-12-06T14:04:40.454Z (session and conversation not recorded) "Checking the layout.". ${OWNER_RULE_JUDGMENT_ERROR_TEXT} Keep it in this turn. Read it with \`lervo knowledge rules show ${LANGUAGE}\`.`,
     );
     // Three quotes at most, the oldest left out.
     const [juno] = await ownerRuleRepeatPromptLines(root, session("agt_juno"), now);
@@ -255,9 +255,7 @@ describe("the second step in an agent's prompt (ADR-0744)", () => {
     expect(juno).not.toContain("Reading the hook first.");
     const [sena] = await ownerRuleRepeatPromptLines(root, session("agt_sena"), now);
     expect(sena).toContain("Give each promise a record with `lervo work assign`.");
-    // The promise requirement was not in the measured sample, so its line claims no number.
-    expect(sena).toContain(ownerRuleJudgmentErrorText(TURN_PROMISE_REQUIREMENT_ID));
-    expect(sena).not.toContain(ownerRuleJudgmentErrorText(LANGUAGE));
+    expect(sena).toContain(OWNER_RULE_JUDGMENT_ERROR_TEXT);
     // A first violation is the hold's alone; a session no agent runs is shown none.
     expect(await ownerRuleRepeatPromptLines(root, session("agt_orin"), now)).toEqual([]);
     expect(await ownerRuleRepeatPromptLines(root, session(null), now)).toEqual([]);

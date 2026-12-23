@@ -1,4 +1,4 @@
-# ADR-0922: Show how often a confirmed violation is wrong beside its count
+# ADR-0924: Show how often a confirmed violation is wrong beside its count
 
 Status: `proposed`
 Decision date: 2026-12-24
@@ -7,17 +7,17 @@ Related: [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-
 
 ## Context
 
-A turn judgment and its independent check are both answers of a model, and Lervo shows what they confirm as violations the agent committed. Four places print the count: the `owner_rule_violated` and `owner_rule_repeated` attention items, the agent's prompt from the second turn in a day, and `lervo knowledge rules violations`. None of them says that a confirmation can be wrong.
+A turn judgment and its independent check are both answers of a model, and Lervo shows what they confirm as violations the agent committed. Five places print the count: the `owner_rule_violated` and `owner_rule_repeated` attention items, the agent's prompt from the second turn in a day, `lervo knowledge rules violations`, and `lervo knowledge rules report`. None of them says that a confirmation can be wrong.
 
-Of 64 confirmations of four rules read again with their whole turn, 16 were no violation and 3 could not be told. Two changes of the judgment's text were then measured on the same turns, against a bar fixed first. Neither met it.
+Of 64 confirmations of four rules, two from each of two projects, read again with their whole turn, 16 were no violation and 3 could not be told. Two changes of the judgment's text were then measured on the same turns, against a bar fixed first. Neither met it.
 
 Cause: the counts state a model's answer without the error that was measured for it. Why the model answers wrongly is not known.
 
 ## Decision
 
 - **Each count comes with the measured error.** Every place that shows how many violations were confirmed also says how many confirmations were read again, how many of them were wrong, and how many could not be told.
-- **What it says is the measurement, not a rate.** The words name the sample's counts. They never present a percentage for the rule or the repository at hand, for which none was measured.
-- **Unknown stays unknown.** Lervo's promise requirement was not in the sample, so its counts say that the error is unknown.
+- **What it says is the measurement, not a rate.** The words name the sample's counts. They say how many rules and projects it came from, and never present a percentage for the rule or the repository at hand, for which none was measured.
+- **Unknown stays unknown.** Every count says that the error for its own rule is unknown, before it names the sample. That holds for a rule outside the sample, for one inside it, with 5 to 20 turns read, and for Lervo's promise requirement, so no rule is told apart.
 - **One place holds the numbers.** `packages/repository-knowledge/src/owner-rule-turn-judgment-error.ts` states them with their date, and the evidence page holds how they were found. A new measurement replaces both together.
 - **The judgment is unchanged.** Its text, its results, holds, send-backs, and the third step's weight evidence stay as they are.
 
@@ -27,7 +27,7 @@ Cause: the counts state a model's answer without the error that was measured for
 - **Naming that a language rule does not cover an action.** Wrong confirmations stayed at 10.5.
 - **Rewording the text until this sample passes.** The sample would then measure how well the text fits it.
 - **A list of the cases judged wrongly.** Each new case would need another entry, and the next rule would have none.
-- **A figure per rule.** The figures would belong to one repository's rules, on 5 to 20 turns each.
+- **A figure per rule.** The figures would belong to two projects' rules, on 5 to 20 turns each, and rule IDs of one owner would stand in the code.
 
 ## Consequences
 
@@ -37,7 +37,8 @@ Cause: the counts state a model's answer without the error that was measured for
 
 ## Verification
 
-- `packages/repository-knowledge/test/owner-rule-turn-judgment-error.test.ts`: the sentence and the summary state the sample, and the promise requirement reads as unknown with no number.
-- `apps/cli/test/turn-judgment-error-shown.test.ts`: both attention items, their summary lines, and the violations report, including a rule that only a send-back names, and a report with nothing confirmed.
+- `packages/repository-knowledge/test/owner-rule-turn-judgment-error.test.ts`: the sentence and the summary say that the rule's own error is unknown and state the sample with all its outcomes.
+- `apps/cli/test/turn-judgment-error-shown.test.ts`: both attention items, their summary lines, the violations report, also with only a send-back, the day's rule report, and reports with nothing confirmed.
 - `apps/cli/test/owner-rule-repeat-attention.test.ts`: the prompt line.
-- **On the host.** After the release, `lervo knowledge rules violations` and an agent's prompt with a repeat show the sentence.
+- `apps/cli/test/knowledge-rule-enforcement-command.test.ts`: the sample in the day report's JSON.
+- **On the host.** After the release, `lervo knowledge rules violations`, `lervo knowledge rules report`, and an agent's prompt with a repeat show the sentence.

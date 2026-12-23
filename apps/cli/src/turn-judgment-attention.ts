@@ -12,7 +12,7 @@ import type {
   UncheckedCorrectionV1,
 } from "@lervo/application-contract";
 import {
-  ownerRuleJudgmentErrorText,
+  OWNER_RULE_JUDGMENT_ERROR_TEXT,
   TURN_PROMISE_REQUIREMENT_ID,
 } from "@lervo/repository-knowledge";
 import {
@@ -65,7 +65,7 @@ function violatedInstruction(
   count: number,
   counts: boolean,
 ): string {
-  const times = `${count} time${count === 1 ? "" : "s"} in the last day, as turn judgments and their independent checks confirmed; the newest (${judgedTurnPlace(group.session)}): "${group.quote}". ${ownerRuleJudgmentErrorText(group.ruleId)}`;
+  const times = `${count} time${count === 1 ? "" : "s"} in the last day, as turn judgments and their independent checks confirmed; the newest (${judgedTurnPlace(group.session)}): "${group.quote}". ${OWNER_RULE_JUDGMENT_ERROR_TEXT}`;
   const judgments = `\`lervo knowledge rules violations${group.agentId === null ? "" : ` --agent ${group.agentId}`}\``;
   if (group.ruleId === TURN_PROMISE_REQUIREMENT_ID)
     return `${who} ended a turn promising work no open work record covered ${times} Give each promise a record with \`lervo work assign\`, and read the judgments with ${judgments}.`;

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8d2e025937c2150d06a70f3a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Every count of confirmed owner-rule violations, also in the daily rule report, now says that how often a confirmation of that rule is wrong is unknown, and how many of a sample read again were wrong or could not be told."

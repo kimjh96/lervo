@@ -1,12 +1,13 @@
 import {
-  ownerRuleJudgmentError,
-  ownerRuleJudgmentErrorSummary,
-  ownerRuleJudgmentErrorText,
+  OWNER_RULE_JUDGMENT_ERROR_SAMPLE,
+  OWNER_RULE_JUDGMENT_ERROR_SUMMARY,
+  OWNER_RULE_JUDGMENT_ERROR_TEXT,
   TURN_PROMISE_REQUIREMENT_ID,
 } from "@lervo/repository-knowledge";
-import type { TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
+import { ownerRuleDayReport, type TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
+import { formatOwnerRuleDayReport } from "../src/knowledge-rule-enforcement-command.js";
 import {
   formatRuleViolations,
   ruleViolationsReport,
@@ -74,15 +75,14 @@ const report = (entries: TurnJudgmentEntry[], sent: SendBackSummary | null) =>
     sendBacks: sent,
   });
 
-describe("every count of confirmed violations says how often one is wrong (ADR-0922)", () => {
+describe("every count of confirmed violations says how often one is wrong (ADR-0924)", () => {
   it.each([RULE, TURN_PROMISE_REQUIREMENT_ID])("in both attention items of %s", (ruleId) => {
     const items = [
       ...ownerRuleViolatedItems(thrice(ruleId), now),
       ...ownerRuleRepeatedItems(thrice(ruleId), now, "store"),
     ];
     expect(items.map((item) => item.kind)).toEqual(["owner_rule_violated", "owner_rule_repeated"]);
-    for (const item of items)
-      expect(item.instruction).toContain(ownerRuleJudgmentErrorText(ruleId));
+    for (const item of items) expect(item.instruction).toContain(OWNER_RULE_JUDGMENT_ERROR_TEXT);
     const empty = createOperatingAttentionReport({
       projectId: "prj_0123456789abcdef",
       workstream: null,
@@ -92,26 +92,37 @@ describe("every count of confirmed violations says how often one is wrong (ADR-0
       observedAt: now,
     });
     const text = formatOperatingAttention({ ...empty, items });
-    expect(text.split(ownerRuleJudgmentErrorSummary(ruleId))).toHaveLength(3);
+    expect(text.split(OWNER_RULE_JUDGMENT_ERROR_SUMMARY)).toHaveLength(3);
   });
 
-  it("in the violations report, once per sentence, also for a rule only a send-back names", () => {
-    const shown = report([...thrice(RULE), ...thrice(TURN_PROMISE_REQUIREMENT_ID)], sendBacks);
-    expect(shown.judgmentErrors).toEqual({
-      [SENT_BACK_ONLY]: ownerRuleJudgmentError(SENT_BACK_ONLY),
-      [RULE]: ownerRuleJudgmentError(RULE),
-      [TURN_PROMISE_REQUIREMENT_ID]: null,
-    });
-    const text = formatRuleViolations(shown);
-    expect(text.split("\n").filter((line) => line.includes("confirmation"))).toEqual([
-      `${ownerRuleJudgmentErrorText(TURN_PROMISE_REQUIREMENT_ID)} (${TURN_PROMISE_REQUIREMENT_ID})`,
-      `${ownerRuleJudgmentErrorText(RULE)} (${SENT_BACK_ONLY}, ${RULE})`,
-    ]);
+  it.each([
+    ["confirmed violations", thrice(RULE), null],
+    ["only a send-back", [], sendBacks],
+  ])("once in the violations report, with %s", (_what, entries, sent) => {
+    const shown = report(entries, sent);
+    expect(shown.judgmentErrorSample).toEqual(OWNER_RULE_JUDGMENT_ERROR_SAMPLE);
+    expect(formatRuleViolations(shown).split(OWNER_RULE_JUDGMENT_ERROR_TEXT)).toHaveLength(2);
   });
 
-  it("says nothing of it where nothing was confirmed", () => {
-    const shown = report([], null);
-    expect(shown.judgmentErrors).toEqual({});
-    expect(formatRuleViolations(shown)).not.toContain("confirmation");
+  it("once in the day's rule report", () => {
+    const day = (entries: TurnJudgmentEntry[]) =>
+      formatOwnerRuleDayReport(
+        ownerRuleDayReport({
+          day: "2026-12-24",
+          entries,
+          rules: [],
+          unreadable: [],
+          pointResults: { results: [], skipped: 0 },
+          now,
+        }),
+      );
+    const text = day([...thrice(RULE), ...thrice(SENT_BACK_ONLY)]);
+    expect(text).toContain("violated 3");
+    expect(text.split(OWNER_RULE_JUDGMENT_ERROR_TEXT)).toHaveLength(2);
+    expect(day([])).not.toContain(OWNER_RULE_JUDGMENT_ERROR_TEXT);
+  });
+
+  it("says nothing of it in the violations report where nothing was confirmed", () => {
+    expect(formatRuleViolations(report([], null))).not.toContain(OWNER_RULE_JUDGMENT_ERROR_TEXT);
   });
 });

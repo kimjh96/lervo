@@ -5,14 +5,14 @@
 // the conversation language is counted and never awaits a hold (ADR-0770); each break of any owner
 // rule sent back to its session at a tool call is listed with what followed (ADR-0854). Each
 // break shows how its rule had reached the session before the act (ADR-0853), and the report says
-// how often confirmed breaks proved wrong when read again (ADR-0922).
+// how often confirmed breaks proved wrong when read again (ADR-0924).
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import {
-  ownerRuleJudgmentError,
-  ownerRuleJudgmentErrorText,
-  type OwnerRuleJudgmentError,
+  OWNER_RULE_JUDGMENT_ERROR_SAMPLE,
+  OWNER_RULE_JUDGMENT_ERROR_TEXT,
+  type OwnerRuleJudgmentErrorSample,
 } from "@lervo/repository-knowledge";
 import {
   readSendBackRecords,
@@ -70,11 +70,8 @@ export interface RuleViolationsReport {
   countedRules: string[] | null;
   turns: Record<TurnJudgmentEntry["status"], number> & { unrecorded: number };
   rules: Record<string, Record<(typeof RESULTS)[number], number>>;
-  /**
-   * How often confirmations proved wrong when read again (ADR-0922), for each rule with a confirmed
-   * violation or a send-back below; null where it was not measured.
-   */
-  judgmentErrors: Record<string, OwnerRuleJudgmentError | null>;
+  /** What a sample of confirmations read again held (ADR-0924); no rule has a rate of its own. */
+  judgmentErrorSample: OwnerRuleJudgmentErrorSample;
   violations: {
     at: string;
     agentId: string | null;
@@ -201,15 +198,7 @@ export function ruleViolationsReport(input: {
     rules: Object.fromEntries(
       Object.entries(rules).sort(([left], [right]) => (left < right ? -1 : 1)),
     ),
-    judgmentErrors: Object.fromEntries(
-      [
-        ...new Set(
-          [...violations, ...(input.sendBacks?.sendBacks ?? [])].map(({ ruleId }) => ruleId),
-        ),
-      ]
-        .sort()
-        .map((ruleId) => [ruleId, ownerRuleJudgmentError(ruleId)]),
-    ),
+    judgmentErrorSample: OWNER_RULE_JUDGMENT_ERROR_SAMPLE,
     violations,
     ...(input.reach === undefined ? {} : { deliveries: input.reach.deliveries }),
     ...(input.sendBacks === undefined ? {} : { sendBacks: input.sendBacks }),
@@ -227,16 +216,6 @@ function reachText({ lastForm, heldInFull }: RuleReach): string {
   return `rule last arrived as ${lastForm}, ${held}`;
 }
 
-/** Each sentence on how often confirmations are wrong, once, with the rules it speaks for. */
-function judgmentErrorTexts(report: RuleViolationsReport): Map<string, string[]> {
-  const texts = new Map<string, string[]>();
-  for (const ruleId of Object.keys(report.judgmentErrors)) {
-    const text = ownerRuleJudgmentErrorText(ruleId);
-    texts.set(text, [...(texts.get(text) ?? []), ruleId]);
-  }
-  return texts;
-}
-
 export function formatRuleViolations(report: RuleViolationsReport): string {
   const { turns } = report;
   const lines = [
@@ -246,8 +225,8 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
     lines.push(
       "The rules could not be read, so no violation is shown as counted only; a language break may show as awaiting a hold that never comes.",
     );
-  for (const [text, ruleIds] of judgmentErrorTexts(report))
-    lines.push(`${text} (${ruleIds.join(", ")})`);
+  if (report.violations.length + (report.sendBacks?.sendBacks.length ?? 0) > 0)
+    lines.push(OWNER_RULE_JUDGMENT_ERROR_TEXT);
   const rules = Object.entries(report.rules);
   if (rules.length > 0) {
     lines.push("Per rule (kept · violated · cleared · not judgeable · unchecked):");

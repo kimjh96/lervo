@@ -3,7 +3,7 @@
 // violations with their quotes. At the third, the owner's attention report names the repeat.
 import type { OwnerRuleRepeatedAttentionItemV1 } from "@lervo/application-contract";
 import {
-  ownerRuleJudgmentErrorText,
+  OWNER_RULE_JUDGMENT_ERROR_TEXT,
   TURN_PROMISE_REQUIREMENT_ID,
 } from "@lervo/repository-knowledge";
 import {
@@ -64,7 +64,7 @@ export function ownerRuleRepeatedItems(
         firstAt: repeat.turns[0]!.at,
         newestAt: newest.at,
         newestQuote: newest.quote,
-        instruction: `${repeat.agentId} ${what(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments and their independent checks confirmed; the newest, at ${newest.at} (${judgedTurnPlace(newest.session)}): "${newest.quote}". ${ownerRuleJudgmentErrorText(repeat.ruleId)}${raise} Nothing waits on you; see \`lervo knowledge rules violations --agent ${repeat.agentId}\`.`,
+        instruction: `${repeat.agentId} ${what(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments and their independent checks confirmed; the newest, at ${newest.at} (${judgedTurnPlace(newest.session)}): "${newest.quote}". ${OWNER_RULE_JUDGMENT_ERROR_TEXT}${raise} Nothing waits on you; see \`lervo knowledge rules violations --agent ${repeat.agentId}\`.`,
       };
     });
 }
@@ -95,7 +95,7 @@ export function ownerRuleRepeatPromptLine(repeat: OwnerRuleRepeat): string {
     repeat.ruleId === TURN_PROMISE_REQUIREMENT_ID
       ? "Give each promise a record with `lervo work assign`."
       : `Read it with \`lervo knowledge rules show ${repeat.ruleId}\`.`;
-  return `Lervo (ADR-0744): you ${what(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments confirmed: ${quotes}. ${ownerRuleJudgmentErrorText(repeat.ruleId)} Keep it in this turn. ${read}`;
+  return `Lervo (ADR-0744): you ${what(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments confirmed: ${quotes}. ${OWNER_RULE_JUDGMENT_ERROR_TEXT} Keep it in this turn. ${read}`;
 }
 
 /** What a prompt says when the turn judgments could not be read, so no repeat goes unsaid silently. */

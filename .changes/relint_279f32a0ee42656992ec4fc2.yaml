@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_279f32a0ee42656992ec4fc2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Every count of confirmed owner-rule violations now also says how many confirmations were read again and how many of them were wrong, or that this is unknown."

@@ -372,10 +372,10 @@ export * from "./knowledge-rule-scope-contract.js";
 export * from "./owner-rule-turn-judgment-contract.js";
 export * from "./owner-rule-turn-judgment-decision.js";
 export {
-  ownerRuleJudgmentError,
-  ownerRuleJudgmentErrorSummary,
-  ownerRuleJudgmentErrorText,
-  type OwnerRuleJudgmentError,
+  OWNER_RULE_JUDGMENT_ERROR_SAMPLE,
+  OWNER_RULE_JUDGMENT_ERROR_SUMMARY,
+  OWNER_RULE_JUDGMENT_ERROR_TEXT,
+  type OwnerRuleJudgmentErrorSample,
 } from "./owner-rule-turn-judgment-error.js";
 export * from "./turn-promise-requirement.js";
 export * from "./knowledge-rule-scope-derivation.js";
