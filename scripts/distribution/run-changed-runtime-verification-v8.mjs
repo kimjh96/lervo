@@ -13,7 +13,7 @@ if (shard === null) {
 
 const repositoryRoot = resolve(import.meta.dirname, "../..");
 const change = await observeRepositoryChange(repositoryRoot);
-const plan = createChangedRuntimeVerificationPlanV8(change.paths, Number(shard[1]));
+const plan = createChangedRuntimeVerificationPlanV8(change.paths, Number(shard[1]), change.base);
 const unaffected = builtWorkspaceUnneeded(change);
 const displayedTriggers = plan.escalationTriggers.slice(0, 32);
 

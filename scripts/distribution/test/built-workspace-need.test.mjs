@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -9,17 +10,29 @@ import { builtWorkspaceUnneeded } from "../changed-verification/built-workspace-
 
 const scripts = resolve(import.meta.dirname, "..");
 const BASE = "0".repeat(40);
+const VITEST = dirname(createRequire(import.meta.url).resolve("vitest/package.json"));
 const roots = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+/** A test that names itself in the output when the shard runs it. */
+function fixtureTest(name, source) {
+  return [
+    'import { it } from "vitest";',
+    source === undefined ? "" : `import ${JSON.stringify(source)};`,
+    `it("runs", () => console.log("ran ${name}"));`,
+    "",
+  ].join("\n");
+}
+
 /**
  * A checkout with the suite's own scripts, whose `pnpm` records what it was asked and fails a
  * build. The checkout records the base it was made from unless told not to. The change is left
  * uncommitted, or committed in a linked worktree as canonical integration does before it verifies.
+ * `withVitest` gives it the real Vitest and two tests, one of which imports the package source.
  */
-function workspace(changed, { committed = false, recorded = true } = {}) {
+function workspace(changed, { committed = false, recorded = true, withVitest = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), "lervo-built-workspace-"));
   roots.push(root);
   cpSync(scripts, join(root, "scripts/distribution"), { recursive: true });
@@ -30,6 +43,18 @@ function workspace(changed, { committed = false, recorded = true } = {}) {
   };
   write("docs/guide.md", "before\n");
   write("packages/core/src/index.ts", "export const value = 1;\n");
+  if (withVitest) {
+    write(".gitignore", "node_modules\n");
+    write(
+      "vitest.config.mjs",
+      'export default { test: { include: ["packages/**/*.test.ts"] } };\n',
+    );
+    write(
+      "packages/core/test/reads-source.test.ts",
+      fixtureTest("reads-source", "../src/index.ts"),
+    );
+    write("packages/core/test/reads-nothing.test.ts", fixtureTest("reads-nothing"));
+  }
   const git = (...args) =>
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {
       cwd: checkout,
@@ -44,8 +69,12 @@ function workspace(changed, { committed = false, recorded = true } = {}) {
     checkout = linked;
   }
   if (recorded) git("update-ref", "refs/worktree/lervo/verification-base", "HEAD");
-  write(changed, "after\n");
+  write(changed, withVitest ? "export const value = 2;\n" : "after\n");
   if (committed) git("commit", "-qam", "candidate");
+  if (withVitest) {
+    mkdirSync(join(checkout, "node_modules"));
+    symlinkSync(VITEST, join(checkout, "node_modules/vitest"));
+  }
   const tools = mkdtempSync(join(tmpdir(), "lervo-built-workspace-tools-"));
   roots.push(tools);
   writeFileSync(join(tools, "pnpm"), "#!/bin/sh\necho asked-pnpm $*\n[ $1 = install ]\n", {
@@ -149,6 +178,17 @@ describe("what a change needs from a built workspace", () => {
     });
     expect(code(typecheck, "typecheck").stdout).toContain('"mode":"full"');
   });
+
+  it("selects the same tests for a committed code change as for the uncommitted one", () => {
+    const source = "packages/core/src/index.ts";
+    for (const committed of [false, true]) {
+      const run = workspace(source, { committed, withVitest: true });
+      const shard = run("run-changed-runtime-verification-v8.mjs", "1/4");
+      expect(shard.code, shard.stdout).toBe(0);
+      expect(shard.stdout, `committed: ${committed}`).toContain("ran reads-source");
+      expect(shard.stdout).not.toContain("ran reads-nothing");
+    }
+  }, 60_000);
 
   it("builds a committed change whose base was not recorded", () => {
     const unrecorded = workspace("packages/core/src/index.ts", {
