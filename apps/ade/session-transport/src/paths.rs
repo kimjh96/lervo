@@ -24,6 +24,8 @@ pub struct Layout {
     /// The moves of the conversation's view no reader made, with one rotated file beside it. The
     /// shell writes it, not the session host.
     pub view_moves: PathBuf,
+    /// Held while a shell writes `view_moves`, since several apps can share one state directory.
+    pub view_moves_lock: PathBuf,
     /// The turns the core may not have heard about, and the sessions the owner stopped.
     pub turns: PathBuf,
     /// Where the session host claims each provider session it runs, so a second session host
@@ -50,6 +52,7 @@ impl Layout {
             diagnostics: root.join("diagnostics.log"),
             core_errors: root.join("core-stderr.log"),
             view_moves: root.join("view-moves.log"),
+            view_moves_lock: root.join("view-moves.lock"),
             turns: root.join("turns.json"),
             claims: root.join(CLAIMS),
             without_login_path: root.join("session-host.no-login-path"),

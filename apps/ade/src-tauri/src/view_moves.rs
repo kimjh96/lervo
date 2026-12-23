@@ -6,12 +6,12 @@
 //! The shell writes it, not the session host: a session host outlives the shells it serves and
 //! refuses a message it does not know, while the shell and the interface always share a version.
 
-use std::sync::Mutex;
+use std::fs::File;
+use std::io;
 
 use lervo_bounded_log::BoundedLog;
 use lervo_session_transport::paths::Layout;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use tauri::State;
 
 /// Bytes in the current file before it rotates; the log never holds more than twice this.
@@ -58,26 +58,31 @@ pub struct ViewMove {
     unread_frames: u32,
 }
 
-/// A line of the log: a move under its event name.
+/// A line of the log. Each names the version it came from, so a fix is compared with what came before
+/// it whichever file a line is in and whichever app wrote the line beside it.
 #[derive(Serialize)]
-struct Line<'a> {
+#[serde(rename_all = "camelCase")]
+struct Line<T: Serialize> {
     event: &'static str,
+    app_version: &'static str,
     #[serde(flatten)]
-    moved: &'a ViewMove,
+    fields: T,
 }
 
-/// The log, opened at the first move, so a view that never jumps writes nothing.
+/// How many moves the interface had to drop since its last call.
+#[derive(Serialize)]
+struct Dropped {
+    count: u32,
+}
+
+/// The log. A call that brings moves opens it, so a view that never jumps writes nothing.
 pub struct ViewMoveLog {
     layout: Option<Layout>,
-    log: Mutex<Option<BoundedLog>>,
 }
 
 impl ViewMoveLog {
     pub fn new(layout: Option<Layout>) -> Self {
-        Self {
-            layout,
-            log: Mutex::new(None),
-        }
+        Self { layout }
     }
 
     fn write(&self, moves: &[ViewMove], dropped: u32) -> Result<(), &'static str> {
@@ -86,40 +91,32 @@ impl ViewMoveLog {
         }
         let mut lines = String::new();
         if dropped > 0 {
-            lines += &format!(
-                "{}\n",
-                json!({ "event": "view.moves_dropped", "count": dropped })
-            );
+            lines += &line("view.moves_dropped", Dropped { count: dropped })?;
         }
         for moved in moves {
-            let line = Line {
-                event: "view.moved",
-                moved,
-            };
-            lines += &serde_json::to_string(&line).map_err(|_| UNWRITTEN)?;
-            lines.push('\n');
+            lines += &line("view.moved", moved)?;
         }
-        let mut log = self.log.lock().map_err(|_| UNWRITTEN)?;
-        if log.is_none() {
-            let layout = self.layout.as_ref().ok_or(UNWRITTEN)?;
-            let mut opened = BoundedLog::open(layout.view_moves.clone(), LOG_FILE_BYTES)
-                .map_err(|_| UNWRITTEN)?;
-            // Names the version whose moves follow, so a fix is compared with what came before it.
-            let version =
-                json!({ "event": "view.log_opened", "appVersion": env!("CARGO_PKG_VERSION") });
-            opened
-                .write(&format!("{version}\n"))
-                .map_err(|_| UNWRITTEN)?;
-            *log = Some(opened);
-        }
-        let written = log.as_mut().map(|log| log.write(&lines));
-        if matches!(written, Some(Ok(()))) {
-            return Ok(());
-        }
-        // The next call opens the file again.
-        *log = None;
-        Err(UNWRITTEN)
+        let layout = self.layout.as_ref().ok_or(UNWRITTEN)?;
+        append(layout, &lines).map_err(|_| UNWRITTEN)
     }
+}
+
+fn line(event: &'static str, fields: impl Serialize) -> Result<String, &'static str> {
+    let line = Line {
+        event,
+        app_version: env!("CARGO_PKG_VERSION"),
+        fields,
+    };
+    let text = serde_json::to_string(&line).map_err(|_| UNWRITTEN)?;
+    Ok(text + "\n")
+}
+
+/// Appends `lines` while no other app writes. The log is opened anew each time, so its size counts
+/// what the others wrote and a file they rotated away is left alone.
+fn append(layout: &Layout, lines: &str) -> io::Result<()> {
+    let mut lock = fd_lock::RwLock::new(File::create(&layout.view_moves_lock)?);
+    let _held = lock.write()?;
+    BoundedLog::open(layout.view_moves.clone(), LOG_FILE_BYTES)?.write(lines)
 }
 
 /// Appends `moves` to the log, after how many moves the interface had to drop since its last call.
@@ -134,10 +131,11 @@ pub fn record_view_moves(
 
 #[cfg(test)]
 mod tests {
+    use lervo_bounded_log::rotated;
     use lervo_session_transport::paths::Layout;
     use serde_json::{Value, json};
 
-    use super::{MOVES_AT_ONCE, ViewMove, ViewMoveLog};
+    use super::{LOG_FILE_BYTES, MOVES_AT_ONCE, ViewMove, ViewMoveLog};
 
     fn moved() -> Value {
         json!({
@@ -149,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn writes_each_move_after_the_version_and_the_dropped_count() -> Result<(), String> {
+    fn writes_each_move_under_its_version_after_the_dropped_count() -> Result<(), String> {
         let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
         let layout = Layout::at(directory.path());
         let log = ViewMoveLog::new(Some(layout.clone()));
@@ -162,18 +160,43 @@ mod tests {
             .filter_map(|line| serde_json::from_str(line).ok())
             .collect();
         let events: Vec<&Value> = lines.iter().map(|line| &line["event"]).collect();
-        assert_eq!(
-            events,
-            [
-                "view.log_opened",
-                "view.moved",
-                "view.moves_dropped",
-                "view.moved"
-            ]
-        );
-        assert_eq!(lines[1]["largest"], -66);
-        assert_eq!(lines[1]["input"], "none");
-        assert_eq!(lines[2]["count"], 3);
+        assert_eq!(events, ["view.moved", "view.moves_dropped", "view.moved"]);
+        assert_eq!(lines[0]["largest"], -66);
+        assert_eq!(lines[0]["input"], "none");
+        assert_eq!(lines[1]["count"], 3);
+        for line in lines {
+            assert_eq!(line["appVersion"], env!("CARGO_PKG_VERSION"));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn apps_that_share_a_state_directory_share_one_bound() -> Result<(), String> {
+        let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
+        let layout = Layout::at(directory.path());
+        let one: ViewMove = serde_json::from_value(moved()).map_err(|error| error.to_string())?;
+        let many = vec![one; MOVES_AT_ONCE];
+        std::thread::scope(|scope| {
+            let apps: Vec<_> = (0..3)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let log = ViewMoveLog::new(Some(layout.clone()));
+                        (0..30).try_for_each(|_| log.write(&many, 0))
+                    })
+                })
+                .collect();
+            apps.into_iter()
+                .try_for_each(|app| app.join().map_err(|_| "an app panicked")?)
+        })?;
+        for path in [layout.view_moves.clone(), rotated(&layout.view_moves)] {
+            let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+            assert!(text.len() as u64 <= LOG_FILE_BYTES);
+            // No app's line is cut by another's, and each names its version after every rotation.
+            for line in text.lines() {
+                let line: Value = serde_json::from_str(line).map_err(|error| error.to_string())?;
+                assert_eq!(line["appVersion"], env!("CARGO_PKG_VERSION"));
+            }
+        }
         Ok(())
     }
 

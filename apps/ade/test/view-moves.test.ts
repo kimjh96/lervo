@@ -10,6 +10,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 /** A frame of a view reading far above the end, in which nothing moved. */
 const still: ViewFrame = {
   atMs: 0,
+  clockMs: 0,
   gapMs: 16,
   shift: 0,
   topBefore: 5000,
@@ -64,7 +65,6 @@ describe("the conversation view's moves no reader made", () => {
     );
     expect(others).toEqual([]);
     expect(move).toMatchObject({
-      atMs: 1100,
       frames: 1,
       moved: 38,
       largest: 38,
@@ -100,6 +100,13 @@ describe("the conversation view's moves no reader made", () => {
     expect(moves).toHaveLength(2);
     expect(moves[0]).toMatchObject({ frames: 2, moved: 0, largest: 40, spanMs: 50, gapMs: 50 });
     expect(moves[1]).toMatchObject({ frames: 1, moved: 5 });
+  });
+
+  it("records a move under the time of day it began, whatever the page's clock says", () => {
+    const slept = { atMs: 2000, clockMs: 1_798_000_000_000 };
+    expect(
+      movesOf({ ...slept, shift: 40 }, { atMs: 2050, clockMs: 1_798_003_600_000, shift: 9 })[0],
+    ).toMatchObject({ atMs: 1_798_000_000_000, spanMs: 50 });
   });
 
   it("says how many frames it could not judge", () => {

@@ -113,18 +113,32 @@ class ViewWatch {
     let stopped = false;
     this.moves = new ViewMoves();
     this.openedAt = performance.now();
-    // A frame's layout is done once it painted, which the task after its callbacks finds.
+    // Asked from inside a frame, reads that frame: its layout is done once it painted, which the
+    // task after it finds.
+    let asked = false;
     const afterPaint = () => {
+      if (asked) return;
+      asked = true;
       painted.port2.postMessage(null);
     };
     painted.port1.onmessage = () => {
+      asked = false;
       if (!stopped && this.read(scroller, flow)) requestAnimationFrame(afterPaint);
     };
-    this.wake = () => {
-      if (this.reading) return;
+    const begin = () => {
+      if (this.reading) return false;
       this.reading = true;
       this.readAt = this.movedAt = performance.now();
-      requestAnimationFrame(afterPaint);
+      return true;
+    };
+    this.wake = () => {
+      if (begin()) requestAnimationFrame(afterPaint);
+    };
+    // The browser tells of a scroll or a new size inside the frame that shows it. Waiting for the
+    // next frame would miss a move that is taken back there.
+    const shown = () => {
+      begin();
+      afterPaint();
     };
     const listening = new AbortController();
     const { signal } = listening;
@@ -132,11 +146,11 @@ class ViewWatch {
       this.input = { kind, at: performance.now() };
     };
     const quiet = { capture: true, passive: true, signal };
-    scroller.addEventListener("scroll", () => this.wake(), { passive: true, signal });
+    scroller.addEventListener("scroll", shown, { passive: true, signal });
     scroller.addEventListener("wheel", heard("wheel"), quiet);
     globalThis.addEventListener("keydown", heard("key"), quiet);
     globalThis.addEventListener("pointerdown", heard("pointer"), quiet);
-    const resized = new ResizeObserver(() => this.wake());
+    const resized = new ResizeObserver(shown);
     resized.observe(scroller);
     resized.observe(flow);
     this.wake();
@@ -169,6 +183,7 @@ class ViewWatch {
       this.keep(
         this.moves.take({
           atMs: now,
+          clockMs: Date.now(),
           gapMs: now - this.readAt,
           shift,
           topBefore: before.top,
@@ -194,10 +209,8 @@ class ViewWatch {
     return this.reading;
   }
 
-  /** Records a move under the time of day it began. */
   private keep(move: ViewMove | null): void {
-    if (move === null) return;
-    this.log.record({ ...move, atMs: Math.round(performance.timeOrigin + move.atMs) });
+    if (move !== null) this.log.record(move);
   }
 }
 

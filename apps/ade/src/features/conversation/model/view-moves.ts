@@ -19,7 +19,10 @@ const BEFORE_MS = 250;
 
 /** What happened to the conversation's view from one painted frame to the next. */
 export interface ViewFrame {
+  /** On the page's own clock, which spans are measured by and which stops while the Mac sleeps. */
   readonly atMs: number;
+  /** The time of day, which a move is recorded under. */
+  readonly clockMs: number;
   /** Since the frame before it. */
   readonly gapMs: number;
   /** How far a row that both frames show moved on screen; null when they share none. */
@@ -113,7 +116,7 @@ export class ViewMoves {
     const unreadFrames = this.unread;
     this.unread = 0;
     return {
-      atMs: Math.round(first.atMs),
+      atMs: first.clockMs,
       spanMs: Math.round(last.atMs - first.atMs),
       frames: move.frames,
       moved: Math.round(move.moved),
