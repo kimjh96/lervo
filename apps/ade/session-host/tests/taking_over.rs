@@ -147,6 +147,8 @@ while read line; do echo turn >> $d/provider.log; done\n";
     std::thread::sleep(Duration::from_secs(3));
     std::fs::write(place.file("stop"), "").unwrap();
     let left = Left(place.lines("left.pid", "")[0].clone());
+    // The session ends below before the new program's core said what it takes.
+    std::fs::write(place.file("late"), "").unwrap();
     install(&program, ":");
     within_bound(&place, "host.taken_over");
     assert!(left.runs(), "it ended before its session did");

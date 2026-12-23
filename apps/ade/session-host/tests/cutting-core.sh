@@ -8,9 +8,10 @@
 # it was reported as written. "next" gives a second turn once the first was written, and its
 # provider ends the first turn once the file `go` is there. "own" runs the test's own
 # `provider.sh`, and gives its session a second turn once the provider said something. Anything
-# else answers at once.
+# else answers at once. While the file `late` is there, a core that starts answers nothing for 2 s.
 directory=$(dirname "$0")
 mode=$(cat "$directory/mode")
+[ -e "$directory/late" ] && sleep 2
 turn='{"deliveryId":"wrk_cut_1","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"Review the fix."}'
 reader="while read line; do printf '%s\\\\n' \\\"\$line\\\" >> $directory/provider.log; done"
 # The first turn runs until `go` is there; the provider says its number with each line it reads.

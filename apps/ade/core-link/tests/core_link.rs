@@ -8,8 +8,8 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
-    ConversationMode, Core, CoreCall, Decoded, DeliveredTurn, FailureCode, ListChange, Running,
-    StreamDecoder, TranscriptMark,
+    ConversationMode, Core, CoreCall, CoreReport, Decoded, DeliveredTurn, FailureCode, ListChange,
+    Running, StreamDecoder, TranscriptMark,
 };
 use lervo_session_core::signals::{BackgroundCounts, BackgroundKind, BackgroundTask, TurnActivity};
 use lervo_session_core::status::SessionEvent;
@@ -350,14 +350,15 @@ async fn rejects_a_result_that_breaks_its_schema() {
 
 #[tokio::test]
 async fn reports_an_exit_only_to_a_process_that_advertised_it() {
-    for (release, expected) in [("current", 1), ("older", 0)] {
+    // The first exit comes before any workspace list, as when a session taken over in place ends
+    // before the new program reached a core: the process is asked first, and the exit is not lost.
+    for (release, expected) in [("current", 2), ("older", 0)] {
         let reports = std::env::temp_dir().join(format!(
             "lervo-exit-reports-{release}-{}.log",
             std::process::id()
         ));
         let _ = std::fs::remove_file(&reports);
         let core = reporting(release, &reports);
-        // Nothing is advertised before the first workspace list, so nothing is sent.
         core.session_exited(
             "0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c",
             Some(137),
@@ -383,6 +384,22 @@ async fn reports_an_exit_only_to_a_process_that_advertised_it() {
         }
         let _ = std::fs::remove_file(&reports);
     }
+}
+
+#[tokio::test]
+async fn says_that_no_core_took_an_exit() {
+    let core = CoreLink::new("/nonexistent/lervo".to_owned(), Vec::new()).unwrap();
+    let reported = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = std::sync::Arc::clone(&reported);
+    core.report_to(std::sync::Arc::new(move |report| {
+        kept.lock().unwrap().push(report);
+    }));
+    core.session_exited(SESSION, Some(0), None, None).await;
+    let unreported = CoreReport::SessionExitUnreported {
+        session_id: SESSION.to_owned(),
+        cause: "advertisement_unknown",
+    };
+    assert!(reported.lock().unwrap().contains(&unreported));
 }
 
 #[tokio::test]

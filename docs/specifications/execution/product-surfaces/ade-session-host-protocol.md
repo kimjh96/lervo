@@ -275,6 +275,10 @@ A count that is not a non-negative integer, a `startLine` below 1, or a `kind` o
     - `host.not_taken_over`: the new program could not go on from the record, for the reason in `code`. The sessions of the old program end, as after a crash.
     - `session.not_taken_up`: one `session` could not be taken up, for the reason in `code`. The core hears that it ended, and it continues when opened.
     - Privacy: identifiers, numbers, and codes only.
+  - **`session.exit_unreported`.** A session's provider ended, and no resident process took the report ([core link](ade-core-link.md), "`session.exited`").
+    - Fields: `session`, and `cause`, a code. `advertisement_unknown`: the process could not be started or did not say what it takes. `core_replaced`: it was replaced twice meanwhile. `core_timeout` and `core_unavailable`: it did not answer, or ended. `core_failed`: it answered with a failure. A process too old to take the report leaves no entry.
+    - Privacy: identifiers and codes only.
+    - Failure meaning: the core has no end recorded for that run of the session, and may hold it as running. Repeated entries are a defect to report.
   - **`decoder.unrouted`.** A native session's stream decoder opened without the session's ID or without routing its conversation ([core link](ade-core-link.md), "Failure meaning").
     - Fields: `session`, the session's ID; `generation`, which start of the resident process the decoder opened on, counting from 1 since the session host started; `named`, 1 when that process heard the session's ID and 0 when it did not; and `reason`.
     - `reason` is one of four codes. `session_unadvertised`: the process's `workspace.list` did not name `decoder.session`, as a release before 0.50.0 does not. `deliveries_unadvertised`: it named `decoder.session` but not `decoder.deliveries`, as a release before 0.61.0 does not. `advertisement_unknown`: the process did not give a valid `workspace.list` within the decoder deadline, so the session host could not tell. `process_replaced`: the process ended, or another became current, twice while the decoder opened.
