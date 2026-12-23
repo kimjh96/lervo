@@ -36,7 +36,7 @@ import {
   recordKnowledgeDelivery,
 } from "@lervo/repository-knowledge-runtime";
 
-import { keepPendingKnowledgeObservation } from "./terminal-knowledge-pending-observations.js";
+import { leaveForObservation } from "./terminal-knowledge-observation-wait.js";
 import {
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
@@ -265,13 +265,12 @@ export async function deliverPromptMemory(input: {
     const version = readKnowledgeStore(storage).version;
     const next = { ...session, delivered: { ...session.delivered, ...recalled.deliveredText } };
     if (input.transcriptPath !== undefined)
-      await keepPendingKnowledgeObservation(
+      await leaveForObservation(
         input.evidenceRoot,
         {
           provider: input.provider,
           providerSessionId: input.providerSessionId,
           transcriptPath: input.transcriptPath,
-          storeSeq: seq ?? 0,
         },
         {
           turnDigest,
@@ -286,6 +285,7 @@ export async function deliverPromptMemory(input: {
             form: load.form,
           })),
         },
+        input.now,
       );
     await writeTerminalKnowledgeSession(
       input.evidenceRoot,

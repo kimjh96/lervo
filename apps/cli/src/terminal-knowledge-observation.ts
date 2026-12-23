@@ -3,7 +3,7 @@
 // made and records which loaded rules reached the model whole. Hooks never parse transcripts.
 // Every waiting delivery ends with a record: what the transcript showed, or unknown after a day
 // (ADR-0900).
-import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { knowledgeRuleDeliveredText, sha256 } from "@lervo/repository-knowledge";
 import {
   agentMemoryWritable,
@@ -22,6 +22,7 @@ import { withKnowledgeObserver } from "./terminal-knowledge-observer-lock.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import {
   listPendingKnowledgeObservations,
+  MAXIMUM_OBSERVATION_WAIT_MS,
   removePendingKnowledgeObservations,
   type PendingKnowledgeObservation,
   type WaitingKnowledgeObservation,
@@ -38,9 +39,6 @@ import { withoutUnobservedDeliveries } from "./terminal-knowledge-unobserved.js"
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { listEndedTurns, recordEndedTurnRuleChecks } from "./terminal-turn-rules-record.js";
 
-/** How long a delivery waits for its transcript before its rules are recorded as unknown. */
-const MAXIMUM_WAIT_MS = 24 * 60 * 60 * 1000;
-
 interface CurrentKnowledge {
   rules: ReadonlyMap<string, { contentHash: string; text: string }>;
   /** Each current memory entry: its content hash, its subject line, and its text (ADR-0693). */
@@ -56,10 +54,11 @@ interface SettledObservation {
 }
 
 /**
- * Which pending deliveries can be settled, and for each the rules the transcript shows. One is
- * settled once the transcript grew past it, or after a day without that. A rule is observed only
- * when its text, as delivered, appears whole in context the model received after the delivery; a
- * rule whose text changed since cannot be matched and stays unknown.
+ * Which pending deliveries can be settled, and for each the rules the transcript shows. One made
+ * for a call is settled once the transcript records that call's result, which no text given for the
+ * call follows; one made for no call, once the transcript grew past it; either after a day without
+ * that. A rule is observed only when its text, as delivered, appears whole in context the model
+ * received after the delivery; a rule whose text changed since cannot be matched and stays unknown.
  */
 export function settleKnowledgeObservations(input: {
   pending: readonly PendingKnowledgeObservation[];
@@ -69,11 +68,13 @@ export function settleKnowledgeObservations(input: {
   now: Date;
 }): SettledObservation[] {
   const { transcript, current } = input;
+  const passed = ({ toolUseId, transcriptOffset }: PendingKnowledgeObservation): boolean =>
+    transcript !== null &&
+    (toolUseId === undefined
+      ? transcript.end > transcriptOffset
+      : transcript.answered.has(toolUseId));
   return input.pending
-    .filter(
-      (entry) =>
-        (transcript?.end ?? 0) > entry.transcriptOffset || waitedOut(entry.deliveredAt, input.now),
-    )
+    .filter((entry) => passed(entry) || waitedOut(entry.deliveredAt, input.now))
     .map((entry) => {
       const contexts = (transcript?.contexts ?? []).filter(
         ({ at }) => at >= entry.transcriptOffset,
@@ -108,42 +109,7 @@ export function settleKnowledgeObservations(input: {
 }
 
 const waitedOut = (deliveredAt: string | number, now: Date): boolean =>
-  now.getTime() - new Date(deliveredAt).getTime() >= MAXIMUM_WAIT_MS;
-
-const answerKey = (providerSessionId: string, turnDigest: string) =>
-  `${sha256(providerSessionId)}\0${turnDigest}`;
-
-/**
- * The items already recorded for the waiting hook answers, read from the earliest one on. A run
- * that recorded a delivery and then failed left it waiting, and the next must not record it again.
- */
-function recordedItems(
-  storage: KnowledgeStoreStorage,
-  waiting: readonly WaitingKnowledgeObservation[],
-): Map<string, Set<string>> {
-  const items = new Map<string, Set<string>>();
-  if (waiting.length === 0) return items;
-  let afterSeq = Math.min(...waiting.map(({ storeSeq }) => storeSeq));
-  const limit = 500;
-  for (let more = true; more;) {
-    const page = storage.events.list({ afterSeq, limit, types: ["knowledge.delivery.observed"] });
-    for (const { payload } of page) {
-      const key = `${String(payload.sessionDigest)}\0${String(payload.turnDigest)}`;
-      const recorded = items.get(key) ?? new Set();
-      for (const list of [
-        payload.observedRuleIds,
-        payload.unknownRuleIds,
-        payload.observedMemoryIds,
-        payload.unknownMemoryIds,
-      ])
-        for (const id of Array.isArray(list) ? list : []) recorded.add(String(id));
-      items.set(key, recorded);
-    }
-    more = page.length === limit;
-    if (more) afterSeq = page.at(-1)!.seq;
-  }
-  return items;
-}
+  now.getTime() - new Date(deliveredAt).getTime() >= MAXIMUM_OBSERVATION_WAIT_MS;
 
 /** The waiting deliveries of each session's transcript, which one read settles together. */
 function byTranscript(
@@ -165,12 +131,12 @@ function byTranscript(
 async function observeTranscript(
   evidenceRoot: string,
   waiting: readonly WaitingKnowledgeObservation[],
-  record: (settled: SettledObservation) => void,
+  record: (settled: SettledObservation, name: string) => void,
   current: CurrentKnowledge,
   now: Date,
 ): Promise<void> {
   const { provider, providerSessionId, transcriptPath } = waiting[0]!;
-  const modelContexts = knowledgeReading(provider)?.modelContexts;
+  const { modelContexts, answeredCalls } = knowledgeReading(provider) ?? {};
   let failure: { error: unknown } | null = null;
   const transcript =
     modelContexts === undefined
@@ -178,7 +144,7 @@ async function observeTranscript(
       : await readTranscriptContexts(
           transcriptPath,
           Math.min(...waiting.map(({ pending }) => pending.transcriptOffset)),
-          modelContexts,
+          { modelContexts, ...(answeredCalls === undefined ? {} : { answeredCalls }) },
         ).catch((error: unknown) => {
           failure = { error };
           return null;
@@ -189,17 +155,18 @@ async function observeTranscript(
     current,
     now,
   });
-  for (const entry of settled) record(entry);
+  const names = new Map(waiting.map(({ pending, name }) => [pending, name]));
+  const done = settled.map((entry) => ({ entry, name: names.get(entry.pending)! }));
+  for (const { entry, name } of done) record(entry, name);
   if (settled.length > 0) {
     const session = await readTerminalKnowledgeSession(evidenceRoot, provider, providerSessionId);
     // What the transcript did not show leaves the delivered set, so the next delivery sends it again.
     const repaired = withoutUnobservedDeliveries(session, settled).session;
     if (repaired !== session)
       await writeTerminalKnowledgeSession(evidenceRoot, provider, providerSessionId, repaired);
-    const done = new Set(settled.map(({ pending }) => pending));
     await removePendingKnowledgeObservations(
       evidenceRoot,
-      waiting.filter(({ pending }) => done.has(pending)).map(({ name }) => name),
+      done.map(({ name }) => name),
     );
   }
   if (failure !== null) throw (failure as { error: unknown }).error;
@@ -292,20 +259,15 @@ async function observeAsTheObserver(
         ],
       ),
     );
-    const already = recordedItems(storage, waiting);
     let recorded = 0;
     // A session that fails leaves the others observed; the first failure's code is kept.
     let sessionFailure: string | null = null;
     for (const transcript of byTranscript(waiting)) {
       const { providerSessionId } = transcript[0]!;
-      const record = (settled: SettledObservation): void => {
-        const items = already.get(answerKey(providerSessionId, settled.pending.turnDigest));
-        const delivered = [
-          ...settled.pending.rules.map(({ ruleId }) => ruleId),
-          ...(settled.pending.memory ?? []).map(({ itemId }) => itemId),
-        ];
-        if (items !== undefined && delivered.every((id) => items.has(id))) return;
-        recordKnowledgeDeliveryObservation(
+      // The waiting file names the delivery, so a run that recorded one and then failed leaves the
+      // next nothing to record again, and no two deliveries share a record.
+      const record = (settled: SettledObservation, name: string): void => {
+        const isNew = recordKnowledgeDeliveryObservation(
           storage,
           {
             sessionDigest: sha256(providerSessionId),
@@ -317,8 +279,9 @@ async function observeAsTheObserver(
             unknownMemoryIds: settled.unknownMemory,
           },
           now,
+          name,
         );
-        recorded += 1;
+        if (isNew) recorded += 1;
       };
       await observeTranscript(
         evidenceRoot,

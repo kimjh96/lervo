@@ -1,7 +1,6 @@
 // pli_85ab3e21: each part of a real observe-knowledge run keeps its own failure, and the attention
 // report reads what it kept. A part's failure comes from its real module, made to fail on demand.
-import { appendFile, chmod, mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { appendFile, chmod, mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -14,6 +13,7 @@ import { inspectOperatingAttention } from "../src/operating-attention-inspection
 import { observeTerminalKnowledgeDeliveries } from "../src/terminal-knowledge-observation.js";
 import { withKnowledgeObserver } from "../src/terminal-knowledge-observer-lock.js";
 import { knowledgeDeliveryStateDirectory } from "../src/terminal-knowledge-session.js";
+import { shownCall, transcript } from "./claude-transcript-fixture.js";
 import { repository, storeEvents, tool } from "./knowledge-delivery-fixture.js";
 
 /** The kept failures; a record that does not read fails the test. */
@@ -54,24 +54,13 @@ vi.mock("../src/terminal-knowledge-session.js", async (importOriginal) => {
   };
 });
 
-/** A Claude Code transcript record of the context a hook added, as the model received it. */
-const contextRecord = (content: string) =>
-  `${JSON.stringify({
-    type: "attachment",
-    attachment: { type: "hook_additional_context", hookEvent: "PreToolUse", content: [content] },
-  })}\n`;
-
 /**
  * A checkout with one delivery waiting to be observed in its session's transcript, which shows its
  * context, or, when `shown` is false, only that the call ran.
  */
 async function waiting(shown = true): Promise<string> {
   const root = await repository();
-  const transcriptPath = resolve(
-    await mkdtemp(resolve(tmpdir(), "lervo-observer-steps-")),
-    "session-1.jsonl",
-  );
-  await writeFile(transcriptPath, "");
+  const transcriptPath = await transcript();
   const read = await tool(
     root,
     "Read",
@@ -79,7 +68,7 @@ async function waiting(shown = true): Promise<string> {
     { transcript_path: transcriptPath },
   );
   const context = read.hookSpecificOutput!.additionalContext!;
-  await appendFile(transcriptPath, contextRecord(shown ? context : "another hook's words"));
+  await appendFile(transcriptPath, shownCall(shown ? context : "another hook's words"));
   return root;
 }
 
@@ -149,14 +138,15 @@ describe("each part of an observe-knowledge run keeps its failure (pli_85ab3e21)
     expect(await attention(root)).toEqual([]);
   });
 
-  it("clears what it kept once nothing waits on any part", async () => {
+  it("clears what its runs kept once nothing waits, and leaves a hook's own failure", async () => {
     const root = await repository();
     await keepKnowledgeObserverStep(root, "observer", "EACCES", new Date("2026-12-18T09:00:00Z"));
     await keepKnowledgeObserverStep(root, "session", "ENOSPC", new Date("2026-12-18T09:00:00Z"));
-    expect(await attention(root)).toHaveLength(2);
+    await keepKnowledgeObserverStep(root, "delivery", "EROFS", new Date("2026-12-18T09:00:00Z"));
+    expect(await attention(root)).toHaveLength(3);
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(0);
-    expect(await keptFailures(root)).toEqual([]);
-    expect(await attention(root)).toEqual([]);
+    expect(await keptFailures(root)).toMatchObject([{ step: "delivery", code: "EROFS" }]);
+    expect(await attention(root)).toMatchObject([{ itemId: "knowledge_observer_failed:delivery" }]);
   });
 
   it("throws both failures when a failed run cannot be kept", async () => {

@@ -13,6 +13,7 @@ import { braceWords, namedPath, shellStatementCalls } from "@lervo/adapter-contr
 
 import { claudeWriteIntent } from "./hosted-claims.js";
 import { claudeShellRewrite } from "./shell-rewrite.js";
+import { claudeSubagentTranscript } from "./transcript-activity.js";
 import { claudeTurnToolResultReader } from "./transcript-tool-results.js";
 import { claudeTurnMessages, claudeTurnPrompt } from "./transcript-turn-messages.js";
 import { claudeLineTime } from "./hosted-transcript-timed-lines.js";
@@ -186,6 +187,26 @@ function heldCallReasons(content: unknown): string[] {
   );
 }
 
+/** The calls Claude Code recorded a result for: each `tool_result` a `user` record holds. */
+export function claudeAnsweredCalls(transcriptLines: readonly string[]): string[] {
+  return transcriptLines.flatMap((line) => {
+    if (!line.includes('"tool_result"')) return [];
+    let record: { type?: unknown; message?: { content?: unknown } } | null;
+    try {
+      record = JSON.parse(line) as typeof record;
+    } catch {
+      return [];
+    }
+    const content = record?.type === "user" ? record.message?.content : null;
+    if (!Array.isArray(content)) return [];
+    return (content as ({ type?: unknown; tool_use_id?: unknown } | null)[]).flatMap((part) =>
+      part?.type === "tool_result" && typeof part.tool_use_id === "string"
+        ? [part.tool_use_id]
+        : [],
+    );
+  });
+}
+
 /** Claude Code's knowledge reading, for the terminal hook runtime. */
 export const claudeKnowledge: KnowledgeDeliveryReading = {
   contextCharacterLimit: CLAUDE_CONTEXT_CHARACTER_LIMIT,
@@ -199,6 +220,8 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   textShown: (call) => call.toolName === "Read" && call.ran && call.error === false,
   namedPaths: claudeNamedPaths,
   modelContexts: claudeModelContexts,
+  answeredCalls: claudeAnsweredCalls,
+  subagentTranscript: claudeSubagentTranscript,
   turnMessages: claudeTurnMessages,
   lineTime: claudeLineTime,
   turnToolResultReader: claudeTurnToolResultReader,

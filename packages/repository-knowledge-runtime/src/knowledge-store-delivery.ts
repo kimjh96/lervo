@@ -4,6 +4,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import type { KnowledgeCallKind, KnowledgeRuleForm } from "@lervo/schemas";
 
 import { appendKnowledgeStoreEvent } from "./knowledge-store.js";
+import { draft } from "./knowledge-store-events.js";
 import {
   LAUNCH_DELIVERY_EVENT_SCHEMA_VERSION,
   launchDeliveryWritable,
@@ -172,17 +173,21 @@ export interface KnowledgeDeliveryObservation {
 /**
  * Records `knowledge.delivery.observed` from adapter evidence only: the delivered text in the
  * provider's own transcript as context the model received. Absence means injection is unknown.
+ * `delivery` names the one delivery observed, so a repeat of it records nothing, while another
+ * delivery of the same rules by the same answer has a record of its own (ADR-0900). Returns whether
+ * this call recorded it.
  */
 export function recordKnowledgeDeliveryObservation(
   storage: KnowledgeStoreStorage,
   observation: KnowledgeDeliveryObservation,
   now: Date = new Date(),
-): string {
+  delivery?: string,
+): boolean {
   requireWritable(storage);
   const { observedMemoryIds = [], unknownMemoryIds = [], ...rules } = observation;
   const memory = observedMemoryIds.length + unknownMemoryIds.length > 0;
   if (memory) requireMemoryWritable(storage);
-  return appendKnowledgeStoreEvent(storage, "knowledge.delivery.observed", {
+  const payload = {
     ...rules,
     observedRuleIds: [...new Set(observation.observedRuleIds)].sort(),
     unknownRuleIds: [...new Set(observation.unknownRuleIds)].sort(),
@@ -194,5 +199,14 @@ export function recordKnowledgeDeliveryObservation(
       : {}),
     evidence: "provider_transcript_match",
     occurredAt: now.toISOString(),
-  });
+  };
+  const event = draft(
+    storage,
+    "knowledge.delivery.observed",
+    payload,
+    delivery === undefined ? payload : { delivery },
+  );
+  if (storage.events.get(event.eventId)) return false;
+  storage.events.append(event);
+  return true;
 }

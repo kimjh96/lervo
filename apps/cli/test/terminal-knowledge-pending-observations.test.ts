@@ -8,6 +8,7 @@ import { expect, it } from "vitest";
 import {
   keepPendingKnowledgeObservation,
   listPendingKnowledgeObservations,
+  MAXIMUM_OBSERVATION_WAIT_MS,
   MAXIMUM_WAITING_OBSERVATIONS,
   removePendingKnowledgeObservations,
 } from "../src/terminal-knowledge-pending-observations.js";
@@ -17,7 +18,6 @@ const target = {
   provider: "claude" as const,
   providerSessionId: "session-1",
   transcriptPath: "/transcripts/session-1.jsonl",
-  storeSeq: 7,
 };
 const delivery = (second: number, ruleIds = ["rule_a"]) => ({
   turnDigest: `sha256:${String(second).padStart(64, "0")}`,
@@ -50,10 +50,11 @@ it("keeps deliveries made at once apart, and lists them oldest first", async () 
 
 it("keeps nothing for a delivery that loaded no rule and no memory", async () => {
   const at = await root();
-  await keepPendingKnowledgeObservation(at, target, delivery(1, []));
+  expect(await keepPendingKnowledgeObservation(at, target, delivery(1, []))).toBe(false);
   expect((await listPendingKnowledgeObservations(at)).waiting).toEqual([]);
   const memory = [{ itemId: "memory_a", contentHash: "sha256:a", form: "text" as const }];
-  await keepPendingKnowledgeObservation(at, target, { ...delivery(1, []), memory });
+  const kept = { ...delivery(1, []), memory };
+  expect(await keepPendingKnowledgeObservation(at, target, kept)).toBe(true);
   expect((await listPendingKnowledgeObservations(at)).waiting).toHaveLength(1);
 });
 
@@ -75,9 +76,28 @@ it("drops the oldest delivery past the bound", async () => {
   expect(names).not.toContain(first);
 });
 
+it("removes a write cut short once it is a day old, and no name it did not make", async () => {
+  const at = await root();
+  await keepPendingKnowledgeObservation(at, target, delivery(0));
+  const folder = await folderOf(at);
+  const [first] = await readdir(folder);
+  const made = (deliveredAt: number) =>
+    `${String(deliveredAt).padStart(15, "0")}${first!.slice(15)}.tmp`;
+  const now = Date.parse(delivery(1).deliveredAt);
+  const old = made(now - MAXIMUM_OBSERVATION_WAIT_MS);
+  const recent = made(now - MAXIMUM_OBSERVATION_WAIT_MS + 1);
+  const others = ["notes.tmp", "000000000000001-notes.tmp"];
+  for (const name of [old, recent, ...others]) await writeFile(resolve(folder, name), "{");
+  await keepPendingKnowledgeObservation(at, target, delivery(1));
+  const names = await readdir(folder);
+  expect(names).toHaveLength(5);
+  expect(names).toEqual(expect.arrayContaining([first, recent, ...others]));
+  expect(names).not.toContain(old);
+});
+
 it("names each file that does not read, with when it was made, and never follows a link", async () => {
   const at = await root();
-  for (const second of [1, 2, 3, 4])
+  for (const second of [1, 2, 3, 4, 5])
     await keepPendingKnowledgeObservation(at, target, delivery(second));
   const folder = await folderOf(at);
   const names = (await readdir(folder)).sort();
@@ -86,12 +106,16 @@ it("names each file that does not read, with when it was made, and never follows
     resolve(folder, names[1]!),
     JSON.stringify({ ...target, pending: { ...delivery(2), deliveredAt: "someday" } }),
   );
+  await writeFile(
+    resolve(folder, names[4]!),
+    JSON.stringify({ ...target, pending: { ...delivery(5), toolUseId: 7 } }),
+  );
   await rename(resolve(folder, names[2]!), resolve(at, "moved.json"));
   await symlink(resolve(at, "moved.json"), resolve(folder, names[2]!));
   const listed = await listPendingKnowledgeObservations(at);
   expect(listed.waiting.map(({ name }) => name)).toEqual([names[3]]);
   expect(listed.unreadable.map(({ name, at: made }) => [name, made])).toEqual(
-    [1, 2, 3].map((second, index) => [names[index], Date.parse(delivery(second).deliveredAt)]),
+    [1, 2, 3, 5].map((second) => [names[second - 1], Date.parse(delivery(second).deliveredAt)]),
   );
   await rm(folder, { recursive: true });
   await symlink(at, folder);

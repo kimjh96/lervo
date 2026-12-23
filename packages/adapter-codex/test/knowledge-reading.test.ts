@@ -82,6 +82,8 @@ describe("Codex knowledge reading (ADR-0687)", () => {
     // Lervo observes neither Codex's compaction nor what reached its model.
     expect(codexKnowledge.contextResetSources).toBe("each_prompt");
     expect(codexKnowledge.modelContexts).toBeUndefined();
+    expect(codexKnowledge.answeredCalls).toBeUndefined();
+    expect(codexKnowledge.subagentTranscript).toBeUndefined();
   });
 
   it("shows no file's text through a tool whose output Lervo reads (ADR-0852, section 5)", () => {

@@ -163,6 +163,19 @@ export interface KnowledgeDeliveryReading {
    */
   modelContexts?(transcriptLines: readonly string[]): string[];
   /**
+   * The tool use IDs of the calls whose result `transcriptLines` record, a held or failed call's as
+   * well. What a pre-tool hook gave the model for a call is recorded no later than that call's
+   * result, so a delivery made for the call is settled once the result shows (ADR-0900). Absent for
+   * a provider whose transcript does not name the call a result answers.
+   */
+  answeredCalls?(transcriptLines: readonly string[]): string[];
+  /**
+   * The transcript that records the calls of the session's subagent `subagentId`, beside the
+   * session's own at `transcriptPath`; null when the two do not name one. Absent for a provider
+   * that records a subagent's calls in the session's transcript, or nowhere Lervo can read.
+   */
+  subagentTranscript?(transcriptPath: string, subagentId: string): string | null;
+  /**
    * The agent's own text messages and tool calls in `transcriptLines`, in order (ADR-0738). The
    * lines are one turn's stretch of the transcript, from where its prompt was recorded; a line
    * that does not read contributes nothing. Absent for a provider whose transcript Lervo cannot

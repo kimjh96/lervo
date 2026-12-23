@@ -20,10 +20,8 @@ import {
 
 import { retainDeliveredRuleTexts } from "./terminal-knowledge-enforcement.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
-import {
-  keepPendingKnowledgeObservation,
-  type PendingKnowledgeObservation,
-} from "./terminal-knowledge-pending-observations.js";
+import { leaveForObservation } from "./terminal-knowledge-observation-wait.js";
+import type { PendingKnowledgeObservation } from "./terminal-knowledge-pending-observations.js";
 import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import type { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
 import type { MemorySelectionMeter } from "./terminal-memory-meter.js";
@@ -54,16 +52,23 @@ export type TerminalDeliveryRecord = Pick<
   observe?: false;
 };
 
+/** The call a hook answers: its ID, and the transcript that records it, a subagent's its own. */
+export interface ObservedKnowledgeCall {
+  toolUseId: string | null;
+  transcriptPath: string;
+}
+
 /**
  * Records one delivery that selected rules or memory, or, where the forms can be recorded
  * (ADR-0853), one that carried the rules for every reply or answers the start of an emptied
  * context, so the emptying is on record even when nothing was given. Records only while the hook
  * still answers with it, names when the context was last emptied, keeps
  * each loaded rule file's text where a later change can show it, and keeps the delivery to observe,
- * a held call's as well, since the provider gives the model the reason (ADR-0900). It is kept
- * before the event is written, so no recorded delivery is left without one. A recorded delivery
- * carries the memory selection time the meter holds since the hook's previous recorded delivery
- * (ADR-0726).
+ * a held call's as well, since the provider gives the model the reason (ADR-0900). It is left to
+ * observe before the event is written, and a failure to leave it holds back neither the event nor
+ * the answer. Text given for this call is looked for where the call is recorded; text an earlier
+ * hook gave is looked for in the session's transcript. A recorded delivery carries the memory
+ * selection time the meter holds since the hook's previous recorded delivery (ADR-0726).
  */
 export function knowledgeDeliveryRecorder(
   storage: KnowledgeStoreStorage,
@@ -76,16 +81,23 @@ export function knowledgeDeliveryRecorder(
     agentId: string | null;
     now: Date;
     transcriptPath?: string;
+    /** Absent when the hook answers no call, or its provider does not tell which call a result is. */
+    observedCall?: ObservedKnowledgeCall;
   },
   /** Whether the hook still answers; a delivery it no longer gives never reaches the model. */
   answering: () => boolean,
   meter?: MemorySelectionMeter,
 ): (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession> {
   const turnDigest = sha256(`${input.providerSessionId}\0${input.occasion}`);
-  const transcriptOffset =
+  // Where the text this hook gives is recorded, and how long that transcript is before it answers.
+  const given: ObservedKnowledgeCall | null =
     input.transcriptPath === undefined
-      ? Promise.resolve(null)
-      : lstat(input.transcriptPath).then(
+      ? null
+      : (input.observedCall ?? { toolUseId: null, transcriptPath: input.transcriptPath });
+  const givenOffset =
+    given === null
+      ? Promise.resolve(0)
+      : lstat(given.transcriptPath).then(
           (stats) => stats.size,
           () => 0,
         );
@@ -101,27 +113,30 @@ export function knowledgeDeliveryRecorder(
     const memorySelection = meter?.take();
     if (!knowledgeStoreWritable(storage)) return session;
     // Only a hook that knows the transcript keeps a delivery to observe, whoever gave the text.
-    const offset = input.transcriptPath === undefined ? null : (at ?? (await transcriptOffset));
-    if (offset !== null && observe !== false)
-      await keepPendingKnowledgeObservation(
+    if (given !== null && observe !== false) {
+      const { toolUseId, transcriptPath } =
+        at === undefined ? given : { toolUseId: null, transcriptPath: input.transcriptPath! };
+      await leaveForObservation(
         input.evidenceRoot,
         {
           provider: input.provider,
           providerSessionId: input.providerSessionId,
-          transcriptPath: input.transcriptPath!,
-          storeSeq: storage.events.latestSeq?.() ?? 0,
+          transcriptPath,
         },
         {
           turnDigest,
           version: rules.version,
           deliveredAt: input.now.toISOString(),
-          transcriptOffset: offset,
+          transcriptOffset: at ?? (await givenOffset),
+          ...(toolUseId === null ? {} : { toolUseId }),
           rules: rules.rules
             .filter((rule) => delivery.loadedRuleIds.includes(rule.ruleId))
             .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
           ...(observedMemory.length === 0 ? {} : { memory: observedMemory }),
         },
+        input.now,
       );
+    }
     recordKnowledgeDelivery(
       storage,
       {

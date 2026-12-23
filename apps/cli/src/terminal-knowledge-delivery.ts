@@ -33,6 +33,7 @@ import { applyLaunchCarriedRules } from "./terminal-launch-carried-rules.js";
 import {
   knowledgeDeliveryRecorder,
   selectionRecord,
+  type ObservedKnowledgeCall,
   type TerminalDeliveryRecord,
 } from "./terminal-knowledge-delivery-record.js";
 
@@ -72,6 +73,8 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
   opened?: (knowledgeSeq: number) => void;
   /** The provider transcript, where the observer later checks what reached the model. */
   transcriptPath?: string;
+  /** The tool hook's: the call it answers, and the transcript that records it (ADR-0900). */
+  observedCall?: ObservedKnowledgeCall;
   enforcement?: TerminalKnowledgeEnforcementInput;
   /** The tool hook's: how its answer ends and whether its call was classified (ADR-0853). */
   toolAnswer?: TerminalToolAnswer;

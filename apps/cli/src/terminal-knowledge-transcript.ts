@@ -1,7 +1,10 @@
 // What a provider's transcript shows the model received after a delivery (delivery, "Observing
-// injection and use"): the hook context in its whole lines from one byte on, each with its place.
+// injection and use"): the hook context in its whole lines from one byte on, each with its place,
+// and the calls whose result those lines record.
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
+
+import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 
 /** How much of a transcript is held at a time; a longer stretch is read in several pieces. */
 const PIECE_BYTES = 16 * 1024 * 1024;
@@ -12,17 +15,23 @@ export interface TranscriptContexts {
   end: number;
   /** Each text a hook gave the model, and the byte its line starts at. */
   contexts: { at: number; text: string }[];
+  /** The tool use IDs of the calls whose result was recorded. */
+  answered: ReadonlySet<string>;
 }
 
+/** How a provider's transcript lines are read for what the model received. */
+export type TranscriptContextReading = Required<Pick<KnowledgeDeliveryReading, "modelContexts">> &
+  Pick<KnowledgeDeliveryReading, "answeredCalls">;
+
 /**
- * The hook contexts in the transcript's whole lines from `start`; null when there is no file. Any
- * other failure to read it is thrown, since the file may read later. A line still being written is
- * left for the next read.
+ * What the transcript's whole lines from `start` show; null when there is no file. Any other failure
+ * to read it is thrown, since the file may read later. A line still being written is left for the
+ * next read.
  */
 export async function readTranscriptContexts(
   path: string,
   start: number,
-  modelContexts: (transcriptLines: readonly string[]) => string[],
+  reading: TranscriptContextReading,
 ): Promise<TranscriptContexts | null> {
   const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)).catch(
     (error: NodeJS.ErrnoException) => {
@@ -35,6 +44,7 @@ export async function readTranscriptContexts(
     const stats = await handle.stat();
     if (!stats.isFile()) throw new Error("A provider transcript is not a file.");
     const contexts: TranscriptContexts["contexts"] = [];
+    const answered = new Set<string>();
     let end = start;
     let rest: Buffer = Buffer.alloc(0);
     // The size is taken once, so a transcript that keeps growing cannot keep this read going.
@@ -46,14 +56,15 @@ export async function readTranscriptContexts(
       const bytes = Buffer.concat([rest, piece.subarray(0, bytesRead)]);
       let line = 0;
       for (let stop = bytes.indexOf(NEWLINE); stop !== -1; stop = bytes.indexOf(NEWLINE, line)) {
-        for (const text of modelContexts([bytes.toString("utf8", line, stop)]))
-          contexts.push({ at: end, text });
+        const lines = [bytes.toString("utf8", line, stop)];
+        for (const text of reading.modelContexts(lines)) contexts.push({ at: end, text });
+        for (const call of reading.answeredCalls?.(lines) ?? []) answered.add(call);
         end += stop + 1 - line;
         line = stop + 1;
       }
       rest = bytes.subarray(line);
     }
-    return { end, contexts };
+    return { end, contexts, answered };
   } finally {
     await handle.close();
   }

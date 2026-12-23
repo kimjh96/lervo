@@ -218,6 +218,33 @@ describe("Claude Code model contexts (ADR-0687)", () => {
   });
 });
 
+describe("which Claude Code calls were answered, and where (ADR-0900)", () => {
+  it("names each call a user record holds a result for, held or run, and nothing else", () => {
+    const record = (content: unknown, type = "user") =>
+      JSON.stringify({ type, message: { content } });
+    const result = (id: unknown) => ({ type: "tool_result", tool_use_id: id, content: "ran" });
+    const lines = [
+      record([result("toolu_1"), null, { type: "text", text: "x" }, result("toolu_2")]),
+      record([{ ...result("toolu_3"), is_error: true }]),
+      record([result(7)]),
+      record([result("toolu_4")], "assistant"),
+      record([{ type: "tool_use", id: "toolu_5", name: "tool_result" }]),
+      record('"tool_result"'),
+      '{"tool_result"',
+      "null",
+    ];
+    expect(claudeKnowledge.answeredCalls!(lines)).toEqual(["toolu_1", "toolu_2", "toolu_3"]);
+  });
+
+  it("names a subagent's transcript beside its session's, and none for another name", () => {
+    const of = claudeKnowledge.subagentTranscript!;
+    expect(of("/p/3b1f.jsonl", "a1-b_2")).toBe("/p/3b1f/subagents/agent-a1-b_2.jsonl");
+    expect(of("/p/3b1f.txt", "a1")).toBeNull();
+    expect(of("/p/3b1f.jsonl", "../a1")).toBeNull();
+    expect(of("/p/3b1f.jsonl", "")).toBeNull();
+  });
+});
+
 describe("where a Claude Code tool call reaches (ADR-0743)", () => {
   const home = "/Users/noel";
 

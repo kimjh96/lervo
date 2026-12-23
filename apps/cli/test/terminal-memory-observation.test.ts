@@ -28,6 +28,7 @@ describe("observing delivered memory (ADR-0693)", () => {
       now: new Date("2026-12-22T00:01:00.000Z"),
       transcript: {
         end: 100,
+        answered: new Set(),
         contexts: [
           {
             at: 0,

@@ -1,5 +1,14 @@
 import { createHash } from "node:crypto";
-import { appendFile, chmod, mkdir, mkdtemp, symlink, truncate, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  symlink,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -28,6 +37,13 @@ import {
   withoutUnobservedDeliveries,
 } from "../src/terminal-knowledge-unobserved.js";
 import {
+  heldCallRecord,
+  otherRecord,
+  resultRecord,
+  shownCall,
+  transcript,
+} from "./claude-transcript-fixture.js";
+import {
   commitRule,
   pathRule,
   repository,
@@ -43,42 +59,6 @@ const keptFailures = async (root: string) => {
     throw new Error(`the failure record does not read: ${reading.reason}`);
   return reading.failures;
 };
-
-/** A Claude Code transcript record of the context a hook added, as the model received it. */
-function contextRecord(content: string): string {
-  return `${JSON.stringify({
-    type: "attachment",
-    attachment: { type: "hook_additional_context", hookEvent: "PreToolUse", content: [content] },
-  })}\n`;
-}
-
-/** Claude Code's record of a call a pre-tool hook held, with the reason the model received. */
-const heldCallRecord = (reason: string) =>
-  `${JSON.stringify({
-    type: "user",
-    message: {
-      role: "user",
-      content: [
-        {
-          type: "tool_result",
-          tool_use_id: "toolu_Bash",
-          is_error: true,
-          content: `PreToolUse:Bash hook error: ${reason}`,
-        },
-      ],
-    },
-    toolDenialKind: "permission-rule",
-  })}\n`;
-
-/** An empty transcript of `session-1`, outside the checkout as a provider keeps it. */
-async function transcript(): Promise<string> {
-  const path = resolve(
-    await mkdtemp(resolve(tmpdir(), "lervo-observe-transcript-")),
-    "session-1.jsonl",
-  );
-  await writeFile(path, "");
-  return path;
-}
 
 /** Reads the path rule's file, as the tool use `id`, and returns the context the hook added. */
 const readFileCall = async (root: string, transcriptPath: string, id = "toolu_Read") =>
@@ -124,7 +104,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     const settle = (end: number | null, now: string) =>
       settleKnowledgeObservations({
         pending: [pending],
-        transcript: end === null ? null : { end, contexts },
+        transcript: end === null ? null : { end, contexts, answered: new Set() },
         current: { rules: currentRules, memory: new Map() },
         now: new Date(now),
       });
@@ -146,6 +126,29 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     ]);
   });
 
+  it("settles a call's delivery at the call's result, however far the transcript grew", () => {
+    const pending = {
+      turnDigest: `sha256:${"a".repeat(64)}`,
+      version: 2,
+      deliveredAt: "2026-12-22T00:00:00.000Z",
+      transcriptOffset: 10,
+      toolUseId: "toolu_a",
+      rules: [{ ruleId: "rule_a", contentHash: "sha256:a" }],
+    };
+    const settle = (answered: string[], now = "2026-12-22T00:01:00.000Z") =>
+      settleKnowledgeObservations({
+        pending: [pending],
+        transcript: { end: 9999, contexts: [], answered: new Set(answered) },
+        current: { rules: new Map(), memory: new Map() },
+        now: new Date(now),
+      });
+    expect(settle(["toolu_b"])).toEqual([]);
+    expect(settle(["toolu_a"])).toMatchObject([{ unknown: ["rule_a"] }]);
+    expect(settle(["toolu_b"], "2026-12-23T00:00:00.000Z")).toMatchObject([
+      { unknown: ["rule_a"] },
+    ]);
+  });
+
   it("observes a pre-tool delivery from the session's transcript, once", async () => {
     const root = await repository();
     const transcriptPath = resolve(
@@ -163,7 +166,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     expect(await waitingIn(root)).toHaveLength(1);
 
     // The provider writes the context it gave the model after the hook answered.
-    await appendFile(transcriptPath, contextRecord(delivered));
+    await appendFile(transcriptPath, shownCall(delivered));
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
     const [observed] = await storeEvents(root, "knowledge.delivery.observed");
     // With no session start, the first read brings the required rule beside the path rule.
@@ -190,9 +193,10 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
       { file_path: resolve(root, "apps/a.ts") },
       { transcript_path: transcriptPath },
     );
-    await appendFile(transcriptPath, contextRecord(read.hookSpecificOutput!.additionalContext!));
+    await appendFile(transcriptPath, shownCall(read.hookSpecificOutput!.additionalContext!));
     const [first] = await waitingIn(root);
-    const { name: _name, pending, ...target } = first!;
+    const folder = resolve((await knowledgeDeliveryStateDirectory(root, false))!, "pending");
+    const file = await readFile(resolve(folder, first!.name));
 
     // Two observers at once: one runs, the other leaves the work to it.
     const counts = await Promise.all([
@@ -203,7 +207,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     expect(await storeEvents(root, "knowledge.delivery.observed")).toHaveLength(1);
 
     // A run that recorded it and ended before it removed the file leaves the file waiting.
-    await keepPendingKnowledgeObservation(root, target, pending);
+    await writeFile(resolve(folder, first!.name), file);
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(0);
     expect(await storeEvents(root, "knowledge.delivery.observed")).toHaveLength(1);
     expect(await waitingIn(root)).toEqual([]);
@@ -222,7 +226,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
       { file_path: resolve(root, "apps/a.ts") },
       { transcript_path: transcriptPath },
     );
-    await appendFile(transcriptPath, contextRecord(read.hookSpecificOutput!.additionalContext!));
+    await appendFile(transcriptPath, shownCall(read.hookSpecificOutput!.additionalContext!));
     // The slot lock exists once an observer took it; another user's lock reads like this one.
     const lock = resolve(
       (await knowledgeDeliveryStateDirectory(root, true))!,
@@ -289,7 +293,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
       { transcript_path: transcriptPath },
     );
     const delivered = read.hookSpecificOutput!.additionalContext!;
-    await appendFile(transcriptPath, contextRecord(delivered.slice(0, delivered.length - 20)));
+    await appendFile(transcriptPath, shownCall(delivered.slice(0, delivered.length - 20)));
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
     const [observed] = await storeEvents(root, "knowledge.delivery.observed");
     // The cut falls in the last rule delivered, the rule for every action that follows the path
@@ -316,7 +320,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     // The hook recorded its delivery, but past its deadline it printed nothing: the transcript
     // grows with the call and holds no context from it.
     await read();
-    await appendFile(transcriptPath, `${JSON.stringify({ type: "user", message: "ran" })}\n`);
+    await appendFile(transcriptPath, resultRecord("toolu_read_1"));
     expect((await read()).hookSpecificOutput?.additionalContext ?? "").not.toContain(required);
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
     const [missed] = await storeEvents(root, "knowledge.delivery.observed");
@@ -329,7 +333,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     const again = (await read()).hookSpecificOutput!.additionalContext!;
     expect(again).toContain(`Owner rule ${required}:`);
     expect(again).toContain(`Owner rule ${pathRule}:`);
-    await appendFile(transcriptPath, contextRecord(again));
+    await appendFile(transcriptPath, shownCall(again, "toolu_read_3"));
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
     const kept = await readTerminalKnowledgeSession(root, "claude", "session-1");
     expect(Object.keys(kept.delivered)).toEqual(expect.arrayContaining([required, pathRule]));
@@ -491,7 +495,7 @@ describe("settling every delivery (ADR-0900)", () => {
         ...pending,
         turnDigest: `sha256:${String(index).padStart(64, "0")}`,
       });
-    await appendFile(transcriptPath, `${JSON.stringify({ type: "user", message: "ran" })}\n`);
+    await appendFile(transcriptPath, resultRecord());
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(20);
     const digests = (await observations(root)).map(({ turnDigest }) => turnDigest);
     expect(new Set(digests).size).toBe(20);
@@ -501,16 +505,16 @@ describe("settling every delivery (ADR-0900)", () => {
   it("keeps both deliveries of two hooks that answer at once", async () => {
     const root = await repository();
     const transcriptPath = await transcript();
-    const shown = await Promise.all([
-      readFileCall(root, transcriptPath, "toolu_one"),
-      readFileCall(root, transcriptPath, "toolu_two"),
-    ]);
-    const carried = shown.filter((text) => text !== "");
+    const calls = ["toolu_one", "toolu_two"];
+    const shown = await Promise.all(calls.map((id) => readFileCall(root, transcriptPath, id)));
     const recorded = (await storeEvents(root, "knowledge.delivery.recorded")).filter(
       ({ loadedRuleIds }) => (loadedRuleIds as string[]).length > 0,
     );
     expect(await waitingIn(root)).toHaveLength(recorded.length);
-    await appendFile(transcriptPath, carried.map(contextRecord).join(""));
+    await appendFile(
+      transcriptPath,
+      calls.map((id, index) => shownCall(shown[index]!, id)).join(""),
+    );
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(recorded.length);
   });
 
@@ -520,7 +524,7 @@ describe("settling every delivery (ADR-0900)", () => {
     const text = await readFileCall(root, transcriptPath);
     const [first] = await waitingIn(root);
     const { name: _name, pending, ...target } = first!;
-    const record = contextRecord(text);
+    const record = shownCall(text);
     await appendFile(transcriptPath, record);
     // The same answer's digest, given again where the transcript now stands.
     await keepPendingKnowledgeObservation(root, target, {
@@ -528,7 +532,6 @@ describe("settling every delivery (ADR-0900)", () => {
       deliveredAt: new Date(Date.parse(pending.deliveredAt) + 1000).toISOString(),
       transcriptOffset: Buffer.byteLength(record),
     });
-    await appendFile(transcriptPath, `${JSON.stringify({ type: "user", message: "ran" })}\n`);
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(2);
     expect(await observations(root)).toMatchObject([
       { turnDigest: pending.turnDigest, observedRuleIds: [required, pathRule] },
@@ -542,17 +545,19 @@ describe("settling every delivery (ADR-0900)", () => {
     const text = await readFileCall(root, transcriptPath);
     const [first] = await waitingIn(root);
     const { name: _name, pending, ...target } = first!;
-    const record = contextRecord(text);
+    const record = shownCall(text);
     await appendFile(transcriptPath, record);
+    // One given for no call, as at a prompt, has only the transcript's growth to go by.
+    const { toolUseId: _call, ...given } = pending;
     await keepPendingKnowledgeObservation(root, target, {
-      ...pending,
+      ...given,
       transcriptOffset: Buffer.byteLength(record),
       rules: [{ ruleId: commitRule, contentHash: "sha256:changed-since" }],
     });
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
     expect(await waitingIn(root)).toMatchObject([{ pending: { rules: [{ ruleId: commitRule }] } }]);
     // The answer has a record already, but not of this delivery's rule.
-    await appendFile(transcriptPath, `${JSON.stringify({ type: "user", message: "ran" })}\n`);
+    await appendFile(transcriptPath, otherRecord);
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
     expect(await observations(root)).toMatchObject([
       { turnDigest: pending.turnDigest, observedRuleIds: [required, pathRule] },
@@ -603,7 +608,7 @@ describe("settling every delivery (ADR-0900)", () => {
       { file_path: resolve(root, "apps/a.ts") },
       { transcript_path: transcriptPath, session_id: "session-2" },
     );
-    await appendFile(transcriptPath, contextRecord(other.hookSpecificOutput!.additionalContext!));
+    await appendFile(transcriptPath, shownCall(other.hookSpecificOutput!.additionalContext!));
     expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
     expect(await waitingIn(root)).toMatchObject([{ providerSessionId: "session-1" }]);
     expect(await keptFailures(root)).toMatchObject([{ step: "session" }]);
