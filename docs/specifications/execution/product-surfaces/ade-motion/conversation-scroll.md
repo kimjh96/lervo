@@ -92,7 +92,7 @@ Measured in a 1920 by 985 point `WKWebView` at 2x over the app's conversation, a
 
 Those runs set the rule by an added style. One run of the interface built with it held 277 to 377 MB with messages and 117 to 120 MB still. The process held 51 to 53 MB before the conversation in most runs and 110 to 112 MB in others, for a reason not known, and runs that started higher read higher.
 
-In one run of each with rows as layers, 150 seconds of messages stayed between 209 and 408 MB with no rise over the run, and a minute of scrolling through 3,000 messages ended at 335 MB. Not known: the figures in the installed app over hours, and what holds the rest while messages arrive.
+In one run of each with rows as layers, 150 seconds of messages stayed between 209 and 408 MB with no rise over the run, and a minute of scrolling through 3,000 messages ended at 335 MB. What held the rest is under [What an arriving message draws](#what-an-arriving-message-draws). Not known: the figures in the installed app over hours.
 
 ## What a change of conversation draws
 
@@ -114,9 +114,28 @@ Measured in the same `WKWebView` over 110 seconds of changing between two conver
 
 What is left at a change each 1.2 seconds is mostly the new view being drawn: with every motion and the leaving copy off as well, 24 seconds of it held 205 to 267 MB. WebKit gives it back late: about 4 seconds after the last change the process held 161 to 162 MB. Not known: the figures in the installed app.
 
+## What an arriving message draws
+
+Three things WebKit drew for each arrival were as large as the window, though nothing that large had changed (pli_2e6bc861). WebKit gives such pictures back late, so several copies were held at once. At 1920 by 985 points and 2x:
+
+- **The window's own tiles, 32 MB.** The list was a box as tall as all its rows, and each new height for that box had all eight tiles drawn again. Changed one at a time in a still conversation, the scroll position, the rows' place, and an added row drew the tiles once at most; 18 changes of the height drew them 18 times. Moving a mark at the list's end by the same amounts drew them twice and scrolls exactly as far, so the length is now that mark's place (`.end`).
+- **Tiles around the window, 58 MB.** WebKit keeps a margin of 512 points drawn around a page that can scroll. In a still conversation, with every tile drawn, the process held 153 MB with the margin and 94 without. The window never scrolls whole, so `global.css` says so (`html { overflow: hidden }`).
+- **The bottom fade, 24 MB, and the tiles again.** A message or a reply lengthens the list a frame before the view follows. A scroll heard in that frame counts the view as away from its end, so the fade and "Jump to latest" come for about 15 ms, and each time the tiles are drawn again. A tool line does not do this, and 12 of them drew the tiles once. Judging the live end by the list as it was before the arrival removes it; that is the work of pli_9713a311, not of this change.
+
+Process footprint in MB while messages arrive, side by side, one run of each, without the first two readings, which hold the opening:
+
+| Conversation and pace                                                      | Before                  | After                  |
+| -------------------------------------------------------------------------- | ----------------------- | ---------------------- |
+| 600 items, the most the app holds; a message each 2 seconds for 30 seconds | 185 to 243, highest 332 | 93 to 176, highest 241 |
+| 3,000 items at first; a message each 0.4 seconds for 40 seconds            | 244 to 390              | 168 to 306             |
+
+What is left above 200 MB is the fade and what it draws again. With pli_9713a311's change merged in as well, the first case held 118 to 154 MB in most readings, and 187 at its highest.
+
+These are figures of the interface harness in the system's web view. Not known: the figures in the installed app.
+
 ## The mechanism
 
-- **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, placed by layout (`inset-block-start`) where the first of them starts, inside a box as tall as every row. They are never placed by a transform ([What the whole list as a layer costs](#what-the-whole-list-as-a-layer-costs)).
+- **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, placed by layout (`inset-block-start`) where the first of them starts. A mark placed where the last row ends (`.end`) makes the log scroll as far as every row; no box is that tall ([What an arriving message draws](#what-an-arriving-message-draws)). The rows are never placed by a transform ([What the whole list as a layer costs](#what-the-whole-list-as-a-layer-costs)).
 - **Above the reader**, a row that is measured or an earlier page that lands is kept from moving the row being read by the virtualizer (`anchorTo: "end"`).
 - **At the live end**, within 4 px of it (`END_PX`), the virtualizer follows a row that grows and a row that arrives. The room the dock covers is the list's end padding (`useDockRoom`), which the virtualizer does not follow, so the list goes to the end itself in the commit that changes it (`useEndInView`).
 - **Below the reader**, a row that grows, is measured, or arrives moves nothing in view, because the layout runs from the top.
