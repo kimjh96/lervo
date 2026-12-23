@@ -6,7 +6,7 @@ import type { RepositorySource } from "./types.js";
 /**
  * Which repository documents are knowledge concepts, and the identity and title of each. The
  * compiler registers concepts by it, and a query derives the same concept for a document that no
- * concept file registers yet (ADR-0902), so both name one document alike.
+ * concept file registers yet (ADR-0906), so both name one document alike.
  */
 
 /** Whether a source is a document that knowledge publishes and a query searches. */

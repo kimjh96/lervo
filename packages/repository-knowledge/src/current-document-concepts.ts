@@ -5,7 +5,7 @@ import type { StoredConcept, StoredValue } from "./store-reader.js";
 import type { RepositoryKnowledgeScan, RepositorySourceUnitIdentity } from "./types.js";
 
 /**
- * The concepts a query searches (ADR-0902): every registered one, and one for each current
+ * The concepts a query searches (ADR-0906): every registered one, and one for each current
  * document that no concept file registers. Registration only adds what it holds, such as a
  * deprecation; a repository whose knowledge was last compiled long ago is searched as it is now.
  *

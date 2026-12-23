@@ -6,6 +6,7 @@ import {
   type PreparedKnowledgeEntry,
   type PreparedKnowledgeQueryData,
 } from "../src/query-evaluation.js";
+import { rankedDocuments } from "../src/ranked-documents.js";
 
 const HASH = `sha256:${"a".repeat(64)}`;
 
@@ -88,6 +89,32 @@ describe("knowledge query evaluation with a ranker", () => {
     const result = evaluateKnowledgeQuery(data, { query: "runtime replay", canon });
 
     expect(result.hits.map((hit) => hit.path)).toEqual(["docs/cache.md", "docs/runtime.md"]);
+  });
+
+  it("names the documents the ranker had no room for, historical ones only when asked", () => {
+    const old = { ...entry("concept_old", "Old", "docs/old.md", "Past.").value, historical: true };
+    const data = prepared([runtime.value, cache.value, old], ["concept_runtime"]);
+    const short = {
+      ...data,
+      ranker: { ...data.ranker!, leftOut: ["concept_cache", "concept_old"] },
+    };
+    const unsearched = (query: string) =>
+      evaluateKnowledgeQuery(short, { query }).unsearchedDocuments;
+
+    expect(unsearched("runtime")).toEqual([
+      { reason: "search_corpus_limit", count: 1, paths: ["docs/cache.md"] },
+    ]);
+    expect(unsearched("historical runtime")).toEqual([
+      { reason: "search_corpus_limit", count: 2, paths: ["docs/cache.md", "docs/old.md"] },
+    ]);
+  });
+
+  it("gives the ranker current documents before historical ones", () => {
+    const old = { ...runtime.value, historical: true };
+    expect(rankedDocuments([old, cache.value]).map(({ conceptId }) => conceptId)).toEqual([
+      "concept_cache",
+      "concept_runtime",
+    ]);
   });
 
   it("orders a short page like a long one when canon joins the search", () => {

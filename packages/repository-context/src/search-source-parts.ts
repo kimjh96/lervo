@@ -4,7 +4,7 @@ import { SEARCH_MAX_SOURCE_CHARACTERS, type SearchSourceInput } from "@lervo/sea
 /**
  * How a document of any length enters a search corpus whose sources are bounded text.
  * One source outside the corpus contract refuses the whole corpus, so a document is brought
- * inside it here: a long one as several sources, each a run of whole sections (ADR-0902).
+ * inside it here: a long one as several sources, each a run of whole sections (ADR-0906).
  */
 
 const SEARCH_MAX_TITLE_CHARACTERS = 500;

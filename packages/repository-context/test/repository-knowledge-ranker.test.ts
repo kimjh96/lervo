@@ -1,5 +1,9 @@
 import type { KeyedPreparationProjection } from "@lervo/repository-knowledge";
-import { SEARCH_MAX_RESULTS, SEARCH_MAX_SOURCE_CHARACTERS } from "@lervo/search";
+import {
+  SEARCH_MAX_RESULTS,
+  SEARCH_MAX_SOURCE_CHARACTERS,
+  SEARCH_MAX_SOURCES,
+} from "@lervo/search";
 import { describe, expect, it } from "vitest";
 
 import { productDefaultRepositoryKnowledgeRanker } from "../src/index.js";
@@ -93,6 +97,35 @@ describe("product-default repository knowledge ranker", () => {
     it("fills the largest page a search allows when documents have several parts", async () => {
       const ranker = await prepare([entry("long", long), entry("short", "ordinary text")]);
       expect(ranker.rank({ query: "ordinary", limit: SEARCH_MAX_RESULTS })).toHaveLength(2);
+    });
+
+    it("fills the page with other documents however many parts long ones have", async () => {
+      const parts = SEARCH_MAX_RESULTS;
+      const repeated = "ordinary ordinary ordinary\n".repeat(
+        Math.ceil((parts * SEARCH_MAX_SOURCE_CHARACTERS) / 27),
+      );
+      const short = Array.from({ length: 10 }, (_, index) =>
+        entry(`short${index}`, `ordinary ${"plain text ".repeat(200)}`),
+      );
+      const ranker = await prepare([entry("long", repeated), ...short]);
+      const page = ranker.rank({ query: "ordinary", limit: 20 }).map((hit) => hit.conceptId);
+      expect(page.toSorted()).toEqual(["long", ...short.map(({ conceptId }) => conceptId)]);
+    });
+
+    it("searches what the corpus holds and names what it left out", async () => {
+      const short = Array.from({ length: SEARCH_MAX_SOURCES - 1 }, (_, index) =>
+        entry(`short${index}`, "Other text."),
+      );
+      const ranker = await prepare([entry("long", long), ...short, entry("late", "wombat")]);
+      expect(ranker.leftOut).toEqual(["long"]);
+      expect(ranker.rank({ query: "wombat", limit: 5 }).map((hit) => hit.conceptId)).toEqual([
+        "late",
+      ]);
+      expect(ranker.rank({ query: "quokka", limit: 5 })).toEqual([]);
+    });
+
+    it("leaves nothing out of a corpus with room", async () => {
+      expect((await prepare([entry("long", long)])).leftOut).toEqual([]);
     });
 
     it("answers the same from a reused projection", async () => {

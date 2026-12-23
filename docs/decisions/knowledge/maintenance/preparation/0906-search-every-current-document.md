@@ -1,4 +1,4 @@
-# ADR-0902: Search every current document, registered or not
+# ADR-0906: Search every current document, registered or not
 
 Status: `accepted`
 Decision date: 2026-12-23
@@ -19,8 +19,9 @@ The effect depends on the repository. On 2026-12-23 `axli` had 15 searchable doc
 
 - **What is searched.** Every registered concept, and one concept for each current document that no concept file registers. `packages/repository-knowledge/src/current-document-concepts.ts` derives them from the scan. Registration only adds what it holds, such as a deprecation.
 - **One identity.** `packages/repository-knowledge/src/document-concepts.ts` alone says which files are documents and what their identity and title are. The compiler and the query both call it, so a document keeps its identity when it is registered later. A checkout whose knowledge is not built is searched by its documents alone, and the query says so. A registration that still names a moved document's earlier path yields to the document at its current path.
-- **Length.** A query reads a document up to the scan policy's `limits.maxFileBytes`. `packages/repository-context/src/search-source-parts.ts` gives a long document to the search as several sources, cut before a heading where there is one. The document takes the score of its best part and appears once.
-- **What is not searched is named.** `packages/repository-knowledge/src/unsearched-documents.ts` reports each reason with a count of all its documents and up to five paths. The reasons are `file_size_limit`, `binary_content`, `invalid_utf8`, `scan_budget`, and `unreadable`. Policy exclusions and secret candidates are left out on purpose and are not reported.
+- **Length.** A query reads a document up to the scan policy's `limits.maxFileBytes`. `packages/repository-context/src/search-source-parts.ts` gives a long document to the search as several sources, cut before a heading where there is one. A search counts documents, not parts: a document takes its best place in each branch and one place on the page, and a withheld document takes none. A page therefore holds the asked number of documents whenever that many match. `packages/search-adapter-lexical-v2/src/rank-fusion.ts` owns this.
+- **A corpus over its limits.** The search corpus holds 4,096 sources and 16 Mi characters. `searchSourcesWithinCorpus` in `packages/search/src/corpus.ts` takes whole documents in order while they fit: documents of one source before longer ones, and within each, current before historical and registered before unregistered. The rest are named as unsearched, and the query still answers.
+- **What is not searched is named.** `packages/repository-knowledge/src/unsearched-documents.ts` reports each reason with a count of all its documents and up to five paths. The reasons are `file_size_limit`, `binary_content`, `invalid_utf8`, `scan_budget`, `search_corpus_limit`, and `unreadable`. Policy exclusions and secret candidates are left out on purpose and are not reported.
 - **Prepared text keeps its bound.** Each hit carries `byteCount`. `packages/repository-context/src/context-sized-hits.ts` keeps hits over 128 KiB out of prepared context, which takes the next hits instead. The query command still names them.
 
 No rule names a repository, a path, or a query.
@@ -31,30 +32,30 @@ The product code ranked the same cases as ADR-0903 on 2026-12-23. Each cell is h
 
 | Repository, cases                           | Expected | Top 5    | Top 10   | Top 20     |
 | ------------------------------------------- | -------- | -------- | -------- | ---------- |
-| `argo`, 60 replayed commits                 | 69       | 26 to 63 | 31 to 69 | 31 to 69   |
-| `lervo`, 24 reviewed queries                | 60       | 27 to 28 | 38 to 38 | 45 to 46   |
+| `argo`, 60 replayed commits                 | 69       | 26 to 64 | 31 to 69 | 31 to 69   |
+| `lervo`, 24 reviewed queries                | 60       | 28 to 28 | 38 to 38 | 45 to 46   |
 | `lervo`, 9 queries before a canon edit      | 9        | 3 to 3   | 5 to 5   | 6 to 6     |
-| `lervo`, 60 replayed commits                | 158      | 59 to 61 | 89 to 92 | 104 to 111 |
-| `lervo`, 95 queries whose turn cited an ADR | 236      | 67 to 69 | 94 to 92 | 116 to 114 |
+| `lervo`, 60 replayed commits                | 154      | 59 to 58 | 89 to 88 | 107 to 107 |
+| `lervo`, 95 queries whose turn cited an ADR | 236      | 67 to 67 | 92 to 92 | 117 to 113 |
 | `flemo`, 26 replayed commits                | 99       | 12 to 12 | 22 to 22 | 32 to 32   |
 | `shiflo`, 60 replayed commits               | 325      | 27 to 27 | 42 to 42 | 64 to 64   |
 
-CPU time of a warm preparation, the median of 7 runs, in two rounds that alternated before and after. The load average was 43 to 55.
+CPU time of a warm preparation, the median of 7 runs, in two rounds that alternated before and after. The load average was 19 to 28.
 
 | Repository | Before, ms | After, ms |
 | ---------- | ---------- | --------- |
-| `axli`     | 123, 130   | 163, 176  |
-| `argo`     | 179, 225   | 252, 216  |
-| `flemo`    | 105, 103   | 97, 102   |
-| `shiflo`   | 168, 179   | 183, 165  |
-| `lervo`    | 593, 576   | 598, 595  |
+| `axli`     | 130, 135   | 165, 171  |
+| `argo`     | 198, 193   | 219, 209  |
+| `flemo`    | 107, 93    | 97, 97    |
+| `shiflo`   | 164, 169   | 147, 157  |
+| `lervo`    | 575, 521   | 579, 460  |
 
-What it costs: `axli` spends 40 to 46 ms more, because it searches three times as many documents. `argo` rose in one round and fell in the other, and the rest moved by at most 19 ms, so these rounds show no steady cost for them. In the cited `lervo` cases, documents that were not searched before now take places, and 2 fewer expected ones are in the top 10.
+What it costs: `axli` spends 35 to 36 ms more, because it searches three times as many documents, and `argo` 16 to 21 ms more. The other three show no steady cost. The gain is in `argo`, whose documents were mostly not registered. In `lervo`, where nearly all were, documents that were not searched before now take places: the cited cases lose 4 expected documents in the top 20 and the replayed commits lose 1 in the top 5 and the top 10.
 
 Limits:
 
 - `axli` had no usable replay case, so only its document count and cost are known.
-- The search corpus still refuses more than 16 Mi characters in total. `lervo` was at 0.76 of that, and a repository over it gets no answer from the search. The limit is older than this decision, but searching more documents brings a repository nearer to it.
+- A repository over the corpus limits is searched in part. `lervo` was at 0.76 of the characters. The separate product search in `packages/search-local` still refuses a corpus over them.
 - Finding a document is not following it. Whether agents then follow the decision is measured on the installed build (pli_3249b01e).
 
 ## Failure meaning

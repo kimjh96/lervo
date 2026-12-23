@@ -14,7 +14,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-/** One such document used to refuse the whole corpus, and with it every query (ADR-0902). */
+/** One such document used to refuse the whole corpus, and with it every query (ADR-0906). */
 it("searches long, empty, and control-character documents with the product ranker", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-unusual-documents-"));
   roots.push(root);

@@ -14,7 +14,7 @@ const entry = (text: string) => ({
 });
 const texts = (text: string) => searchSourceParts(entry(text)).map((part) => part.text);
 
-describe("the search sources of one document (ADR-0902)", () => {
+describe("the search sources of one document (ADR-0906)", () => {
   it("keeps a document within the bound whole, under its own identity and key", () => {
     const text = "x".repeat(SEARCH_MAX_SOURCE_CHARACTERS);
     expect(searchSourceParts(entry(text))).toEqual([

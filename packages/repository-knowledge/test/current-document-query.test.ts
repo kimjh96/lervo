@@ -71,7 +71,7 @@ async function limitFiles(root: string, maxFileBytes: number) {
   await writeFile(path, stringify(policy));
 }
 
-describe("a query searches the current documents (ADR-0902)", () => {
+describe("a query searches the current documents (ADR-0906)", () => {
   it("finds a document written after the last build, with its own title and as current", async () => {
     const root = await repository({ built: true });
     await write(root, "docs/later.md", "# Later decision\n\nCobaltconcept governs retries.\n");

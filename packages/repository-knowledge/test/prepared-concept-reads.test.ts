@@ -207,7 +207,7 @@ describe("prepared concept reads (pli_6dcbd9c3)", () => {
     await prepared(root);
     const edited = await runtimeConceptFile(root);
     const file = resolve(root, edited);
-    // A document's title follows its text (ADR-0902); its assurance is what the file registers.
+    // A document's title follows its text (ADR-0906); its assurance is what the file registers.
     await writeFile(
       file,
       (await readFile(file, "utf8")).replace(/^assurance: .*$/mu, "assurance: human_reviewed"),

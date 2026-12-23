@@ -8,7 +8,7 @@ import type {
   RepositorySource,
   RepositorySourceUnitIdentity,
 } from "../src/types.js";
-import { unsearchedDocuments } from "../src/unsearched-documents.js";
+import { unsearchedDocuments, withDocumentsLeftOut } from "../src/unsearched-documents.js";
 
 type Scan = RepositoryKnowledgeScan<RepositorySourceUnitIdentity>;
 
@@ -46,7 +46,7 @@ function registration(sourceId: string, path: string): StoredValue<StoredConcept
 const conceptsOf = (scan: Scan, stored: StoredValue<StoredConcept>[]) =>
   currentDocumentConcepts({ scan, stored, language: "en", fallbackTitle: "Document" });
 
-describe("the concepts a query searches (ADR-0902)", () => {
+describe("the concepts a query searches (ADR-0906)", () => {
   it("keeps a registration and derives a concept only for a document without one", () => {
     const stored = [registration("src_a", "docs/a.md")];
     const scan = scanOf([
@@ -81,7 +81,7 @@ describe("the concepts a query searches (ADR-0902)", () => {
   });
 });
 
-describe("the documents a query could not search (ADR-0902)", () => {
+describe("the documents a query could not search (ADR-0906)", () => {
   it("names a few of a reason's documents and counts all of them", () => {
     const over = Array.from({ length: 7 }, (_, index) => ({
       sourceId: `src_${index}`,
@@ -92,5 +92,14 @@ describe("the documents a query could not search (ADR-0902)", () => {
     expect(others).toEqual([]);
     expect(found).toMatchObject({ reason: "scan_budget", count: 7 });
     expect(found!.paths).toEqual([0, 1, 2, 3, 4].map((index) => `docs/${index}.md`));
+  });
+
+  it("adds what the search corpus had no room for as its own reason", () => {
+    const scanned = [{ reason: "unreadable" as const, count: 1, paths: ["docs/x.md"] }];
+    expect(withDocumentsLeftOut(scanned, [])).toBe(scanned);
+    expect(withDocumentsLeftOut(scanned, ["docs/b.md", "docs/a.md"])).toEqual([
+      { reason: "search_corpus_limit", count: 2, paths: ["docs/a.md", "docs/b.md"] },
+      ...scanned,
+    ]);
   });
 });

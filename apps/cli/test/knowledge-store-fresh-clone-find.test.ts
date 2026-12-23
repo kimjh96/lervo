@@ -1,7 +1,7 @@
 // A fresh clone of a repository whose knowledge moved to the store (ADR-0687) has no
 // projection: `docs/knowledge/` is ignored and `.lervo/state/` is private, and the convergence view
 // never writes the checkout. `lervo knowledge query` searches the clone's own documents at once
-// (ADR-0902) and says the knowledge is not built; the prompt hook's bootstrap then rebuilds the
+// (ADR-0906) and says the knowledge is not built; the prompt hook's bootstrap then rebuilds the
 // ignored projection from the clone's own Markdown, as on any fresh clone
 // (pli_4f24dcfe: what #922 rebuilt in the checkout, main keeps without porting it).
 import { mkdtemp, readFile, rm } from "node:fs/promises";

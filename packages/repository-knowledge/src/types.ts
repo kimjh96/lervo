@@ -405,6 +405,8 @@ export interface RepositoryKnowledgeRankerEntry {
 export interface PreparedRepositoryKnowledgeQueryRanker {
   engine: { id: string; version: number };
   adapterBuildId: string;
+  /** Concepts of the given entries that the ranker's corpus had no room for; none when absent. */
+  leftOut?: readonly string[];
   /** Optional rebuildable adapter projection. Never evidence or a replacement for current inputs. */
   preparationProjection?: KeyedPreparationProjection;
   /**
@@ -420,6 +422,7 @@ export interface PreparedRepositoryKnowledgeQueryRanker {
 
 export interface RepositoryKnowledgeQueryRanker {
   prepare(
+    /** In the order a corpus without room for all of them keeps them. */
     entries: readonly RepositoryKnowledgeRankerEntry[],
     /** Adapters validate their own format and fall back to analyzing all current entries. */
     reuse?: { previousProjection: KeyedPreparationProjection | null },
@@ -463,7 +466,9 @@ export type UnsearchedDocumentReason =
   /** Its text was released to keep the scan within `limits.maxTotalBytes`. */
   | "scan_budget"
   /** It changed or could not be read safely after the scan; the next query reads it again. */
-  | "unreadable";
+  | "unreadable"
+  /** The search corpus had no room left for it. */
+  | "search_corpus_limit";
 
 /** Current documents left out of a query for one reason; `paths` names the first few. */
 export interface UnsearchedDocuments {

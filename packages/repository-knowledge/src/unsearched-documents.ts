@@ -27,7 +27,7 @@ function scanReason(source: RepositorySource): UnsearchedDocumentReason | undefi
 }
 
 /**
- * The current documents a query could not search, by reason (ADR-0902). A link is searched at the
+ * The current documents the scan left without searchable text, by reason (ADR-0906). A link is searched at the
  * path it leads to, and policy exclusions and secret candidates are left out on purpose, so none
  * of them is a gap.
  */
@@ -45,11 +45,22 @@ export function unsearchedDocuments(
     if (known === undefined) paths.set(reason, [source.path]);
     else known.push(source.path);
   }
-  return [...paths]
-    .sort(([left], [right]) => (left < right ? -1 : 1))
-    .map(([reason, found]) => ({
-      reason,
-      count: found.length,
-      paths: found.sort().slice(0, NAMED_DOCUMENTS),
-    }));
+  return [...paths].map(([reason, found]) => reported(reason, found)).sort(byReason);
+}
+
+/** The scan's unsearched documents together with those the search corpus had no room for. */
+export function withDocumentsLeftOut(
+  unsearched: UnsearchedDocuments[],
+  leftOut: readonly string[],
+): UnsearchedDocuments[] {
+  if (leftOut.length === 0) return unsearched;
+  return [...unsearched, reported("search_corpus_limit", leftOut)].sort(byReason);
+}
+
+function byReason(left: UnsearchedDocuments, right: UnsearchedDocuments): number {
+  return left.reason < right.reason ? -1 : 1;
+}
+
+function reported(reason: UnsearchedDocumentReason, paths: readonly string[]): UnsearchedDocuments {
+  return { reason, count: paths.length, paths: [...paths].sort().slice(0, NAMED_DOCUMENTS) };
 }

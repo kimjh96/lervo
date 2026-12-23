@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-10-21
-Amended by: [ADR-0902](preparation/0902-search-every-current-document.md) (what a query of an unbuilt checkout searches)
+Amended by: [ADR-0906](preparation/0906-search-every-current-document.md) (what a query of an unbuilt checkout searches)
 
 ## Context
 

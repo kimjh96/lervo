@@ -5,7 +5,7 @@ import {
   LexicalV2SearchIndex,
   LexicalV2FieldAnalysisCache,
 } from "@lervo/search-adapter-lexical-v2";
-import { SEARCH_MAX_RESULTS } from "@lervo/search";
+import { SEARCH_MAX_RESULTS, searchSourcesWithinCorpus } from "@lervo/search";
 
 import { searchSourceParts } from "./search-source-parts.js";
 
@@ -23,11 +23,16 @@ export const productDefaultRepositoryKnowledgeRanker: RepositoryKnowledgeQueryRa
           );
     const documents = entries.map((entry) => ({
       conceptId: entry.conceptId,
-      parts: searchSourceParts(entry),
+      sources: searchSourceParts(entry),
     }));
-    const sources = documents.flatMap((document) => document.parts);
+    // Documents one source holds go first, so a few long ones cannot take the room of many.
+    const { held, leftOut } = searchSourcesWithinCorpus([
+      ...documents.filter(({ sources }) => sources.length === 1),
+      ...documents.filter(({ sources }) => sources.length > 1),
+    ]);
+    const sources = held.flatMap((document) => document.sources);
     const conceptOf = new Map(
-      documents.flatMap(({ conceptId, parts }) =>
+      held.flatMap(({ conceptId, sources: parts }) =>
         parts.map((part) => [part.sourceId, conceptId] as const),
       ),
     );
@@ -39,6 +44,7 @@ export const productDefaultRepositoryKnowledgeRanker: RepositoryKnowledgeQueryRa
     return {
       engine: LEXICAL_V2_SEARCH_ENGINE,
       adapterBuildId: LEXICAL_V2_ADAPTER_BUILD_ID,
+      leftOut: leftOut.map(({ conceptId }) => conceptId),
       ...(projection == null
         ? {}
         : {
@@ -57,19 +63,12 @@ export const productDefaultRepositoryKnowledgeRanker: RepositoryKnowledgeQueryRa
                   .map((source) => source.sourceId)
                   .filter((sourceId) => exclude.has(conceptOf.get(sourceId)!)),
               );
-        // Parts of one document may fill several places, so the page asks for that many more.
-        const limit = Math.min(SEARCH_MAX_RESULTS, input.limit + sources.length - entries.length);
-        const best = new Map<string, number>();
-        for (const hit of index.search(
-          input.query,
-          limit,
-          excludeSourceIds === undefined ? {} : { excludeSourceIds },
-        ).hits) {
-          const conceptId = conceptOf.get(hit.source.sourceId)!;
-          // Hits come best first: a document stands where its best part does.
-          if (!best.has(conceptId)) best.set(conceptId, hit.score);
-        }
-        return [...best].slice(0, input.limit).map(([conceptId, score]) => ({ conceptId, score }));
+        return index
+          .search(input.query, Math.min(SEARCH_MAX_RESULTS, input.limit), {
+            documentOf: conceptOf,
+            ...(excludeSourceIds === undefined ? {} : { excludeSourceIds }),
+          })
+          .hits.map(({ source, score }) => ({ conceptId: conceptOf.get(source.sourceId)!, score }));
       },
     };
   },
