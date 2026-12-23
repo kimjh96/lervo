@@ -8,6 +8,7 @@ mod commands;
 mod files;
 mod host_link;
 mod host_program;
+mod inbox;
 mod login_path;
 mod material;
 mod measure;
@@ -52,6 +53,7 @@ fn main() -> ExitCode {
         .on_page_load(window::on_page_load)
         .invoke_handler(tauri::generate_handler![
             commands::host_connect,
+            commands::host_take,
             commands::host_send,
             commands::host_replace,
             app_update::app_versions,

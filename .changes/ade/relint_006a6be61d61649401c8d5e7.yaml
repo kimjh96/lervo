@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_006a6be61d61649401c8d5e7"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The window takes the session host's messages as data, so WebKit no longer keeps a script for each message and memory grows less."

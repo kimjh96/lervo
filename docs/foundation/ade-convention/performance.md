@@ -31,6 +31,7 @@ Every resource the ADE uses must be at its best: CPU, memory, GPU, disk, energy,
 - Closing a workspace releases its UI state, its decoded segments, and its renderer resources.
 - The session host keeps large text as shared byte buffers and offsets, not as copies. Terminal output passes from the PTY to the protocol frame without re-encoding, and the fan-out, the scrollback, and every replay share one buffer per chunk. A broadcast encodes its message once for all subscribers.
 - Listeners, subscriptions, and workers are released with their owner.
+- No text that differs each time reaches the webview as a script, because WebKit keeps the scripts it ran. The [session-host protocol](../../specifications/execution/product-surfaces/ade-session-host-protocol.md) says how the shell's messages cross instead.
 - A soak test opens and closes workspaces and streams conversations for a fixed number of cycles. Memory must return to its baseline within the budget.
 
 ## GPU and rendering
