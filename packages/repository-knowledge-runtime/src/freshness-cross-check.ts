@@ -128,13 +128,17 @@ function roundContext(
 /**
  * ADR-0766: what the candidate may have spent when a round ends. Generation and the first round
  * share one candidate budget; the second agreement ADR-0561 requires brings one more, so a round
- * has one candidate budget for each round asked so far, its own included.
+ * has one candidate budget for each round asked so far, its own included. ADR-0914: a call that
+ * settled without an answer stays charged to the day, but takes nothing from the round's retry.
  */
 export function freshnessCrossCheckRoundBudget(
-  candidate: Pick<DocumentFreshnessCandidateV1, "crossCheckRounds">,
+  candidate: Pick<DocumentFreshnessCandidateV1, "crossCheckRounds" | "crossCheckUnansweredTokens">,
   maximumTokens: number,
 ): number {
-  return maximumTokens * ((candidate.crossCheckRounds?.length ?? 0) + 1);
+  return (
+    maximumTokens * ((candidate.crossCheckRounds?.length ?? 0) + 1) +
+    (candidate.crossCheckUnansweredTokens ?? 0)
+  );
 }
 
 /**

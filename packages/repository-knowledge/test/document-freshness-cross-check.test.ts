@@ -390,6 +390,46 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
     expect(documentFreshnessCrossCheckRetryAt(retried)?.getTime()).toBe(settledAt + 86_400_000);
   });
 
+  it("keeps doubling the wait of a call that was charged, to sixteen days (ADR-0914)", () => {
+    const failed = settleDocumentFreshnessCrossCheck(candidate([managed]), {
+      ...reviewer,
+      tokensObserved: 28_500,
+      status: "unavailable",
+      reason: "cross_check_provider_failed",
+    });
+    const waitAfter = (retries: number) =>
+      documentFreshnessCrossCheckRetryAt({
+        ...failed,
+        crossCheckReview: { ...failed.crossCheckReview!, retries },
+      })!.getTime() - Date.parse(reviewer.settledAt);
+    const hour = 3_600_000;
+    expect([0, 4, 5, 8, 9, 20].map((retries) => waitAfter(retries) / hour)).toEqual([
+      1, 16, 32, 256, 384, 384,
+    ]);
+  });
+
+  it("sums what unanswered calls were charged, apart from answered rounds (ADR-0914)", () => {
+    const failure = {
+      ...reviewer,
+      status: "unavailable",
+      reason: "cross_check_provider_failed",
+    } as const;
+    const first = settleDocumentFreshnessCrossCheck(candidate([managed]), {
+      ...failure,
+      tokensObserved: 28_500,
+    });
+    const second = settleDocumentFreshnessCrossCheck(first, { ...failure, tokensObserved: 700 });
+    expect(second.crossCheckUnansweredTokens).toBe(29_200);
+    expect(second.tokensObserved).toBe(candidate([managed]).tokensObserved + 29_200);
+    const answered = settleDocumentFreshnessCrossCheck(second, {
+      ...reviewer,
+      tokensObserved: 9_000,
+      status: "verdicts",
+      verdicts: [{ hunkId: managed.hunkId, verdict: "agree", reason: "Follows." }],
+    });
+    expect(answered).toMatchObject({ state: "verified", crossCheckUnansweredTokens: 29_200 });
+  });
+
   it("rejects an over-budget cross-check instead of holding it", () => {
     const settled = settleDocumentFreshnessCrossCheck(candidate([managed]), {
       ...reviewer,

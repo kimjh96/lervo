@@ -299,29 +299,22 @@ describe("document freshness Tier 0 cross-check (ADR-0557)", () => {
         await f.cycle(minutes(1 + 61));
         const all = await listFreshnessCandidates(f.root);
         const retried = all.find((item) => item.candidateId === candidate!.candidateId);
-        if (mode === "invalid") {
-          expect(retried).toMatchObject({
-            candidateId: candidate!.candidateId,
-            state: "partially_applied",
-            crossCheck: "agreement",
-            crossCheckReview: { retries: 1 },
-          });
-          expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_BEFORE));
-          expect(f.eventsOf("document.freshness.candidate.verified")).toHaveLength(2);
-        } else {
-          // A failed call may have reached the model, so it was charged the remaining bound and
-          expect(candidate!.tokensObserved).toBe(30_000);
-          // the retry cannot fit: the candidate is rejected, and a fresh candidate with its own
-          // budget regenerates and applies.
-          expect(retried).toMatchObject({
-            state: "rejected",
-            rejection: { reasonCode: "freshness_budget_exhausted", rejectorKind: "budget" },
-          });
-          expect(all.find((item) => item.candidateId !== candidate!.candidateId)).toMatchObject({
-            state: "partially_applied",
-          });
-          expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_BEFORE));
-        }
+        // A failed call may have reached the model, so the day is charged its whole bound. The retry
+        // still has that bound, so the same candidate settles instead of being rejected (ADR-0914).
+        if (mode === "fail") expect(candidate!.tokensObserved).toBe(30_000);
+        expect(candidate!.crossCheckUnansweredTokens).toBe(candidate!.tokensObserved - 1_500);
+        expect(all).toHaveLength(1);
+        expect(retried).toMatchObject({
+          state: "partially_applied",
+          crossCheck: "agreement",
+          crossCheckReview: { retries: 1 },
+        });
+        expect(await f.read("AGENTS.md")).toBe(agents(MANAGED_AFTER, PROSE_BEFORE));
+        expect(f.eventsOf("document.freshness.candidate.verified")).toHaveLength(2);
+        const { tokensUsed } = (
+          await inspectDocumentFreshnessStatus(f.root, new Date(testNow() + 62 * 60_000))
+        ).budget;
+        expect(tokensUsed).toBe(retried!.tokensObserved);
       },
     );
 
