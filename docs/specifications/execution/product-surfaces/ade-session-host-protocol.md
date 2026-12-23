@@ -276,6 +276,10 @@ A count that is not a non-negative integer, a `startLine` below 1, or a `kind` o
     - `host.not_taken_over`: the new program could not go on from the record, for the reason in `code`. The sessions of the old program end, as after a crash.
     - `session.not_taken_up`: one `session` could not be taken up, for the reason in `code`. The core hears that it ended, and it continues when opened.
     - Privacy: identifiers, numbers, and codes only.
+  - **`session.not_yielding`.** On macOS a provider started at the usual priority, so its work competes with the app ([ADR-0921](../../../decisions/execution/applications/session-host/0921-start-providers-so-that-they-yield-to-the-app.md)).
+    - Fields: `session`, and `reason`, a code. `clamp_missing`: the system's `taskpolicy` is not there.
+    - Privacy: identifiers and codes only.
+    - Failure meaning: the session runs, and nothing is lost but the lower priority. Any entry is a defect to report.
   - **`session.exit_unreported`.** A session's provider ended, and no resident process took the report ([core link](ade-core-link.md), "`session.exited`").
     - Fields: `session`, and `cause`, a code. `advertisement_unknown`: the process could not be started or did not say what it takes. `core_replaced`: it was replaced twice meanwhile. `core_timeout` and `core_unavailable`: it did not answer, or ended. `core_failed`: it answered with a failure. A process too old to take the report leaves no entry.
     - Privacy: identifiers and codes only.

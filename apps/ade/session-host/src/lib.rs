@@ -40,6 +40,7 @@ mod transcript_mark;
 mod transcript_read;
 mod turns;
 mod watch;
+mod yielding;
 
 /// Where the session host keeps its state, shared with its clients.
 pub use lervo_session_transport::paths;

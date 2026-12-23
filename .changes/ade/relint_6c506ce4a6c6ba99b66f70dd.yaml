@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6c506ce4a6c6ba99b66f70dd"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "On macOS, agents and every command they start yield the processor to the app you use, so tests and builds no longer compete with it on equal terms."

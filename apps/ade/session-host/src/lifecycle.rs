@@ -19,6 +19,7 @@ use crate::native::{self, ExitReport, FirstInput, IndexPlace};
 use crate::session::{Command, SessionHandle};
 use crate::start_failures::{native_failed, pty_failed, start_failed};
 use crate::terminal;
+use crate::yielding::yielding;
 use lervo_session_core::ports::{ConversationMode, Core, Launch};
 
 /// How long a mode switch waits for the running provider process to end. A native session kills
@@ -173,11 +174,14 @@ impl<C: Core> Host<C> {
         let started = match launch.mode {
             ConversationMode::Cli => {
                 let (launch, session) = (launch.clone(), session.clone());
-                tokio::task::spawn_blocking(move || terminal::prepare(&launch, session, channel))
-                    .await
-                    .map_err(|_| start_failed(request, "task_failed"))
-                    .and_then(|prepared| prepared.map_err(|error| pty_failed(request, &error)))
-                    .map(|prepared| prepared.start(self.watch.clone()))
+                let diagnostics = self.diagnostics.clone();
+                tokio::task::spawn_blocking(move || {
+                    terminal::prepare(&yielding(&launch, &diagnostics), session, channel)
+                })
+                .await
+                .map_err(|_| start_failed(request, "task_failed"))
+                .and_then(|prepared| prepared.map_err(|error| pty_failed(request, &error)))
+                .map(|prepared| prepared.start(self.watch.clone()))
             }
             ConversationMode::Native => {
                 let transcript = if launch.transcript {
@@ -196,6 +200,7 @@ impl<C: Core> Host<C> {
                     diagnostics: self.diagnostics.clone(),
                 };
                 tokio::task::spawn_blocking(move || {
+                    let launch = yielding(&launch, &place.diagnostics);
                     native::prepare(&launch, session, channel, decoder, &place, transcript)
                 })
                 .await
