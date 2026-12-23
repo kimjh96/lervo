@@ -19,6 +19,10 @@ type Listener<T> = (value: T) => void;
  * The interface's one connection to the session host. It reconnects after the connection ends,
  * waiting longer after each failure, and stays still while connected: no timer runs then.
  *
+ * It is connected once the shell names the session host it reached, which follows the handshake.
+ * The shell takes the connect call before that, when nothing yet says which requests this session
+ * host knows, so whoever acts on `connected` reads this connection's identity.
+ *
  * The shell keeps one connection and ends the previous one when a new one starts. Each
  * connection therefore has a generation, and messages from an earlier generation, including its
  * `host.disconnected`, are ignored; otherwise the end of a replaced connection would start
@@ -158,9 +162,6 @@ export class SessionHostClient implements SessionHost, HostReplacement {
       await this.transport.connect((message) => {
         if (current()) this.control(message);
       });
-      if (!current()) return;
-      this.retryMs = FIRST_RETRY_MS;
-      this.change("connected");
     } catch {
       if (!current()) return;
       this.change("unavailable");
@@ -190,6 +191,8 @@ export class SessionHostClient implements SessionHost, HostReplacement {
         replaceable,
       };
       for (const listener of this.identityListeners) listener(this.hostIdentity);
+      this.retryMs = FIRST_RETRY_MS;
+      this.change("connected");
       return;
     }
     this.requests.receive(message);

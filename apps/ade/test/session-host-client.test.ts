@@ -7,8 +7,9 @@ import {
   type ShellMessage,
 } from "../src/platform/session-host";
 import type { ConnectionState } from "../src/ports";
+import { reachedHost } from "./reached-host";
 
-function fakeTransport(failures: number) {
+function fakeTransport(failures: number, handshake = true) {
   let attempts = 0;
   let control: ((message: ShellMessage) => void) | undefined;
   const controls: ((message: ShellMessage) => void)[] = [];
@@ -20,6 +21,7 @@ function fakeTransport(failures: number) {
       if (attempts <= failures) throw new Error("session_host_unavailable");
       control = onControl;
       controls.push(onControl);
+      if (handshake) onControl(reachedHost);
     },
     async send(message) {
       sent.push(message);
@@ -115,7 +117,7 @@ describe("the session-host client", () => {
   });
 
   it("keeps the reached session host's identity apart from host messages", async () => {
-    const fake = fakeTransport(0);
+    const fake = fakeTransport(0, false);
     const client = new SessionHostClient(fake.transport, manualScheduler().schedule);
     const received: string[] = [];
     const identities: unknown[] = [];
@@ -131,6 +133,46 @@ describe("the session-host client", () => {
     expect(received).toEqual([]);
     await client.replace();
     expect(fake.replaced()).toBe(1);
+  });
+
+  it("is connected once the handshake names the session host, on every connection", async () => {
+    const fake = fakeTransport(0, false);
+    const scheduler = manualScheduler();
+    const client = new SessionHostClient(fake.transport, scheduler.schedule);
+    const seen: string[] = [];
+    client.onState((state) => seen.push(`${state} ${client.identity?.hostVersion}`));
+    client.start();
+    await flush();
+    // The shell took the connect call, and nothing says yet which session host answers.
+    expect(client.connection).toBe("connecting");
+    await expect(client.send({ kind: "sessions.watch" })).rejects.toThrow(
+      "session_host_unavailable",
+    );
+    fake.emit({ ...reachedHost, hostVersion: "0.27.14" });
+    fake.emit({ kind: "host.disconnected" });
+    scheduler.fire();
+    await flush();
+    // Another session host may answer now, so the last one's identity must not stand for it.
+    expect(client.connection).toBe("reconnecting");
+    fake.emit({ ...reachedHost, hostVersion: "0.27.12" });
+    expect(seen).toEqual(["connected 0.27.14", "reconnecting 0.27.14", "connected 0.27.12"]);
+  });
+
+  it("waits longer after each connection that ends before its handshake", async () => {
+    const fake = fakeTransport(0, false);
+    const scheduler = manualScheduler();
+    const client = new SessionHostClient(fake.transport, scheduler.schedule);
+    client.start();
+    for (let index = 0; index < 3; index += 1) {
+      await flush();
+      fake.emit({ kind: "host.disconnected" });
+      scheduler.fire();
+    }
+    await flush();
+    expect(scheduler.delays).toEqual([500, 1000, 2000]);
+    fake.emit(reachedHost);
+    fake.emit({ kind: "host.disconnected" });
+    expect(scheduler.delays.at(-1)).toBe(500);
   });
 
   it("reconnects at once after a restart it asked for, and with backoff otherwise", async () => {
@@ -172,7 +214,9 @@ describe("the session-host client", () => {
     const started: string[] = [];
     const finish: (() => void)[] = [];
     const transport: HostTransport = {
-      async connect() {},
+      async connect(onControl) {
+        onControl(reachedHost);
+      },
       replace: async () => undefined,
       send: (message) =>
         new Promise<void>((resolve) => {

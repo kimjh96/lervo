@@ -82,7 +82,7 @@ describe("items that arrive live", () => {
     const session = host();
     const controller = new ConversationController(
       session.port,
-      { workspaceId: "wks_1", sessionId: "ses_1" },
+      { pagesNameSequence: () => false, workspaceId: "wks_1", sessionId: "ses_1" },
       (run) => run(),
     );
     await controller.open();

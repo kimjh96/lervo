@@ -21,6 +21,7 @@ import {
   SessionHostClient,
   type ShellMessage,
 } from "../src/platform/session-host";
+import { reachedHost } from "./reached-host";
 
 describe("streamed text pacing", () => {
   it("reveals a burst evenly and shows all of it within the pace", () => {
@@ -241,6 +242,7 @@ describe("the first message of new work", () => {
     const transport: HostTransport = {
       async connect(onControl) {
         emit = onControl;
+        onControl(reachedHost);
       },
       async send(message) {
         sent.push(message);
@@ -265,7 +267,12 @@ describe("the first message of new work", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     const controller = new ConversationController(
       client,
-      { workspaceId: "wks_1", sessionId: "ses_1", firstMessage: "Fix the build" },
+      {
+        pagesNameSequence: () => false,
+        workspaceId: "wks_1",
+        sessionId: "ses_1",
+        firstMessage: "Fix the build",
+      },
       (run) => run(),
     );
     await controller.open();
