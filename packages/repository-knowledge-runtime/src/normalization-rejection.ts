@@ -73,6 +73,19 @@ export function normalizationRejections(
   return records;
 }
 
+/** The rejections of `state` that still bind the given bytes, for the obligation that follows it. */
+export function boundNormalizationRejections(
+  state: KnowledgeConvergenceInput,
+  sources: readonly { path: string; contentHash: string }[],
+): Record<string, NormalizationRejection> {
+  const hashes = new Map(sources.map(({ path, contentHash }) => [path, contentHash]));
+  return Object.fromEntries(
+    [...normalizationRejections(state)].filter(
+      ([path, { contentHash }]) => hashes.get(path) === contentHash,
+    ),
+  );
+}
+
 /** Adds one rejected generation per rejected candidate item, with the reviewer's bounded reasons. */
 export function recordNormalizationRejections(
   previous: Map<string, NormalizationRejection>,

@@ -269,6 +269,45 @@ it("carries a review approval with the approved batch it waits to integrate (ADR
   ).toEqual({});
 });
 
+it("keeps the normalization cursor and the rejections of unchanged bytes (pli_e9fd6a48)", async () => {
+  const rejection = (path: keyof typeof before) => ({
+    contentHash: hash(before[path]),
+    attempts: 2,
+    reasons: ["The rewrite dropped a rule."],
+  });
+  const carried = await carriedConvergenceProgress(
+    "/unused",
+    predecessor(before, {
+      normalizationCursor: "docs/c.md",
+      normalizationRejections: {
+        "docs/b.md": rejection("docs/b.md"),
+        "docs/c.md": rejection("docs/c.md"),
+        "docs/gone.md": { ...rejection("docs/d.md") },
+      },
+      // A reviewed batch is bound to the snapshot its review saw, so it never goes along (ADR-0901).
+      normalizationBatch: { paths: ["docs/d.md"] },
+      normalizationAcceptedCandidateId: "candidate",
+      normalizationReview: { decisions: [] },
+      normalizationDocumentLimit: 1,
+    }),
+    baseline({ ...before, "docs/c.md": "c edited" }),
+  );
+  expect(carried).toEqual({
+    normalizationCursor: "docs/c.md",
+    normalizationRejections: { "docs/b.md": rejection("docs/b.md") },
+  });
+});
+
+it("carries no normalization progress where none was made", async () => {
+  expect(
+    await carriedConvergenceProgress(
+      "/unused",
+      predecessor(before, { normalizationCursor: "", normalizationRejections: {} }),
+      baseline(before),
+    ),
+  ).toEqual({});
+});
+
 it("uses a retry only for a workset holding exactly the bytes it judged", () => {
   const judgedRetry = retry(["docs/b.md", "docs/c.md"], 1);
   expect(
