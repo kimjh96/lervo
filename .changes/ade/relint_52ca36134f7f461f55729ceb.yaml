@@ -2,4 +2,4 @@
 "intentId": "relint_52ca36134f7f461f55729ceb"
 "package": "@lervo/ade"
 "impact": "patch"
-"summary": "Keep the end of the conversation in view when another agent's reply joins above the newest line, a reply grows slowly, or the window gets shorter. Scrolling up while a reply grows is no longer pulled back, a tool line under a growing reply no longer drops for a moment, and a long conversation opens at its end."
+"summary": "Keep the end of the conversation in view when another agent's reply joins above the newest line, a reply grows slowly, or the window gets shorter. Growing replies no longer pull a reader back or drop the lines under them."
