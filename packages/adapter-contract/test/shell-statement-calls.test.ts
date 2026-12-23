@@ -23,6 +23,25 @@ describe("shell statement calls (ADR-0743, ADR-0860)", () => {
     expect(shellStatementCalls("X=1", cwd)).toEqual([]);
   });
 
+  it("says where an action runs when that is not the working directory", () => {
+    const action = (command: string) => shellStatementCalls(command, cwd);
+    const commitIn = (directory: string) => [{ kind: "action", action: "commit", directory }];
+    expect(action("git -C ../side commit -m x")).toEqual(commitIn("/side"));
+    expect(action("git -C /side -c user.name=T -C packages commit")).toEqual(
+      commitIn("/side/packages"),
+    );
+    expect(action("cd /side && git commit -m x")).toEqual(commitIn("/side"));
+    // The working directory itself, one only the shell knows, and a `-C` of the subcommand.
+    for (const command of ["git -C . commit", 'git -C "$SIDE" commit', "git commit -C HEAD"])
+      expect(action(command), command).toEqual([{ kind: "action", action: "commit" }]);
+  });
+
+  it("names the directory a `cd` went to for a statement that names nothing there", () => {
+    expect(possible("cd /side && :")).toEqual([
+      { kind: "write", paths: ["/side"], possible: true },
+    ]);
+  });
+
   it("makes every other statement one possible write, naming what its words name", () => {
     expect(
       shellStatementCalls("python3 -c \"open('docs/a.md', 'w').write('x')\" && git status", cwd),

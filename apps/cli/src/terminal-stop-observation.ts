@@ -116,7 +116,7 @@ export async function recordObservedTerminalTurn(
       (reference) => reference.referenceKind === "path_mention",
     ).length;
     const checkout = input.executionRoot ?? input.root;
-    const checkouts = await stoppedTurnCheckouts(checkout, String(payload.observationId));
+    const checkouts = await checkoutsOfStoppedTurn(input, context);
     const finalWorkstream = await verifiedCurrentWorkstream(storage, checkout);
     const referenceEventIds = references.map(() => newTerminalIdentifier("evt"));
     const turnEventId = newTerminalIdentifier("evt");
@@ -227,6 +227,20 @@ export async function recordObservedTerminalTurn(
       );
     await storage.close();
   }
+}
+
+/** The checkouts the closing turn worked in, found from its prepared context (ADR-0913). */
+function checkoutsOfStoppedTurn(
+  input: StoppedTerminalTurn,
+  context: NonNullable<ReturnType<typeof findLatestPreparedContext>>,
+): ReturnType<typeof stoppedTurnCheckouts> {
+  return stoppedTurnCheckouts({
+    executionRoot: input.executionRoot ?? input.root,
+    evidenceRoot: input.root,
+    terminalSessionDigest: input.coordinates.providerSessionDigest,
+    observationId: String((context.payload as Record<string, unknown>).observationId),
+    turnStartedAt: new Date(context.occurredAt),
+  });
 }
 
 /**

@@ -14,6 +14,7 @@ import type { CliIo } from "./types.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
 import { checkedKnowledgeAnswer } from "./terminal-knowledge-checked-answer.js";
+import { noteReachedCheckouts } from "./terminal-turn-reached-checkouts.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
@@ -152,6 +153,14 @@ async function knowledgeHookAnswer(
     call: { calls, classified, namedPaths, home },
   });
   if (answer?.decision === "deny") return deny(answer.text);
+  // Before the call runs, so whatever it changes in another checkout comes after its note.
+  await noteReachedCheckouts({
+    provider,
+    providerSessionId: input.providerSessionId,
+    workingDirectory,
+    calls: classified ? calls : "unclassified",
+    now,
+  });
   // ADR-0687: a call the acknowledgement gate let run is offered the proposals it touches, after
   // that gate, so a refused call is never offered one.
   const proposals = await proposalContextBeforeTool({
