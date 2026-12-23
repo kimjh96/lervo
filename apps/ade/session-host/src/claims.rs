@@ -3,7 +3,8 @@
 //! provider's process and keeps the claim until that process ends, so a second session host that
 //! serves from another state directory refuses the session instead of resuming it beside the
 //! first. A claim is an exclusive lock on a file named by the digest of the session's identifier;
-//! the OS releases it when the session host exits, however it exits.
+//! the OS releases it when the session host exits, however it exits. A program that takes over in
+//! place keeps the claims of the one before it (`in_place`).
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions, TryLockError};
