@@ -1,6 +1,5 @@
 [package]
 name = "lervo-webview-occlusion"
-version.workspace = true
 description = "Keeps a measured window's webview drawing while another window covers it."
 edition.workspace = true
 rust-version.workspace = true

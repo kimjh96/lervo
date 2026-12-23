@@ -1,6 +1,5 @@
 [package]
 name = "lervo-session-pty"
-version.workspace = true
 description = "The ADE session host's PTY adapter for the CLI conversation."
 edition.workspace = true
 rust-version.workspace = true

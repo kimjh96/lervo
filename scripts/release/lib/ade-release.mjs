@@ -2,7 +2,7 @@
 // host, the ADE's intents in `.changes/ade/`, and release notes that name the Lervo CLI the
 // release needs. It reads and writes only ADE files, so no CLI release ever sees it.
 import { execFile as execFileCallback } from "node:child_process";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { access, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -50,16 +50,35 @@ async function text(root, path) {
   return readFile(resolve(root, path), "utf8");
 }
 
-/** The workspace crates' names, from the members of the ADE's Cargo workspace. */
+async function exists(root, path) {
+  try {
+    await access(resolve(root, path));
+    return true;
+  } catch (error) {
+    if (error?.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+/**
+ * The members of the ADE's Cargo workspace. A crate with `src/main.rs` builds a program, which
+ * carries the ADE's version; a library crate is only linked into those programs and carries none.
+ */
 async function workspaceCrates(root, workspace) {
   const members = /\nmembers = \[([^\]]*)\]/u.exec(workspace)?.[1] ?? "";
-  const names = [];
-  for (const member of members.matchAll(/"([^"]+)"/gu)) {
-    const manifest = await text(root, `apps/ade/${member[1]}/Cargo.toml`);
-    const name = /^name = "([^"]+)"$/mu.exec(manifest)?.[1];
-    if (name !== undefined) names.push(name);
-  }
-  return names;
+  return Promise.all(
+    [...members.matchAll(/"([^"]+)"/gu)].map(async ([, member]) => {
+      const manifestPath = `apps/ade/${member}/Cargo.toml`;
+      const manifest = await text(root, manifestPath);
+      return {
+        name: /^name = "([^"]+)"$/mu.exec(manifest)?.[1] ?? null,
+        manifestPath,
+        program: await exists(root, `apps/ade/${member}/src/main.rs`),
+        inheritsVersion: /^version\.workspace = true$/mu.test(manifest),
+        namesVersion: /^version\b/mu.test(manifest),
+      };
+    }),
+  );
 }
 
 /** Every place that carries the ADE's version, as found. */
@@ -70,27 +89,40 @@ export async function readAdeVersions(root) {
   const lock = await text(root, cargoLockPath);
   const crates = await workspaceCrates(root, workspace);
   const locked = Object.fromEntries(
-    crates.map((name) => [
-      name,
-      new RegExp(`\\nname = "${name}"\\nversion = "([^"]+)"`, "u").exec(lock)?.[1] ?? null,
-    ]),
+    crates
+      .filter(({ program }) => program)
+      .map(({ name }) => [
+        name,
+        new RegExp(`\\nname = "${name}"\\nversion = "([^"]+)"`, "u").exec(lock)?.[1] ?? null,
+      ]),
   );
   return {
     package: manifest.version,
     tauri: tauri.version,
     cargo: workspaceVersion.exec(workspace)?.[2] ?? null,
+    // A library that names a version would put a second copy of the ADE's version in Cargo.lock,
+    // and a release prepared before the library existed would merge without updating that copy.
+    misplaced: crates
+      .filter(({ program, inheritsVersion, namesVersion }) =>
+        program ? !inheritsVersion : namesVersion,
+      )
+      .map(({ manifestPath }) => manifestPath),
     locked,
     minimumCli: cliRangePattern.exec(manifest.engines?.lervo ?? "")?.[1] ?? null,
   };
 }
 
-/** The files whose version differs from `apps/ade/package.json`. */
+/**
+ * The files whose version differs from `apps/ade/package.json`, and the crate manifests that name a
+ * version where they must not or do not inherit it where they must.
+ */
 export function adeVersionMismatches(versions) {
   const expected = versions.package;
   return [
     ...(versionPattern.test(expected ?? "") ? [] : [packagePath]),
     ...(versions.tauri === expected ? [] : [tauriConfigPath]),
     ...(versions.cargo === expected ? [] : [cargoWorkspacePath]),
+    ...versions.misplaced,
     ...Object.entries(versions.locked)
       .filter(([, version]) => version !== expected)
       .map(([name]) => `${cargoLockPath} (${name})`),
@@ -176,11 +208,13 @@ export async function applyAdeRelease(root, plan) {
     workspace.replace(workspaceVersion, `$1${plan.version}$3`),
   );
   let lock = await text(root, cargoLockPath);
-  for (const name of await workspaceCrates(root, workspace))
+  for (const { name, program } of await workspaceCrates(root, workspace)) {
+    if (!program) continue;
     lock = lock.replace(
       new RegExp(`(\\nname = "${name}"\\nversion = ")[^"]+(")`, "u"),
       `$1${plan.version}$2`,
     );
+  }
   await writeFile(resolve(root, cargoLockPath), lock);
   await writeFile(resolve(root, adeReleaseNotesPath), plan.notes);
   for (const intent of plan.intents) await rm(resolve(root, intent.path));
