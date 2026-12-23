@@ -76,3 +76,49 @@ export function wholeObjectsIn<T>(text: string, accepts: (value: unknown) => val
   }
   return found;
 }
+
+/**
+ * The object that starts at `start` in `text`, with only the keys before the damage in it: those up
+ * to the first place that does not parse or that writes a key again. Null when none reads. What
+ * follows that place may belong to another object.
+ */
+export function leadingFields(text: string, start: number): Record<string, unknown> | null {
+  const own = text.slice(start, start + OBJECT_CHARACTERS);
+  const ends = keyEnds(own);
+  // Each longer start holds every shorter one, so the longest that reads is found by halving.
+  let [low, high] = [0, ends.length];
+  let found: Record<string, unknown> | null = null;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const { at, colons } = ends[middle]!;
+    const value = parsed(`${own.slice(0, at)}}`);
+    if (value !== undefined && keyCount(value) === colons) {
+      found = value as Record<string, unknown>;
+      low = middle + 1;
+    } else high = middle;
+  }
+  return found;
+}
+
+/** Where each key's value of the object `text` starts with ends, and the colons before it. */
+function keyEnds(text: string): { at: number; colons: number }[] {
+  const ends: { at: number; colons: number }[] = [];
+  let depth = 0;
+  let colons = 0;
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === "\n") quoted = false;
+    else if (quoted && character === "\\") index += 1;
+    else if (character === '"') quoted = !quoted;
+    else if (quoted) continue;
+    else if (character === ":") colons += 1;
+    else if (character === "{" || character === "[") depth += 1;
+    else if (character === "," && depth === 1) ends.push({ at: index, colons });
+    else if (character === "}" || character === "]") {
+      if (depth === 1) return [...ends, { at: index, colons }];
+      depth -= 1;
+    }
+  }
+  return ends;
+}

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bb602e67bcef44d67994611a"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Stop an open conversation from filling the Mac's memory. The app kept graphics memory each time a message arrived or a conversation opened, up to 11.4 GB in 55 minutes, and a Mac with 24 GB froze."

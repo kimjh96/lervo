@@ -156,7 +156,7 @@ export function attributeOperatingAttention(
     case "conversation_cleanup_degraded":
       ({ actor, consequence, waitingSince, recommendation } = conversationCleanupStep(item));
       break;
-    // ADR-0869: a kept file may be the only one that names a conversation, so the owner removes it.
+    // ADR-0869: Lervo reports what it took back; only an unlistable folder waits for the owner.
     case "launch_records_set_aside":
       ({ actor, consequence, waitingSince, recommendation } = launchRecordsStep(item));
       break;

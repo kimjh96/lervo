@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_170d06b2d7e44291b473fc2d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Report damaged launch records after the fact: how many conversations came back, which may be lost or that it is unknown, until lervo workspace sweep acknowledge. The owner no longer looks for missing conversations or removes files."

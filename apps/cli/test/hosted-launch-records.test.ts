@@ -26,7 +26,6 @@ import {
   conversationsLedBy,
 } from "../src/hosted-launch-conversations.js";
 import { SET_ASIDE_FILE_LIMIT, setAsideFiles, unreadFile } from "../src/hosted-launch-set-aside.js";
-import { launchRecordsAttentionItems } from "../src/launch-records-attention.js";
 import { resolveHostedSessionAdapter } from "../src/hosted-session-adapters.js";
 
 vi.mock("@lervo/repository-knowledge-runtime", async (importOriginal) => {
@@ -542,23 +541,6 @@ describe("the records of a file that does not read as a whole", () => {
     expect(kept).toHaveLength(SET_ASIDE_FILE_LIMIT);
     expect(kept.map((file) => file.path)).not.toContain(first!.path);
     expect(await readFile(kept.at(-1)!.path, "utf8")).toBe(`{"torn":${SET_ASIDE_FILE_LIMIT - 1}`);
-  });
-
-  it("are told to the owner with a code while a kept file is there", async () => {
-    const path = await tornFile([lead], cutLast);
-    expect(launchRecordsAttentionItems(await setAsideFiles(path))).toEqual([]);
-    await recordHostedLaunch(path, record(2));
-    const files = await setAsideFiles(path);
-    expect(launchRecordsAttentionItems(files)).toEqual([
-      expect.objectContaining({
-        kind: "launch_records_set_aside",
-        paths: [files[0]!.path],
-        requiresUserAction: true,
-        blocking: false,
-      }),
-    ]);
-    await rm(files[0]!.path);
-    expect(launchRecordsAttentionItems(await setAsideFiles(path))).toEqual([]);
   });
 });
 
