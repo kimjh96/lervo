@@ -12,7 +12,7 @@ import {
   planKnowledgeStoreMigration,
   writeOwnerKnowledgeRule,
 } from "@lervo/repository-knowledge-runtime";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { writeSessionPromptEvidence } from "../src/session-prompt-evidence.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
@@ -21,7 +21,14 @@ import { noLongerApplies, retiredNotice } from "../src/terminal-launch-carried-r
 import { loadRepositoryRuleSet } from "../src/terminal-repository-rule-set.js";
 import { listPendingKnowledgeObservations } from "../src/terminal-knowledge-pending-observations.js";
 import { answerRulePart, withoutLaunchCarried } from "../src/terminal-rule-part-hook.js";
-import { repository, required, storeEvents } from "./knowledge-delivery-fixture.js";
+import {
+  commitFile,
+  deliveries,
+  repository,
+  required,
+  sessionStart,
+  storeEvents,
+} from "./knowledge-delivery-fixture.js";
 import { FakeForge, git, ruleId, rulePath, storeRepository } from "./knowledge-store-fixture.js";
 
 const launchId = `lch_${"a".repeat(24)}`;
@@ -94,6 +101,10 @@ async function part(root: string, session: string, environment: NodeJS.ProcessEn
   };
   return answer.hookSpecificOutput?.additionalContext ?? null;
 }
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("hooks of a launch that carried the session block (ADR-0728)", () => {
   it("print none of its rules at a session start, only with the launch ID", async () => {
@@ -195,6 +206,34 @@ describe("hooks of a launch that carried the session block (ADR-0728)", () => {
     const second = await deliver(root, "session-gone", launched, "tool-2");
     expect(second.text).toContain(`No longer applies: ${gone}`);
     expect(second.text).not.toContain("do not follow it");
+  });
+
+  it("keep the knowledge section beside a notice of ten ended rules, and defer a rule that then has no room (ADR-0919)", async () => {
+    const root = await repository();
+    // First by ID, so the start would pack it before any other. It fits the start's limit alone,
+    // and does not fit beside the notice.
+    const long = `rule_${"0".repeat(24)}`;
+    await commitFile(
+      root,
+      `docs/instructions/generated/${long}.md`,
+      `---\nlervo:\n  durableInstruction:\n    ruleId: ${long}\n    weight: required\n---\n\n# Long rule\n\n${"long ".repeat(1_400).trim()}\n`,
+    );
+    const ended = Array.from({ length: 10 }, (_, index) => ({
+      ruleId: `rule_${String(900 + index).padStart(24, "0")}`,
+      contentHash: `sha256:${"1".repeat(64)}`,
+    }));
+    await launch(root, "session-1", ended);
+    vi.stubEnv("LERVO_LAUNCH_ID", launchId);
+    const start = (await sessionStart(root, "resume")).hookSpecificOutput!.additionalContext!;
+    for (const rule of ended) expect(start).toContain(rule.ruleId);
+    expect(start).toContain("Lervo knowledge v");
+    expect(start).not.toContain("long long");
+    const loaded = (await deliveries(root)).flatMap(
+      (delivery) => (delivery.loadedRuleIds as string[] | undefined) ?? [],
+    );
+    expect(loaded).not.toContain(long);
+    const session = await readTerminalKnowledgeSession(root, "claude", "session-1");
+    expect(session.delivered[long]).toBeUndefined();
   });
 
   it("never call a rule they could not read retired, nor count it as loaded", async () => {
