@@ -33,13 +33,18 @@ const ROWS_A_FRAME = 4;
  *
  * `measured` is told of each row the list measures. `committed` is told of each commit's rows: the
  * heights measured so far once the list has settled at its end, and null before, when only the rows
- * around the view mount; and the rows mounted.
+ * around the view mount; and the rows mounted. A mounted row that the commit changed is measured
+ * with it (`measureNow`): the browser tells of a height only before it paints, and by then other
+ * agents' items can have unmounted the row, which kept the height it had before the change. What
+ * the change brought can also still be opening its space, so once the row unmounts it is measured
+ * again as one never measured is.
  */
 export function useMeasuredAbove(
   live: boolean,
   count: number,
   keyOf: (index: number) => Key,
   shows: (index: number) => string,
+  measureNow: (index: number) => void,
 ): {
   rangeExtractor: (range: Range) => number[];
   measured: (index: number) => void;
@@ -50,6 +55,8 @@ export function useMeasuredAbove(
   /** What each row showed as it was measured, and the mounted rows measured since they mounted. */
   const shown = useRef(new Map<Key, string>());
   const watched = useRef(new Set<Key>());
+  /** The mounted rows that a commit changed since they mounted. */
+  const changed = useRef(new Set<Key>());
   /** The rows that wait for their frame, and those whose frame has come. */
   const waiting = useRef(new Set<Key>());
   const taken = useRef(new Set<Key>());
@@ -100,11 +107,20 @@ export function useMeasuredAbove(
     committed: (heights, mounted) => {
       known.current = heights;
       rows.current = { count, keyOf, holds };
-      // The browser tells of any height a mounted row comes to, so its height stays that of what it
-      // shows, also where a change leaves it as tall.
       const still = mounted.filter(({ key }) => watched.current.has(key));
-      for (const { index, key } of still) shown.current.set(key, shows(index));
+      for (const { index, key } of still) {
+        const now = shows(index);
+        if (shown.current.get(key) === now) continue;
+        shown.current.set(key, now);
+        changed.current.add(key);
+        measureNow(index);
+      }
       watched.current = new Set(still.map(({ key }) => key));
+      for (const key of changed.current) {
+        if (watched.current.has(key)) continue;
+        changed.current.delete(key);
+        shown.current.delete(key);
+      }
       if (heights === null) return;
       if (live)
         for (let index = 0; index < count; index += 1) {

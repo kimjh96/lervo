@@ -9,11 +9,13 @@ import {
   useState,
 } from "react";
 import { FormattedMessage } from "react-intl";
+import { useShallow } from "zustand/react/shallow";
 import { Arriving, FloatingButton, Presence } from "@lervo/ui";
 
+import { useAgentStore } from "../../agents";
 import { questionThreads } from "../model/question-fates";
 import { mentionJudgments } from "../model/mention-judgments";
-import { type RoomView, roomView } from "../model/room";
+import { namedChanges, type RoomView, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
@@ -41,7 +43,8 @@ function useTimeline() {
   const lead = useConversationStore((store) => store.window);
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
   const members = useRoomStore((store) => store.members);
-  return useMemo(() => {
+  const listed = useAgentStore(useShallow((store) => store.agents.map((agent) => agent.agentId)));
+  const view = useMemo(() => {
     const view = roomView(lead, leadAgentId, Object.values(members));
     // Each agent message's mentions as the core judged them; a lead's item has no speaker of its
     // own when no agent joined.
@@ -49,6 +52,8 @@ function useTimeline() {
     const judgments = mentionJudgments(view.window.items, senderOf);
     return { ...view, judgments };
   }, [lead, leadAgentId, members]);
+  const changes = useMemo(() => namedChanges(view, listed), [view, listed]);
+  return { ...view, changes, listed };
 }
 
 /**
@@ -59,7 +64,7 @@ function RowItem(props: {
   item: ConversationItem;
   over: ReadonlySet<string>;
   room: Pick<ReturnType<typeof useTimeline>, "changes" | "speakers" | "judgments">;
-  history: string | undefined;
+  history: string;
 }) {
   const { item, room } = props;
   return (
@@ -98,7 +103,7 @@ function ConversationRow(props: {
   arrived: boolean;
   room: Pick<ReturnType<typeof useTimeline>, "changes" | "speakers" | "judgments">;
   over: ReadonlySet<string>;
-  history: string | undefined;
+  history: string;
   queued: boolean;
   leads: boolean;
   lead: ReactNode;
@@ -129,10 +134,11 @@ function ConversationRow(props: {
 /**
  * An item's speaker line. It comes and goes with its space when agents join or a joined agent's
  * item lands between others. A row that mounts with it shows it at once, since the row arrives or
- * was already read, and so does a page of history that adds one: the place starts again with each
- * earlier page (`history`), so only a change while the conversation runs moves (2026-11-28). The
- * room a change of speaker keeps above the line is the line's own (`.speakerRoom`), so it comes and
- * goes with the line. The layout harness lays out a room with it.
+ * was already read, and so do a page of history that adds one and the list of agents that names its
+ * speaker: the place starts again with each earlier page and each other list (`history`), so only a
+ * change while the conversation runs moves (2026-11-28). The room a change of speaker keeps above
+ * the line is the line's own (`.speakerRoom`), so it comes and goes with the line. The layout
+ * harness lays out a room with it.
  */
 export function SpeakerPlace(props: {
   history: string | undefined;
@@ -204,6 +210,7 @@ export function Conversation(props: {
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
   const over = useOver(window.items);
+  const history = [window.items[0]?.itemId, ...room.listed].join(" ");
   const { shown, behind, virtualizer, rows, flowFrom, live, placed, follow } = useConversationList({
     scroller,
     window,
@@ -271,7 +278,7 @@ export function Conversation(props: {
                       arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
                       room={room}
                       over={over}
-                      history={window.items[0]?.itemId}
+                      history={history}
                       queued={queued.has(item.itemId)}
                       leads={row.index === 0 && !window.hasEarlier}
                       lead={props.lead}

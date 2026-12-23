@@ -13,7 +13,7 @@ import {
 import { grownEdges } from "../model/grown-edges";
 import { useDockRoom } from "./dock-room";
 import { judgeHeight } from "./first-height";
-import { useGrowthInFrame } from "./growth-in-frame";
+import { measureNow, useGrowthInFrame } from "./growth-in-frame";
 import { END_PX, standsAtEnd } from "./live-end";
 import { useMeasuredAbove } from "./measure-above";
 import { estimatedRowHeight } from "./row-estimate";
@@ -104,8 +104,12 @@ export function useConversationList<W extends ShownWindow>(input: {
   const live = atEnd && !window.hasLater;
   const endRoom = useDockRoom(input.dock, live);
   const growth = useGrowthInFrame(live);
-  const above = useMeasuredAbove(live, count, getItemKey, (index) =>
-    rowRoom(window.items, index + behind, input.over, input.changes),
+  const above = useMeasuredAbove(
+    live,
+    count,
+    getItemKey,
+    (index) => rowRoom(window.items, index + behind, input.over, input.changes),
+    (index) => measureNow(virtualizer, index),
   );
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.

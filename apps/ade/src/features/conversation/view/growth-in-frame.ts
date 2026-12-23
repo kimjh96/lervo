@@ -4,6 +4,23 @@ import { flushSync } from "react-dom";
 
 type List = Virtualizer<HTMLDivElement, Element>;
 
+/** The browser lays out in parts of a pixel this small. */
+const LAYOUT_PARTS = 64;
+
+/**
+ * How tall the browser laid a row out, as its `ResizeObserver` tells it. The row's box on screen is
+ * read from where it stands, so far down a list it is off by some millionths of a pixel, and each
+ * was corrected as a new height once the row mounted again.
+ */
+const laidOutHeight = (element: Element) =>
+  Math.round(element.getBoundingClientRect().height * LAYOUT_PARTS) / LAYOUT_PARTS;
+
+/** Measures the mounted row of `index` now, also while the reader scrolls. */
+export function measureNow(list: List, index: number): void {
+  const element = list.elementsCache.get(list.options.getItemKey(index));
+  if (element !== undefined) list.resizeItem(index, laidOutHeight(element));
+}
+
 /**
  * Lays the list out for a row that grew in the frame that paints the growth, while the view stands
  * at the live end. These are two of the virtualizer's options, and neither scrolls.
@@ -26,7 +43,7 @@ export function useGrowthInFrame(live: boolean): {
     // a pixel on each of 600 rows, and answers one it knows with the height it had before.
     measureElement: (element, entry, list) => {
       const box = entry?.borderBoxSize[0];
-      if (box === undefined) return element.getBoundingClientRect().height;
+      if (box === undefined) return laidOutHeight(element);
       const key = list.options.getItemKey(list.indexFromElement(element));
       if (list.itemSizeCache.get(key) !== box.blockSize) grew.current = true;
       return box.blockSize;
