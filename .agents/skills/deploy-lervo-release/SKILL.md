@@ -103,28 +103,7 @@ When a release starts writing a field that older readers reject, ship the reader
 
 A release that raises the event writer target, such as 0.77.0 to schema 20 (ADR-0692), is its own writer. Followers install a public release and run `lervo upgrade` at once. A repository whose registered Node has not moved yet holds with `event_writer_activation_blocked`; run `lervo upgrade` there again once its Node runs the release. Before deploying, record each repository's `selectedEventSchemaVersion`. A repository at 1 has no saved coordinate to roll back to.
 
-Rollback after a raised target: once any repository writes 20, the rollback floor is 0.77.0, because a 0.76.0 reader refuses that history. Never run `lervo event-contract rollback`: it drops the writer to 1, and the host resident activates 20 again over the backup. Follow ADR-0692's "Rollback". Each repository takes one of three paths. A writer-1 repository is one whose `schema-20/backup.json` shows `coordinate: absent`.
-
-To stop writing 17 through 20 and stay on 0.77.x (writer 16 or later before the deployment only):
-
-1. Copy `schema-20/` out of `.lervo/data`.
-2. Run `lervo host upgrade --follow --pause`.
-3. Restore the backup's `event-contract.json`, which selects 16.
-4. Restart the host resident and every long-running Lervo process, then check that `lervo event-contract status --json` selects 16.
-
-To go below 0.77.0 from a repository that had writer 16 or later:
-
-1. Take the four steps above.
-2. Replace `events.sqlite` from the `schema-20/` copy.
-3. Move the host's knowledge store directory aside.
-4. Lower the CLI last with `lervo host upgrade --rollback <activation-id> --apply`.
-
-A writer-1 repository has no saved coordinate, so it cannot stay on 0.77.x with writing stopped. Only on a local-only checkout does a resident restarted before the CLI goes down activate 20 again. A Node-served checkout's resident holds instead with `event_writer_distributed_activation_required`, but its Node keeps writing at the version it opened, so stop it as well. Its only path:
-
-1. Run `lervo host upgrade --follow --pause`, and stop the knowledge resident that serves the repository before anything else. A checkout without a Node is served by the host resident: `launchctl bootout gui/$(id -u)/com.lervo.knowledge.host` on macOS, or `systemctl --user stop lervo-knowledge-host.service` where that unit exists. A checkout with a Node runs its knowledge worker inside the Node's unit: `launchctl bootout gui/$(id -u)/com.lervo.node.<id>`, or `systemctl --user stop lervo-node-<id>.service`. Find the unit with `launchctl list | grep lervo` or `systemctl --user list-units 'lervo-node-*'`, and match it to the repository by the worker process's cgroup or launchd label before stopping it. Stopping a Node unit stops that whole Node until step 4.
-2. Replace `events.sqlite` from the `schema-20/` copy, and remove `.lervo/data/event-contract.json`.
-3. Move the host's knowledge store directory aside.
-4. Lower the CLI last, as above. Then start the same unit again: `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/<label>.plist` on macOS, because `bootout` removed its registration. On a local-only checkout, 0.76.0's resident then activates its own target, 16. A Node-served checkout's resident never activates a writer, so run `lervo upgrade` there, or resume the follower with `lervo host upgrade --follow --resume`, to reach 16.
+Rollback after a raised target: the floor is the oldest release that reads the schema a repository selects, because an older reader refuses that history. For schema 20 that is 0.77.0. There is no way below it: the steps in [ADR-0692](../../../docs/decisions/distribution/0692-raise-the-event-writer-target-to-schema-20-for-the-knowledge-store.md) put `events.sqlite` back from the `schema-20/` copy, and no registered repository holds one any more. Fix the fault with a new release. Never run `lervo event-contract rollback`: it drops the writer to 1, and the host resident then activates its own target again.
 
 Rollback after 0.105.2: once any repository records a workstream revision with 0.105.2 or later, the rollback floor is 0.105.2. That release drops the snapshot's `notes` ([ADR-0866](../../../docs/decisions/execution/applications/0866-retire-workstream-notes.md)), and 0.105.1 refuses such a snapshot. Moving `current.json` aside does not help: 0.105.1 then also refuses to read, start, or update a workstream. Reading with 0.105.2 changes nothing. Agents record revisions during normal work, so expect the floor to apply soon after the install. Fix a fault in 0.105.2 or later with a new release, not with `--rollback`.
 
@@ -149,14 +128,14 @@ Do not copy `events.sqlite`, `workstreams/`, or the knowledge store before an in
 
 1. Keep only small files: each repository's `.lervo/data/event-contract.json`, the current activation id, and the follower's state. They go in `~/.lervo/backups/event-contract-<version>-before/`.
 2. Record the free disk space before and after the install (`df -h ~`), and report both with the version, commit, and time.
-3. Name the rollback floor in the plan. Above the floor, `lervo host upgrade --rollback <activation-id> --apply` goes back. At the floor there is no way back: pause the follower and fix the fault with a new release.
+3. Name the rollback floor in the plan. Above the floor, `lervo host upgrade --rollback <activation-id> --apply` goes back. The id is the one the install you undo printed, not the id of the release you return to. Run the command without `--apply` first and check that `current` names the release you want. At the floor there is no way back: pause the follower and fix the fault with a new release.
 
 ## Order across hosts
 
 Readers update before writers, because `lervo upgrade` activates new event schema versions only after every configured reader supports them.
 
 1. **Global CLI on every host.**
-   - Use `lervo host upgrade` ([ADR-0571](../../../docs/decisions/distribution/0571-install-the-verified-cli-on-each-host-and-roll-back-by-activation-id.md)) only when the installed CLI has it and `lervo host upgrade --from-release v<version> --repository kimjh96/lervo --json` (the plan) succeeds; until the first ADR-0569 release passes that plan, use the three manual steps below. After a successful plan, run the same command with `--apply` on each host and keep its output as `<release-dir>/<host>-host-upgrade.json`. It verifies the release assets, installs side by side, switches both links, runs `lervo --version` and a `node --check` parse check of `lervo-node` (not runtime health), and prints the activation id. Fix any PATH warning in the plan first. Roll back with `lervo host upgrade --rollback <activation-id> --apply`.
+   - Use `lervo host upgrade` ([ADR-0571](../../../docs/decisions/distribution/0571-install-the-verified-cli-on-each-host-and-roll-back-by-activation-id.md)) only when the installed CLI has it and `lervo host upgrade --from-release v<version> --repository kimjh96/lervo --json` (the plan) succeeds; until the first ADR-0569 release passes that plan, use the three manual steps below. After a successful plan, run the same command with `--apply` on each host and keep its output as `<release-dir>/<host>-host-upgrade.json`. It verifies the release assets, installs side by side, switches both links, runs `lervo --version` and a `node --check` parse check of `lervo-node` (not runtime health), and prints the activation id. Fix any PATH warning in the plan first. Roll back with `lervo host upgrade --rollback <activation-id> --apply`, using the id this install printed.
    - Install the tarball side by side in a new versioned directory, using the previous install's `package.json` dependency set with `@lervo/cli` pointing at the new tarball. The `file:` path must be the tarball's absolute path; check it with `grep -o 'file:[^"]*' package.json` before installing, because a shell-expanded home directory has been doubled before.
    - Atomically relink `lervo` and `lervo-node` to the new `dist/bin.js` and `dist/node-runtime.js`.
    - Record the previous and new targets in `<host>-global-cli-activation.json` in the release directory.
