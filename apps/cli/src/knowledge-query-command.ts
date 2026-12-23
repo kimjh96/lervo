@@ -187,7 +187,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
       targetPaths: parsed.values.path ?? [],
     });
     // ADR-0556: canonical documents naming the target paths, given or written in the sentence.
-    const preferred = await governingPreference(repositoryRoot, [
+    const canon = await governingPreference(repositoryRoot, [
       ...new Set([...(parsed.values.path ?? []), ...repositoryPathsNamedIn(repositoryRoot, query)]),
     ]);
     const retrieval = await knowledgeQueryRetrieval(() =>
@@ -197,7 +197,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
           query: projection.query,
           supplementalSources,
           ranker: productDefaultRepositoryKnowledgeRanker,
-          preferred,
+          canon,
           signal,
         }),
       ),

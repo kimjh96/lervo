@@ -183,7 +183,7 @@ export async function runFindReplay(input: {
     const result = await index.query({
       query: projection.query,
       limit: input.limit,
-      preferred: await governingPreference(input.root, replay.targetPaths),
+      canon: await governingPreference(input.root, replay.targetPaths),
     });
     results.push(
       scoreReplayCase(

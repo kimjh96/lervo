@@ -1,4 +1,5 @@
 import { queryTargetsHistory } from "./historical-documents.js";
+import { rankWithTaskCanon, type TaskCanon } from "./task-canon.js";
 import type {
   KnowledgeQueryHit,
   KnowledgeQueryResult,
@@ -7,7 +8,7 @@ import type {
 
 /**
  * Ranks a prepared query index without any effect: lexical or ranker scoring, historical
- * withholding, and preferred documents. Preparation reads the repository; this only evaluates.
+ * withholding, and the task's canon. Preparation reads the repository; this only evaluates.
  */
 
 function terms(value: string): string[] {
@@ -91,56 +92,22 @@ export interface PreparedKnowledgeQueryData {
 export interface KnowledgeQueryInput {
   query: string;
   limit?: number;
-  /**
-   * ADR-0556: canonical documents that name the task's target paths, weighted by how many they
-   * name. Up to five come first, ties in ranked order; the rest of the list keeps its ranking.
-   */
-  preferred?: readonly { path: string; weight: number }[];
+  /** The canonical documents that name the task's target paths (ADR-0556, ADR-0903). */
+  canon?: TaskCanon;
 }
 
-const MAXIMUM_PREFERRED_HITS = 5;
-const PREFERRED_TIE_DEPTH = 32;
-
-/**
- * Puts the strongest preferred documents first: more named target paths first, then the ranked
- * order, then path. Preferred documents outside the ranked hits join with their own entries.
- */
-export function preferHits(
-  ranked: readonly KnowledgeQueryHit[],
-  preferred: readonly { path: string; weight: number }[],
-  entries: readonly PreparedKnowledgeEntry[],
-  eligible: (entry: PreparedKnowledgeEntry) => boolean,
-  toHit: (entry: PreparedKnowledgeEntry, score: number) => KnowledgeQueryHit,
-  limit: number,
-): KnowledgeQueryHit[] {
-  if (preferred.length === 0) return [...ranked];
-  const position = new Map(ranked.map((hit, index) => [hit.path, index] as const));
-  const byPath = new Map(entries.filter(eligible).map((entry) => [entry.hit.path, entry] as const));
-  const chosen = preferred
-    .filter((item) => item.weight > 0 && (position.has(item.path) || byPath.has(item.path)))
-    .sort(
-      (left, right) =>
-        right.weight - left.weight ||
-        (position.get(left.path) ?? Number.MAX_SAFE_INTEGER) -
-          (position.get(right.path) ?? Number.MAX_SAFE_INTEGER) ||
-        (left.path < right.path ? -1 : left.path > right.path ? 1 : 0),
-    )
-    .slice(0, MAXIMUM_PREFERRED_HITS)
-    .map((item) => ranked[position.get(item.path) ?? -1] ?? toHit(byPath.get(item.path)!, 1));
-  const first = new Set(chosen.map((hit) => hit.path));
-  return [...chosen, ...ranked.filter((hit) => !first.has(hit.path))].slice(0, limit);
-}
+/** How deep the search ranks when canon joins it, so a shorter page is ordered the same way. */
+const CANON_RANKED_DEPTH = 32;
+const NO_CANON: TaskCanon = { named: [], nearby: [] };
 
 export function evaluateKnowledgeQuery(
   data: PreparedKnowledgeQueryData,
   input: KnowledgeQueryInput,
 ): KnowledgeQueryResult {
   const rankedHits: KnowledgeQueryHit[] = [];
-  // Preferred documents break ties by a deeper ranked order than the returned page.
-  const rankedLimit = Math.max(
-    input.limit ?? 20,
-    (input.preferred ?? []).length === 0 ? 0 : PREFERRED_TIE_DEPTH,
-  );
+  const canon = input.canon ?? NO_CANON;
+  const joinsCanon = canon.named.length + canon.nearby.length > 0;
+  const rankedLimit = Math.max(input.limit ?? 20, joinsCanon ? CANON_RANKED_DEPTH : 0);
   const queryTerms = terms(input.query);
   // Historical documents are excluded from default retrieval and labelled when history is asked.
   const includeHistorical = queryTargetsHistory(input.query);
@@ -154,6 +121,13 @@ export function evaluateKnowledgeQuery(
     score,
     matchedTerms: matchedTermsOf(entryMatches(data.entryTerms.of(entry), queryTerms)),
   });
+  const byPath = new Map(
+    joinsCanon ? data.entries.filter(eligible).map((entry) => [entry.hit.path, entry]) : [],
+  );
+  const unrankedHit = (path: string): KnowledgeQueryHit | undefined => {
+    const entry = byPath.get(path);
+    return entry === undefined ? undefined : toHit(entry, 1);
+  };
   if (data.ranker !== undefined) {
     const byConcept = new Map(data.entries.map((entry) => [entry.hit.conceptId, entry]));
     // Withheld documents are excluded inside the ranker, so the limit stays within the
@@ -221,13 +195,6 @@ export function evaluateKnowledgeQuery(
         }),
     sourceSnapshotId: data.sourceSnapshotId,
     impactReportId: data.impactReportId,
-    hits: preferHits(
-      selectedHits,
-      input.preferred ?? [],
-      data.entries,
-      eligible,
-      toHit,
-      input.limit ?? 20,
-    ),
+    hits: rankWithTaskCanon(selectedHits, canon, unrankedHit, input.limit ?? 20),
   };
 }
