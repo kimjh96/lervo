@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0479](../0479-park-rejected-semantic-candidates-and-settle-opaque-assets-by-the-delegation-suite.md) (where the cursor goes after an approved batch), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (what a `needs_review` source does to its batch), [ADR-0852](../../store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (how canonical upkeep is measured)
+Amended by: [ADR-0904](0904-assess-a-document-by-the-bytes-an-approved-integration-left.md) (a held source that an integration rewrites is held by its new bytes)
 Related: [ADR-0847](0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md), [baseline evidence](../../../../evidence/quality/owner-discipline-baseline-2026-12-18.md), pli_01e2c1161686186ed2ec5410
 
 ## Context

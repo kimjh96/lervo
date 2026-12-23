@@ -49,6 +49,7 @@ import { verifyConvergenceEffect } from "./stage-verification.js";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { convergenceSourceObservation } from "./source-observation.js";
+import { newAssessmentPass } from "./assessment-scope.js";
 
 /** Bootstrap and layout precede any semantic or normalization stage. One exact plan per continuation. */
 export async function prepareConvergenceLifecycle(
@@ -235,12 +236,9 @@ export async function prepareConvergenceLifecycle(
         state,
         stage: "assessment",
         nextStage: "assessment",
-        stageData: {
-          canonicalOffset: 0,
-          assessmentSources: convergenceSourceObservation(context).current(
-            state.baseline.policyHash,
-          ).sources,
-        },
+        stageData: newAssessmentPass(
+          convergenceSourceObservation(context).current(state.baseline.policyHash).sources,
+        ),
         approvedEffects: convergenceOperationEffects(plan.operations),
         ...(commit === null
           ? {}

@@ -21,7 +21,7 @@ import {
 } from "./lifecycle-plan-parking.js";
 import { commitSettledOutputsAtBoundary } from "./settled-output-boundary.js";
 import { nextLifecyclePlan } from "./lifecycle-next-plan.js";
-import { convergenceAssessmentSources } from "./assessment-scope.js";
+import { convergenceAssessmentSources, obligationCapturedSources } from "./assessment-scope.js";
 import {
   canonicalJson,
   sha256,
@@ -350,7 +350,9 @@ export async function verifyConvergenceLifecycle(
 }
 
 /**
- * Parked sources of this obligation and the latest earlier one, still bound to their exact bytes.
+ * Parked sources of this obligation and the latest earlier one, still bound to their exact bytes:
+ * a canonical one to the bytes its assessment binds, a normalization one to the present bytes this
+ * obligation's own writes left.
  * A parked normalization document counts only while it is still pending.
  */
 async function currentParkedSources(
@@ -360,8 +362,10 @@ async function currentParkedSources(
   pendingNormalization: readonly string[],
   currencyReasons: readonly string[],
 ): Promise<ParkedConvergenceSource[]> {
-  const hashes = new Map(state.baseline.sources.map((source) => [source.path, source.contentHash]));
-  const assessed = new Set(expectedSources.map((source) => source.path));
+  const assessed = new Map(expectedSources.map((source) => [source.path, source.contentHash]));
+  const captured = new Map(
+    obligationCapturedSources(state).map((source) => [source.path, source.contentHash]),
+  );
   const pending = new Set(pendingNormalization);
   return mergeParkedSources(
     await carriedParkedSources(context.storage, state),
@@ -372,7 +376,8 @@ async function currentParkedSources(
       ? [...parkedLifecycleCurrencyReasons([item])].some((reason) =>
           currencyReasons.includes(reason),
         )
-      : hashes.get(item.path) === item.contentHash &&
-        (item.stage === "canonical" ? assessed.has(item.path) : pending.has(item.path)),
+      : item.stage === "canonical"
+        ? assessed.get(item.path) === item.contentHash
+        : pending.has(item.path) && captured.get(item.path) === item.contentHash,
   );
 }
