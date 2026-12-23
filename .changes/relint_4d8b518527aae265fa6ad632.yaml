@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4d8b518527aae265fa6ad632"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep a document freshness gap when a range the resident could not check was dropped for capacity, and say how many were dropped or that the number is unknown."

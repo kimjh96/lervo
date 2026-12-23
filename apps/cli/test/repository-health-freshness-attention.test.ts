@@ -147,6 +147,41 @@ describe("ADR-0716 suspicion queue in repository health", () => {
       "gap",
     ],
     ["no miss", { uncheckedCount: 0, lastUncheckedAt: null }, "within_target"],
+    [
+      "a dropped range of the resident with no miss kept",
+      {
+        uncheckedCount: 0,
+        lastUncheckedAt: null,
+        droppedUncheckedCount: 3,
+        droppedResidentUncheckedCount: 1,
+      },
+      "gap",
+    ],
+    [
+      "only dropped misses of a gate",
+      {
+        uncheckedCount: 0,
+        lastUncheckedAt: null,
+        droppedUncheckedCount: 3,
+        droppedResidentUncheckedCount: 0,
+      },
+      "within_target",
+    ],
+    [
+      "dropped misses an older store gave no owner",
+      {
+        uncheckedCount: 0,
+        lastUncheckedAt: null,
+        droppedUncheckedCount: 3,
+        droppedResidentUncheckedCount: null,
+      },
+      "gap",
+    ],
+    [
+      "dropped misses an older cycle state gave no owner",
+      { uncheckedCount: 0, lastUncheckedAt: null, droppedUncheckedCount: 3 },
+      "gap",
+    ],
   ])(
     "decides the status from %s, keeps the count, and says why it is a gap",
     (_, queue, status) => {
@@ -187,6 +222,16 @@ describe("ADR-0716 suspicion queue in repository health", () => {
       );
       expect(shown.includes("1 of them ranges the resident could not check")).toBe(
         suspicionQueue.residentUncheckedCount === 1,
+      );
+      const { droppedUncheckedCount, droppedResidentUncheckedCount: droppedResident } = queue as {
+        droppedUncheckedCount?: number;
+        droppedResidentUncheckedCount?: number | null;
+      };
+      expect(shown.includes("1 ranges the resident could not check were dropped")).toBe(
+        droppedResident === 1,
+      );
+      expect(shown.includes("it is unknown how many dropped changes stay unchecked")).toBe(
+        (droppedUncheckedCount ?? 0) > 0 && droppedResident == null,
       );
       expect(shown.includes("the last resident check could not finish")).toBe(
         suspicionQueue.resident.status === "unchecked",

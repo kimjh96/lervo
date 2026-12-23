@@ -106,7 +106,9 @@ There is no event, history directory or append-only collection.
   its fence open, and no cycle followed for 6 hours. A gap comes from cycle
   findings, safety or review counts, a block, Lervo debt, a stall, a resident
   check that could not finish, a range of the resident left unchecked at any age
-  (`residentUnchecked`), or another change left unchecked within the last day
+  (`residentUnchecked`), a range of the resident dropped for capacity
+  (`droppedResident`, null when an older store did not say whose misses it
+  dropped), or another change left unchecked within the last day
   (`lastUncheckedAt`). An unknown value counts as a gap. Older misses of a gate
   stay counted but are no gap alone: the resident checks those changes, though
   some records can never be matched to that check. The line reads, for example, `Lervo health: 2 freshness findings,
