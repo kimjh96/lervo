@@ -1,6 +1,16 @@
 // What the pre-tool hook notes of the checkouts a turn reaches, and what the turn's end reads back.
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -119,4 +129,15 @@ it("throws when the notes are there and cannot be read", async () => {
   await rm(notes, { recursive: true });
   await writeFile(notes, "not a directory");
   await expect(read({ from: 0 })).rejects.toThrow("Unsafe terminal integration directory");
+});
+
+it("throws when the session's own file is there and cannot be opened", async () => {
+  const { notes, note, read } = await repositories();
+  await note(1, { kind: "action", action: "commit" });
+  const [name] = await readdir(notes);
+  const file = join(notes, name!);
+  await rename(file, `${file}.moved`);
+  // A link is refused, since what it leads to is not the hook's own file.
+  await symlink(`${file}.moved`, file);
+  await expect(read({ from: 0 })).rejects.toMatchObject({ code: "ELOOP" });
 });
