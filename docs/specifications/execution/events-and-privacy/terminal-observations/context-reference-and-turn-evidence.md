@@ -106,6 +106,8 @@ Until 2026-12-20 the stretch was read as its last 1 MiB, so every longer turn wa
 
 `loaded` holds no path, so the payload keeps excluding absolute paths. A source read only after the turn wrote it still counts here: when it was read is the governance check's question. `selected` and `referenced` keep their meaning, and `loadingStatus` on the prepared context keeps describing the hook's own loading. Schemas 1 through 27 reject `loaded` on `terminal.turn.observed` and reject `knowledge.query.answered`. A store at 28 writes every observed turn at 28 with `loaded`; below it, the turn is written as before.
 
+From schema 32, the same event gains an optional `knowledgeLink`, which leads a reader to the owner rules the turn received and named. [Turn knowledge use](turn-knowledge-use.md) defines it and the injected and used states read through it.
+
 #### Governance over selected canon
 
 The same section amends the [ADR-0552](../../../../decisions/execution/grounding/0552-check-changes-against-the-canon-that-names-them.md) check at `Stop`, and since 2026-12-23 at the settlement of a turn without one, which counted every canonical source naming a changed path as consulted or missed whether or not the turn had selected it. Only a canonical source that the turn's queries or prepared context selected, and that names a path the turn changed, now governs that path. The check reads the same transcript stretch as `loaded`, in order, and Markdown changes are not checked. The turn's changed paths are those it wrote itself, by the rule declarations use ([ADR-0862](../../../../decisions/execution/grounding/0862-find-changed-code-no-canon-names-and-have-its-author-name-it.md)); bytes a branch switch or a merge of older work brought in are not among them:

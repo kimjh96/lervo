@@ -431,6 +431,64 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     expect(room.calls()).toContain(`haru:${work}`);
   });
 
+  // pli_ef4d5cad (Orin, #2102): the result moved the record's call past the end, and the step still
+  // open then held both back.
+  it("still calls for an untold end after a result under the record and with a step open", () => {
+    for (const on of ["run", "time"] as const) {
+      const { room, work } = endedWait(on);
+      const under = room.given(haru, juno, work);
+      room.done(juno, under, "a".repeat(40), null, under);
+      const open = room.given(haru, juno, work, "a step still open");
+      const end = room.ledger.waits.get(work)?.endedAt;
+      expect(room.record(work).callRevision).toBeGreaterThan(end!);
+      expect(room.pending().map(({ itemId }) => itemId)).toContain(work);
+      expect(room.shown(work).map(({ itemId }) => itemId)).toEqual([under]);
+      // Its worker's answer to the end does not cover the result, which it may not have seen.
+      room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: open }));
+      expect(room.calls()).toContain(`haru:${work}`);
+      // Told once: the open step holds the record as before.
+      expect(room.calls().filter((call) => call.endsWith(work))).toEqual([]);
+    }
+  });
+
+  it("lets `--for` answer an end that the worker's own step ended after", () => {
+    const { room, work, before } = endedWait("time");
+    const step = room.given(haru, haru, work, "its own step");
+    room.done(haru, step);
+    const end = room.ledger.waits.get(work)?.endedAt;
+    expect(room.record(work).callRevision).toBeGreaterThan(end!);
+    room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+    expect(room.calls().filter((call) => call.endsWith(work))).toEqual([]);
+    room.done(haru, before, null, null, before);
+    expect(room.calls().filter((call) => call.endsWith(work))).toEqual([`haru:${work}`]);
+  });
+
+  // pli_496fcaef: what made the record urgent may have come before the end and be untold.
+  it("still calls an urgent record whose worker answered the end with `--for`", () => {
+    const { room, root, work, until } = handed("time");
+    const before = room.given(yuna, haru, root, "other work");
+    const record = room.record(work);
+    const revision = record.revision + 1;
+    room.apply({
+      ok: true,
+      itemId: work,
+      events: [
+        {
+          type: "plan.work.changed",
+          payload: {
+            record: { ...record, revision, callRevision: revision, urgent: true },
+            cause: "problem",
+            by: juno,
+          },
+        },
+      ],
+    });
+    room.apply(waitsRunOut(room.ledger, until));
+    room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+    expect(room.record(work)).toMatchObject({ urgent: true, after: [before] });
+    expect(room.calls()).toContain(`haru:${work}`);
+  });
+
   it("answers one end only: a later handed wait's end calls again while the record is open", () => {
     const { room, work, before } = endedWait("time");
     room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));

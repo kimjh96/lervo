@@ -492,6 +492,21 @@ const terminalTurnLoadedSchema = {
   ],
 } as const;
 
+/**
+ * Schema 32 (ADR-0898). Which knowledge store session the turn ran in and where that store stood
+ * at the turn's prompt, so a reader finds the deliveries the turn received. `startSeq` is null
+ * when this turn's own prompt recorded none, so its start in the store is unknown.
+ */
+const terminalTurnKnowledgeLinkSchema = {
+  type: "object",
+  properties: {
+    sessionDigest: sha256Schema,
+    startSeq: { anyOf: [{ type: "integer", minimum: 0 }, { type: "null" }] },
+  },
+  required: ["sessionDigest", "startSeq"],
+  additionalProperties: false,
+} as const;
+
 export const terminalTurnObservedEventPayloadSchema = {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   $id: "https://schemas.lervo.dev/v0/terminal-turn-observed-event-payload.schema.json",
@@ -539,6 +554,8 @@ export const terminalTurnObservedEventPayloadSchema = {
     repositoryUnobservedReason: { type: "string", enum: terminalTurnUnobservedReasons },
     /** Schema 28. What the turn read of its selected sources; absent below 28. */
     loaded: terminalTurnLoadedSchema,
+    /** Schema 32. Where the turn's knowledge deliveries are; absent below 32. */
+    knowledgeLink: terminalTurnKnowledgeLinkSchema,
   },
   required: [
     "observationId",
@@ -677,6 +694,22 @@ export const terminalTurnObservedBeforeV28 = {
   then: {
     properties: {
       payload: { type: "object", propertyNames: { not: { const: "loaded" } } },
+    },
+  },
+} as const;
+
+/** Schema 32 adds the knowledge link; an event below 32 may not carry it. */
+export const terminalTurnObservedBeforeV32 = {
+  if: {
+    properties: {
+      type: { const: "terminal.turn.observed" },
+      schemaVersion: { type: "integer", maximum: 31 },
+    },
+    required: ["type", "schemaVersion"],
+  },
+  then: {
+    properties: {
+      payload: { type: "object", propertyNames: { not: { const: "knowledgeLink" } } },
     },
   },
 } as const;

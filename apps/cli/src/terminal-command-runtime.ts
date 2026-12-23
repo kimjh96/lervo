@@ -2,9 +2,14 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import { createTerminalCoverageReport } from "@lervo/diagnostics";
-import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
+import {
+  openProjectStorage,
+  openReadOnlyKnowledgeStoreStorage,
+  type KnowledgeStoreStorage,
+  type ProjectStorage,
+} from "@lervo/project-storage";
 import { RepositoryKnowledgeError } from "@lervo/repository-knowledge";
-import { readTerminalSkillUsage } from "@lervo/repository-knowledge-runtime";
+import { readTerminalSkillUsage, scanTurnRuleUse } from "@lervo/repository-knowledge-runtime";
 
 import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { formatTerminalCoverageReport } from "./terminal-coverage-format.js";
@@ -22,6 +27,7 @@ import type { CliIo, CliServices } from "./types.js";
 export { terminalUsage } from "./terminal-command-usage.js";
 async function runCoverage(args: string[], io: CliIo): Promise<number> {
   let storage: ProjectStorage | undefined;
+  let knowledge: KnowledgeStoreStorage | null = null;
   try {
     const parsed = parseArgs({
       args,
@@ -50,11 +56,19 @@ async function runCoverage(args: string[], io: CliIo): Promise<number> {
       )
     ).evidenceRoot;
     storage = await openProjectStorage(root);
+    // A store that does not open still leaves the rest of the report; its turns say so by code.
+    const rules = await openReadOnlyKnowledgeStoreStorage(root).catch((error: unknown) => {
+      const { code, message } = error as NodeJS.ErrnoException;
+      io.stderr(`knowledge_store_unreadable: ${code ?? "unknown"}: ${message}\n`);
+      return null;
+    });
+    knowledge = rules;
     const report = createTerminalCoverageReport({
       projectId: storage.manifest.projectId,
       events: storage.events,
       ...(parsed.values.provider === undefined ? {} : { provider: parsed.values.provider }),
       limit,
+      ruleUse: (windows) => (rules === null ? null : scanTurnRuleUse(rules, windows)),
     });
     if (parsed.values.json) {
       io.stdout(`${JSON.stringify(report, null, 2)}\n`);
@@ -66,6 +80,7 @@ async function runCoverage(args: string[], io: CliIo): Promise<number> {
     io.stderr(`${error instanceof Error ? error.message : String(error)}\n${terminalUsage}\n`);
     return 1;
   } finally {
+    await knowledge?.close().catch(() => undefined);
     await storage?.close();
   }
 }

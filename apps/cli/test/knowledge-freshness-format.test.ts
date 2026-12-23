@@ -34,10 +34,11 @@ describe("ADR-0716 suspicion queue in freshness status", () => {
         lastUncheckedAt: "2026-12-05T01:00:00.000Z",
         residentUncheckedCount: 1,
         droppedUncheckedCount: 3,
+        droppedResidentUncheckedCount: 1,
       }),
     );
     expect(text).toContain(
-      "suspicion queue: resident unchecked (relation_web_stale at policy) · unchecked changes 2 · unchecked changes dropped for capacity 3 · sets dropped for capacity 88",
+      "suspicion queue: resident unchecked (relation_web_stale at policy) · unchecked changes 2 · unchecked changes dropped for capacity 3 (1 of them ranges of the resident) · sets dropped for capacity 88",
     );
   });
 

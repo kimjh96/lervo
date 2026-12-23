@@ -48,6 +48,12 @@ function freshnessLine(
     ...((queue?.residentUnchecked ?? 0) > 0
       ? [`${queue!.residentUnchecked} of them ranges the resident could not check`]
       : []),
+    ...((queue?.droppedResident ?? 0) > 0
+      ? [`${queue!.droppedResident} ranges the resident could not check were dropped`]
+      : []),
+    ...(queue?.droppedResident === null
+      ? ["it is unknown how many dropped changes stay unchecked"]
+      : []),
     ...(queue?.resident === "unchecked" ? ["the last resident check could not finish"] : []),
     ...(queue !== null && queue.dropped > 0 ? [`${queue.dropped} suspicion sets dropped`] : []),
     ...((v.debt?.length ?? 0) > 0 ? [`${v.debt!.length} held as Lervo debt`] : []),

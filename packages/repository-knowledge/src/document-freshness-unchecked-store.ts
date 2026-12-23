@@ -85,6 +85,11 @@ export interface DocumentFreshnessUncheckedStore {
   changes: DocumentFreshnessUncheckedChange[];
   /** Records dropped for capacity since the store began; records a check cleared are not counted. */
   droppedCount: number;
+  /**
+   * How many of the dropped are ranges of the resident, which no later check covers. Null when a
+   * store written before this count had dropped some: whose they were is unknown.
+   */
+  droppedResidentCount: number | null;
   lastDroppedAt: string | null;
   /**
    * Records a later check covered and removed since the store began, so how many checks missed
@@ -96,7 +101,13 @@ export interface DocumentFreshnessUncheckedStore {
 export async function readDocumentFreshnessUncheckedStore(
   root: string,
 ): Promise<DocumentFreshnessUncheckedStore> {
-  const empty = { changes: [], droppedCount: 0, lastDroppedAt: null, coveredCount: 0 };
+  const empty = {
+    changes: [],
+    droppedCount: 0,
+    droppedResidentCount: 0,
+    lastDroppedAt: null,
+    coveredCount: 0,
+  };
   try {
     const path = resolve(root, UNCHECKED_PATH);
     const stat = await lstat(path);
@@ -104,9 +115,17 @@ export async function readDocumentFreshnessUncheckedStore(
       return empty;
     const value = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
     if (!Array.isArray(value.changes)) return empty;
+    const droppedCount = Number.isSafeInteger(value.droppedCount)
+      ? (value.droppedCount as number)
+      : 0;
     return {
       changes: value.changes.filter(validUncheckedChange),
-      droppedCount: Number.isSafeInteger(value.droppedCount) ? (value.droppedCount as number) : 0,
+      droppedCount,
+      droppedResidentCount: Number.isSafeInteger(value.droppedResidentCount)
+        ? (value.droppedResidentCount as number)
+        : droppedCount === 0
+          ? 0
+          : null,
       coveredCount: Number.isSafeInteger(value.coveredCount) ? (value.coveredCount as number) : 0,
       lastDroppedAt: validDocumentFreshnessTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
     };
@@ -139,6 +158,10 @@ function uncheckedKey(change: DocumentFreshnessUncheckedChange): string {
   return [enforcementPoint, ...known].join("\u0000");
 }
 
+function residentRange(change: DocumentFreshnessUncheckedChange): boolean {
+  return change.enforcementPoint === "resident";
+}
+
 /**
  * The changes the bound keeps, in their order. The oldest misses of a gate go first, because the
  * resident still checks those changes; a range of the resident has no later check, so it goes only
@@ -149,10 +172,8 @@ function withinUncheckedBound(
 ): DocumentFreshnessUncheckedChange[] {
   const excess = changes.length - MAXIMUM_UNCHECKED_CHANGES;
   if (excess <= 0) return changes;
-  const resident = (change: DocumentFreshnessUncheckedChange) =>
-    change.enforcementPoint === "resident";
   const dropped = new Set(
-    [...changes.filter((change) => !resident(change)), ...changes.filter(resident)].slice(
+    [...changes.filter((change) => !residentRange(change)), ...changes.filter(residentRange)].slice(
       0,
       excess,
     ),
@@ -162,7 +183,7 @@ function withinUncheckedBound(
 
 /**
  * Replaces the unchecked changes with `update(current)` under the store lock. Each one the bound
- * drops is counted in `droppedCount`.
+ * drops is counted in `droppedCount`, a range of the resident in `droppedResidentCount` too.
  */
 async function updateUncheckedChanges(
   root: string,
@@ -177,10 +198,14 @@ async function updateUncheckedChanges(
     const { changes: updated, covered } = update(store.changes);
     const changes = withinUncheckedBound(updated);
     const dropped = updated.length - changes.length;
+    const droppedResident =
+      updated.filter(residentRange).length - changes.filter(residentRange).length;
     await writeSuspicionFile(root, UNCHECKED_PATH, {
       schemaVersion: 1,
       changes,
       droppedCount: store.droppedCount + dropped,
+      droppedResidentCount:
+        store.droppedResidentCount === null ? null : store.droppedResidentCount + droppedResident,
       coveredCount: store.coveredCount + covered,
       lastDroppedAt: dropped > 0 ? now.toISOString() : store.lastDroppedAt,
     });

@@ -109,7 +109,7 @@
     },
     {
       "path": "packages/event-contract/src/redaction.ts",
-      "contentHash": "sha256:28e471720eeded92fef968e10d05f4830f2d4f55e159112fcbc38ae39a5a2157",
+      "contentHash": "sha256:bb473bef0bac1662e1cb2fd3685813a8044f6e0eac6a11e72b5e2bf61c0af44f",
       "responsibility": "Canonical event payload privacy enforcement",
       "rationale": "The module owns the common event privacy boundary and its declarative allowlist and payload-schema registries. Feature payloads, such as native-skill, practice, plan-ledger, hosted-session, base-delivery, room, coordination, and agent commitment ones, add only declarative entries from their own modules, and coordinate checks a schema cannot state live in payload-coordinates.ts, keyed by event type. Provider output interpretation, persistence, and scheduling stay elsewhere.",
       "disposition": "cohesive"
@@ -214,7 +214,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/work-record.ts",
-      "contentHash": "sha256:30204d17539bcbbffc9f838735a448eee2083950e72edc32c6c557454d528d4b",
+      "contentHash": "sha256:0308f7cc7c5c89d5dcaa3aae25fec990148e74b0a4c21b6753f0821ed7a17674",
       "responsibility": "Work record ledger model and its fold",
       "rationale": "It declares the work record, its parties, the ledger events and state, and the fold that applies them, one record change at a time in foldRecordChange; each ledger map, set, or count changes with the fold (ADR-0879). Plan items fold in the same pass (ADR-0836). Which maps are kept as rows and how they layer is in work-ledger-kept and work-ledger-layers (ADR-0826). Turn ends, moves, answers, calls, names, waits, and closed reviews are decided in their own work-record modules.",
       "disposition": "cohesive"
@@ -242,14 +242,14 @@
     },
     {
       "path": "packages/schemas/src/event-writer-coordinate.ts",
-      "contentHash": "sha256:6cb228188b89ba326d67aac53fd46e9505ec019b0bf9c71bff67651e0673933b",
+      "contentHash": "sha256:724c5120b650202c1e4fd900d9d45990508c28ca0e807bd73ae2cdd9cabd9f68",
       "responsibility": "Event writer coordinate and activation evidence schemas",
       "rationale": "The module declares the persisted writer coordinate and the activation evidence it carries. The coordinate is one branch per selectable event schema version, each a frozen contract that a store already written at that version must keep validating, so a new version adds one branch rather than changing a shared one. Activation planning, reader inventory, persistence, and validation run elsewhere.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/schemas/src/event.ts",
-      "contentHash": "sha256:86118c4d146cd1ef1a859eff8a21e72237fbcc81b2ea344026495e88f5b5ee8e",
+      "contentHash": "sha256:bf333e7305e282e7e83c5e91e70106cf145d99b150461ce65783c4f8e5758ccf",
       "responsibility": "Versioned event envelope schema and types",
       "rationale": "The module defines the event envelope schema once and the cumulative event type list of every schema version, with one discriminated branch and one envelope type per version. Each new version adds one list, one branch, and one type. Cross-version invariants, such as the schema-11 resource usage boundary, are defined in their payload modules and only listed here. Validation, redaction, persistence, and reader capabilities stay outside it.",
       "disposition": "cohesive"
@@ -277,9 +277,9 @@
     },
     {
       "path": "packages/schemas/src/terminal-observation-event.ts",
-      "contentHash": "sha256:eb38f9ae8ac7f0f7b46a89ee11f42f60eab6637a74d59f847f7ef63f11d945e9",
+      "contentHash": "sha256:769ed8a3aa520a1594153d9e5b89f60cf698a5d4563948c151cdaa53d1f6dcbc",
       "responsibility": "Declarative terminal observation event schemas",
-      "rationale": "The module declares one terminal evidence lifecycle. Pointer fields, identities, reference kinds, paired counts, and the schema 28 `loaded` object with its unknown reasons are additive. Equivalent nullable scalar schemas keep compiled validation within the measured hook bundle budget. Detection, transcript reading, persistence, privacy enforcement, and reporting remain separate.",
+      "rationale": "The module declares one terminal evidence lifecycle. Pointer fields, identities, reference kinds, paired counts, and the schema 28 `loaded` object with its unknown reasons, and the schema 32 `knowledgeLink` are additive. Equivalent nullable scalar schemas keep compiled validation within the measured hook bundle budget. Detection, transcript reading, persistence, privacy enforcement, and reporting remain separate.",
       "disposition": "cohesive"
     },
     {

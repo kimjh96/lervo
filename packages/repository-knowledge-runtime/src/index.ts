@@ -708,6 +708,7 @@ export {
   scanRuleDeliveries,
   type RuleDelivery,
 } from "./rule-delivery-reads.js";
+export { scanTurnRuleUse, type TurnRuleUse, type TurnRuleUseWindow } from "./turn-rule-use.js";
 export { ruleReachBefore, UNKNOWN_RULE_REACH, type RuleReach } from "./rule-delivery-reach.js";
 export {
   RULE_DELIVERY_CALLS,

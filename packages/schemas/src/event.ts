@@ -47,6 +47,7 @@ import {
   terminalContextPreparedBeforeV27,
   terminalTurnObservedBeforeV12,
   terminalTurnObservedBeforeV28,
+  terminalTurnObservedBeforeV32,
 } from "./terminal-observation-event.js";
 import {
   executionStagesObservedBeforeV13,
@@ -330,7 +331,12 @@ export const eventTypesV30 = eventTypesV29;
  * (`knowledgeStoreBeforeV31`); no new event type.
  */
 export const eventTypesV31 = eventTypesV30;
-export const eventTypes = eventTypesV31;
+/**
+ * `terminal.turn.observed` names the knowledge store session its turn ran in and where that store
+ * stood at its prompt (`terminalTurnObservedBeforeV32`); no new event type.
+ */
+export const eventTypesV32 = eventTypesV31;
+export const eventTypes = eventTypesV32;
 
 const eventEnvelopeProperties = {
   eventId: eventIdSchema,
@@ -404,6 +410,7 @@ const eventEnvelopeInvariants = [
   terminalContextPreparedBeforeV15,
   terminalContextPreparedBeforeV27,
   terminalTurnObservedBeforeV28,
+  terminalTurnObservedBeforeV32,
   agentContextPromotedBeforeV16,
   terminalTurnObservedBeforeV17,
   knowledgeStoreBeforeV20,
@@ -515,6 +522,7 @@ export const eventEnvelopeSchema = {
     { properties: { type: { enum: eventTypesV29 }, schemaVersion: { const: 29 } } },
     { properties: { type: { enum: eventTypesV30 }, schemaVersion: { const: 30 } } },
     { properties: { type: { enum: eventTypesV31 }, schemaVersion: { const: 31 } } },
+    { properties: { type: { enum: eventTypesV32 }, schemaVersion: { const: 32 } } },
   ],
 } as const;
 
@@ -636,7 +644,11 @@ export type EventEnvelopeV31 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> &
   schemaVersion: 31;
   type: (typeof eventTypesV31)[number];
 };
-export type EventEnvelope = Omit<EventEnvelopeV31, "schemaVersion"> & {
+export type EventEnvelopeV32 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 32;
+  type: (typeof eventTypesV32)[number];
+};
+export type EventEnvelope = Omit<EventEnvelopeV32, "schemaVersion"> & {
   schemaVersion:
     | EventEnvelopeV1["schemaVersion"]
     | EventEnvelopeV2["schemaVersion"]
@@ -668,7 +680,8 @@ export type EventEnvelope = Omit<EventEnvelopeV31, "schemaVersion"> & {
     | 28
     | 29
     | 30
-    | 31;
+    | 31
+    | 32;
 };
 /**
  * `T` with its `events` typed as non-empty `EventEnvelope`s, keeping every other property and any
@@ -680,4 +693,4 @@ export type WithEnvelopeEvents<T> = {
 };
 export type EventTypeV1 = (typeof eventTypesV1)[number];
 export type EventTypeV2 = (typeof eventTypesV2)[number];
-export type EventType = (typeof eventTypesV31)[number];
+export type EventType = (typeof eventTypesV32)[number];

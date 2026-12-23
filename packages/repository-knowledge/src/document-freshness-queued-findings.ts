@@ -62,6 +62,8 @@ export interface DocumentFreshnessQueueHealth {
   residentUncheckedCount: number;
   /** Unchecked changes dropped past the bound since the store began; none is dropped silently. */
   droppedUncheckedCount: number;
+  /** How many of the dropped are ranges of the resident; null when an older store did not say. */
+  droppedResidentUncheckedCount: number | null;
 }
 
 /** The queue as the freshness stage reads it, with its health. */
@@ -113,6 +115,7 @@ export async function queuedLivingSuspicions(
         (change) => change.enforcementPoint === "resident",
       ).length,
       droppedUncheckedCount: unchecked.droppedCount,
+      droppedResidentUncheckedCount: unchecked.droppedResidentCount,
     },
   };
 }

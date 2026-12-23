@@ -122,6 +122,8 @@ export async function promptKnowledge(input: {
   providerSessionId: string;
   agentId: string | null;
   transcriptPath?: string;
+  /** Told the store's newest sequence before a delivery of this prompt records anything. */
+  opened?: (knowledgeSeq: number) => void;
   deadline: number;
   now: Date;
 }): Promise<string | null> {
@@ -150,6 +152,7 @@ export async function promptKnowledge(input: {
       agentId: input.agentId,
       deadlineMs: input.deadline,
       now: input.now,
+      ...(input.opened === undefined ? {} : { opened: input.opened }),
       ...(input.transcriptPath === undefined || !knowledgeObservable(input.provider)
         ? {}
         : { transcriptPath: input.transcriptPath }),
