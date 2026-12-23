@@ -52,6 +52,7 @@ export type KnowledgeWorkerCycleOutcome =
   | {
       status: "busy";
       reason?: "knowledge_cycle_yielded_to_upgrade" | "repository_owner_hold";
+      freshnessPreparation?: DocumentFreshnessCycleResult;
     }
   | {
       status: "busy";
@@ -77,6 +78,13 @@ export type KnowledgeWorkerCycleOutcome =
       convergence: KnowledgeConvergenceStatus;
       /** ADR-0852: the back-link step, which runs whenever convergence is not mid-stage. */
       backLinks?: BackLinkStepResult;
+      /** The step after convergence, which applies edits; `yielded` while convergence has work. */
       freshness?: DocumentFreshnessCycleResult;
+      /**
+       * Every third cycle's step before the other stages, which applies nothing; absent on the
+       * others and when it did not finish. It is kept apart from `freshness`: while a backlog held convergence open, each
+       * line said only `yielded`, although preparation had checked the repository.
+       */
+      freshnessPreparation?: DocumentFreshnessCycleResult;
       ownerTurns?: OwnerTurnCaptureWorkResult;
     };
