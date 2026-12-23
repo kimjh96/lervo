@@ -159,7 +159,11 @@ it("counts a due stage the turn's spent call held back as convergence waiting", 
   const spent = { admissionDirectory: directory, liveWorkPending: async () => true };
   // Earlier work spent the call it shares with convergence, so the due stage never asks admission.
   await expect(
-    convergenceStageAdmitted({ ...spent, providerQuantum: { remaining: 0 } }, queue(now), "normalization_review"),
+    convergenceStageAdmitted(
+      { ...spent, providerQuantum: { remaining: 0 } },
+      queue(now),
+      "normalization_review",
+    ),
   ).resolves.toBe(false);
   expect(await ask("owner_turns", now + 1_000)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
   expect(await ask("convergence", now + 1_001)).toBe("granted");
@@ -179,7 +183,11 @@ it("counts no wait for a stage scheduled later or a turn that still holds its ca
     ),
   ).resolves.toBe(false);
   await expect(
-    convergenceStageAdmitted({ ...spent, providerQuantum: { remaining: 1 } }, queue(now), "normalization_review"),
+    convergenceStageAdmitted(
+      { ...spent, providerQuantum: { remaining: 1 } },
+      queue(now),
+      "normalization_review",
+    ),
   ).resolves.toBe(true);
   expect(await ask("owner_turns", now + 1_000)).toBe("granted");
 });

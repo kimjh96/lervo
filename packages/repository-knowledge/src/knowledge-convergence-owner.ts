@@ -346,8 +346,7 @@ function nextStage(
   rows: readonly KnowledgeConvergenceProjection[],
 ): KnowledgeConvergenceStage | null {
   const queued = rows.filter(
-    (row) =>
-      row.outcome === null && (row.latest === null || row.latest.payload.state === "queued"),
+    (row) => row.outcome === null && (row.latest === null || row.latest.payload.state === "queued"),
   );
   if (queued.length !== 1) return null;
   return queued[0]!.latest?.payload.stage ?? "assessment";
