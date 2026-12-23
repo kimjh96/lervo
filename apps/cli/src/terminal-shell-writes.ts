@@ -32,7 +32,8 @@ export interface ShellWrites {
   found: WrittenFile[];
   /**
    * Selects the rules for those files, and for all the turn wrote when its context was emptied
-   * since (ADR-0908); null when there are none.
+   * since (ADR-0908); null when there are none. While those are due and the last look failed it
+   * says so with `unseen`, and without a known path it selects the rules for editing any file.
    */
   written: Extract<KnowledgeDeliveryTrigger, { kind: "written" }> | null;
   /** Whether the call commits what Lervo could not look at. */
@@ -58,10 +59,12 @@ function looksNow(
 ): boolean {
   const unproven = session.unprovenWrites;
   if (unproven === undefined) return false;
-  if (session.writtenRulesDue === true) return true;
+  // Due rules look at once, and after a look that failed since the emptying at the interval.
+  const due = session.writtenRulesDue === true;
+  if (due && unproven.lookedAt === undefined) return true;
   // What such a command wrote is already committed, so no later commit brings its rules.
   if (unproven.committed === true && unproven.lookedAt === undefined) return true;
-  if (unproven.committed !== true && !editRulesAwaited(rules.rules, session.delivered))
+  if (!due && unproven.committed !== true && !editRulesAwaited(rules.rules, session.delivered))
     return false;
   return now.getTime() - Date.parse(unproven.lookedAt ?? unproven.since) >= LOOK_INTERVAL_MS;
 }
@@ -103,8 +106,12 @@ export async function readShellWrites(input: {
     : { changed: [], written: [] };
   const failed = changed === null || written === null;
   const found = written ?? [];
-  const due = session.writtenRulesDue === true ? (session.writtenPaths ?? []) : [];
-  const ruled = [...new Set([...due, ...found.map(({ path }) => path)])];
+  const due = session.writtenRulesDue === true;
+  // A failed look stays the last one until the next, so rules that did not fit come in between.
+  const unseen = due && (failed || (!looks && unproven?.lookedAt !== undefined));
+  const ruled = [
+    ...new Set([...(due ? (session.writtenPaths ?? []) : []), ...found.map(({ path }) => path)]),
+  ];
   let committed = false;
   const steps = triggers.flatMap((trigger, index): ShellWriteStep[] => {
     const own: ShellWriteStep = {
@@ -119,14 +126,13 @@ export async function readShellWrites(input: {
   return {
     steps,
     found,
-    written: ruled.length === 0 ? null : { kind: "written", paths: ruled },
+    written:
+      ruled.length === 0 && !unseen
+        ? null
+        : { kind: "written", paths: ruled, ...(unseen ? { unseen } : {}) },
     uncheckedCommit: committing && changed === null,
     after: (kept, answer) => {
       const { unprovenWrites: _looked, heldBefore, writtenRulesDue, ...settled } = kept;
-      const rest =
-        writtenRulesDue === true && (answer.denied || answer.writtenRulesLeft)
-          ? { ...settled, writtenRulesDue }
-          : settled;
       // A failed look, and one whose rules are not all given, leave the same writes to look for.
       const left =
         unproven === undefined || (looks && !failed && !answer.denied && !answer.writtenRulesLeft)
@@ -134,6 +140,11 @@ export async function readShellWrites(input: {
           : failed
             ? { ...unproven, lookedAt: now.toISOString() }
             : unproven;
+      // The rules stay due as long: the files a failed look missed may have rules of their own.
+      const rest =
+        writtenRulesDue === true && (left !== undefined || answer.writtenRulesLeft)
+          ? { ...settled, writtenRulesDue }
+          : settled;
       const before = left === undefined || heldBefore === undefined ? {} : { heldBefore };
       if (answer.denied || !triggers.some(possibleWrite))
         return left === undefined ? rest : { ...rest, ...before, unprovenWrites: left };

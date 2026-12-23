@@ -25,6 +25,8 @@ At most two emptied contexts are kept, about 7 KB each of the state's 64 KB. The
 
 When a context empties in a turn that wrote, or may have written, the next tool call looks at once instead of after 10 seconds. It brings the rules for every file the turn wrote as context, never as a denial. An agent in the middle of a change thus has the rules for editing again before its next shell write, unless that first call is itself the write.
 
+A look that fails finds no file. That call still brings the rules for editing any file, and says that Lervo could not see which files were written, or, beside the files it already knows of, whether others were. Rules that do not fit come with the next call. The rules stay due, so the next look, 10 seconds later or at a commit, brings those for the files it finds. It does not look at every call in between: a Git that does not answer would hold each one for up to a second. A look that failed before the emptying delays nothing.
+
 A turn that wrote nothing gets nothing extra, so a read-only turn is not flooded.
 
 ### The daily report reads the store the hooks write
@@ -67,7 +69,7 @@ So late rules do not explain the breaks confirmed in this window: most were brok
 
 - `apps/cli/test/terminal-held-rules.test.ts`: the bound, the boundaries, and that only rules are kept.
 - `apps/cli/test/checkout-changed-files.test.ts`: a committed file is timed by its write, a deleted one by its commit, and one changed again by both.
-- `apps/cli/test/terminal-shell-writes.test.ts`: the first call after an emptying looks at once, and the rules stay due until all are given.
-- `apps/cli/test/terminal-turn-rules-stop.test.ts`: a file written before the emptying is checked against the rules held then, and one written after against the rules held now.
+- `apps/cli/test/terminal-shell-writes.test.ts`: the first call after an emptying looks at once, the rules stay due until all are given and after a look that failed, a failed look is told beside a known file, and only a turn that wrote or may have makes them due.
+- `apps/cli/test/terminal-turn-rules-stop.test.ts`: a file written before the emptying is checked against the rules held then, and one written after against the rules held now, whether the `Stop` or the first call finds it.
 - `apps/cli/test/terminal-knowledge-delivery.test.ts`: after a compaction, `git status` brings the rules of what the turn wrote as context, and a turn that wrote nothing gets none.
 - `packages/repository-knowledge-runtime/test/owner-turn-capture-work-deliveries.test.ts`: the report shows a delivery the knowledge store recorded.

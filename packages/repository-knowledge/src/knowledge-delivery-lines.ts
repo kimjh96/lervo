@@ -37,13 +37,19 @@ export function actionDeferredLine(count: number): string {
 /** Files a line about earlier writes names; the rest are counted. */
 const NAMED_WRITTEN_PATHS = 3;
 
-/** Says why rules for editing arrive after the files were written, and what to do (ADR-0886). */
-export function writtenFilesLine(paths: readonly string[]): string {
+/**
+ * Says why rules for editing arrive after the files were written, and what to do (ADR-0886).
+ * `unseen` says that other files may have been written, since the look for them failed (ADR-0908).
+ */
+export function writtenFilesLine(paths: readonly string[], unseen: boolean): string {
   if (paths.length === 0)
     return "Lervo could not see which files your earlier commands wrote. If they edited any, check those files against these rules and correct what breaks one.";
   const rest = paths.length - NAMED_WRITTEN_PATHS;
   const named = paths.slice(0, NAMED_WRITTEN_PATHS).join(", ");
-  return `These rules cover files an earlier command wrote (${named}${rest > 0 ? `, +${rest} more` : ""}). Check those files against them and correct what breaks one.`;
+  const cover = `These rules cover files an earlier command wrote (${named}${rest > 0 ? `, +${rest} more` : ""}).`;
+  return unseen
+    ? `${cover} Lervo could not see whether your earlier commands wrote others. Check those files, and any others they edited, against these rules and correct what breaks one.`
+    : `${cover} Check those files against them and correct what breaks one.`;
 }
 
 /** Says how many more rules for written files are still to come, without holding the call. */

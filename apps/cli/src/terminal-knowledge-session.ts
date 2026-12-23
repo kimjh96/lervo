@@ -109,20 +109,29 @@ export const EMPTY_TERMINAL_KNOWLEDGE_SESSION: TerminalKnowledgeSession = {
   preToolHookObservedAt: null,
 };
 
+const withoutFailedLook = ({ lookedAt: _failed, ...writes }: UnprovenWrites): UnprovenWrites =>
+  writes;
+
 /**
  * The state after the provider emptied its context at `now`: nothing delivered is still held. A
- * turn that had written is still writing, so its rules are due again.
+ * turn that had written is still writing, so its rules are due again, and a look that failed before
+ * the emptying delays none of them.
  */
 export function emptiedKnowledgeSession(
   session: TerminalKnowledgeSession,
   now: Date,
 ): TerminalKnowledgeSession {
-  const { everyReplyRecorded: _forgotten, ...kept } = session;
-  const unproven = session.unprovenWrites !== undefined;
+  const { everyReplyRecorded: _forgotten, unprovenWrites, ...kept } = session;
+  const unproven = unprovenWrites !== undefined;
   return {
     ...kept,
     ...EMPTY_KNOWLEDGE_DELIVERY_SESSION,
-    ...(unproven ? { heldBefore: heldUntil(session.heldBefore, session.delivered, now) } : {}),
+    ...(unproven
+      ? {
+          unprovenWrites: withoutFailedLook(unprovenWrites),
+          heldBefore: heldUntil(session.heldBefore, session.delivered, now),
+        }
+      : {}),
     ...(unproven || session.writtenPaths !== undefined ? { writtenRulesDue: true as const } : {}),
     contextStartedAt: now.toISOString(),
   };

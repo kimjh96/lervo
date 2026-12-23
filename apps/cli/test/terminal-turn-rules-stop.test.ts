@@ -17,6 +17,7 @@ import {
   commitFile,
   pathRule,
   repository,
+  sessionStart,
   storeEvents,
   tool,
 } from "./knowledge-delivery-fixture.js";
@@ -108,6 +109,23 @@ describe("the files a turn's shell commands wrote, counted at its Stop (ADR-0886
       expect((await session(root)).heldBefore).toBeUndefined();
     },
   );
+
+  it("checks a file the first call after an emptying finds against what was held before it (ADR-0908)", async () => {
+    const root = await unproven();
+    await afterFixtureCommit();
+    await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+    await writeTerminalKnowledgeSession(root, "claude", "session-1", {
+      ...(await session(root)),
+      unprovenWrites: { since: new Date().toISOString() },
+    });
+    await commitFile(root, "apps/committed.ts", "export const c = 1;\n");
+    await sessionStart(root, "compact");
+    await tool(root, "Read", { file_path: resolve(root, "README.md") });
+    // The call accounted for the file, so the Stop has none left to look for.
+    expect((await session(root)).unprovenWrites).toBeUndefined();
+    const [checked] = await checksAfterStop(root);
+    expect(checked).toMatchObject({ writtenPaths: 1, uncheckedWrites: 0, missingRules: [] });
+  });
 
   it("counts one unchecked write, never none, when the checkout cannot be read", async () => {
     const root = await unproven();
