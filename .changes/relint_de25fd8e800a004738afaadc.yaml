@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_de25fd8e800a004738afaadc"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Rebind the instruction bridge record when a canonical integration rewrites AGENTS.md or CLAUDE.md"

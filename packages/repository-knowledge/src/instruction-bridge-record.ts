@@ -30,7 +30,12 @@ interface InstructionBridgeRecord {
   target: { path: string; contentHash: string; blockId: string; managedContentHash: string };
 }
 
-type InstructionBridgeRebinding = KnowledgeFileOperation & { expectedCurrentHash: string };
+type InstructionBridgeRebinding = KnowledgeFileOperation & {
+  action: "update";
+  content: string;
+  expectedCurrentHash: string;
+  desiredHash: string;
+};
 
 export const INSTRUCTION_BRIDGE_DIRECTORY = ".lervo/knowledge/instruction-bridges";
 
@@ -122,6 +127,42 @@ export function rebindInstructionBridgeRecord(
   );
 }
 
+/** Every record that binds one of `entrypoints`; a change to none of them reads no record. */
+async function recordsBinding(
+  root: string,
+  entrypoints: ReadonlySet<string>,
+): Promise<{ path: string; bytes: Uint8Array }[]> {
+  if (
+    !Object.values(profiles).some(
+      (profile) => entrypoints.has(profile.canonicalPath) || entrypoints.has(profile.targetPath),
+    )
+  )
+    return [];
+  const records: { path: string; bytes: Uint8Array }[] = [];
+  for (const path of await listKnowledgeArtifactPaths({
+    root,
+    directory: INSTRUCTION_BRIDGE_DIRECTORY,
+    extension: "yaml",
+    maximumFiles: MAXIMUM_RECORDS,
+  })) {
+    const bytes = await readFile(resolve(root, path));
+    if (instructionBridgeEntrypoints(bytes).some((entrypoint) => entrypoints.has(entrypoint)))
+      records.push({ path, bytes });
+  }
+  return records;
+}
+
+/**
+ * The records a change to `entrypoints` may rewrite, whether or not they are bound to the new bytes
+ * already, so the scope a writer declares is the same before and after it writes.
+ */
+export async function instructionBridgeRecordPaths(
+  root: string,
+  entrypoints: readonly string[],
+): Promise<string[]> {
+  return (await recordsBinding(root, new Set(entrypoints))).map(({ path }) => path);
+}
+
 /**
  * The record updates that belong to a change writing `written` (content hash by path), so the
  * record and its entrypoint are applied, or rolled back, together. A change that writes no bridged
@@ -131,20 +172,8 @@ export async function planInstructionBridgeRebindings(
   root: string,
   written: ReadonlyMap<string, string>,
 ): Promise<InstructionBridgeRebinding[]> {
-  if (
-    !Object.values(profiles).some(
-      (profile) => written.has(profile.canonicalPath) || written.has(profile.targetPath),
-    )
-  )
-    return [];
   const operations: InstructionBridgeRebinding[] = [];
-  for (const path of await listKnowledgeArtifactPaths({
-    root,
-    directory: INSTRUCTION_BRIDGE_DIRECTORY,
-    extension: "yaml",
-    maximumFiles: MAXIMUM_RECORDS,
-  })) {
-    const bytes = await readFile(resolve(root, path));
+  for (const { path, bytes } of await recordsBinding(root, new Set(written.keys()))) {
     const after = new Map<string, string | null>();
     for (const entrypoint of instructionBridgeEntrypoints(bytes))
       after.set(
