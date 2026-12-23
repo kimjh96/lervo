@@ -15,6 +15,8 @@ A cross-check call that reaches the provider and fails reports no usage, so it i
 2. **The day still pays for every call.** The charge to the daily budget and to `tokensObserved` is unchanged, and a retry whose bound today cannot pay stays `pending`.
 3. **A charged call waits longer each time.** The first retry waits one hour and each later one doubles the wait. A call that was charged nothing still waits at most one day. A charged call keeps doubling to the sixteen-day bound that Lervo debt uses, because the candidate budget no longer ends its retries.
 
+`packages/repository-knowledge-runtime/src/freshness-cross-check.ts` bounds and charges each call, `packages/repository-knowledge/src/document-freshness-cross-check.ts` adds an unanswered charge to the candidate's sum, `packages/repository-knowledge/src/document-freshness-debt.ts` sets the wait, and `packages/repository-knowledge/src/document-freshness-contract.ts` holds the field.
+
 ## States, privacy, and failure meaning
 
 `DocumentFreshnessCandidateV1.crossCheckUnansweredTokens` is additive and holds a token count only. Absent, no unanswered call was charged. No event, state, or reason is added.
