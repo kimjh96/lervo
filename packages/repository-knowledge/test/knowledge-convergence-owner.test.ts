@@ -8,6 +8,7 @@ import type { ArtifactStore } from "@lervo/storage-contract";
 
 import { SQLiteEventStore } from "../../event-store-sqlite/src/index.js";
 import { canonicalJson, sha256 } from "../src/integrity.js";
+import { discoverKnowledgeConvergenceObligation } from "../src/knowledge-convergence-discovery.js";
 import { processKnowledgeConvergence } from "../src/knowledge-convergence-owner.js";
 import {
   KNOWLEDGE_CONVERGENCE_DESTINATION,
@@ -537,6 +538,26 @@ it("finishes its round of stages while another repository waits, and gives way b
       state: "queued",
     });
     expect(f.calls).toEqual(round);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("gives way before a second stage while two obligations are queued (ADR-0901)", async () => {
+  const f = await fixture();
+  // Two processes that each read the history before the other wrote leave both obligations open.
+  const openUnseen = (at: string) =>
+    discoverKnowledgeConvergenceObligation(f, new Date(at), () => []);
+  try {
+    await openUnseen("2026-01-01T00:00:00.000Z");
+    f.drift();
+    await openUnseen("2026-01-01T00:00:01.000Z");
+    f.revert();
+    expect(f.events.outstandingCount(KNOWLEDGE_CONVERGENCE_DESTINATION)).toBe(2);
+    await turnOf(f, { shouldYield: () => true });
+    expect(f.calls).toEqual(["assessment"]);
+    // Both still have a stage queued, so the next one was unknown rather than absent.
+    expect(f.events.outstandingCount(KNOWLEDGE_CONVERGENCE_DESTINATION)).toBe(2);
   } finally {
     f.events.close();
   }
