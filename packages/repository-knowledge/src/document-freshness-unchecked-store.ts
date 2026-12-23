@@ -21,9 +21,11 @@ export interface DocumentFreshnessUncheckedChange {
   enforcementPoint: DocumentFreshnessEnforcementPoint;
   changeDigest: string;
   /**
-   * ADR-0716 section 7's codes, plus three: Git could not list the paths a commit changes
+   * ADR-0716 section 7's codes, plus four: Git could not list the paths a commit changes
    * (`staged_paths_unavailable`) or could not read what a turn changed (`turn_change_unavailable`),
-   * so nothing was checked; `check_failed` is any other failure of the check, at `failedStep`.
+   * or found a change in a checkout the turn reached that no editing tool of the turn named
+   * (`turn_authorship_unknown`), so nothing was checked; `check_failed` is any other failure of the
+   * check, at `failedStep`.
    */
   reasonCode:
     | "relation_web_missing"
@@ -32,6 +34,7 @@ export interface DocumentFreshnessUncheckedChange {
     | "store_unavailable"
     | "staged_paths_unavailable"
     | "turn_change_unavailable"
+    | "turn_authorship_unknown"
     | "check_failed";
   occurredAt: string;
   /**
@@ -59,6 +62,7 @@ const reasonCodes = new Set([
   "store_unavailable",
   "staged_paths_unavailable",
   "turn_change_unavailable",
+  "turn_authorship_unknown",
   "check_failed",
 ]);
 

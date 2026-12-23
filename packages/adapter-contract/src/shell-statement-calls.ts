@@ -2,10 +2,11 @@
 // whose session runs POSIX shell commands (ADR-0743, ADR-0860): the directory each `cd` moves to,
 // the consequential actions each runs, the files each plain read names, and, for every other
 // statement, the repository paths its words name as paths it may write.
-import { isAbsolute, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import type { KnowledgeToolCall } from "./knowledge-delivery-reading.js";
-import { shellConsequentialActions } from "./shell-actions.js";
+import { shellActionDirectory, shellConsequentialActions } from "./shell-actions.js";
+import { shellPath } from "./shell-path.js";
 import {
   shellCommandWords,
   shellOutputFiles,
@@ -29,12 +30,6 @@ const UNRESOLVED_NAME = /[$`*?]|^~/u;
 const HERE_DOCUMENT = /^\d*<<(?!<)/u;
 /** A here-document operator whose delimiter is the next word. */
 const HERE_DOCUMENT_ALONE = /^\d*<<-?$/u;
-
-/** `path` from `directory`, or null when the shell makes it other than it is written. */
-function absolute(path: string, directory: string): string | null {
-  if (path.includes("$") || path.includes("`") || path.startsWith("~")) return null;
-  return isAbsolute(path) ? resolve(path) : resolve(directory, path);
-}
 
 /**
  * Whether a `sed` word asks it to edit its files in place: a short option cluster holding `i`
@@ -60,7 +55,7 @@ function readPaths(words: readonly string[], directory: string): string[] | null
       : null;
   if (paths === null) return null;
   return paths
-    .map((path) => absolute(path, directory))
+    .map((path) => shellPath(path, directory))
     .filter((path): path is string => path !== null);
 }
 
@@ -109,7 +104,7 @@ export function shellStatementCalls(
   let directory = workingDirectory;
   for (const statement of shellStatements(command)) {
     for (const file of shellOutputFiles(statement.words)) {
-      const path = UNRESOLVED_NAME.test(file) ? null : absolute(file, directory);
+      const path = UNRESOLVED_NAME.test(file) ? null : shellPath(file, directory);
       // A file whose name only the shell knows may be any file.
       if (path === null) unread = true;
       else written.add(path);
@@ -117,12 +112,14 @@ export function shellStatementCalls(
     const words = shellCommandWords(statement.words);
     if (words.length === 0) continue;
     if (words[0] === "cd" && words[1] !== undefined) {
-      directory = absolute(words[1], directory) ?? directory;
+      directory = shellPath(words[1], directory) ?? directory;
       continue;
     }
     const actions = shellConsequentialActions(words);
     if (actions.length > 0) {
-      calls.push(...actions);
+      const runsIn = shellActionDirectory(words, directory);
+      const elsewhere = runsIn === null || runsIn === workingDirectory ? {} : { directory: runsIn };
+      calls.push(...actions.map((action) => ({ ...action, ...elsewhere })));
       continue;
     }
     const reads = readPaths(words, directory);
@@ -131,7 +128,10 @@ export function shellStatementCalls(
       continue;
     }
     unread = true;
-    for (const path of namedPaths(statement, directory)) possible.add(path);
+    const named = namedPaths(statement, directory);
+    // A statement that names nothing may still write where a `cd` took it.
+    if (named.length === 0 && directory !== workingDirectory) named.push(directory);
+    for (const path of named) possible.add(path);
   }
   if (unread) calls.push({ kind: "write", paths: [...possible], possible: true });
   if (written.size > 0) calls.push({ kind: "write", paths: [...written] });
