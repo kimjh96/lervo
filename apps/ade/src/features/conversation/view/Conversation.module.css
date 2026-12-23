@@ -82,7 +82,6 @@
   position: absolute;
   inline-size: 1px;
   block-size: 1px;
-  margin-block-start: -1px;
 }
 
 /* Why the earlier page could not be read stands above the first row, with the room between

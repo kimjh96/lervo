@@ -273,7 +273,7 @@ export function Conversation(props: {
             <div
               className={styles.end}
               data-list-end=""
-              style={{ insetBlockStart: virtualizer.getTotalSize() }}
+              style={{ insetBlockEnd: `calc(100% - ${virtualizer.getTotalSize()}px)` }}
             />
           </div>
         </div>
