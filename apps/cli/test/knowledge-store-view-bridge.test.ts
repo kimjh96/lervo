@@ -137,7 +137,10 @@ describe("the instruction bridge record in a convergence view (ADR-0912)", () =>
     expect(await harvest(root, await sync(root))).toEqual({ status: "unchanged" });
   });
 
-  it("proposes no record for an entrypoint whose bytes were declined", async () => {
+  it.each([
+    { written: "alone", stage: async () => undefined },
+    { written: "by the bridge stage with its record", stage: bridge },
+  ])("proposes no record for declined entrypoint bytes written $written", async ({ stage }) => {
     const { root } = await rewritten();
     for (const proposal of await inspect(root))
       if (proposal.path === "AGENTS.md")
@@ -145,6 +148,7 @@ describe("the instruction bridge record in a convergence view (ADR-0912)", () =>
     await harvest(root, await sync(root));
     const view = await sync(root);
     await writeFile(join(view.viewRoot, "AGENTS.md"), REWRITTEN);
+    await stage(view.viewRoot);
     expect(await harvest(root, view)).toMatchObject({ versions: 0, proposals: 0 });
     expect(await inspect(root)).toEqual([]);
   });
