@@ -26,6 +26,7 @@ import { RepositoryScanObservations } from "./scan-observations.js";
 import { repositoryScanInputsDigest } from "./scan-reuse.js";
 import type { RepositoryKnowledgeScanInput } from "./scanner-intake.js";
 import { SupplementalEvidenceUnits } from "./supplemental-evidence-units.js";
+import type { TaskCanon } from "./task-canon.js";
 import type {
   KnowledgeQueryResult,
   PreparedRepositoryKnowledgeQueryRanker,
@@ -169,7 +170,7 @@ export async function queryRepositoryKnowledge(input: {
   repositoryRoot: string;
   query: string;
   limit?: number;
-  preferred?: readonly { path: string; weight: number }[];
+  canon?: TaskCanon;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   ranker?: RepositoryKnowledgeQueryRanker;
   signal?: AbortSignal;
@@ -185,6 +186,6 @@ export async function queryRepositoryKnowledge(input: {
   return index.query({
     query: input.query,
     ...(input.limit === undefined ? {} : { limit: input.limit }),
-    ...(input.preferred === undefined ? {} : { preferred: input.preferred }),
+    ...(input.canon === undefined ? {} : { canon: input.canon }),
   });
 }

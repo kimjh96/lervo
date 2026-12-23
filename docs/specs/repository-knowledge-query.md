@@ -1,7 +1,7 @@
 # Repository knowledge query
 
 Status: `active`
-As of: 2026-10-05
+As of: 2026-12-23
 
 ## Scope
 
@@ -16,6 +16,8 @@ User-authored Markdown and reviewed semantic sidecars are canonical. Unreviewed 
 ## Direct retrieval
 
 Impact compares stored and current versions, marking subjects `current`, `stale`, or `unknown`. Query ranks direct concepts using title, path, and body evidence, then applies a deterministic relative relevance floor derived from the strongest current result. The floor prevents isolated weak overlap from loading alongside a substantially stronger task match.
+
+When a query has target paths, given with `--path` or written in its text, the canonical documents that name them join the order. Up to five that name a target itself come first. One that names only a directory above it moves up from its search rank by the share that directory narrows the repository's named paths, so a broad directory hardly moves it. `packages/repository-knowledge/src/task-canon.ts` owns this order, and `apps/cli/src/governing-preference.ts` reads the governing index for it; see [ADR-0556](../decisions/execution/grounding/0556-rank-canonical-documents-that-name-the-task-paths-first.md) and [ADR-0903](../decisions/execution/grounding/0903-weigh-canon-that-names-only-a-directory-as-weak-evidence.md).
 
 The compatibility exact-term floor uses no language-specific keyword, alias, synonym, or stop-word mapping. Product composition supplies the qualified Lexical v2 implementation through a provider-neutral prepare-once/query-many ranker port. Explicit repository engine selection remains authoritative for secondary knowledge ranking within a managed search turn. Long-running hosts may reuse a prepared index only while the exact repository source revision is unchanged. Indexes are rebuildable, not canonical.
 
