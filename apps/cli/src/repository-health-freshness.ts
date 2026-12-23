@@ -26,12 +26,13 @@ export interface HealthFreshnessCycleSource {
   suspicionQueue?: {
     resident: { status: string };
     droppedSetCount: number;
-    uncheckedCount: number;
+    /** Null when the store of unchecked changes could not be read. */
+    uncheckedCount: number | null;
     /** Absent from a cycle state an older version wrote. */
     lastUncheckedAt?: string | null;
     /** Absent from a cycle state an older version wrote. */
-    residentUncheckedCount?: number;
-    droppedUncheckedCount?: number;
+    residentUncheckedCount?: number | null;
+    droppedUncheckedCount?: number | null;
     /** Null when the store did not say; absent from a cycle state an older version wrote. */
     droppedResidentUncheckedCount?: number | null;
   } | null;
@@ -56,7 +57,7 @@ function current(at: string | null, now: Date): boolean {
  * a day: the resident checks that change later, but the miss may never be matched to that check. A
  * range of the resident the bound dropped stays a gap when every kept one is cleared, since nothing
  * shows it was checked; a gate's dropped miss does not. A cycle state that does not say whose
- * misses these are, or when the newest was, counts as a gap.
+ * misses these are, or when the newest was, counts as a gap, and so do misses nobody could read.
  */
 function uncheckedGap(queue: SuspicionQueue | null | undefined, now: Date): boolean {
   if (queue == null) return false;
