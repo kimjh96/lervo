@@ -363,6 +363,99 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     }
   });
 
+  // pli_4dd7024c: on 2026-12-23 Noel's time wait ended at 00:10:00Z, Noel made the record wait for
+  // another at 00:20:02Z in the turn that ran, and the old end still called Noel at 00:23:32Z.
+  /** Haru's handed wait has ended and calls Haru; `before` is other open work of Haru's. */
+  function endedWait(on: "run" | "time", waitsAlready = false) {
+    const { room, root, work, since, until } = handed(on);
+    const before = room.given(yuna, haru, root, "other work");
+    if (waitsAlready)
+      room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+    room.calls();
+    const exit = { exitCode: 0, signal: null };
+    room.apply(
+      on === "run"
+        ? handedWaitEnded(room.ledger, { itemId: work, since, ended: "met", exit })
+        : waitsRunOut(room.ledger, until),
+    );
+    expect(room.pending().map(({ itemId }) => itemId)).toContain(work);
+    return { room, work, before };
+  }
+
+  it("lets a wait for another record answer the end of the last one, and calls when it ends", () => {
+    for (const on of ["run", "time"] as const)
+      for (const waitsAlready of [false, true]) {
+        const { room, work, before } = endedWait(on, waitsAlready);
+        room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+        expect(room.record(work).after).toEqual([before]);
+        expect(room.calls().filter((call) => call.endsWith(work))).toEqual([]);
+        room.done(haru, before, null, null, before);
+        expect(room.calls().filter((call) => call.endsWith(work))).toEqual([`haru:${work}`]);
+      }
+  });
+
+  it("still calls for the end of a wait after another party's change that calls nobody", () => {
+    const { room, work } = endedWait("time", true);
+    const record = room.record(work);
+    for (const [cause, by] of [
+      ["added", haru],
+      ["waits_for", yuna],
+    ] as const)
+      room.apply({
+        ok: true,
+        itemId: work,
+        events: [
+          {
+            type: "plan.work.changed",
+            payload: {
+              record: { ...record, revision: room.record(work).revision + 1 },
+              cause,
+              by,
+            },
+          },
+        ],
+      });
+    expect(room.calls()).toContain(`haru:${work}`);
+  });
+
+  it("still delivers the end of a wait that another party's result rides on", () => {
+    const { room, root, work, since } = handed("run");
+    const under = room.given(haru, juno, work);
+    const before = room.given(yuna, haru, root, "other work");
+    room.calls();
+    room.done(juno, under, "a".repeat(40), null, under);
+    room.calls();
+    const exit = { exitCode: 0, signal: null };
+    room.apply(handedWaitEnded(room.ledger, { itemId: work, since, ended: "met", exit }));
+    room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+    expect(room.calls()).toContain(`haru:${work}`);
+  });
+
+  it("answers one end only: a later handed wait's end calls again while the record is open", () => {
+    const { room, work, before } = endedWait("time");
+    room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+    const since = later(130);
+    room.apply(
+      handWait(room.ledger, {
+        itemId: work,
+        agent: haru,
+        on: "time",
+        now: since,
+        until: later(140),
+      }),
+    );
+    room.apply(waitsRunOut(room.ledger, later(140)));
+    expect(room.calls()).toEqual([`haru:${work}`]);
+  });
+
+  it("writes nothing when the record already waits and no wait's end calls its worker", () => {
+    const { room, work, before } = endedWait("time", true);
+    room.calls();
+    expect(
+      waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }),
+    ).toMatchObject({ ok: true, events: [] });
+  });
+
   it("ends for good when the record leaves the worker; its late end changes nothing", () => {
     const { room, work, since } = handed("run");
     room.done(haru, work);
