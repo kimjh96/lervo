@@ -95,7 +95,7 @@ The last was found in review and measured on the same page (pli_ea76bd83):
 
 11. **A tool line under a reply came down for one frame while the reply grew.** The virtualizer renders in the frame of a measurement only when it scrolls for it. Between a scroll to the end and that scroll's event it leaves the view to the scroll already asked for, and renders a frame later. A reply that grew by more than the dock's room in that time was painted in a list still as long as before, so the tool line came down by up to 66 px and went back in the next frame. It showed in 2 of 10 runs in review.
 
-The list now renders in the frame that measures the growth while the view stands at the live end (`useGrowthInFrame`). It writes no scroll for it. A reply that grew by 32 sentences at once, three times, over a tool line, brought the line down 65 to 67 px in 20 of 20 runs before and in 0 of 20 after: 5 runs each at 820 and 1200 px wide, in light and dark.
+The list now renders in the frame that measures the growth while the view stands at the live end (`useGrowthInFrame`). It writes no scroll for it. A reply that grew by 32 sentences at once, three times, over a tool line, brought the line down 65 to 67 px in 20 of 20 runs before and in 0 of 20 after: 5 runs each at 820 and 1200 px wide, in light and dark. In review's scenes, where several replies grow while other items arrive, rows came down in 16 of 40 runs before (127 px at most) and in 0 of 40 after.
 
 ## The mechanism
 
