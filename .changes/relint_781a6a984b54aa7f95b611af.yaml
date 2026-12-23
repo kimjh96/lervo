@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_781a6a984b54aa7f95b611af"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge refreshes no longer pile up old copies of rebuildable state in .lervo/data/backups, and an earlier undo works again after a later refresh"

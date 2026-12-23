@@ -3,71 +3,21 @@ import { chmod, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "n
 import { dirname, relative, resolve, sep } from "node:path";
 
 import { capabilityRoot } from "@lervo/capabilities";
-import { resolveProjectPaths } from "@lervo/project";
 
 import { CommandFailure } from "./command-error-output.js";
+import {
+  backupsRoot,
+  readManifest,
+  within,
+  writeManifest,
+  type BackedUpLayoutMove,
+  type BackupEntry,
+  type EffectBackupKind,
+} from "./effect-backup-manifest.js";
+import { pruneBackups, releaseSupersededDerivedState } from "./effect-backup-retention.js";
 
-/**
- * ADR-0561 step two for effects Git does not hold: provider hook files, a derived-state reset,
- * capability packages, skill authorization manifests, and since ADR-0708 every command-run effect
- * Lervo leaves in the working tree instead of committing (`working_tree_effect`). A backup is
- * taken before the write, sealed with the written result, and restored by
- * `lervo state restore <backup-id>`.
- */
-export type EffectBackupKind =
-  | "terminal_integration"
-  | "working_tree_effect"
-  | "state_reset"
-  | "capability_install"
-  | "capability_migration"
-  | "skill_authorization";
-
-interface FileEntry {
-  kind: "file";
-  path: string;
-  /** The stored preimage file name, or null when the path did not exist. */
-  stored: string | null;
-  beforeHash: string | null;
-  /** The preimage's permission bits, restored with its bytes. */
-  mode?: number;
-  afterHash?: string | null;
-}
-
-interface CreatedDirectoryEntry {
-  kind: "created_directory";
-  path: string;
-  afterDigest?: string | null;
-}
-
-interface MovedDirectoryEntry {
-  kind: "moved_directory";
-  path: string;
-  stored: string;
-}
-
-type BackupEntry = FileEntry | CreatedDirectoryEntry | MovedDirectoryEntry;
-
-/**
- * A document move a working-tree layout effect made. A restore records it as reverted, so no
- * later layout plan moves the same bytes again (ADR-0561, ADR-0708).
- */
-export interface BackedUpLayoutMove {
-  fromPath: string;
-  toPath: string;
-  contentHash: string;
-}
-
-interface BackupManifest {
-  schemaVersion: 1;
-  backupId: string;
-  effect: EffectBackupKind;
-  reason: string;
-  createdAt: string;
-  state: "taken" | "sealed" | "restored";
-  entries: BackupEntry[];
-  /** At most 256; present only for a layout effect that moved documents. */
-  layoutMoves?: BackedUpLayoutMove[];
-}
+export type { BackedUpLayoutMove } from "./effect-backup-manifest.js";
+export { effectBackupKeptUntil } from "./effect-backup-retention.js";
 
 export interface EffectBackup {
   backupId: string;
@@ -80,27 +30,11 @@ export interface EffectBackupRestore {
   restoredPaths: number;
   /** The layout moves the restore undid; empty for any other effect. */
   layoutMoves: BackedUpLayoutMove[];
+  /** Derived-state paths left as they are, because Lervo has rewritten them since (ADR-0916). */
+  releasedDerivedPaths: number;
 }
 
-/**
- * Bounds what backups keep on disk; a moved derived-state tree keeps only its newest copy. A
- * sealed backup an announced undo names is kept for `EFFECT_BACKUP_RETENTION_DAYS` whatever the
- * count, and every notice names that date.
- */
-const MAXIMUM_BACKUPS = 16;
-export const EFFECT_BACKUP_RETENTION_DAYS = 30;
-const RETENTION_MILLISECONDS = EFFECT_BACKUP_RETENTION_DAYS * 24 * 60 * 60 * 1000;
-
-/** The date until which a backup taken at `createdAt` keeps its announced undo working. */
-export function effectBackupKeptUntil(createdAt: Date): string {
-  return new Date(createdAt.getTime() + RETENTION_MILLISECONDS).toISOString().slice(0, 10);
-}
 const MAXIMUM_DIRECTORY_FILES = 4_096;
-const BACKUP_ID = /^lbk_[a-f0-9]{24}$/u;
-
-function backupsRoot(repositoryRoot: string): string {
-  return resolve(resolveProjectPaths(repositoryRoot).data, "backups");
-}
 
 function hash(bytes: Uint8Array): string {
   return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
@@ -143,76 +77,10 @@ async function directoryDigest(path: string): Promise<string | null> {
   return hash(Buffer.from(files.join("\n")));
 }
 
-function within(root: string, path: string): boolean {
-  const relation = relative(root, path);
-  return relation !== "" && !relation.startsWith("..") && !relation.startsWith(sep);
-}
-
 /** A restore writes only inside the repository or the user's capability root. */
 function assertRestorable(repositoryRoot: string, path: string): void {
   if (!within(repositoryRoot, path) && !within(capabilityRoot(repositoryRoot, "user"), path))
     throw new CommandFailure("backup_invalid", "A backup names a path outside its repository.");
-}
-
-async function writeManifest(directory: string, manifest: BackupManifest): Promise<void> {
-  const path = resolve(directory, "manifest.json");
-  await writeFile(`${path}.next`, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
-  await rename(`${path}.next`, path);
-}
-
-async function readManifest(repositoryRoot: string, backupId: string): Promise<BackupManifest> {
-  if (!BACKUP_ID.test(backupId))
-    throw new CommandFailure("backup_invalid", "Name a backup by its lbk_ identifier.");
-  try {
-    const manifest = JSON.parse(
-      await readFile(resolve(backupsRoot(repositoryRoot), backupId, "manifest.json"), "utf8"),
-    ) as BackupManifest;
-    if (manifest.schemaVersion !== 1 || manifest.backupId !== backupId) throw new Error();
-    return manifest;
-  } catch {
-    throw new CommandFailure("backup_missing", `Backup ${backupId} does not exist here.`);
-  }
-}
-
-/**
- * Keeps the newest backups; only the newest moved tree of each effect stays on disk. A sealed
- * backup younger than the retention window is never pruned, because a notice announced its undo.
- */
-async function pruneBackups(repositoryRoot: string, now: Date): Promise<void> {
-  const root = backupsRoot(repositoryRoot);
-  const manifests: Array<{
-    id: string;
-    createdAt: string;
-    effect: string;
-    moved: boolean;
-    announced: boolean;
-  }> = [];
-  for (const id of await readdir(root).catch(() => [] as string[])) {
-    if (!BACKUP_ID.test(id)) continue;
-    try {
-      const manifest = await readManifest(repositoryRoot, id);
-      manifests.push({
-        id,
-        createdAt: manifest.createdAt,
-        effect: manifest.effect,
-        moved: manifest.entries.some((entry) => entry.kind === "moved_directory"),
-        announced:
-          manifest.state === "sealed" &&
-          now.getTime() - Date.parse(manifest.createdAt) < RETENTION_MILLISECONDS,
-      });
-    } catch {
-      // An unreadable backup is kept for inspection rather than deleted blindly.
-    }
-  }
-  manifests.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
-  const movedSeen = new Set<string>();
-  for (const [index, item] of manifests.entries()) {
-    const supersededTree = item.moved && movedSeen.has(item.effect);
-    if (item.moved) movedSeen.add(item.effect);
-    // A moved derived-state tree's notice says the next reset replaces it.
-    if (supersededTree || (index >= MAXIMUM_BACKUPS && !item.announced))
-      await rm(resolve(root, item.id), { recursive: true, force: true });
-  }
 }
 
 /**
@@ -296,6 +164,7 @@ export async function sealEffectBackup(
     state: "sealed",
     entries,
   });
+  await releaseSupersededDerivedState(repositoryRoot);
 }
 
 /**
@@ -310,6 +179,11 @@ export async function restoreEffectBackup(input: {
   const manifest = await readManifest(input.repositoryRoot, input.backupId);
   if (manifest.state === "restored")
     throw new CommandFailure("restore_conflict", `Backup ${input.backupId} was already restored.`);
+  if (manifest.entries.length === 0 && (manifest.releasedDerivedPaths ?? 0) > 0)
+    throw new CommandFailure(
+      "restore_conflict",
+      `Lervo has rewritten the derived state in backup ${input.backupId} since, so nothing was restored.`,
+    );
   const directory = resolve(backupsRoot(input.repositoryRoot), input.backupId);
   for (const entry of manifest.entries) {
     assertRestorable(input.repositoryRoot, entry.path);
@@ -353,6 +227,7 @@ export async function restoreEffectBackup(input: {
     effect: manifest.effect,
     restoredPaths: manifest.entries.length,
     layoutMoves: manifest.layoutMoves ?? [],
+    releasedDerivedPaths: manifest.releasedDerivedPaths ?? 0,
   };
 }
 

@@ -240,7 +240,7 @@ async function runRestore(
   io.stdout(
     json
       ? `${JSON.stringify({ schemaVersion: 1, operation: "effect_backup_restored", ...restored, ownerHold }, null, 2)}\n`
-      : `Restored backup ${restored.backupId} (${restored.effect}): ${restored.restoredPaths} path(s).${ownerHold ? ` Lervo does not merge the provider hooks again until ${repositoryReleaseCommand(repositoryRoot)}.` : ""}\n`,
+      : `Restored backup ${restored.backupId} (${restored.effect}): ${restored.restoredPaths} path(s).${restored.releasedDerivedPaths > 0 ? ` ${restored.releasedDerivedPaths} derived-state path(s) stay as they are, because Lervo has rewritten them since.` : ""}${ownerHold ? ` Lervo does not merge the provider hooks again until ${repositoryReleaseCommand(repositoryRoot)}.` : ""}\n`,
   );
   return 0;
 }
