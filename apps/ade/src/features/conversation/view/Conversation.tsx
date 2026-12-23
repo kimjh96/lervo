@@ -245,12 +245,10 @@ export function Conversation(props: {
             style={{ height: virtualizer.getTotalSize() }}
           >
             <EarlierFailureLine ref={earlier} window={window} onRetry={props.onRetryEarlier} />
-            {/* The mounted rows lie in one flow, moved to where the first of them starts, so each
-                keeps its place under the one before it in the frame that one changes height. */}
-            <div
-              className={styles.rows}
-              style={{ transform: `translateY(${String(rows[0]?.start ?? 0)}px)` }}
-            >
+            {/* The mounted rows lie in one flow that starts where the first of them does, so each
+                keeps its place under the one before it in the frame that one changes height. They
+                are placed by layout, never by a transform, which kept memory (`.list`). */}
+            <div className={styles.rows} style={{ insetBlockStart: rows[0]?.start ?? 0 }}>
               <ListPaces value={paces}>
                 {rows.map((row) => {
                   const item = shown[row.index];

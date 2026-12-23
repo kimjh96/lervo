@@ -17,6 +17,8 @@ const budgets = {
   idleHiddenCpuPercent: 0.1,
   firstPaintMs: 100,
   frameMaxMs: 50,
+  // "UI memory with that conversation open: at most 50 MB above idle", held while rows arrive.
+  busyGrowthMb: 50,
   deltaToPageP95Ms: 33,
   deltaToScreenP95Ms: 33 + PACE_MS,
   trailMaxMs: Math.round(PACE_MS + FRAME_MS),
@@ -53,6 +55,11 @@ export function verdicts(results) {
     ],
     ["First paint of 100,000 items", by.conversation?.firstPaintMs, budgets.firstPaintMs],
     ["Longest frame while scrolling", by.conversation?.frameMaxMs, budgets.frameMaxMs],
+    [
+      "Memory grown while rows arrive in 100,000 items (MB)",
+      by["busy-conversation"]?.memoryGrowthMb,
+      budgets.busyGrowthMb,
+    ],
     // The header, the log, and the reply card stand in the window, the log scrolls, and the card
     // takes typing; each miss counts once (`src/platform/measure/layout.ts`).
     [

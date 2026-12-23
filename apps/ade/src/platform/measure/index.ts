@@ -3,6 +3,7 @@
 // so it adds nothing to the start screen. It drives the app through the DOM, as a person would,
 // and never through a store, so it measures what a person waits for.
 
+import { busyConversation } from "./busy";
 import { captureScenes } from "./capture";
 import { chunkRestart } from "./chunk-restart";
 import { watchCovered } from "./covered";
@@ -286,6 +287,7 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
   "idle-lone-field-opaque": (host) => idle("lone-field-opaque", host),
   "idle-hidden": (host) => idle("hidden", host),
   conversation,
+  "busy-conversation": busyConversation,
   "long-conversation-light": () => longConversation("light"),
   "long-conversation-dark": () => longConversation("dark"),
   // The runner serves the scripted core without its provider, from the start or in place of one
