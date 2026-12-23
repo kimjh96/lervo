@@ -352,16 +352,16 @@ async fn a_start_records_a_failed_removal_beside_the_others_and_a_dropped_carry(
     assert!(prepared.is_ok());
     assert!(root.join("ses_1/sparse").is_file());
     assert!(!root.join("ses_b").exists());
-    let recorded = |event: &str, of: &str| {
+    let recorded = |event: &str, of: &str, reason: &str| {
         std::fs::read_to_string(&log)
             .unwrap_or_default()
             .lines()
-            .any(|line| line.contains(event) && line.contains(of))
+            .any(|line| [event, of, reason].iter().all(|part| line.contains(part)))
     };
     until("the start is recorded", || {
-        recorded("session.index_removed", "ses_b")
-            && recorded("session.index_remove_failed", "ses_a")
-            && recorded("session.carry_dropped", "ses_w")
+        recorded("session.index_removed", "ses_b", "index_cap")
+            && recorded("session.index_remove_failed", "ses_a", "PermissionDenied")
+            && recorded("session.carry_dropped", "ses_w", "waiting_bound")
     })
     .await;
 }

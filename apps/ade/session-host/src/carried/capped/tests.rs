@@ -131,3 +131,28 @@ fn past_the_bound_a_carry_whose_index_is_there_keeps_its_record_and_its_index() 
         Some("ses_only")
     );
 }
+
+/// A carry that stopped halfway leaves its items beside the index it was making.
+#[test]
+fn what_a_stopped_carry_left_is_kept_with_the_record_that_waits_for_it() {
+    for left in ["ses_later.carrying", "ses_later.replaced"] {
+        let root = tempfile::tempdir().unwrap();
+        index(root.path(), left, 100);
+        index(root.path(), "ses_9", 100);
+        resolve(root.path(), "ses_later", Some("ses_only")).unwrap();
+        oldest(root.path(), "ses_later");
+        for at in 0..=MAX_WAITING_CARRIES {
+            resolve(root.path(), &format!("ses_b{at}"), Some("ses_a")).unwrap();
+        }
+
+        let (indexes, carries) = capped(root.path(), 0, &[]);
+        assert_eq!(indexes, ["ses_9"], "{left}");
+        assert_eq!(carries.len(), 1, "{left}");
+        assert!(root.path().join(left).join("segment").is_file());
+        assert_eq!(
+            resolve(root.path(), "ses_later", None).unwrap().as_deref(),
+            Some("ses_only"),
+            "{left}"
+        );
+    }
+}

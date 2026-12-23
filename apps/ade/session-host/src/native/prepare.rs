@@ -93,7 +93,7 @@ pub(crate) fn prepare<D: StreamDecoder>(
         }
     }
     for (of, error) in &capped.indexes.failed {
-        let reason = error.kind().to_string();
+        let reason = format!("{:?}", error.kind());
         let fields = [
             ("session", Field::Code(of)),
             ("reason", Field::Code(&reason)),
