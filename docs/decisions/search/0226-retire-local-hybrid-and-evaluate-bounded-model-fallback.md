@@ -43,12 +43,12 @@ Any v2 experiment must pre-register a narrower evidence-gap trigger, preserve re
 
 ## Amendment (2026-12-23): the local projector translates nothing
 
-ADR-0225 and [ADR-0319](engines/0319-keep-lexical-v2-inactive-after-reviewed-real-use-gate.md) refused Korean-to-English aliases. On 2026-10-10 `packages/context/src/task-query-projection.ts` nevertheless gained a fixed table of 13 Korean patterns with English expansions, and its test asserted only the words in that table. The table is removed. The projector selects and bounds the caller's own words and adds none.
+ADR-0225 and [ADR-0319](engines/0319-keep-lexical-v2-inactive-after-reviewed-real-use-gate.md) refused Korean-to-English aliases. On 2026-10-10 `packages/context/src/task-query-projection.ts` nevertheless gained a fixed table of 13 Korean patterns with English expansions, and its test asserted only the words in that table. The table is removed because those decisions had already refused it. The projector selects and bounds the caller's own words and adds none.
 
 Measured once on 2026-12-23 on this Mac, with the product ranker over the current documents of argo, flemo, shiflo and lervo:
 
-- **Demand.** 1,224 `lervo knowledge query` calls were found in provider transcripts since 2026-12-16. Nine contained Korean, all in lervo, and all nine also carried English paths or identifiers. For each of the nine, the first 20 results were identical with and without the table.
-- **Labelled cases.** 24 cases, six per repository, were drawn with a fixed seed from cases whose governing documents are known, and Haru translated each into Korean. The table changes at most one case in either direction; the language changes far more:
+- **Demand.** 1,224 `lervo knowledge query` calls were found in provider transcripts since 2026-12-16. Nine contained Korean, all in lervo, and all nine also carried English paths or identifiers. None of the nine matched any of the 13 patterns, so the table never acted on them: this sample shows no real query that its removal makes worse, and it cannot measure the table's effect.
+- **Labelled cases.** 24 cases, six per repository, were drawn with a fixed seed from cases whose governing documents are known, and Haru translated each into Korean. The language changes the result far more than the table does:
 
 | Cases with an expected document | English | Korean with the table | Korean without it |
 | ------------------------------- | ------- | --------------------- | ----------------- |
@@ -57,7 +57,11 @@ Measured once on 2026-12-23 on this Mac, with the product ranker over the curren
 | Top 5, with target paths        | 11      | 7                     | 8                 |
 | Top 10, with target paths       | 16      | 11                    | 11                |
 
-The remaining Korean gap is the one ADR-0225 describes: the documents contain no Hangul, and lexical matching cannot express translation. It is not solved here, because agents already write their queries in English. A cross-language mechanism still needs observed demand and the gates above. The translations are one agent's, so the table shows the size of the gap, not a production rate.
+Only 6 of the 24 translations matched a pattern, so 6 is the denominator for the table's own effect. Of those six, an expected document was in the top 5 for 3 with the table and 2 without it by words only, and for 3 and 4 with target paths.
+
+The remaining Korean gap is the one ADR-0225 describes: lexical matching cannot express translation, and few documents contain Hangul. Of the tracked Markdown files, 24 of 438 in argo, 9 of 167 in flemo, 68 of 330 in shiflo and 20 of 2,085 in lervo do. The gap is not solved here. A cross-language mechanism still needs observed demand and the gates above.
+
+Limits: the demand count covers `lervo knowledge query` calls only. Managed runs pass a person's request to the same projector unchanged (`packages/repository-context/src/managed-search-context.ts`), and how many of those requests are Korean was not measured. The translations are one agent's, so the table shows the size of the gap, not a production rate.
 
 ## Verification
 
