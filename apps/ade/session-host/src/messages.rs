@@ -297,12 +297,13 @@ pub fn application_result(request: &Identifier, result: Map<String, Value>) -> H
     })
 }
 
+/// A page of a running session whose items hold every change up to `through_sequence`.
 pub fn page(
     request: &Identifier,
     session: &Identifier,
     items: Vec<ConversationItem>,
-    has_earlier: bool,
-    has_later: bool,
+    (has_earlier, has_later): (bool, bool),
+    through_sequence: u64,
 ) -> HostMessage {
     HostMessage::from(ConversationPageMessage {
         has_earlier,
@@ -312,6 +313,7 @@ pub fn page(
         request_id: request.clone(),
         session_id: session.clone(),
         stored: None,
+        through_sequence: Some(through_sequence),
     })
 }
 
@@ -332,6 +334,7 @@ pub fn stored_page(
         request_id: request.clone(),
         session_id: session.clone(),
         stored: Some(true),
+        through_sequence: None,
     })
 }
 

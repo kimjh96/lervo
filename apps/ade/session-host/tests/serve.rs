@@ -1524,17 +1524,27 @@ async fn runs_a_native_session_and_pages_its_stored_conversation() {
 
     let (mut deltas, mut completed, mut statuses) = (String::new(), Vec::new(), Vec::new());
     let mut sent = None;
+    let mut newest = 0;
     while completed.len() < 2 || statuses.last() != Some(&SessionStatusMessageStatus::Idle) {
         match client.next_message().await {
             HostMessage::SessionSentMessage(acknowledged) => sent = Some(acknowledged),
-            HostMessage::ConversationDeltaMessage(delta) => deltas.push_str(&delta.append),
-            HostMessage::ConversationAppendedMessage(appended) => completed.extend(
-                appended
-                    .items
-                    .into_iter()
-                    .filter(|item| !format!("{item:?}").contains("Streaming")),
-            ),
-            HostMessage::SessionStatusMessage(status) => statuses.push(status.status),
+            HostMessage::ConversationDeltaMessage(delta) => {
+                newest = delta.sequence.0.get();
+                deltas.push_str(&delta.append);
+            }
+            HostMessage::ConversationAppendedMessage(appended) => {
+                newest = appended.sequence.0.get();
+                completed.extend(
+                    appended
+                        .items
+                        .into_iter()
+                        .filter(|item| !format!("{item:?}").contains("Streaming")),
+                );
+            }
+            HostMessage::SessionStatusMessage(status) => {
+                newest = status.sequence.0.get();
+                statuses.push(status.status);
+            }
             other => panic!("unexpected {other:?}"),
         }
     }
@@ -1563,6 +1573,8 @@ async fn runs_a_native_session_and_pages_its_stored_conversation() {
     assert!(!page.has_earlier && !page.has_later);
     // A running session's page is live, never marked stored.
     assert_eq!(page.stored, None);
+    // It names the newest change it holds, so a client skips the ones it received and keeps later ones.
+    assert_eq!(page.through_sequence, Some(newest));
     assert!(layout.indexes.join("ses_native").exists());
 
     again

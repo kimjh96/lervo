@@ -210,6 +210,13 @@ export const conversationPageMessageSchema = {
      * session must open before it streams. Absent from a running session's page.
      */
     stored: { type: "boolean" },
+    /**
+     * The session's newest sequence when the session host read the request: the items hold every
+     * change up to it and none after it. The page is sent later than it is read, so changes on
+     * either side of it can arrive first. 0 before the session's first change. Absent from a
+     * stored page, whose session changes nothing, and from session hosts older than this field.
+     */
+    throughSequence: { type: "integer", minimum: 0 },
   },
 } as const;
 

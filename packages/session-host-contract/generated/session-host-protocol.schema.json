@@ -1331,6 +1331,10 @@
         },
         "stored": {
           "type": "boolean"
+        },
+        "throughSequence": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },

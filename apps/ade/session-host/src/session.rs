@@ -168,6 +168,11 @@ impl Fanout {
         self.sequences.advance()
     }
 
+    /// The sequence of the session's newest change, or 0 before its first.
+    pub(crate) fn sequence(&self) -> u64 {
+        self.sequences.last()
+    }
+
     /// The last sequence sent, for messages that repeat state to one subscriber.
     pub(crate) fn last_sequence(&self) -> NonZeroU64 {
         NonZeroU64::new(self.sequences.last()).unwrap_or(NonZeroU64::MIN)
