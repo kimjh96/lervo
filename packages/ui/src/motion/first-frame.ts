@@ -1,5 +1,4 @@
 import { animate, letGoOfEnded, motionsOf, rememberMotions } from "./ended";
-import { reducedMotion } from "./reduced-motion";
 
 /**
  * Every motion starts on the frame that first shows it (ADE motion, "Coming and going"). WebKit
@@ -120,18 +119,14 @@ export function startMotionsOnTheirFrame(page: Document): () => void {
 
 /**
  * Starts a script's motion on an element, as `element.animate` does, on the frame that first shows
- * it. Under reduced motion it ends at once, so no script motion moves (ADE motion, principle 9).
+ * it. Under reduced motion it ends at once, as every motion `animate` makes does.
  */
 export function startMotion(
   element: Element,
   keyframes: Keyframe[] | PropertyIndexedKeyframes,
   options: KeyframeAnimationOptions,
 ): Animation {
-  const animation = animate(
-    element,
-    keyframes,
-    reducedMotion() ? { ...options, duration: 0 } : options,
-  );
+  const animation = animate(element, keyframes, options);
   startOnItsFrame(animation);
   return animation;
 }

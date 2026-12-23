@@ -1,3 +1,5 @@
+import { reducedMotion } from "./reduced-motion";
+
 /**
  * A motion that is over is let go, with the element it moved (ADE motion, "Coming and going").
  *
@@ -56,13 +58,19 @@ export function motionsOf(of: Document | Element, options?: GetAnimationsOptions
   return motions;
 }
 
-/** Makes a motion as `element.animate` does. A motion a person sees goes through `startMotion`. */
+/**
+ * Makes a motion as `element.animate` does. Under reduced motion it ends at once, so no script
+ * motion moves (ADE motion, principle 9). A motion a person sees goes through `startMotion`.
+ */
 export function animate(
   element: Element,
   keyframes: Keyframe[] | PropertyIndexedKeyframes,
   options: KeyframeAnimationOptions,
 ): Animation {
-  const animation = element.animate(keyframes, options);
+  const animation = element.animate(
+    keyframes,
+    reducedMotion() ? { ...options, duration: 0 } : options,
+  );
   meet(animation);
   return animation;
 }
