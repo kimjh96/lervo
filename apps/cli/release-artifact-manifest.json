@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.105.4",
+    "version": "0.105.5",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -579,8 +579,8 @@
       },
       {
         "path": "dist/repository-runtime-validator-event.cjs",
-        "size": 297592,
-        "sha256": "sha256:2b4675900accfa732a3779fb00009e3b50a805d74f57cf22b89bd8bbe72a7847"
+        "size": 309742,
+        "sha256": "sha256:984f2620de2fd50eb4e51b8ec701da549b78db58b44731d71ab65b388679d546"
       },
       {
         "path": "dist/repository-runtime-validator-eventReaderCapabilities.cjs",
@@ -594,8 +594,8 @@
       },
       {
         "path": "dist/repository-runtime-validator-eventWriterCoordinate.cjs",
-        "size": 928360,
-        "sha256": "sha256:739fa7c306fbc76a8d865301afbb7e6ca04d5808d8f9b1ed6c5d90505f1fabe5"
+        "size": 968590,
+        "sha256": "sha256:06d8605531a9684fa50cd8454094018b23eb66760bddb5df6f43ae6245035dbf"
       },
       {
         "path": "dist/repository-runtime-validator-executionEnvironmentProfile.cjs",
@@ -659,8 +659,8 @@
       },
       {
         "path": "dist/repository-runtime-validator-knowledgeDeliveryRecordedEventPayload.cjs",
-        "size": 32898,
-        "sha256": "sha256:067ba65b087288a0b9c888a599d666b820befa9fcb22df223f27ee4d66082464"
+        "size": 38326,
+        "sha256": "sha256:3d6a34509eb924c9504b6dc33bfeaab587f94b8401ed201d4835cb7f34539024"
       },
       {
         "path": "dist/repository-runtime-validator-knowledgeInstructionCandidateCapturedEventPayload.cjs",
@@ -1289,13 +1289,13 @@
       },
       {
         "path": "dist/repository-runtime-validator-tracePageReport.cjs",
-        "size": 354190,
-        "sha256": "sha256:6eb24eed0466d3cee16b81b37b0555c0e517d8206a8896d3d8ef84cad8c4d616"
+        "size": 367542,
+        "sha256": "sha256:32ac5bc5d3325d23a10c951c568b9aafb0710d7dfb6a1877b694b10c90c7d1a0"
       },
       {
         "path": "dist/repository-runtime-validator-traceReport.cjs",
-        "size": 478931,
-        "sha256": "sha256:928d91c6b18ae6253649acb1810d5d06d66263bc0f3589921a2770501d6bed41"
+        "size": 492285,
+        "sha256": "sha256:31b84d5704c36b50752127610785dd46703694c177c9e141a67a1f432144cd9a"
       },
       {
         "path": "dist/repository-runtime-validator-verificationCompletedEventPayload.cjs",
@@ -1354,13 +1354,13 @@
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 14668191,
-        "sha256": "sha256:94aaa3fab01a2ab440b8a251c174bc9b94e354b8083f5ea6b7f884dc0e068f53"
+        "size": 14768248,
+        "sha256": "sha256:f822b4a5a3f5a54491cf922443e2b36f5aa1e66961edeed20856a0664d74952e"
       },
       {
         "path": "dist/repository-runtime.json",
         "size": 48340,
-        "sha256": "sha256:e5d6dc2010494463285f19fb3db9a92ce3d7595faae4fde76d8333de814e2c3d"
+        "sha256": "sha256:b56de4181d4c91df0dc6dd33e4343250bbe947be9691c2b4b8e3bb9798e06991"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
@@ -1369,12 +1369,12 @@
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 2491448,
-        "sha256": "sha256:8118f80db2a72d0960f52a38bac597f7ad6f8d04605f678feaffaf8f30cf410e"
+        "size": 2507454,
+        "sha256": "sha256:3c9078c856273adac349ab047bb8a3d18425b23e8a5c1dea2a574d9923a66db5"
       }
     ],
     "fileCount": 246,
-    "contentDigest": "sha256:d00996b3231910fcf0560fa13268023ab35d87437c4c5714f11e775385fc178d"
+    "contentDigest": "sha256:94fcfcb3a7d92424037b0e09b60f26840876be921fc8c7a79f8cc63dcbe99949"
   },
   "dependencies": {
     "portable": [
@@ -1487,5 +1487,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:9700c46a4e9b9e7530592fa79000d4ad65e02dadb2a9e9e83f03132cc7aad0e8"
+  "artifactDigest": "sha256:44c6e16f6e26d6f6eea49569037a9bdb232dcae0133aab46851380d8823f212a"
 }

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_406cfa152cec9207284023ee"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge lint no longer fails because a document was deleted after the last knowledge refresh; it reports the leftover concept as due for refresh and still fails when a stage loses a document."

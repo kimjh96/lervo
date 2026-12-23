@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_aac916d54c9a8250820ad22a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep conversations listed when the launch-record file is damaged: every record that still reads is taken back, the damaged file is kept (at most 8), and an attention item names it."
