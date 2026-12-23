@@ -1,6 +1,6 @@
 import type { CreateProcessProviderOptions } from "@lervo/repository-knowledge-compiler";
 import { noCapabilityJsonInvocationStrategy } from "./no-capability-json-strategy.js";
-import { providerCliIdentityCurrent } from "./provider-cli-identity.js";
+import { providerCliAnswerHash, providerCliIdentityCurrent } from "./provider-cli-identity.js";
 import { recordWorkerProviderSelection } from "./provider-cli-selection.js";
 import {
   admittedBackgroundContext,
@@ -16,7 +16,7 @@ export function backgroundProviderOptions(
   | "strategy"
   | "executable"
   | "environment"
-  | "identityHash"
+  | "answerHash"
   | "beforeCall"
   | "onCall"
   | "model"
@@ -32,7 +32,7 @@ export function backgroundProviderOptions(
     strategy: noCapabilityJsonInvocationStrategy(identity.provider),
     executable: identity.executable,
     environment: identity.environment,
-    identityHash: identity.identityHash,
+    answerHash: providerCliAnswerHash(identity),
     beforeCall: async () => {
       if (!(await providerCliIdentityCurrent(identity))) {
         // Abandon the batch even if readmission succeeds. The next turn builds a new descriptor.
