@@ -1,7 +1,10 @@
 // The detached worker that records turns which ended without a Stop hook (event schema 12). A hook
 // wrote a settlement request; this records `terminal.turn.observed` with the turn's `ending` and
 // `completionResult: not_checked`, its repository change, its skill assessment, and its governance check.
-import { turnEndingEventSchemaVersion } from "@lervo/event-contract";
+import {
+  turnEndingEventSchemaVersion,
+  turnKnowledgeLinkEventSchemaVersion,
+} from "@lervo/event-contract";
 import type { RepositorySnapshot } from "@lervo/orchestrator";
 import { openProjectStorage, type ProjectStorage } from "@lervo/project-storage";
 import {
@@ -27,6 +30,7 @@ import {
   settledTurnChangedPaths,
 } from "./terminal-settled-turn-governance.js";
 import { preparedTurnExpectationFromContext } from "./terminal-turn-observation.js";
+import { writableTurnKnowledgeLink } from "./terminal-turn-knowledge-link.js";
 import {
   listTerminalTurnSettlements,
   removeTerminalTurnSettlement,
@@ -86,28 +90,15 @@ async function settleTurn(
   const changed = beforeRevision !== afterRevision;
   const finalWorkstream = await verifiedCurrentWorkstream(storage, executionRoot);
   const occurredAt = now.toISOString();
-  // A linked worktree's branch changes are not the repository's (ADR-0633).
-  const change =
-    !linked &&
-    changed &&
-    before !== null &&
-    after !== null &&
-    (storage.writableEventSchemaVersion ?? 1) >= 3
-      ? await planRepositoryChangeInRepository({
-          repositoryRoot: root,
-          projectId: storage.manifest.projectId,
-          sourceKind: "terminal_turn",
-          sourceEventId: eventId,
-          before,
-          after,
-          occurredAt,
-        })
-      : null;
-  if (change !== null) {
-    const stored = await storage.artifacts.put(change.manifestContent);
-    if (stored.contentHash !== change.payload.sourceManifest.contentHash)
-      throw new Error("The repository change manifest differs from its stored artifact.");
-  }
+  const change = await storedRepositoryChange({
+    root,
+    storage,
+    linked,
+    eventId,
+    before,
+    after,
+    occurredAt,
+  });
   const admission = await readRepositoryKnowledgeJobAdmission(root);
   const coordinates = {
     runId: context.runId,
@@ -131,48 +122,55 @@ async function settleTurn(
       : null;
   if (owedCheck !== null) await keepOwedCheck(owedCheck);
   const binding = expectation.workspaceBinding;
+  const knowledgeLink = writableTurnKnowledgeLink(
+    request.knowledgeLink ?? null,
+    storage.writableEventSchemaVersion ?? 1,
+  );
   storage.events.transact((transaction) => {
-    transaction.append({
-      ...terminalEventDraft({
-        eventId,
-        projectId: storage.manifest.projectId,
-        coordinates,
-        provider: request.provider,
-        type: "terminal.turn.observed",
-        occurredAt,
-        payload: {
-          observationId: `tobs_${sha256(eventId).slice("sha256:".length, "sha256:".length + 32)}`,
-          contextEventId: context.eventId,
-          referenceEventIds: [],
-          referenceCount: 0,
-          selectedCount: selected.length,
-          pathMentionCount: 0,
-          // No Stop hook passed the turn's last message, so nothing it cited is observed.
-          referenceTelemetry: "unavailable",
-          lifecycleStatus: lifecycle.status,
-          completionResult: "not_checked",
-          ending: request.ending,
-          repositoryRevisionBefore: beforeRevision,
-          repositoryRevisionAfter: afterRevision,
-          repositoryChanged: changed,
-          finalWorkstreamId: finalWorkstream?.workstreamId ?? null,
-          finalWorkstreamRevision: finalWorkstream?.revision ?? null,
-          finalWorkstreamSnapshotHash:
-            finalWorkstream === null ? null : sha256(`${canonicalJson(finalWorkstream)}\n`),
-          providerSessionDigest: coordinates.providerSessionDigest,
-          providerTurnDigest: coordinates.providerTurnDigest,
-          workspaceExecutionKind: binding?.executionKind ?? null,
-          workspaceId: binding?.workspaceId ?? null,
-          workspaceGeneration: binding?.workspaceGeneration ?? null,
-          workspaceRevision: binding?.workspaceRevision ?? null,
-          assignmentId: binding?.assignmentId ?? null,
-          leaseGeneration: binding?.leaseGeneration ?? null,
-          writerSessionId: binding?.writerSessionId ?? null,
-          workspaceCheckpointEventId: null,
-        },
-      }),
-      schemaVersion: turnEndingEventSchemaVersion,
+    const draft = terminalEventDraft({
+      eventId,
+      projectId: storage.manifest.projectId,
+      coordinates,
+      provider: request.provider,
+      type: "terminal.turn.observed",
+      occurredAt,
+      payload: {
+        observationId: `tobs_${sha256(eventId).slice("sha256:".length, "sha256:".length + 32)}`,
+        contextEventId: context.eventId,
+        referenceEventIds: [],
+        referenceCount: 0,
+        selectedCount: selected.length,
+        pathMentionCount: 0,
+        // No Stop hook passed the turn's last message, so nothing it cited is observed.
+        referenceTelemetry: "unavailable",
+        lifecycleStatus: lifecycle.status,
+        completionResult: "not_checked",
+        ending: request.ending,
+        repositoryRevisionBefore: beforeRevision,
+        repositoryRevisionAfter: afterRevision,
+        repositoryChanged: changed,
+        finalWorkstreamId: finalWorkstream?.workstreamId ?? null,
+        finalWorkstreamRevision: finalWorkstream?.revision ?? null,
+        finalWorkstreamSnapshotHash:
+          finalWorkstream === null ? null : sha256(`${canonicalJson(finalWorkstream)}\n`),
+        providerSessionDigest: coordinates.providerSessionDigest,
+        providerTurnDigest: coordinates.providerTurnDigest,
+        workspaceExecutionKind: binding?.executionKind ?? null,
+        workspaceId: binding?.workspaceId ?? null,
+        workspaceGeneration: binding?.workspaceGeneration ?? null,
+        workspaceRevision: binding?.workspaceRevision ?? null,
+        assignmentId: binding?.assignmentId ?? null,
+        leaseGeneration: binding?.leaseGeneration ?? null,
+        writerSessionId: binding?.writerSessionId ?? null,
+        workspaceCheckpointEventId: null,
+        ...(knowledgeLink === null ? {} : { knowledgeLink }),
+      },
     });
+    transaction.append(
+      knowledgeLink === null
+        ? { ...draft, schemaVersion: turnEndingEventSchemaVersion }
+        : { ...draft, schemaVersion: turnKnowledgeLinkEventSchemaVersion },
+    );
     if (change !== null)
       appendTerminalRepositoryChange(transaction, {
         projectId: storage.manifest.projectId,
@@ -199,6 +197,42 @@ async function settleTurn(
   if (owedCheck !== null)
     await recordSettledTurnGovernance({ root, storage, request, context, ...owedCheck });
   return true;
+}
+
+/** The turn's repository change with its manifest stored, or null when it has none to record. */
+async function storedRepositoryChange(input: {
+  root: string;
+  storage: ProjectStorage;
+  /** A linked worktree's branch changes are not the repository's (ADR-0633). */
+  linked: boolean;
+  eventId: string;
+  before: RepositorySnapshot | null;
+  after: RepositorySnapshot | null;
+  occurredAt: string;
+}) {
+  const { root, storage, linked, eventId, before, after, occurredAt } = input;
+  if (
+    linked ||
+    before === null ||
+    after === null ||
+    before.revision === after.revision ||
+    (storage.writableEventSchemaVersion ?? 1) < 3
+  )
+    return null;
+  const change = await planRepositoryChangeInRepository({
+    repositoryRoot: root,
+    projectId: storage.manifest.projectId,
+    sourceKind: "terminal_turn",
+    sourceEventId: eventId,
+    before,
+    after,
+    occurredAt,
+  });
+  if (change === null) return null;
+  const stored = await storage.artifacts.put(change.manifestContent);
+  if (stored.contentHash !== change.payload.sourceManifest.contentHash)
+    throw new Error("The repository change manifest differs from its stored artifact.");
+  return change;
 }
 
 /** A turn whose end the worker captures itself ended, for its check, at that capture. */

@@ -199,6 +199,20 @@ it.each([
   expect(found.unsettledDeliveries).toBe(counted.length);
 });
 
+it.each([
+  { name: "with nothing after it", events: [delivered(11, 12, "start", start)], counted: [] },
+  {
+    name: "with a call of the turn after it",
+    events: [delivered(11, 12, "start", start), delivered(12, 13, "call", call)],
+    counted: ["a", "b"],
+  },
+])("places a session start $name in a turn no Stop ended", ({ events, counted }) => {
+  const window = turn({ stoppedAt: null });
+  expect(
+    scanTurnRuleUse(store(events).storage, [window], observable).get("evt_turn")!.deliveredRuleIds,
+  ).toEqual(counted.map(rule));
+});
+
 it("runs to the newest record when no prompt followed", () => {
   const { storage } = store([
     delivered(11, 10, "at-prompt", { loadedRuleIds: [rule("a")] }),

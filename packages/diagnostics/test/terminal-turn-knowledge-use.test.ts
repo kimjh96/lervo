@@ -30,11 +30,16 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
+const withoutUndefined = (payload: Record<string, unknown>) =>
+  Object.fromEntries(Object.entries(payload).filter(([, value]) => value !== undefined));
+
 /** One turn's report, whose Stops carry `stops` in order (undefined: a Stop with no link). */
 async function knowledgeUse(
   stops: (ReturnType<typeof link> | undefined)[],
   ruleUse?: TerminalRuleUseReader,
   later: { at: string; session: string }[] = [],
+  /** What every turn record holds instead of a Stop's fields; undefined leaves a field out. */
+  ending: Record<string, unknown> = {},
 ) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-turn-knowledge-use-"));
   roots.push(root);
@@ -78,7 +83,7 @@ async function knowledgeUse(
         eventId: `evt_turn_0123456${index}`,
         type: "terminal.turn.observed",
         occurredAt: `2026-12-22T00:0${index + 1}:00.000Z`,
-        payload: {
+        payload: withoutUndefined({
           observationId: `tobs_turn_0123456${index}`,
           contextEventId,
           referenceEventIds: [],
@@ -95,7 +100,8 @@ async function knowledgeUse(
           providerSessionDigest: hash("d"),
           providerTurnDigest: null,
           ...(knowledgeLink === undefined ? {} : { knowledgeLink }),
-        },
+          ...ending,
+        }),
       }),
     );
     later.forEach(({ at, session }, index) =>
@@ -194,6 +200,30 @@ describe("a turn's rules", () => {
     expect(read.mock.calls).toEqual([
       [[{ ...window, before: "2026-12-22T00:20:00.000Z" }]],
       [[{ ...window, before: null }]],
+    ]);
+  });
+
+  it("have no Stop in a turn another ending closed, and end at a cached-base prompt", async () => {
+    const read = vi.fn(recorded({}));
+    const later = [{ at: "20", session: hash("d") }];
+    const ended = { completionResult: "not_checked" };
+    await knowledgeUse([link(4)], read, later, { ...ended, ending: "session_start" });
+    await knowledgeUse([link(4)], read, later, {
+      ...ended,
+      ending: "next_prompt",
+      lifecycleStatus: "not_inspected",
+      repositoryObservation: "unobserved",
+      repositoryUnobservedReason: "cached_base_boundary",
+      repositoryRevisionBefore: undefined,
+      repositoryRevisionAfter: undefined,
+      repositoryChanged: undefined,
+      finalWorkstreamId: undefined,
+      finalWorkstreamRevision: undefined,
+      finalWorkstreamSnapshotHash: undefined,
+    });
+    expect(read.mock.calls.map(([[window]]) => [window!.stoppedAt, window!.before])).toEqual([
+      [null, "2026-12-22T00:20:00.000Z"],
+      [null, "2026-12-22T00:01:00.000Z"],
     ]);
   });
 });
