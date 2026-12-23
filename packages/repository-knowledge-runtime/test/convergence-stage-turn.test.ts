@@ -18,22 +18,22 @@ function turn(options: { admitted?: boolean; contended?: boolean } = {}) {
 it("does not charge the work before the first stage to the stage budget (ADR-0893)", async () => {
   const f = turn();
   f.pass(CONVERGENCE_STAGE_WORK_MILLISECONDS * 10);
-  expect(await f.stageAdmitted()).toBe(true);
+  expect(await f.stageAdmitted("assessment")).toBe(true);
   expect(await f.shouldYield()).toBe(false);
 });
 
 it("yields once the stages themselves used the budget, counted from the first", async () => {
   const f = turn();
-  await f.stageAdmitted();
+  await f.stageAdmitted("assessment");
   f.pass(CONVERGENCE_STAGE_WORK_MILLISECONDS - 1);
   expect(await f.shouldYield()).toBe(false);
-  await f.stageAdmitted();
+  await f.stageAdmitted("assessment");
   f.pass(1);
   expect(await f.shouldYield()).toBe(true);
 });
 
 it("yields to a waiting repository at once and passes a refused admission through", async () => {
   const f = turn({ admitted: false, contended: true });
-  expect(await f.stageAdmitted()).toBe(false);
+  expect(await f.stageAdmitted("assessment")).toBe(false);
   expect(await f.shouldYield()).toBe(true);
 });

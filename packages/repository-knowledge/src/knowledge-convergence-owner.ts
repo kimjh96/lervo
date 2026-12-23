@@ -103,18 +103,23 @@ interface OwnerInput {
   host: KnowledgeConvergenceHost;
   now?: () => Date;
   maximumStages?: number;
+  /** ADR-0574: asked between any two stages. When it returns true, this cycle runs no further one. */
+  shouldStop?: () => boolean | Promise<boolean>;
   /**
-   * ADR-0485: asked between stages. When it returns true, this cycle stops after the stages it
-   * already ran, so another repository waiting for the host's full-cycle admission takes its turn.
+   * ADR-0485: asked before a stage this cycle already ran, that is, before it starts another round.
+   * When it returns true, the cycle ends there, so another repository waiting for the host's
+   * full-cycle admission takes its turn. A round is not cut short: its earlier stages are bound to
+   * the repository's present bytes, and the next change would discard them.
    */
   shouldYield?: () => boolean | Promise<boolean>;
   /**
    * ADR-0752: asked before every stage, the first included. When it returns false, the cycle
    * ends without claiming the next stage, which stays queued for a later cycle. The resident
    * passes whether its turn still has a provider call, so a stage never settles as waiting on
-   * capacity that earlier work of the same turn spent.
+   * capacity that earlier work of the same turn spent. `stage` is null when it is not known which
+   * stage the next delivery holds.
    */
-  stageAdmitted?: () => boolean | Promise<boolean>;
+  stageAdmitted?: (stage: KnowledgeConvergenceStage | null) => boolean | Promise<boolean>;
   /**
    * ADR-0667: whether an obligation opened in this cycle uses the digest-referenced form.
    * Absent means the reviewed `CONVERGENCE_DIGEST_REFERENCES_WRITABLE`.
@@ -155,9 +160,9 @@ export async function processKnowledgeConvergence(
   });
   await resumeDependencies(input, now(), replay, baseline.sourceSnapshotHash);
   reconcileKnowledgeConvergenceOutbox(input.events, replay(), now().toISOString());
-  let stages = 0;
-  while (stages < (input.maximumStages ?? 8)) {
-    if (await stopsBeforeStage(input, stages)) break;
+  const ran: KnowledgeConvergenceStage[] = [];
+  while (ran.length < (input.maximumStages ?? 8)) {
+    if (await stopsBeforeStage(input, ran, nextStage(replay()))) break;
     const [delivery] = input.events.claim({
       workerId: input.workerId,
       destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
@@ -171,7 +176,6 @@ export async function processKnowledgeConvergence(
       (item) => item.baseline.payload.obligationId === delivery.event.payload.obligationId,
     );
     if (clearsEndedObligation(input, delivery, now)) continue;
-    stages++;
     if (row === undefined)
       throw new Error("The convergence continuation has no canonical baseline.");
     if ((row.latest ?? row.baseline).eventId !== delivery.event.eventId)
@@ -180,6 +184,7 @@ export async function processKnowledgeConvergence(
       delivery.event.type === "repository.knowledge.baseline.requested"
         ? "assessment"
         : (delivery.event.payload as { stage: KnowledgeConvergenceStage }).stage;
+    ran.push(stage);
     // ADR-0600: a requeued stage counts the attempts its queued record carried forward.
     const attempts = delivery.attemptCount + carriedAttempts(delivery.event);
     scoped.enterStage(stage);
@@ -336,10 +341,30 @@ function clearsEndedObligation(
   return true;
 }
 
-/** ADR-0485 yields only between stages; ADR-0752 admits every stage, the first included. */
-async function stopsBeforeStage(input: OwnerInput, stages: number): Promise<boolean> {
-  if (stages > 0 && (await input.shouldYield?.()) === true) return true;
-  return (await input.stageAdmitted?.()) === false;
+/** The stage the next delivery holds, or null when no obligation or more than one has one queued. */
+function nextStage(
+  rows: readonly KnowledgeConvergenceProjection[],
+): KnowledgeConvergenceStage | null {
+  const queued = rows.filter(
+    (row) => row.outcome === null && (row.latest === null || row.latest.payload.state === "queued"),
+  );
+  if (queued.length !== 1) return null;
+  return queued[0]!.latest?.payload.stage ?? "assessment";
+}
+
+/**
+ * An upgrade stops the cycle between any two stages; ADR-0485 gives way only before another round,
+ * and also when the next stage is unknown; ADR-0752 admits every stage, the first included.
+ */
+async function stopsBeforeStage(
+  input: OwnerInput,
+  ran: readonly KnowledgeConvergenceStage[],
+  next: KnowledgeConvergenceStage | null,
+): Promise<boolean> {
+  if (ran.length > 0 && (await input.shouldStop?.()) === true) return true;
+  const startsRound = ran.length > 0 && (next === null || ran.includes(next));
+  if (startsRound && (await input.shouldYield?.()) === true) return true;
+  return (await input.stageAdmitted?.(next)) === false;
 }
 
 /** Read-only status never creates a baseline, a provider call or document effect. */
