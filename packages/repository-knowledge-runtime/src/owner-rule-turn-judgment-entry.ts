@@ -9,8 +9,16 @@ import {
   type OwnerRuleTurnResult,
 } from "@lervo/repository-knowledge";
 
-/** A `pending` entry older than this was left by a handler the provider ended. */
-export const TURN_JUDGMENT_PENDING_MS = 60_000;
+/**
+ * How long after its `Stop` started a judgment whose answer is already out may run (ADR-0907).
+ * Of 15 turns the handler's limit had cut, the slowest took 76 seconds when given the time.
+ */
+export const TURN_JUDGMENT_PARKED_LIMIT_MS = 90_000;
+/**
+ * A `pending` entry older than this was left by a process that ended. It is longer than any
+ * judgment runs, so the resident never judges a turn whose own judgment still does.
+ */
+export const TURN_JUDGMENT_PENDING_MS = TURN_JUDGMENT_PARKED_LIMIT_MS + 30_000;
 /** An entry still `unchecked` this long after its turn is never judged. */
 export const TURN_JUDGMENT_UNJUDGED_MS = 24 * 60 * 60 * 1000;
 

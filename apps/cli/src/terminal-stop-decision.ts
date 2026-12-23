@@ -214,6 +214,7 @@ async function judgmentAtReenteredStop(
       lastAssistantMessage: input.lastAssistantMessage ?? null,
       ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
       startedAt,
+      answerWaits: io.answer === undefined,
     },
     { ...defaultTurnJudgmentStopPorts, openAsk },
   );

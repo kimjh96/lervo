@@ -5,6 +5,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 /** What the judgment did, in order. */
 const steps: string[] = [];
+/** Whether each judgment was told its answer waits for it, which sets its time (ADR-0907). */
+const answerWaits: unknown[] = [];
 let call: { promise: Promise<void>; resolve: () => void };
 let reentered = false;
 /** Whether the judgment finds no earlier turn to hold, as when the session has none (ADR-0845). */
@@ -12,12 +14,13 @@ let nothingEarlier = false;
 
 /** A judgment as turn-judgment-stop.ts runs it: reads, then its provider calls, then a reason. */
 async function judge(
-  _input: unknown,
+  input: { answerWaits: boolean },
   ports: { openAsk: (...args: never[]) => Promise<unknown> },
   holdsNothing?: () => void,
 ) {
   await new Promise((done) => setTimeout(done, 30));
   steps.push("read");
+  answerWaits.push(input.answerWaits);
   if (nothingEarlier && holdsNothing !== undefined) {
     holdsNothing();
     // The judgment goes on and records its own turn's break with no hold.
@@ -108,6 +111,7 @@ await import("../src/terminal-first-stop.js");
 
 beforeEach(() => {
   steps.length = 0;
+  answerWaits.length = 0;
   nothingEarlier = false;
   let resolve!: () => void;
   call = { promise: new Promise<void>((done) => (resolve = done)), resolve };
@@ -167,11 +171,26 @@ it("answers a Stop after a block in the same turn before its judgment reads or c
   // The judgment still runs, parked, and the drain waits for its reads only.
   expect(await within(answer.drain!())).toBe(true);
   expect(steps).toEqual(["read", "opened"]);
+  expect(answerWaits).toEqual([false]);
   expect(parkedTerminalWork()).toEqual(["turn_judgment"]);
   call.resolve();
   await vi.waitFor(() => expect(steps).toEqual(["read", "opened", "judged"]));
   await Promise.resolve();
   expect(parkedTerminalWork()).toEqual([]);
+});
+
+it("keeps an in-process Stop after a block waiting for its judgment, on the handler's time", async () => {
+  const { answerReenteredStop } = await import("../src/terminal-stop-decision.js");
+  call.resolve();
+  await answerReenteredStop(
+    { providerSessionId: "judged-session" },
+    "claude",
+    { cwd: "/repository", stdout: () => {}, stderr: () => {} },
+    performance.now(),
+    (async () => async () => null) as never,
+  );
+  expect(steps).toEqual(["read", "judged"]);
+  expect(answerWaits).toEqual([true]);
 });
 
 it("answers a first Stop with no earlier turn to hold before its judgment's provider calls end", async () => {

@@ -1,9 +1,9 @@
 // ADR-0738, "The turn end judges the turn": at a turn's first `Stop`, Lervo judges what the turn
 // said and did against the owner rules it selected, beside the other turn-end checks. The entry is
-// written `pending` before the first call; the calls take the time the handler has left; a
-// confirmed violation keeps the turn open once. A `Stop` judges only its own turn: the session's
-// earlier unchecked turns are the resident's (ADR-0796), and what it confirms there the next `Stop`
-// holds (ADR-0753) unless the session's next tool call already sent it back (ADR-0854). The second
+// written `pending` before the first call; the calls take the time the handler has left, or the
+// parked limit once the answer is out (turn-judgment-time.ts); a confirmed violation keeps the turn
+// open once. A `Stop` judges only its own turn: the session's earlier unchecked turns are the
+// resident's (ADR-0796), and what it confirms there the next `Stop` holds (ADR-0753) unless the session's next tool call already sent it back (ADR-0854). The second
 // `Stop` judges what the turn wrote after its first, and records it without holding the turn again.
 // Every confirmed violation no hold names goes to the session's send-back record, whatever its
 // rule. Lervo's own failure never holds a turn.
@@ -16,7 +16,6 @@ import {
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 
-import { TERMINAL_STOP_RUN_LIMIT_MS } from "./terminal-hook-budget.js";
 import {
   languageRules,
   recordAndHold,
@@ -33,31 +32,20 @@ import {
   sendBackRecorded,
   sessionSendBacks,
 } from "./turn-judgment-send-back.js";
+import {
+  judgmentDeadline,
+  judgmentRecordDeadline,
+  TURN_JUDGMENT_MINIMUM_MS,
+  type TurnJudgmentTime,
+} from "./turn-judgment-time.js";
 
-/** Claude Code ends a `Stop` handler at 30 seconds (ADR-0738, "Budget from the time left"). */
-const PROVIDER_STOP_LIMIT_MS = 30_000;
-/**
- * When the handler is ended: the provider's limit, or sooner for a served `Stop`, whose context
- * server ends its process once the `Stop` runs past its run limit (ADR-0784).
- */
-export const TURN_JUDGMENT_HANDLER_LIMIT_MS = Math.min(
-  PROVIDER_STOP_LIMIT_MS,
-  TERMINAL_STOP_RUN_LIMIT_MS,
-);
-/** What the hook keeps for its answer after the calls. */
-export const TURN_JUDGMENT_MARGIN_MS = 3_000;
-/** Below this much time left, no call is made and the turn is `unchecked` (`budget`). */
-export const TURN_JUDGMENT_MINIMUM_MS = 8_000;
-
-export interface TurnJudgmentStopInput {
+export interface TurnJudgmentStopInput extends TurnJudgmentTime {
   evidenceRoot: string;
   executionRoot: string;
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
   lastAssistantMessage: string | null;
   transcriptPath?: string;
-  /** When the hook started, on the `performance.now()` clock. */
-  startedAt: number;
 }
 
 export interface TurnIdentity {
@@ -146,7 +134,7 @@ const uncheckedEntry = (
 ): TurnJudgmentEntry => ({ ...entry, status: "unchecked", reason, updatedAt: now.toISOString() });
 
 /**
- * Writes entries within what the hook has left: the turn keys written, or null when the record
+ * Writes entries within what the judgment has left: the turn keys written, or null when the record
  * could not be written. `only`, `readAs`, and `shape` are `writeTurnJudgments`'s.
  */
 export async function record(
@@ -161,7 +149,7 @@ export async function record(
   } = {},
 ): Promise<readonly string[] | null> {
   const { waitMs, ...guard } = options;
-  const left = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - 1_000 - ports.clock();
+  const left = judgmentRecordDeadline(input) - ports.clock();
   try {
     return await ports.writeRecord(input.evidenceRoot, entries, {
       now: ports.now(),
@@ -218,7 +206,6 @@ export async function judgeWholeTurn(
   hold: boolean,
   holdsNothing?: () => void,
 ): Promise<string | null> {
-  const deadline = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - TURN_JUDGMENT_MARGIN_MS;
   const now = ports.now();
   const turn = await identify(input, ports, now);
   // No first `Stop` closes a prompt as it closes a marker, so another `Stop` of the same prompt
@@ -230,7 +217,7 @@ export async function judgeWholeTurn(
       return null;
   }
   const entry = pendingEntry(input, turn, now);
-  const left = deadline - ports.clock();
+  const left = judgmentDeadline(input) - ports.clock();
   if (left < TURN_JUDGMENT_MINIMUM_MS) {
     if (!(await record(input, ports, [uncheckedEntry(entry, "budget", now)])))
       await noteUnrecorded(input, ports, turn, now);
@@ -254,11 +241,14 @@ export async function judgeWholeTurn(
   // (ADR-0770).
   const candidates = hold ? unheldCandidates(held.entries, turn, now) : [];
   let holds = hold;
+  // The time the judgment has from here on: more once the answer is out (ADR-0907).
+  let timed = input;
   // Whether an earlier turn is left to hold is known before the rules are read when no candidate
   // exists, and once they are read otherwise (ADR-0845).
   const answerWhenNothingHeld = (earlierToHold: number) => {
     if (!holds || earlierToHold > 0 || holdsNothing === undefined) return;
     holds = false;
+    timed = { ...input, answerWaits: false };
     holdsNothing();
   };
   answerWhenNothingHeld(candidates.length);
@@ -288,7 +278,7 @@ export async function judgeWholeTurn(
     sessionSendBacks(input, ports),
   ]);
   if (rules === null) {
-    await record(input, ports, [uncheckedEntry(entry, "rules_unreadable", ports.now())]);
+    await record(timed, ports, [uncheckedEntry(entry, "rules_unreadable", ports.now())]);
     return null;
   }
   addPromiseRequirement(rules.byId, work);
@@ -302,7 +292,7 @@ export async function judgeWholeTurn(
     ...promiseJudged(rules.selected, work, true),
     read,
   };
-  const bound = await ports.openAsk(input.provider, deadline);
+  const bound = await ports.openAsk(input.provider, judgmentDeadline(timed));
   const ask = recordedJudgmentAsk({
     root: input.evidenceRoot,
     ask: bound.ask,
@@ -320,7 +310,7 @@ export async function judgeWholeTurn(
   let written = false;
   const reason = await recordAndHold(
     async (entries, guard) => {
-      const keys = await record(input, ports, entries, guard);
+      const keys = await record(timed, ports, entries, guard);
       written = keys?.includes(own.turnKey) === true;
       return keys;
     },
