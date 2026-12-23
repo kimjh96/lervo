@@ -14,7 +14,8 @@ export interface ConvergenceRuntimeContext extends UpgradePreemptionSource {
   };
   provider: "codex" | "claude";
   executable?: string;
-  providerCliIdentityHash?: string;
+  /** Binds a stored answer to its author; admission uses `providerCliIdentity`. */
+  providerCliAnswerHash?: string;
   providerCliIdentity?: import("./provider-cli-identity.js").ProviderCliIdentity;
   admissionDirectory?: string;
   signal: AbortSignal;
