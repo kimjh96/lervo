@@ -1,0 +1,38 @@
+# ADR-0896: Keep a failed check as the lesson of the agent that pushed it
+
+Status: `proposed`
+Decision date: 2026-12-23
+Amends: [ADR-0895](0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md) (failed checks were left out), [ADR-0700](../../../coordination/work-records/0700-call-agents-only-when-work-changes.md) (what may read GitHub)
+Related: [ADR-0885](0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md), [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [agent memory capture](../../../../specifications/knowledge/knowledge-store/agent-memory-capture.md#what-a-failed-check-said), pli_768641c0b8dc74c18d2df540
+
+## Context
+
+A pull request check that fails says what was wrong and where. The agent that pushed the commit fixes it, and nothing keeps it: the next session edits the same file without knowing. ADR-0895 counted 373 failed workflow runs on 88 branches from 2026-12-15 to 12-22 and left them out, since Lervo had no reader for them. That count is of runs, not of lessons: it includes runs that only repeat another run's failure, runs a later attempt passed, and branches no agent pushed.
+
+## Decision
+
+1. **A push is queued, not watched.** When a turn ends, Lervo already looks at the commits it pushed. It now also queues each of them with the agent and the branch. A push that cannot be queued keeps the turn's marker, so the next turn end tries again.
+2. **A commit is read once its checks are settled.** That is when a later push replaced it, the default branch holds it, or a day passed, and never within ten minutes of the push. The knowledge resident reads it in the background, at most four commits a cycle.
+3. **Only a failure that stood counts.** A cancelled or skipped run judged nothing. A failure that a later run of the same check passed is left out. A run is of the same check when the same workflow ran the same job, in any attempt or for any event. Two checks that only share a name are not, and when the workflow is unknown the failure stays.
+4. **A report is not a cause.** A check that ran no job, only posted a result, is left out when a job failed. A job that started after another job of its group failed, and that names no file of the change, is named in that job's lesson. One that started after a cancelled job of its attempt ended, names no file, and followed no failure teaches nothing: it repeats the cancellation. When its reason could not be read, whether it names a file is unknown, so it stays, as unread.
+5. **The lesson is in the check's own words:** its name, the commit, and the end of its reason. It is on the files that the reason names, among those the change or the next push touched, and on those the next push touched. When the reason names none and the next push left the change's files alone, it is on the whole change. A file neither touched is not used, because a log also names the tools it ran.
+6. **It is delivered as a review's reason is,** before an edit of its files: after what a review sent back, and before other memory.
+7. **GitHub is behind a port** (`CheckForge`: the runs of a commit, and the reason of one run). One adapter runs `gh`. The rest names no forge. A read that fails gives a fixed code, never what `gh` printed: `forge_unsupported`, `forge_tool_missing`, `forge_signed_out`, `forge_refused` (the account may not see the repository), `forge_rate_limited`, `forge_gone` (such as deleted logs), `forge_rejected` (any other refused request), or `forge_unanswered`.
+8. **Unread is said.** While a commit's checks cannot be read, the step counts as failed and `agent_memory_step_failed` shows it. The commit is tried again after an hour, and given up, with a count, after seven days or past 256 waiting commits. When no remote is on a GitHub host `gh` knows (`forge_unsupported`), the waiting commits are let go with a count, and the step does not fail.
+
+**What this keeps of ADR-0700.** No agent is called, no record moves, and nothing waits for a check. A check that fails later is still new work. Only a lesson is written.
+
+## Consequences
+
+- A host where `gh` is not signed in shows `forge_signed_out` after an agent pushes there, even for a repository that is not on GitHub: `gh` asks for the sign-in before it looks at the remote.
+- `gh` gives the same answer for a repository on another forge and for one on a GitHub Enterprise host it is not signed in to. Lervo does not guess from the host name, so it lets the commits of both go, and their failed checks give no lesson. After `gh auth login` for that host, later pushes are read; the commits let go are not.
+- A real failure that names no file is lost when its job started after a cancelled job of the same attempt. Its commit shows only the cancellation, and nothing in the runs tells the two apart.
+- A test that broke outside the change and its fix is named in the lesson's text, not in its files.
+- A job that only followed another keeps its name in the lesson, not its reason.
+- A merge conflict names no file, so its lesson is on the files, or the directories, of the whole change.
+- Knowing the workflow and the attempt costs one more GitHub read for a commit with a failure, and one for each failing workflow run that was run again. Sixteen real failed commits took 1.1 to 24.0 seconds each to list on 2026-12-23, three at a time; the slowest had 334 runs. One of them went unanswered once and was read the next time.
+- Of those sixteen, twelve had failed only after a cancellation and give no lesson; the other four give five lessons.
+
+## Verification
+
+Tests cover the queue and its bounds, when a commit is due, reruns, namesakes, cancelled runs, reports and followers, the files of a lesson, the `gh` adapter, the resident's step with its unread failure, and the order before an edit. How many failed checks become lessons over seven days, and whether the same failure returns less, is measured on the installed build; until then it is unknown.
