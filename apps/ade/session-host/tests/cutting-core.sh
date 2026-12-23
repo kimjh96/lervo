@@ -5,11 +5,14 @@
 # reads to `provider.log`.
 # "joining" never answers a `room.join`, and "slow" never a `decoder.send`. "silent" never answers a `turns.report`. "full" gives the
 # provider more than its pipe holds, and the provider reads nothing. "knows" sends the turn until
-# it was reported as written. Anything else answers at once.
+# it was reported as written. "next" gives a second turn once the first was written, and its
+# provider ends the first turn once the file `go` is there. Anything else answers at once.
 directory=$(dirname "$0")
 mode=$(cat "$directory/mode")
 turn='{"deliveryId":"wrk_cut_1","workspaceId":"wsp_1","agentId":"agt_arin","sessionId":null,"text":"Review the fix."}'
 reader="while read line; do printf '%s\\\\n' \\\"\$line\\\" >> $directory/provider.log; done"
+# The first turn runs until `go` is there; the provider says its number with each line it reads.
+[ "$mode" = next ] && reader="while read line; do printf '%s %s\\\\n' \\\"\$line\\\" \$\$ >> $directory/provider.log; while [ ! -e $directory/go ]; do sleep 0.1; done; echo done; done"
 [ "$mode" = full ] && reader="sleep 600"
 while IFS= read -r line; do
   printf '%s\n' "$line" >> "$directory/core.log"
@@ -24,6 +27,10 @@ while IFS= read -r line; do
     turns.watch)
       printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id"
       # One that knows a turn was written gives it out no more.
+      if [ "$mode" = next ] && grep -q '"outcome":"written"' "$directory/core.log"; then
+        grep '"outcome":"written"' "$directory/core.log" | grep -q wrk_cut_2 && continue
+        turn=$(printf '%s' "$turn" | sed 's/wrk_cut_1/wrk_cut_2/')
+      fi
       if [ "$mode" = knows ] && grep -q '"outcome":"written"' "$directory/core.log"; then continue; fi
       printf '{"kind":"core.turns","deliveries":[%s]}\n' "$turn" ;;
     turns.report)
@@ -34,6 +41,10 @@ while IFS= read -r line; do
         full) printf '{"kind":"decoder.decoded","id":%s,"events":[],"input":"%s"}\n' "$id" "$(head -c 400000 /dev/zero | tr '\0' 'A')" ;;
         *) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"status","event":"turn_started"}],"input":"dHVybgo="}\n' "$id" ;;
       esac ;;
+    decoder.output)
+      events=
+      [ "$mode" = next ] && events='{"kind":"status","event":"turn_finished"}'
+      printf '{"kind":"decoder.decoded","id":%s,"events":[%s]}\n' "$id" "$events" ;;
     session.exited) printf '{"kind":"core.result","id":%s,"result":{"status":"recorded"}}\n' "$id" ;;
     *) printf '{"kind":"decoder.decoded","id":%s,"events":[]}\n' "$id" ;;
   esac
