@@ -43,6 +43,9 @@ importers:
       globals:
         specifier: 17.11.0
         version: 17.11.0
+      ignore:
+        specifier: 7.0.6
+        version: 7.0.6
       npm:
         specifier: 11.18.0
         version: 11.18.0
