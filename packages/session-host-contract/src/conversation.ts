@@ -162,6 +162,12 @@ export const conversationRangeMessageSchema = {
     direction: { enum: ["before", "after"] },
     anchorItemId: identifierSchema,
     limit: { type: "integer", minimum: 1, maximum: 200 },
+    /**
+     * True for a client that knows `throughSequence`, so a running session's page names it. An
+     * older client ends its connection on a page with a field it does not know, so only a client
+     * that asks receives it.
+     */
+    withSequence: { type: "boolean" },
   },
 } as const;
 
@@ -213,8 +219,9 @@ export const conversationPageMessageSchema = {
     /**
      * The session's newest sequence when the session host read the request: the items hold every
      * change up to it and none after it. The page is sent later than it is read, so changes on
-     * either side of it can arrive first. 0 before the session's first change. Absent from a
-     * stored page, whose session changes nothing, and from session hosts older than this field.
+     * either side of it can arrive first. 0 before the session's first change. Only a page whose
+     * request asked `withSequence` names it; a stored page, whose session changes nothing, never
+     * does.
      */
     throughSequence: { type: "integer", minimum: 0 },
   },

@@ -25,6 +25,11 @@ export class PageReader {
   constructor(
     private readonly client: SessionHost,
     /**
+     * Whether the session host reached now knows `withSequence`. An older one ends the connection
+     * on a request with a field it does not know.
+     */
+    private readonly namesSequence: () => boolean,
+    /**
      * Runs as a page arrives, before the reader's owner applies it. An owner that holds streamed
      * text back for a frame lets it go here: the page holds that text too.
      */
@@ -47,6 +52,7 @@ export class PageReader {
         direction: side === "after" ? "after" : "before",
         limit: PAGE_ITEMS,
         ...(anchor === undefined ? {} : { anchorItemId: anchor }),
+        ...(this.namesSequence() ? { withSequence: true } : {}),
       });
       if (answer.kind !== "conversation.page") throw new RequestFailure("range_invalid");
       this.arriving();

@@ -3,7 +3,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { useIntl } from "react-intl";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
-import { type HostFeature, useHostKnows } from "../../connection";
+import { type HostFeature, useAskHostKnows, useHostKnows } from "../../connection";
 import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
 import { backedWorkReader } from "../model/backed-work";
 import { ConversationController } from "../model/controller";
@@ -62,6 +62,7 @@ export function WorkspaceConversation(props: {
   const baseNotice = props.baseNotice ?? null;
   const hireFailure = props.hireFailure ?? null;
   const coordinationFailure = props.coordinationFailure ?? null;
+  const pagesNameSequence = useAskHostKnows("pageSequence");
   const source = useMemo(
     () =>
       workspaceId === null || sessionId === null
@@ -70,11 +71,12 @@ export function WorkspaceConversation(props: {
             workspaceId,
             sessionId,
             reopenNatively,
+            pagesNameSequence,
             running: isRunning(useWorkspaceStore.getState().statuses[sessionId]),
             ...(firstMessage === undefined ? {} : { firstMessage }),
             ...(firstImages === undefined ? {} : { firstImages }),
           }),
-    [host, workspaceId, sessionId, firstMessage, firstImages, reopenNatively],
+    [host, workspaceId, sessionId, firstMessage, firstImages, reopenNatively, pagesNameSequence],
   );
   const commands = useApplicationCommands();
   const room = useRoom({ host, commands, workspaceId, sessionId });

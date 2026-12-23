@@ -46,8 +46,10 @@ export class RoomMembers {
      * keeping its provider running. An older session host keeps it running while the lane shows.
      */
     private readonly follows = false,
+    /** Whether the session host reached now can name a page's sequence. */
+    pagesNameSequence: () => boolean = () => false,
   ) {
-    this.pages = new PageReader(client);
+    this.pages = new PageReader(client, pagesNameSequence);
     useRoomStore.setState({ leadAgentId, members: {}, unrouted: null });
     this.unsubscribe.push(
       this.client.onMessage((message) => this.receive(message)),

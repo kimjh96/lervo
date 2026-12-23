@@ -42,6 +42,8 @@ export interface SessionTarget {
    * session that runs after all, so a stale report costs nothing more.
    */
   readonly running?: boolean;
+  /** Whether the session host reached now can name a page's sequence; without it, none is asked. */
+  readonly pagesNameSequence?: () => boolean;
 }
 
 /** The windows of conversations closed recently, shared by every controller. */
@@ -96,7 +98,8 @@ export class ConversationController implements ConversationSource {
         return { window, grownAt: Object.fromEntries(arrived) };
       });
     }, nextFrame);
-    this.pages = new PageReader(client, () => this.deltas.release());
+    const namesSequence = target.pagesNameSequence ?? (() => false);
+    this.pages = new PageReader(client, namesSequence, () => this.deltas.release());
   }
 
   /**

@@ -88,7 +88,7 @@ A session host serving from another state directory has its own lock, so the loc
 - A client records the last sequence it applied. After a reconnection, `session.attach` with `afterSequence` makes the session host send what the client missed, then the current status:
   - for the CLI conversation, the scrollback after that sequence that it still holds;
   - for the native conversation, the item that is still streaming, if any. The client loads the items it missed with `conversation.range` after its last item. Clients keep items by `itemId`, so an item that arrives twice replaces itself.
-- **A page and the changes around it.** The session host reads a `conversation.page` at one moment and sends it later, so changes made before and after that read can both arrive first. A running session's page therefore names `throughSequence`, the session's newest sequence when it was read, or 0 before its first change. The items hold every change up to it and none after it. The interface applies to the page the changes it heard during the read whose `sequence` is greater, and skips the others, so streamed text is neither shown twice nor lost. A stored page carries no `throughSequence`, because its session changes nothing. An older session host sends none either: the interface then takes the page to hold everything that arrived before it, and text sent in that short moment stays missing until its item completes. An older interface ignores the field.
+- **A page and the changes around it.** The session host reads a `conversation.page` at one moment and sends it later, so changes made before and after that read can both arrive first. A client that sends `withSequence: true` in `conversation.range` therefore gets a running session's page with `throughSequence`, the session's newest sequence when it was read, or 0 before its first change. The items hold every change up to it and none after it. The interface applies to the page the changes it heard during the read whose `sequence` is greater, and skips the others, so streamed text is neither shown twice nor lost. A stored page carries no `throughSequence`, because its session changes nothing. Both sides end the connection on a message with a field they do not know, so neither field crosses to an older one. Session hosts before 0.27.14 refuse `withSequence`, so the interface sends it only to a session host from that release, and an older interface never asks, so its pages carry no `throughSequence`. Without the sequence, the interface takes the page to hold everything that arrived before it, and text sent in that short moment stays missing until its item completes.
 - `session.open` returns the workspace's running session, with its terminal channel, when the session runs in the requested mode or no mode is named. When it runs in the other mode, the session host stops it, waits up to 5 seconds for the provider to exit, and asks the core for a launch in the requested mode. For a provider that resumes, that launch continues the same session. Only then does it ask the core, so one provider process serves each workspace.
 - `session.attach` with `follows: true` subscribes a client that shows the session beside the one it attends, as a room shows its agents' lanes. It receives the same messages, but it does not keep a resting session's provider running ([Lervo ADE sessions](ade-sessions.md), "Idle sessions"). Session hosts before 0.22.0 refuse the field, so the interface sends it only to a session host from that release.
 - `session.stop` asks the session to end its provider. A session that has not ended 8 seconds later has its provider ended without it, as a session host that shuts down does: the session may be waiting for the core to read its output, which a loaded core answers late, and a stop waited behind that (pli_fb018db9).
@@ -117,7 +117,7 @@ A session host serving from another state directory has its own lock, so the loc
 | `session.answer`      | Answers an agent's question with choices by its `questionId`; `session.sent` or `request.failed` answers it.                                      |
 | `session.resize`      | Sets the CLI conversation's terminal size.                                                                                                        |
 | `session.stop`        | Stops the agent session.                                                                                                                          |
-| `conversation.range`  | Requests older or newer conversation items, at most 200 per request.                                                                              |
+| `conversation.range`  | Requests older or newer conversation items, at most 200 per request; `withSequence` asks the page to name its newest change.                      |
 
 A session host from before `session.interrupt` closes the connection on it, so the interface sends it only to a session host at least as new as itself, and only while the core advertises `decoder.interrupt` ([core link](ade-core-link.md)). `session.answer` follows the same rule with `decoder.questions` ([Lervo ADE sessions](ade-sessions.md), "Questions").
 
@@ -125,23 +125,23 @@ The interface never names a path or a launch descriptor. `workspace.start` and `
 
 ## Messages from the session host
 
-| Message                   | Purpose                                                                                                          |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `welcome`, `rejected`     | Answer `hello`.                                                                                                  |
-| `application.result`      | Returns the result of an application command.                                                                    |
-| `request.failed`          | Reports that a request failed, with a code and parameters.                                                       |
-| `session.opened`          | Confirms a session, its conversation mode, and its terminal channel.                                             |
-| `image.data`              | The bytes of an image, as Base64, answering `image.read`.                                                        |
-| `message.text`            | The whole of a message of the owner's, answering `message.read`.                                                 |
-| `message.checked`         | What became of the message: `written`, `returned`, `unknown`, or `absent`.                                       |
-| `session.sent`            | Confirms that the text of a `session.send` reached the provider.                                                 |
-| `session.interrupted`     | Confirms that the turn a `session.interrupt` stopped ended, or that no turn ran.                                 |
-| `session.status`          | Reports `starting`, `working`, `needs_user`, `idle`, or `ended`, with `activity` and `background` when observed. |
-| `conversation.appended`   | Appends live conversation items, or replaces an item with the same `itemId`.                                     |
-| `conversation.delta`      | Appends streamed text to one conversation item.                                                                  |
-| `conversation.page`       | Answers `conversation.range`; `throughSequence` names its newest change, `stored` a stopped session's page.      |
-| `session.resync_required` | Tells a client that fell behind to attach again.                                                                 |
-| `notice`                  | Reports a condition that is notice-only, such as `provider_login_unavailable`.                                   |
+| Message                   | Purpose                                                                                                                |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `welcome`, `rejected`     | Answer `hello`.                                                                                                        |
+| `application.result`      | Returns the result of an application command.                                                                          |
+| `request.failed`          | Reports that a request failed, with a code and parameters.                                                             |
+| `session.opened`          | Confirms a session, its conversation mode, and its terminal channel.                                                   |
+| `image.data`              | The bytes of an image, as Base64, answering `image.read`.                                                              |
+| `message.text`            | The whole of a message of the owner's, answering `message.read`.                                                       |
+| `message.checked`         | What became of the message: `written`, `returned`, `unknown`, or `absent`.                                             |
+| `session.sent`            | Confirms that the text of a `session.send` reached the provider.                                                       |
+| `session.interrupted`     | Confirms that the turn a `session.interrupt` stopped ended, or that no turn ran.                                       |
+| `session.status`          | Reports `starting`, `working`, `needs_user`, `idle`, or `ended`, with `activity` and `background` when observed.       |
+| `conversation.appended`   | Appends live conversation items, or replaces an item with the same `itemId`.                                           |
+| `conversation.delta`      | Appends streamed text to one conversation item.                                                                        |
+| `conversation.page`       | Answers `conversation.range`; `throughSequence` names its newest change when asked, `stored` a stopped session's page. |
+| `session.resync_required` | Tells a client that fell behind to attach again.                                                                       |
+| `notice`                  | Reports a condition that is notice-only, such as `provider_login_unavailable`.                                         |
 
 A `notice` also carries states that a `sessions.watch` connection follows: `core_unreachable` with the boolean `unreachable` and, while it is true, the code `reason` when the last failure named one, such as `core_program_not_found` ([turns the core starts](ade-core-link/turns-the-core-starts.md)), `core_outdated` ("Restarting for an outdated resident core") and `lists_changed` (below).
 

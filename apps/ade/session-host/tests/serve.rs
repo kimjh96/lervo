@@ -1573,8 +1573,18 @@ async fn runs_a_native_session_and_pages_its_stored_conversation() {
     assert!(!page.has_earlier && !page.has_later);
     // A running session's page is live, never marked stored.
     assert_eq!(page.stored, None);
+    // An older client ends its connection on a field it does not know, so without its ask the page
+    // carries none.
+    let unasked = serde_json::to_value(&page).unwrap();
+    assert!(unasked.get("throughSequence").is_none(), "{unasked}");
+    again
+        .send(json!({"kind": "conversation.range", "requestId": "req_asks", "sessionId": "ses_native", "direction": "before", "limit": 50, "withSequence": true}))
+        .await;
+    let HostMessage::ConversationPageMessage(asked) = again.next_message().await else {
+        panic!("expected conversation.page")
+    };
     // It names the newest change it holds, so a client skips the ones it received and keeps later ones.
-    assert_eq!(page.through_sequence, Some(newest));
+    assert_eq!(asked.through_sequence, Some(newest));
     assert!(layout.indexes.join("ses_native").exists());
 
     again

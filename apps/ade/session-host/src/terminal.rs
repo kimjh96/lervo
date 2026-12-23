@@ -178,7 +178,7 @@ impl Terminal {
                 self.fanout.session(),
                 Vec::new(),
                 (false, false),
-                self.fanout.sequence(),
+                range.with_sequence.then(|| self.fanout.sequence()),
             )),
             // After the end, input and resizes have no process to reach.
             // A terminal conversation is never a room: agents join only the native one.

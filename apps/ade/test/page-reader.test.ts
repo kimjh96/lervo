@@ -54,6 +54,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 /** A session host whose pages wait until a test answers them. */
 function host() {
   const waiting: ((page: ConversationPageMessage) => void)[] = [];
+  const asked: ClientMessage[] = [];
   const listeners = new Set<(message: HostMessage) => void>();
   const client = {
     connection: "connected",
@@ -61,7 +62,9 @@ function host() {
     send: async () => undefined,
     request: (message: ClientMessage) =>
       new Promise((resolve) => {
-        if (message.kind === "conversation.range") waiting.push(resolve);
+        if (message.kind !== "conversation.range") return;
+        asked.push(message);
+        waiting.push(resolve);
       }),
     onMessage: (listener: (message: HostMessage) => void) => {
       listeners.add(listener);
@@ -71,6 +74,7 @@ function host() {
   } as unknown as SessionHost;
   return {
     client,
+    asked,
     say: (message: HostMessage) => {
       for (const listener of listeners) listener(message);
     },
@@ -88,7 +92,7 @@ describe("a page read while its session goes on", () => {
     heard: Parameters<PageReader["hear"]>[0][],
   ): Promise<ConversationPageMessage> {
     const { client, answer } = host();
-    const reader = new PageReader(client);
+    const reader = new PageReader(client, () => true);
     const reading = reader.read(SESSION, "latest");
     for (const message of heard) reader.hear(message);
     answer(answered);
@@ -132,9 +136,23 @@ describe("a page read while its session goes on", () => {
     expect(texts((await read(page(growing), [delta(9, "el")])).items)).toEqual(["Hel"]);
   });
 
+  it("asks for the sequence only while the session host reached knows the field", async () => {
+    const { client, asked, answer } = host();
+    let knows = false;
+    const reader = new PageReader(client, () => knows);
+    for (const next of [true, false]) {
+      const reading = reader.read(SESSION, "latest");
+      answer(page([]));
+      await reading;
+      knows = next;
+    }
+    expect(asked[0]).not.toHaveProperty("withSequence");
+    expect(asked[1]).toMatchObject({ withSequence: true });
+  });
+
   it("keeps nothing it heard between reads", async () => {
     const { client, answer } = host();
-    const reader = new PageReader(client);
+    const reader = new PageReader(client, () => true);
     reader.hear(delta(6, "lo"));
     const reading = reader.read(SESSION, "latest");
     answer(page([item(2, "Hel", "streaming")], { throughSequence: 5 }));
@@ -160,13 +178,14 @@ describe("a conversation opened while its reply grows", () => {
         };
         const controller = new ConversationController(
           session.client,
-          { workspaceId: "wsp_1", sessionId: SESSION },
+          { workspaceId: "wsp_1", sessionId: SESSION, pagesNameSequence: () => true },
           (run) => frames.push(run),
           new RecentWindows(),
         );
         close = () => controller.close();
         const opening = controller.open();
         await settle();
+        expect(session.asked).toMatchObject([{ withSequence: true }]);
         for (const message of heard) session.say(message);
         if (frame === "before") runFrames();
         session.answer(
@@ -190,9 +209,10 @@ describe("a conversation opened while its reply grows", () => {
 describe("a joined agent's lane opened while its reply grows", () => {
   it("shows text sent after the page was read, and no text twice", async () => {
     const session = host();
-    const room = new RoomMembers(session.client, "agt_lead", true);
+    const room = new RoomMembers(session.client, "agt_lead", true, () => true);
     room.follow({ agentId: "agt_1", sessionId: SESSION });
     await settle();
+    expect(session.asked).toMatchObject([{ withSequence: true }]);
     session.say(delta(2, "el"));
     session.say(delta(3, "lo"));
     session.answer(page([item(2, "Hel", "streaming")], { throughSequence: 2 }));
