@@ -6,7 +6,7 @@ Amends: [ADR-0452 open collaboration](0452-open-collaboration-by-default-with-au
 Amended by: [ADR-0591](../distribution/0591-accept-the-previous-followers-upgrade-arguments.md), [ADR-0858](../knowledge/semantics/canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (an approved batch integrates, and only its `needs_review` sources regenerate and park)
 Amended by: [ADR-0610](../knowledge/maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md), [ADR-0631](../knowledge/documents/links/0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md)
 Amended by: [ADR-0909](../knowledge/documents/freshness/0909-apply-freshness-edits-in-the-store-view-beside-queued-convergence.md) (user-owned edits in a store view are cross-checked and proposed)
-Amended by: [ADR-0916](../operations/storage/0916-release-derived-state-copies-no-undo-can-use.md) (a backup gives up derived-state copies that no undo can use)
+Amended by: [ADR-0916](../operations/storage/0916-store-a-backup-copy-as-its-difference-from-what-the-effect-wrote.md) (a backup stores a large copy as its difference from what the effect wrote)
 Related: [ADR-0453 principal mandate](../coordination/conversations/agent-organization/0453-act-for-the-owner-through-a-principal-mandate.md), [ADR-0560 core hardening](0560-remove-unused-subsystems-to-harden-the-core.md)
 
 ## Context

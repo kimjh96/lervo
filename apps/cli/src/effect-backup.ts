@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { chmod, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 
@@ -7,16 +7,19 @@ import { capabilityRoot } from "@lervo/capabilities";
 import { CommandFailure } from "./command-error-output.js";
 import {
   backupsRoot,
+  bytesHash,
   readManifest,
+  readPreimage,
   within,
   writeManifest,
   type BackedUpLayoutMove,
   type BackupEntry,
   type EffectBackupKind,
 } from "./effect-backup-manifest.js";
-import { pruneBackups, releaseSupersededDerivedState } from "./effect-backup-retention.js";
+import { pruneBackups } from "./effect-backup-retention.js";
 
 export type { BackedUpLayoutMove } from "./effect-backup-manifest.js";
+export { compactEffectBackups, type UncompactedBackup } from "./effect-backup-compaction.js";
 export { effectBackupKeptUntil } from "./effect-backup-retention.js";
 
 export interface EffectBackup {
@@ -30,22 +33,16 @@ export interface EffectBackupRestore {
   restoredPaths: number;
   /** The layout moves the restore undid; empty for any other effect. */
   layoutMoves: BackedUpLayoutMove[];
-  /** Derived-state paths left as they are, because Lervo has rewritten them since (ADR-0916). */
-  releasedDerivedPaths: number;
 }
 
 const MAXIMUM_DIRECTORY_FILES = 4_096;
-
-function hash(bytes: Uint8Array): string {
-  return `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-}
 
 async function fileHash(path: string): Promise<string | null> {
   try {
     const stats = await lstat(path);
     if (!stats.isFile())
       throw new CommandFailure("backup_unsafe", "A backed-up path is not a file.");
-    return hash(await readFile(path));
+    return bytesHash(await readFile(path));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
@@ -62,7 +59,9 @@ async function directoryDigest(path: string): Promise<string | null> {
       const child = resolve(current, entry.name);
       if (entry.isDirectory()) await visit(child);
       else if (entry.isFile())
-        files.push(`${relative(path, child).split(sep).join("/")}\0${hash(await readFile(child))}`);
+        files.push(
+          `${relative(path, child).split(sep).join("/")}\0${bytesHash(await readFile(child))}`,
+        );
       else throw new CommandFailure("backup_unsafe", "A backed-up directory holds a special file.");
       if (files.length > MAXIMUM_DIRECTORY_FILES)
         throw new CommandFailure("backup_unsafe", "A backed-up directory exceeds its file bound.");
@@ -74,7 +73,7 @@ async function directoryDigest(path: string): Promise<string | null> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
   }
-  return hash(Buffer.from(files.join("\n")));
+  return bytesHash(Buffer.from(files.join("\n")));
 }
 
 /** A restore writes only inside the repository or the user's capability root. */
@@ -164,12 +163,12 @@ export async function sealEffectBackup(
     state: "sealed",
     entries,
   });
-  await releaseSupersededDerivedState(repositoryRoot);
 }
 
 /**
  * Restores a backup. Every file and created directory must still hold what the effect wrote, or
- * the restore fails with `restore_conflict` and changes nothing. A moved derived-state tree
+ * the restore fails with `restore_conflict` and changes nothing. A damaged copy fails it with
+ * `backup_damaged`, before the first write. A moved derived-state tree
  * replaces the current derived state, which is rebuildable.
  */
 export async function restoreEffectBackup(input: {
@@ -179,11 +178,6 @@ export async function restoreEffectBackup(input: {
   const manifest = await readManifest(input.repositoryRoot, input.backupId);
   if (manifest.state === "restored")
     throw new CommandFailure("restore_conflict", `Backup ${input.backupId} was already restored.`);
-  if (manifest.entries.length === 0 && (manifest.releasedDerivedPaths ?? 0) > 0)
-    throw new CommandFailure(
-      "restore_conflict",
-      `Lervo has rewritten the derived state in backup ${input.backupId} since, so nothing was restored.`,
-    );
   const directory = resolve(backupsRoot(input.repositoryRoot), input.backupId);
   for (const entry of manifest.entries) {
     assertRestorable(input.repositoryRoot, entry.path);
@@ -200,13 +194,28 @@ export async function restoreEffectBackup(input: {
         `A path in backup ${input.backupId} changed after Lervo wrote it, so nothing was restored.`,
       );
   }
+  // Every copy is read and checked before the first write, so a damaged one changes nothing.
+  const preimages = new Map<BackupEntry, Buffer | null>();
+  for (const entry of manifest.entries)
+    if (entry.kind === "file")
+      preimages.set(
+        entry,
+        await readPreimage(
+          directory,
+          entry,
+          entry.delta === undefined || entry.afterHash === null
+            ? new Uint8Array()
+            : await readFile(entry.path),
+        ),
+      );
   for (const entry of manifest.entries) {
     if (entry.kind === "file") {
-      if (entry.stored === null) await rm(entry.path, { force: true });
+      const preimage = preimages.get(entry) ?? null;
+      if (preimage === null) await rm(entry.path, { force: true });
       else {
         await mkdir(dirname(entry.path), { recursive: true });
         const next = `${entry.path}.lervo-restore`;
-        await writeFile(next, await readFile(resolve(directory, entry.stored)));
+        await writeFile(next, preimage);
         await chmod(next, entry.mode ?? 0o644);
         await rename(next, entry.path);
       }
@@ -227,7 +236,6 @@ export async function restoreEffectBackup(input: {
     effect: manifest.effect,
     restoredPaths: manifest.entries.length,
     layoutMoves: manifest.layoutMoves ?? [],
-    releasedDerivedPaths: manifest.releasedDerivedPaths ?? 0,
   };
 }
 
