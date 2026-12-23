@@ -26,7 +26,7 @@ A Codex session's transcript is not decoded here, so its checkpoint keeps only t
 
 Checkpoints are private host state beside the launch records, never in the repository or the knowledge store. A checkpoint no session has written for 30 days is removed when the next one is written.
 
-**The restored working state** comes first in every `SessionStart`, in its own 3,000-character share, before the base block and memory entries. Each section has its own part of that share and says how many lines it left out:
+**The restored working state** comes first in every `SessionStart`, before the base block and memory entries. Each section has its own share of characters and says how many lines it left out. A start whose whole answer does not fit leaves out whole sections by name ([delivery](delivery.md#session-start)):
 
 It is written to the agent as its own state and intent ("What you were doing", "You last ran", "Your next step"), never as a note from someone else, and opens with why the session starts: after compaction, on resume, or as a new session.
 

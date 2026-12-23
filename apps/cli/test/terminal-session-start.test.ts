@@ -8,9 +8,23 @@ import { enrichSessionCheckpoint } from "../src/session-checkpoint-capture.js";
 import { checkpointCompletionArguments } from "../src/terminal-checkpoint-hook.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { parseTerminalHookIngress, parseTerminalHookInput } from "../src/terminal-hook-input.js";
+import type { StartSection } from "../src/session-start-sections.js";
+import { WORKSTREAM_NOT_INSPECTED } from "../src/terminal-degraded-context.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 
-const ports = vi.hoisted(() => ({ base: vi.fn(), root: vi.fn() }));
+const ports = vi.hoisted(() => ({
+  base: vi.fn(),
+  root: vi.fn(),
+  resumed: null as StartSection[] | null,
+}));
+vi.mock("../src/session-resume-read.js", async (original) => {
+  const actual = await original<typeof import("../src/session-resume-read.js")>();
+  return {
+    ...actual,
+    readResumeSections: async (input: Parameters<typeof actual.readResumeSections>[0]) =>
+      ports.resumed ?? actual.readResumeSections(input),
+  };
+});
 vi.mock("../src/terminal-degraded-context.js", async (original) => ({
   ...(await original<typeof import("../src/terminal-degraded-context.js")>()),
   prepareTerminalBaseParts: ports.base,
@@ -27,6 +41,7 @@ let root: string;
 let launches: DetachedLaunch[] = [];
 beforeEach(async () => {
   launches = [];
+  ports.resumed = null;
   handOffDetachedLaunches((launch) => {
     launches.push(launch);
     return true;
@@ -51,10 +66,10 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function sessionStart(source: unknown) {
+async function sessionStart(source: unknown, provider = "claude") {
   const output: string[] = [];
   const code = await runTerminalHookCommand(
-    ["--provider", "claude", "--contract", "2"],
+    ["--provider", provider, "--contract", "2"],
     {
       cwd: root,
       stdout: (value) => output.push(value),
@@ -108,6 +123,52 @@ it("still answers with the base block when the epoch cannot be written safely", 
   );
   expect(await readdir(elsewhere)).toEqual([]);
   await rm(elsewhere, { recursive: true, force: true });
+});
+
+it.each([
+  ["claude", 9_000],
+  ["codex", 4_000],
+])("answers %s within its limit of %i characters, whole sections only", async (provider, limit) => {
+  const policy = `policy ${"p".repeat(limit)} end`;
+  ports.base.mockResolvedValue({ lines: ["AGENTS.md pointer", policy], rules: [] });
+  const { output } = await sessionStart("startup", provider);
+  const context = (output?.hookSpecificOutput as { additionalContext: string }).additionalContext;
+  expect(context.length).toBeLessThanOrEqual(limit);
+  expect(context).toContain("Lervo base context for this session start (epoch tepoch_");
+  expect(context).not.toContain("policy ppp");
+  const [, path] = new RegExp(
+    `only up to ${limit} characters: the repository's publication policy and workstream headline\\. Read them in (\\S+) when`,
+    "u",
+  ).exec(context)!;
+  expect(await readFile(path!, "utf8")).toContain(policy);
+});
+
+it("says so when it cannot keep the text it left out", async () => {
+  await mkdir(join(root, ".lervo"), { recursive: true });
+  const elsewhere = await mkdtemp(join(tmpdir(), "lervo-session-elsewhere-"));
+  await symlink(elsewhere, join(root, ".lervo/state"));
+  ports.base.mockResolvedValue({ lines: ["AGENTS.md pointer", "p".repeat(9_000)], rules: [] });
+  const { output } = await sessionStart("startup");
+  const context = (output?.hookSpecificOutput as { additionalContext: string }).additionalContext;
+  expect(context).toContain("could not keep their text (session_start_omitted_unwritten)");
+  expect(context).not.toContain("Read them in");
+  expect(await readdir(elsewhere)).toEqual([]);
+  await rm(elsewhere, { recursive: true, force: true });
+});
+
+it("drops the headline's caveat beside a restored plan in any language (ADR-0726)", async () => {
+  ports.base.mockResolvedValue({
+    lines: ["AGENTS.md pointer", "Lervo workstream: title (revision 3).", WORKSTREAM_NOT_INSPECTED],
+    rules: [],
+  });
+  const contextOf = async () =>
+    ((await sessionStart("compact")).output?.hookSpecificOutput as { additionalContext: string })
+      .additionalContext;
+  expect(await contextOf()).toContain(WORKSTREAM_NOT_INSPECTED);
+  ports.resumed = [{ kind: "plan", name: "your plan", text: "계획 (workstream 판 3)" }];
+  const context = await contextOf();
+  expect(context).toContain("Lervo workstream: title (revision 3).");
+  expect(context).not.toContain(WORKSTREAM_NOT_INSPECTED);
 });
 
 it("removes the previous epoch before a start that then fails", async () => {
@@ -259,10 +320,6 @@ it("restores the state in the conversation language the repository policy sets (
   await enrichSessionCheckpoint({ sessionId: "session-1", transcriptPath: transcript });
   const { output } = await sessionStart("compact");
   const context = (output?.hookSpecificOutput as { additionalContext: string }).additionalContext;
-  console.log(
-    "CP>>",
-    JSON.stringify(await (await import("../src/session-checkpoint.js")).readSessionCheckpoints()),
-  );
   expect(context.startsWith("되살린 작업 상태입니다. 컨텍스트가 압축된 뒤입니다:")).toBe(true);
   expect(context).toContain("- 마지막으로 한 말: CI를 기다리는 중입니다.");
   expect(context).toContain("직접 하던 일입니다. 시키지 않아도 여기서 이어 가십시오.");

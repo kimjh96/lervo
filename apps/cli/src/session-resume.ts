@@ -16,11 +16,11 @@ import {
   type ResumeWords,
   type ExchangeCause,
 } from "./session-resume-words.js";
+import type { StartSection } from "./session-start-sections.js";
 
 const run = promisify(execFile);
 
-/** The restored state's own share of the start context, apart from the base and the room block. */
-export const RESUME_CHARACTERS = 3_000;
+/** Each section's share of the start; what does not fit in one is counted there (`fitted`). */
 const SECTION_CHARACTERS = { leftOff: 800, workstream: 700, work: 900, others: 300 } as const;
 /** The most of the words of one exchange shown under its work. */
 const EXCHANGE_SHOWN_CHARACTERS = 300;
@@ -257,40 +257,58 @@ export interface ResumeInput {
   readonly now?: number;
 }
 
-/** The agent's restored working state, or null when there is none to restore. */
-export function resumeBlock(input: ResumeInput): string | null {
+/**
+ * The agent's restored working state as sections of the start's answer, between its heading and
+ * its closing, or null when there is none to restore.
+ */
+export function resumeSections(input: ResumeInput): StartSection[] | null {
   const now = input.now ?? Date.now();
   const resume = checkpointToResume(input.checkpoints, { ...input, now });
   const words = RESUME_WORDS[input.language ?? "en"];
+  const section = (
+    kind: StartSection["kind"],
+    name: string,
+    lines: readonly string[],
+  ): StartSection[] => (lines.length === 0 ? [] : [{ kind, name, text: lines.join("\n") }]);
   const sections = [
-    ...(resume === null ? [] : [leftOffLines(resume, input.sessionId, words)]),
-    ...(input.workstream === null
-      ? []
-      : [workstreamLines(input.workstream.snapshot, input.workstream.freshness, words)]),
-    ...(input.work.length === 0
-      ? []
-      : [
-          fitted(
-            workLines(input.work, input.exchanges ?? new Map(), words),
-            SECTION_CHARACTERS.work,
-            words,
-          ),
-        ]),
-    otherSessionLines(
-      input.checkpoints,
-      { sessionId: input.sessionId, agentId: input.agentId, now },
-      resume,
-      words,
+    ...section(
+      "left_off",
+      "what you were doing",
+      resume === null ? [] : leftOffLines(resume, input.sessionId, words),
     ),
-  ].filter((lines) => lines.length > 0);
+    ...section(
+      "plan",
+      "your plan",
+      input.workstream === null
+        ? []
+        : workstreamLines(input.workstream.snapshot, input.workstream.freshness, words),
+    ),
+    ...section(
+      "work",
+      "your open work",
+      fitted(
+        workLines(input.work, input.exchanges ?? new Map(), words),
+        SECTION_CHARACTERS.work,
+        words,
+      ),
+    ),
+    ...section(
+      "other_sessions",
+      "your other sessions",
+      otherSessionLines(
+        input.checkpoints,
+        { sessionId: input.sessionId, agentId: input.agentId, now },
+        resume,
+        words,
+      ),
+    ),
+  ];
   if (sections.length === 0) return null;
-  const text = [
-    words.heading[input.source ?? "startup"],
-    ...sections.map((lines) => lines.join("\n")),
-    words.closing,
-  ].join("\n\n");
-  const chars = [...text];
-  return chars.length <= RESUME_CHARACTERS
-    ? text
-    : `${chars.slice(0, RESUME_CHARACTERS - 1).join("")}…`;
+  return [
+    ...section("left_off", "the heading of your restored state", [
+      words.heading[input.source ?? "startup"],
+    ]),
+    ...sections,
+    ...section("left_off", "the closing of your restored state", [words.closing]),
+  ];
 }

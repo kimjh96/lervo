@@ -243,6 +243,7 @@ export async function startWorkspaceFromInstruction(
           sessionId,
           workingDirectory: workspacePath,
           repositoryRoot: repository.repositoryRoot,
+          room: { projectId: repository.projectId, readOnly: false },
           ...(participants === undefined ? {} : { agentId: participants.agentId }),
         }),
       recordEvents: (events) => recordEvents(repository.repositoryRoot, events),
