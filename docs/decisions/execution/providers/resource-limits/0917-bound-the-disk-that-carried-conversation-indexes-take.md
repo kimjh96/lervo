@@ -57,3 +57,12 @@ Opens were sampled 100 times and pages 2,000 times.
 - Store tests: a packed segment gives the same items and takes less disk; a damaged one, even by its checksum alone, is reported and never rewritten; a segment that is not full is not packed.
 - Limit tests: messages, positions, images, diffs, and the output of failed calls stay; the oldest output goes first and only past the limit; an index that cannot be written holds back no other; the last segment stays plain; a pass that cannot meet the limit says so.
 - On the installed build: `session.carried_reduced` is recorded, and the size of the indexes with a `carried.` marker is at most 512 MiB.
+
+### Installed reading
+
+App 0.27.19 was installed on the owner's Mac on 2026-12-23T18:55Z. This was read at 23:26Z the same day, 4.5 hours later, from the diagnostics log and the index folders:
+
+- `session.carried_reduced` was recorded twice, at 19:00:15Z and 19:06:44Z. The two passes packed 3,023 segments, shortened none, and freed 564,144,035 bytes (538 MiB).
+- The 20 indexes with a `carried.` marker took 283.3 MiB, or 290.2 MiB of disk blocks, against the limit of 512 MiB. The largest took 30.3 MiB.
+- `session.carried_limit_failed` and `session.carried_over_limit` were recorded 0 times.
+- Unknown: the daily growth after packing. The reading covers less than a day, and the agents were stopped for about four hours of it.
