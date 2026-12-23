@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fab85fd642e2afd13a1bb453"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge normalization now moves past a batch it cannot apply, and keeps its progress when a new commit arrives."

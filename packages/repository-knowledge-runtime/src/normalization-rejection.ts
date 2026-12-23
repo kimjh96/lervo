@@ -116,21 +116,51 @@ export function recordNormalizationLinkRejections(
   candidate: DocumentNormalizationCandidate,
   links: ReadonlyArray<{ path: string; target: string }>,
 ): Record<string, NormalizationRejection> {
-  const records = new Map(previous);
   const writes = (item: DocumentNormalizationCandidate["items"][number]) =>
     new Set([item.sourcePath, ...item.outputs.map((output) => output.path)]);
   const blamed = candidate.items.filter((item) =>
     links.some((link) => writes(item).has(link.path)),
   );
-  for (const item of blamed.length ? blamed : candidate.items) {
+  return rejectItems(previous, blamed.length ? blamed : candidate.items, (item) => {
     const own = links.filter((link) => writes(item).has(link.path)).map((link) => link.target);
+    return `The rewrite broke Markdown links that the original did not: ${(own.length ? own : links.map((link) => link.target)).slice(0, 10).join(", ")}. Keep every link target an existing repository path.`;
+  });
+}
+
+/**
+ * Rejects every candidate item of a batch the repository's own verification refused. The suite
+ * judges the batch as a whole, so no single document is blamed: each counts one rejected
+ * generation and regenerates alone, where the next verification judges it by itself.
+ */
+export function recordNormalizationVerificationRejections(
+  previous: Map<string, NormalizationRejection>,
+  candidate: DocumentNormalizationCandidate,
+  failure: { suiteId: string; commandId: string; exitCode: number | null } | null,
+): Record<string, NormalizationRejection> {
+  const command =
+    failure === null
+      ? "The repository's verification"
+      : `The repository's verification suite ${failure.suiteId} failed at command ${failure.commandId}${failure.exitCode === null ? "" : ` (exit code ${failure.exitCode})`}. It`;
+  return rejectItems(
+    previous,
+    candidate.items,
+    () =>
+      `${command} failed with this batch of ${candidate.items.length} rewritten document(s) applied and passed without it.`,
+  );
+}
+
+function rejectItems(
+  previous: Map<string, NormalizationRejection>,
+  items: DocumentNormalizationCandidate["items"],
+  reason: (item: DocumentNormalizationCandidate["items"][number]) => string,
+): Record<string, NormalizationRejection> {
+  const records = new Map(previous);
+  for (const item of items) {
     const prior = records.get(item.sourcePath);
     records.set(item.sourcePath, {
       contentHash: item.sourceContentHash,
       attempts: prior?.contentHash === item.sourceContentHash ? prior.attempts + 1 : 1,
-      reasons: boundedReviewReasons([
-        `The rewrite broke Markdown links that the original did not: ${(own.length ? own : links.map((link) => link.target)).slice(0, 10).join(", ")}. Keep every link target an existing repository path.`,
-      ]),
+      reasons: boundedReviewReasons([reason(item)]),
     });
   }
   return Object.fromEntries([...records].sort(([left], [right]) => left.localeCompare(right)));
