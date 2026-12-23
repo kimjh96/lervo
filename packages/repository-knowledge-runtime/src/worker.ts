@@ -316,9 +316,10 @@ async function runKnowledgeWorkerCycle(
             input.maximumStages ?? 8,
             delegation?.delegation.resourceCeilings.maximumStages ?? 8,
           ),
+          shouldStop: upgradeWaiting,
           ...convergenceStageTurn({
             now: Date.now,
-            admitted: () => convergenceStageAdmitted(context, input.storage.events),
+            admitted: (stage) => convergenceStageAdmitted(context, input.storage.events, stage),
             contended: input.shouldYield,
           }),
         }),

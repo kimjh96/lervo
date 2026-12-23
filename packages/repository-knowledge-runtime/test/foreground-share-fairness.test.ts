@@ -159,7 +159,7 @@ it("counts a due stage the turn's spent call held back as convergence waiting", 
   const spent = { admissionDirectory: directory, liveWorkPending: async () => true };
   // Earlier work spent the call it shares with convergence, so the due stage never asks admission.
   await expect(
-    convergenceStageAdmitted({ ...spent, providerQuantum: { remaining: 0 } }, queue(now)),
+    convergenceStageAdmitted({ ...spent, providerQuantum: { remaining: 0 } }, queue(now), "normalization_review"),
   ).resolves.toBe(false);
   expect(await ask("owner_turns", now + 1_000)).toBe(KNOWLEDGE_FOREGROUND_YIELD);
   expect(await ask("convergence", now + 1_001)).toBe("granted");
@@ -175,12 +175,34 @@ it("counts no wait for a stage scheduled later or a turn that still holds its ca
     convergenceStageAdmitted(
       { ...spent, providerQuantum: { remaining: 0 } },
       queue(now + 3_600_000),
+      "normalization_review",
     ),
   ).resolves.toBe(false);
   await expect(
-    convergenceStageAdmitted({ ...spent, providerQuantum: { remaining: 1 } }, queue(now)),
+    convergenceStageAdmitted({ ...spent, providerQuantum: { remaining: 1 } }, queue(now), "normalization_review"),
   ).resolves.toBe(true);
   expect(await ask("owner_turns", now + 1_000)).toBe("granted");
+});
+
+it("admits a stage that calls no provider after the turn's call is spent, and counts no wait (ADR-0901)", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "lervo-share-fairness-"));
+  const ask = await host(directory);
+  const now = Date.now();
+  expect(await ask("owner_turns", now)).toBe("granted");
+  const spent = {
+    admissionDirectory: directory,
+    liveWorkPending: async () => true,
+    providerQuantum: { remaining: 0 },
+  };
+  const admitted = (stage: Parameters<typeof convergenceStageAdmitted>[2]) =>
+    convergenceStageAdmitted(spent, queue(now), stage);
+  await expect(admitted("canonical_integration")).resolves.toBe(true);
+  await expect(admitted("normalization_apply")).resolves.toBe(true);
+  expect(await ask("owner_turns", now + 1_000)).toBe("granted");
+  // A stage that may call, or one that is not known, still waits for a turn with a call left.
+  await expect(admitted("normalization_generation")).resolves.toBe(false);
+  await expect(admitted("lifecycle_verification")).resolves.toBe(false);
+  await expect(admitted(null)).resolves.toBe(false);
 });
 
 it("counts a class refused by a running call as waiting for the next open share", async () => {

@@ -500,6 +500,75 @@ it("runs the newest obligation's stage in one yielding turn behind settled deliv
   }
 });
 
+/** One cycle of at most eight stages under the given turn conditions. */
+function turnOf(
+  f: Awaited<ReturnType<typeof fixture>>,
+  conditions: Pick<
+    Parameters<typeof processKnowledgeConvergence>[0],
+    "shouldStop" | "shouldYield" | "stageAdmitted"
+  >,
+) {
+  return processKnowledgeConvergence({
+    events: f.events,
+    artifacts: f.artifacts,
+    host: f.host,
+    workerId: "worker",
+    writableEventSchemaVersion: 4,
+    maximumStages: 8,
+    ...conditions,
+  });
+}
+
+it("finishes its round of stages while another repository waits, and gives way before the next (ADR-0901)", async () => {
+  const f = await fixture();
+  try {
+    // One more batch is left after the first is applied, so a second round would follow.
+    const runStage = f.host.runStage;
+    let batches = 2;
+    f.host.runStage = async (stage, input, assertLease) => {
+      const result = await runStage(stage, input, assertLease);
+      return stage === "normalization_apply" && --batches > 0
+        ? { ...result, nextStage: "normalization_generation" }
+        : result;
+    };
+    const round = knowledgeConvergenceStages.slice(0, 6);
+    expect(await turnOf(f, { shouldYield: () => true })).toMatchObject({
+      activeStage: "normalization_generation",
+      state: "queued",
+    });
+    expect(f.calls).toEqual(round);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("stops between any two stages for an upgrade, inside a round too (ADR-0901)", async () => {
+  const f = await fixture();
+  try {
+    await turnOf(f, { shouldStop: () => f.calls.length > 1 });
+    expect(f.calls).toEqual(["assessment", "canonical_review"]);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("tells the turn which stage it asks to admit (ADR-0901)", async () => {
+  const f = await fixture();
+  try {
+    const asked: (string | null)[] = [];
+    await turnOf(f, {
+      stageAdmitted: (stage) => {
+        asked.push(stage);
+        return stage !== "normalization_review";
+      },
+    });
+    expect(asked).toEqual(knowledgeConvergenceStages.slice(0, 5));
+    expect(f.calls).toEqual(knowledgeConvergenceStages.slice(0, 4));
+  } finally {
+    f.events.close();
+  }
+});
+
 it("opens a successor with the stage data its host carries from the superseded obligation (ADR-0847)", async () => {
   const f = await fixture();
   try {
