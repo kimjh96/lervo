@@ -644,6 +644,7 @@ describe("ADR-0716 resident check", () => {
   });
 
   const UNCHECKED = ".lervo/state/knowledge/freshness-suspicions/unchecked.json";
+  const SETS = ".lervo/state/knowledge/freshness-suspicions/sets.json";
   const missed = {
     enforcementPoint: "commit_gate",
     changeDigest: sha256("change"),
@@ -752,16 +753,24 @@ describe("ADR-0716 resident check", () => {
     });
   });
 
-  it("does not start afresh beside a store it cannot read", async () => {
+  it("reports the sets a damaged store lost as unknown", async () => {
+    const repo = await checkedRepository();
+    const path = resolve(repo.root, SETS);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, "null");
+    expect(await queueOf(repo.root)).toMatchObject({ droppedSetCount: null });
+  });
+
+  it.each([UNCHECKED, SETS])("does not start afresh beside an unreadable %s", async (file) => {
     const repo = await repository({ "docs/a.md": "# A\n" });
     repo.commit("start");
-    const path = resolve(repo.root, UNCHECKED);
+    const path = resolve(repo.root, file);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, '{"changes":[');
     expect(await repo.check()).toEqual({ status: "reset" });
     expect(await queueOf(repo.root)).toMatchObject({
       residentUncheckedCount: 1,
-      droppedResidentUncheckedCount: null,
+      droppedResidentUncheckedCount: file === UNCHECKED ? null : 0,
     });
   });
 

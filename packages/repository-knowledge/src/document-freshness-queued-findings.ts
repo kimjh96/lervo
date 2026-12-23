@@ -49,8 +49,8 @@ export function suspicionChangedPaths(
 export interface DocumentFreshnessQueueHealth {
   /** This cycle's resident check of commits no turn end checked. */
   resident: ResidentFreshnessCheck;
-  /** Sets the store dropped for capacity since it began; none is dropped silently. */
-  droppedSetCount: number;
+  /** Sets dropped since the store began; null when unknown, as when it could not be read. */
+  droppedSetCount: number | null;
   /**
    * Changes a gate or the resident could not check, kept for the turn end or the resident. Null,
    * like the counts below, when the store that keeps them could not be read.

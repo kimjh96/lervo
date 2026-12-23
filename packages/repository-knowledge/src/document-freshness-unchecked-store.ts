@@ -1,9 +1,9 @@
-import { lstat, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-
 import {
+  addToCount,
   DOCUMENT_FRESHNESS_SUSPICION_ROOT,
-  MAXIMUM_SUSPICION_FILE_BYTES,
+  readSuspicionFile,
+  storedCount,
+  type SuspicionFileUnreadable,
   withSuspicionStoreLock,
   writeSuspicionFile,
 } from "./document-freshness-suspicion-files.js";
@@ -88,7 +88,7 @@ export interface DocumentFreshnessUncheckedStore {
    * Why `changes` is empty although a store exists: Lervo could not read it now (`read_failed`),
    * or it holds no store (`content_invalid`). Null when `changes` is what the store holds.
    */
-  unreadable: "read_failed" | "content_invalid" | null;
+  unreadable: SuspicionFileUnreadable | null;
   /**
    * Records dropped since the store began, for capacity or because they could not be read;
    * records a check cleared are not counted.
@@ -116,9 +116,7 @@ const ABSENT: DocumentFreshnessUncheckedStore = {
   coveredCount: 0,
 };
 
-function unknownStore(
-  unreadable: NonNullable<DocumentFreshnessUncheckedStore["unreadable"]>,
-): DocumentFreshnessUncheckedStore {
+function unknownStore(unreadable: SuspicionFileUnreadable): DocumentFreshnessUncheckedStore {
   return {
     ...ABSENT,
     unreadable,
@@ -128,28 +126,13 @@ function unknownStore(
   };
 }
 
-/** A stored count: zero before the store counted it, null when what it holds is no count. */
-function storedCount(value: unknown): number | null {
-  if (value === undefined) return 0;
-  return Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : null;
-}
-
-function plus(count: number | null, added: number): number | null {
-  return count === null ? null : count + added;
-}
-
-function parseUncheckedStore(text: string): DocumentFreshnessUncheckedStore {
-  let value: Record<string, unknown> | null;
-  try {
-    value = JSON.parse(text) as Record<string, unknown> | null;
-  } catch {
-    return unknownStore("content_invalid");
-  }
+function parseUncheckedStore(content: unknown): DocumentFreshnessUncheckedStore {
+  const value = content as Record<string, unknown> | null;
   if (!Array.isArray(value?.changes)) return unknownStore("content_invalid");
   const changes = value.changes.filter(validUncheckedChange);
   // A record this version cannot read is still a change nobody checked, by a check it cannot name.
   const unread = value.changes.length - changes.length;
-  const droppedCount = plus(storedCount(value.droppedCount), unread);
+  const droppedCount = addToCount(storedCount(value.droppedCount), unread);
   const ownerUnknown =
     unread > 0 || (value.droppedResidentCount === undefined && droppedCount !== 0);
   return {
@@ -165,19 +148,9 @@ function parseUncheckedStore(text: string): DocumentFreshnessUncheckedStore {
 export async function readDocumentFreshnessUncheckedStore(
   root: string,
 ): Promise<DocumentFreshnessUncheckedStore> {
-  let text: string;
-  try {
-    const path = resolve(root, UNCHECKED_PATH);
-    const stat = await lstat(path);
-    if (!stat.isFile() || stat.size > MAXIMUM_SUSPICION_FILE_BYTES)
-      return unknownStore("content_invalid");
-    text = await readFile(path, "utf8");
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT"
-      ? ABSENT
-      : unknownStore("read_failed");
-  }
-  return parseUncheckedStore(text);
+  const file = await readSuspicionFile(root, UNCHECKED_PATH);
+  if (file.status === "absent") return ABSENT;
+  return file.status === "read" ? parseUncheckedStore(file.value) : unknownStore(file.reason);
 }
 
 export async function readDocumentFreshnessUncheckedChanges(
@@ -255,9 +228,9 @@ async function updateUncheckedChanges(
     await writeSuspicionFile(root, UNCHECKED_PATH, {
       schemaVersion: 1,
       changes,
-      droppedCount: plus(store.droppedCount, dropped),
-      droppedResidentCount: plus(store.droppedResidentCount, droppedResident),
-      coveredCount: plus(store.coveredCount, covered),
+      droppedCount: addToCount(store.droppedCount, dropped),
+      droppedResidentCount: addToCount(store.droppedResidentCount, droppedResident),
+      coveredCount: addToCount(store.coveredCount, covered),
       lastDroppedAt: dropped > 0 ? now.toISOString() : store.lastDroppedAt,
     });
   });
