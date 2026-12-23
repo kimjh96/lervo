@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b1eda0a76b49236e31157fa9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A turn-end rule check that no answer waits for ends after 90 seconds instead of 22."
