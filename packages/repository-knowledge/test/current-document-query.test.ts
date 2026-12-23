@@ -170,6 +170,15 @@ describe("a query searches the current documents (ADR-0902)", () => {
     ]);
   });
 
+  it("gives the scan's reason for a registered document that outgrew the file limit", async () => {
+    const root = await repository({ built: true });
+    await limitFiles(root, 4_096);
+    await write(root, "docs/first.md", `# First\n\n${"amberconcept ".repeat(1_000)}`);
+    expect((await asked(root, "amberconcept")).unsearchedDocuments).toEqual([
+      { reason: "file_size_limit", count: 1, paths: ["docs/first.md"] },
+    ]);
+  });
+
   it("names a document whose read failed and reads it again on the next query", async () => {
     const root = await repository({ built: true });
     await write(root, "docs/later.md", "# Later\n\nCobaltconcept one.\n");

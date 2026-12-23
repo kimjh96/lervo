@@ -1,5 +1,5 @@
 import type { KeyedPreparationProjection } from "@lervo/repository-knowledge";
-import { SEARCH_MAX_SOURCE_CHARACTERS } from "@lervo/search";
+import { SEARCH_MAX_RESULTS, SEARCH_MAX_SOURCE_CHARACTERS } from "@lervo/search";
 import { describe, expect, it } from "vitest";
 
 import { productDefaultRepositoryKnowledgeRanker } from "../src/index.js";
@@ -72,6 +72,27 @@ describe("product-default repository knowledge ranker", () => {
       const page = ranker.rank({ query: "ordinary", limit: 2 }).map((hit) => hit.conceptId);
       expect(page.sort()).toEqual(["long", "short"]);
       expect(ranker.rank({ query: "ordinary", limit: 1 })).toHaveLength(1);
+    });
+
+    it("scores a document by its best part and returns no more than the page", async () => {
+      const weak = `# Notes\n${"ordinary words, one quokka\n"}${filler.repeat(6_000)}`;
+      const strong = `# Quokka\n${"quokka quokka quokka\n".repeat(20)}`;
+      const ranker = await prepare([
+        entry("long", `${weak}${strong}`),
+        entry("one", "quokka"),
+        entry("two", "a quokka too"),
+      ]);
+      const page = ranker.rank({ query: "quokka", limit: 3 });
+      expect(page).toHaveLength(3);
+      expect(page.map((hit) => hit.score)).toEqual(
+        page.map((hit) => hit.score).toSorted((left, right) => right - left),
+      );
+      expect(ranker.rank({ query: "quokka", limit: 2 })).toEqual(page.slice(0, 2));
+    });
+
+    it("fills the largest page a search allows when documents have several parts", async () => {
+      const ranker = await prepare([entry("long", long), entry("short", "ordinary text")]);
+      expect(ranker.rank({ query: "ordinary", limit: SEARCH_MAX_RESULTS })).toHaveLength(2);
     });
 
     it("answers the same from a reused projection", async () => {
