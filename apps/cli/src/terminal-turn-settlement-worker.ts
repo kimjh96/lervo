@@ -25,10 +25,7 @@ import { appendTerminalRepositoryChange } from "./terminal-repository-change.js"
 import { gitHeadRevision } from "./terminal-repository-revision.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
-import {
-  recordSettledTurnGovernance,
-  settledTurnChangedPaths,
-} from "./terminal-settled-turn-governance.js";
+import { owedTurnCheck, recordSettledTurnGovernance } from "./terminal-settled-turn-governance.js";
 import { preparedTurnExpectationFromContext } from "./terminal-turn-observation.js";
 import { writableTurnKnowledgeLink } from "./terminal-turn-knowledge-link.js";
 import {
@@ -39,6 +36,7 @@ import {
   type OwedTurnCheck,
   type TerminalTurnSettlementRequest,
 } from "./terminal-turn-settlement.js";
+import { settledTurnCheckout } from "./terminal-turn-settlement-checkout.js";
 import {
   acquireTerminalTurnSettlementLease,
   countTerminalTurnSettlementDrops,
@@ -61,20 +59,27 @@ import { verifiedCurrentWorkstream } from "./workstream-services.js";
 async function settleTurn(
   root: string,
   storage: ProjectStorage,
-  request: TerminalTurnSettlementRequest,
+  requested: TerminalTurnSettlementRequest,
   now: Date,
   keepOwedCheck: (owedCheck: OwedTurnCheck) => Promise<void>,
 ): Promise<boolean> {
-  const eventId = settledTerminalTurnEventId(request.contextEventId);
-  const context = storage.events.get(request.contextEventId);
+  const eventId = settledTerminalTurnEventId(requested.contextEventId);
+  const context = storage.events.get(requested.contextEventId);
   if (context === null || context.type !== "terminal.context.prepared") return false;
   if (storage.events.get(eventId) !== null) {
-    if (request.owedCheck !== undefined)
-      await recordSettledTurnGovernance({ root, storage, request, context, ...request.owedCheck });
+    if (requested.owedCheck !== undefined)
+      await recordSettledTurnGovernance({
+        root,
+        storage,
+        request: requested,
+        context,
+        owedCheck: requested.owedCheck,
+      });
     return false;
   }
   if (terminalTurnAlreadyObserved(storage, context)) return false;
   const payload = context.payload as Record<string, unknown>;
+  const { turn: request, untold } = await settledTurnCheckout(requested);
   const executionRoot = request.executionRoot;
   const linked = executionRoot !== root;
   // The request keeps the session only as its digest, which the workspace check accepts.
@@ -108,18 +113,15 @@ async function settleTurn(
       typeof payload.providerTurnDigest === "string" ? payload.providerTurnDigest : null,
   };
   const selected = selectedTerminalDocuments(storage.events, context);
-  const owedCheck =
-    changed && before !== null && after !== null
-      ? {
-          changedPaths: await settledTurnChangedPaths({
-            request,
-            context,
-            before,
-            after,
-            endedAt: turnEndedAt(request, now),
-          }),
-        }
-      : null;
+  const owedCheck = await owedTurnCheck({
+    request,
+    context,
+    before,
+    after,
+    changed,
+    endedAt: turnEndedAt(request, now),
+    untold,
+  });
   if (owedCheck !== null) await keepOwedCheck(owedCheck);
   const binding = expectation.workspaceBinding;
   const knowledgeLink = writableTurnKnowledgeLink(
@@ -195,7 +197,7 @@ async function settleTurn(
   });
   // Last, so a check that fails and is retried never costs the turn its own record.
   if (owedCheck !== null)
-    await recordSettledTurnGovernance({ root, storage, request, context, ...owedCheck });
+    await recordSettledTurnGovernance({ root, storage, request, context, owedCheck });
   return true;
 }
 

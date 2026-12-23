@@ -267,7 +267,7 @@ it.each([
   { name: "keeps that start's rules when the turn went on", goesOn: true },
 ])("links a turn a session start ended, and $name", async ({ goesOn }) => {
   const root = await openTurn(32);
-  await sessionStart(root, "compact");
+  await sessionStart(root, "startup");
   if (goesOn) await tool(root, "Edit", { file_path: `${root}/apps/a.ts` });
   // The worker records the turn after the start's own delivery, so its time is no bound.
   expect(await settleTerminalTurns(root)).toBe(1);
@@ -279,6 +279,17 @@ it.each([
   expect((await use(root)).injected.ruleIds.toSorted()).toEqual(
     goesOn ? [required, pathRule] : [pathRule],
   );
+});
+
+it("counts a compaction's rules in the turn it compacted, which its Stop records", async () => {
+  const root = await openTurn(32);
+  await sessionStart(root, "compact");
+  expect(await settleTerminalTurns(root)).toBe(0);
+  await tool(root, "Edit", { file_path: `${root}/apps/a.ts` });
+  await stop(root);
+  await observe(root);
+  expect(await turnRecords(root)).toHaveLength(1);
+  expect((await use(root)).injected.ruleIds.toSorted()).toEqual([required, pathRule]);
 });
 
 it("records a turn without a link from a request written before it, or below schema 32", async () => {

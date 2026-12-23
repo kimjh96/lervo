@@ -172,6 +172,11 @@ export interface RepositoryHealthProjectionV1 {
        */
       codePathCount?: number;
       namedPathCount?: number;
+      /**
+       * Seven-day turns with a checkout whose changes could not be told, so no count above holds
+       * them; absent when there is none.
+       */
+      untoldTurnCount?: number;
       /** ADR-0550 last replay over past changes, or null when none is recorded. */
       replay?: {
         observedAt: string;

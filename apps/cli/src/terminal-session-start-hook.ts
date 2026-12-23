@@ -59,12 +59,13 @@ async function settledAtCachedPrompt(
 /**
  * At a session start, requests the settlement of the session's turn that no Stop closed, with
  * the checkout's snapshot taken when the worker runs, and starts the worker for every pending
- * request. Below writer schema 12 nothing can be recorded, so no request is written.
+ * request. Below writer schema 12 nothing can be recorded, so no request is written. A compaction
+ * starts the session again inside a running turn, whose own Stop still comes, so it settles none.
  */
 async function settleOnSessionStart(
   cwd: string,
   provider: TerminalIntegrationProvider,
-  input: { providerSessionId: string },
+  input: Pick<ParsedSessionStartInput, "providerSessionId" | "source">,
 ): Promise<boolean> {
   const { evidenceRoot, executionRoot } = await resolveTerminalRoots(cwd);
   const writer = (await inspectEventWriterCoordinate(evidenceRoot)).coordinate
@@ -72,6 +73,7 @@ async function settleOnSessionStart(
   const providerSessionDigest = terminalProviderSessionDigest(provider, input.providerSessionId);
   if (
     writer >= turnEndingEventSchemaVersion &&
+    input.source !== "compact" &&
     !(await settledAtCachedPrompt(evidenceRoot, executionRoot, provider, input, writer))
   )
     await requestOpenTerminalTurnSettlement({
