@@ -8,12 +8,16 @@ use lervo_session_protocol::ClientMessage;
 use lervo_session_transport::client::ClientIdentity;
 use lervo_session_transport::paths::Layout;
 use serde_json::{Value, json};
-use tauri::State;
-use tauri::ipc::Channel;
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::Mutex;
 
 use crate::host_link::{self, Event, Outgoing};
 use crate::host_program::HostProgram;
+use crate::inbox::Inbox;
+
+/// The event that tells the interface to call `host_take`. It carries nothing, so every signal is
+/// the same script (`inbox`).
+const HOST_WAITING: &str = "host-waiting";
 
 /// The relay's state: how to reach the session host, the queue of the live connection, and the
 /// session host process that connection reached, with the connection's number.
@@ -23,6 +27,7 @@ pub struct Relay {
     pub outgoing: Mutex<Option<tokio::sync::mpsc::Sender<Outgoing>>>,
     pub peer: Arc<SyncMutex<Option<(u64, i32)>>>,
     pub connections: AtomicU64,
+    pub inbox: Inbox,
 }
 
 impl Relay {
@@ -33,6 +38,7 @@ impl Relay {
             outgoing: Mutex::new(None),
             peer: Arc::new(SyncMutex::new(None)),
             connections: AtomicU64::new(0),
+            inbox: Inbox::default(),
         }
     }
 }
@@ -49,12 +55,21 @@ fn note_peer(peer: &SyncMutex<Option<(u64, i32)>>, connection: u64, process: Opt
     }
 }
 
-/// Connects to the session host and streams its messages to `control`. After the handshake,
-/// `{"kind": "host.identified"}` names the session host's version and the shell's, the build of the
-/// session host the shell bundles (empty when unknown), and whether `host_replace` can end it. `{"kind": "host.disconnected"}` ends each connection; the interface
-/// then calls this again.
+/// Leaves `message` of connection `connection` for the interface, and signals when it is the first.
+fn deliver(app: &AppHandle, connection: u64, message: Value) {
+    if app.state::<Relay>().inbox.put(connection, message)
+        && let Err(error) = app.emit(HOST_WAITING, ())
+    {
+        eprintln!("lervo: the interface could not be told that messages wait: {error}");
+    }
+}
+
+/// Connects to the session host and answers the connection's number, which `host_take` takes its
+/// messages with. After the handshake, `{"kind": "host.identified"}` names the session host's version and the shell's, the build of the
+/// session host the shell bundles (empty when unknown), and whether `host_replace` can end it.
+/// `{"kind": "host.disconnected"}` ends each connection; the interface then calls this again.
 #[tauri::command]
-pub async fn host_connect(relay: State<'_, Relay>, control: Channel<Value>) -> Result<(), String> {
+pub async fn host_connect(app: AppHandle, relay: State<'_, Relay>) -> Result<u64, String> {
     let (Some(program), Some(layout)) = (relay.program.clone(), relay.layout.clone()) else {
         return Err("session_host_unavailable".to_owned());
     };
@@ -66,22 +81,24 @@ pub async fn host_connect(relay: State<'_, Relay>, control: Channel<Value>) -> R
     };
     let connection = relay.connections.fetch_add(1, Ordering::Relaxed) + 1;
     let (peer, ended_peer) = (Arc::clone(&relay.peer), Arc::clone(&relay.peer));
-    let disconnected = control.clone();
+    relay.inbox.open(connection);
     tauri::async_runtime::spawn(async move {
+        let receiving = app.clone();
         let events = move |event| match event {
             Event::Identified(facts) => {
                 note_peer(&peer, connection, facts.process);
-                let _ = control.send(json!({
+                let identified = json!({
                     "kind": "host.identified",
                     "hostVersion": facts.version,
                     "appVersion": env!("CARGO_PKG_VERSION"),
                     "hostBuild": env!("LERVO_SESSION_HOST_BUILD"),
                     "replaceable": facts.process.is_some(),
-                }));
+                });
+                deliver(&receiving, connection, identified);
             }
             Event::Control(message) => {
                 if let Ok(value) = serde_json::to_value(message) {
-                    let _ = control.send(value);
+                    deliver(&receiving, connection, value);
                 }
             }
         };
@@ -90,9 +107,16 @@ pub async fn host_connect(relay: State<'_, Relay>, control: Channel<Value>) -> R
             eprintln!("lervo: the session host connection ended: {error}");
         }
         note_peer(&ended_peer, connection, None);
-        let _ = disconnected.send(json!({ "kind": "host.disconnected" }));
+        deliver(&app, connection, json!({ "kind": "host.disconnected" }));
     });
-    Ok(())
+    Ok(connection)
+}
+
+/// The messages of connection `connection` that came since the last take, in order. It runs off
+/// the main thread, which draws the window.
+#[tauri::command(async)]
+pub fn host_take(relay: State<'_, Relay>, connection: u64) -> Vec<Value> {
+    relay.inbox.take(connection)
 }
 
 /// Ends the session host the live connection reached, with its sessions, so that the next

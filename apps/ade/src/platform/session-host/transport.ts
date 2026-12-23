@@ -1,5 +1,6 @@
 import type { ClientMessage, HostMessage } from "@lervo/session-host-contract";
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 
 import { RequestFailure } from "../../ports/session-host";
 
@@ -28,13 +29,65 @@ export interface HostTransport {
   replace(): Promise<void>;
 }
 
-/** The transport through the Tauri shell's commands and channels. */
+/** The shell's signal that messages wait. It carries nothing (`src-tauri/src/inbox.rs`). */
+const HOST_WAITING = "host-waiting";
+
+/**
+ * Takes one connection's messages each time the shell signals. One take runs at a time, so they
+ * stay in order, and a signal during it leads to one more. A take that fails lost what it carried,
+ * so it ends the connection, and the next one attaches the conversations again.
+ */
+function takeInTurn(
+  take: () => Promise<readonly ShellMessage[]>,
+  onControl: (message: ShellMessage) => void,
+): () => Promise<void> {
+  let taking = false;
+  let signalled = false;
+  let ended = false;
+  const waiting = async (): Promise<readonly ShellMessage[]> => {
+    try {
+      return await take();
+    } catch (failure) {
+      console.error("lervo: host_take failed", failure);
+      ended = true;
+      return [{ kind: "host.disconnected" }];
+    }
+  };
+  return async () => {
+    signalled = true;
+    if (taking) return;
+    taking = true;
+    while (signalled && !ended) {
+      signalled = false;
+      for (const message of await waiting()) {
+        try {
+          onControl(message);
+        } catch (failure) {
+          // One message a listener could not handle holds up none that came with it.
+          reportError(failure);
+        }
+      }
+    }
+    taking = false;
+  };
+}
+
+/** The transport through the Tauri shell's commands and its signal. */
 export function tauriTransport(): HostTransport {
+  let onWaiting: () => void = () => undefined;
+  let listening: Promise<unknown> | undefined;
+  const listenOnce = () =>
+    (listening ??= listen(HOST_WAITING, () => onWaiting()).catch((failure: unknown) => {
+      listening = undefined;
+      throw failure;
+    }));
   return {
     async connect(onControl) {
-      const control = new Channel<ShellMessage>();
-      control.onmessage = onControl;
-      await invoke("host_connect", { control });
+      const [connection] = await Promise.all([invoke<number>("host_connect"), listenOnce()]);
+      const take = takeInTurn(() => invoke("host_take", { connection }), onControl);
+      onWaiting = () => void take();
+      // What came before this window listened or knew the connection had its signal already.
+      onWaiting();
     },
     send: (message) => invoke("host_send", { message }),
     replace: () =>
