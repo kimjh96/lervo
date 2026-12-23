@@ -6,6 +6,7 @@ import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-know
 import { readDeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
 
 import { lookAtCheckout } from "./checkout-changed-files.js";
+import { writesByHeldRules } from "./terminal-held-rules.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import {
   readTerminalKnowledgeSession,
@@ -14,7 +15,7 @@ import {
 } from "./terminal-knowledge-session.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { appendTurnWriteLine, endTurnRuleChecks } from "./terminal-turn-rules-record.js";
-import { checkedWriteLine, uncheckedWriteLine, type TurnWriteLine } from "./terminal-turn-rules.js";
+import { foundWriteLines, uncheckedWriteLine, type TurnWriteLine } from "./terminal-turn-rules.js";
 
 /** How long ending the turn's rule checks may add to a `Stop`. */
 const TURN_RULES_END_MS = 500;
@@ -28,22 +29,23 @@ interface StoppedTurn {
 }
 
 /**
- * The line for the files the turn wrote that no tool call accounted for, or null when there are
- * none. Each rule counts as held when the session holds it now: when it arrived is not known here.
+ * The lines for the files the turn wrote that no tool call accounted for. Each rule counts as held
+ * when the context the file was written in held it at its end (ADR-0908): when in that context it
+ * arrived is not known here.
  */
-async function lateWriteLine(
+async function lateWriteLines(
   turn: StoppedTurn,
   roots: { evidenceRoot: string; executionRoot: string },
   session: TerminalKnowledgeSession,
   since: string,
-): Promise<TurnWriteLine | null> {
+): Promise<(TurnWriteLine | null)[]> {
   const now = new Date();
   const line = { adapter: turn.provider, providerSessionId: turn.providerSessionId, now };
   const { written } = await lookAtCheckout(roots.executionRoot, new Date(since));
-  if (written === null) return uncheckedWriteLine({ ...line, calls: [{ kind: "write" }] });
+  if (written === null) return [uncheckedWriteLine({ ...line, calls: [{ kind: "write" }] })];
   const counted = new Set(session.writtenPaths);
-  const found = written.filter((path) => !counted.has(path));
-  if (found.length === 0) return null;
+  const found = written.filter(({ path }) => !counted.has(path));
+  if (found.length === 0) return [];
   const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
   try {
     const rules = await readDeliverableKnowledgeRules(
@@ -51,12 +53,11 @@ async function lateWriteLine(
       roots.executionRoot,
       sha256(turn.providerSessionId),
     );
-    return checkedWriteLine({
+    return foundWriteLines({
       ...line,
       rules: rules.rules,
       version: rules.version,
-      triggers: [{ kind: "written", paths: found }],
-      delivered: session.delivered,
+      found: writesByHeldRules(found, session),
       agentId: null,
     });
   } finally {
@@ -72,21 +73,22 @@ async function countTurnWrites(turn: StoppedTurn): Promise<void> {
   const session = await read();
   const since = session.unprovenWrites?.since;
   if (since === undefined) return;
-  const line = await withinTerminalDeadline(
+  const lines = await withinTerminalDeadline(
     performance.now() + TURN_WRITES_LOOK_MS,
     "turn_writes",
-    () => lateWriteLine(turn, roots, session, since),
-  ).catch(() =>
+    () => lateWriteLines(turn, roots, session, since),
+  ).catch(() => [
     uncheckedWriteLine({
       calls: [{ kind: "write" }],
       adapter: turn.provider,
       providerSessionId: turn.providerSessionId,
       now: new Date(),
     }),
-  );
-  await appendTurnWriteLine(roots.evidenceRoot, turn.provider, turn.providerSessionId, line);
+  ]);
+  for (const line of lines)
+    await appendTurnWriteLine(roots.evidenceRoot, turn.provider, turn.providerSessionId, line);
   // Counted, so the next prompt does not count them again; read again, since the look took time.
-  const { unprovenWrites: _counted, ...kept } = await read();
+  const { unprovenWrites: _counted, heldBefore: _judged, ...kept } = await read();
   await writeTerminalKnowledgeSession(
     roots.evidenceRoot,
     turn.provider,

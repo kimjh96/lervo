@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_64037351aa710a3e4cb9a526"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Check a file a shell command wrote against the owner rules held when it was written, bring those rules back at the first tool call after a compaction, and read rule deliveries for the daily report from the knowledge store"

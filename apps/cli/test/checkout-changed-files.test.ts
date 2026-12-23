@@ -31,7 +31,12 @@ const later = async () => {
   return since;
 };
 const changedNow = async () => (await lookAtCheckout(root, null)).changed;
-const writtenSince = async (since: Date) => (await lookAtCheckout(root, since)).written;
+const writtenFiles = async (since: Date) => (await lookAtCheckout(root, since)).written;
+/** The paths alone, each once. */
+const writtenSince = async (since: Date) => {
+  const files = await writtenFiles(since);
+  return files === null ? null : [...new Set(files.map(({ path }) => path))];
+};
 const put = (name: string, text: string) => writeFile(resolve(root, name), text);
 
 beforeEach(async () => {
@@ -95,6 +100,34 @@ describe("the files a checkout shows as changed (ADR-0886)", () => {
     expect(await changedNow()).toEqual([]);
     expect((await writtenSince(since))?.sort()).toEqual(["gone.ts", "new é.ts"]);
     expect(await writtenSince(new Date(Date.now() + 5_000))).toEqual([]);
+  });
+
+  it("times a committed file by its write, and one changed again by both (ADR-0908)", async () => {
+    const since = await later();
+    await put("a.ts", "committed\n");
+    await put("again.ts", "first\n");
+    const between = await later();
+    await git("add", ".");
+    await git("commit", "-q", "-m", "second");
+    await rm(resolve(root, "gone.ts"));
+    await git("commit", "-q", "-a", "-m", "third");
+    const second = await later();
+    await put("again.ts", "second\n");
+    const files = (await writtenFiles(since))!;
+    const times = (path: string) =>
+      files
+        .filter((file) => file.path === path)
+        .map(({ at }) => at)
+        .sort();
+    // Written before `between`, though the commit came after it.
+    expect(times("a.ts")).toHaveLength(1);
+    expect(times("a.ts")[0]).toBeLessThanOrEqual(between.getTime());
+    // A deleted file has no time of its own, so its commit's stands for it.
+    expect(times("gone.ts")).toHaveLength(1);
+    expect(times("gone.ts")[0]).toBeGreaterThanOrEqual(between.getTime());
+    expect(times("again.ts")).toHaveLength(2);
+    expect(times("again.ts")[0]).toBeLessThan(second.getTime());
+    expect(times("again.ts")[1]).toBeGreaterThanOrEqual(second.getTime());
   });
 
   it("names a renamed file by both its names, before its commit and after", async () => {

@@ -5,7 +5,7 @@
 import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
 import type { DeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
 
-import { lookAtCheckout } from "./checkout-changed-files.js";
+import { lookAtCheckout, type WrittenFile } from "./checkout-changed-files.js";
 import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { editRulesAwaited } from "./terminal-turn-rules.js";
@@ -28,7 +28,12 @@ export interface ShellWriteStep {
 export interface ShellWrites {
   /** The call's steps in order, with what a commit would take right after its own step. */
   steps: ShellWriteStep[];
-  /** The files earlier commands wrote, as this look found them, or null when it found none. */
+  /** The files earlier commands wrote, as this look found them, each with its time. */
+  found: WrittenFile[];
+  /**
+   * Selects the rules for those files, and for all the turn wrote when its context was emptied
+   * since (ADR-0908); null when there are none.
+   */
   written: Extract<KnowledgeDeliveryTrigger, { kind: "written" }> | null;
   /** Whether the call commits what Lervo could not look at. */
   uncheckedCommit: boolean;
@@ -53,6 +58,7 @@ function looksNow(
 ): boolean {
   const unproven = session.unprovenWrites;
   if (unproven === undefined) return false;
+  if (session.writtenRulesDue === true) return true;
   // What such a command wrote is already committed, so no later commit brings its rules.
   if (unproven.committed === true && unproven.lookedAt === undefined) return true;
   if (unproven.committed !== true && !editRulesAwaited(rules.rules, session.delivered))
@@ -97,6 +103,8 @@ export async function readShellWrites(input: {
     : { changed: [], written: [] };
   const failed = changed === null || written === null;
   const found = written ?? [];
+  const due = session.writtenRulesDue === true ? (session.writtenPaths ?? []) : [];
+  const ruled = [...new Set([...due, ...found.map(({ path }) => path)])];
   let committed = false;
   const steps = triggers.flatMap((trigger, index): ShellWriteStep[] => {
     const own: ShellWriteStep = {
@@ -110,10 +118,15 @@ export async function readShellWrites(input: {
   });
   return {
     steps,
-    written: found.length === 0 ? null : { kind: "written", paths: found },
+    found,
+    written: ruled.length === 0 ? null : { kind: "written", paths: ruled },
     uncheckedCommit: committing && changed === null,
     after: (kept, answer) => {
-      const { unprovenWrites: _looked, ...rest } = kept;
+      const { unprovenWrites: _looked, heldBefore, writtenRulesDue, ...settled } = kept;
+      const rest =
+        writtenRulesDue === true && (answer.denied || answer.writtenRulesLeft)
+          ? { ...settled, writtenRulesDue }
+          : settled;
       // A failed look, and one whose rules are not all given, leave the same writes to look for.
       const left =
         unproven === undefined || (looks && !failed && !answer.denied && !answer.writtenRulesLeft)
@@ -121,11 +134,13 @@ export async function readShellWrites(input: {
           : failed
             ? { ...unproven, lookedAt: now.toISOString() }
             : unproven;
+      const before = left === undefined || heldBefore === undefined ? {} : { heldBefore };
       if (answer.denied || !triggers.some(possibleWrite))
-        return left === undefined ? rest : { ...rest, unprovenWrites: left };
+        return left === undefined ? rest : { ...rest, ...before, unprovenWrites: left };
       const next = left ?? { since: now.toISOString() };
       return {
         ...rest,
+        ...before,
         unprovenWrites: committing ? { ...next, committed: true } : next,
       };
     },
