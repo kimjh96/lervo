@@ -3,6 +3,7 @@
 //! sequence and its subscribers, starts anew, as it does for a client that connects again.
 
 use std::collections::VecDeque;
+use std::pin::Pin;
 
 use lervo_session_core::ports::{CarriedDecoder, Core, StreamDecoder};
 use lervo_session_core::signals::BackgroundTask;
@@ -100,7 +101,21 @@ struct Resumed {
     family: Option<CarriedFamily>,
 }
 
-/// Takes up a session on `channel` and goes on with it. Blocking while its index opens.
+/// A session taken up that does nothing yet: it reads nothing its provider wrote, and asks and
+/// tells the core nothing.
+pub(crate) struct Adopted {
+    pub(crate) handle: SessionHandle,
+    follow: Pin<Box<dyn Future<Output = ()> + Send>>,
+}
+
+impl Adopted {
+    /// Lets the session go on.
+    pub(crate) fn go_on(self) {
+        tokio::spawn(self.follow);
+    }
+}
+
+/// Takes up a session on `channel`. Blocking while its index opens.
 pub(crate) fn adopt<C: Core>(
     core: &C,
     carried: CarriedNative,
@@ -108,7 +123,7 @@ pub(crate) fn adopt<C: Core>(
     indexes: &IndexPlace,
     around: Surroundings,
     on_exit: ExitReport,
-) -> Result<SessionHandle, AdoptError> {
+) -> Result<Adopted, AdoptError> {
     // First, so that a provider whose session cannot go on ends instead of running unseen.
     let process = StreamProcess::adopt(carried.process).map_err(StartError::from)?;
     let session =
@@ -138,6 +153,8 @@ pub(crate) fn adopt<C: Core>(
         background: carried.background,
         family: carried.family,
     });
-    tokio::spawn(started.actor.follow(started.process, started.commands));
-    Ok(started.handle)
+    Ok(Adopted {
+        handle: started.handle,
+        follow: Box::pin(started.actor.follow(started.process, started.commands)),
+    })
 }

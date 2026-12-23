@@ -248,12 +248,14 @@ async fn go_on<C: Core>(host: &Arc<Host<C>>, begin: Begin, carried: Carried) {
     host.next_channel
         .fetch_max(carried.next_channel, Ordering::Relaxed);
     // Before the core is reached, so it hears of every session that runs.
-    let sessions = take_up(host, carried.sessions).await;
+    let taken = take_up(host, carried.sessions).await;
     if begin == Begin::InPlace {
+        let sessions = u64::try_from(taken.count()).unwrap_or(u64::MAX);
         host.diagnostics
             .record("host.taken_over", &[("sessions", Field::Number(sessions))]);
     }
     host.core.wake();
+    taken.go_on(host).await;
     if let Some(delivered) = host.take_deliveries() {
         tokio::spawn(Arc::clone(host).deliver_all(delivered, carried.room));
     }

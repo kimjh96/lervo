@@ -6,6 +6,8 @@
 mod adopt;
 mod gather;
 mod record;
+#[cfg(all(test, unix))]
+mod tests;
 
 pub(crate) use adopt::take_up;
 pub(crate) use gather::InPlace;

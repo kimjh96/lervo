@@ -78,7 +78,7 @@ A delivery has the fields it already has: `deliveryId`, `workspaceId`, `agentId`
 14. **A session host whose program is replaced.** An installed session host can take over inside the same process while turns run ([session-host protocol](../ade-session-host-protocol.md), "Taking over in place").
     - A turn that reaches the session host while its sessions stand still is held: it is neither given to a session nor reported (`apps/ade/session-host/src/rooms/incoming.rs`). The program that goes on, new or old, gives it once. A held turn is never reported `returned`, because nothing refused it.
     - `turns.json` is written before the new program runs, and a takeover that cannot write it is put off. So a turn that was given and not yet reported is reported by the new program (rule 4).
-    - The new program asks its own core process for the turns with `turns.watch` and names the sessions whose turn runs in `running` (rule 2). The core then offers no such turn again. One it offers that the new program already holds has the same `deliveryId` and is given once.
+    - The new program asks its own core process for the turns with `turns.watch` and names the sessions whose turn runs in `running` (rule 2). It reaches that process only once every session is taken up (`apps/ade/session-host/src/in_place/adopt.rs`), so no running turn is missing from the list. The core then offers no such turn again. One it offers that the new program already holds has the same `deliveryId` and is given once.
 
 ## In the session host
 
