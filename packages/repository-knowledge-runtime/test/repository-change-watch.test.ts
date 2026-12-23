@@ -1,5 +1,6 @@
 import { requestKnowledgeResidentCycle } from "../src/knowledge-resident-request.js";
 import { execFile } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
@@ -293,6 +294,129 @@ it("follows directories made, moved, and removed after startup (directories)", a
     await rm(root, { recursive: true, force: true });
   }
 }, 60_000);
+
+// One write, never repeated: a retry would hide the first file being missed.
+const expectFirstWriteNotified = async (notify: ReturnType<typeof vi.fn>, path: string) => {
+  notify.mockClear();
+  await writeFile(path, "first");
+  await vi.waitFor(() => expect(notify).toHaveBeenCalled(), { timeout: 5_000 });
+};
+
+/** Longer than the watcher's refresh delay and the native events a change raises. */
+const settle = (milliseconds = 800) => new Promise((done) => setTimeout(done, milliseconds));
+
+// Linux never selects recursive watching, which Node emulates there (see the churn test above).
+const nativeModes = (["directories", "recursive"] as const).filter(
+  (mode) =>
+    mode === "directories" || defaultRepositoryChangeWatchMode(process.platform) === "recursive",
+);
+
+it.each(nativeModes)(
+  "notices the first file put into a directory that was empty, and later edits (%s)",
+  async (watchMode) => {
+    const root = await temporaryDirectory("lervo-watch-empty-");
+    let stop: (() => void) | undefined;
+    try {
+      await execute("git", ["-C", root, "init"]);
+      await writeFile(join(root, ".gitignore"), "cache/\n*.log\n");
+      await mkdir(join(root, "source"));
+      await writeFile(join(root, "source/tracked.ts"), "first");
+      await execute("git", ["-C", root, "add", "source/tracked.ts"]);
+      await mkdir(join(root, "before/inner"), { recursive: true });
+      await mkdir(join(root, "logs/cache"), { recursive: true });
+      await writeFile(join(root, "logs/first.log"), "first");
+      const notify = vi.fn();
+      const failed = vi.fn();
+      stop = await watchRepositoryChanges(root, notify, failed, { watchMode });
+      await expectNotified(notify, join(root, "source/tracked.ts"));
+      await settle();
+      await expectFirstWriteNotified(notify, join(root, "before/inner/file.ts"));
+
+      // Beside a tracked file, below an untracked one, and an empty parent of an empty directory.
+      await mkdir(join(root, "source/made"));
+      await mkdir(join(root, "fresh/inner"), { recursive: true });
+      await mkdir(join(root, "fresh/cache"));
+      await mkdir(join(root, "cache/inner"), { recursive: true });
+      await writeFile(join(root, "fresh/file.ts"), "first");
+      await mkdir(join(root, "outer/middle/inner"), { recursive: true });
+      for (const path of [
+        "source/made/file.ts",
+        "fresh/inner/file.ts",
+        "outer/middle/file.ts",
+        "outer/middle/inner/file.ts",
+      ]) {
+        await settle();
+        await expectFirstWriteNotified(notify, join(root, path));
+        await settle();
+        await expectFirstWriteNotified(notify, join(root, path));
+      }
+
+      // Ignored directories, and one that holds only ignored files, stay quiet.
+      await settle(1_500);
+      notify.mockClear();
+      for (const path of ["cache/file", "cache/inner/file", "fresh/cache/file", "logs/second.log"])
+        await writeFile(join(root, path), "ignored");
+      await writeFile(join(root, "logs/cache/file"), "ignored");
+      await settle(1_500);
+      expect(notify).not.toHaveBeenCalled();
+      expect(failed).not.toHaveBeenCalled();
+    } finally {
+      stop?.();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
+
+it.each(nativeModes)(
+  "notifies again once it covers a new directory, for a file put there before that (%s)",
+  async (watchMode) => {
+    const root = await temporaryDirectory("lervo-watch-gained-");
+    let stop: (() => void) | undefined;
+    try {
+      await execute("git", ["-C", root, "init"]);
+      await writeFile(join(root, "tracked.ts"), "first");
+      // What a caller that reads the checkout on every notification last saw.
+      let seen: string[] = [];
+      const read = () => {
+        seen = existsSync(join(root, "made")) ? readdirSync(join(root, "made")) : [];
+      };
+      const notify = vi.fn(read);
+      stop = await watchRepositoryChanges(root, notify, notify, { watchMode });
+      await expectNotified(notify, join(root, "tracked.ts"));
+      await settle();
+      notify.mockClear();
+      await mkdir(join(root, "made"));
+      await vi.waitFor(() => expect(notify).toHaveBeenCalled(), { interval: 5, timeout: 5_000 });
+      await writeFile(join(root, "made/file.ts"), "first");
+      await vi.waitFor(() => expect(seen).toEqual(["file.ts"]), { timeout: 5_000 });
+    } finally {
+      stop?.();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
+
+it("does not look for empty directories inside another repository in the checkout", async () => {
+  // Not resolved: on macOS this root is a symbolic link, as a checkout path can be.
+  const root = await mkdtemp(join(tmpdir(), "lervo-watch-nested-"));
+  let stop: (() => void) | undefined;
+  try {
+    await execute("git", ["-C", root, "init"]);
+    await mkdir(join(root, "nested/empty"), { recursive: true });
+    await execute("git", ["-C", join(root, "nested"), "init"]);
+    await mkdir(join(root, "empty"));
+    await mkdir(join(root, ":(name)/inner"), { recursive: true });
+    stop = await watchRepositoryChanges(root, vi.fn(), vi.fn(), { watchMode: "directories" });
+    expect(watched.has(join(root, "empty"))).toBe(true);
+    expect(watched.has(join(root, ":(name)/inner"))).toBe(true);
+    expect(watchedUnder(join(root, "nested"))).toEqual([]);
+  } finally {
+    stop?.();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
 
 it("watches a linked worktree and its outside common Git directory once each", async () => {
   const { main, linked, commonDirectory } = await linkedWorktree();

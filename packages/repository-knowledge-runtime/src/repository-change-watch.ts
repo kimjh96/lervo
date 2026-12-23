@@ -1,8 +1,6 @@
-import { execFile } from "node:child_process";
 import { watch, type FSWatcher } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { basename, resolve } from "node:path";
-import { promisify } from "node:util";
 import {
   locateRepositoryEvent,
   needsRecursiveWatch,
@@ -13,6 +11,7 @@ import {
   createRepositoryChangeScope,
 } from "./repository-change-classification.js";
 import { listRepositoryChangeDirectories } from "./repository-change-directories.js";
+import { repositoryChangeGit } from "./repository-change-git.js";
 import { repositoryWatchReporter } from "./repository-watch-state.js";
 import {
   defaultRepositoryChangeWatchMode,
@@ -20,15 +19,15 @@ import {
   type RepositoryChangeWatchMode,
 } from "./repository-change-platform.js";
 
-const execute = promisify(execFile);
-
 /**
  * Watches source directories and Git coordinates, ignoring caches and Git object storage.
  *
  * ADR-0602: notifications are level-triggered: a wake makes the caller read the repository state
  * itself, so any notification after the last change brings it up to date. There is no recovery
- * poll. A watch that cannot be armed or fails is recorded as `repository_watch_unavailable` and
- * reported through `failed`, so the caller re-reads at once and restarts the watch.
+ * poll. A change inside a new directory is seen only once a refresh covers that directory, so a
+ * refresh that covers new ones notifies again. A watch that cannot be armed or fails is recorded
+ * as `repository_watch_unavailable` and reported through `failed`, so the caller re-reads at once
+ * and restarts the watch.
  */
 export async function watchRepositoryChanges(
   root: string,
@@ -43,12 +42,12 @@ export async function watchRepositoryChanges(
   let stopped = false;
   let refreshTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshing: Promise<void> | undefined;
-  const git = async (args: string[]) =>
-    (await execute("git", ["-C", root, ...args], { maxBuffer: 4 * 1024 * 1024 })).stdout;
-  const gitDirectory = resolve(root, (await git(["rev-parse", "--git-dir"])).trim());
-  const commonDirectory = resolve(root, (await git(["rev-parse", "--git-common-dir"])).trim());
+  const git = repositoryChangeGit(root);
+  const gitDirectory = resolve(root, (await git.read(["rev-parse", "--git-dir"])).trim());
+  const commonDirectory = resolve(root, (await git.read(["rev-parse", "--git-common-dir"])).trim());
   const state = resolve(root, ".lervo/state");
   const gitRoots = new Set([gitDirectory, commonDirectory]);
+  let covered: ReadonlySet<string> | undefined;
   let scope = createRepositoryChangeScope({ directories: [], state, gitRoots, foldCase });
   // Logical bases with a known real path; events from any handle are classified in their frame.
   const bases = new Map<string, RepositoryWatchBase>();
@@ -146,18 +145,23 @@ export async function watchRepositoryChanges(
       git,
     });
     if (stopped) return;
+    const known = covered;
+    covered = directories;
     scope = createRepositoryChangeScope({ directories, state, gitRoots, foldCase });
     if (watchMode === "recursive") {
       await openRecursive();
-      return;
-    }
-    for (const [path, watcher] of watchers) {
-      if (!directories.has(path)) {
-        watcher.close();
-        watchers.delete(path);
+    } else {
+      for (const [path, watcher] of watchers) {
+        if (!directories.has(path)) {
+          watcher.close();
+          watchers.delete(path);
+        }
       }
+      for (const path of directories) if (!watchers.has(path)) openDirectory(path);
     }
-    for (const path of directories) if (!watchers.has(path)) openDirectory(path);
+    // A file put into a new directory before this point raised no notification of its own.
+    if (!stopped && known !== undefined && [...directories].some((path) => !known.has(path)))
+      notify();
   };
   try {
     await refresh();
