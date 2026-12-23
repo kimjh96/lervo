@@ -14,7 +14,8 @@
 // left 11.81 and 12.36 px, a room the conversation has nowhere else (pli_ddb19275).
 //
 // It opens a conversation whose first window lands before the wait for it is named, and after
-// (`opening-checks.mjs`), and runs the live end's checks (`live-end-checks.mjs`).
+// (`opening-checks.mjs`), and runs the live end's checks (`live-end-checks.mjs`) and the reading
+// checks (`reading-checks.mjs`).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-main-area.mjs
@@ -28,6 +29,7 @@ import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { liveEndChecks } from "./live-end-checks.mjs";
 import { openingChecks } from "./opening-checks.mjs";
 import { settle, watchTimers } from "./page-settle.mjs";
+import { readingChecks } from "./reading-checks.mjs";
 
 const HEIGHT = 700;
 /** A long conversation: far taller than the window, as the owner's was. */
@@ -258,8 +260,9 @@ function assertPlacedOnItsHoldersClock(frames, scene) {
   );
 }
 
-const checks = Object.fromEntries(
-  ["light", "dark"].flatMap((theme) => [
+const checks = Object.fromEntries([
+  ...readingChecks(settle),
+  ...["light", "dark"].flatMap((theme) => [
     [
       `a conversation placed as the window opens fades with the window alone, however late, in ${theme}`,
       async (page) => {
@@ -319,7 +322,7 @@ const checks = Object.fromEntries(
       },
     ],
   ]),
-);
+]);
 
 const directory = mkdtempSync(join(tmpdir(), "lervo-main-area-"));
 let failed = 0;

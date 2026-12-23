@@ -1,5 +1,10 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import { measureElement, useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
+import {
+  defaultRangeExtractor,
+  measureElement,
+  useVirtualizer,
+  type Virtualizer,
+} from "@tanstack/react-virtual";
 import {
   type RefObject,
   useCallback,
@@ -14,6 +19,7 @@ import { grownEdges } from "../model/grown-edges";
 import { useDockRoom } from "./dock-room";
 import { END_PX, standsAtEnd } from "./live-end";
 import { estimatedRowHeight } from "./row-estimate";
+import { withUnmeasuredAbove } from "./rows-to-mount";
 import { useShownItems } from "./shown-rows";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
@@ -93,11 +99,19 @@ export function useConversationList<W extends ShownWindow>(input: {
   const [atEnd, setAtEnd] = useState(true);
   const live = atEnd && !window.hasLater;
   const endRoom = useDockRoom(input.dock, live);
+  /** The heights of the rows measured so far, once the list has settled at its end. */
+  const measured = useRef<ReadonlyMap<unknown, number> | null>(null);
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
-  const virtualizer = useVirtualizer({
+  const virtualizer = useVirtualizer<HTMLDivElement, Element>({
     count,
+    rangeExtractor: (range) => {
+      const heights = measured.current;
+      return heights === null
+        ? defaultRangeExtractor(range)
+        : withUnmeasuredAbove(range, (index) => heights.has(getItemKey(index)));
+    },
     getScrollElement: () => scroller.current,
     estimateSize: (index) => {
       const item = shown[index];
@@ -123,6 +137,9 @@ export function useConversationList<W extends ShownWindow>(input: {
   }, [live, readBack]);
   const follow = useJump(virtualizer, window.hasLater, setAtEnd);
   const settled = useEndInView(scroller, virtualizer, !window.hasLater, shown, endRoom, setAtEnd);
+  useLayoutEffect(() => {
+    measured.current = settled ? virtualizer.itemSizeCache : null;
+  });
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
   useEdges(scroller, virtualizer, input, window, settled);
   return { shown, behind, virtualizer, live, placed, follow };
