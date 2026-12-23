@@ -1,0 +1,57 @@
+// The checks of the record of the view's moves, which `check-main-area.mjs` runs: a conversation at
+// rest whose rows twitch for one painted frame leaves one record, and one that stays at rest leaves
+// none. The first reader read a frame late, when the rows were already back, and recorded no twitch
+// of one frame (Orin on #2180).
+/* global document, requestAnimationFrame -- handed to the page */
+import assert from "node:assert/strict";
+
+/** How far the rows twitch: past a line of text, so the live end does not take it for following. */
+const TWITCH_PX = 40;
+/** Past the reader's last frame at rest and the time that ends a move. */
+const RESTED_MS = 600;
+/** Where the view rests, in px above the conversation's end. */
+const PLACES = { "at the live end": 0, "further up": 400 };
+
+/** Puts room above the mounted rows inside one frame and takes it back inside the next. */
+const twitch = (page) =>
+  page.evaluate(
+    (by) =>
+      new Promise((resolve) => {
+        const room = document.createElement("div");
+        room.style.height = `${by}px`;
+        requestAnimationFrame(() => {
+          document.querySelector('[role="log"] [data-index]').before(room);
+          requestAnimationFrame(() => {
+            room.remove();
+            resolve();
+          });
+        });
+      }),
+    TWITCH_PX,
+  );
+
+/** The moves recorded since the last call, once the view has rested. */
+const recorded = async (page) => {
+  await page.waitForTimeout(RESTED_MS);
+  return page.evaluate(() => globalThis.__mainArea.takeMoves());
+};
+
+export const viewMoveChecks = (theme, open) =>
+  Object.entries(PLACES).map(([place, up]) => [
+    `a twitch of one frame ${place} is recorded, and rest is not, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await page.evaluate((by) => {
+        document.querySelector('[role="log"]').scrollTop -= by;
+      }, up);
+      await recorded(page);
+      assert.deepEqual(await recorded(page), [], `${theme}: a view at rest ${place} left a record`);
+      await twitch(page);
+      const moves = await recorded(page);
+      assert.deepEqual(
+        moves.map(({ largest, moved }) => ({ largest, moved })),
+        [{ largest: TWITCH_PX, moved: 0 }],
+        `${theme}: the twitch ${place} left ${JSON.stringify(moves)}`,
+      );
+    },
+  ]);

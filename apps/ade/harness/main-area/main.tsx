@@ -52,6 +52,7 @@ import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
+import type { ViewMove } from "../../src/ports/view-moves";
 
 import { type Ending, endingOf, itemsOf, read, words } from "./conversation-items";
 import { loadEarlier, readBack, readWhole } from "./read-back";
@@ -117,6 +118,20 @@ const held = holdConversationStore();
 /** Counts a message the person sent, as the reply card does; the conversation goes to its end. */
 let countSend: () => void = nothing;
 
+/** Answers every use of it with itself, and does nothing. */
+const quiet: unknown = new Proxy(() => "", {
+  get: (_target, key) => (key === "then" ? undefined : quiet),
+  apply: () => "",
+});
+
+/** The moves the conversation recorded, for a driver to read. */
+const moves: ViewMove[] = [];
+/** Adapters that do nothing but keep those moves. */
+const ADAPTERS = new Proxy(
+  { viewMoves: { record: (move) => void moves.push(move) } } satisfies Partial<Adapters> as object,
+  { get: (known, key) => (Reflect.get(known, key) as unknown) ?? quiet },
+) as Adapters;
+
 /**
  * A workspace's view: its header, and under it the conversation with the reply card, and the
  * working line above the card while an agent works.
@@ -158,12 +173,7 @@ function Workspace(props: { working: boolean }) {
 /** How often the pane has asked for the page before the one it opened with. */
 let earlierAsked = 0;
 
-/** Adapters that do nothing, and a source that only counts the earlier pages asked of it. */
-const quiet: unknown = new Proxy(() => "", {
-  get: (_target, key) => (key === "then" ? undefined : quiet),
-  apply: () => "",
-});
-const ADAPTERS = new Proxy({} as Adapters, { get: () => quiet });
+/** A source that only counts the earlier pages asked of it. */
 const SOURCE = new Proxy({} as ConversationSource, {
   get: (_target, key) =>
     key === "loadEarlier"
@@ -177,12 +187,10 @@ const SOURCE = new Proxy({} as ConversationSource, {
 /** A workspace's view in the app's own pane, as a conversation opens in it. */
 function Opening() {
   return (
-    <AdaptersProvider adapters={ADAPTERS}>
-      <MainView background="native">
-        <PaneHeader title={TITLE} />
-        <ConversationPane source={SOURCE} line={[]} continues={false} />
-      </MainView>
-    </AdaptersProvider>
+    <MainView background="native">
+      <PaneHeader title={TITLE} />
+      <ConversationPane source={SOURCE} line={[]} continues={false} />
+    </MainView>
   );
 }
 
@@ -243,12 +251,14 @@ function render(view: string, content: ReactNode): void {
   flushSync(() => {
     root.render(
       <RawIntlProvider value={intl}>
-        <FrameBox folded={false}>
-          <nav className={frame.sidebar} />
-          <main className={frame.content}>
-            <ViewPresence view={view}>{content}</ViewPresence>
-          </main>
-        </FrameBox>
+        <AdaptersProvider adapters={ADAPTERS}>
+          <FrameBox folded={false}>
+            <nav className={frame.sidebar} />
+            <main className={frame.content}>
+              <ViewPresence view={view}>{content}</ViewPresence>
+            </main>
+          </FrameBox>
+        </AdaptersProvider>
       </RawIntlProvider>,
     );
   });
@@ -366,6 +376,9 @@ function hold(messages: number, hasLater: boolean): void {
 
 const asked = () => earlierAsked;
 
+/** The moves recorded since the last call. */
+const takeMoves = (): ViewMove[] => moves.splice(0);
+
 const page = {
   readBack,
   readWhole,
@@ -380,5 +393,6 @@ const page = {
   join,
   joinPages,
   hold,
+  takeMoves,
 };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;

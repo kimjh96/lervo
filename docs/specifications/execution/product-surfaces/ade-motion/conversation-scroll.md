@@ -248,6 +248,38 @@ What is left is the page that lands while the reader wheels. The list writes the
 
 A closer estimate is not the fix. One was tried and removed on 2026-12-23: it repeated the style sheets' sizes, the shapes of Markdown, and WebKit's line breaking in a second place, took five commits to follow them, and missed again with another font.
 
+## The record of a move
+
+A jump that shows only now and then cannot be found from test scenes alone, so the app records each move of the view that no reader made, on this computer, when it happens (pli_78793133). It records and corrects nothing.
+
+- **What counts.** In each painted frame that changed, a row that both frames show should have moved by the reader's own scroll and by nothing else. The rest is the jump: the row's move on screen, plus the scroll place's change, less the part the virtualizer wrote. A jump of 2 px or more is recorded. At the live end the view follows what arrives, so there a frame that carries the rows up by 32 px or less, one line of text, is following and no jump. Frames within 150 ms of each other are one move, and one move covers at most about a second.
+- **Reading.** `useViewMoves` (`apps/ade/src/features/conversation/view/view-moves.ts`) reads where the mounted rows stand after a frame painted, and only while the view scrolls, receives rows, or changes size, and for 200 ms after. A scroll or a new size is read in the frame that shows it, so rows that twitch for a single frame are recorded. It writes nothing to the page. `ViewMoves` (`apps/ade/src/features/conversation/model/view-moves.ts`) judges the frames.
+- **Where it is kept.** The shell appends JSON lines to `view-moves.log` in the [host state directory](../ade-session-host-protocol.md#host-state-directory) (`apps/ade/src-tauri/src/view_moves.rs`). The interface gathers moves for one second and sends at most 64 in one call. Several apps can share one state directory, so a shell holds `view-moves.lock` while it writes and counts the file's size anew each time.
+
+| Event                | Fields                                                | Meaning                                                                                                    |
+| -------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| every event          | `appVersion`                                          | The version of the app that wrote the line.                                                                |
+| `view.moved`         | `atMs`, `spanMs`, `frames`                            | The time of day the move began, how long it took, and how many frames moved.                               |
+|                      | `moved`, `largest`, `read`                            | The jump in all, in its largest frame (down is positive), and how far the reader scrolled meanwhile.       |
+|                      | `gapMs`, `unreadFrames`                               | The longest gap between two frames, and the frames since the last move that shared no row and say nothing. |
+|                      | `live`, `fromEndBefore`, `fromEndAfter`               | Whether the view stood at the live end, and its distance from the end before and after.                    |
+|                      | `rowsBefore`, `rowsAfter`, `listChange`, `viewChange` | What came up to 250 ms before the move or during it: earlier rows, new rows, and changes of height.        |
+|                      | `input`, `inputAgoMs`, `openForMs`                    | The kind of the reader's last input and its age, and how long the conversation had been open.              |
+| `view.moves_dropped` | `count`                                               | Moves that were not kept, because the queue was full or a write failed.                                    |
+
+**Privacy.** Every field is a number, a flag, or one of `none`, `wheel`, `key`, and `pointer`. The shell refuses any other field or name, so no conversation text, key, or identifier can reach the file. Nothing sends the file anywhere.
+
+**Failure.** A move the shell could not write is counted and reported by the next call that succeeds. A log with no lines means that no move was recorded, not that the view never moved; the limits below say what it misses.
+
+**Limits.**
+
+1. A change inside a row whose top stays in place is not seen, and neither is a row in mid-view that grows and pushes only the rows under it.
+2. A frame that shares no row with the one before it cannot be judged. `unreadFrames` counts those frames.
+3. The scroll thread's own movement that a scroll write discards is not seen on its own.
+4. A smooth scroll the interface starts, or one that focus causes, counts as the reader's.
+5. While the view rests, a scroll that a script writes late in one frame and takes back in the next is not seen: the browser tells of a scroll only in the frame after it.
+6. At the live end every arrival taller than 32 px is recorded, since a reader sees it as a step. A busy conversation can therefore fill the log, about 1,700 moves, within hours.
+
 ## Checks
 
 `check-main-area.mjs` brings tool lines, replies, messages, and a growing reply to the live end, one by one and in a burst, and fails when a row already there comes down more than 1 px between two painted frames. The code before `1d97306ec` fails it. It also types into the message box, and fails when the room between the newest row and the box changes by 1 px in any frame. It brings another agent's reply in before the newest row, at the end and below a reader, lands the last page under a reader at a loaded end, and takes one page through seven endings that replace the last items. It wheels up from the end while a reply grows each frame, and fails when the view is then less far above the end than was wheeled; the list of `d778de4d0` fails it. The list of `870606fc8` fails the join at the end, the last page, and the endings. It grows a reply by a line every 200 ms, and fails when a line leaves the view more than 1 px above the end; the list of `aa642a150` fails it. It grows a reply over a tool line by a long text at once, and fails when the line comes down more than 1 px; the list of `390967f84` fails it. It makes the window shorter while a reply grows, and sends a message from several pages up a full window.
@@ -259,6 +291,10 @@ It reads back through a history too: it wheels up without a pause through pages 
 It opens a full window, and joins the pages of five agents, and fails when one task mounts more than 60 rows, when any row is never mounted, or when the view ends more than 1 px from its end (`opening-checks.mjs`). The list of `c56bbf13e` fails it. It counts rows, not time, so a loaded machine does not decide it.
 
 `list-layer-checks.mjs`, which it runs, opens a conversation that arrives and fails when anything between the scroller and a row could make the list a layer, or when the scroller does not run the arrival. It also fails when the pane is positioned, when the scroller is masked at its live end or a row reaches into the fade's room there, or when nothing fades above it. It checks the causes and measures no memory. The `busy-conversation` scenario of `measure-webview.mjs` measures the memory in the release shell ([performance](../../../../foundation/ade-convention/performance.md)).
+
+`view-move-checks.mjs`, which it also runs, moves the rows of a resting conversation for one painted frame, at the live end and further up, and fails when that leaves no record or when rest leaves one.
+
+`view-moves.test.ts` checks which frames count as a jump and what the page sends; the shell's own tests check what reaches the file.
 
 No other automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the live-end judgment, `row-estimate.test.ts` the estimates, `rows-to-mount.test.ts` which rows mount and which lie aside, `row-marks.test.ts` what a row's height holds for, `conversation-room.test.ts` which speaker lines show before and after the list of agents arrives, `measure-above.test.ts` that a changed mounted row is measured with its commit and again once it unmounts, and `first-height.test.ts` from where a first height moves the reader.
 

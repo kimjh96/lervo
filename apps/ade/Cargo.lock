@@ -2226,6 +2226,7 @@ version = "0.27.17"
 dependencies = [
  "block2",
  "fd-lock",
+ "lervo-bounded-log",
  "lervo-session-protocol",
  "lervo-session-transport",
  "lervo-webview-occlusion",
@@ -2243,6 +2244,13 @@ dependencies = [
  "tauri-plugin-notification",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "lervo-bounded-log"
+version = "0.27.17"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]
@@ -2271,6 +2279,7 @@ version = "0.27.17"
 dependencies = [
  "base64 0.22.1",
  "fd-lock",
+ "lervo-bounded-log",
  "lervo-core-link",
  "lervo-session-core",
  "lervo-session-protocol",
@@ -2314,6 +2323,7 @@ dependencies = [
 name = "lervo-session-store"
 version = "0.27.17"
 dependencies = [
+ "flate2",
  "lervo-session-core",
  "tempfile",
  "thiserror 2.0.21",

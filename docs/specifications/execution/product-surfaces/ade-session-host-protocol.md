@@ -1,7 +1,8 @@
 # Lervo ADE session-host protocol
 
 Status: `proposed`
-As of: 2026-11-30
+As of: 2026-12-23
+Amended by: [ADR-0917](../../../decisions/execution/providers/resource-limits/0917-bound-the-disk-that-carried-conversation-indexes-take.md)
 
 This specification defines version 1 of the protocol between the ADE interface (the client) and the session host. `@lervo/session-host-contract` holds its JSON Schema. The TypeScript types and the Rust types are generated from that schema, and both sides decode the same fixtures in contract tests. The [sessions specification](ade-sessions.md) defines the sessions, events, and failure meanings this protocol carries.
 
@@ -68,6 +69,7 @@ One session host runs per OS user. Its owner-only directory is `~/Library/Applic
 - `conversations/`, one conversation index per native session;
 - `diagnostics.log` and `diagnostics.log.1`, the diagnostics log at mode 0600 (see "Privacy and failure");
 - `core-stderr.log` and `core-stderr.log.1`, the resident core's standard error at mode 0600 (see "Privacy and failure");
+- `view-moves.log` and `view-moves.log.1`, at mode 0600, the conversation view's moves no reader made, and the empty `view-moves.lock` that a shell holds while it writes them. The shell writes them, not the session host (see "Privacy and failure");
 - `turns.json`, at mode 0600, the turns the core may not have heard about and the sessions the owner stopped ([turns the core starts](ade-core-link/turns-the-core-starts.md)), at most 1,024 of each. An unreadable file is moved to `turns.unreadable`, and the diagnostics log records `turns.unreadable`;
 - `session-claims/`, at mode 0700, the claims of provider sessions (below). Only the platform default directory holds it.
 
@@ -189,7 +191,7 @@ The CLI and the ADE release apart, so a core can send a code the interface does 
 
 ### Tool detail
 
-A tool call's `detail` says what the call acted on and what it showed, bounded so a page of tool lines stays well within one frame. The provider's transcript keeps the full input and output.
+A tool call's `detail` says what the call acted on and what it showed, bounded so a page of tool lines stays well within one frame. The provider's transcript keeps the full input and output, as long as it exists. An item carried from an earlier session may have lost the output lines of a call that succeeded to the limit on carried items: `lines` is then empty, `omittedAt` is 0, and `omittedLines` counts them.
 
 | Field     | Content                                                                                                                                                                                                                                                                                               |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -291,6 +293,7 @@ A count that is not a non-negative integer, a `startLine` below 1, or a `kind` o
   - Bounds: the file rotates to `core-stderr.log.1` at 4 MiB, so the log holds at most 8 MiB and, once it has rotated, at least the 4 MiB before. On 2026-12-18 the core wrote 49 to 164 KB an hour, its work-call tracing lines, so even at the peak hour's rate the log keeps more than a day (`PEAK_HOUR_BYTES` in `apps/ade/session-host/src/core_errors.rs`, where the build fails if one file no longer holds a day of it; the bound is tested by `largest_chunks_stay_within_twice_the_bound`). Until then it rotated at 256 KiB and kept about 2 to 5 hours, so a core that ended overnight left no lines by morning (pli_c17495ab).
   - Writing: a writer thread owns the file, and a chunk that finds its queue full is dropped, so the log never delays the core link. A log that cannot open keeps nothing, and the session host serves as before.
   - A session host that is killed leaves the pipe without a reader. A resident process that writes to standard error after that ends on the write; one that does not write ends when its input closes, as before.
+- **The view's moves.** The shell appends one JSON line for each move of the conversation view that no reader made ([the record of a move](ade-motion/conversation-scroll.md#the-record-of-a-move)): numbers, a flag, and the kind of the last input, never text or an identifier. The file rotates to `view-moves.log.1` at 256 KiB, so the log holds at most 512 KiB, however many apps share the directory. The shell writes it because a session host outlives the shells it serves and refuses a message it does not know.
 - A message that fails schema validation closes the connection with `message_invalid` on the receiving side. The sender learns of it from the closed connection and reconnects.
 - `request.failed` carries one of these codes:
   - `workspace_start_failed`, `provider_cli_unavailable`, and `provider_login_unavailable`, as the sessions specification defines them;

@@ -2,6 +2,8 @@
 //! index from the session this one continues (ADR-0821), and reads the provider transcript a
 //! native index is rebuilt from.
 
+use std::sync::Arc;
+
 use lervo_session_core::ports::Core;
 use lervo_session_protocol::Identifier;
 
@@ -98,7 +100,9 @@ impl<C: Core> Host<C> {
         let (root, own) = (self.indexes.clone(), session.as_str().to_owned());
         let (pending_root, pending_own, pending_from) =
             (root.clone(), own.clone(), continues.clone());
+        let indexes = Arc::clone(&self.carried);
         let pending = tokio::task::spawn_blocking(move || {
+            let _held = indexes.hold();
             carried::pending(&pending_root, &pending_own, &pending_from)
         })
         .await;
@@ -120,7 +124,9 @@ impl<C: Core> Host<C> {
             None
         };
         let earlier_session = continues.clone();
+        let indexes = Arc::clone(&self.carried);
         let carrying = tokio::task::spawn_blocking(move || {
+            let _held = indexes.hold();
             let earlier = root.join(&continues);
             // A session whose index was never written, such as one that ran only in the CLI
             // conversation, gets one from its transcript here.
@@ -135,6 +141,9 @@ impl<C: Core> Host<C> {
             Ok(Ok((carried, mark_dropped))) => {
                 if let Some(reason) = mark_dropped {
                     self.mark_dropped(&earlier_session, reason);
+                }
+                if carried && pending {
+                    self.carried.changed();
                 }
                 Some(carried)
             }

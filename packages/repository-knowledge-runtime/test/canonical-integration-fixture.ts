@@ -4,7 +4,9 @@ import { dirname, resolve } from "node:path";
 import { resolveProjectPaths } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
+  applyKnowledgeInstructionBridgePlan,
   canonicalJson,
+  createKnowledgeInstructionBridgePlan,
   processKnowledgeConvergence,
   sha256,
   stableId,
@@ -68,18 +70,24 @@ export async function canonicalIntegrationFixture(
   options: {
     integrationRef?: "present" | "absent";
     ownerTargetEdit?: string;
+    /** The document `integrate()` drafts; `converge()` always drafts the specification. */
+    target?: string;
+    /** Commits a bridged `CLAUDE.md` and its record, on the working branch and the ref. */
+    bridged?: boolean;
     /** Runs convergence in the checkout's view, as under `store` authority. */
     inView?: boolean;
   } = {},
 ) {
   const f = await fixture(true, true);
+  const target = options.target ?? CANONICAL_TARGET;
+  const bridgeRecordPath = options.bridged === true ? await bridgeEntrypoints(f.root) : null;
   if (options.integrationRef === "absent")
     execFileSync("git", ["-C", f.root, "branch", "-D", "knowledge-integration"]);
   await writeFile(
     resolve(f.root, CANONICAL_SOURCE),
     "export const maximumBackgroundCalls = 2; // observed runtime limit\n",
   );
-  const targetPath = resolve(f.root, CANONICAL_TARGET);
+  const targetPath = resolve(f.root, target);
   if (options.ownerTargetEdit !== undefined)
     await writeFile(targetPath, `${await readFile(targetPath, "utf8")}${options.ownerTargetEdit}`);
   // The runtime host's own exact and current fences guard every effect, as in a worker turn.
@@ -114,13 +122,14 @@ export async function canonicalIntegrationFixture(
   let direct: Promise<KnowledgeConvergenceInput> | null = null;
   return {
     f,
+    bridgeRecordPath,
     context,
     runtime,
     /** Calls `canonical_integration` directly; the obligation is opened by hand once. */
     integrate: async () =>
       integrateCanonicalBaseline(
         context,
-        await (direct ??= openReviewedObligation(f, await readFile(targetPath, "utf8"))),
+        await (direct ??= openReviewedObligation(f, target, await readFile(targetPath, "utf8"))),
         () => {},
       ),
     cycle,
@@ -213,9 +222,33 @@ async function settleLifecycle(
   return { ...result, knowledgeSnapshotHash: result.input.snapshotHash };
 }
 
+/** Bridges `AGENTS.md` for Claude in one commit that the integration ref also has. */
+async function bridgeEntrypoints(root: string): Promise<string> {
+  const plan = await createKnowledgeInstructionBridgePlan({
+    repositoryRoot: root,
+    provider: "claude",
+  });
+  await applyKnowledgeInstructionBridgePlan({
+    plan,
+    approvedOperationId: plan.operationId,
+    approvedHash: plan.approvalHash,
+    now: new Date("2026-12-23T00:00:00.000Z"),
+    recordApplied: () => undefined,
+  });
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args]);
+  git("add", "--", "AGENTS.md", "CLAUDE.md", plan.bridgeRecordPath);
+  git(
+    ...["-c", "user.name=Test", "-c", "user.email=test@lervo.invalid"],
+    ...["commit", "-q", "-m", "bridge the entrypoints"],
+  );
+  git("branch", "-f", "knowledge-integration", "HEAD");
+  return plan.bridgeRecordPath;
+}
+
 /** Opens an obligation by hand whose canonical batch was already reviewed and approved. */
 async function openReviewedObligation(
   f: Awaited<ReturnType<typeof fixture>>,
+  target: string,
   reviewed: string,
 ): Promise<KnowledgeConvergenceInput> {
   const baseline = await discoverConvergenceBaseline(f.root, f.events, f.artifacts);
@@ -271,7 +304,7 @@ async function openReviewedObligation(
       ],
       drafts: [
         reviewedRuntimeDraft({
-          path: CANONICAL_TARGET,
+          path: target,
           content: reviewed,
           contentHash: sha256(reviewed),
         }),

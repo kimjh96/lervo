@@ -141,6 +141,7 @@ export * from "./instruction-bridge.js";
 export {
   INSTRUCTION_BRIDGE_DIRECTORY,
   instructionBridgeEntrypoints,
+  instructionBridgeRecordPaths,
   isInstructionBridgeRecordPath,
   planInstructionBridgeRebindings,
   rebindInstructionBridgeRecord,

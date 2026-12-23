@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_72617b260e222a7e6b8e0cb8"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Old conversations take less disk: Lervo compresses what an agent's conversation carried from earlier sessions and keeps it within 512 MiB. Every message stays; only past that limit is the oldest tool output dropped."

@@ -4,11 +4,11 @@
 //! message body or terminal bytes (session-host protocol, "Privacy and failure"). A writer thread
 //! owns the file, so recording never waits on the disk, and a full queue drops the entry.
 
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, SyncSender};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+use lervo_bounded_log::BoundedLog;
 
 /// Bytes in the current log file before it rotates. The log keeps the current file and the one
 /// before it, so it never holds more than twice this.
@@ -39,7 +39,7 @@ impl Diagnostics {
     /// Starts the writer for the log at `path`. A log that cannot open is disabled, because the
     /// host must serve whether or not it can write diagnostics.
     pub fn open(path: PathBuf, limit: u64) -> Self {
-        let Ok(mut writer) = Writer::open(path, limit) else {
+        let Ok(mut writer) = BoundedLog::open(path, limit) else {
             return Self::disabled();
         };
         let (sender, receiver) = mpsc::sync_channel::<String>(QUEUE);
@@ -102,60 +102,9 @@ pub(crate) fn entry(at_ms: u64, event: &str, fields: &[(&str, Field<'_>)]) -> St
     line
 }
 
-/// Appends lines to the log, rotating it to `<name>.1` before a line would pass the limit.
-pub(crate) struct Writer {
-    path: PathBuf,
-    limit: u64,
-    file: File,
-    size: u64,
-}
-
-impl Writer {
-    pub(crate) fn open(path: PathBuf, limit: u64) -> io::Result<Self> {
-        let file = open_log(&path)?;
-        let size = file.metadata()?.len();
-        Ok(Self {
-            path,
-            limit,
-            file,
-            size,
-        })
-    }
-
-    pub(crate) fn write(&mut self, line: &str) -> io::Result<()> {
-        let bytes = line.len() as u64;
-        if self.size > 0 && self.size + bytes > self.limit {
-            fs::rename(&self.path, rotated(&self.path))?;
-            self.file = open_log(&self.path)?;
-            self.size = 0;
-        }
-        self.file.write_all(line.as_bytes())?;
-        self.size += bytes;
-        Ok(())
-    }
-}
-
-/// The rotated file beside `path`: `diagnostics.log.1`.
-pub(crate) fn rotated(path: &Path) -> PathBuf {
-    let mut name = path.as_os_str().to_owned();
-    name.push(".1");
-    PathBuf::from(name)
-}
-
-fn open_log(path: &Path) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(path)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Field, Writer, entry, rotated};
+    use super::{Field, entry};
 
     #[test]
     fn writes_codes_and_numbers_and_redacts_anything_else() {
@@ -175,25 +124,5 @@ mod tests {
         assert_eq!(value["code"], "transport_io:BrokenPipe");
         assert_eq!(value["text"], "redacted");
         assert!(line.ends_with('\n'));
-    }
-
-    #[test]
-    fn keeps_two_files_and_drops_the_oldest_entries() -> std::io::Result<()> {
-        let directory = tempfile::tempdir()?;
-        let path = directory.path().join("diagnostics.log");
-        let mut writer = Writer::open(path.clone(), 400)?;
-        for number in 0..100_u64 {
-            writer.write(&entry(
-                number,
-                "request.failed",
-                &[("number", Field::Number(number))],
-            ))?;
-        }
-        let current = std::fs::read_to_string(&path)?;
-        let previous = std::fs::read_to_string(rotated(&path))?;
-        assert!(current.len() <= 400 && previous.len() <= 400);
-        assert!(current.contains("\"number\":99"));
-        assert!(!current.contains("\"number\":0,") && !previous.contains("\"number\":0,"));
-        Ok(())
     }
 }

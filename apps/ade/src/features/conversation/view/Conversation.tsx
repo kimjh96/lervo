@@ -37,6 +37,7 @@ import { EarlierFailureLine } from "./EarlierFailureLine";
 import { LatestFailureCard } from "./LatestFailureCard";
 import { useBoxHeight } from "./box-height";
 import { useOver } from "./shown-rows";
+import { useViewMoves } from "./view-moves";
 
 /** A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). */
 function useTimeline() {
@@ -200,6 +201,7 @@ export function Conversation(props: {
 }) {
   const room = useTimeline();
   const scroller = useRef<HTMLDivElement>(null);
+  const flow = useRef<HTMLDivElement>(null);
   const { window } = room;
   // A streaming reply's row continues its pace when the list mounts it again.
   const [paces] = useState(listPaces);
@@ -211,6 +213,7 @@ export function Conversation(props: {
   const earlierHeight = useBoxHeight(earlier);
   const over = useOver(window.items);
   const history = [window.items[0]?.itemId, ...room.listed].join(" ");
+  const { scrollTo, rowsShown } = useViewMoves(scroller, flow);
   const { shown, behind, virtualizer, rows, flowFrom, live, placed, follow } = useConversationList({
     scroller,
     window,
@@ -220,10 +223,12 @@ export function Conversation(props: {
     dock,
     continues: props.continues === true,
     arriving: useContext(Arriving),
+    scrollTo,
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
+  useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
   // A reply sent while the agent worked says it waits until the agent's next item arrives.
   const queuedSince = props.queuedSince ?? null;
   const queued = useMemo(
@@ -256,6 +261,7 @@ export function Conversation(props: {
                 Rows above, mounted only to be measured, are laid aside (`.row[data-aside]`). They
                 are placed by layout, never by a transform, which kept memory (`.list`). */}
             <div
+              ref={flow}
               className={styles.rows}
               style={{ insetBlockStart: rows.find(({ index }) => index >= flowFrom)?.start ?? 0 }}
             >
