@@ -100,6 +100,16 @@ describe("what a Claude Code tool call writes", () => {
     ]);
   });
 
+  it("reads a case branch's name as no command (pli_8da93ca6)", () => {
+    const branches = (branch: string) => `case $x in a) ls;; ${branch};; esac`;
+    expect(files(`${branches("cd) rm x.txt")}; rm y.txt`)).toEqual(["/work/repo/y.txt"]);
+    expect(files(branches("rm) echo done.txt"))).toEqual([]);
+    // A subshell closed before the case leaves none open.
+    expect(files(`(ls > out.txt); ${branches("rm) echo done.txt")}`)).toEqual([
+      "/work/repo/out.txt",
+    ]);
+  });
+
   it("reads an arithmetic command's > as a comparison, and two subshells as subshells", () => {
     expect(files("((n > 1)) && ls > out.txt")).toEqual(["/work/repo/out.txt"]);
     expect(files("if ((n > 1)); then ls; fi")).toEqual([]);

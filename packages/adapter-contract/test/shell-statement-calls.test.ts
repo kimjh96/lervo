@@ -83,6 +83,25 @@ describe("shell statement calls (ADR-0743, ADR-0860)", () => {
     expect(written("(ls > out.txt)")).toEqual([{ kind: "write", paths: ["/repo/out.txt"] }]);
   });
 
+  it("reads a case branch's name as no command, so what follows is a possible write", () => {
+    const branch = (text: string) =>
+      shellStatementCalls(`case $x in a) ls;; ${text};; esac`, "/repo");
+    // One possible write and nothing else: no read of `docs/a`, and no push.
+    expect(branch("cat) rm -rf docs/a")).toEqual([
+      { kind: "write", possible: true, paths: expect.arrayContaining(["/repo/docs/a"]) },
+    ]);
+    expect(branch("git) push origin main")).toEqual([
+      { kind: "write", possible: true, paths: expect.any(Array) },
+    ]);
+  });
+
+  it("keeps what follows a subshell in its statement, so a here-document's names are its own", () => {
+    const command = "(python3 -) <<'EOF'\nopen('docs/a.md', 'w')\nEOF";
+    expect(shellStatementCalls(command, "/repo")).toEqual([
+      { kind: "write", possible: true, paths: expect.arrayContaining(["/repo/docs/a.md"]) },
+    ]);
+  });
+
   it("keeps a comment's numbered item in its statement, so its words are no command", () => {
     expect(shellStatementCalls("# 1) git push origin main", "/repo")).toMatchObject([
       { kind: "write", possible: true },
