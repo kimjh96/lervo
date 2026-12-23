@@ -100,8 +100,23 @@ export async function readWorkWords(
 }
 
 /**
+ * Drops the oldest exchange that may leave. The newest question may still be open, and its reader
+ * has these words only, so it stays with the exchange just kept. False when nothing may leave.
+ */
+function dropOldest(exchanges: WorkExchange[]): boolean {
+  const question = exchanges.findLastIndex((exchange) => exchange.question === true);
+  const oldest = exchanges.findIndex(
+    (_, index) => index !== question && index < exchanges.length - 1,
+  );
+  if (oldest === -1) return false;
+  exchanges.splice(oldest, 1);
+  return true;
+}
+
+/**
  * Keeps one exchange's words with each of these records. The same agent's words at the same
- * revision are kept once, and a verdict's reason beside them; only the newest `KEPT_EXCHANGES` stay.
+ * revision are kept once, and a verdict's reason beside them; only the newest `KEPT_EXCHANGES` stay,
+ * the newest question among them.
  * A turn's end waits for this, so it reads and writes these records' files only, never the folder:
  * old ones leave by `removeOldWorkWords`.
  */
@@ -118,15 +133,14 @@ export async function keepWorkWords(
       (earlier) => !sameExchange(earlier, next),
     );
     const text = [...next.text].slice(0, EXCHANGE_CHARACTERS).join("");
-    const exchanges = [...kept, { ...next, text }].slice(-KEPT_EXCHANGES);
+    const exchanges = [...kept, { ...next, text }];
+    while (exchanges.length > KEPT_EXCHANGES && dropOldest(exchanges));
     // Long Korean words take three bytes a character: the oldest leave until the file fits what a
     // read accepts, so a full file never reads as empty and loses every exchange (Bora, #1237).
     // The bytes measured are the bytes written.
     let content = wordsFile(itemId, exchanges);
-    while (exchanges.length > 1 && Buffer.byteLength(content) > WORDS_FILE_BYTES) {
-      exchanges.shift();
+    while (Buffer.byteLength(content) > WORDS_FILE_BYTES && dropOldest(exchanges))
       content = wordsFile(itemId, exchanges);
-    }
     await writePrivateTextFile(path, content);
   }
 }

@@ -625,7 +625,9 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     const move = host.apply(askWork(host.ledger, { itemId: work, by, to: agent("yuna") }));
     if (!move.ok) throw new Error(move.code);
     const question = "Keep the old parser or not?";
-    expect(await keepQuestionWords({ title: null, question }, { move, by, at })).toBe("");
+    expect(await keepQuestionWords({ title: null, question }, { move, by, at }, host.ledger)).toBe(
+      "",
+    );
     const turns = await host.end("juno", "Read the parser; the tests pass.");
     expect(of(turns)).toEqual(["yuna"]);
     expect(turns[0]!.text).toContain(`[Lervo room] Question from Juno:\n${question}`);

@@ -64,6 +64,26 @@ describe("the words exchanged on a piece of work (ADR-0726 decision 1)", () => {
     expect(await readWorkWords("../escape", at)).toEqual([]);
   });
 
+  it("never lets later words push out the newest question, which may still be open", async () => {
+    const at = await directory();
+    const keep = (revision: number, text: string, question = false) =>
+      keepWorkWords(
+        [item],
+        () => ({ ...exchange(revision, text), ...(question ? { question: true as const } : {}) }),
+        at,
+      );
+    await keep(1, "an earlier question", true);
+    await keep(2, "the open question", true);
+    // Long Korean words fill the file before the count does.
+    for (let revision = 3; revision <= KEPT_EXCHANGES + 4; revision += 1)
+      await keep(revision, "가".repeat(EXCHANGE_CHARACTERS));
+    const kept = await readWorkWords(item, at);
+    expect(kept.length).toBeLessThanOrEqual(KEPT_EXCHANGES);
+    expect(kept.filter(({ question }) => question)).toMatchObject([{ text: "the open question" }]);
+    expect(kept.at(-1)!.revision).toBe(KEPT_EXCHANGES + 4);
+    expect((await stat(join(at, `${item}.json`))).size).toBeLessThanOrEqual(WORDS_FILE_BYTES);
+  });
+
   it("records the revision, last change, and time from the ledger", async () => {
     const at = await directory();
     const ledger = {

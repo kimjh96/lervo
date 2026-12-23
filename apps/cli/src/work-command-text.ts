@@ -110,6 +110,8 @@ function changeLine(input: Parameters<typeof changeAnswer>[0]): string {
   if (input.movedUpTo !== null) return upText(action, record, input.movedUpTo);
   if (!changed)
     return `${record.itemId} "${record.title}" is already open; no second one was made.\n`;
+  if (action === "ask" && input.question && record.revision > 1)
+    return `Updated the open question ${record.itemId} "${record.title}"; no second one was made.\n`;
   if (action === "ask" && input.question)
     return `Asked the owner ${record.itemId} "${record.title}". Assign work that waits for the answer with --after ${record.itemId}.\n`;
   const said = input.accepted ? "Accepted the result of" : SAID[action];

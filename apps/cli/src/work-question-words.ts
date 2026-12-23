@@ -15,22 +15,43 @@ import {
 import { answerText } from "./work-answer-words.js";
 import type { AskedWords } from "./work-command-arguments.js";
 import { keepMoveWords, type MoveWordsInput } from "./work-move-words.js";
-import { readWorkWords, type WorkExchange } from "./work-words-store.js";
+import { readWorkWords, workWordsDirectory, type WorkExchange } from "./work-words-store.js";
 
-/** What the asked side reads for this record: a title the record does not take is kept with it. */
-function wordsOn(record: WorkRecord, { title, question }: AskedWords): string {
-  if (question === null) return title ?? "";
+/**
+ * What the asked side reads for this record: a title the record does not take is kept with it. An
+ * open question asked again by the record's title alone goes on asking what it asked.
+ */
+function wordsOn(
+  record: WorkRecord,
+  { title, question }: AskedWords,
+  open: string | undefined,
+): string {
+  if (question === null) return (title === record.title ? open : undefined) ?? title ?? "";
   return title === null || title === record.title ? question : `${title}\n${question}`;
+}
+
+/** Whether an ask gives the open question it asks again words that are not kept with it yet. */
+export async function givesNewWords(
+  ledger: WorkLedger,
+  open: WorkRecord,
+  asked: AskedWords,
+  environment: NodeJS.ProcessEnv,
+): Promise<boolean> {
+  if (asked.question === null) return false;
+  const exchanges = await readWorkWords(open.itemId, workWordsDirectory(environment));
+  const kept = keptQuestion(ledger, open, exchanges)?.text;
+  return wordsOn(open, asked, kept) !== kept;
 }
 
 /**
  * Keeps the question with the record the move asks about; `lervo work ask` runs it before the move
  * is written. A miss never undoes the question: it comes back as the line that tells the asker what
- * was not kept; empty when it was kept.
+ * was not kept; empty when it was kept. `ledger` is the one the move was planned on.
  */
 export async function keepQuestionWords(
   asked: AskedWords,
   { move, by, at }: MoveWordsInput,
+  ledger: WorkLedger,
   environment: NodeJS.ProcessEnv = process.env,
 ): Promise<string> {
   const events = move.events.filter(
@@ -40,7 +61,16 @@ export async function keepQuestionWords(
   for (const event of events) {
     if (event.type !== "plan.work.changed") continue;
     const { record } = event.payload;
-    const text = wordsOn(record, asked);
+    const before = ledger.records.get(record.itemId);
+    const open =
+      before?.question === true
+        ? keptQuestion(
+            ledger,
+            before,
+            await readWorkWords(record.itemId, workWordsDirectory(environment)),
+          )?.text
+        : undefined;
+    const text = wordsOn(record, asked, open);
     const input = { move: { ...move, events: [event] }, by, at };
     const missed = await keepMoveWords(
       [record.itemId],
@@ -54,6 +84,18 @@ export async function keepQuestionWords(
       );
   }
   return misses.join("\n");
+}
+
+/** The words kept at the revision of the record's last ask. */
+function keptQuestion(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  exchanges: readonly WorkExchange[],
+): WorkExchange | undefined {
+  const revision = ledger.askedRevision.get(record.itemId);
+  return exchanges.findLast(
+    (exchange) => exchange.question === true && exchange.revision === revision,
+  );
 }
 
 /** An open question as its reader sees it: who asked, and the words, or null when none were kept. */
@@ -74,10 +116,7 @@ export function questionAsked(
   exchanges: readonly WorkExchange[],
 ): QuestionAsked | null {
   if (!record.question) return null;
-  const revision = ledger.askedRevision.get(record.itemId);
-  const kept = exchanges.findLast(
-    (exchange) => exchange.question === true && exchange.revision === revision,
-  );
+  const kept = keptQuestion(ledger, record, exchanges);
   if (kept === undefined)
     return ledger.questions.has(record.itemId)
       ? null

@@ -130,6 +130,40 @@ describe("a question for the owner is a record (pli_98646d07)", () => {
     expect(first.ok && second.ok && second.itemId).toBe(first.ok && first.itemId);
   });
 
+  it("asks the open question again when the ask says something new (pli_eb6c143a)", () => {
+    const mira = agent("mira", sub);
+    const { room, work } = working(mira);
+    const first = asked(room, mira, work);
+    if (!first.ok) throw new Error(first.code);
+    const again = (news: { newWords?: boolean; doneWhen: string | null }) =>
+      room.apply(
+        askOwner(room.ledger, {
+          itemId: work,
+          questionId: room.newId(),
+          by: mira,
+          title: "A or B?",
+          now: at,
+          ...news,
+        }),
+      );
+    expect(again({ newWords: true, doneWhen: null })).toMatchObject({ itemId: first.itemId });
+    expect(room.record(first.itemId)).toMatchObject({
+      revision: 2,
+      doneWhen: "The owner answers.",
+      with: OWNER,
+      question: true,
+    });
+    // Words are kept at the revision of the last ask, so the reader finds the new ones.
+    expect(room.ledger.askedRevision.get(first.itemId)).toBe(2);
+    again({ doneWhen: "The owner names one" });
+    expect(room.record(first.itemId)).toMatchObject({
+      revision: 3,
+      doneWhen: "The owner names one",
+    });
+    expect(again({ doneWhen: "The owner names one" })).toMatchObject({ events: [] });
+    expect([...room.ledger.questions]).toEqual([first.itemId]);
+  });
+
   it("passes a question on to the owner on the same record when the asker is not its worker", () => {
     const mira = agent("mira", sub);
     const { room, work } = working(mira);

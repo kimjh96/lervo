@@ -27,6 +27,8 @@ import { runAgentCommand } from "../src/agent-command.js";
 import { workChangeBeforeTool } from "../src/terminal-work-change.js";
 import { terminalWorkContext } from "../src/terminal-work-context.js";
 import { questionEnded } from "../src/work-answer-words.js";
+import { readWorkAttention } from "../src/work-attention.js";
+import { workAttentionItems } from "../src/work-attention-items.js";
 import { runWorkCommand } from "../src/work-command.js";
 import { questionAsked } from "../src/work-question-words.js";
 import { readWorkWords } from "../src/work-words-store.js";
@@ -82,10 +84,10 @@ async function team() {
   await runAgentCommand(["hire", "--role", "designer", "--write", "--json"], hired.value);
   const mira = (JSON.parse(hired.stdout.join("")) as { agentId: string }).agentId;
   await launchSession(mira);
-  const store = async <T>(use: (storage: ProjectStorage) => T): Promise<T> => {
+  const store = async <T>(use: (storage: ProjectStorage) => T | Promise<T>): Promise<T> => {
     const storage = await openProjectStorage(root);
     try {
-      return use(storage);
+      return await use(storage);
     } finally {
       await storage.close();
     }
@@ -619,5 +621,74 @@ describe("a question and its words (pli_eb6c143a)", () => {
     expect((await at.run(at.yuna, ...passed)).itemId).toBe(work);
     const kept = (await readWorkWords(work)).filter(({ question }) => question === true);
     expect(kept.map(({ text }) => text)).toEqual(["First?", "Publish now?\nIt is late."]);
+  });
+
+  /** The owner's list as the attention report reads it, and as `lervo application attention` says it. */
+  const ownersList = async (at: Awaited<ReturnType<typeof team>>) => {
+    const attention = await at.store((storage) => readWorkAttention(storage, at.root, new Date()));
+    return workAttentionItems(attention).filter((item) => item.kind === "work_for_owner");
+  };
+
+  it("keeps new words of a question asked again, on the question that is open", async () => {
+    const { at } = await working();
+    const ask = ["ask", "--to", "owner", "--title", "A or B?"];
+    const { itemId } = await at.run(at.mira, ...ask);
+    const more = [...ask, "--question", "B needs a paid key; A is free."];
+    const session = io(at.root);
+    expect(await runWorkCommand(more, session.value, caller(at.mira))).toBe(0);
+    expect(session.stdout.join("")).toContain(`Updated the open question ${itemId}`);
+    const ledger = await at.ledger();
+    expect([...ledger.questions]).toEqual([itemId]);
+    const asked = () => readWorkWords(itemId!);
+    expect(questionAsked(ledger, ledger.records.get(itemId!)!, await asked())).toMatchObject({
+      words: "B needs a paid key; A is free.",
+    });
+    expect(await ownersList(at)).toMatchObject([
+      { workItemId: itemId, question: { words: "B needs a paid key; A is free." } },
+    ]);
+    // The same words, or the title alone, say nothing new, so nothing is written.
+    for (const again of [more, ask]) {
+      const same = io(at.root);
+      expect(await runWorkCommand(again, same.value, caller(at.mira))).toBe(0);
+      expect(same.stdout.join("")).toContain("already open; no second one was made");
+    }
+    expect((await at.ledger()).changes).toBe(ledger.changes);
+    // What ends the question is taken from the newest ask too.
+    await at.run(at.mira, ...ask, "--done-when", "The owner names one");
+    expect((await at.ledger()).records.get(itemId!)).toMatchObject({
+      doneWhen: "The owner names one",
+    });
+    expect(await ownersList(at)).toMatchObject([
+      { question: { words: "B needs a paid key; A is free." } },
+    ]);
+  });
+
+  it("shows the owner what a record asks when its own title says nothing of it", async () => {
+    const { at, work } = await working();
+    expect((await at.run(at.mira, "ask", "--question", "First?")).code).toBe("ok");
+    expect((await at.run(at.yuna, "return", work, "--answer", "Yes.")).code).toBe("ok");
+    // Yuna was asked before and nothing is new, so this goes to the owner by itself.
+    expect((await at.run(at.mira, "ask", "--question", "Second: pay for the key?")).code).toBe(
+      "ok",
+    );
+    expect(await ownersList(at)).toMatchObject([
+      {
+        workItemId: work,
+        title: "Publish the patch",
+        reason: "question",
+        question: { words: "Second: pay for the key?" },
+      },
+    ]);
+  });
+
+  it("shows the owner a question an agent above passes on without a title", async () => {
+    const { at, work } = await working();
+    expect((await at.run(at.mira, "ask", "--question", "First?")).code).toBe("ok");
+    expect(await at.begin(at.yuna)).toBe(work);
+    const passed = ["ask", "--to", "owner", "--question", "Pay for the key?"];
+    expect((await at.run(at.yuna, ...passed)).itemId).toBe(work);
+    expect(await ownersList(at)).toMatchObject([
+      { workItemId: work, question: { words: "Pay for the key?" } },
+    ]);
   });
 });

@@ -82,6 +82,7 @@ export async function runWorkCommand(
         item: action === "next" ? undefined : item,
         next: nextStepsOf(action!, positionals, values),
         now: new Date(),
+        environment,
         executedBy: await caller.executedBy(),
         misses: new Map(),
         rulePoints: pendingRulePoints(),
@@ -140,7 +141,7 @@ export async function runWorkCommand(
               unkept =
                 asked === null
                   ? await keepAnswerWords(answer, input, environment)
-                  : await keepQuestionWords(asked, input, environment);
+                  : await keepQuestionWords(asked, input, readWorkLedger(storage), environment);
             };
       const move = await change(context, action as MoveAction, keepWords);
       if (!move.ok) throw refusalFailure(move, context.misses);
