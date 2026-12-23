@@ -15,6 +15,7 @@ import {
   type ContextQualityEvidence,
   type ContextQualityRequest,
 } from "@lervo/schemas";
+import type { EvidenceOmission } from "./evidence-omission.js";
 
 export interface QualityCandidate {
   path: string;
@@ -87,20 +88,35 @@ export async function prepareRepositoryQualityEvidence(input: {
   }
   let remaining = input.evidenceMaximumBytes;
   const passages: QualityPassage[] = [];
+  const omittedPassages: EvidenceOmission[] = [];
   // Evidence takes what the observation's bound leaves after every instruction (ADR-0819).
   const bound = MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS;
   for (const candidate of input.candidates) {
-    if (sources.length >= bound || sections.length >= bound) break;
-    const sourceId = documentIdForPath(candidate.path);
-    if (sources.some((source) => source.sourceId === sourceId)) continue;
-    const bytes = await readRepositoryFile(input.root, candidate.path, MAX_CONTEXT_SOURCE_BYTES);
+    const { path } = candidate;
+    if (sources.length >= bound || sections.length >= bound) {
+      omittedPassages.push({ path, reason: "evidence_observation_bound" });
+      continue;
+    }
+    const sourceId = documentIdForPath(path);
+    if (sources.some((source) => source.sourceId === sourceId)) {
+      omittedPassages.push({ path, reason: "evidence_instruction_source" });
+      continue;
+    }
+    const bytes = await readRepositoryFile(input.root, path, MAX_CONTEXT_SOURCE_BYTES);
     const selected = selectEvidenceSections({
       bytes,
       expectedHash: candidate.contentHash,
       query: request.projectedQueries.join(" "),
       maximumBytes: Math.max(0, remaining),
     });
-    if (!selected || sections.length + selected.sections.length > bound) continue;
+    if (selected.status === "omitted") {
+      omittedPassages.push({ path, ...selected.omission });
+      continue;
+    }
+    if (sections.length + selected.sections.length > bound) {
+      omittedPassages.push({ path, reason: "evidence_observation_bound" });
+      continue;
+    }
     const exact = selected.sections.map((section) => ({
       ...section,
       sourceId,
@@ -140,6 +156,7 @@ export async function prepareRepositoryQualityEvidence(input: {
     evidence,
     sources,
     passages,
+    omittedPassages,
     instructions,
     observedSources: sources.map((source) => ({
       sourceId: source.sourceId,
