@@ -39,7 +39,7 @@ export function knowledgeQueryCoverageNotes(
   const notes: string[] = [];
   if (knowledgeBuild === "not_built")
     notes.push(
-      "Repository knowledge is not built in this checkout, so only its documents were searched, without generated pages or reviewed claims. Run `lervo migrate knowledge`; Git ignores the generated output.",
+      "Repository knowledge is not built in this checkout, so a query searches only its documents, without generated pages or reviewed claims. Run `lervo migrate knowledge`; Git ignores the generated output.",
     );
   const verification = evidence.verificationResults;
   if (verification.status === "partial")

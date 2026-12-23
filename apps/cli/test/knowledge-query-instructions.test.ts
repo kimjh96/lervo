@@ -56,7 +56,12 @@ it("exposes full scoped owner clauses independently of ranked matches", async ()
     excludedCount: 1,
     preparedCount: 0,
   });
-  expect(other.hits).toEqual(source.hits);
+  // The rule's document is recommended for both paths; only its scope decides whether it applies.
+  const rule = expect.objectContaining({
+    path: `docs/instructions/generated/rule_${"a".repeat(24)}.md`,
+  });
+  expect(source.hits).toContainEqual(rule);
+  expect(other.hits).toContainEqual(rule);
 });
 
 it("resolves explicit action and artifact scope through the query entrypoint", async () => {

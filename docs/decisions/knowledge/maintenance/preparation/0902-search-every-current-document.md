@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-23
 Amends: [ADR-0837](0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md) (what a corpus is made of)
 Amends: [ADR-0839](0839-keep-a-querys-concept-and-publication-reads-across-edits.md) (what a corpus record is made from)
+Amends: [ADR-0525](../0525-bootstrap-knowledge-in-a-fresh-clone.md) (what a query of an unbuilt checkout searches)
 Related: [ADR-0903](../../../execution/grounding/0903-weigh-canon-that-names-only-a-directory-as-weak-evidence.md) (the order of what is found)
 
 ## Context
@@ -17,7 +18,7 @@ The effect depends on the repository. On 2026-12-23 `axli` had 15 searchable doc
 ## Decision
 
 - **What is searched.** Every registered concept, and one concept for each current document that no concept file registers. `packages/repository-knowledge/src/current-document-concepts.ts` derives them from the scan. Registration only adds what it holds, such as a deprecation.
-- **One identity.** `packages/repository-knowledge/src/document-concepts.ts` alone says which files are documents and what their identity and title are. The compiler and the query both call it, so a document keeps its identity when it is registered later. A registration that still names a moved document's earlier path yields to the document at its current path.
+- **One identity.** `packages/repository-knowledge/src/document-concepts.ts` alone says which files are documents and what their identity and title are. The compiler and the query both call it, so a document keeps its identity when it is registered later. A checkout whose knowledge is not built is searched by its documents alone, and the query says so. A registration that still names a moved document's earlier path yields to the document at its current path.
 - **Length.** A query reads a document up to the scan policy's `limits.maxFileBytes`. `packages/repository-context/src/search-source-parts.ts` gives a long document to the search as several sources, cut before a heading where there is one. The document takes the score of its best part and appears once.
 - **What is not searched is named.** `packages/repository-knowledge/src/unsearched-documents.ts` reports each reason with a count of all its documents and up to five paths. The reasons are `file_size_limit`, `binary_content`, `invalid_utf8`, `scan_budget`, and `unreadable`. Policy exclusions and secret candidates are left out on purpose and are not reported.
 - **Prepared text keeps its bound.** Each hit carries `byteCount`. `packages/repository-context/src/context-sized-hits.ts` keeps hits over 128 KiB out of prepared context, which takes the next hits instead. The query command still names them.

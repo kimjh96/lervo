@@ -326,14 +326,16 @@ describe("repository knowledge migration", () => {
     await writeFile(resolve(root, "linked-private.md"), "linked-secret-fixture-value\n");
     await rm(resolve(root, "docs/knowledge/index.md"));
     await symlink("../linked-private.md", resolve(root, "docs/knowledge/index.md"));
-    expect(
-      (
-        await queryRepositoryKnowledge({
-          repositoryRoot: root,
-          query: "linked-secret-fixture-value",
-        })
-      ).hits,
-    ).toEqual([]);
+    // A document outside the repository, linked from a path a current document could have.
+    const outside = await repository();
+    await writeFile(resolve(outside, "private.md"), "linked-secret-fixture-value\n");
+    await symlink(resolve(outside, "private.md"), resolve(root, "outside.md"));
+    const linked = await queryRepositoryKnowledge({
+      repositoryRoot: root,
+      query: "linked-secret-fixture-value",
+    });
+    // The repository's own document is found at its own path, and no link is followed.
+    expect(linked.hits.map(({ path }) => path)).toEqual(["linked-private.md"]);
   });
 
   it("matches lexical query terms at token boundaries", async () => {
