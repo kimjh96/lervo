@@ -13,6 +13,7 @@ export {
   useMenus,
   useProjectMemory,
   useSessionHost,
+  useViewMoveLog,
 } from "./context";
 export type { Application, ApplicationVersions } from "./application";
 export type { Choosers } from "./choosers";
@@ -34,3 +35,4 @@ export {
   RequestFailure,
   type SessionHost,
 } from "./session-host";
+export type { LastInput, ViewMove, ViewMoveLog } from "./view-moves";

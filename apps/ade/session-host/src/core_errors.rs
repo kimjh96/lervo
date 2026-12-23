@@ -11,7 +11,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use lervo_session_core::ports::CoreErrors;
 
-use crate::diagnostics::Writer;
+use lervo_bounded_log::BoundedLog;
 
 /// Bytes in the current log file before it rotates. The log keeps the current file and the one
 /// before it, so it never holds more than twice this: 8 MiB on disk. Right after a rotation it
@@ -37,7 +37,7 @@ pub(crate) fn into_log(path: PathBuf) -> CoreErrors {
 /// host must serve whether or not it can write it.
 fn rotating_at(path: PathBuf, limit: u64) -> CoreErrors {
     let (sender, receiver) = mpsc::sync_channel::<String>(QUEUE);
-    let writer = Writer::open(path, limit).ok().and_then(|mut writer| {
+    let writer = BoundedLog::open(path, limit).ok().and_then(|mut writer| {
         std::thread::Builder::new()
             .name("lervo-core-errors".to_owned())
             .spawn(move || {
@@ -78,7 +78,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{entry, rotating_at};
-    use crate::diagnostics::{Writer, rotated};
+    use lervo_bounded_log::{BoundedLog, rotated};
 
     /// The largest chunk the core link sends is 8 KiB; with its time line, every file stays within
     /// the bound, so the two together stay within twice it.
@@ -87,7 +87,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("core-stderr.log");
         let limit = 64 * 1024;
-        let mut writer = Writer::open(path.clone(), limit)?;
+        let mut writer = BoundedLog::open(path.clone(), limit)?;
         let chunk = [b'x'; 8 * 1024];
         for generation in 1..=100_u64 {
             writer.write(&entry(u64::MAX, generation, &chunk))?;

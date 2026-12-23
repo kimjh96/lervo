@@ -35,6 +35,7 @@ import { EarlierFailureLine } from "./EarlierFailureLine";
 import { LatestFailureCard } from "./LatestFailureCard";
 import { useBoxHeight } from "./box-height";
 import { useOver } from "./shown-rows";
+import { useViewMoves } from "./view-moves";
 
 /** A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). */
 function useTimeline() {
@@ -191,6 +192,7 @@ export function Conversation(props: {
 }) {
   const room = useTimeline();
   const scroller = useRef<HTMLDivElement>(null);
+  const flow = useRef<HTMLDivElement>(null);
   const { window } = room;
   // A streaming reply's row continues its pace when the list mounts it again.
   const [paces] = useState(listPaces);
@@ -201,6 +203,7 @@ export function Conversation(props: {
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
   const over = useOver(window.items);
+  const { scrollTo, rowsShown } = useViewMoves(scroller, flow);
   const { shown, behind, virtualizer, live, placed, follow } = useConversationList({
     scroller,
     window,
@@ -209,10 +212,12 @@ export function Conversation(props: {
     dock,
     continues: props.continues === true,
     arriving: useContext(Arriving),
+    scrollTo,
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
+  useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
   // A reply sent while the agent worked says it waits until the agent's next item arrives.
   const queuedSince = props.queuedSince ?? null;
   const queued = useMemo(
@@ -244,7 +249,11 @@ export function Conversation(props: {
             {/* The mounted rows lie in one flow that starts where the first of them does, so each
                 keeps its place under the one before it in the frame that one changes height. They
                 are placed by layout, never by a transform, which kept memory (`.list`). */}
-            <div className={styles.rows} style={{ insetBlockStart: rows[0]?.start ?? 0 }}>
+            <div
+              ref={flow}
+              className={styles.rows}
+              style={{ insetBlockStart: rows[0]?.start ?? 0 }}
+            >
               <ListPaces value={paces}>
                 {rows.map((row) => {
                   const item = shown[row.index];

@@ -14,8 +14,9 @@
 // left 11.81 and 12.36 px, a room the conversation has nowhere else (pli_ddb19275).
 //
 // And it runs the live end's checks (`live-end-checks.mjs`), the list's layer checks
-// (`list-layer-checks.mjs`), and the check that a view that left leaves memory too
-// (`left-view-checks.mjs`).
+// (`list-layer-checks.mjs`), the check that a view that left leaves memory too
+// (`left-view-checks.mjs`), and the checks of the record of the view's moves
+// (`view-move-checks.mjs`).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-main-area.mjs
@@ -30,6 +31,7 @@ import { leftViewChecks } from "./left-view-checks.mjs";
 import { listLayerChecks } from "./list-layer-checks.mjs";
 import { liveEndChecks } from "./live-end-checks.mjs";
 import { settle, watchTimers } from "./page-settle.mjs";
+import { viewMoveChecks } from "./view-move-checks.mjs";
 
 const HEIGHT = 700;
 /** A long conversation: far taller than the window, as the owner's was. */
@@ -305,6 +307,7 @@ const checks = Object.fromEntries(
     ],
     ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, (page) => show(page, ENDED, theme)),
+    ...viewMoveChecks(theme, (page) => show(page, ENDED, theme)),
     ...leftViewChecks(theme, (page, messages) => show(page, messages, theme, "tools")),
     [
       `the working line stands where the next item would, under tool lines, a reply, a reply whose turn ended, and a notice that is over, in ${theme}`,
