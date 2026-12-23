@@ -3,41 +3,54 @@
 // scroll or take typing, since nothing opened the real app before it was installed. The check
 // passes only when both long-conversation scenarios ran in the release shell and found no miss.
 
-/** The scenarios the gate runs, over the scripted core's 100,000-item conversation. */
-export const GATE_SCENARIOS = ["long-conversation-light", "long-conversation-dark"];
-
-/** The measurement's verdicts the gate reads, by the name `measure-verdicts.mjs` gives them. */
-const GATE_MEASURES = [
-  "Long conversation out of place, light (misses)",
-  "Long conversation out of place, dark (misses)",
+/** Each scenario the gate runs, over the scripted core's 100,000-item conversation, with the
+ * verdict it reads for it, by the name `measure-verdicts.mjs` gives it. */
+const GATE = [
+  {
+    scenario: "long-conversation-light",
+    measure: "Long conversation out of place, light (misses)",
+  },
+  {
+    scenario: "long-conversation-dark",
+    measure: "Long conversation out of place, dark (misses)",
+  },
 ];
 
+/** The scenarios the gate runs. */
+export const GATE_SCENARIOS = GATE.map(({ scenario }) => scenario);
+
+/** Reads one scenario: whether it passed, with a line for its verdict and one for its error. */
+function judgeScenario({ scenario, measure }, results, verdicts) {
+  const verdict = verdicts.find((item) => item?.measure === measure);
+  const result = results.find((item) => item?.scenario === scenario);
+  const value = verdict?.value ?? null;
+  // Each scenario names its misses in one string, such as "log stays at 0 px", and why it could
+  // not measure in another, such as `measure_window_hidden` for an app that shows no window.
+  const said = [result?.error, result?.problems].filter(
+    (text) => typeof text === "string" && text !== "",
+  );
+  return {
+    passed: value !== null && verdict.within === true && said.length === 0,
+    lines: [
+      value === null
+        ? `${measure}: not measured`
+        : `${measure}: ${value} (at most ${verdict.budget})`,
+      ...said.map((text) => `${scenario}: ${text}`),
+    ],
+  };
+}
+
 /**
- * Whether `report`, the JSON `measure-webview.mjs` prints, lets the ADE be installed, with one line
- * per verdict. A verdict that is missing or has no value fails, so a scenario that did not run
- * never passes the gate; each scenario's problems are named.
+ * Whether `report`, the JSON `measure-webview.mjs` prints, lets the ADE be installed, with the
+ * lines that say why. A verdict that is missing or has no value never passes, so neither does a
+ * scenario that did not run.
  */
 export function judgeRealApp(report) {
   const verdicts = Array.isArray(report?.verdicts) ? report.verdicts : [];
   const results = Array.isArray(report?.results) ? report.results : [];
-  const lines = GATE_MEASURES.map((measure) => {
-    const verdict = verdicts.find((item) => item?.measure === measure);
-    if (verdict === undefined || verdict.value === null)
-      return { measure, passed: false, line: `${measure}: not measured` };
-    return {
-      measure,
-      passed: verdict.within === true,
-      line: `${measure}: ${verdict.value} (at most ${verdict.budget})`,
-    };
-  });
-  // Each scenario names its misses in one string, such as "log stays at 0 px".
-  const problems = results.flatMap((result) =>
-    typeof result?.problems === "string" && result.problems !== ""
-      ? [`${result.scenario}: ${result.problems}`]
-      : [],
-  );
+  const judged = GATE.map((entry) => judgeScenario(entry, results, verdicts));
   return {
-    passed: lines.every((line) => line.passed) && problems.length === 0,
-    lines: [...lines.map((line) => line.line), ...problems],
+    passed: judged.every((one) => one.passed),
+    lines: judged.flatMap((one) => one.lines),
   };
 }

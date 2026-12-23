@@ -40,6 +40,7 @@ import {
 } from "./terminal-turn-settlement.js";
 import { settleOpenTurnAtCachedPrompt } from "./terminal-cached-base-turn-record.js";
 import { expireAbandonedTerminalTurns } from "./terminal-turn-expiry.js";
+import { promptKnowledgeMark } from "./terminal-turn-knowledge-link.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
 import { answeredFromCachedBaseSince } from "./terminal-cached-base-turn.js";
 
@@ -223,9 +224,7 @@ export async function recordPreparedTerminalContext(input: {
       ...(judgeFrom === undefined ? {} : { judgeFrom }),
       ...(input.transcriptAbsent ? { transcriptAbsent: input.transcriptAbsent } : {}),
       executionRootDigest: terminalExecutionRootDigest(input.executionRoot ?? input.root),
-      ...(input.context.knowledgeSeqAtPrompt === undefined
-        ? {}
-        : { knowledgeSeqAtPrompt: input.context.knowledgeSeqAtPrompt }),
+      ...promptKnowledgeMark(input.context.knowledgeSeqAtPrompt, input.providerSessionId),
     });
     return result.event.eventId;
   } finally {

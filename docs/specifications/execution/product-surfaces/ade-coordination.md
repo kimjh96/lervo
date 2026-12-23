@@ -147,7 +147,7 @@ The handler finds the conversation from the session's hosted launch record. A jo
 | `NotebookEdit`               | `notebook_path`                              |
 | `Bash`                       | The targets command detection finds, or none |
 
-The handler reads only those fields, never `content`, `old_string`, `new_string`, or `edits`. Command detection splits the command at `;`, `&&`, `||`, `|`, and line ends, outside quotes. It follows a leading `cd <dir>`, skips input redirections, and recognizes these forms:
+The handler reads only those fields, never `content`, `old_string`, `new_string`, or `edits`. Command detection splits the command at `;`, `&&`, `||`, `|`, and line ends, outside quotes. The `)` that closes a subshell ends the word before it, so `(ls 2>&1)` writes nothing and `(ls > a)` writes `a`; an arithmetic command, such as `((n > 1))`, compares and writes nothing. A `)` with no subshell open, such as a `case` branch's `rm)`, stays in its word and names no command; a `case` inside a subshell can still be misread. It follows a leading `cd <dir>`, skips input redirections, and recognizes these forms:
 
 | Form                                                                                                                            | Claims                                                                |
 | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |

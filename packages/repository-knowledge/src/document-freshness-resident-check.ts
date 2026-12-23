@@ -19,11 +19,13 @@ import {
 } from "./document-freshness-suspicion-queue.js";
 import {
   readDocumentFreshnessSuspicionSets,
+  readDocumentFreshnessSuspicionStore,
   recordDocumentFreshnessSuspicionSet,
 } from "./document-freshness-suspicion-store.js";
 import {
   clearDocumentFreshnessUncheckedChanges,
   readDocumentFreshnessUncheckedChanges,
+  readDocumentFreshnessUncheckedStore,
   recordDocumentFreshnessUncheckedChange,
 } from "./document-freshness-unchecked-store.js";
 import {
@@ -86,15 +88,20 @@ const START_MISSING = "history_rewritten";
 /** The checked revision was lost while resident state remained, so the gap's start is unknown. */
 const CHECKPOINT_LOST = "checkpoint_lost";
 
-/** Whether the resident left sets or unchecked records, so a missing checkpoint was lost. */
+/**
+ * Whether the resident left sets or unchecked records, so a missing checkpoint was lost. Records
+ * that exist but cannot be read may be the resident's, so they count.
+ */
 async function residentStateExists(root: string): Promise<boolean> {
-  const [sets, unchecked] = await Promise.all([
-    readDocumentFreshnessSuspicionSets(root),
-    readDocumentFreshnessUncheckedChanges(root),
+  const [suspicions, unchecked] = await Promise.all([
+    readDocumentFreshnessSuspicionStore(root),
+    readDocumentFreshnessUncheckedStore(root),
   ]);
   return (
-    sets.some((set) => set.enforcementPoint === "resident") ||
-    unchecked.some((change) => change.enforcementPoint === "resident")
+    suspicions.unreadable !== null ||
+    suspicions.sets.some((set) => set.enforcementPoint === "resident") ||
+    unchecked.unreadable !== null ||
+    unchecked.changes.some((change) => change.enforcementPoint === "resident")
   );
 }
 

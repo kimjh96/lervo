@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-19
+Amended by: [ADR-0907](0907-give-a-judgment-whose-answer-is-out-its-own-time.md) (the parked judgment's time)
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("The second `Stop`": what its answer waits for), [ADR-0845](0845-answer-a-served-stop-once-no-earlier-turn-is-left-to-hold.md) ("The second `Stop` is unchanged"), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (Time), [resident context socket](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md)
 Related: [ADR-0799](../../../execution/providers/hooks/0799-free-a-served-stops-slot-while-its-turn-judgment-calls.md), [ADR-0784](0784-give-a-served-stop-the-launchers-answer-wait-for-its-turn-judgment.md)
 

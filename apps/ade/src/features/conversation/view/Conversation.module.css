@@ -1,12 +1,18 @@
 /* The conversation column (approved mockup "2a"): at most 720 px wide, turns 28 px apart, and a
    tool line 12 px above the reply it belongs to. */
+/* The frame takes its cell's height by a percentage, not by stretching, as the view's column does
+   and for the same reason (`MainView.module.css`). */
 .frame {
   position: relative;
-  flex: 1;
+  height: 100%;
   min-height: 0;
 }
 
-/* The conversation runs under the dock and fades out at the bottom edge of the window. The working
+/* The conversation runs under the dock and fades out at the bottom edge of the window while it is
+   read above its live end. At the live end nothing lies there to fade: the last row stands above
+   the dock. The fade is a mask, which WebKit holds as a picture as large as the view for each view
+   that crosses, so the view takes it only when there is something to fade (pli_9aee6583). It stays
+   a stacking context either way, as the mask makes it one. The working
    line stands where the agent's next item would, so the room above it is the room between a
    message and a run of tool lines, space.20 (ade-design-patterns.md, "The end of the conversation").
    Scroll anchoring is off, since the virtual list keeps the reader's place and the WebKit the app
@@ -19,6 +25,10 @@
   overflow-anchor: none;
   overscroll-behavior: none;
   box-sizing: border-box;
+  isolation: isolate;
+}
+
+.scroller:not([data-live="true"]) {
   mask-image: linear-gradient(to top, transparent 0, #000 var(--space-24));
 }
 

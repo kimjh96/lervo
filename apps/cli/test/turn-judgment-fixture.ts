@@ -257,6 +257,7 @@ export async function setUp(options: {
     providerSessionId: "session-1",
     lastAssistantMessage: options.lastAssistantMessage ?? null,
     startedAt: 0,
+    answerWaits: true,
     ...(options.transcriptAbsent === true
       ? { transcriptPath: resolve(root, "session.jsonl") }
       : {}),

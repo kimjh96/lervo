@@ -26,6 +26,7 @@ import {
 import { LocalSearchObservationStore, runLocalOperationalSearch } from "@lervo/search-local";
 import type { ContextPreparationReport, DocumentRegistry } from "@lervo/schemas";
 
+import { contextSizedHits } from "./context-sized-hits.js";
 import { observeSearchPreparation } from "./search-preparation-observation.js";
 
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
@@ -89,7 +90,7 @@ async function readKnowledgeHitSources(input: {
   }
   const additionalCandidates: ContextDocumentCandidate[] = [];
   const knowledgeSources = await Promise.all(
-    knowledge.hits.map(async (hit) => {
+    contextSizedHits(knowledge.hits).map(async (hit) => {
       const bytes = await readRepositoryFile(
         input.repositoryRoot,
         hit.path,
@@ -241,7 +242,7 @@ export async function prepareManagedSearchContext(input: {
     instructionMaximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
     evidenceMaximumBytes: 12 * 1024,
     retrieval: "completed",
-    candidates: knowledge.hits.slice(0, 5),
+    candidates: contextSizedHits(knowledge.hits).slice(0, 5),
     sourceSnapshotId: knowledge.sourceSnapshotId,
     retrievalBuildId: knowledge.ranking?.adapterBuildId ?? "",
     projectedQueries: [query],

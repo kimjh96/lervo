@@ -20,6 +20,8 @@ const stage = vi.hoisted(() => ({
   /** Freshness observation scans again and again, as a scan of a large repository runs for long. */
   holdFreshnessObservation: false,
   freshnessScans: 0,
+  /** Called as each freshness observation starts. */
+  onFreshnessObservation: null as (() => void) | null,
   /** Lets the cycle's last freshness stage run whatever state convergence parks in. */
   freshnessMayRun: false,
   /** Called after a terminal skill turn left the queue; `removals` counts them. */
@@ -34,6 +36,7 @@ vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
     observeDocumentFreshnessFindings: async (
       ...args: Parameters<typeof actual.observeDocumentFreshnessFindings>
     ) => {
+      stage.onFreshnessObservation?.();
       if (stage.holdFreshnessObservation)
         // Bounded, so an observation nothing abandons ends and the test fails on its assertions.
         for (let scans = 0; scans < 200; scans += 1) {
@@ -71,6 +74,7 @@ const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
   stage.holdFreshnessObservation = false;
   stage.freshnessScans = 0;
+  stage.onFreshnessObservation = null;
   stage.freshnessMayRun = false;
   stage.onTurnRemoved = null;
   stage.removals = 0;
@@ -225,4 +229,79 @@ describe("freshness preparation for a waiting upgrade (ADR-0832)", () => {
       );
     },
   );
+});
+
+/**
+ * In about 16 hours from 2026-12-22T15:00Z, the host log of two repositories with a standing backlog
+ * said only `yielded` for freshness, though 27 of its 82 cycles had prepared it.
+ */
+describe("what a cycle says about its freshness preparation", () => {
+  const cycle = (f: Awaited<ReturnType<typeof fixture>>, yieldToUpgrade?: () => Promise<boolean>) =>
+    runAutonomousKnowledgeWorker({
+      storage: f.storage,
+      workerId: "resident",
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      shouldYield: async () => true,
+      ...(yieldToUpgrade === undefined ? {} : { yieldToUpgrade }),
+    });
+
+  it(
+    "keeps the completed preparation beside a freshness step that yielded to convergence",
+    { timeout: 60_000 },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      const first = await cycle(f);
+      expect(first).toMatchObject({ status: "processed", freshness: { status: "yielded" } });
+      expect(first).not.toHaveProperty("freshnessPreparation");
+      await reserveFreshnessPreparation(f.root);
+      expect(await cycle(f)).toMatchObject({
+        status: "processed",
+        freshness: { status: "yielded" },
+        freshnessPreparation: { status: "completed", cycleId: expect.stringMatching(/^kfcy_/) },
+      });
+    },
+  );
+
+  it(
+    "keeps it when an upgrade stops the cycle after preparation",
+    { timeout: 60_000 },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      await reserveFreshnessPreparation(f.root);
+      await reserveFreshnessPreparation(f.root);
+      const prepared = () =>
+        f.events.list({ limit: 100, types: ["document.freshness.cycle.completed"] }).length > 0;
+      expect(await cycle(f, async () => prepared())).toMatchObject({
+        status: "busy",
+        reason: "knowledge_cycle_yielded_to_upgrade",
+        freshnessPreparation: { status: "completed" },
+      });
+    },
+  );
+
+  it("keeps it when an upgrade abandons a later stage midway", { timeout: 60_000 }, async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    await reserveFreshnessPreparation(f.root);
+    await reserveFreshnessPreparation(f.root);
+    // Preparation observes freely; the last freshness stage's observation outlasts the upgrade.
+    stage.freshnessMayRun = true;
+    const prepared = () =>
+      f.events.list({ limit: 100, types: ["document.freshness.cycle.completed"] }).length > 0;
+    stage.onFreshnessObservation = () => {
+      stage.holdFreshnessObservation = prepared();
+    };
+    const result = await cycle(f, async () => stage.freshnessScans > 0);
+    expect(stage.freshnessScans).toBeGreaterThan(0);
+    expect(stage.freshnessScans).toBeLessThan(200);
+    expect(result).toMatchObject({
+      status: "busy",
+      reason: "knowledge_cycle_yielded_to_upgrade",
+      freshnessPreparation: { status: "completed" },
+    });
+  });
 });

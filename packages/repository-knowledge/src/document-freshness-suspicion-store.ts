@@ -1,9 +1,10 @@
-import { lstat, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-
 import {
+  addToCount,
   DOCUMENT_FRESHNESS_SUSPICION_ROOT,
-  MAXIMUM_SUSPICION_FILE_BYTES,
+  keepDamagedSuspicionFile,
+  readSuspicionFile,
+  storedCount,
+  type SuspicionFileUnreadable,
   withSuspicionStoreLock,
   writeSuspicionFile,
 } from "./document-freshness-suspicion-files.js";
@@ -23,39 +24,52 @@ const MAXIMUM_SUSPICION_SETS = 512;
 const SETTLED_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60 * 1000;
 export { MAXIMUM_CHECKED_COMMITS } from "./document-freshness-suspicion-validation.js";
 /**
- * The stored sets and what retention had to drop to stay bounded. An unreadable store holds none,
- * and invalid sets prove nothing.
+ * The stored sets and what the store lost. Only a store that does not exist yet reads as zero; an
+ * unknown count is null.
  */
 export interface DocumentFreshnessSuspicionStore {
   sets: DocumentFreshnessSuspicionSetV1[];
-  /** Sets dropped for capacity since the store began; expired settled sets are not counted. */
-  droppedSetCount: number;
+  /**
+   * Why `sets` is empty although a store exists: Lervo could not read it now (`read_failed`), or
+   * it holds no store (`content_invalid`). Null when `sets` is what the store holds.
+   */
+  unreadable: SuspicionFileUnreadable | null;
+  /**
+   * Sets dropped since the store began, for capacity or because they could not be read; expired
+   * settled sets are not counted.
+   */
+  droppedSetCount: number | null;
   lastDroppedAt: string | null;
 }
 
 export async function readDocumentFreshnessSuspicionStore(
   root: string,
 ): Promise<DocumentFreshnessSuspicionStore> {
-  const empty = { sets: [], droppedSetCount: 0, lastDroppedAt: null };
-  try {
-    const path = resolve(root, SETS_PATH);
-    const stat = await lstat(path);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_SUSPICION_FILE_BYTES)
-      return empty;
-    const value = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-    if (value.schemaVersion !== 1 || !Array.isArray(value.sets)) return empty;
-    return {
-      sets: value.sets.filter(validDocumentFreshnessSuspicionSet),
-      droppedSetCount: Number.isSafeInteger(value.droppedSetCount)
-        ? (value.droppedSetCount as number)
-        : 0,
-      lastDroppedAt: validDocumentFreshnessTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
-    };
-  } catch {
-    return empty;
-  }
+  const unknown = (unreadable: SuspicionFileUnreadable) => ({
+    sets: [],
+    unreadable,
+    droppedSetCount: null,
+    lastDroppedAt: null,
+  });
+  const file = await readSuspicionFile(root, SETS_PATH);
+  if (file.status === "absent")
+    return { sets: [], unreadable: null, droppedSetCount: 0, lastDroppedAt: null };
+  if (file.status === "unreadable") return unknown(file.reason);
+  const value = file.value as Record<string, unknown> | null;
+  if (value?.schemaVersion !== 1 || !Array.isArray(value.sets)) return unknown("content_invalid");
+  const sets = value.sets.filter(validDocumentFreshnessSuspicionSet);
+  return {
+    sets,
+    unreadable: null,
+    droppedSetCount: addToCount(
+      storedCount(value.droppedSetCount),
+      value.sets.length - sets.length,
+    ),
+    lastDroppedAt: validDocumentFreshnessTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
+  };
 }
 
+/** The stored sets, none when the store is unreadable: for callers to whom a set only adds. */
 export async function readDocumentFreshnessSuspicionSets(
   root: string,
 ): Promise<DocumentFreshnessSuspicionSetV1[]> {
@@ -100,7 +114,9 @@ export function retainDocumentFreshnessSuspicionSets(
 
 /**
  * Replaces the stored sets with `update(current)`, bounded by retention, under the store lock.
- * Returns the kept sets and how many this write dropped for capacity.
+ * Returns the kept sets and how many this write dropped for capacity. A store that could not be
+ * read now may be whole, so it is kept and the update fails; a damaged one is kept beside the new
+ * store, whose drop count stays unknown.
  */
 export async function updateDocumentFreshnessSuspicionSets(
   root: string,
@@ -111,14 +127,19 @@ export async function updateDocumentFreshnessSuspicionSets(
 ): Promise<{ sets: DocumentFreshnessSuspicionSetV1[]; dropped: number }> {
   return withSuspicionStoreLock(root, async () => {
     const store = await readDocumentFreshnessSuspicionStore(root);
+    if (store.unreadable === "read_failed")
+      throw Object.assign(new Error("The suspicion sets could not be read."), {
+        code: "freshness_suspicions_unreadable",
+      });
     const { kept, dropped } = retainDocumentFreshnessSuspicionSets(
       (await update(store.sets)).filter(validDocumentFreshnessSuspicionSet),
       now,
     );
+    if (store.unreadable !== null) await keepDamagedSuspicionFile(root, SETS_PATH);
     await writeSuspicionFile(root, SETS_PATH, {
       schemaVersion: 1,
       sets: kept,
-      droppedSetCount: store.droppedSetCount + dropped,
+      droppedSetCount: addToCount(store.droppedSetCount, dropped),
       lastDroppedAt: dropped > 0 ? now.toISOString() : store.lastDroppedAt,
     });
     return { sets: kept, dropped };

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -640,6 +640,137 @@ describe("ADR-0716 resident check", () => {
     expect(await readDocumentFreshnessUncheckedStore(repo.root)).toMatchObject({
       droppedCount: 22,
       droppedResidentCount: null,
+    });
+  });
+
+  const UNCHECKED = ".lervo/state/knowledge/freshness-suspicions/unchecked.json";
+  const SETS = ".lervo/state/knowledge/freshness-suspicions/sets.json";
+  const missed = {
+    enforcementPoint: "commit_gate",
+    changeDigest: sha256("change"),
+    reasonCode: "deadline_exceeded",
+    occurredAt: "2026-12-05T01:00:00.000Z",
+  } as const;
+  const queueOf = async (root: string) =>
+    (await observeDocumentFreshnessFindings({ repositoryRoot: root, now: new Date() }))
+      .suspicionQueue;
+
+  /** A repository whose resident checked HEAD, so observing it writes no miss of its own. */
+  const checkedRepository = async () => {
+    const repo = await repository({ "docs/a.md": "# A\n" });
+    repo.commit("start");
+    await repo.check();
+    return repo;
+  };
+
+  it("reads no miss only from a store that does not exist yet", async () => {
+    const repo = await checkedRepository();
+    expect(await queueOf(repo.root)).toMatchObject({
+      uncheckedCount: 0,
+      residentUncheckedCount: 0,
+      droppedUncheckedCount: 0,
+      droppedResidentUncheckedCount: 0,
+    });
+  });
+
+  it.each([
+    ["cut short", (path: string) => writeFile(path, '{"changes":[')],
+    ["holding no list", (path: string) => writeFile(path, '{"changes":{}}')],
+    ["holding null", (path: string) => writeFile(path, "null")],
+    ["past the size bound", (path: string) => writeFile(path, " ".repeat(8 * 1024 * 1024 + 1))],
+    ["a link", (path: string) => symlink("elsewhere.json", path)],
+    ["a folder", (path: string) => mkdir(path)],
+  ])("does not know the misses of a store that is %s", async (_, damage) => {
+    const repo = await checkedRepository();
+    const path = resolve(repo.root, UNCHECKED);
+    await mkdir(dirname(path), { recursive: true });
+    await damage(path);
+    expect(await readDocumentFreshnessUncheckedStore(repo.root)).toMatchObject({
+      unreadable: "content_invalid",
+      coveredCount: null,
+    });
+    expect(await queueOf(repo.root)).toMatchObject({
+      uncheckedCount: null,
+      lastUncheckedAt: null,
+      residentUncheckedCount: null,
+      droppedUncheckedCount: null,
+      droppedResidentUncheckedCount: null,
+    });
+  });
+
+  it("keeps the counts unknown after a miss replaced a damaged store", async () => {
+    const repo = await checkedRepository();
+    const path = resolve(repo.root, UNCHECKED);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, '{"changes":[');
+    await recordDocumentFreshnessUncheckedChange(repo.root, missed);
+    await clearDocumentFreshnessUncheckedChanges(repo.root, () => true);
+    expect(await readDocumentFreshnessUncheckedStore(repo.root)).toEqual({
+      changes: [],
+      unreadable: null,
+      droppedCount: null,
+      droppedResidentCount: null,
+      lastDroppedAt: null,
+      coveredCount: null,
+    });
+  });
+
+  // Root reads a file whatever its mode, so this needs an ordinary user.
+  it.skipIf(process.getuid?.() === 0)(
+    "keeps a store it could not read now, and fails the update",
+    async () => {
+      const repo = await checkedRepository();
+      await recordDocumentFreshnessUncheckedChange(repo.root, missed);
+      const path = resolve(repo.root, UNCHECKED);
+      await chmod(path, 0o000);
+      expect(await queueOf(repo.root)).toMatchObject({ uncheckedCount: null });
+      await expect(
+        recordDocumentFreshnessUncheckedChange(repo.root, {
+          ...missed,
+          changeDigest: sha256("another"),
+        }),
+      ).rejects.toMatchObject({ code: "freshness_unchecked_unreadable" });
+      await chmod(path, 0o600);
+      expect(await readDocumentFreshnessUncheckedStore(repo.root)).toMatchObject({
+        changes: [missed],
+        droppedCount: 0,
+      });
+    },
+  );
+
+  it("counts a record it cannot read as dropped, by a check it cannot name", async () => {
+    const repo = await checkedRepository();
+    const path = resolve(repo.root, UNCHECKED);
+    await mkdir(dirname(path), { recursive: true });
+    const counts = { droppedCount: 2, droppedResidentCount: 0, coveredCount: "many" };
+    await writeFile(path, JSON.stringify({ changes: [missed, { later: true }], ...counts }));
+    expect(await readDocumentFreshnessUncheckedStore(repo.root)).toMatchObject({
+      changes: [missed],
+      unreadable: null,
+      droppedCount: 3,
+      droppedResidentCount: null,
+      coveredCount: null,
+    });
+  });
+
+  it("reports the sets a damaged store lost as unknown", async () => {
+    const repo = await checkedRepository();
+    const path = resolve(repo.root, SETS);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, "null");
+    expect(await queueOf(repo.root)).toMatchObject({ droppedSetCount: null });
+  });
+
+  it.each([UNCHECKED, SETS])("does not start afresh beside an unreadable %s", async (file) => {
+    const repo = await repository({ "docs/a.md": "# A\n" });
+    repo.commit("start");
+    const path = resolve(repo.root, file);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, '{"changes":[');
+    expect(await repo.check()).toEqual({ status: "reset" });
+    expect(await queueOf(repo.root)).toMatchObject({
+      residentUncheckedCount: 1,
+      droppedResidentUncheckedCount: file === UNCHECKED ? null : 0,
     });
   });
 

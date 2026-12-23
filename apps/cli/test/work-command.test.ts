@@ -1078,7 +1078,7 @@ describe("lervo work (ADR-0700)", () => {
 
   it.each([
     ["names the fix's commit, and stays with the worker", true],
-    ["names no commit, and goes one step up", false],
+    ["names no commit, and stays with the worker too (ADR-0905)", false],
   ])("sends a result back a second time that %s", async (_what, named) => {
     await inWorktree(async (at, { commit }) => {
       const record = await given(at);
@@ -1092,10 +1092,22 @@ describe("lervo work (ADR-0700)", () => {
         ? ["--commit", fix, "--branch", "lervo/session-fixture"]
         : ["--reason", "No"];
       const second = await at.run(at.juno, "return", record.itemId, ...args);
-      expect(second, second.text).toMatchObject({
-        code: 0,
-        record: { with: named ? party(at.orin) : { kind: "owner" } },
-      });
+      expect(second, second.text).toMatchObject({ code: 0, record: { with: party(at.orin) } });
+    });
+  });
+
+  it("sends a new finding without a commit back to its worker, and says why the last goes up", async () => {
+    await inWorktree(async (at) => {
+      const record = await given(at);
+      const back = async () => {
+        const done = await at.run(at.orin, "done", record.itemId);
+        expect(done.code, done.text).toBe(0);
+        return at.run(at.juno, "return", record.itemId, "--reason", "Not yet");
+      };
+      for (let round = 0; round < 3; round += 1)
+        expect(await back()).toMatchObject({ code: 0, record: { with: party(at.orin) } });
+      const up = await back();
+      expect(up, up.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
     });
   });
 
@@ -1141,13 +1153,13 @@ describe("lervo work (ADR-0700)", () => {
         const back = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
         expect(back, back.text).toMatchObject({ code: 0, record: { with: party(reviewer) } });
       }
-      // The same fix named again is nothing new: it is refused, and a send-back without it goes
-      // one step up.
+      // The same fix named again is nothing new: it is refused, and a send-back without it takes
+      // the reviewer's new verdict, which has no commit, back to the reviewer (ADR-0905).
       expect((await at.run(reviewer, "done", reviewId, "--problem", "Still wrong")).code).toBe(0);
       const again = await at.run(at.juno, "return", reviewId, "--commit", fixes.at(-1)!);
       expect(again, again.text).toMatchObject({ code: 1, error: { code: "work_commit_not_new" } });
-      const up = await at.run(at.juno, "return", reviewId, "--reason", "It is fixed");
-      expect(up, up.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
+      const back = await at.run(at.juno, "return", reviewId, "--reason", "It is fixed");
+      expect(back, back.text).toMatchObject({ code: 0, record: { with: party(reviewer) } });
     });
   });
 
@@ -1255,8 +1267,9 @@ describe("lervo work (ADR-0700)", () => {
           code: 1,
           error: { code: "work_commit_not_new" },
         });
-        const up = await at.run(at.juno, "return", record.itemId, "--reason", "Not yet");
-        expect(up, up.text).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
+        // Sent back without it, the worker's new result, which names no commit, goes to it again.
+        const again = await at.run(at.juno, "return", record.itemId, "--reason", "Not yet");
+        expect(again, again.text).toMatchObject({ code: 0, record: { with: party(at.orin) } });
       });
     },
   );

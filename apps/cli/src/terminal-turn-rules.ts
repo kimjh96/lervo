@@ -16,6 +16,8 @@ import type {
   KnowledgeTurnRulesChecked,
 } from "@lervo/repository-knowledge-runtime";
 
+import type { WritesUnderRules } from "./terminal-held-rules.js";
+
 /** `held`, or why the session did not hold a rule in full when a write its scope selects ran. */
 export type TurnRuleState = "held" | KnowledgeTurnRuleMissing;
 
@@ -76,9 +78,9 @@ export function editRulesAwaited(
 }
 
 /**
- * The line for writes that ran, or null when there are none: each rule the writes, those a look at
- * the checkout found too (ADR-0886), select, held when `delivered`, the set before this call's answer, holds it in full. Text the
- * answer itself carries reaches the model after the call was written, so it does not count.
+ * The line for writes that ran, or null when there are none: each rule the writes select, held when
+ * `delivered` holds it in full. For a call that is the set before its answer: text the answer
+ * itself carries reaches the model after the call was written, so it does not count.
  */
 export function checkedWriteLine(input: {
   rules: readonly KnowledgeRuleProfile[];
@@ -115,6 +117,18 @@ export function checkedWriteLine(input: {
     ],
     rules,
   };
+}
+
+/** The lines for files a look at the checkout found, one for each set of rules they were written under. */
+export function foundWriteLines(
+  input: Omit<Parameters<typeof checkedWriteLine>[0], "triggers" | "delivered"> & {
+    found: readonly WritesUnderRules[];
+  },
+): TurnWriteLine[] {
+  return input.found.flatMap(({ paths, delivered }) => {
+    const line = checkedWriteLine({ ...input, delivered, triggers: [{ kind: "written", paths }] });
+    return line === null ? [] : [line];
+  });
 }
 
 /**

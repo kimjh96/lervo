@@ -1,9 +1,9 @@
-import { lstat, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
-
 import {
+  addToCount,
   DOCUMENT_FRESHNESS_SUSPICION_ROOT,
-  MAXIMUM_SUSPICION_FILE_BYTES,
+  readSuspicionFile,
+  storedCount,
+  type SuspicionFileUnreadable,
   withSuspicionStoreLock,
   writeSuspicionFile,
 } from "./document-freshness-suspicion-files.js";
@@ -78,16 +78,25 @@ function validUncheckedChange(item: unknown): item is DocumentFreshnessUnchecked
 }
 
 /**
- * The kept unchecked changes and what the bound had to drop. A dropped record is a change no
- * check covered, so it is counted and reported beside the kept ones, never lost silently.
+ * The kept unchecked changes and what was dropped. A dropped record is a change no check covered,
+ * so it is counted and reported beside the kept ones, never lost silently. A count is null when it
+ * is unknown; only a store that does not exist yet reads as zero.
  */
 export interface DocumentFreshnessUncheckedStore {
   changes: DocumentFreshnessUncheckedChange[];
-  /** Records dropped for capacity since the store began; records a check cleared are not counted. */
-  droppedCount: number;
   /**
-   * How many of the dropped are ranges of the resident, which no later check covers. Null when a
-   * store written before this count had dropped some: whose they were is unknown.
+   * Why `changes` is empty although a store exists: Lervo could not read it now (`read_failed`),
+   * or it holds no store (`content_invalid`). Null when `changes` is what the store holds.
+   */
+  unreadable: SuspicionFileUnreadable | null;
+  /**
+   * Records dropped since the store began, for capacity or because they could not be read;
+   * records a check cleared are not counted.
+   */
+  droppedCount: number | null;
+  /**
+   * How many of the dropped are ranges of the resident, which no later check covers. Null when
+   * some were dropped and whose they were is unknown.
    */
   droppedResidentCount: number | null;
   lastDroppedAt: string | null;
@@ -95,43 +104,53 @@ export interface DocumentFreshnessUncheckedStore {
    * Records a later check covered and removed since the store began, so how many checks missed
    * stays known: kept, dropped, and covered.
    */
-  coveredCount: number;
+  coveredCount: number | null;
+}
+
+const ABSENT: DocumentFreshnessUncheckedStore = {
+  changes: [],
+  unreadable: null,
+  droppedCount: 0,
+  droppedResidentCount: 0,
+  lastDroppedAt: null,
+  coveredCount: 0,
+};
+
+function unknownStore(unreadable: SuspicionFileUnreadable): DocumentFreshnessUncheckedStore {
+  return {
+    ...ABSENT,
+    unreadable,
+    droppedCount: null,
+    droppedResidentCount: null,
+    coveredCount: null,
+  };
+}
+
+function parseUncheckedStore(content: unknown): DocumentFreshnessUncheckedStore {
+  const value = content as Record<string, unknown> | null;
+  if (!Array.isArray(value?.changes)) return unknownStore("content_invalid");
+  const changes = value.changes.filter(validUncheckedChange);
+  // A record this version cannot read is still a change nobody checked, by a check it cannot name.
+  const unread = value.changes.length - changes.length;
+  const droppedCount = addToCount(storedCount(value.droppedCount), unread);
+  const ownerUnknown =
+    unread > 0 || (value.droppedResidentCount === undefined && droppedCount !== 0);
+  return {
+    changes,
+    unreadable: null,
+    droppedCount,
+    droppedResidentCount: ownerUnknown ? null : storedCount(value.droppedResidentCount),
+    coveredCount: storedCount(value.coveredCount),
+    lastDroppedAt: validDocumentFreshnessTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
+  };
 }
 
 export async function readDocumentFreshnessUncheckedStore(
   root: string,
 ): Promise<DocumentFreshnessUncheckedStore> {
-  const empty = {
-    changes: [],
-    droppedCount: 0,
-    droppedResidentCount: 0,
-    lastDroppedAt: null,
-    coveredCount: 0,
-  };
-  try {
-    const path = resolve(root, UNCHECKED_PATH);
-    const stat = await lstat(path);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAXIMUM_SUSPICION_FILE_BYTES)
-      return empty;
-    const value = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
-    if (!Array.isArray(value.changes)) return empty;
-    const droppedCount = Number.isSafeInteger(value.droppedCount)
-      ? (value.droppedCount as number)
-      : 0;
-    return {
-      changes: value.changes.filter(validUncheckedChange),
-      droppedCount,
-      droppedResidentCount: Number.isSafeInteger(value.droppedResidentCount)
-        ? (value.droppedResidentCount as number)
-        : droppedCount === 0
-          ? 0
-          : null,
-      coveredCount: Number.isSafeInteger(value.coveredCount) ? (value.coveredCount as number) : 0,
-      lastDroppedAt: validDocumentFreshnessTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
-    };
-  } catch {
-    return empty;
-  }
+  const file = await readSuspicionFile(root, UNCHECKED_PATH);
+  if (file.status === "absent") return ABSENT;
+  return file.status === "read" ? parseUncheckedStore(file.value) : unknownStore(file.reason);
 }
 
 export async function readDocumentFreshnessUncheckedChanges(
@@ -183,7 +202,9 @@ function withinUncheckedBound(
 
 /**
  * Replaces the unchecked changes with `update(current)` under the store lock. Each one the bound
- * drops is counted in `droppedCount`, a range of the resident in `droppedResidentCount` too.
+ * drops is counted in `droppedCount`, a range of the resident in `droppedResidentCount` too. A
+ * store that could not be read now may be whole, so it is kept and the update fails; one that holds
+ * no store is replaced, and its counts stay unknown.
  */
 async function updateUncheckedChanges(
   root: string,
@@ -195,6 +216,10 @@ async function updateUncheckedChanges(
 ): Promise<void> {
   await withSuspicionStoreLock(root, async () => {
     const store = await readDocumentFreshnessUncheckedStore(root);
+    if (store.unreadable === "read_failed")
+      throw Object.assign(new Error("The unchecked changes could not be read."), {
+        code: "freshness_unchecked_unreadable",
+      });
     const { changes: updated, covered } = update(store.changes);
     const changes = withinUncheckedBound(updated);
     const dropped = updated.length - changes.length;
@@ -203,10 +228,9 @@ async function updateUncheckedChanges(
     await writeSuspicionFile(root, UNCHECKED_PATH, {
       schemaVersion: 1,
       changes,
-      droppedCount: store.droppedCount + dropped,
-      droppedResidentCount:
-        store.droppedResidentCount === null ? null : store.droppedResidentCount + droppedResident,
-      coveredCount: store.coveredCount + covered,
+      droppedCount: addToCount(store.droppedCount, dropped),
+      droppedResidentCount: addToCount(store.droppedResidentCount, droppedResident),
+      coveredCount: addToCount(store.coveredCount, covered),
       lastDroppedAt: dropped > 0 ? now.toISOString() : store.lastDroppedAt,
     });
   });

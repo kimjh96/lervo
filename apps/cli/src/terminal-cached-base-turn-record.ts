@@ -16,6 +16,7 @@ import {
 } from "./terminal-open-turns.js";
 import { findLatestPreparedContext } from "./terminal-prepared-context-query.js";
 import { openTurnSettlesHere } from "./terminal-turn-settlement.js";
+import { markedTurnKnowledgeLink } from "./terminal-turn-knowledge-link.js";
 import { appendUnobservedTerminalTurnEnd } from "./terminal-unobserved-turn-end.js";
 
 type TurnStorage = Pick<
@@ -140,6 +141,7 @@ export async function recordCachedBaseTurnAtStop(input: {
           providerSessionDigest: digest,
           contextEventId: marker.contextEventId,
           end: { ending: "next_prompt", reason: "cached_base_boundary" },
+          knowledgeLink: markedTurnKnowledgeLink(marker),
           occurredAt: cachedPromptEndedAt(turn),
         });
       return { recorded, settled };
@@ -180,6 +182,7 @@ export async function settleOpenTurnAtCachedPrompt(input: {
       providerSessionDigest: input.providerSessionDigest,
       contextEventId: marker.contextEventId,
       end: { ending: "next_prompt", reason: "cached_base_boundary" },
+      knowledgeLink: markedTurnKnowledgeLink(marker),
       occurredAt: cachedPromptEndedAt(turn),
     }),
   );

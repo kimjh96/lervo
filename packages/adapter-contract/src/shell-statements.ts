@@ -154,13 +154,26 @@ function commandPosition(words: readonly string[], word: string | null): boolean
 }
 
 /**
+ * Whether the `(` at `at` opens an arithmetic command, `((n > 1))`, whose `>` compares and writes
+ * no file: a second `(` follows it, and the two close together. `((ls > a); ls)` closes them apart,
+ * so the shell reads two subshells there.
+ */
+function opensArithmetic(command: string, at: number): boolean {
+  return command[at + 1] === "(" && command[pairEnd(command, at + 1) + 1] === ")";
+}
+
+/**
  * Splits a command into statements at `;`, `&&`, `||`, `|`, `&`, and line ends, outside quotes,
  * and keeps each here-document body with the statement that opened it. The `|` of `>|`, which
  * writes over a file the shell would protect, and the `&` of `&>`, `2>&1`, and `<&0`, which
  * redirect, stay in their words. An unquoted `$(…)`, `${…}`, `<(…)`, `>(…)`, or backtick
  * substitution stays in its word whole, as the shell reads it: `cat $(true )old/x` is one word
  * after `cat`, not two (ADR-0743). So does a `(…)` group outside a command's place, which zsh
- * reads as a glob: `npm --s(c|x)r=./s.sh` is one word, not a pipe (ADR-0761). Inside double
+ * reads as a glob: `npm --s(c|x)r=./s.sh` is one word, not a pipe (ADR-0761), and so does an
+ * arithmetic command, `((n > 1))`. The `)` that closes an open subshell ends its last word and is in
+ * none: `(ls > a)` writes `a`. The statement goes on after it, as `(ls) > a` does. A `)` with no
+ * subshell open stays in its word, so a `case` branch's `rm)` names no command; inside a subshell
+ * the reader cannot tell a branch's `)` from the subshell's. Inside double
  * quotes, `\\` keeps `$`, a backtick, `"`, or `\\` as written, and drops a line end, as the shell
  * does. Each statement records which words and bodies the shell may make other than written.
  */
@@ -177,6 +190,8 @@ export function shellStatements(command: string): Words[] {
   let quotes = false;
   let quote: "'" | '"' | null = null;
   let started = false;
+  // The subshells opened and not yet closed: only their `)` ends a word.
+  let subshells = 0;
   const endWord = () => {
     if (started) {
       words.push(word);
@@ -227,14 +242,20 @@ export function shellStatements(command: string): Words[] {
       expands = true;
       started = true;
       at = end;
-    } else if (char === "(" && !commandPosition(words, started ? word : null)) {
+    } else if (
+      char === "(" &&
+      (!commandPosition(words, started ? word : null) || opensArithmetic(command, at))
+    ) {
       const end = pairEnd(command, at);
       word += command.slice(at, end + 1);
       bare += command.slice(at, end + 1);
       started = true;
       at = end;
     } else if (char === " " || char === "\t") endWord();
-    else if (char === "\n") {
+    else if (char === ")" && subshells > 0) {
+      endWord();
+      subshells -= 1;
+    } else if (char === "\n") {
       endStatement();
       const opened = hereDocuments(all.slice(lineStart));
       if (opened.length > 0) {
@@ -268,6 +289,7 @@ export function shellStatements(command: string): Words[] {
       if (char === "=" && !started && /^[^\s;&|<>=]$/u.test(following)) expands = true;
       word += char;
       // A `(` here is a subshell's, in a command's place, never a glob's group.
+      if (char === "(") subshells += 1;
       bare += char === "(" ? "_" : char;
       started = true;
     }

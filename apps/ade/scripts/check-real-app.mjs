@@ -4,7 +4,8 @@
 // header and the reply card stand in the window, the log scrolls, and the card takes typing. ADE
 // 0.22.1 was installed without opening the real app, and its long conversation could do none of
 // these. Install an ADE build only after this passes on its commit. It opens windows on the screen
-// and needs a Mac, so CI does not run it.
+// and needs a Mac, so CI does not run it. Its windows open behind the app a person is using and
+// draw while that app covers them, so it asks nobody for a free screen (pli_38cafb8e).
 //
 //   pnpm --filter @lervo/ade check:real-app
 import { spawnSync } from "node:child_process";
@@ -75,7 +76,13 @@ function reportOf(stdout) {
     return null;
   }
 }
-const verdict = judgeRealApp(reportOf(measured.stdout));
-for (const line of verdict.lines) process.stdout.write(`${line}\n`);
-process.stdout.write(`real-app check: ${verdict.passed ? "passed" : "FAILED"}\n`);
-process.exitCode = verdict.passed && measured.status === 0 ? 0 : 1;
+const report = reportOf(measured.stdout);
+const { passed, lines } = judgeRealApp(report);
+for (const line of lines) process.stdout.write(`${line}\n`);
+if (report === null)
+  process.stdout.write(
+    `the measurement printed no report (exit ${measured.status ?? measured.signal}); its error is above\n`,
+  );
+const ended = passed && measured.status === 0;
+process.stdout.write(`real-app check: ${ended ? "passed" : "FAILED"}\n`);
+process.exitCode = ended ? 0 : 1;
