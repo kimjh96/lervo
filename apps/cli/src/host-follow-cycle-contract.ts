@@ -1,4 +1,5 @@
 import type { HostFollowPass, HostFollowState } from "./host-follow-state.js";
+import type { RepositoryReadProbe } from "./host-follow-rollback-hold.js";
 import type { HostReleaseSource } from "./host-release-source.js";
 import type { RepositoryUpgradeRunner } from "./host-repository-upgrade-runner.js";
 import type { HostUpgradeDependencies } from "./host-upgrade.js";
@@ -11,6 +12,8 @@ export interface HostFollowCycleDependencies {
   /** Roots of every repository registered on this host. */
   listRepositories: () => Promise<string[]>;
   runRepositoryUpgrade: RepositoryUpgradeRunner;
+  /** ADR-0897: asks the CLI a rollback would restore whether it reads a repository. */
+  readRepository: RepositoryReadProbe;
   /** The physical package root this process runs, or null outside an installed CLI. */
   runningInstallRoot: () => Promise<string | null>;
   /** Aborted when the service manager stops the follower; the cycle then settles nothing. */
@@ -38,6 +41,7 @@ export type HostFollowCycleOutcome =
   | "rolled_back"
   | "rollback_pending"
   | "rollback_failed"
+  | "rollback_held"
   | "in_flight_superseded"
   | "upgraded"
   | "repositories_upgraded"

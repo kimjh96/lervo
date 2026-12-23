@@ -8,7 +8,7 @@ import {
   runPredatesSettle,
   verificationMayHaveSettled,
 } from "./ci-main-moved.mjs";
-import { BudgetSpentError } from "./ci-github-rest.mjs";
+import { BudgetSpentError, retryTransient } from "./ci-github-rest.mjs";
 import { CODE_QUALITY_WORKFLOW, activeRunBeside, headRuns } from "./ci-main-moved-head-runs.mjs";
 import { openHold } from "./ci-main-moved-holds.mjs";
 import { MAIN_MOVED_WORKFLOW } from "./ci-main-moved-sweep.mjs";
@@ -57,6 +57,9 @@ async function verifyAgain({ api, repository, run, jobs, totalCount, log }) {
  * a budget or call that ends between them never leaves a hold nothing settles: a rerun alone still
  * verifies the head on the new `main`. The hold comes milliseconds later, while the rerun's plan or
  * the running verification job takes minutes to reach the settle step.
+ *
+ * The reads and the hold are tried again after a transient failure. The rerun is not: a request
+ * GitHub took but did not answer would be asked for twice, and the sweep covers a refused one.
  */
 export async function holdOne({
   api,
@@ -66,11 +69,13 @@ export async function holdOne({
   pullRequest,
   summary,
   settleSince,
+  sleep,
   log,
 }) {
+  const retrying = retryTransient(api, { sleep });
   const headSha = pullRequest.head;
   const run = newestPullRequestRun(
-    await headRuns(api, repository, CODE_QUALITY_WORKFLOW, headSha),
+    await headRuns(retrying, repository, CODE_QUALITY_WORKFLOW, headSha),
     headSha,
   );
   if (!run) {
@@ -83,7 +88,7 @@ export async function holdOne({
     log(`#${pullRequest.number}: moved past ${headSha} since it was listed; not held`);
     return "superseded";
   }
-  const { jobs, total_count: totalCount } = await api(
+  const { jobs, total_count: totalCount } = await retrying(
     `repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`,
   );
   if (runPredatesSettle({ run, jobs, settleSince })) {
@@ -91,7 +96,7 @@ export async function holdOne({
     return "predates";
   }
   const outcome = await verifyAgain({ api, repository, run, jobs, totalCount, log });
-  await openHold(api, repository, {
+  await openHold(retrying, repository, {
     headSha,
     mainSha: after,
     runUrl,
