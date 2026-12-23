@@ -73,7 +73,7 @@ const roomAboveLine = (page) =>
     const room = parseFloat(getComputedStyle(last).getPropertyValue("--space-20"));
     // A scroll rests on a whole pixel, so a list of fractional height ends a part of one off.
     const view = last.closest('[role="log"]').getBoundingClientRect().bottom;
-    const rest = view - last.closest("[data-placed]").getBoundingClientRect().bottom;
+    const rest = view - document.querySelector("[data-list-end]").getBoundingClientRect().bottom;
     const line = document.querySelector("[data-working-line]").getBoundingClientRect().top;
     return { room, rest, above: line - end - rest };
   });

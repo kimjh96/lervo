@@ -15,7 +15,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { FRESHNESS_EVENT_SCHEMA_VERSION } from "./freshness-events.js";
-import { documentFreshnessMayRun } from "./freshness-convergence-gate.js";
+import { documentWriteMayLand } from "./freshness-convergence-gate.js";
 import { applyReverseHeaderEdits, checkoutHead } from "./freshness-reverse-headers.js";
 import { syncedKnowledgeStoreView } from "./knowledge-store-view-convergence.js";
 import { readKnowledgeOwnerWriteRoute } from "./knowledge-write-route.js";
@@ -32,12 +32,6 @@ export type BackLinkStepResult =
   | { status: "unavailable"; code: "event_schema_below_freshness" | "relation_web_stale" }
   | { status: "failed"; message: string }
   | { status: "completed"; appliedCount: number; remaining: boolean };
-
-/** A stage is mid-flight, or its transaction needs recovery before anything writes the view. */
-const STAGE_IN_FLIGHT: ReadonlySet<KnowledgeConvergenceStatus["state"]> = new Set([
-  "running",
-  "recovery_required",
-]);
 
 /**
  * Runs when the relation web equals `HEAD` and convergence is not running a stage. Under `store`
@@ -56,12 +50,13 @@ export async function runBackLinkStep(input: {
     return { status: "unavailable", code: "event_schema_below_freshness" };
   const route = await readKnowledgeOwnerWriteRoute(storage.paths.repositoryRoot).catch(() => null);
   let target = storage;
-  if (route?.route === "store") {
-    if (STAGE_IN_FLIGHT.has(input.convergence.state)) return { status: "yielded" };
+  const authority = route?.route === "store" ? "store" : "repository";
+  if (!documentWriteMayLand(authority, input.convergence)) return { status: "yielded" };
+  if (authority === "store") {
     const view = await syncedKnowledgeStoreView(storage, input.now);
     if (view === null) return { status: "yielded" };
     target = view.storage;
-  } else if (!documentFreshnessMayRun(input.convergence)) return { status: "yielded" };
+  }
   const root = target.paths.repositoryRoot;
   const policy = documentFreshnessPolicy(await loadRepositoryKnowledgePolicy(root));
   if (!policy.enabled) return { status: "disabled" };

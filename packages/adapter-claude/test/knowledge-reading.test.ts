@@ -38,7 +38,7 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
     ).toEqual([
       { kind: "read", paths: ["/repo/apps/a.ts"] },
       { kind: "read", paths: ["/repo/apps/b.ts"] },
-      { kind: "action", action: "commit" },
+      { kind: "action", action: "commit", directory: "/repo/apps" },
       { kind: "write", paths: ["/repo/apps/out.txt"] },
     ]);
     expect(claudeKnowledgeToolCalls("Bash", { command: "git push origin HEAD" }, cwd)).toEqual([

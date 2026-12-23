@@ -138,6 +138,15 @@ export * from "./impact.js";
 export * from "./incremental-reconciliation.js";
 export * from "./instruction-bootstrap.js";
 export * from "./instruction-bridge.js";
+export {
+  INSTRUCTION_BRIDGE_DIRECTORY,
+  instructionBridgeEntrypoints,
+  isInstructionBridgeRecordPath,
+  planInstructionBridgeRebindings,
+  rebindInstructionBridgeRecord,
+  type InstructionBridgeProfile,
+  type InstructionBridgeProvider,
+} from "./instruction-bridge-record.js";
 export * from "./instruction-routes.js";
 export * from "./integrity.js";
 export * from "./knowledge-currency.js";
@@ -219,7 +228,7 @@ export {
 } from "./document-freshness-response.js";
 export {
   documentFreshnessAutoApplicableHunks,
-  documentFreshnessProposableHunks,
+  documentFreshnessProposedCandidate,
   documentFreshnessUserOwnedChange,
 } from "./document-freshness-candidate-state.js";
 export {
@@ -309,7 +318,10 @@ export {
 } from "./knowledge-convergence-failure.js";
 export {
   replayKnowledgeConvergence,
+  resumeKnowledgeConvergenceReplay,
   type KnowledgeConvergenceProjection,
+  type KnowledgeConvergenceReplay,
+  type KnowledgeConvergenceReplayState,
 } from "./knowledge-convergence-replay.js";
 export { createStoredDocumentNormalizationSubsetCandidate } from "./document-normalization-subset.js";
 export * from "./knowledge-stage-lint.js";

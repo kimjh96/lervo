@@ -1,6 +1,5 @@
 import {
   documentFreshnessAutoApplicableHunks,
-  documentFreshnessProposableHunks,
   documentFreshnessUserOwnedChange,
   type DocumentFreshnessCandidateV1,
 } from "@lervo/repository-knowledge";
@@ -12,7 +11,6 @@ import {
 import type { FreshnessStorage } from "./freshness-document-io.js";
 import { writeFreshnessCandidate } from "./freshness-state-store.js";
 import { routeVerifiedFreshness } from "./freshness-store-proposal.js";
-import { knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 
 /**
  * ADR-0561: Lervo applies a `verified` candidate itself, with no owner step: every pending edit
@@ -24,12 +22,9 @@ export async function applyVerifiedFreshness(
   candidate: DocumentFreshnessCandidateV1,
 ): Promise<DocumentFreshnessCandidateV1> {
   if (candidate.state !== "verified") return candidate;
-  // ADR-0687: in a convergence view an apply only becomes a document proposal, so every verified
-  // hunk is applied there, user-owned ones included; harvest stores the result.
-  const proposing = (await knowledgeStoreViewOf(context.storage.paths.repositoryRoot)) !== null;
   // AGENTS.md invariant 5: a candidate whose remaining change writes only user-owned bytes, such
   // as one stored before this rule, becomes a suggestion instead of an apply.
-  if (!proposing && documentFreshnessUserOwnedChange(candidate)) {
+  if (documentFreshnessUserOwnedChange(candidate)) {
     const suggested: DocumentFreshnessCandidateV1 = {
       ...candidate,
       state: "suggested",
@@ -47,11 +42,9 @@ export async function applyVerifiedFreshness(
       candidate,
       now: context.now(),
     });
-  const automatic = proposing
-    ? documentFreshnessProposableHunks(candidate)
-    : documentFreshnessAutoApplicableHunks(candidate);
+  const automatic = documentFreshnessAutoApplicableHunks(candidate);
   if (candidate.operation !== "edit" || automatic.length === 0) return candidate;
-  // Lervo-managed hunks apply; user-owned hunks stay pending as the suggestion.
+  // Hunks that stay a suggestion, or still wait for their cross-check, remain pending.
   return applyLervoManagedFreshnessHunks({
     storage: context.storage,
     candidate,

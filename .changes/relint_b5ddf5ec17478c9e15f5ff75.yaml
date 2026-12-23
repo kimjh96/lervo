@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b5ddf5ec17478c9e15f5ff75"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Finish a round of knowledge convergence stages before giving way to another repository, so a repository that keeps changing can still normalize its documents."

@@ -161,6 +161,10 @@ routes:
     path: coordination/work-records/send-backs
     priority: 86
     description: "What happens to a result that does not hold: whom it goes back to, how often, and when it goes one step up."
+  - id: coordination.work-records.left-programs
+    path: coordination/work-records/left-programs
+    priority: 86
+    description: "What becomes of the programs an agent's commands leave running: which end, when, and which stay."
   - id: coordination.work-records
     path: coordination/work-records
     priority: 85

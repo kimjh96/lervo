@@ -367,11 +367,15 @@ async function stopsBeforeStage(
   return (await input.stageAdmitted?.(next)) === false;
 }
 
-/** Read-only status never creates a baseline, a provider call or document effect. */
+/**
+ * Read-only status never creates a baseline, a provider call or document effect. `rows` is a replay
+ * the caller already holds; without it the ledger is replayed here.
+ */
 export function inspectKnowledgeConvergenceStatus(input: {
   events: OutboxStore;
-  baseline: Awaited<ReturnType<KnowledgeConvergenceHost["discover"]>>;
+  baseline: Pick<KnowledgeConvergenceStatus, "debtCounts">;
   writableEventSchemaVersion: number;
+  rows?: readonly KnowledgeConvergenceProjection[];
   now?: Date;
 }): KnowledgeConvergenceStatus {
   return convergenceStatus(
@@ -379,5 +383,6 @@ export function inspectKnowledgeConvergenceStatus(input: {
     input.baseline,
     input.now ?? new Date(),
     input.writableEventSchemaVersion < 4 ? "reader_transition_required" : "ready",
+    input.rows,
   );
 }

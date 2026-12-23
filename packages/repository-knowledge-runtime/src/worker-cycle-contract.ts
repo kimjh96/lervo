@@ -34,6 +34,11 @@ export interface KnowledgeWorkerCycleInput {
    */
   yieldToUpgrade?: () => Promise<boolean>;
   /**
+   * Called at each boundary between the cycle's steps. `yieldToUpgrade` is no such sign: it is also
+   * polled while a provider call is in flight.
+   */
+  onBoundary?: () => void;
+  /**
    * ADR-0466 cross-host owner gate. When present, a non-owner runs only its host-local duties
    * (ADR-0597); when absent, the legacy single-host behavior applies.
    */
@@ -81,9 +86,10 @@ export type KnowledgeWorkerCycleOutcome =
       /** The step after convergence, which applies edits; `yielded` while convergence has work. */
       freshness?: DocumentFreshnessCycleResult;
       /**
-       * Every third cycle's step before the other stages, which applies nothing; absent on the
-       * others and when it did not finish. It is kept apart from `freshness`: while a backlog held convergence open, each
-       * line said only `yielded`, although preparation had checked the repository.
+       * Every third cycle's step before the other stages, which applies only in the store view;
+       * absent on the others and when it did not finish. It is kept apart from `freshness`: while a
+       * backlog held convergence open, each line said only `yielded`, although preparation had
+       * checked the repository.
        */
       freshnessPreparation?: DocumentFreshnessCycleResult;
       ownerTurns?: OwnerTurnCaptureWorkResult;

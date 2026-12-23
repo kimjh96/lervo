@@ -5,17 +5,20 @@
 // open-turn markers are, and hold the session only as its digest. The worker's lease and drop counts
 // live in `terminal-turn-settlement-lease.ts`.
 import { constants } from "node:fs";
-import { lstat, mkdir, open, opendir, rename, rm } from "node:fs/promises";
+import { open, opendir, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { isAbsolute, resolve } from "node:path";
 
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import { terminalIntegrationDirectory } from "./terminal-integration-directory.js";
 import {
   validTranscriptPosition,
   type TranscriptPosition,
 } from "@lervo/repository-knowledge-runtime";
 
+import { reachedCheckouts } from "./terminal-turn-reached-checkouts.js";
 import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
+import { UNTOLD_CHECKOUT_REASONS, type UntoldCheckout } from "./terminal-turn-changes.js";
 import {
   isTurnKnowledgeLink,
   markedTurnKnowledgeLink,
@@ -42,8 +45,12 @@ export interface TerminalTurnSettlementRequest {
   providerSessionDigest: string;
   contextEventId: string;
   ending: TerminalTurnSettlementEnding;
-  /** The checkout the turn worked in; a linked worktree differs from the repository. */
+  /** The checkout the settling hook ran in; a linked worktree differs from the repository. */
   executionRoot: string;
+  /** The checkout the turn began in, when it is another one: the turn moved. */
+  beganInDigest?: string;
+  /** The other checkouts the turn reached, each with when it first did; null when unreadable. */
+  reached?: readonly { checkout: string; since: string }[] | null;
   /** The prepared snapshot of the prompt that settles the turn; null captures one at settlement. */
   afterObservationId: string | null;
   transcriptStart: TranscriptPosition | null;
@@ -65,6 +72,10 @@ export interface TerminalTurnSettlementRequest {
 export interface OwedTurnCheck {
   /** The turn's own changed paths, as it ended. */
   changedPaths: readonly string[];
+  /** The checkout they are in, when it is not the request's: the turn moved. */
+  checkout?: string;
+  /** The turn's checkouts whose changes could not be told. */
+  untold?: readonly UntoldCheckout[];
 }
 
 /** The event that records a settled turn: one per turn, so two settlements record once. */
@@ -81,28 +92,33 @@ function requestName(contextEventId: string): string {
   return `set_${sha256(contextEventId).slice("sha256:".length)}.json`;
 }
 
-export async function terminalTurnSettlementDirectory(
-  root: string,
-  create: boolean,
-): Promise<string> {
-  let directory = root;
-  for (const segment of [".lervo", "state", "terminal-integration", "turn-settlements"]) {
-    directory = resolve(directory, segment);
-    if (create)
-      await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "EEXIST") throw error;
-      });
-    const stats = await lstat(directory);
-    if (!stats.isDirectory() || stats.isSymbolicLink())
-      throw new Error("Unsafe turn settlement directory.");
-  }
-  return directory;
-}
-
 function isOwedCheck(value: unknown): value is OwedTurnCheck {
   if (value === null || typeof value !== "object") return false;
-  const { changedPaths } = value as { changedPaths?: unknown };
-  return Array.isArray(changedPaths) && changedPaths.every((path) => typeof path === "string");
+  const { changedPaths, checkout, untold } = value as Record<string, unknown>;
+  return (
+    Array.isArray(changedPaths) &&
+    changedPaths.every((path) => typeof path === "string") &&
+    (checkout === undefined || isCheckout(checkout)) &&
+    (untold === undefined || (Array.isArray(untold) && untold.every(isUntoldCheckout)))
+  );
+}
+
+function isCheckout(value: unknown): value is string {
+  return (
+    typeof value === "string" && isAbsolute(value) && value.length <= 4096 && !value.includes("\0")
+  );
+}
+
+function isUntoldCheckout(value: unknown): value is UntoldCheckout {
+  if (value === null || typeof value !== "object") return false;
+  const { checkout, reason } = value as Record<string, unknown>;
+  return isCheckout(checkout) && UNTOLD_CHECKOUT_REASONS.some((known) => known === reason);
+}
+
+function isReachedCheckout(value: unknown): boolean {
+  if (value === null || typeof value !== "object") return false;
+  const { checkout, since } = value as Record<string, unknown>;
+  return isCheckout(checkout) && typeof since === "string" && Number.isFinite(Date.parse(since));
 }
 
 function isRequest(value: unknown): value is TerminalTurnSettlementRequest {
@@ -115,10 +131,11 @@ function isRequest(value: unknown): value is TerminalTurnSettlementRequest {
     HASH.test(item.providerSessionDigest) &&
     EVENT.test(item.contextEventId) &&
     (item.ending === "next_prompt" || item.ending === "session_start") &&
-    typeof item.executionRoot === "string" &&
-    isAbsolute(item.executionRoot) &&
-    item.executionRoot.length <= 4096 &&
-    !item.executionRoot.includes("\0") &&
+    isCheckout(item.executionRoot) &&
+    (item.beganInDigest === undefined || HASH.test(item.beganInDigest)) &&
+    (item.reached === undefined ||
+      item.reached === null ||
+      (Array.isArray(item.reached) && item.reached.every(isReachedCheckout))) &&
     (item.afterObservationId === null || OBSERVATION.test(item.afterObservationId)) &&
     position(item.transcriptStart) &&
     position(item.transcriptEnd) &&
@@ -140,7 +157,7 @@ export async function listTerminalTurnSettlements(
   now = new Date(),
 ): Promise<TerminalTurnSettlementRequest[]> {
   try {
-    const directory = await terminalTurnSettlementDirectory(root, false);
+    const directory = await terminalIntegrationDirectory(root, "turn-settlements", false);
     const requests: TerminalTurnSettlementRequest[] = [];
     let count = 0;
     for await (const entry of await opendir(directory)) {
@@ -176,7 +193,7 @@ export async function listTerminalTurnSettlements(
 /** Whether any request waits, without reading them: a hook checks this before launching a worker. */
 export async function hasTerminalTurnSettlements(root: string): Promise<boolean> {
   try {
-    const directory = await terminalTurnSettlementDirectory(root, false);
+    const directory = await terminalIntegrationDirectory(root, "turn-settlements", false);
     for await (const entry of await opendir(directory)) if (NAME.test(entry.name)) return true;
     return false;
   } catch {
@@ -195,7 +212,7 @@ export async function writeTerminalTurnSettlement(
   if (!isRequest(request)) return false;
   let temporary: string | undefined;
   try {
-    const directory = await terminalTurnSettlementDirectory(root, true);
+    const directory = await terminalIntegrationDirectory(root, "turn-settlements", true);
     const target = resolve(directory, requestName(request.contextEventId));
     let count = 0;
     for await (const entry of await opendir(directory)) {
@@ -229,7 +246,7 @@ export async function removeTerminalTurnSettlement(
   contextEventId: string,
 ): Promise<void> {
   try {
-    const directory = await terminalTurnSettlementDirectory(root, false);
+    const directory = await terminalIntegrationDirectory(root, "turn-settlements", false);
     await rm(resolve(directory, requestName(contextEventId)), { force: true });
   } catch {
     /* A request that stays is retried and then expires. */
@@ -237,7 +254,7 @@ export async function removeTerminalTurnSettlement(
 }
 
 /**
- * Whether a hook of `provider` in `executionRoot` may settle the open turn `marker` names: the
+ * Whether the open turn `marker` names began where a hook of `provider` in `executionRoot` runs: the
  * same provider, and the same checkout, or any checkout for a marker from before checkouts were
  * recorded. The caller already matched the session.
  */
@@ -255,9 +272,9 @@ export function openTurnSettlesHere(
 
 /**
  * Requests the settlement of the same session's turn that is still open, when a new prompt or a
- * session start replaces it. Only a marker of this session in this checkout counts; a marker from
- * before checkouts were recorded counts for any checkout. Cheap by design: whether the turn was
- * already observed is the worker's question, not the hook's.
+ * session start replaces it. A turn that began in another checkout is asked for with that
+ * checkout's digest. Cheap by design: whether the turn was already observed, and which checkout the
+ * digest names, are the worker's questions, not the hook's.
  */
 export async function requestOpenTerminalTurnSettlement(input: {
   root: string;
@@ -270,9 +287,15 @@ export async function requestOpenTerminalTurnSettlement(input: {
   now: Date;
 }): Promise<boolean> {
   const marker = await sessionOpenTerminalTurn(input.root, input.providerSessionDigest, input.now);
-  if (marker === null || !openTurnSettlesHere(marker, input.provider, input.executionRoot))
-    return false;
+  if (marker === null || marker.provider !== input.provider) return false;
   const knowledgeLink = markedTurnKnowledgeLink(marker);
+  const reached = await reachedCheckouts({
+    evidenceRoot: input.root,
+    providerSessionDigest: input.providerSessionDigest,
+    turnStartedAt: new Date(marker.openedAt),
+    until: input.now,
+    except: [input.executionRoot],
+  }).catch(() => null);
   return writeTerminalTurnSettlement(input.root, {
     schemaVersion: 1,
     provider: input.provider,
@@ -280,6 +303,16 @@ export async function requestOpenTerminalTurnSettlement(input: {
     contextEventId: marker.contextEventId,
     ending: input.ending,
     executionRoot: resolve(input.executionRoot),
+    ...(openTurnSettlesHere(marker, input.provider, input.executionRoot)
+      ? {}
+      : { beganInDigest: marker.executionRootDigest! }),
+    ...(reached?.length === 0
+      ? {}
+      : {
+          reached:
+            reached?.map(({ root, since }) => ({ checkout: root, since: since.toISOString() })) ??
+            null,
+        }),
     afterObservationId: input.afterObservationId,
     transcriptStart: marker.transcript ?? null,
     transcriptEnd: input.transcriptEnd,
@@ -302,7 +335,7 @@ export async function rewriteTerminalTurnSettlement(
     throw new Error("The turn settlement request cannot be kept.");
   let temporary: string | undefined;
   try {
-    const directory = await terminalTurnSettlementDirectory(root, false);
+    const directory = await terminalIntegrationDirectory(root, "turn-settlements", false);
     temporary = resolve(directory, `.settlement-${randomUUID()}.tmp`);
     const handle = await open(
       temporary,

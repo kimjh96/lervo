@@ -32,10 +32,26 @@ the resident's 15-minute reconcile ceiling when it is stopped (`attention`,
 and `busy` alternate every cycle, so a change among them keeps the measure.
 A resident that stopped or recovered since the projection, or missing, stale or
 future hosting, yields unknown ([ADR-0811](../../../decisions/execution/applications/0811-keep-convergence-while-the-resident-only-changes-activity.md)). This read proves
-hosting only and cannot renew the maintenance observation. No health read scans
+hosting only and cannot renew the convergence observation. No health read scans
 events, invokes providers or lint, or repairs state.
 
-The whole projection and maintenance observations expire after 20 minutes.
+Only a running resident prepares the projection, and each preparation reads the
+convergence state again from the queue in the event store. A full cycle can wait
+for other repositories longer than its own observation is valid, and the queue
+stays readable meanwhile. The repeated read resumes from the last event it read,
+writes nothing, and keeps the debt counts and the scan time of the last full
+cycle, because only a cycle scans the repository.
+
+The observation time is when the resident last moved, not when it read the queue.
+Preparation runs on a timer, also while a cycle is stuck, so it proves only that
+the process runs. A cycle or continuity turn moves when it passes a boundary
+between its steps; a resident without work, or one that waits for the host's
+full-cycle admission, moves all the time. A stuck cycle, or a single step longer
+than 20 minutes, therefore makes convergence unknown with reason `source_stale`.
+A stopped resident prepares nothing, so its last projection expires. A queue that
+cannot be read leaves the last cycle's observation with its own age.
+
+The whole projection and convergence observations expire after 20 minutes.
 Staleness evaluation, freshness cycle and capture evidence expire after 24 hours;
 resident heartbeat evidence expires after 120 seconds. Future timestamps are
 unknown. Missing, unreadable, invalid, stale and changed-revision projections
@@ -61,10 +77,13 @@ There is no event, history directory or append-only collection.
 
 ## Measures
 
-- **Convergence:** maintenance observation, live heartbeat, recorded stage stops
-  and continuity findings. State, reason, stop time, resident state, actor and
+- **Convergence:** the queue state read at preparation, live heartbeat, recorded
+  stage stops and continuity findings. State, reason, stop time, resident state, actor and
   recovery condition remain distinct. Repeated same-reason stage events retain
   the first stop time. Missing recovery is `none recorded`, with an inspect command.
+  An empty queue does not prove that the repository is unchanged. When the resident
+  is `running` or `busy` and the last full cycle scanned more than 20 minutes ago,
+  a measure within target is partial with reason `repository_scan_pending`.
   When the convergence fence reports `waiting_owner`, `yielding`, or `contended`,
   the measure reads the owner peer's published continuity observation instead of
   local stage records, reporting `owner_elsewhere` and `resident on <host label>`.

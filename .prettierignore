@@ -550,7 +550,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/documents/0367-bound-human-readme-normalization-to-package-guide.md
 # sha256:cba428ecf27cec7df007223c63d13f96de118e5ae74b180ad6d8a71dbb6914f9
 /docs/decisions/knowledge/documents/0457-degrade-knowledge-intake-per-file-and-consolidate-documents.md
-# sha256:23da1ffba7fcdb82e71bdc02c7bcfff0b674beb8269bc4af6677a14c51ff0175
+# sha256:369115ee92f9344cd911c2e2627274fcb97099f2ac7b14912e697ea863bd9b23
 /docs/decisions/knowledge/documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md
 # sha256:ad64305c3de1c727459d05bccba0530cf03e1c38ad889e6497eda476e819d960
 /docs/decisions/knowledge/documents/0464-report-document-drift-and-historical-documents.md
@@ -592,8 +592,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/0192-repository-scoped-decision-taxonomy.md
 # sha256:a51b28ce1851700931e52d60cff856065aa1f26cb292621fb3b7d862f708c5fd
 /docs/decisions/knowledge/repository/0193-semantic-repository-and-agent-surface-migration.md
-# sha256:6723e2dc3d2a868bdd0d239a23e4638fd0aa37f9b11e748054a0b4f0fe61d6da
-/docs/decisions/knowledge/repository/0195-reviewed-document-content-normalization.md
 # sha256:8f5e0b0bf4c997e1f59c46f67d1a26204040acfdb87bb5de382d08024e6d2ed0
 /docs/decisions/knowledge/repository/0199-structured-workstream-continuation-state.md
 # sha256:73e288bc48ada7bfebd14c625b23d97ff014a4ad41ac8a5d5060451d8a3d616d
@@ -719,8 +717,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/operations/services/0207-transactional-repository-node-apply-and-readiness.md
 # sha256:86dbe748beb13a750a56f727057fd6dfc04634538694b966d662102e042afd8d
 /docs/decisions/operations/services/0214-bounded-repository-upgrade-orchestration.md
-# sha256:ed660de1ef55c5be8fa9ad038c52476b7e290c4bca44dc464e991892ad79d9bb
-/docs/decisions/operations/services/0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md
 # sha256:9bc04b99d7e7e5c45173c2cce85c1ff2c8eceb284109969eb5502a297d7f7013
 /docs/decisions/operations/services/0475-judge-node-replacement-readiness-by-regression.md
 # sha256:bcb172da5c1403e82eac717aea0a82a408c49fc1f85535330b914e3e5eb1b1d9
@@ -905,8 +901,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/search/0224-natural-language-grounding-quality-evaluation.md
 # sha256:b5e7d9fbe01d816ebe7f24dec72a9b2ecb0141753bf14f88fb1f2d0a90562831
 /docs/decisions/search/0225-revise-local-hybrid-for-cross-language-recall.md
-# sha256:27c191f9c477c9847648fe22940225d3e1e606717e1c4d4f3e4a68e861714f76
-/docs/decisions/search/0226-retire-local-hybrid-and-evaluate-bounded-model-fallback.md
 # sha256:a434e73752cfd17bdd6df958b2b3ae83ec4e6266202b0e831ded436cdbf336ec
 /docs/decisions/search/0238-evaluate-evidence-gap-lexical-assistance-v2.md
 # sha256:255003f1d3b6fba3fe0102c80c4981277ecffc3cee7a901ecb9446760b9ec9ed
@@ -2605,8 +2599,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/repository-change-adapter-boundaries.md
 # sha256:c0965835fc37f7163965d6f2fc28a228ec6396b9ea85879e6aa71ce3961c99ea
 /docs/specifications/execution/repository-change-adapter-boundaries/managed-runs.md
-# sha256:72bcb4bdfe3b11da049062e1b5309a84f2fcf6298a2feb8a59f4a83a8431ff06
-/docs/specifications/execution/repository-change-adapter-boundaries/terminal-turns.md
 # sha256:3b4d45e80cc963be02056dd8c9986aae2722579d68fc5d6d72ad95c0eb723484
 /docs/specifications/execution/resource-and-performance-budgets.md
 # sha256:a6526de9bfa9985a9df6037cc2ba796aaa97568b4d000264b56dc7adffd1f7e3
@@ -2758,8 +2750,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/scheduling-and-events/discovery-and-scheduling/state-contract.md
 # sha256:ef93d36004e07b2e8242da20ee32665b258c459b7ea109d13d69f772ddcf2a0d
 /docs/specs/document-content-normalization.md
-# sha256:a5030ee39265ceda1cf44c5da26adc1758b49b09acd36b102e5845503662572e
-/docs/specs/document-content-normalization/contract.md
 # sha256:f59bc77cd6036ce55f97bc51beac691198e7235ae72fbb481026de4a78065428
 /docs/specs/document-content-normalization/worksets-and-preflight.md
 # sha256:419ac0fe927fabfd416c323abd651004961166b5fd473ccdbca98b69c0591cc6

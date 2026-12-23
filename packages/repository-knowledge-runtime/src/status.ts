@@ -2,6 +2,8 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import {
   assertNoKnowledgeMaterializationTransaction,
   inspectKnowledgeConvergenceStatus,
+  replayKnowledgeConvergence,
+  type KnowledgeConvergenceReplay,
   type KnowledgeConvergenceStatus,
 } from "@lervo/repository-knowledge";
 import { discoverConvergenceBaseline } from "./baseline.js";
@@ -19,6 +21,30 @@ import { withLintFailureStatus } from "./stage-lint-failure.js";
 import { withVerificationFailureStatus } from "./verification-failure-status.js";
 import { readMaintenanceObservation } from "./maintenance-observation.js";
 import { knowledgeStoreViewInspectionStorage } from "./knowledge-store-view-inspection.js";
+
+/**
+ * The status the canonical queue and its evidence hold, with the debt a repository scan counted.
+ * It reads no repository file, so it can be taken again between scans.
+ */
+export function convergenceQueueStatus(
+  storage: ProjectStorage,
+  debtCounts: KnowledgeConvergenceStatus["debtCounts"],
+  replay: KnowledgeConvergenceReplay,
+  now = new Date(),
+): Promise<KnowledgeConvergenceStatus> {
+  const status = inspectKnowledgeConvergenceStatus({
+    events: storage.events,
+    baseline: { debtCounts },
+    writableEventSchemaVersion: storage.writableEventSchemaVersion ?? 1,
+    rows: replay(),
+    now,
+  });
+  return withNormalizationScopeGap(storage, status, replay)
+    .then((next) => withParkedSourcesStatus(storage, next, replay))
+    .then((next) => withVerificationChangesStatus(storage, next, replay))
+    .then((next) => withVerificationFailureStatus(storage, next, replay))
+    .then((next) => withLintFailureStatus(storage, next, replay));
+}
 
 /**
  * Read-only debt detection: currency, normalization, and candidate inspection without a baseline
@@ -51,26 +77,8 @@ export async function inspectConvergenceDebt(
     storage.events,
     storage.artifacts,
   );
-  const status = await withLintFailureStatus(
-    storage,
-    await withVerificationFailureStatus(
-      storage,
-      await withVerificationChangesStatus(
-        storage,
-        await withParkedSourcesStatus(
-          storage,
-          await withNormalizationScopeGap(
-            storage,
-            inspectKnowledgeConvergenceStatus({
-              events: storage.events,
-              baseline,
-              writableEventSchemaVersion: storage.writableEventSchemaVersion ?? 1,
-            }),
-          ),
-        ),
-      ),
-    ),
-  );
+  const rows = replayKnowledgeConvergence(storage.events);
+  const status = await convergenceQueueStatus(storage, baseline.debtCounts, () => rows);
   return {
     status,
     baselineCurrent:

@@ -53,7 +53,7 @@ beforeEach(() => {
   ports.inspect.mockResolvedValue({ status: "current", issues: [], workspace: {} });
   ports.record.mockResolvedValue({
     eventId: "evt_turn",
-    changedPaths: [],
+    changes: { told: [{ checkout: "/repository", paths: [] }], untold: [] },
     referenceCount: 0,
     knowledgeJobQueued: false,
   });

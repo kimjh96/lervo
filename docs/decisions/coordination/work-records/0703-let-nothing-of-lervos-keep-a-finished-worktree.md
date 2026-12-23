@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-03
-Amended by: [ADR-0868](0868-carry-out-what-git-ignores-instead-of-sorting-it.md) (decision 1, and the untagged `dist/`)
+Amended by: [ADR-0868](0868-carry-out-what-git-ignores-instead-of-sorting-it.md) (decision 1, and the untagged `dist/`), [ADR-0911](left-programs/0911-end-what-a-command-leaves-when-it-ends.md) (decision 5, what a finished command leaves)
 Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) ([closing](../../../specifications/knowledge/work-records/closing.md))
 Related: [ADR-0695](../conversations/agent-organization/0695-close-finished-conversations-from-the-core.md), [turns the core starts](../../../specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md)
 

@@ -4,6 +4,7 @@ import {
   sha256,
   type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
+  type KnowledgeConvergenceReplay,
   type KnowledgeConvergenceStatus,
 } from "@lervo/repository-knowledge";
 import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
@@ -345,9 +346,10 @@ export async function parkedSourcesAttention(
 export async function withParkedSourcesStatus(
   storage: Pick<ProjectStorage, "artifacts" | "events">,
   status: KnowledgeConvergenceStatus,
+  replay: KnowledgeConvergenceReplay = () => replayKnowledgeConvergence(storage.events),
 ): Promise<KnowledgeConvergenceStatus> {
   if (status.reason !== KNOWLEDGE_SOURCES_PARKED) return status;
-  const active = replayKnowledgeConvergence(storage.events).find((row) => row.outcome === null);
+  const active = replay().find((row) => row.outcome === null);
   const dependency = await readDependency(
     storage.artifacts,
     active?.latest?.payload.dependencyHash,

@@ -352,6 +352,10 @@ export { knowledgeCandidateStoreIdentity } from "./source-fingerprint.js";
 export { acquireFullCycleAdmission, type FullCycleAdmission } from "./full-cycle-admission.js";
 export { inspectAutonomousKnowledgeStatus, readAutonomousKnowledgeStatus } from "./status.js";
 export {
+  reobserveConvergence,
+  type ConvergenceReobservation,
+} from "./convergence-reobservation.js";
+export {
   inspectKnowledgeResidentHealth,
   recordKnowledgeResidentHealth,
 } from "./resident-health.js";

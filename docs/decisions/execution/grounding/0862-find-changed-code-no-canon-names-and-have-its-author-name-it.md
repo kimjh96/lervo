@@ -3,6 +3,7 @@
 Status: `accepted`  
 Date: 2026-12-21  
 Amends: [ADR-0552](0552-check-changes-against-the-canon-that-names-them.md) (what Stop records and the next turn shows), [ADR-0669](../providers/hooks/0669-keep-turn-evidence-for-cached-base-and-stop-less-turns.md) (what settling a turn without a Stop records)  
+Amended by: [ADR-0913](0913-note-the-checkouts-a-turn-reaches-as-its-calls-run.md) (a checkout the turn only reached is judged too)  
 Related: [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) section 8 (a query prefers the canon nearest its target; this decision gets the target named), [ADR-0716](../../knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (freshness of documents that name a path), [Find evidence](../../../evidence/quality/knowledge-query-find-2026-12-18.md), pli_354064ecaaa10e997f77dbf3
 
 ## Context
@@ -33,7 +34,9 @@ The worker runs after the turn ended: over 775 turns ended by a next prompt, p50
 
 A turn whose change was not observed, such as an expired one, stays unrecorded. Before the turn is recorded, its own changed paths are kept in its settlement request as the check it owes. A check that fails leaves the turn's event in place, is retried from those paths, and is reported as `turn_settlement_failed`, so a retry needs neither the snapshots nor an unchanged checkout. A recorded turn whose request owes no check has nothing left to do: a session start leaves the turn open, so the next prompt asks to settle it again.
 
-Two limits follow from a session start having no snapshot of its own. When the worker runs only after the next turn has written, that turn's files count as the settled turn's: a file each gives 2 changed paths where 1 is right. And when a session start comes in the middle of a turn, as a compaction does, and is settled before the turn's Stop, the turn is already recorded, so files it changes after that are not checked.
+One limit follows from a session start having no snapshot of its own: when the worker runs only after the next turn has written, that turn's files count as the settled turn's: a file each gives 2 changed paths where 1 is right. A compaction also starts the session again, but inside a running turn, so since 2026-12-23 it settles nothing and the turn's own Stop checks all of it. Before, such a turn was recorded at the compaction and the files it changed afterwards were not checked; that was 386 of the 1,293 turns observed from 2026-12-20 to 2026-12-23T07:40Z.
+
+A turn that began in one checkout and ended in another is judged over both, and over any other its calls reached ([ADR-0913](0913-note-the-checkouts-a-turn-reaches-as-its-calls-run.md)). A checkout whose changes cannot be told leaves its reason in the turn's record.
 
 A late check can arrive after the session's next prompt was prepared. If a newer turn's check already waits, the late one adds only its counts. If the newer turn's check comes second and replaces one that was never shown, the paths that check asked to name are asked again, after the new turn's own, unless canon names them by then. They are not counted again.
 

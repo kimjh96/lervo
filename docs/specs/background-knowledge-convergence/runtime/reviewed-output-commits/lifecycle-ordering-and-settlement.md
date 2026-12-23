@@ -8,6 +8,8 @@ A returned commit records the stage as `current`, with `committedHead` and priva
 
 `canonical_review`, `canonical_integration`, `normalization_review`, and `normalization_apply` never commit. The disposition ledger and rejection replay use their stage events as review and integration evidence.
 
+`knowledge-output-selection.ts` decides which outputs are settled. A settled `AGENTS.md` or `CLAUDE.md` takes its instruction bridge record into the same commit. When that record also binds an uncommitted developer edit, the entrypoint and its normalization record wait ([ADR-0912](../../../../decisions/knowledge/repository/entrypoints/0912-rebind-the-instruction-bridge-in-the-change-that-rewrites-its-entrypoint.md)).
+
 ## Reviewed lifecycle effect commits
 
 Under [ADR-0561](../../../../decisions/foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), a reviewed lifecycle plan is committed by the stage that applies it, not at a later batch boundary. After the lifecycle prefix applies a reviewed layout or instruction bootstrap plan, or `lifecycle_verification` applies a reviewed instruction bridge plan, the stage commits exactly the plan's changed paths as `Lervo Knowledge`. The commit carries `Lervo-Effect`, `Lervo-Effect-Plan`, `Lervo-Effect-Reason`, and `Lervo-Effect-Cross-Check` (`lifecycle reviewer <agent-id> approved`). The stage receipt records the commit as `committedHead`, so the effect source fence accepts the HEAD move as the stage's own child commit, and the proof carries the commit hash. A host without the ADR-0466 commit grant, or a busy checkout, keeps the applied bytes uncommitted and the proof records `commit: null`. `lervo knowledge revert <commit>` undoes the commit.

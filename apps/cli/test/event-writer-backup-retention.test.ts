@@ -1,4 +1,14 @@
-import { chmod, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  link,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -34,22 +44,36 @@ function backups(root: string, ...parts: string[]): string {
 
 /** A backup laid out as `createEventWriterActivationBackup` writes it. */
 async function backup(root: string, version: number, daysAgo: number): Promise<void> {
-  const directory = backups(root, `schema-${version}`);
-  await mkdir(directory, { recursive: true });
+  await writeBackup(root, version, daysAgo, { schemaVersion: 2 });
+}
+
+const COPY_BYTES = 1_040;
+/** A backup as releases before 2026-12-23 wrote it: with a full copy of the event store. */
+async function backupWithCopy(root: string, version: number, daysAgo: number): Promise<void> {
+  await writeBackup(root, version, daysAgo, { schemaVersion: 1, eventDatabase: "copied" });
   await writeFile(
-    resolve(directory, "events.sqlite"),
+    backups(root, `schema-${version}`, "events.sqlite"),
     Buffer.concat([Buffer.from("SQLite format 3\0", "latin1"), Buffer.alloc(1024)]),
   );
+}
+
+async function writeBackup(
+  root: string,
+  version: number,
+  daysAgo: number,
+  record: Record<string, unknown>,
+): Promise<void> {
+  const directory = backups(root, `schema-${version}`);
+  await mkdir(directory, { recursive: true });
   await writeFile(resolve(directory, "event-contract.json"), "{}\n");
   await writeFile(
     resolve(directory, "backup.json"),
     JSON.stringify({
-      schemaVersion: 1,
+      ...record,
       kind: "event_writer_activation_backup",
       createdAt: new Date(NOW.getTime() - daysAgo * DAY).toISOString(),
       planId: `ewa_${version}`,
       targetEventSchemaVersion: version,
-      eventDatabase: "copied",
       coordinate: "copied",
     }),
   );
@@ -101,6 +125,62 @@ describe("event writer backup retention (ADR-0651)", () => {
     expect((await planEventWriterBackupRetention(root, ports(16))).disposition).toBe("current");
   });
 
+  it("removes the full copy an earlier release left in the rollback point, and keeps the rest", async () => {
+    const root = await repository();
+    await backupWithCopy(root, 31, 9);
+    await backupWithCopy(root, 32, 0);
+    const kept = ["event-contract.json", "backup.json"].map((name) =>
+      backups(root, "schema-32", name),
+    );
+    const before = await Promise.all(kept.map((path) => readFile(path, "utf8")));
+
+    const plan = await planEventWriterBackupRetention(root, ports(32));
+    expect(plan.candidates.map((item) => [item.name, item.kind])).toEqual([
+      ["schema-31", "superseded"],
+      ["schema-32/events.sqlite", "database_copy"],
+    ]);
+    expect(plan.candidates[1]!.bytes).toBe(COPY_BYTES);
+    expect(plan.retained).toEqual([{ name: "schema-32", reason: "rollback_point" }]);
+    expect(eventWriterBackupRetentionLines(plan)).toContain(
+      `  remove backup schema-32/events.sqlite (${COPY_BYTES} bytes, full copy no rollback reads)`,
+    );
+
+    expect(await applyEventWriterBackupRetention(root, plan, ports(32))).toEqual({
+      removed: ["schema-31", "schema-32/events.sqlite"],
+      reclaimedBytes: plan.reclaimableBytes,
+    });
+    expect(await names(root)).toEqual(["schema-32"]);
+    expect((await readdir(backups(root, "schema-32"))).sort()).toEqual([
+      "backup.json",
+      "event-contract.json",
+    ]);
+    expect(await Promise.all(kept.map((path) => readFile(path, "utf8")))).toEqual(before);
+    // Without its copy the backup is still the verified rollback point.
+    expect(await planEventWriterBackupRetention(root, ports(32))).toMatchObject({
+      disposition: "current",
+      rollbackPoint: ".lervo/data/event-writer-backups/schema-32",
+    });
+  });
+
+  it("keeps the full copy after a rollback, and one replaced after the plan", async () => {
+    const root = await repository();
+    await backupWithCopy(root, 32, 0);
+    expect(await planEventWriterBackupRetention(root, ports(31))).toMatchObject({
+      disposition: "deferred",
+      reason: "event_writer_backup_rollback_observed",
+      candidates: [],
+    });
+
+    const plan = await planEventWriterBackupRetention(root, ports(32));
+    const copy = backups(root, "schema-32", "events.sqlite");
+    // Held by a second name, the planned file keeps its inode, so the new one cannot reuse it.
+    await link(copy, resolve(root, "planned.sqlite"));
+    await rm(copy);
+    await writeFile(copy, "another file");
+    expect((await applyEventWriterBackupRetention(root, plan, ports(32))).removed).toEqual([]);
+    expect(await readFile(copy, "utf8")).toBe("another file");
+  });
+
   it("keeps the current rollback point even when it is the only and oldest backup", async () => {
     const root = await repository();
     await backup(root, 16, 400);
@@ -126,7 +206,7 @@ describe("event writer backup retention (ADR-0651)", () => {
     });
 
     await backup(root, 16, 1);
-    await rm(backups(root, "schema-16", "events.sqlite"));
+    await rm(backups(root, "schema-16", "event-contract.json"));
     expect(await planEventWriterBackupRetention(root, ports(16))).toMatchObject({
       reason: "event_writer_backup_rollback_point_unverified",
     });

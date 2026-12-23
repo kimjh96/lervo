@@ -2,6 +2,7 @@ import type { ProjectStorage } from "@lervo/project-storage";
 import {
   replayKnowledgeConvergence,
   VERIFICATION_FAILURE_CODES,
+  type KnowledgeConvergenceReplay,
   type KnowledgeConvergenceStatus,
 } from "@lervo/repository-knowledge";
 
@@ -63,9 +64,10 @@ export async function verificationFailureFromEvidence(
 export async function withVerificationFailureStatus(
   storage: Pick<ProjectStorage, "artifacts" | "events">,
   status: KnowledgeConvergenceStatus,
+  replay: KnowledgeConvergenceReplay = () => replayKnowledgeConvergence(storage.events),
 ): Promise<KnowledgeConvergenceStatus> {
   if (status.reason === null || !VERIFICATION_FAILURE_CODES.has(status.reason)) return status;
-  const active = replayKnowledgeConvergence(storage.events).find((row) => row.outcome === null);
+  const active = replay().find((row) => row.outcome === null);
   const failure = await verificationFailureFromEvidence(
     storage.artifacts,
     active?.latest?.payload.dependencyHash,

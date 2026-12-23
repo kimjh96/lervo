@@ -37,7 +37,7 @@ const remedies = (target: number): Record<string, string> => ({
   event_writer_plan_stale:
     "Readers or the writer coordinate changed while the upgrade ran. Rerun `lervo upgrade` and apply the new plan.",
   event_writer_backup_failed:
-    "The event database could not be copied before activation, so nothing was activated. Free disk space or fix `.lervo/data` permissions, then rerun `lervo upgrade`.",
+    "The previous writer coordinate could not be kept before activation, so nothing was activated. Free disk space or fix `.lervo/data` permissions, then rerun `lervo upgrade`.",
 });
 
 function codeOf(value: unknown): string {

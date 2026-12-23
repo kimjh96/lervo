@@ -60,13 +60,14 @@ function verdict(input: {
   selectedPaths?: string[];
   steps: Parameters<typeof turnGovernanceVerdict>[0]["steps"];
 }) {
+  const { changedPaths = [CHANGE], ...turn } = input;
   return turnGovernanceVerdict({
     index,
-    changedPaths: [CHANGE],
+    told: [{ checkout, paths: changedPaths }],
+    checkouts: [checkout],
     selectedPaths: [DECISION, SPECIFICATION],
     query: "ran",
-    checkout,
-    ...input,
+    ...turn,
   });
 }
 
@@ -87,6 +88,22 @@ describe("the turn's governance verdict", () => {
       missed: [SPECIFICATION],
       query: "ran",
     });
+  });
+
+  it("counts a source read in the checkout a turn left before it edited in the other", () => {
+    const moved = "/moved";
+    const edit = { kind: "write" as const, paths: [`${moved}/${CHANGE}`] };
+    const missed = (...steps: TurnFileStep[]) =>
+      turnGovernanceVerdict({
+        index,
+        told: [{ checkout: moved, paths: [CHANGE] }],
+        checkouts: [checkout, moved],
+        selectedPaths: [DECISION, SPECIFICATION],
+        query: "ran",
+        steps: observed(...steps),
+      }).missed;
+    expect(missed(read(DECISION, SPECIFICATION), edit)).toEqual([]);
+    expect(missed(read(DECISION), edit, read(SPECIFICATION))).toEqual([SPECIFICATION]);
   });
 
   it("takes an edit no file tool shows as the turn's last step", () => {
