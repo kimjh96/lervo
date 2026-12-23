@@ -93,10 +93,29 @@ describe("operating attention's knowledge lifecycle (pli_1f913751)", () => {
     expect(second.coverage.knowledgeLifecycle).toBe("cached");
     expect(collected).toHaveBeenCalledTimes(1);
 
-    // A new revision has no entry, so the files are inspected completely again.
+    // A changed file moves the revision. The earlier record is shown as earlier, with its time,
+    // and nothing is inspected again here (ADR-0923).
     await writeFile(resolve(root, "NOTES.md"), "# Notes\n\nA new file.\n");
     const third = await inspectOperatingAttention({ repositoryRoot: root });
-    expect(third.coverage.knowledgeLifecycle).toBe("complete");
-    expect(collected).toHaveBeenCalledTimes(2);
+    expect(third.coverage.knowledgeLifecycle).toBe("earlier");
+    expect(third.status).not.toBe("current");
+    expect(third.limitations.join("\n")).toMatch(/were recorded at \d{4}-\d{2}-\d{2}T/u);
+    expect(collected).toHaveBeenCalledTimes(1);
+  }, 60_000);
+
+  it("shows a linked worktree the repository's record instead of inspecting it", async () => {
+    const root = await repository();
+    await inspectOperatingAttention({ repositoryRoot: root });
+    const worktree = resolve(root, "../linked");
+    await git(root, "worktree", "add", "-q", "-b", "linked", worktree);
+    await writeFile(resolve(worktree, "NOTES.md"), "# Notes\n\nOnly in the worktree.\n");
+    collected.mockClear();
+
+    const report = await inspectOperatingAttention({
+      repositoryRoot: root,
+      checkoutRoot: worktree,
+    });
+    expect(report.coverage.knowledgeLifecycle).toBe("earlier");
+    expect(collected).not.toHaveBeenCalled();
   }, 60_000);
 });

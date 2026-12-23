@@ -553,7 +553,11 @@ export interface OperatingAttentionReportV1 {
   coverage: {
     workstream: "current" | "missing" | "unavailable";
     canonicalization: "complete" | "unavailable";
-    knowledgeLifecycle: "complete" | "cached" | "unavailable";
+    /**
+     * `complete` was inspected in this call, `cached` was recorded for this exact revision, and
+     * `earlier` was recorded for an earlier one (ADR-0923); a limitation then says when.
+     */
+    knowledgeLifecycle: "complete" | "cached" | "earlier" | "unavailable";
     documentFreshness?: "complete" | "unavailable";
     instructionCapture?: "complete" | "unavailable";
     knowledgeConvergence?: "complete" | "unavailable";

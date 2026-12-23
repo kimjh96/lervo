@@ -43,35 +43,39 @@ export async function terminalTurnDeclarationRequired(root: string): Promise<boo
 }
 
 /**
- * The checkout's knowledge lifecycle. `as_recorded` takes the entry the last complete inspection
- * recorded for this revision, whatever execution events it read, and inspects completely only when
- * there is none (ADR-0776): collecting those events walks the whole event log.
+ * The checkout's knowledge lifecycle. `as_recorded` takes the last one recorded, for this revision
+ * or an earlier one, and inspects completely only when none was ever recorded (ADR-0923): an
+ * inspection reads the whole repository and the whole event log.
  */
 async function inspectLifecycleKnowledge(
   coordinates: Omit<
     Parameters<typeof inspectTerminalRepositoryKnowledge>[0],
     "supplementalSources"
   >,
+  repositoryRoot: string,
   knowledgeEvidence: "collected" | "as_recorded",
 ) {
   const recorded =
     knowledgeEvidence === "as_recorded"
-      ? await readRecordedTerminalRepositoryKnowledge(coordinates)
+      ? await readRecordedTerminalRepositoryKnowledge({ ...coordinates, repositoryRoot })
       : null;
-  if (recorded !== null) return { ...recorded, recorded: true };
+  if (recorded !== null) {
+    const { issues, advisories, current, recordedAt } = recorded;
+    return { issues, advisories, recorded: { current, at: recordedAt } };
+  }
   const inspected = await inspectTerminalRepositoryKnowledge({
     ...coordinates,
     supplementalSources: await collectLocalKnowledgeSources(coordinates.root),
   });
-  return { ...inspected, recorded: false };
+  return { ...inspected, recorded: null };
 }
 
 /**
  * Inspects a turn's lifecycle. `root` holds the turn's store, workstream events, and activation
  * receipts; `checkoutRoot`, a linked worktree when it differs, holds the files, branch, and
- * integration the turn worked on. `knowledgeEvidence: "as_recorded"` takes the knowledge lifecycle
- * the last complete inspection recorded for this revision, whatever execution events it read, and
- * inspects completely only when there is none (ADR-0776); a turn's gates keep the exact match.
+ * integration the turn worked on. `knowledgeEvidence: "as_recorded"` takes the last
+ * recorded knowledge lifecycle, for this revision or an earlier one, and inspects completely only
+ * when none was ever recorded (ADR-0923); a turn's gates keep the exact match.
  */
 export async function inspectTerminalLifecycle(
   root: string,
@@ -230,6 +234,7 @@ export async function inspectTerminalLifecycle(
     (expected === undefined || issues.length === 0) && repositoryKnowledgeInspectionRequired
       ? await inspectLifecycleKnowledge(
           { root: checkoutRoot, repositoryRevision: currentRepository.revision, materialization },
+          root,
           knowledgeEvidence,
         )
       : null;
@@ -242,7 +247,9 @@ export async function inspectTerminalLifecycle(
     repositoryRoot: root,
     issues,
     knowledgeAdvisories: knowledge?.advisories ?? [],
-    ...(knowledge?.recorded === true ? { knowledgeRecorded: true as const } : {}),
+    ...(knowledge == null || knowledge.recorded === null
+      ? {}
+      : { knowledgeRecorded: knowledge.recorded }),
     serviceAdvisories: replicaService.advisories,
     activation,
     runtimeActivation,

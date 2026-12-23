@@ -28,14 +28,17 @@ import { readCheckSlotSnapshot } from "./check-slot-attention.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention-read.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
 import { readUnshownStopAttention } from "./knowledge-stop-unshown-attention.js";
-import { createOperatingAttentionReport } from "./operating-attention-projection.js";
+import {
+  createOperatingAttentionReport,
+  type OperatingAttentionReportInput,
+} from "./operating-attention-projection.js";
 import { readRepositoryReplicaDivergence } from "./repository-replica-divergence-source.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
 import { observeWorkstreamFreshness } from "./workstream-repository-head.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
 import { readHealthWorkstream } from "./repository-health-workstream.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
-import { readTerminalKnowledgeLifecycleCacheEntry } from "./terminal-knowledge-lifecycle-cache.js";
+import { readRecordedKnowledgeLifecycle } from "./terminal-knowledge-lifecycle-cache.js";
 import { readRepositoryHealth } from "./repository-health-reader.js";
 import { readCasRetentionAttention } from "./cas-retention-attention.js";
 import { readKnowledgeStoreFoldAttention } from "./knowledge-store-fold-attention.js";
@@ -67,46 +70,56 @@ export type InspectOperatingAttention = (
   input: InspectOperatingAttentionInput,
 ) => Promise<OperatingAttentionReportV1>;
 
-/** The knowledge lifecycle's issues: cached, inspected now, or unavailable when neither reads. */
-function readLifecycleAttention(
+type LifecycleAttention = OperatingAttentionReportInput["knowledgeLifecycle"];
+
+function recordedCoverage(recorded: { current: boolean; at: Date }) {
+  return recorded.current
+    ? { coverage: "cached" as const }
+    : { coverage: "earlier" as const, recordedAt: recorded.at };
+}
+
+/**
+ * The knowledge lifecycle's issues as last recorded (ADR-0923). A background read takes only that
+ * record; the command inspects when none was ever recorded. Unavailable when neither reads.
+ */
+async function readLifecycleAttention(
   input: InspectOperatingAttentionInput,
   repositoryRevision: string,
   checkoutRoot: string,
-) {
-  return (
-    input.cachedSourcesOnly
-      ? readTerminalKnowledgeLifecycleCacheEntry({
-          root: input.repositoryRoot,
-          repositoryRevision,
-          supplementalSources: "as_recorded",
-        }).then((cached) => {
-          if (cached === null) throw new Error("Lifecycle cache unavailable.");
-          return { issues: cached.issues, knowledgeAdvisories: cached.advisories };
-        })
-      : // ADR-0776: the lifecycle recorded for this revision, without the event log traversal.
-        inspectTerminalLifecycle(
-          input.repositoryRoot,
-          undefined,
-          undefined,
-          checkoutRoot,
-          undefined,
-          "as_recorded",
-        )
-  ).then(
-    (inspection) => ({
-      coverage:
-        input.cachedSourcesOnly ||
-        ("knowledgeRecorded" in inspection && inspection.knowledgeRecorded)
-          ? ("cached" as const)
-          : ("complete" as const),
+): Promise<LifecycleAttention> {
+  try {
+    if (input.cachedSourcesOnly) {
+      const recorded = await readRecordedKnowledgeLifecycle({
+        root: input.repositoryRoot,
+        repositoryRevision,
+      });
+      if (recorded === null) return { coverage: "unavailable", issues: [] };
+      return {
+        ...recordedCoverage({ current: recorded.current, at: recorded.recordedAt }),
+        issues: [...recorded.issues, ...recorded.advisories],
+      };
+    }
+    const inspection = await inspectTerminalLifecycle(
+      input.repositoryRoot,
+      undefined,
+      undefined,
+      checkoutRoot,
+      undefined,
+      "as_recorded",
+    );
+    return {
+      ...(inspection.knowledgeRecorded === undefined
+        ? { coverage: "complete" as const }
+        : recordedCoverage(inspection.knowledgeRecorded)),
       issues: [
         ...inspection.issues,
         ...(inspection.knowledgeAdvisories ?? []),
-        ...("serviceAdvisories" in inspection ? (inspection.serviceAdvisories ?? []) : []),
+        ...(inspection.serviceAdvisories ?? []),
       ],
-    }),
-    () => ({ coverage: "unavailable" as const, issues: [] }),
-  );
+    };
+  } catch {
+    return { coverage: "unavailable", issues: [] };
+  }
 }
 
 /** What attention reads of how owner rules were kept: each reply, each turn, and each denial. */
