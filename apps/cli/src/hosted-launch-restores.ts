@@ -5,7 +5,7 @@ import { basename, dirname, resolve } from "node:path";
 
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
-import { SET_ASIDE_FILE_LIMIT, setAsideFiles } from "./hosted-launch-set-aside.js";
+import { setAsideFiles } from "./hosted-launch-set-aside.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 
 /** The conversations one note names as maybe lost; `maybeLost` counts them all. */
@@ -69,7 +69,8 @@ async function readNotes(recordsPath: string): Promise<RestoreNotes> {
 
 /**
  * Notes what came back from the file kept at `keptPath`. The caller holds the records' lock. A note
- * that cannot be written never fails the launch: its file then reports as unknown.
+ * that cannot be written never fails the launch: its file then reports as unknown. A note leaves
+ * with its file, so the bound on the files bounds the notes, whichever file is dropped first.
  */
 export async function noteHostedLaunchRestore(
   recordsPath: string,
@@ -78,13 +79,15 @@ export async function noteHostedLaunchRestore(
 ): Promise<void> {
   try {
     const file = basename(keptPath);
+    const kept = new Set((await setAsideFiles(recordsPath)).map(({ path }) => basename(path)));
     const { acknowledgedAt, notes } = await readNotes(recordsPath);
     await writePrivateJsonFile(notesPath(recordsPath), {
       schemaVersion: 1,
       acknowledgedAt,
-      notes: [...notes.filter((note) => note.file !== file), { file, ...restore }].slice(
-        -SET_ASIDE_FILE_LIMIT,
-      ),
+      notes: [
+        ...notes.filter((note) => note.file !== file && kept.has(note.file)),
+        { file, ...restore },
+      ],
     });
   } catch {
     // The records are already written, and a kept file without a note says that it is unknown.
