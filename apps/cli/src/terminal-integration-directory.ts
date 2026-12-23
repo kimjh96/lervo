@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 /** The directory `name` of `root`'s terminal integration state; throws when it is absent or unsafe. */
 export async function terminalIntegrationDirectory(
   root: string,
-  name: "open-turns" | "turn-settlements" | "turn-reached",
+  name: "open-turns" | "session-start" | "turn-settlements" | "turn-reached",
   create: boolean,
 ): Promise<string> {
   let directory = root;

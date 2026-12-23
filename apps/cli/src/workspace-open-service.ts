@@ -112,7 +112,12 @@ export async function openWorkspace(
   const chosen = await agentLaunchModel(repositoryRoot, previous.agentId, adapter);
   // ADR-0728: a reopen builds the session block again, so a resume carries the current rules.
   const { launch, writeSessionPrompt } = await prepareLaunchWithSessionPrompt(
-    { adapter, repositoryRoot, agentId: previous.agentId },
+    {
+      adapter,
+      repositoryRoot,
+      agentId: previous.agentId,
+      room: { projectId: previous.projectId, readOnly: previous.access === "read" },
+    },
     {
       sessionId,
       mode,

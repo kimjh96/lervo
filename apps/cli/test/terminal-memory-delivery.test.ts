@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -21,7 +21,7 @@ import { runAgentMemoryReadCommand } from "../src/agent-memory-read-command.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { agentMemoryUnattributedAttentionItems } from "../src/agent-memory-unattributed-attention.js";
 import { readAgentMemoryUnattributed } from "../src/memory-session-agent.js";
-import { roomBlock } from "../src/room-context.js";
+import { roomSections } from "../src/room-context.js";
 import { sessionWorkPaths } from "../src/session-work-paths.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
@@ -41,7 +41,7 @@ import {
 // The room block needs a whole registered room; these tests only check whether it is asked for.
 vi.mock("../src/room-context.js", async (original) => ({
   ...(await original<typeof import("../src/room-context.js")>()),
-  roomBlock: vi.fn(async () => null),
+  roomSections: vi.fn(async () => null),
 }));
 
 // Memory's check against canon needs only the rule set's digest; which read it asks for is
@@ -77,7 +77,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllEnvs();
-  vi.mocked(roomBlock).mockClear();
+  vi.mocked(roomSections).mockClear();
 });
 
 /** Records the hosted launch of an agent's Claude session; only that session uses its memory. */
@@ -267,7 +267,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     expect(start).toContain("Your memory (non-canonical");
     // The session's room is asked for because its record names an agent.
     // Without a launch ID, no launch's block holds the instructions, so the room keeps them.
-    expect(roomBlock).toHaveBeenCalledWith(hookSession, {});
+    expect(roomSections).toHaveBeenCalledWith(hookSession, {});
     expect(start).toContain("- commitment review/888");
     // No check against the owner rules has settled it yet, so it says so (ADR-0693).
     expect(start).toContain(
@@ -511,7 +511,34 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     await sessionStart(root, "compact");
     // The room block, which carries the agent's persona (pli_39b90759), is sent again.
     // Without a launch ID, no launch's block holds the instructions, so the room keeps them.
-    expect(roomBlock).toHaveBeenCalledWith(hookSession, {});
+    expect(roomSections).toHaveBeenCalledWith(hookSession, {});
+  });
+
+  it("keeps the lessons and names what it left out when the room does not fit (ADR-0919)", async () => {
+    const root = await agentRepository();
+    await launchSession(hookSession);
+    servedBy(other);
+    const room = [
+      { kind: "identity", name: "who you are", text: "Lervo room: you are Juno." },
+      { kind: "team", name: "the team", text: `Team: ${"t".repeat(3_000)}` },
+      { kind: "guide", name: "how to hand work over", text: `Guide: ${"g".repeat(7_000)}` },
+    ] as const;
+    vi.mocked(roomSections).mockResolvedValueOnce([...room]);
+    const start = (await sessionStart(root, "compact")).hookSpecificOutput!.additionalContext!;
+    expect(start.length).toBeLessThanOrEqual(9_000);
+    expect(start).toContain("Your memory (non-canonical");
+    expect(start).toContain("- commitment review/888");
+    expect(start).toContain(room[1].text);
+    expect(start).not.toContain("Guide: g");
+    const [, path] =
+      /only up to 9000 characters: how to hand work over\. Read them in (\S+) when you need them\.$/u.exec(
+        start,
+      )!;
+    expect(await readFile(path!, "utf8")).toBe(`## how to hand work over\n\n${room[2].text}\n`);
+    expect((await stat(path!)).mode & 0o777).toBe(0o600);
+    // A later start that fits leaves no file that claims something is missing.
+    await sessionStart(root, "resume");
+    await expect(stat(path!)).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("gives the owner's own terminal no memory, even served by the agent's server", async () => {
@@ -521,7 +548,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     const start = (await sessionStart(root, "startup")).hookSpecificOutput?.additionalContext ?? "";
     expect(start).not.toContain("Your memory");
     // The server's agent identity no longer brings the room block either.
-    expect(roomBlock).not.toHaveBeenCalled();
+    expect(roomSections).not.toHaveBeenCalled();
     const read = await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
     expect(read.hookSpecificOutput?.additionalContext ?? "").not.toContain("Keep one command");
     expect(await readAgentMemoryUnattributed(root)).toBeNull();

@@ -46,7 +46,7 @@ Text calls no agent. An agent gives work to another with `lervo work`, and the c
 
 ## What each session knows
 
-- At its start and at each turn, Lervo's hook context gives the session a room block:
+- At its start and at each turn, Lervo's hook context gives the session a room block. Its guidance on giving, finishing, and waiting for work is the same at every start, so a session whose launch carries [the session block](ade-sessions.md#the-session-block) has that part in its system prompt instead:
   - who it is;
   - the conversation's participants;
   - the project's team agents with their roles and IDs;

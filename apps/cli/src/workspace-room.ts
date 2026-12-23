@@ -255,7 +255,7 @@ async function continueSession(
   const reads = own.access === "read";
   // ADR-0728: each participant's launch builds its own session block from its own instructions.
   const { launch, writeSessionPrompt } = await prepareLaunchWithSessionPrompt(
-    { adapter, repositoryRoot, agentId },
+    { adapter, repositoryRoot, agentId, room: { projectId: previous.projectId, readOnly: reads } },
     {
       sessionId,
       mode: "native",
