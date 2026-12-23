@@ -80,6 +80,24 @@ export function convergenceStopLine(
 }
 
 /**
+ * ADR-0921: what the command that stopped knowledge printed, one line per stream, so that the
+ * section's bound can drop an excerpt without dropping the stop line above it.
+ */
+function failureOutputLines(health: RepositoryHealthProjectionV1): string[] {
+  const output = health.measures.convergence.value?.failureOutput;
+  if (output === undefined) return [];
+  if (output.stderr === "" && output.stdout === "")
+    return ["Lervo health: that command printed nothing."];
+  return (["stderr", "stdout"] as const)
+    .filter((stream) => output[stream] !== "")
+    .map((stream) =>
+      output[stream] === null
+        ? `Lervo health: that command's ${stream} could not be read.`
+        : `Lervo health: that command's ${stream} ends: ${output[stream]}`,
+    );
+}
+
+/**
  * ADR-0852: the convergence stop a prepared context carried, by its start and reason, or null when
  * the context carries no stop line. Rendered at the projection's own time, as the context was.
  */
@@ -147,6 +165,11 @@ export function formatRepositoryHealth(
     lines.push(
       `Lervo health: notice, ${missing.length} credential${missing.length === 1 ? "" : "s"} missing: ${singleLine(missing[0]!.recommendation)} (${missing[0]!.inspectCommand}); Lervo continues without ${missing.length === 1 ? "it" : "them"}.`,
     );
+  // ADR-0921: a failed command waits for someone to fix it, so its stop and its cause come before
+  // debt that needs no action.
+  const stopLine = convergenceStopLine(projection, now);
+  const failureLines = stopLine === null ? [] : failureOutputLines(projection);
+  if (stopLine !== null && failureLines.length > 0) lines.push(stopLine, ...failureLines);
   // The sources clear differently: Lervo retries a held effect, but a captured decision waits for an
   // agent to record or dismiss it, so the line claims no retry and points at each item's own step.
   if (debt !== null && debt.count > 0)
@@ -156,11 +179,9 @@ export function formatRepositoryHealth(
         .map((item) => `${item.source} ${item.count}`)
         .join(", ")}); what clears each: lervo application attention --json.`,
     );
-  const stopLine = convergenceStopLine(projection, now);
-  const convergenceGap = stopLine !== null;
-  if (stopLine !== null) lines.push(stopLine);
+  if (stopLine !== null && failureLines.length === 0) lines.push(stopLine);
   // The longest stop repeats the convergence line when one stop is current.
-  if (!convergenceGap && m.longestStop.status === "gap" && m.longestStop.value !== null) {
+  if (stopLine === null && m.longestStop.status === "gap" && m.longestStop.value !== null) {
     const v = m.longestStop.value;
     const reporting =
       v.reportedAt !== null

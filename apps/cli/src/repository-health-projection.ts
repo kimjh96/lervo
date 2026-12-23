@@ -192,6 +192,9 @@ function convergence(
       owner: "resident",
       recovery,
       residentState: resident.state,
+      ...(status.verificationFailure?.output === undefined
+        ? {}
+        : { failureOutput: status.verificationFailure.output }),
     },
     maintenance.observedAt,
     CONVERGENCE_MAXIMUM_AGE_MS,

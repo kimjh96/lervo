@@ -339,6 +339,26 @@ describe("health projection from recorded sources", () => {
     });
   });
 
+  it("carries what the failed verification command printed (ADR-0921)", () => {
+    const input = sources();
+    const output = { stderr: "Error: Bun 1.3.3 is unavailable", stdout: "" };
+    Object.assign(input.maintenance!.status, {
+      state: "attention_required",
+      reason: "knowledge_verification_failed",
+      verificationFailure: {
+        suiteId: "repository.default",
+        commandId: "prepare",
+        status: "failed",
+        exitCode: 1,
+        durationMs: 59,
+        output,
+      },
+    });
+    expect(projectRepositoryHealth(input).measures.convergence.value).toMatchObject({
+      failureOutput: output,
+    });
+  });
+
   it("uses stage stop time rather than obligation age and leaves attention appearance unknown", () => {
     const input = sources();
     input.history = folded([

@@ -218,6 +218,12 @@ the three oldest sources; details stay in `lervo application attention --json`.
 A missing credential adds one notice line naming the first recommendation and
 its inspect command.
 
+When a verification command caused a convergence stop, `failureOutput` holds the end
+of what the command printed. That stop comes before the debt line, because someone
+has to fix the command, and one line per stream follows it
+([ADR-0921](../../../decisions/knowledge/maintenance/cycle-observation/0921-show-what-a-failed-verification-command-printed.md)).
+The lines say when the command printed nothing or when a stream could not be read.
+
 Currently read workstream approvals replace the cached workstream debt source.
 A missing, stale or changed-revision health file cannot hide a currently
 observed recorded approval, and a settled one does not reappear through the
@@ -230,4 +236,5 @@ are prepared bytes, never proof of delivery, acknowledgement or resolution.
 
 The private projection and generation state exclude prompt bodies, provider
 output, document contents, credentials, absolute host paths and platform-specific
-coordinates. Both are rebuildable state, never canonical authority.
+coordinates. The one exception is `failureOutput`: a command's own message can name
+a path. Both are rebuildable state, never canonical authority.
