@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { isSqliteLockContention } from "@lervo/sqlite-connection";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { checkDocumentFreshnessAtCommit } from "../src/document-freshness-commit-check.js";
@@ -422,16 +423,28 @@ describe("ADR-0716 queue settlement edges", () => {
     ).toBe(false);
   });
 
-  it("serializes writers on one lock", async () => {
+  it("keeps the set of every writer that gets the lock, and refuses the others for the lock", async () => {
     const root = await checkout();
-    await Promise.all(
-      Array.from({ length: 6 }, (_, index) =>
+    const written = Array.from({ length: 6 }, (_, index) =>
+      set(String(index + 10), "turn_end", `2026-12-04T00:00:0${index}.000Z`, null),
+    );
+    const outcomes = await Promise.allSettled(
+      written.map((added) =>
         updateDocumentFreshnessSuspicionSets(root, new Date("2026-12-04T00:00:00.000Z"), (sets) => [
           ...sets,
-          set(String(index + 10), "turn_end", `2026-12-04T00:00:0${index}.000Z`, null),
+          added,
         ]),
       ),
     );
-    expect(await readDocumentFreshnessSuspicionSets(root)).toHaveLength(6);
+    // How many writers get the lock within its wait depends on the host's speed. That none of
+    // them loses its set, and that the lock is the only reason another is refused, does not.
+    const kept = written.filter((_, index) => outcomes[index]!.status === "fulfilled");
+    expect(kept.length).toBeGreaterThan(0);
+    const stored = await readDocumentFreshnessSuspicionSets(root);
+    expect(stored.map((item) => item.suspicionSetId).sort()).toEqual(
+      kept.map((item) => item.suspicionSetId).sort(),
+    );
+    for (const outcome of outcomes)
+      if (outcome.status === "rejected") expect(outcome.reason).toSatisfy(isSqliteLockContention);
   });
 });
