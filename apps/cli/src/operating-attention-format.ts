@@ -130,7 +130,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
           .map((file) => `${launchRecordsRestoreText(file)} · ${file.path} · ${file.setAsideAt}`)
           .join(" · "),
   work_for_owner: (item) =>
-    `${item.reason}${item.code === null ? "" : ` ${item.code}`} · ${item.title} · ${item.agentId} in ${item.workspaceId} · since ${item.since}`,
+    `${item.reason}${item.code === null ? "" : ` ${item.code}`} · ${item.title}${askedOf(item.question)} · ${item.agentId} in ${item.workspaceId} · since ${item.since}`,
   work_records_unmoved: (item) =>
     `${item.code}${item.waiting === null ? "" : ` · ${item.waiting} waiting`} · since ${item.since}`,
   work_records_unavailable: (item) => `${item.path} · ${item.reason} ${item.code}`,
@@ -149,6 +149,13 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   knowledge_convergence_continuity: (item) =>
     `${item.severity} · ${item.findingCode}${item.detail === null ? "" : ` · ${item.detail}`}`,
 };
+
+/** What a question asks, on the item's one line; unknown is said, never left out. */
+function askedOf(question: AttentionOf<"work_for_owner">["question"]): string {
+  if (question === null) return "";
+  if (question.words === null) return " · asks: unknown, its words were not kept on this host";
+  return ` · asks: ${question.words.trim().replaceAll(/\s+/gu, " ")}`;
+}
 
 function describe<K extends AttentionKind>(item: AttentionOf<K>): string {
   return (DESCRIBE[item.kind] as (value: AttentionOf<K>) => string)(item);

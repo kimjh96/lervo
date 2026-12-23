@@ -258,11 +258,13 @@ describe("a team's work from the owner's message to its end (ADR-0700)", () => {
     const at = await team();
     try {
       const { root, parser } = await begun(at);
-      expect((await at.run(at.haru, "ask")).code).toBe("ok");
+      expect((await at.run(at.haru, "ask", "--question", "Keep the old parser?")).code).toBe("ok");
       await at.end(at.haru, parser);
       expect(await at.called()).toEqual([at.juno]);
       expect(await at.begin(at.juno)).toBe(parser);
-      expect((await at.run(at.juno, "ask", "--to", "owner")).code).toBe("ok");
+      expect(
+        (await at.run(at.juno, "ask", "--to", "owner", "--title", "Keep the old parser?")).code,
+      ).toBe("ok");
       await at.end(at.juno, parser);
       expect(await at.called()).toEqual([]);
       // The owner answers Juno, who gives the answer to Haru.

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_16ff4096c8f6944b705e456e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "`lervo work ask` needs `--question <text>`, or `--to owner --title <text>`, and changes nothing without it. The asked agent reads the question in its list, its turn, and its call, and the owner's list shows it. Asking an open question again updates its words."

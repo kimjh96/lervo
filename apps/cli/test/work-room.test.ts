@@ -36,6 +36,7 @@ import { RoomJoinFailures } from "../src/room-join-failures.js";
 import type { HandedRunFiles, HandedRunReading } from "../src/work-wait-files.js";
 import { keepProblemReason, readProblemReasons } from "../src/work-problem-reason.js";
 import { keepAnswerWords } from "../src/work-answer-words.js";
+import { keepQuestionWords } from "../src/work-question-words.js";
 import type { WorkOfferPort } from "../src/work-room-port-contract.js";
 import { WorkOffers } from "../src/work-turn-offers.js";
 import { type WorkCallTrace, workCallTraceLine } from "../src/work-call-traces.js";
@@ -605,6 +606,37 @@ describe("the owner's message and a turn's end (ADR-0700)", () => {
     const again = await host.end("yuna", "Tag it after.");
     expect(of(again)).toEqual(["juno"]);
     expect(again[0]!.text).not.toContain("Answer from");
+  });
+
+  // pli_eb6c143a: a question's words go with the record it asks about, apart from the turn's words.
+  it("gives the asked agent the question kept with the record", async () => {
+    const state = await mkdtemp(join(tmpdir(), "lervo-questions-"));
+    onTestFinished(() => rm(state, { recursive: true, force: true }));
+    vi.stubEnv("LERVO_USER_STATE_DIRECTORY", state);
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const host = new Host();
+    await host.owner("yuna");
+    const root = [...host.ledger.records.keys()][0]!;
+    const work = host.assign("yuna", "juno", root, "parser");
+    await host.deliver(await host.end("yuna"));
+    const by = agent("juno");
+    const move = host.apply(askWork(host.ledger, { itemId: work, by, to: agent("yuna") }));
+    if (!move.ok) throw new Error(move.code);
+    const question = "Keep the old parser or not?";
+    expect(await keepQuestionWords({ title: null, question }, { move, by, at }, host.ledger)).toBe(
+      "",
+    );
+    const turns = await host.end("juno", "Read the parser; the tests pass.");
+    expect(of(turns)).toEqual(["yuna"]);
+    expect(turns[0]!.text).toContain(`[Lervo room] Question from Juno:\n${question}`);
+    // The answer closes it, and the asker is not shown its own question.
+    await host.deliver(turns);
+    host.apply(returnWork(host.ledger, { itemId: work, by: agent("yuna") }));
+    const back = await host.end("yuna", "Keep it.");
+    expect(of(back)).toEqual(["juno"]);
+    expect(back[0]!.text).not.toContain("Question from");
   });
 
   it("calls nobody for text, whoever it names", async () => {
