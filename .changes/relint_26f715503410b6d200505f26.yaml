@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_26f715503410b6d200505f26"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge queries name every recommended document left without exact text, with the reason and sizes, instead of leaving it out silently."

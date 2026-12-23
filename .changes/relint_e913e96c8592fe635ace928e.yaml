@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e913e96c8592fe635ace928e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Retry a document cross-check whose provider call failed with its full budget, instead of rejecting the edit"
