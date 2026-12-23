@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f93026f09d93f5c276aa33aa"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn that edits another worktree and comes back now has that change counted and its documents checked, or the reason it could not be told is kept."
