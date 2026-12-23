@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   boundRestingOutput,
@@ -43,7 +43,7 @@ function host(held: Record<string, Held>, changes: Partial<RestingOutputPort> = 
   return { port, cleared };
 }
 
-const NONE = { cleared: 0, inUse: 0, recent: 0, unread: 0, failed: 0 };
+const NONE = { cleared: 0, inUse: 0, recent: 0, unread: 0, failed: 0, restsAt: null };
 
 describe("bounding what tools can make again in resting places (ADR-0888)", () => {
   it("clears nothing within the bound", async () => {
@@ -81,8 +81,22 @@ describe("bounding what tools can make again in resting places (ADR-0888)", () =
       after: 0,
       inUse: 1,
       recent: 2,
+      restsAt: NOW - 5 + LIMITS.restMs,
     });
     expect(cleared).toEqual([]);
+  });
+
+  it.each([
+    ["what prepared it", { a: { usedAt: NOW - 3 }, b: { usedAt: NOW - 8 } }, NOW - 8],
+    ["what was written in it", { a: { written: NOW - 3 }, b: { written: NOW - 8 } }, NOW - 8],
+    ["now, for a time ahead of the clock", { a: { usedAt: NOW + 1_000_000 } }, NOW],
+  ])("says when the first recent place can have rested, by %s", async (_, held, usedAt) => {
+    const { port } = host(
+      Object.fromEntries(
+        Object.entries(held).map(([name, use]) => [name, { ...use, outputs: {} }]),
+      ),
+    );
+    expect((await boundRestingOutput(port, LIMITS)).restsAt).toBe(usedAt + LIMITS.restMs);
   });
 
   it("stops in a place where a process starts to work before the next directory goes", async () => {
@@ -187,37 +201,82 @@ describe("bounding what tools can make again in resting places (ADR-0888)", () =
 });
 
 describe("when a pass starts", () => {
-  it("starts after a session ended, one at a time, and not again within the rest time", async () => {
-    let now = 0;
-    let end: (outcome: string) => void = () => undefined;
-    const start = vi.fn(() => new Promise<string>((resolve) => (end = resolve)));
-    const reports: string[] = [];
-    const passes = new RestingOutputPasses(
-      start,
-      (line) => reports.push(line),
-      () => now,
-    );
-    expect(start).not.toHaveBeenCalled();
-    passes.sessionEnded();
-    now = 7 * 60 * 60 * 1000;
-    passes.sessionEnded();
-    expect(start).toHaveBeenCalledTimes(1);
-    end('{"after":0}');
-    await vi.waitFor(() => expect(reports).toEqual(['resting_output {"after":0}']));
-    now = 5 * 60 * 60 * 1000;
-    passes.sessionEnded();
-    expect(start).toHaveBeenCalledTimes(1);
-    now = 6 * 60 * 60 * 1000;
-    passes.sessionEnded();
-    expect(start).toHaveBeenCalledTimes(2);
+  const MINUTE = 60 * 1000;
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 0 });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
-  it("reports a pass that failed", async () => {
+  /** Passes that each take a minute and end with the next of `outcomes`; `at` is when they began. */
+  function passes(outcomes: (string | Error)[]) {
+    const at: number[] = [];
     const reports: string[] = [];
-    new RestingOutputPasses(
-      () => Promise.reject(new Error("exit_1")),
-      (line) => reports.push(line),
-    ).sessionEnded();
-    await vi.waitFor(() => expect(reports).toEqual(["resting_output_failed exit_1"]));
+    const start = () => {
+      at.push(Date.now() / MINUTE);
+      const outcome = outcomes.shift() ?? '{"restsAt":null}';
+      return new Promise<string>((resolve, reject) => {
+        setTimeout(
+          () => (typeof outcome === "string" ? resolve(outcome) : reject(outcome)),
+          MINUTE,
+        );
+      });
+    };
+    return { at, reports, passes: new RestingOutputPasses(start, (line) => reports.push(line)) };
+  }
+
+  it("starts none by itself, one when a session ended, and the next an hour later at the soonest", async () => {
+    const { at, passes: made } = passes([]);
+    await vi.advanceTimersByTimeAsync(600 * MINUTE);
+    expect(at).toEqual([]);
+    made.sessionEnded();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    made.sessionEnded();
+    made.sessionEnded();
+    await vi.advanceTimersByTimeAsync(600 * MINUTE);
+    expect(at).toEqual([600, 660]);
+  });
+
+  it("looks again for a session that ended while a pass ran", async () => {
+    const { at, passes: made } = passes([]);
+    made.sessionEnded();
+    await vi.advanceTimersByTimeAsync(MINUTE / 2);
+    made.sessionEnded();
+    await vi.advanceTimersByTimeAsync(600 * MINUTE);
+    expect(at).toEqual([0, 60]);
+  });
+
+  it("starts when a recent place can have rested, though no session ends", async () => {
+    const { at, passes: made } = passes([
+      JSON.stringify({ restsAt: 200 * MINUTE }),
+      JSON.stringify({ restsAt: 210 * MINUTE }),
+    ]);
+    made.sessionEnded();
+    await vi.advanceTimersByTimeAsync(2_000 * MINUTE);
+    expect(at).toEqual([0, 200, 260]);
+  });
+
+  it("starts for a session that ends before the time a recent place was waited for", async () => {
+    const { at, passes: made } = passes([JSON.stringify({ restsAt: 300 * MINUTE })]);
+    made.sessionEnded();
+    await vi.advanceTimersByTimeAsync(100 * MINUTE);
+    made.sessionEnded();
+    await vi.advanceTimersByTimeAsync(2_000 * MINUTE);
+    expect(at).toEqual([0, 100]);
+  });
+
+  it("reports each outcome, and starts again after a pass that failed or printed no JSON", async () => {
+    const { at, reports, passes: made } = passes([new Error("exit_1"), "cut {"]);
+    for (let ended = 0; ended < 3; ended += 1) {
+      made.sessionEnded();
+      await vi.advanceTimersByTimeAsync(100 * MINUTE);
+    }
+    expect(at).toEqual([0, 100, 200]);
+    expect(reports).toEqual([
+      "resting_output_failed exit_1",
+      "resting_output cut {",
+      'resting_output {"restsAt":null}',
+    ]);
   });
 });

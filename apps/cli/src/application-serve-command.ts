@@ -128,7 +128,7 @@ export async function serveCoreLinkOverStandardStreams(): Promise<number> {
         try {
           return await coreLinkHandlers.recordSessionExit(sessionId, exitCode);
         } finally {
-          // A place comes to rest when its session ends, and at no other time (ADR-0888).
+          // A place in use can come to rest only once its session ends (ADR-0888).
           restingOutput.sessionEnded();
         }
       },
