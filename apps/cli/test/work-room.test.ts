@@ -18,6 +18,7 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
+  waitsRunOut,
 } from "@lervo/repository-knowledge";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -2430,6 +2431,29 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     const woken = await host.room.due();
     expect(of(woken)).toEqual(["juno"]);
     expect(woken[0]!.text).toContain("The time you handed Lervo has come.");
+  });
+
+  it("says the end with a result that came after it, while another step is open", async () => {
+    const { host, work, until } = await handed("time");
+    host.apply(waitsRunOut(host.ledger, until));
+    const under = host.assign("juno", "orin", work);
+    host.done("orin", under);
+    host.assign("juno", "orin", work);
+    host.now = until;
+    const woken = (await host.room.due()).filter((turn) => of([turn])[0] === "juno");
+    expect(woken).toHaveLength(1);
+    expect(woken[0]!.text).toContain("The time you handed Lervo has come.");
+    expect(woken[0]!.text).toContain(`- ${under} `);
+  });
+
+  it("does not tell the end to an agent the work was handed on to", async () => {
+    const { host, work, until } = await handed("time");
+    host.apply(waitsRunOut(host.ledger, until));
+    host.apply(handWork(host.ledger, { itemId: work, by: agent("juno"), to: agent("orin") }));
+    host.now = until;
+    const woken = await host.room.due();
+    expect(of(woken)).toEqual(["orin"]);
+    expect(woken[0]!.text).not.toContain("The time you handed Lervo has come.");
   });
 
   it("starts the worker's turn once the default branch holds the commit, even after its deadline", async () => {

@@ -15,7 +15,7 @@ import {
   shownWithParent,
   shownWithReviewed,
 } from "./work-record-shown.js";
-import { calledByHandedWaitEnd, heldWait } from "./work-record-waits.js";
+import { calledByHandedWaitEnd, heldWait, waitEndUntold } from "./work-record-waits.js";
 
 /** ADR-0700: the turns the records ask for. Reading them changes nothing. */
 export interface WorkCall {
@@ -136,7 +136,9 @@ export function agentCallBlock(ledger: WorkLedger, record: WorkRecord): WorkCall
   }
   if (record.callRevision <= called) return "called";
   if (answeredByHandedWait(ledger, record)) return "answered_by_wait";
-  // Only its worker waits for what is under it; whoever it went up to decides now.
+  // Only its worker waits for what is under it; whoever it went up to decides now. An urgent record
+  // calls although its worker answered a wait's end: the owner's words or a problem may have come
+  // before that end and be untold, and the ledger does not say whether they are (pli_496fcaef).
   if (!sameParty(record.with, record.worker) || record.urgent) return null;
   // The worker asked to be woken when the wait it handed Lervo ended, whatever else is open
   // (pli_d9c61bb4: four ends on 2026-12-07 woke nobody while a step under the record was open).
@@ -145,7 +147,7 @@ export function agentCallBlock(ledger: WorkLedger, record: WorkRecord): WorkCall
   // Its worker answered that end with `wait --for` (pli_4dd7024c), but another party's result that
   // rides on the call is news the answer did not know of, as for a handed wait (Bora, #1459).
   const answered = ledger.waits.get(record.itemId)?.answered === true;
-  return answered && waitEndCall(ledger, record) && shownResults(ledger, record).length > 0
+  return answered && waitEndUntold(ledger, record) && shownResults(ledger, record).length > 0
     ? null
     : "waiting";
 }
