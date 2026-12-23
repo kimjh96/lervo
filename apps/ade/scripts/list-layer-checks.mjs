@@ -11,6 +11,10 @@
 // the scroller's bottom fade, in each of the two (pli_9aee6583). So the pane is not positioned, and
 // the scroller fades only above its live end, where rows lie at the view's bottom edge.
 //
+// A new height for a box in the scroller made WebKit draw every tile of the window again, and a page
+// that can scroll keeps tiles drawn around the window (pli_2e6bc861). So the list's length is where
+// a mark at its end stands, never the list's own height, and the page does not scroll.
+//
 // The headless WebKit does not show the growth itself; the `busy-conversation` scenario of
 // `measure-webview.mjs` measures it in the real window.
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
@@ -91,6 +95,23 @@ const largePictures = (page) =>
     };
   });
 
+/** The list's own height, how far its log scrolls, and where the mark at its end stands. */
+const listLength = (page) =>
+  page.evaluate(() => {
+    const log = document.querySelector('[role="log"]');
+    const list = log.querySelector("[data-placed]");
+    const end = log.querySelector("[data-list-end]").getBoundingClientRect().bottom;
+    return {
+      height: list.getBoundingClientRect().height,
+      scrolls: log.scrollHeight,
+      end: end - log.getBoundingClientRect().top + log.scrollTop,
+      page: getComputedStyle(document.documentElement).overflowY,
+    };
+  });
+
+/** Items few enough that one more drops none: the app's window holds 600 (`MAX_WINDOW_ITEMS`). */
+const HELD_ITEMS = 100;
+
 /** How far the reader goes up: past the live end, and far enough that rows run under the dock. */
 const READ_UP_PX = 400;
 
@@ -114,6 +135,26 @@ export const listLayerChecks = (theme, messages) => [
       const above = await largePictures(page);
       assert.notEqual(above.mask, "none", `${theme}: nothing fades above the live end`);
       assert.ok(above.under > 0, `${theme}: no row lies at the view's bottom edge`);
+    },
+  ],
+  [
+    `a message that arrives moves the list's end and no box's height, in ${theme}`,
+    async (page) => {
+      await page.evaluate(
+        ([shown, mode]) => globalThis.__mainArea.show(shown, mode),
+        [HELD_ITEMS, theme],
+      );
+      await page.waitForSelector('[role="log"][data-live="true"] [data-index]');
+      const before = await listLength(page);
+      await page.evaluate((at) => globalThis.__mainArea.arrive("message", at), HELD_ITEMS + 1);
+      await page.waitForSelector(`[role="log"][data-live="true"] [data-index="${HELD_ITEMS}"]`);
+      const after = await listLength(page);
+      assert.ok(after.scrolls > before.scrolls, `${theme}: the list grew no longer`);
+      assert.equal(after.height, before.height, `${theme}: the list's own height changed`);
+      // A log's scroll length is whole pixels.
+      for (const { scrolls, end } of [before, after])
+        assert.ok(Math.abs(scrolls - end) <= 1, `${theme}: scrolls ${scrolls} px, ends at ${end}`);
+      assert.equal(after.page, "hidden", `${theme}: the page around the panes scrolls`);
     },
   ],
   [

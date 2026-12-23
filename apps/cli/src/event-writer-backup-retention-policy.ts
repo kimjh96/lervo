@@ -32,7 +32,8 @@ export type EventWriterBackupRetentionDecision =
     }
   | {
       kind: "retain";
-      rollbackPoint: string | null;
+      /** Stays, except for a full copy of the event store an earlier release left in it. */
+      rollbackPoint: EventWriterBackupEntry | null;
       retained: RetainedEventWriterBackup[];
       retiring: RetiringEventWriterBackup[];
     };
@@ -43,6 +44,7 @@ export type EventWriterBackupRetentionDecision =
  * a backup above the selected version (the writer was rolled back), every backup stays. Otherwise
  * a lower backup is removable once the next higher backup, written by the activation that
  * superseded it, is older than the grace period. An unverified or undatable backup stays.
+ * Of the rollback point only the small files stay: no rollback reads its database copy.
  */
 export function decideEventWriterBackupRetention(input: {
   selectedVersion: number;
@@ -84,5 +86,5 @@ export function decideEventWriterBackupRetention(input: {
       });
     else retiring.push({ entry: backup, supersededAt: successor.createdAt });
   }
-  return { kind: "retain", rollbackPoint: rollbackPoint.name, retained, retiring };
+  return { kind: "retain", rollbackPoint, retained, retiring };
 }

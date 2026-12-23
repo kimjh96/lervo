@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_77c65e35007c330ae92e16c7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Settle every rule delivery with an observation: held calls are read from the transcript too, no delivery is lost to a limit or to a second hook, and one the transcript never passes is recorded as unknown after a day."

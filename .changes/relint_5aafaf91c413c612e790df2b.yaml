@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5aafaf91c413c612e790df2b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Freshness suspicion sets that Lervo cannot read are reported as unknown and kept, never read as empty and replaced"

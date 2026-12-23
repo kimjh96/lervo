@@ -719,8 +719,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/operations/services/0207-transactional-repository-node-apply-and-readiness.md
 # sha256:86dbe748beb13a750a56f727057fd6dfc04634538694b966d662102e042afd8d
 /docs/decisions/operations/services/0214-bounded-repository-upgrade-orchestration.md
-# sha256:ed660de1ef55c5be8fa9ad038c52476b7e290c4bca44dc464e991892ad79d9bb
-/docs/decisions/operations/services/0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md
 # sha256:9bc04b99d7e7e5c45173c2cce85c1ff2c8eceb284109969eb5502a297d7f7013
 /docs/decisions/operations/services/0475-judge-node-replacement-readiness-by-regression.md
 # sha256:bcb172da5c1403e82eac717aea0a82a408c49fc1f85535330b914e3e5eb1b1d9
