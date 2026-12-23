@@ -21,15 +21,18 @@ export interface DocumentFreshnessUncheckedChange {
   enforcementPoint: DocumentFreshnessEnforcementPoint;
   changeDigest: string;
   /**
-   * ADR-0716 section 7's codes, plus `staged_paths_unavailable`: Git could not list the paths a
-   * commit changes, so the commit gate checked nothing.
+   * ADR-0716 section 7's codes, plus three: Git could not list the paths a commit changes
+   * (`staged_paths_unavailable`) or could not read what a turn changed (`turn_change_unavailable`),
+   * so nothing was checked; `check_failed` is any other failure of the check, at `failedStep`.
    */
   reasonCode:
     | "relation_web_missing"
     | "relation_web_stale"
     | "deadline_exceeded"
     | "store_unavailable"
-    | "staged_paths_unavailable";
+    | "staged_paths_unavailable"
+    | "turn_change_unavailable"
+    | "check_failed";
   occurredAt: string;
   /**
    * Where the unchecked change starts. For the resident, its range: one record per start, which a
@@ -40,7 +43,10 @@ export interface DocumentFreshnessUncheckedChange {
   baseRevision?: string;
   /** Which step failed, such as `policy` or `git_range`, so the reason says what to look at. */
   failedStep?: string;
-  /** The checkout a commit was made in; only a turn end there can have checked it. */
+  /**
+   * The checkout the change is in. Only a turn end there can have checked a commit made there, and
+   * a turn that moved can miss one check in each of its checkouts.
+   */
   checkoutDigest?: string;
 }
 
@@ -52,6 +58,8 @@ const reasonCodes = new Set([
   "deadline_exceeded",
   "store_unavailable",
   "staged_paths_unavailable",
+  "turn_change_unavailable",
+  "check_failed",
 ]);
 
 function validUncheckedChange(item: unknown): item is DocumentFreshnessUncheckedChange {
@@ -114,8 +122,9 @@ export async function readDocumentFreshnessUncheckedChanges(
 }
 
 /**
- * A resident range is known by its start. Turns of two checkouts can start at one revision, so each
- * is known by its own change. A commit's change names only its paths, which commits of two branches
+ * A resident range is known by its start. Turns of two checkouts can start at one revision, and a
+ * turn that moved can make one change in both, so each is known by its change and its checkout. A
+ * commit's change names only its paths, which commits of two branches
  * or checkouts can share, so it is known by where it was made too, or by its time when it names no
  * start: two such misses may be two commits.
  */
@@ -126,7 +135,7 @@ function uncheckedKey(change: DocumentFreshnessUncheckedChange): string {
       ? [baseRevision ?? changeDigest]
       : enforcementPoint === "commit_gate"
         ? [changeDigest, checkoutDigest ?? "", baseRevision ?? occurredAt]
-        : [changeDigest];
+        : [changeDigest, checkoutDigest ?? ""];
   return [enforcementPoint, ...known].join("\u0000");
 }
 

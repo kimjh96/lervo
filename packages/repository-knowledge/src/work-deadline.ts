@@ -4,8 +4,8 @@
  * written, and an abandoned run ends within one step of its bound.
  */
 export class WorkDeadlineExceededError extends Error {
-  constructor() {
-    super("deadline_exceeded");
+  constructor(options?: ErrorOptions) {
+    super("deadline_exceeded", options);
     this.name = "WorkDeadlineExceededError";
   }
 }

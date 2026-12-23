@@ -42,6 +42,20 @@ async function currentHash(root: string, path: string): Promise<string | null> {
 }
 
 /**
+ * Whether `git rev-parse --verify --quiet HEAD` failed because there is no commit: Git exits 1 on a
+ * branch without one, and a snapshot without a commit was taken outside Git. Any other failure
+ * leaves the turn's change unknown.
+ */
+function holdsNoCommit(
+  error: unknown,
+  prepared: Pick<PreparedRepositorySnapshot, "commits"> | null,
+): boolean {
+  if (error instanceof WorkDeadlineExceededError) return false;
+  if ((error as { code?: unknown }).code === 1) return true;
+  return prepared !== null && Object.keys(prepared.commits ?? {}).length === 0;
+}
+
+/**
  * The commits the turn created since it started and the paths it wrote, by the rule declarations
  * use (`turnAuthoredFiles`): a path is the turn's only when its bytes differ from the prepared
  * snapshot, so changes an earlier turn or another session left uncommitted are not this turn's,
@@ -58,9 +72,9 @@ export async function freshnessTurnChange(
 ): Promise<DocumentFreshnessTurnChange | null> {
   const git = (args: string[]) => turnGit(executionRoot, args, deadlineAt);
   const head = (
-    await git(["rev-parse", "--verify", "HEAD"]).catch((error: unknown) => {
-      if (error instanceof WorkDeadlineExceededError) throw error;
-      return "";
+    await git(["rev-parse", "--verify", "--quiet", "HEAD"]).catch((error: unknown) => {
+      if (holdsNoCommit(error, prepared)) return "";
+      throw error;
     })
   ).trim();
   if (head === "") return null;
@@ -154,7 +168,8 @@ async function turnCheckouts(
   ];
 }
 
-type UntoldChange = "store_unavailable" | "deadline_exceeded";
+/** Why a turn's change cannot be told: no known start, a Git that failed, or no time left. */
+export type UntoldChange = "store_unavailable" | "turn_change_unavailable" | "deadline_exceeded";
 
 /** The turn's change in one checkout, null when it changed nothing, or why it cannot be told. */
 export async function changeIn(
@@ -170,8 +185,7 @@ export async function changeIn(
     return empty ? null : change;
   } catch (error) {
     if (error instanceof WorkDeadlineExceededError) return "deadline_exceeded";
-    if (error instanceof TurnStartUnknownError) return "store_unavailable";
-    throw error;
+    return error instanceof TurnStartUnknownError ? "store_unavailable" : "turn_change_unavailable";
   }
 }
 
@@ -184,6 +198,8 @@ export async function foundCheckouts(
   try {
     return (await turnCheckouts(executionRoot, observationId, deadlineAt)) ?? "store_unavailable";
   } catch (error) {
-    return error instanceof WorkDeadlineExceededError ? "deadline_exceeded" : "store_unavailable";
+    return error instanceof WorkDeadlineExceededError
+      ? "deadline_exceeded"
+      : "turn_change_unavailable";
   }
 }

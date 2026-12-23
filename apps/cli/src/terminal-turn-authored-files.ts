@@ -1,20 +1,21 @@
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import {
   stopPastDeadline,
   WorkDeadlineExceededError,
   type DocumentFreshnessTurnChange,
 } from "@lervo/repository-knowledge";
 
-import { pathsDifferingFromCommit } from "./terminal-commit-file-hashes.js";
+import { gitTimeLimit, pathsDifferingFromCommit } from "./terminal-commit-file-hashes.js";
 
 const run = promisify(execFile);
 const MAXIMUM_TIPS = 16;
 
 /**
- * Runs one Git command in `root`. Past `deadlineAt` (`performance.now()`), it starts none and throws
- * `WorkDeadlineExceededError`, so every Git step of a bounded turn end checks the bound first.
+ * Runs one Git command in `root`. Past `deadlineAt` (`performance.now()`), it starts none, stops one
+ * still running, and throws `WorkDeadlineExceededError`, so no Git step of a bounded turn end, a hung
+ * one included, outlives the bound.
  */
 export async function turnGit(
   root: string,
@@ -23,13 +24,23 @@ export async function turnGit(
   stdin?: string,
 ): Promise<string> {
   stopPastDeadline(deadlineAt);
-  const running = run("git", ["-C", root, ...args], { maxBuffer: 32 * 1024 * 1024 });
+  const running = run("git", ["-C", root, ...args], {
+    maxBuffer: 32 * 1024 * 1024,
+    ...gitTimeLimit(deadlineAt),
+  });
   if (stdin !== undefined) {
     // A Git that exits before reading its input fails the command itself, which `running` reports.
     running.child.stdin?.on("error", () => undefined);
     running.child.stdin?.end(stdin);
   }
-  return (await running).stdout;
+  try {
+    return (await running).stdout;
+  } catch (error) {
+    // Only the time limit kills it; Git's own failure carries its exit code instead.
+    if ((error as { killed?: boolean }).killed === true)
+      throw new WorkDeadlineExceededError({ cause: error });
+    throw error;
+  }
 }
 
 const nulList = (output: string) => output.split("\0").filter((path) => path !== "");
