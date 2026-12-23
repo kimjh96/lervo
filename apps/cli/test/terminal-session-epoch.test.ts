@@ -54,6 +54,7 @@ async function start(root: string) {
       source: "resume",
       transcriptPath,
     },
+    knowledgeCharacterLimit: 9_000,
     deadline: performance.now() + 60_000,
     now: new Date("2026-11-24T00:00:00.000Z"),
   });

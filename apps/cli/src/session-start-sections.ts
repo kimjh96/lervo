@@ -5,7 +5,8 @@
 
 /** What a section is for, from what the answer keeps longest to what it gives up first. */
 const KEPT_LONGEST_FIRST = [
-  // Its delivery is already recorded, so it must be in the answer; its own budget bounds it.
+  // Its delivery is already recorded, so it must be in the answer: it is chosen within
+  // `startKnowledgeRoom`, which leaves the notice its place.
   "knowledge",
   // Names the epoch that later calls look for in the transcript.
   "epoch",
@@ -36,6 +37,9 @@ export interface FittedStart {
 
 const SEPARATOR = "\n\n";
 
+/** The most characters the notice spends on names; beyond it, it counts the sections instead. */
+const NOTICE_NAMES_CHARACTERS = 500;
+
 /** The section to give up next: the last of the kind the answer gives up first. */
 function nextToLeaveOut(kept: readonly StartSection[]): StartSection | undefined {
   return kept.reduce<StartSection | undefined>(
@@ -50,7 +54,24 @@ function nextToLeaveOut(kept: readonly StartSection[]): StartSection | undefined
 
 function notice(omitted: readonly StartSection[], limit: number, where: string): string {
   const names = omitted.map((section) => section.name).join("; ");
+  return noticeText(
+    names.length <= NOTICE_NAMES_CHARACTERS ? names : `${omitted.length} sections`,
+    limit,
+    where,
+  );
+}
+
+function noticeText(names: string, limit: number, where: string): string {
   return `Left out of this start, because the provider shows an answer whole only up to ${limit} characters: ${names}. ${where}`;
+}
+
+/**
+ * The characters a start's knowledge may take so that it always fits beside the longest notice,
+ * whichever of `wheres` that notice says.
+ */
+export function startKnowledgeRoom(limit: number, wheres: readonly string[]): number {
+  const longest = Math.max(...wheres.map((where) => noticeText("", limit, where).length));
+  return Math.max(0, limit - longest - NOTICE_NAMES_CHARACTERS - SEPARATOR.length);
 }
 
 /**

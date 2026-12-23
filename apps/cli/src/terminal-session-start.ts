@@ -56,6 +56,8 @@ export async function prepareTerminalSessionStart(input: {
   agentId?: string | null;
   /** The conversation the agent works in, whose memory ranks first (ADR-0693). */
   conversationId?: string | null;
+  /** The room the start's answer has for knowledge (ADR-0919). */
+  knowledgeCharacterLimit: number;
   deadline: number;
   now: Date;
 }): Promise<TerminalSessionStart> {
@@ -76,6 +78,7 @@ export async function prepareTerminalSessionStart(input: {
       session: input.session,
       agentId: input.agentId ?? null,
       conversationId: input.conversationId ?? null,
+      characterLimit: input.knowledgeCharacterLimit,
       deadline: input.deadline,
       now: input.now,
     }),

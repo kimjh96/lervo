@@ -25,6 +25,7 @@ The recorded starts of the `lervo` repository's Claude sessions from 2026-12-21 
 - **One limit for the whole answer.** The base handler's answer stays within the `contextCharacterLimit` that the provider's adapter declares: 9,000 characters for Claude and 4,000 for Codex.
 - **Whole sections.** The answer is a list of named sections. When they do not fit, whole sections are left out until they do. No section is cut in the middle by this limit.
 - **A fixed order of giving up.** The room guide goes first, then the team, the repository headline, other sessions, the work list, the plan, what was left off, and who the agent is. The epoch and the knowledge, whose delivery is recorded, stay longest.
+- **Knowledge is chosen within the room it will have.** Its delivery is recorded before the answer is put together, so the room is set first: the provider's limit less the longest notice. A rule for every action that does not fit there comes in full with a later answer and is not recorded as delivered here. The start counts it. The notice lists names up to 500 characters and otherwise counts the sections.
 - **What is left out is named.** A last line names each section left out, gives the reason, and names an owner-only file with their full text, `.lervo/state/terminal-integration/session-start/<session key>.md`. When that file cannot be written, the line says so with the code `session_start_omitted_unwritten`.
 - **The file does not pile up.** Each session has at most one. A start that leaves nothing out removes it, and a file older than 30 days goes with any start that writes one. The directory is reached through no link.
 - **The room guide moves to the session block.** A launch that carries the block puts the guide in the system prompt and its digest in the launch's evidence. The room text leaves the guide out while the digest matches, as it does with the agent's instructions. Other sessions keep the guide in the room text.
@@ -36,13 +37,16 @@ The sources are `apps/cli/src/session-start-sections.ts`, `apps/cli/src/session-
 
 - A session launched by an earlier release has no guide in its system prompt. Its starts print the guide when there is room and otherwise leave it in the file, until the conversation is reopened.
 - A Codex session has no session block, so at 4,000 characters its start usually names the guide instead of printing it.
+- On Codex, a rule longer than the room, a little under 3,000 characters less the other knowledge, waits for a later answer even at a start that leaves nothing else out. A Codex prompt delivers anew and can defer it again, so it can arrive only with the turn's first tool call.
 - The system prompt grows by the guide, about 4,000 characters, once per request prefix instead of once per start. A release that changes the guide makes the next launch cache the conversation again.
 - The restored state no longer has its own final cut, which could end it in the middle of a line. Its parts keep their own bounds.
 
 ## Verification
 
-- `apps/cli/test/session-start-sections.test.ts` covers an exact fit, the order of giving up, and the notice counting toward the limit.
+- `apps/cli/test/session-start-sections.test.ts` covers an exact fit, the order of giving up, the notice counting toward the limit, and knowledge that fills its room beside the longest notice.
+- `apps/cli/test/session-start-omitted.test.ts` covers when a session's file is removed.
+- `packages/repository-knowledge/test/knowledge-delivery-selection.test.ts` defers a rule that passes the room and records none of it.
 - `apps/cli/test/terminal-session-start.test.ts` answers an oversized start for both providers within their limits, reads the omitted text back from the file, and covers a file that cannot be written.
-- `apps/cli/test/terminal-memory-delivery.test.ts` keeps an agent's lessons in a start whose room does not fit.
+- `apps/cli/test/terminal-memory-delivery.test.ts` keeps an agent's lessons in a start whose room does not fit, and brings a long rule with the prompt after a Codex start.
 - `apps/cli/test/hosted-session-block-launch.test.ts` and `apps/cli/test/hosted-session-block.test.ts` cover the guide in the block, its digest, and the size notice.
 - Installed acceptance, not measured yet: over one UTC day on the owner's Mac, no base start answer of a Claude session is cut to its first part, and lessons sent at a start settle as `observed`, counted against the table above.

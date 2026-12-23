@@ -105,14 +105,16 @@ function scopeKeys(trigger: KnowledgeDeliveryTrigger, loaded: readonly Candidate
 const byRuleId = (left: Candidate, right: Candidate) =>
   left.rule.ruleId < right.rule.ruleId ? -1 : left.rule.ruleId > right.rule.ruleId ? 1 : 0;
 
+interface PackedRules {
+  loaded: Candidate[];
+  deferred: Candidate[];
+}
+
 /**
  * The rules that apply to every action and the session has not received, in full, as many as fit
  * in `limit` and at least one. The rest come with the next delivery, so none is ever left out.
  */
-function packRepositoryWide(
-  wide: readonly Candidate[],
-  limit: number,
-): { loaded: Candidate[]; deferred: Candidate[] } {
+function packRepositoryWide(wide: readonly Candidate[], limit: number): PackedRules {
   const loaded: Candidate[] = [];
   let length = 0;
   for (const [index, candidate] of [...wide].sort(byRuleId).entries()) {
@@ -123,6 +125,25 @@ function packRepositoryWide(
     length += added;
   }
   return { loaded, deferred: [] };
+}
+
+/** The parts of the text for the rules that apply to every action. */
+function repositoryWideParts(packed: PackedRules, tooLong: readonly Candidate[]): string[] {
+  return [
+    ...packed.loaded.map(fullBlock),
+    packed.deferred.length === 0 ? "" : deferredLine(packed.deferred.length),
+    repositoryRuleTooLongLine(tooLong.map((candidate) => candidate.rule.ruleId)),
+  ].filter((part) => part !== "");
+}
+
+/** Moves the last packed rules to the next delivery until the text `fits`, or none is left. */
+function deferUntilFits(packed: PackedRules, fits: (each: PackedRules) => boolean): PackedRules {
+  let { loaded, deferred } = packed;
+  while (loaded.length > 0 && !fits({ loaded, deferred })) {
+    deferred = [loaded.at(-1)!, ...deferred];
+    loaded = loaded.slice(0, -1);
+  }
+  return { loaded, deferred };
 }
 
 /**
@@ -179,6 +200,11 @@ export function selectKnowledgeDelivery(input: {
    * longer than one part of such an answer is named by ID once, never sent cut off (ADR-0719).
    */
   answerCharacterLimit?: number;
+  /**
+   * The room this whole text has in an answer that carries more than knowledge (ADR-0919). A rule
+   * for every action that passes it comes with the next delivery, even when that leaves none here.
+   */
+  textCharacterLimit?: number;
   usedShare?: ReadonlyMap<string, number>;
 }): KnowledgeDeliverySelection {
   const { trigger, session } = input;
@@ -198,22 +224,18 @@ export function selectKnowledgeDelivery(input: {
   // ADR-0729: the rules of an action or a write arrive whole. What does not fit is never named by
   // ID: the call is denied with as many as fit, at least one, and each retry brings the next.
   const action = wholeTrigger(trigger);
-  const everywhere = packRepositoryWide(
+  const packed = packRepositoryWide(
     wide,
     input.repositoryWideCharacterLimit ?? input.characterLimit,
   );
-  const wideParts = [
-    ...everywhere.loaded.map(fullBlock),
-    everywhere.deferred.length === 0 ? "" : deferredLine(everywhere.deferred.length),
-    repositoryRuleTooLongLine(tooLong.map((candidate) => candidate.rule.ruleId)),
-  ].filter((part) => part !== "");
+  const wideParts = (each: PackedRules) => repositoryWideParts(each, tooLong);
   // ADR-0823: the call is denied while any of its rules is undelivered, so splitting them across
   // denials adds only retries, each resending the call; they fill what one answer holds.
   const limit =
     action && input.wholeCharacterLimit !== undefined
       ? Math.max(
           input.characterLimit,
-          input.wholeCharacterLimit - wideParts.join("\n\n").length - "\n\n".length,
+          input.wholeCharacterLimit - wideParts(packed).join("\n\n").length - "\n\n".length,
         )
       : input.characterLimit;
   const reserve = (left: readonly Candidate[]) => [leftOutLine(trigger, left, 0).text, countLine];
@@ -241,13 +263,17 @@ export function selectKnowledgeDelivery(input: {
   const actionDeferred = action ? [...omitted] : [];
   const leftOut = leftOutLine(trigger, omitted, room);
   parts.push(leftOut.text);
+  const everywhere = deferUntilFits(
+    packed,
+    (each) => length([...wideParts(each), countLine]) <= (input.textCharacterLimit ?? Infinity),
+  );
   const ruleForms = [
     ...inForm([...loaded, ...everywhere.loaded], "full"),
     ...inForm(shown, "title"),
     ...inForm([...omitted.slice(0, leftOut.named), ...tooLong], "id"),
     ...inForm([...omitted.slice(leftOut.named), ...everywhere.deferred], "counted"),
   ];
-  parts.push(...wideParts, countLine);
+  parts.push(...wideParts(everywhere), countLine);
   loaded.push(...everywhere.loaded);
   omitted.push(...tooLong);
 

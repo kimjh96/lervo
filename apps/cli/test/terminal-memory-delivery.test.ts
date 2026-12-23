@@ -23,12 +23,15 @@ import { agentMemoryUnattributedAttentionItems } from "../src/agent-memory-unatt
 import { readAgentMemoryUnattributed } from "../src/memory-session-agent.js";
 import { roomSections } from "../src/room-context.js";
 import { sessionWorkPaths } from "../src/session-work-paths.js";
+import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
+import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
 import { deliverPromptMemory, readSessionMemory } from "../src/terminal-memory-delivery.js";
 import { sessionOpenTerminalTurn } from "../src/terminal-open-turns.js";
 import type { MemorySelectionMeter } from "../src/terminal-memory-meter.js";
 import {
+  commitFile,
   deliveries,
   hook,
   io,
@@ -539,6 +542,52 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     // A later start that fits leaves no file that claims something is missing.
     await sessionStart(root, "resume");
     await expect(stat(path!)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("defers a rule a Codex start has no room for, and never records it as delivered (ADR-0919)", async () => {
+    const root = await agentRepository();
+    await launchSession(hookSession, agentId, "codex");
+    servedBy(null);
+    // First by ID, so the start would pack it whatever its length.
+    const long = `rule_${"0".repeat(24)}`;
+    await commitFile(
+      root,
+      `docs/instructions/generated/${long}.md`,
+      `---\nlervo:\n  durableInstruction:\n    ruleId: ${long}\n    weight: required\n---\n\n# Long rule\n\n${"long ".repeat(660)}\n`,
+    );
+    vi.mocked(roomSections).mockResolvedValueOnce([
+      { kind: "identity", name: "who you are", text: "i".repeat(220) },
+      { kind: "team", name: "the team", text: "t".repeat(900) },
+      { kind: "guide", name: "how to hand work over", text: "g".repeat(3_900) },
+    ]);
+    const say = async (input: Record<string, unknown>) => {
+      const output = io(root, JSON.stringify({ session_id: hookSession, cwd: root, ...input }));
+      await runTerminalHookCommand(["--provider", "codex", "--contract", "2"], output.value, {
+        createTerminalStageObservation: () => new DisabledTerminalStageObservation(),
+      });
+      return (
+        JSON.parse(output.stdout.join("")) as {
+          hookSpecificOutput: { additionalContext: string };
+        }
+      ).hookSpecificOutput.additionalContext;
+    };
+    const start = await say({ hook_event_name: "SessionStart", source: "resume" });
+    expect(start.length).toBeLessThanOrEqual(4_000);
+    expect(start).toContain("Lervo knowledge v");
+    expect(start).toContain("how to hand work over");
+    expect(start).not.toContain("long long");
+    const loaded = (await deliveries(root)).flatMap(
+      (delivery) => (delivery.loadedRuleIds as string[] | undefined) ?? [],
+    );
+    expect(loaded).not.toContain(long);
+    const session = await readTerminalKnowledgeSession(root, "codex", hookSession);
+    expect(session.delivered[long]).toBeUndefined();
+    const next = await say({
+      hook_event_name: "UserPromptSubmit",
+      prompt: "go on",
+      turn_id: "turn-1",
+    });
+    expect(next).toContain("long ".repeat(660).trim());
   });
 
   it("gives the owner's own terminal no memory, even served by the agent's server", async () => {

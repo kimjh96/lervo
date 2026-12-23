@@ -1,7 +1,11 @@
 // ADR-0919: which whole sections a start keeps, and what it says about the rest.
 import { expect, it } from "vitest";
 
-import { fitStartSections, type StartSection } from "../src/session-start-sections.js";
+import {
+  fitStartSections,
+  startKnowledgeRoom,
+  type StartSection,
+} from "../src/session-start-sections.js";
 
 const section = (kind: StartSection["kind"], name: string, characters: number): StartSection => ({
   kind,
@@ -38,4 +42,37 @@ it("gives up knowledge last", () => {
   const { omitted, text } = fitStartSections(sections, 290, "At /f.");
   expect(omitted.map(({ name }) => name)).toEqual(["left", "team", "short", "wide"]);
   expect(text).toContain("k".repeat(100));
+});
+
+it("gives up the epoch before knowledge", () => {
+  const { omitted, text } = fitStartSections(
+    [section("epoch", "epoch", 300), section("knowledge", "knowledge", 100)],
+    290,
+    "At /f.",
+  );
+  expect(omitted.map(({ name }) => name)).toEqual(["epoch"]);
+  expect(text).toContain("k".repeat(100));
+});
+
+it("keeps knowledge that fills its room beside the longest notice, and counts long names", () => {
+  const wheres = ["At /f.", `Read them in /${"p".repeat(200)} when you need them.`];
+  const room = startKnowledgeRoom(4_000, wheres);
+  // Names of 499 to 501 characters: listed up to 500, counted beyond.
+  for (const [characters, listed] of [
+    [499, true],
+    [500, true],
+    [501, false],
+  ] as const) {
+    const name = "n".repeat(characters);
+    const { omitted, text } = fitStartSections(
+      [section("knowledge", "knowledge", room), section("guide", name, 4_000)],
+      4_000,
+      wheres[1]!,
+    );
+    expect(omitted.map((left) => left.name)).toEqual([name]);
+    expect(text).toContain("k".repeat(room));
+    expect(text.length).toBeLessThanOrEqual(4_000);
+    expect(text.includes(name)).toBe(listed);
+    expect(text.includes(": 1 sections. ")).toBe(!listed);
+  }
 });

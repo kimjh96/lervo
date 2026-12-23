@@ -67,6 +67,8 @@ export async function sessionStartKnowledge(input: {
   session: ParsedSessionStartInput;
   agentId: string | null;
   conversationId?: string | null;
+  /** The room the start's answer has for knowledge (ADR-0919); all of it is recorded as delivered. */
+  characterLimit: number;
   deadline: number;
   now: Date;
 }): Promise<string | null> {
@@ -84,7 +86,8 @@ export async function sessionStartKnowledge(input: {
       provider: input.provider,
       providerSessionId: input.session.providerSessionId,
       calls: [{ kind: "session_start" }],
-      characterLimit: KNOWLEDGE_SESSION_START_CHARACTERS,
+      characterLimit: Math.min(KNOWLEDGE_SESSION_START_CHARACTERS, input.characterLimit),
+      textCharacterLimit: input.characterLimit,
       partHandlersCarry: carry,
       answerCharacterLimit: answerLimit(input.provider),
       occasion: `session_start:${input.now.toISOString()}`,

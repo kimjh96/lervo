@@ -28,8 +28,16 @@ import { settleOpenTurnAtCachedPrompt } from "./terminal-cached-base-turn-record
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import type { CliIo } from "./types.js";
 import { readResumeSections } from "./session-resume-read.js";
-import { keepOmittedStart, omittedStartPath } from "./session-start-omitted.js";
-import { fitStartSections, type StartSection } from "./session-start-sections.js";
+import {
+  keepOmittedStart,
+  omittedStartPath,
+  type OmittedStartSession,
+} from "./session-start-omitted.js";
+import {
+  fitStartSections,
+  startKnowledgeRoom,
+  type StartSection,
+} from "./session-start-sections.js";
 import { WORKSTREAM_NOT_INSPECTED } from "./terminal-degraded-context.js";
 
 /**
@@ -134,6 +142,10 @@ export async function answerSessionStart(
         session: input,
         agentId: agent?.agentId ?? null,
         conversationId: agent?.conversationId ?? null,
+        knowledgeCharacterLimit: startKnowledgeRoom(answerLimit(provider), [
+          TEXT_NOT_KEPT,
+          textKeptAt({ evidenceRoot, provider, providerSessionId: input.providerSessionId }),
+        ]),
         deadline: startedAt + TERMINAL_HOOK_BUDGET_MS,
         now,
       });
@@ -208,6 +220,11 @@ function startSections(
   ];
 }
 
+/** Where the text a start left out is, as its notice says it. */
+const TEXT_NOT_KEPT = "Lervo could not keep their text (session_start_omitted_unwritten).";
+const textKeptAt = (session: OmittedStartSession) =>
+  `Read them in ${omittedStartPath(session)} when you need them.`;
+
 /**
  * The answer within the provider's limit (ADR-0919). What it leaves out is kept in the session's
  * own file, which the answer names; when that write fails, the answer says so instead.
@@ -219,18 +236,16 @@ async function startAnswer(
   sections: readonly StartSection[],
 ): Promise<string> {
   const limit = answerLimit(provider);
-  const unkept = "Lervo could not keep their text (session_start_omitted_unwritten).";
-  if (evidenceRoot === null) return fitStartSections(sections, limit, unkept).text;
+  if (evidenceRoot === null) return fitStartSections(sections, limit, TEXT_NOT_KEPT).text;
   const session = { evidenceRoot, provider, providerSessionId: input.providerSessionId };
-  const where = `Read them in ${omittedStartPath(session)} when you need them.`;
-  const fitted = fitStartSections(sections, limit, where);
+  const fitted = fitStartSections(sections, limit, textKeptAt(session));
   const kept = await keepOmittedStart(session, fitted.omitted, new Date()).then(
     () => true,
     () => false,
   );
   return kept || fitted.omitted.length === 0
     ? fitted.text
-    : fitStartSections(sections, limit, unkept).text;
+    : fitStartSections(sections, limit, TEXT_NOT_KEPT).text;
 }
 
 /**
