@@ -2,15 +2,17 @@
 //! stop, or asked first with SIGTERM when its session ends. A process counts as started by it when
 //! its parent does, or when it is in a process group that the provider or one of those leads: the
 //! provider leads a group of its own from its start. So does one whose environment names the
-//! provider's run, unless it made itself a daemon. A process nobody can tell about is not ended,
+//! provider's run, unless it made itself a daemon that no look saw under the provider. A process nobody can tell about is not ended,
 //! and neither is one that Lervo runs behind a session.
 
+mod commands;
 mod leftovers;
 mod table;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
+use commands::Commands;
 pub use leftovers::Left;
 use leftovers::is_daemon;
 pub(crate) use table::RUN;
@@ -109,6 +111,10 @@ pub struct Family {
     told: BTreeMap<u32, (String, Instant)>,
     /// What stays after its command, and was reported.
     stays: BTreeMap<u32, String>,
+    /// What may be a running command's, and was reported.
+    unsure: BTreeMap<u32, String>,
+    /// Which command each kernel session came from.
+    commands: Commands,
 }
 
 #[cfg(unix)]
@@ -127,6 +133,8 @@ impl Family {
                 first: None,
                 told: BTreeMap::new(),
                 stays: BTreeMap::new(),
+                unsure: BTreeMap::new(),
+                commands: Commands::default(),
             });
         family.members.insert(root.pid);
         (family.work, family.left, family.first) = (false, false, None);

@@ -132,6 +132,7 @@ impl<D: StreamDecoder> Native<D> {
                         if self.read(&mut process, &bytes).await.is_break() {
                             break;
                         }
+                        self.known.said();
                     }
                     Ok(None) | Err(_) => break,
                 },
@@ -337,7 +338,7 @@ impl<D: StreamDecoder> Native<D> {
                     self.fanout.signal(|signals| signals.activity(activity))
                 }
                 Decoded::Background(tasks) => {
-                    self.known.background_changed();
+                    self.known.background_changed(!tasks.is_empty());
                     self.fanout.signal(|signals| signals.background(tasks))
                 }
                 Decoded::Reset { lost } => self.fanout.signal(|signals| signals.reopened(lost)),

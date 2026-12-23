@@ -2,11 +2,13 @@
 //! like the end of the terminal it ran in: what is left is told with SIGHUP, which ends a program
 //! that did not choose to outlive it. A command runs in a kernel session that its shell leads, so
 //! what it left is what the provider's run started, what no parent ties to the provider any more,
-//! and what has no leader in its kernel session. No program is told by its name.
+//! and what has no leader in its kernel session, unless that session is or may be a running
+//! command's. No program is told by its name.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
+use super::commands::{Commands, Whose, reaches};
 use super::table::{Mark, Process, Table};
 use super::{Root, background};
 
@@ -22,22 +24,16 @@ pub struct Left {
     pub outlived: Vec<u32>,
     /// Daemons: programs in a kernel session that something else leads. They were not told.
     pub daemons: Vec<u32>,
+    /// Programs that may be a running command's. They are told once no such command runs.
+    pub unsure: Vec<u32>,
 }
 
-/// Whether the parents of `pid` reach `provider`.
-fn reaches(table: &Table, provider: u32, pid: u32) -> bool {
-    let mut at = pid;
-    // No line of parents is longer than the table, even when it was read while they changed.
-    for _ in 0..=table.len() {
-        if at == provider {
-            return true;
-        }
-        match table.get(&at) {
-            Some(process) => at = process.parent,
-            None => return false,
-        }
-    }
-    false
+/// What `leftovers` found in one table.
+#[derive(Default)]
+struct Found {
+    left: BTreeSet<u32>,
+    daemons: BTreeSet<u32>,
+    unsure: BTreeSet<u32>,
 }
 
 /// What the kernel session of a process says about it.
@@ -69,14 +65,16 @@ pub(super) fn is_daemon(table: &Table, provider: u32, pid: u32) -> bool {
     table.get(&pid).is_none_or(elsewhere) && !reaches(table, provider, pid)
 }
 
-/// What finished commands of `root` left, and the daemons they started. One nobody can read is
-/// theirs when an earlier look `seen` it, or when it shares its kernel session with one of them.
-pub(super) fn leftovers(
+/// What finished commands of `root` left, the daemons they started, and what may be a running
+/// command's. One nobody can read is theirs when an earlier look `seen` it, or when it shares its
+/// kernel session with one of them, and then it is sorted as that one is.
+fn leftovers(
     table: &Table,
     root: &Root,
     seen: &BTreeMap<u32, String>,
+    commands: &Commands,
     own: u32,
-) -> (BTreeSet<u32>, BTreeSet<u32>) {
+) -> Found {
     let spared = background(table, &BTreeSet::from([root.pid]));
     let untied: Vec<(u32, &Process)> = table
         .iter()
@@ -86,8 +84,8 @@ pub(super) fn leftovers(
         })
         .map(|(pid, process)| (*pid, process))
         .collect();
-    let (mut left, mut daemons) = (BTreeSet::new(), BTreeSet::new());
-    let mut sessions = BTreeSet::new();
+    let mut found = Found::default();
+    let (mut left, mut unsure) = (BTreeSet::new(), BTreeSet::new());
     for (pid, process) in &untied {
         let unread = process.mark == Mark::Unreadable;
         let known = unread && seen.get(pid) == Some(&process.started);
@@ -95,30 +93,53 @@ pub(super) fn leftovers(
             continue;
         }
         match led(table, root.pid, process) {
-            Led::Ended => {
-                left.insert(*pid);
-                sessions.extend(process.session);
-            }
+            Led::Ended => match commands.whose(table, root.pid, process.session) {
+                Whose::Finished => {
+                    found.left.insert(*pid);
+                    left.extend(process.session);
+                }
+                Whose::Running => {}
+                Whose::Unknown => {
+                    found.unsure.insert(*pid);
+                    unsure.extend(process.session);
+                }
+            },
             Led::Command => {}
             Led::Elsewhere => {
-                daemons.insert(*pid);
+                found.daemons.insert(*pid);
             }
         }
     }
     for (pid, process) in untied {
-        let shares = process.session.is_some_and(|id| sessions.contains(&id));
-        if shares && process.mark == Mark::Unreadable {
-            left.insert(pid);
+        let shares = |ids: &BTreeSet<u32>| process.session.is_some_and(|id| ids.contains(&id));
+        if process.mark != Mark::Unreadable {
+            continue;
+        }
+        if shares(&left) {
+            found.left.insert(pid);
+        } else if shares(&unsure) {
+            found.unsure.insert(pid);
         }
     }
-    (left, daemons)
+    found
 }
 
 #[cfg(unix)]
 impl super::Family {
+    /// Notes which command of the running provider `root` each kernel session came from, while
+    /// those commands run. It tells and finds nothing, so what the session's end ends stays the
+    /// same. A blocking call.
+    pub fn during_command(root: &Root, earlier: Option<Self>) -> Self {
+        let mut family = Self::of(root, earlier);
+        if let Some(table) = super::table::processes() {
+            family.commands.note(&table, root.pid);
+        }
+        family
+    }
+
     /// Looks at what the running provider `root` started, and tells what its finished commands
-    /// left, each once, that they ended. What `earlier` found stays known while it runs, except a
-    /// daemon. Answers what is new, and whether some of those told still run and were not
+    /// left, each once, that they ended. What `earlier` found stays known while it runs, so its
+    /// session still ends it. Answers what is new, and whether some of those told still run and were not
     /// reported, so another look is due, or `None` when the processes could not be looked at. A
     /// blocking call.
     pub fn after_command(root: &Root, earlier: Option<Self>) -> (Self, Option<(Left, bool)>) {
@@ -142,13 +163,14 @@ impl super::Family {
             let same = |process: &Process| process.started == *started && !process.ended;
             table.get(pid).is_some_and(same)
         };
-        self.seen
-            .retain(|pid, started| runs(pid, started) && !is_daemon(table, root.pid, *pid));
+        self.seen.retain(runs);
         self.members = self.seen.keys().copied().collect();
         self.members.insert(root.pid);
-        let (left, daemons) = leftovers(table, &root, &self.seen, own);
+        self.commands.note(table, root.pid);
+        let sorted = leftovers(table, &root, &self.seen, &self.commands, own);
         self.look(table);
         self.stays.retain(runs);
+        self.unsure.retain(runs);
         let told = self.told.len();
         self.told.retain(|pid, (started, _)| runs(pid, started));
         let mut found = Left {
@@ -156,7 +178,7 @@ impl super::Family {
             ..Left::default()
         };
         let mut tell = Vec::new();
-        for pid in left {
+        for pid in sorted.left {
             let started = &table[&pid].started;
             // The end of the session still knows one that only its kernel session gave away.
             self.members.insert(pid);
@@ -166,10 +188,16 @@ impl super::Family {
                 tell.push(pid);
             }
         }
-        for pid in daemons {
+        for pid in sorted.daemons {
             let started = table[&pid].started.clone();
             if self.stays.insert(pid, started).is_none() {
                 found.daemons.push(pid);
+            }
+        }
+        for pid in sorted.unsure {
+            let started = table[&pid].started.clone();
+            if self.unsure.insert(pid, started).is_none() {
+                found.unsure.push(pid);
             }
         }
         self.told.retain(|pid, (started, at)| {

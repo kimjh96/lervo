@@ -103,6 +103,23 @@ fn commands() -> Table {
     table
 }
 
+/// `commands()` while the shell of the kernel session 50 still ran.
+fn before() -> Table {
+    let mut table = commands();
+    let mut shell = table[&21].clone();
+    shell.session = Some(50);
+    table.insert(50, shell);
+    table.get_mut(&51).unwrap().parent = 50;
+    table
+}
+
+/// The provider's family after a look during the command of the kernel session 50.
+fn looked() -> Family {
+    let mut family = Family::of(&root(), None);
+    family.commands.note(&before(), 20);
+    family
+}
+
 fn root() -> Root {
     Root {
         pid: 20,
@@ -190,7 +207,7 @@ fn drops_a_member_whose_number_another_process_took() {
 
 #[test]
 fn tells_only_what_a_finished_command_left_and_only_once() {
-    let mut family = Family::of(&root(), None);
+    let mut family = looked();
     let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
     // 53, which nobody can read, shares the kernel session of 51. A running command, even its
     // process without a parent, a daemon, Lervo's own, and another run's are not told.
@@ -208,7 +225,7 @@ fn tells_only_what_a_finished_command_left_and_only_once() {
 
 #[test]
 fn reports_what_ended_and_what_outlived_its_command_once() {
-    let mut family = Family::of(&root(), None);
+    let mut family = looked();
     let told = Instant::now();
     family.sort_left(&commands(), told, 10);
     let mut later = commands();
@@ -238,4 +255,47 @@ fn tells_one_nobody_can_read_when_it_was_seen_under_the_provider() {
     let mut never = Family::of(&root(), None);
     assert!(never.sort_left(&alone, Instant::now(), 10).1.is_empty());
     assert_eq!(never.stays, BTreeMap::new());
+}
+
+#[test]
+fn holds_what_may_be_a_running_commands_until_that_ends() {
+    let mut family = Family::of(&root(), None);
+    let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
+    // No look saw the kernel session 50 under a command, and the command 21 still runs.
+    // Nobody can read 52 and 53, which share that session.
+    assert!(tell.is_empty());
+    assert_eq!(found.unsure, vec![51, 52, 53, 54]);
+    let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
+    assert_eq!((found, tell), (Left::default(), vec![]));
+    let mut later = commands();
+    later.remove(&21);
+    let (_, tell) = family.sort_left(&later, Instant::now(), 10);
+    assert!([51, 52, 53, 54].iter().all(|pid| tell.contains(pid)));
+}
+
+#[test]
+fn leaves_a_running_commands_server_whose_launcher_ended() {
+    // 50 is a launcher that the command 21 started in a kernel session of its own.
+    let mut during = before();
+    during.get_mut(&50).unwrap().parent = 22;
+    let mut family = Family::of(&root(), None);
+    family.commands.note(&during, 20);
+    let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
+    assert_eq!((found.unsure, tell), (vec![], vec![]));
+    let mut later = commands();
+    later.remove(&21);
+    let (_, tell) = family.sort_left(&later, Instant::now(), 10);
+    assert!(tell.contains(&51));
+}
+
+#[test]
+fn ends_with_its_session_a_daemon_a_look_saw_under_the_provider() {
+    let mut family = seen(&[(20, "20:01:00"), (60, "20:04:00")]);
+    let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
+    assert!(!tell.contains(&60), "a daemon is not told");
+    assert!(found.daemons.contains(&60));
+    assert!(alive(&commands(), &family.seen).contains(&60));
+    let mut never = Family::of(&root(), None);
+    never.sort_left(&commands(), Instant::now(), 10);
+    assert!(!alive(&commands(), &never.seen).contains(&60));
 }

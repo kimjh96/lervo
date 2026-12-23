@@ -82,11 +82,17 @@ async fn refuses_a_working_directory_that_is_not_a_directory() {
 }
 
 /// Starts programs behind a provider that runs on: each argument is run by a shell of its own
-/// kernel session, as a provider runs a command, and prints the number of what it leaves.
+/// kernel session, as a provider runs a command, and prints the number of what it leaves. One that
+/// starts with `exec` runs on, and its own number is printed first.
 const PROVIDER: &str = r#"
-import os, subprocess, sys
+import subprocess, sys, time
 for command in sys.argv[1:]:
-    subprocess.run(["/bin/sh", "-c", command], start_new_session=True)
+    shell = subprocess.Popen(["/bin/sh", "-c", command], start_new_session=True)
+    if command.startswith("exec "):
+        print(shell.pid, flush=True)
+        time.sleep(1)
+    else:
+        shell.wait()
 print("ready", flush=True)
 sys.stdin.read()
 "#;
@@ -126,8 +132,15 @@ fn kill(pid: u32) {
 
 /// Looks until nothing more is due, as the session host does.
 async fn after_command(process: &StreamProcess) -> (Family, usize, Vec<u32>, Vec<u32>) {
+    after_another(process, None).await
+}
+
+async fn after_another(
+    process: &StreamProcess,
+    earlier: Option<Family>,
+) -> (Family, usize, Vec<u32>, Vec<u32>) {
     let root = process.root().unwrap();
-    let (mut family, mut ended) = (None, 0);
+    let (mut family, mut ended) = (earlier, 0);
     let (mut outlived, mut daemons) = (Vec::new(), Vec::new());
     loop {
         let (found, answer) = Family::after_command(&root, family);
@@ -173,4 +186,61 @@ async fn ends_what_a_command_left_and_keeps_what_was_meant_to_stay() {
     assert!(provider, "the provider runs on");
     assert_eq!((ended, outlived), (2, vec![left[2]]));
     assert_eq!(daemons, vec![left[3]]);
+}
+
+/// A command that runs on and whose launcher, in a kernel session of its own, started a server and
+/// ended.
+const SERVED: &str = r#"exec python3 -c '
+import subprocess, time
+server = "python3 -c \"import time; time.sleep(60)\" >/dev/null 2>&1 & echo $!"
+subprocess.run(["/bin/sh", "-c", server], start_new_session=True)
+time.sleep(60)
+'"#;
+
+#[tokio::test]
+async fn keeps_a_running_commands_server_until_that_command_ends() {
+    let commands = [SERVED.to_owned(), "true".to_owned()];
+    let (mut process, left) = provider_of(&commands, "ses_served:1").await;
+    let [command, server] = left[..] else {
+        panic!("{left:?}");
+    };
+    let (family, ..) = after_command(&process).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let during = (runs(command), runs(server));
+    kill(command);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (_, ended, ..) = after_another(&process, Some(family)).await;
+    let after = runs(server);
+    kill(server);
+    process.kill().await.unwrap();
+    assert_eq!(during, (true, true), "another command's end leaves it");
+    assert_eq!((ended, after), (1, false), "its own command's end ends it");
+}
+
+/// A tool that runs on and holds a program it started in a kernel session of its own.
+const DETACHED: &str = r#"exec python3 -c '
+import subprocess, time
+program = ["python3", "-c", "import time; time.sleep(60)"]
+print(subprocess.Popen(program, start_new_session=True).pid, flush=True)
+time.sleep(60)
+'"#;
+
+#[tokio::test]
+async fn ends_with_its_session_what_a_killed_tool_started_apart() {
+    let (process, left) = provider_of(&[DETACHED.to_owned()], "ses_detached:1").await;
+    let [tool, program] = left[..] else {
+        panic!("{left:?}");
+    };
+    let root = process.root().unwrap();
+    let (family, ..) = after_command(&process).await;
+    kill(tool);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (family, _, _, daemons) = after_another(&process, Some(family)).await;
+    let stayed = runs(program);
+    let ended = Family::find_after(&root, Some(family)).end(std::time::Instant::now());
+    let after = runs(program);
+    kill(program);
+    assert!(ended.provider);
+    assert_eq!(daemons, vec![program]);
+    assert_eq!((stayed, after), (true, false));
 }

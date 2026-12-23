@@ -73,13 +73,19 @@ fn ps() -> Option<String> {
     output.status.success().then_some(text)
 }
 
-pub(super) fn table() -> Option<Table> {
+/// The process table without the environments, so every process is unreadable.
+pub(super) fn processes() -> Option<Table> {
     let mut table = parse(&ps()?);
     for (pid, process) in &mut table {
         process.session = session(*pid);
     }
-    read_environments(&mut table);
     (!table.is_empty()).then_some(table)
+}
+
+pub(super) fn table() -> Option<Table> {
+    let mut table = processes()?;
+    read_environments(&mut table);
+    Some(table)
 }
 
 #[cfg(unix)]

@@ -19,6 +19,9 @@ use crate::diagnostics::{Diagnostics, Field};
 const SETTLE: Duration = Duration::from_millis(500);
 /// How long a row of looks waits between two of them.
 const BETWEEN_LOOKS: Duration = Duration::from_millis(250);
+/// How long a provider with background work says nothing before what runs then is noted: a command
+/// of its turn may run, and the background work would hide whose its leftovers are.
+const QUIET: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
 struct State {
@@ -39,6 +42,12 @@ pub(super) struct Known {
     due: Arc<AtomicBool>,
     /// A row of looks runs.
     looking: Arc<AtomicBool>,
+    /// The provider holds background work.
+    background: Arc<AtomicBool>,
+    /// The provider said something since the quiet was last waited for.
+    said: Arc<AtomicBool>,
+    /// The quiet is waited for.
+    listening: Arc<AtomicBool>,
 }
 
 impl Known {
@@ -50,6 +59,9 @@ impl Known {
             state: Arc::default(),
             due: Arc::default(),
             looking: Arc::default(),
+            background: Arc::default(),
+            said: Arc::default(),
+            listening: Arc::default(),
         }
     }
 
@@ -63,8 +75,47 @@ impl Known {
         }
     }
 
-    /// The provider's background work changed: a command of it may have ended.
-    pub(super) fn background_changed(&self) {
+    /// The provider said something. Without background work, a command's leftovers are told apart
+    /// by its end alone, and nothing is noted.
+    pub(super) fn said(&self) {
+        if !self.background.load(Ordering::SeqCst) {
+            return;
+        }
+        self.said.store(true, Ordering::SeqCst);
+        if !self.listening.swap(true, Ordering::SeqCst) {
+            tokio::spawn(self.clone().note_once_quiet());
+        }
+    }
+
+    /// Notes which command each running program is of, once the provider is quiet.
+    async fn note_once_quiet(self) {
+        loop {
+            while self.said.swap(false, Ordering::SeqCst) {
+                tokio::time::sleep(QUIET).await;
+            }
+            self.listening.store(false, Ordering::SeqCst);
+            // What was said before the wait was over left its note to this wait.
+            let said = self.said.load(Ordering::SeqCst);
+            if !said || self.listening.swap(true, Ordering::SeqCst) {
+                break;
+            }
+        }
+        let noted = tokio::task::spawn_blocking(move || {
+            let Some(root) = &self.root else {
+                return;
+            };
+            let mut state = self.state();
+            if !state.over {
+                state.family = Some(Family::during_command(root, state.family.take()));
+            }
+        });
+        let _ = noted.await;
+    }
+
+    /// The provider's background work changed: a command of it may have ended. It holds some now,
+    /// or none.
+    pub(super) fn background_changed(&self, some: bool) {
+        self.background.store(some, Ordering::SeqCst);
         self.command_ended();
     }
 
@@ -135,7 +186,8 @@ impl Known {
         }
         let outlived = left.outlived.iter().map(|pid| (pid, "hangup_outlived"));
         let daemons = left.daemons.iter().map(|pid| (pid, "daemon"));
-        for (pid, reason) in outlived.chain(daemons) {
+        let unsure = left.unsure.iter().map(|pid| (pid, "command_unknown"));
+        for (pid, reason) in outlived.chain(daemons).chain(unsure) {
             let fields = [
                 ("pid", Field::Number(u64::from(*pid))),
                 ("reason", Field::Code(reason)),

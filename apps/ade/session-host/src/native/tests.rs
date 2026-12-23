@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use lervo_session_core::content::ToolStatus;
 use lervo_session_core::ports::{ConversationMode, Decoded, Launch, StreamDecoder};
+use lervo_session_core::signals::{BackgroundKind, BackgroundTask};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::Identifier;
@@ -25,7 +26,7 @@ mod commands;
 const STEP: Duration = Duration::from_secs(5);
 
 /// Decodes the provider's lines `started` and `finished` as its turn's start and finish, and
-/// `ran` as the end of a command.
+/// `ran` as the end of a command. `holds` says that it runs a task in the background.
 #[derive(Default)]
 struct Lines {
     partial: Vec<u8>,
@@ -53,6 +54,16 @@ impl StreamDecoder for Lines {
                     created_at_ms: 0,
                 };
                 decoded.push(Decoded::Conversation(input));
+                continue;
+            }
+            if line.trim_ascii() == b"holds" {
+                let task = BackgroundTask {
+                    id: "task".to_owned(),
+                    kind: BackgroundKind::Command,
+                    description: String::new(),
+                    started_at_ms: 0,
+                };
+                decoded.push(Decoded::Background(vec![task]));
                 continue;
             }
             let event = match line.trim_ascii() {

@@ -9,21 +9,25 @@ use crate::native::FirstInput;
 use crate::session::Command;
 use crate::turns::Turns;
 
-/// A provider in the middle of a turn: one command left a program and ended, another program made
-/// itself a daemon, and a third command still runs in the background. It writes their numbers to
-/// `$0` and tells that the first command ended.
+/// A provider in the middle of a turn: a command runs in the background, another left a program and
+/// ended while the provider was quiet, and a third program made itself a daemon. It writes the
+/// numbers of what they started to `$0` and tells that a command ended.
 const COMMANDS: &str = r#"exec python3 -c '
-import subprocess, sys
+import subprocess, sys, time
 def shell(command):
     return subprocess.Popen(["/bin/sh", "-c", command], start_new_session=True)
 wait = "import time; time.sleep(60)"
 daemon = "import os, time; os.setsid(); time.sleep(60)"
 path = sys.argv[1]
-for program in (wait, daemon):
-    text = "python3 -c \"" + program + "\" >/dev/null 2>&1 & echo $! >>" + path
-    shell(text).wait()
-running = shell("python3 -c \"" + wait + "\" >/dev/null 2>&1 & echo $! >>" + path + "; wait")
-print("started", flush=True)
+def leaves(program):
+    return "python3 -c \"" + program + "\" >/dev/null 2>&1 & echo $! >>" + path
+running = shell(leaves(wait) + "; wait")
+print("started\nholds", flush=True)
+# The look that the background work brings is over before the next command starts.
+time.sleep(1.5)
+print("next", flush=True)
+shell(leaves(wait) + "; sleep 1.5").wait()
+shell(leaves(daemon)).wait()
 sys.stdin.readline()
 print("ran", flush=True)
 sys.stdin.read()
@@ -73,7 +77,7 @@ async fn ends_what_a_finished_command_left_while_the_turn_runs_on() {
     let sent = answer(says(&handle, "go on", turns.arrived()).await).await;
     assert!(sent.contains("session.sent"), "{sent}");
     let deadline = tokio::time::Instant::now() + STEP;
-    while runs(programs[0]) && tokio::time::Instant::now() < deadline {
+    while runs(programs[1]) && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     tokio::time::sleep(Duration::from_millis(700)).await;
@@ -81,9 +85,9 @@ async fn ends_what_a_finished_command_left_while_the_turn_runs_on() {
     let occupied = handle.is_occupied();
     handle.send(Command::Stop).await;
     let ended = handle.ended_within(STEP).await;
-    let background = runs(programs[2]);
-    kill("-9", programs[1]);
-    assert_eq!(still, [false, true, true]);
+    let background = runs(programs[0]);
+    kill("-9", programs[2]);
+    assert_eq!(still, [true, false, true]);
     assert!(occupied, "the turn runs on");
     assert!(ended, "the session ends");
     assert!(!background, "background work ends with its session");
