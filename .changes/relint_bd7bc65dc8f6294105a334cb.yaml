@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_bd7bc65dc8f6294105a334cb"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep a check that failed on a commit an agent pushed as that agent's lesson, with its reason and files, and bring it before the next edit of those files."

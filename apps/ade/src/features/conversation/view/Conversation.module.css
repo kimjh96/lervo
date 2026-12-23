@@ -44,7 +44,12 @@
 }
 
 /* The virtual list: as tall as all its rows, mounted or not. The mounted rows stand where the
-   virtual list places the first of them. A conversation shorter than its view starts at the top. */
+   virtual list places the first of them. A conversation shorter than its view starts at the top.
+
+   Nothing between the scroller and its rows takes a transform, an opacity, or an animation. Any of
+   them made the whole list a layer of its own each time a row faded in, and WebKit kept the tiles
+   of every such layer: the window grew to 11.4 GB in 55 minutes and the Mac stopped
+   (pli_6e4f7888; ade-craft.md, "Motion"). */
 .list {
   position: relative;
   width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
@@ -88,8 +93,8 @@
 
 /* A conversation placed after its view arrived fades in on its own; one placed while its view
    arrives shows with it, on the view's clock alone. The reply card stays where it is (ADE motion,
-   "Switching workspaces"). */
-.list[data-placed="arrive"] {
+   "Switching workspaces"). The scroller fades and rises, not the list in it (`.list`). */
+.scroller:has(> .list[data-placed="arrive"]) {
   animation: global(lervo-arrive) var(--motion-duration-enter) var(--motion-easing-fade);
 }
 
@@ -99,8 +104,14 @@
    A row holds only the room above it (`--row-room`), which follows what it is and what it follows,
    both known when it mounts. So a row keeps its height when another arrives under it, and the room
    under the newest row is the list's (`useConversationList`). A row that held room below it changed
-   height as the next one arrived, and the view moved for it (pli_7a1de43e). */
+   height as the next one arrived, and the view moved for it (pli_7a1de43e).
+
+   Each mounted row is a layer of its own for as long as it is mounted, not
+   drawn into the scroller, which is as wide as the window. Drawn there, a conversation that
+   messages kept arriving in held about twice the graphics memory (pli_2e6bc861; conversation-scroll.md, "What
+   each row as a layer saves"). */
 .row {
+  will-change: transform;
   --row-room: var(--space-28);
   display: grid;
   grid-template-columns: minmax(0, 1fr);

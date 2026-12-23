@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5a76eba2da8682fee34345fc"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the end of a wait an agent handed Lervo until a call tells it, so a later result beside an open step no longer hides it"

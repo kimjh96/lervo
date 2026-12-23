@@ -1,7 +1,7 @@
 # ADE conversation scroll
 
 Status: `active`
-As of: 2026-12-22
+As of: 2026-12-23
 
 Part of [ADE motion](../ade-motion.md), "Following the stream". It records how the conversation list is built, what was measured in the installed app's WebKit, and what the choice leaves moving (pli_ef44d94c, pli_50a93aec).
 
@@ -57,9 +57,46 @@ Known limits of this list, left to #2046 (pli_7a1de43e):
 - The virtualizer follows only a new last row that was appended. Another agent's reply that joins before the newest row leaves the end 44 px below the view, as in 0.27.12. A last row replaced by another without the count growing leaves it 58 px below, where 0.27.12 stayed at the end.
 - When the last page lands under a reader at a loaded end, the row they read moves 540 px, as in 0.27.12.
 
+## What the whole list as a layer costs
+
+On 2026-12-23 the owner's Mac (24 GB) froze. macOS had just recorded that the web process of ADE 0.27.12 held 11.4 GB, 55 minutes after it started; after the restart it passed 7 GB within minutes. Almost all of it was graphics memory (pli_6e4f7888).
+
+**The cause.** WebKit on macOS 26.5.1 gives an element a layer of its own while an animation needs one. When that element is the whole conversation, tens of thousands of pixels tall, WebKit kept the layer's tiles after it dropped the layer, so each pass added memory that never came back. Two things in 0.27.12 did this:
+
+1. The rows' box was placed with `transform: translateY` (`Conversation.tsx`, since #2013). Each row that faded in made that box, as tall as the mounted rows, a layer and dropped it again.
+2. The list itself ran the arrival of a conversation that opens (`.list[data-placed="arrive"]` in `Conversation.module.css`), once for each conversation opened.
+
+**The rule.** Nothing between the scroller and a row takes a transform, an opacity, a filter, `will-change`, or an animation. The rows are placed by layout, and the scroller, which is only as tall as the view, runs the arrival. A single row may fade: rows up to 6,000 px tall kept nothing.
+
+Measured in a `WKWebView` over a page with the app's structure, one run of each, as the process's footprint:
+
+| What the page did                                | First to last (MB) |
+| ------------------------------------------------ | ------------------ |
+| Rows fade in; their box placed by a transform    | 588 to 3,379       |
+| The same; their box placed by layout             | 211 to 244         |
+| The whole list fades, by opacity alone           | 574 to 1,930       |
+| The scroller fades and rises in the list's place | 332 to 342         |
+
+## What each row as a layer saves
+
+With the growth gone, a conversation that messages kept arriving in still held several hundred MB, and gave most of it back within seconds of the last message (pli_2e6bc861). The rows were drawn into the scroller, which is as wide as the window, so WebKit held tiles for the empty margins too: a scroller 760 points wide held 263 to 394 MB where the full width held 482 to 623. The rest is likely tiles drawn again for each row that arrives while WebKit still holds their earlier copies; that reading comes from tile counts, not from WebKit itself.
+
+**The rule.** Each mounted row is a layer of its own for as long as it is mounted (`will-change: transform` on `.row`). It is one row, not the list, so the rule above still holds.
+
+Measured in a 1920 by 985 point `WKWebView` at 2x over the app's conversation, as the process's footprint in MB. Three runs of each, alternated; each range covers the readings from 4 to 20 seconds in. The still conversation before the change is one run.
+
+| What the page did            | Rows in the scroller | Each row a layer |
+| ---------------------------- | -------------------- | ---------------- |
+| A message each 400 ms        | 446 to 622           | 208 to 336       |
+| The conversation open, still | 209                  | 113 to 125       |
+
+Those runs set the rule by an added style. One run of the interface built with it held 277 to 377 MB with messages and 117 to 120 MB still. The process held 51 to 53 MB before the conversation in most runs and 110 to 112 MB in others, for a reason not known, and runs that started higher read higher.
+
+In one run of each with rows as layers, 150 seconds of messages stayed between 209 and 408 MB with no rise over the run, and a minute of scrolling through 3,000 messages ended at 335 MB. Not known: the figures in the installed app over hours, and what holds the rest while messages arrive.
+
 ## The mechanism
 
-- **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, moved to where the first of them starts, inside a box as tall as every row.
+- **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, placed by layout (`inset-block-start`) where the first of them starts, inside a box as tall as every row. They are never placed by a transform ([What the whole list as a layer costs](#what-the-whole-list-as-a-layer-costs)).
 - **Above the reader**, a row that is measured or an earlier page that lands is kept from moving the row being read by the virtualizer (`anchorTo: "end"`).
 - **At the live end**, within 4 px of it (`END_PX`), the virtualizer follows a row that grows and a row that arrives. The room the dock covers is the list's end padding (`useDockRoom`), which the virtualizer does not follow, so the list goes to the end itself in the commit that changes it (`useEndInView`).
 - **Below the reader**, a row that grows, is measured, or arrives moves nothing in view, because the layout runs from the top.
@@ -83,5 +120,7 @@ These are limits, stated so a reader can test them. None has a correction of the
 ## Checks
 
 `check-main-area.mjs` brings tool lines, replies, messages, and a growing reply to the live end, one by one and in a burst, and fails when a row already there comes down more than 1 px between two painted frames. The code before `1d97306ec` fails it.
+
+`list-layer-checks.mjs`, which it runs, opens a conversation that arrives and fails when anything between the scroller and a row could make the list a layer, or when the scroller does not run the arrival. It checks the cause and measures no memory. The `busy-conversation` scenario of `measure-webview.mjs` measures the memory in the release shell ([performance](../../../../foundation/ade-convention/performance.md)).
 
 No automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the distance from the end and the live-end judgment, and `row-estimate.test.ts` checks the estimates.

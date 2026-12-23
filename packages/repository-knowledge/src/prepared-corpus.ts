@@ -21,12 +21,18 @@ import type {
   RepositoryKnowledgePolicy,
 } from "./types.js";
 
-const PREPARED_CORPUS_SCHEMA_VERSION = 3;
+const PREPARED_CORPUS_SCHEMA_VERSION = 4;
 
 /** What a query preparation derives from the repository and stored knowledge, before ranking. */
 export type PreparedCorpus = Pick<
   PreparedKnowledgeQueryData,
-  "coverage" | "skippedForBudget" | "retention" | "sourceSnapshotId" | "impactReportId" | "entries"
+  | "coverage"
+  | "skippedForBudget"
+  | "retention"
+  | "unsearchedDocuments"
+  | "sourceSnapshotId"
+  | "impactReportId"
+  | "entries"
 >;
 
 /** The code and the values, apart from the repository, that a corpus was prepared under. */

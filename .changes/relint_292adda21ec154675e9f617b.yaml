@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_292adda21ec154675e9f617b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "lervo terminal coverage and terminal budget read only the runs of the turns they show instead of verifying and reading the whole event history"

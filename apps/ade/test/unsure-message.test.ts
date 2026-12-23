@@ -10,6 +10,7 @@ import { ToolLinesProvider } from "../src/features/conversation/view/ToolLinesPr
 import { WholeMessages } from "../src/features/conversation/view/whole-messages";
 import { type HostTransport, SessionHostClient } from "../src/platform/session-host";
 import { everyMessage } from "./every-message";
+import { reachedHost } from "./reached-host";
 
 /** The beginning the core sends of a long message: cut between words, ending with "…". */
 const beginning = `${"word ".repeat(31).trim()}…`;
@@ -67,6 +68,7 @@ describe("a message nobody can tell the agent got", () => {
     const transport: HostTransport = {
       async connect(onControl) {
         emit = onControl;
+        onControl(reachedHost);
       },
       async send(message) {
         if (message.kind !== "message.read") return;
@@ -89,7 +91,7 @@ describe("a message nobody can tell the agent got", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     const controller = new ConversationController(
       client,
-      { workspaceId: "wsp_1", sessionId: "ses_1" },
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_1" },
       () => undefined,
     );
     await expect(controller.readMessage("msg_0123456789abcdef01234567")).resolves.toBe(

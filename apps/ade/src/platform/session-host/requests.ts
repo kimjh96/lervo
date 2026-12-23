@@ -29,7 +29,7 @@ export class Requests {
 
   constructor(
     private readonly options: {
-      readonly send: (message: ClientMessage) => Promise<void>;
+      readonly send: (message: () => ClientMessage) => Promise<void>;
       readonly schedule: (run: () => void, ms: number) => ReturnType<typeof setTimeout>;
       readonly cancel: (timer: ReturnType<typeof setTimeout>) => void;
       /** Keeps IDs from one client run apart from another's. */
@@ -43,8 +43,11 @@ export class Requests {
     return `req_${this.options.prefix}_${this.issued.toString(36)}`;
   }
 
-  /** Sends `message` and resolves with its answer, or rejects with the failure that ends it. */
-  request(message: Request, deadlineMs = DEADLINE_MS): Promise<HostMessage> {
+  /**
+   * Sends `message`, built as it leaves when it is a function, and resolves with its answer, or
+   * rejects with the failure that ends it.
+   */
+  request(message: Request | (() => Request), deadlineMs = DEADLINE_MS): Promise<HostMessage> {
     const requestId = this.nextId();
     return new Promise((resolve, reject) => {
       // The scheduler runs as a plain function: WebKit's `setTimeout` refuses any other receiver.
@@ -55,7 +58,13 @@ export class Requests {
       );
       this.pending.set(requestId, { resolve, reject, timer });
       this.options
-        .send({ ...message, requestId } as ClientMessage)
+        .send(
+          () =>
+            ({
+              ...(typeof message === "function" ? message() : message),
+              requestId,
+            }) as ClientMessage,
+        )
         .catch((error: unknown) => this.settle(requestId, sendFailure(error)));
     });
   }

@@ -4,16 +4,25 @@
 // header and the reply card stand in the window, the log scrolls, and the card takes typing. ADE
 // 0.22.1 was installed without opening the real app, and its long conversation could do none of
 // these. Install an ADE build only after this passes on its commit. It opens windows on the screen
-// and needs a Mac, so CI does not run it.
+// and needs a Mac, so CI does not run it. A window nobody can see measures nothing, so it asks
+// first whether one would be seen, and a covered screen ends it before it builds, with an exit
+// status of its own (`GATE_EXIT`; pli_81946501).
 //
 //   pnpm --filter @lervo/ade check:real-app
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { GATE_SCENARIOS, judgeRealApp } from "./real-app-gate.mjs";
+import {
+  COVERED_HELP,
+  GATE_EXIT,
+  GATE_SCENARIOS,
+  judgeCovered,
+  judgeRealApp,
+} from "./real-app-gate.mjs";
 import { sharedTargetDir } from "./shared-target.mjs";
 import { rerunHolding } from "./target-lock.mjs";
+import { windowSeen } from "./window-seen.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const shared = join(root, "scripts/with-shared-target.mjs");
@@ -35,9 +44,21 @@ function step(command, args) {
   const run = spawnSync(command, args, { cwd: root, stdio: ["ignore", "inherit", "inherit"] });
   if (run.status !== 0) {
     process.stderr.write(`real-app check: ${command} failed (${run.status ?? run.signal}).\n`);
-    process.exit(1);
+    process.exit(GATE_EXIT.failed);
   }
 }
+
+// Asked once the lock is held, since another build can hold it for minutes.
+const screen = windowSeen();
+if (screen.state === "covered") {
+  process.stdout.write(`${COVERED_HELP}\nreal-app check: SCREEN COVERED before building\n`);
+  process.exit(GATE_EXIT.covered);
+}
+// The measurement itself still stops on a covered window, so an unanswered question skips nothing.
+if (screen.state === "unknown")
+  process.stderr.write(
+    `real-app check: could not tell whether the screen is free: ${screen.why}\n`,
+  );
 
 step("pnpm", ["build"]);
 step(process.execPath, [
@@ -75,7 +96,19 @@ function reportOf(stdout) {
     return null;
   }
 }
-const verdict = judgeRealApp(reportOf(measured.stdout));
-for (const line of verdict.lines) process.stdout.write(`${line}\n`);
-process.stdout.write(`real-app check: ${verdict.passed ? "passed" : "FAILED"}\n`);
-process.exitCode = verdict.passed && measured.status === 0 ? 0 : 1;
+const report = reportOf(measured.stdout);
+const { outcome, lines } = judgeRealApp(report);
+for (const line of lines) process.stdout.write(`${line}\n`);
+if (report === null)
+  process.stdout.write(
+    `the measurement printed no report (exit ${measured.status ?? measured.signal}); its error is above\n`,
+  );
+let ended = measured.status === 0 ? outcome : "failed";
+if (ended === "covered") {
+  const covered = judgeCovered(windowSeen());
+  process.stdout.write(`${covered.line}\n`);
+  ended = covered.outcome;
+}
+const SAYS = { passed: "passed", failed: "FAILED", covered: "SCREEN COVERED while measuring" };
+process.stdout.write(`real-app check: ${SAYS[ended]}\n`);
+process.exitCode = GATE_EXIT[ended];

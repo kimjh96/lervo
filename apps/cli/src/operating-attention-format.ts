@@ -8,6 +8,7 @@ import { formatRepositoryHealth } from "./repository-health-format.js";
 import { sessionBlockSummary } from "./session-block-attention.js";
 import { ownerRuleUnenforcedSummary } from "./owner-rule-enforcement-attention.js";
 import { denialEffectSummary } from "./denial-effect-attention.js";
+import { launchRecordsRestoreText } from "./launch-records-attention.js";
 import { ownerTurnsTooLongDescription } from "./long-owner-turns-attention.js";
 
 type AttentionKind = OperatingAttentionItemV1["kind"];
@@ -123,9 +124,11 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.path} · ${item.closed ? "left" : "open"} · ${item.reason} · since ${item.since}`,
   conversation_cleanup_degraded: (item) => `${item.cause} · since ${item.since}`,
   launch_records_set_aside: (item) =>
-    item.paths === null
+    item.files === null
       ? "kept files unknown: their folder could not be listed"
-      : `${item.paths.length} kept, at most ${item.limit} · ${item.paths.join(", ")} · since ${item.since}`,
+      : item.files
+          .map((file) => `${launchRecordsRestoreText(file)} · ${file.path} · ${file.setAsideAt}`)
+          .join(" · "),
   work_for_owner: (item) =>
     `${item.reason}${item.code === null ? "" : ` ${item.code}`} · ${item.title} · ${item.agentId} in ${item.workspaceId} · since ${item.since}`,
   work_records_unmoved: (item) =>

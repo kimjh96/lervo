@@ -13,7 +13,8 @@
 // the line stood 15 px under tool lines but 30 px under a reply, and the dock's own space.12 then
 // left 11.81 and 12.36 px, a room the conversation has nowhere else (pli_ddb19275).
 //
-// And it runs the live end's checks (`live-end-checks.mjs`).
+// And it runs the live end's checks (`live-end-checks.mjs`) and the list's layer checks
+// (`list-layer-checks.mjs`).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-main-area.mjs
@@ -24,6 +25,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { listLayerChecks } from "./list-layer-checks.mjs";
 import { liveEndChecks } from "./live-end-checks.mjs";
 import { settle, watchTimers } from "./page-settle.mjs";
 
@@ -299,6 +301,7 @@ const checks = Object.fromEntries(
         await assertWorks(page, `after a change, ${theme}`);
       },
     ],
+    ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, (page) => show(page, ENDED, theme)),
     [
       `the working line stands where the next item would, under tool lines, a reply, a reply whose turn ended, and a notice that is over, in ${theme}`,

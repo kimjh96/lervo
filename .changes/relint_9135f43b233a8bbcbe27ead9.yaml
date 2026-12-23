@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9135f43b233a8bbcbe27ead9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Repository watches notice the first file put into an empty or just-created directory, instead of missing it until another change in the checkout."
