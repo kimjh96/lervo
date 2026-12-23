@@ -21,6 +21,13 @@ describe("the session's written paths at a tool call (ADR-0860)", () => {
     expect(next.writtenPaths).toEqual(["apps/b.ts", "docs/a.md"]);
   });
 
+  it("keeps the files an earlier command was found to have written (ADR-0886)", () => {
+    const next = withSessionEnforcementState(session(), rules, [
+      { kind: "written", paths: ["apps/b.ts"] },
+    ]);
+    expect(next.writtenPaths).toEqual(["apps/b.ts"]);
+  });
+
   it("leaves the written paths as they were when the call only may write", () => {
     const next = withSessionEnforcementState(session(), rules, [
       { kind: "write", paths: ["docs/c.md"], possible: true },

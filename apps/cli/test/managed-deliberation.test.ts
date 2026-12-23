@@ -313,6 +313,48 @@ describe("managed CLI deliberation convergence", () => {
     await storage.close();
   });
 
+  it.each([
+    { finalizationReserveMs: 999, expectedProviderCalls: 1 },
+    { finalizationReserveMs: 1_000, expectedProviderCalls: 0 },
+  ])(
+    "starts a provider only when time is left beyond a $finalizationReserveMs ms finalization reserve",
+    async ({ finalizationReserveMs, expectedProviderCalls }) => {
+      const root = await repository();
+      const nextId = sequence();
+      let providerCalls = 0;
+      // The clock stands still, so admission depends on the reserve and never on the host's speed.
+      const now = () => new Date("2026-08-21T00:00:00Z");
+      const executor = createManagedDeliberationExecutor({
+        openStorage: openProjectStorage,
+        createId: nextId,
+        now,
+        prepareEvidence: async ({ topic }) => fixtureDeliberationEvidence(topic),
+        runner: {
+          createAdapter: () => {
+            providerCalls += 1;
+            throw new Error("The provider was reached.");
+          },
+          createId: nextId,
+          now,
+          prepareVerification: prepareRunVerification,
+          finalizationReserveMs,
+        },
+      });
+
+      await expect(
+        executor({
+          repositoryRoot: root,
+          proposerProvider: "codex",
+          reviewerProvider: "claude",
+          verificationSuiteIds: ["project.default"],
+          topic: "Keep the time that records the outcome.",
+          executionMaximumElapsedMs: 1_000,
+        }),
+      ).rejects.toThrow(expectedProviderCalls === 0 ? /elapsed/iu : "The provider was reached.");
+      expect(providerCalls).toBe(expectedProviderCalls);
+    },
+  );
+
   it("converges through independent Codex and Claude sessions with real verification", async () => {
     const root = await repository();
     const pass = semanticPass();

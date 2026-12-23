@@ -763,10 +763,20 @@ describe("holding on a push", () => {
       ...holdRoutes({ ...base, ...overrides }),
       ...overrides.routes,
     });
-    const outcomes = await hold({ api, repository, before, after, runUrl, log: quiet });
+    const logged = [];
+    const outcomes = await hold({
+      api,
+      repository,
+      before,
+      after,
+      runUrl,
+      sleep: async () => {},
+      log: (line) => logged.push(line),
+    });
     return {
       outcomes,
       calls,
+      logged,
       posted: (suffix) =>
         calls.filter(({ method, path }) => method === "POST" && path.endsWith(suffix)),
     };
@@ -842,37 +852,160 @@ describe("holding on a push", () => {
   it("holds every affected head when one head's other runs cannot be read", async () => {
     // One failed read used to end the push's holds, and both heads' older passes admitted the
     // merge (Orin, #2092).
-    for (const failure of [
-      new GitHubCallError("HTTP 502", 502),
-      new BudgetSpentError("github_budget_spent"),
-    ]) {
-      const { outcomes, posted } = await holdWith({
-        open: [
-          { number: 7, head: { sha: head1391 } },
-          { number: 8, head: { sha: otherHead } },
-        ],
-        routes: {
-          [`GET repos/${repository}/actions/workflows/code-quality-base-change.yml/runs`]: ({
-            path,
-          }) => {
-            if (path.includes(head1391)) throw failure;
-            return { workflow_runs: [] };
-          },
+    const { outcomes, posted } = await holdWith({
+      open: twoHeads,
+      routes: {
+        [`GET repos/${repository}/actions/workflows/code-quality-base-change.yml/runs`]: ({
+          path,
+        }) => {
+          if (path.includes(head1391)) throw new GitHubCallError("HTTP 502", 502);
+          return { workflow_runs: [] };
         },
-      });
+      },
+    });
+    assert.deepEqual(
+      outcomes.map(({ number, outcome }) => [number, outcome]),
+      [
+        [7, "sweep"],
+        [8, "rerun"],
+      ],
+    );
+    assert.equal(posted("/rerun").length, 1);
+    assert.deepEqual(
+      posted("/check-runs").map(({ body }) => body.head_sha),
+      [head1391, otherHead],
+    );
+  });
+
+  const twoHeads = [
+    { number: 7, head: { sha: head1391 } },
+    { number: 8, head: { sha: otherHead } },
+  ];
+  const runList = `GET repos/${repository}/actions/workflows/code-quality.yml/runs`;
+  const holdWrite = `POST repos/${repository}/check-runs`;
+
+  /** Routes for `twoHeads`, #7 with run 501 and #8 with run 502; `fail` runs before #7's `call`. */
+  function failingFirstHead(call, fail) {
+    const routes = {
+      [runList]: ({ path }) => {
+        const first = path.includes(head1391);
+        if (first && call === "run list") fail();
+        return {
+          workflow_runs: [prRun({ id: first ? 501 : 502, head_sha: first ? head1391 : otherHead })],
+        };
+      },
+      [`GET repos/${repository}/actions/runs/501/jobs`]: () => {
+        if (call === "jobs") fail();
+        return settledJobs;
+      },
+      [`GET repos/${repository}/actions/runs/502/jobs`]: settledJobs,
+      [`POST repos/${repository}/actions/runs/501/rerun`]: () => {
+        if (call === "rerun") fail();
+        return null;
+      },
+      [`POST repos/${repository}/actions/runs/502/rerun`]: null,
+      [holdWrite]: ({ body }) => {
+        if (body.head_sha === head1391 && call === "hold") fail();
+        return { id: 9001 };
+      },
+    };
+    return { open: twoHeads, routes };
+  }
+
+  it("holds the other heads and names the one whose call keeps failing (Orin, #2092)", async () => {
+    for (const call of ["run list", "jobs", "hold"]) {
+      const { outcomes, posted, logged } = await holdWith(
+        failingFirstHead(call, () => {
+          throw new GitHubCallError("HTTP 502", 502);
+        }),
+      );
       assert.deepEqual(
         outcomes.map(({ number, outcome }) => [number, outcome]),
         [
-          [7, "sweep"],
+          [7, "error"],
           [8, "rerun"],
         ],
+        call,
       );
-      assert.equal(posted("/rerun").length, 1);
+      assert.ok(
+        posted("/check-runs").some(({ body }) => body.head_sha === otherHead),
+        call,
+      );
+      const named = logged.filter((line) => line.startsWith("::error::"));
+      assert.equal(named.length, 1, call);
+      assert.match(named[0], new RegExp(`#7: ${head1391} .*HTTP 502`, "u"));
+    }
+  });
+
+  it("holds a head whose call failed once, and never asks twice for its rerun", async () => {
+    for (const call of ["run list", "jobs", "hold", "rerun"]) {
+      let failures = 1;
+      const { outcomes, posted } = await holdWith(
+        failingFirstHead(call, () => {
+          if (failures-- > 0) throw new GitHubCallError("HTTP 502", 502);
+        }),
+      );
       assert.deepEqual(
-        posted("/check-runs").map(({ body }) => body.head_sha),
-        [head1391, otherHead],
+        outcomes.map(({ outcome }) => outcome),
+        [call === "rerun" ? "sweep" : "rerun", "rerun"],
+        call,
+      );
+      assert.equal(posted("/501/rerun").length, 1, call);
+      assert.deepEqual(
+        new Set(posted("/check-runs").map(({ body }) => body.head_sha)),
+        new Set([head1391, otherHead]),
       );
     }
+  });
+
+  it("reads the open pull requests again after a transient failure", async () => {
+    let failures = 1;
+    const { outcomes } = await holdWith({
+      routes: {
+        [`GET repos/${repository}/pulls?state=open&base=main`]: () => {
+          if (failures-- > 0) throw new GitHubCallError("HTTP 502", 502);
+          return base.open;
+        },
+      },
+    });
+    assert.equal(outcomes[0].outcome, "rerun");
+  });
+
+  it("names every head a spent budget leaves unheld, wherever it ends", async () => {
+    // A real budget stays spent, so no later head can be held either (ADR-0718).
+    let stoppedWhileHolding = 0;
+    for (let limit = 1; ; limit += 1) {
+      const { api: unlimited, calls } = fakeApi({
+        ...holdRoutes({ ...base, open: twoHeads }),
+        ...failingFirstHead(null, null).routes,
+      });
+      let spent = 0;
+      const api = async (...call) => {
+        if (spent >= limit) throw new BudgetSpentError("github_budget_spent");
+        spent += 1;
+        return unlimited(...call);
+      };
+      const logged = [];
+      const log = (line) => logged.push(line);
+      const stopped = await hold({ api, repository, before, after, runUrl, log }).then(
+        () => false,
+        (error) => {
+          assert.ok(error instanceof BudgetSpentError);
+          return true;
+        },
+      );
+      const heldHeads = calls
+        .filter(({ method, path }) => method === "POST" && path.endsWith("/check-runs"))
+        .map(({ body }) => body.head_sha);
+      const named = logged.filter((line) => line.startsWith("::error::")).join("\n");
+      const listed = logged.some((line) => line.includes("affected by"));
+      if (listed)
+        for (const sha of [head1391, otherHead])
+          assert.equal(named.includes(sha), !heldHeads.includes(sha), `${sha} at ${limit} calls`);
+      if (named) stoppedWhileHolding += 1;
+      if (!stopped) break;
+    }
+    assert.ok(stoppedWhileHolding > 5);
   });
 
   it("leaves a refused rerun to the sweep", async () => {
@@ -2008,9 +2141,9 @@ describe("GitHub calls", () => {
     assert.equal(await sweepProcess(200, 422), 1);
   });
 
-  // The hold job's run shows base changes it could not read only through the exit code.
-  it("fails the hold's process only when base changes could not be read", async () => {
-    async function holdProcess(baseChangesStatus) {
+  // The hold job's run shows base changes or a head it could not read only through the exit code.
+  it("fails the hold's process only when base changes or a head could not be read", async () => {
+    async function holdProcess(baseChangesStatus, runsStatus = 200) {
       const server = createServer((request, response) => {
         const reply = (status, body) =>
           response.writeHead(status, { "content-type": "application/json" }).end(body);
@@ -2018,7 +2151,12 @@ describe("GitHub calls", () => {
           reply(200, JSON.stringify({ resources: { core: { remaining: 5000, limit: 5000 } } }));
         else if (request.url.includes("/compare/"))
           reply(200, JSON.stringify({ status: "ahead", files: [{ filename: "README.md" }] }));
-        else if (request.url.includes("/pulls?")) reply(200, "[]");
+        else if (request.url.includes("/pulls?"))
+          reply(200, JSON.stringify([{ number: 7, head: { sha: head1391 } }]));
+        else if (request.url.includes("/code-quality.yml/runs?"))
+          reply(runsStatus, JSON.stringify({ workflow_runs: [] }));
+        else if (request.url.includes("/check-runs?"))
+          reply(200, JSON.stringify({ check_runs: [] }));
         else if (request.method === "POST" && request.url === "/graphql")
           reply(baseChangesStatus, JSON.stringify(baseChangePage([])));
         else reply(404, "{}");
@@ -2053,6 +2191,8 @@ describe("GitHub calls", () => {
     }
     assert.equal(await holdProcess(200), 0);
     assert.equal(await holdProcess(422), 1);
+    // A head left on its older check admits its merge, so the failed job shows it (ADR-0899).
+    assert.equal(await holdProcess(200, 403), 1);
   });
 
   // Orin F1 (pli_8fa8c151): only the process exit code fails the job's own check run, so the

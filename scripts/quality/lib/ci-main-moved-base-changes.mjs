@@ -102,6 +102,7 @@ export async function holdBaseChanges({
   repository,
   runUrl,
   skip = new Set(),
+  sleep,
   log = console.log,
   settleSince = lazySettleSince(api, repository, log),
 }) {
@@ -127,6 +128,7 @@ export async function holdBaseChanges({
         pullRequest: { number: change.number, head: change.head },
         summary: baseChangeSummary(change),
         settleSince: await settleSince(),
+        sleep,
         log,
       });
     } catch (error) {

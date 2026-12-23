@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9fc03e93ab8d794dfd18c276"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn that ends without a Stop hook, such as an interrupted one, now gets the same check for changed code no canonical document names, and its session is asked to name it."

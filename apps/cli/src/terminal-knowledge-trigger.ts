@@ -65,7 +65,11 @@ export async function trigger(
   if (call.kind !== "read" && call.kind !== "write") return call;
   const paths = await Promise.all(call.paths.map((path) => repositoryPath(executionRoot, path)));
   const within = paths.filter((path): path is string => path !== null);
-  return call.kind === "write" && call.possible === true
-    ? { kind: "write", paths: within, possible: true }
-    : { kind: call.kind, paths: within };
+  if (call.kind === "write" && call.possible === true)
+    return { kind: "write", paths: within, possible: true };
+  // A write that names only files outside the checkout edits nothing the rules for editing cover,
+  // such as output kept under `/tmp`: like a read, it holds nothing (ADR-0886).
+  if (call.kind === "write" && call.paths.length > 0 && within.length === 0)
+    return { kind: "read", paths: [] };
+  return { kind: call.kind, paths: within };
 }

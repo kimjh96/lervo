@@ -330,6 +330,7 @@ export * from "./knowledge-acknowledgement-gate.js";
 export * from "./knowledge-change-delivery.js";
 export * from "./knowledge-memory-change.js";
 export * from "./knowledge-delivery-scope.js";
+export { KNOWLEDGE_NAMED_DELIVERY } from "./knowledge-delivery-candidates.js";
 export * from "./knowledge-delivery-selection.js";
 export { repositoryRuleTooLongLine } from "./knowledge-delivery-lines.js";
 export * from "./knowledge-repository-rule-set.js";

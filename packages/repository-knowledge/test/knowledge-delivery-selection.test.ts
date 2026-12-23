@@ -163,6 +163,22 @@ describe("delivery scope", () => {
     expect(wide.session.deniedScopes).toEqual([]);
   });
 
+  it("brings files already written the rules a write of them would, says why, and denies nothing (ADR-0886)", () => {
+    const written = { kind: "written", paths: ["apps/x.ts", "a", "b", "c", "d"] } as const;
+    const edit = rule("e1", "scope:\n  actions: [edit]", "E".repeat(900));
+    const here = rule("p1", "scope:\n  paths: [apps/**]", "P".repeat(900));
+    const elsewhere = rule("p2", "scope:\n  paths: [docs/**]");
+    const first = select([edit, here, elsewhere], written);
+    expect(first).toMatchObject({ decision: "context", loadedRuleIds: [here.ruleId] });
+    expect(first.text).toContain("an earlier command wrote (apps/x.ts, a, b, +2 more)");
+    expect(first.text).toContain("1 more owner rule for editing files comes in full");
+    expect(first.deferredRuleIds).toEqual([edit.ruleId]);
+    expect(first.session.deniedScopes).toEqual([]);
+    const next = select([edit, here, elsewhere], written, first.session);
+    expect(next).toMatchObject({ decision: "context", loadedRuleIds: [edit.ruleId] });
+    expect(select([edit, here, elsewhere], written, next.session).decision).toBe("none");
+  });
+
   it("selects by trigger: session start takes every rule that applies to every action", () => {
     const required = rule("r1", "weight: required");
     const requiredScoped = rule("r2", "weight: required\nscope:\n  paths: [apps/**]");

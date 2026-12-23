@@ -17,6 +17,7 @@ export type KnowledgeConsequentialAction = Exclude<KnowledgeRuleAction, "edit">;
  *   bring its rules.
  * - `read`: a tool call that reads or searches these paths.
  * - `write`: a tool call that writes these paths.
+ * - `written`: files an earlier command already wrote, as the checkout shows them (ADR-0886).
  * - `action`: a commit, push, merge, or claim about to run.
  */
 export type KnowledgeDeliveryTrigger =
@@ -29,6 +30,7 @@ export type KnowledgeDeliveryTrigger =
    * written.
    */
   | { kind: "write"; paths: readonly string[]; possible?: true }
+  | { kind: "written"; paths: readonly string[] }
   | { kind: "action"; action: KnowledgeConsequentialAction };
 
 /** Who is acting, when known. Unknown never excludes a rule: a missed rule costs more. */
@@ -91,6 +93,7 @@ function actorMatches(rule: KnowledgeRuleProfile, actor: KnowledgeDeliveryActor)
  * - A write selects the rules for its paths, and rules for editing without paths. A possible write
  *   selects only the rules for editing, with or without paths: it may write nothing, and a path
  *   rule that names no action comes with the read of its paths (ADR-0860).
+ * - Files an earlier command wrote select what a write of them would have (ADR-0886).
  * - An action selects the rules that name it, with or without paths, since the hook does not
  *   read what a commit stages.
  * - A rule with no narrower scope applies to every action.

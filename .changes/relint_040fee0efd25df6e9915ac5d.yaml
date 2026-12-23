@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_040fee0efd25df6e9915ac5d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A shell command that only reads is no longer held for the rules for editing. Lervo reads from the checkout which files a command wrote, brings the rules for them afterwards, and holds a commit until they have arrived."

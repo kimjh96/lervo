@@ -128,7 +128,7 @@ export function formatFollowStatus(status: HostFollowStatus): string {
           entry.failure === undefined
             ? ""
             : `; ${entry.failure.repositoryRoot}: ${formatFailureDetail(entry.failure)}`
-        }`,
+        }${entry.rollbackHold === undefined ? "" : `; not rolled back (${entry.rollbackHold.code})`}`,
     ),
     ...status.holds.map(
       (hold) =>

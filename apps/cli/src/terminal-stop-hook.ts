@@ -27,7 +27,7 @@ import {
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { answerStop } from "./terminal-stop-answer.js";
 import { joinStopBlocks } from "./terminal-stop-decision.js";
-import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
+import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-stop.js";
 
 /**
  * Knowledge inspections own every `*_inspection_failed` code except the replica service's, which

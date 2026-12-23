@@ -1,0 +1,113 @@
+// What a `Stop` does for the turn's rule checks (delivery, "Rules a turn's writes were checked
+// against"): it looks once more for files the turn's shell commands wrote (ADR-0886), then ends
+// the turn's checks, so the observer it launches records them.
+import { openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
+import { readDeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
+
+import { lookAtCheckout } from "./checkout-changed-files.js";
+import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import {
+  readTerminalKnowledgeSession,
+  writeTerminalKnowledgeSession,
+  type TerminalKnowledgeSession,
+} from "./terminal-knowledge-session.js";
+import { resolveTerminalRoots } from "./terminal-roots.js";
+import { appendTurnWriteLine, endTurnRuleChecks } from "./terminal-turn-rules-record.js";
+import { checkedWriteLine, uncheckedWriteLine, type TurnWriteLine } from "./terminal-turn-rules.js";
+
+/** How long ending the turn's rule checks may add to a `Stop`. */
+const TURN_RULES_END_MS = 500;
+/** How long looking for the files the turn's shell commands wrote may add to a `Stop`. */
+const TURN_WRITES_LOOK_MS = 1_500;
+
+interface StoppedTurn {
+  workingDirectory: string;
+  provider: TerminalIntegrationProvider;
+  providerSessionId: string;
+}
+
+/**
+ * The line for the files the turn wrote that no tool call accounted for, or null when there are
+ * none. Each rule counts as held when the session holds it now: when it arrived is not known here.
+ */
+async function lateWriteLine(
+  turn: StoppedTurn,
+  roots: { evidenceRoot: string; executionRoot: string },
+  session: TerminalKnowledgeSession,
+  since: string,
+): Promise<TurnWriteLine | null> {
+  const now = new Date();
+  const line = { adapter: turn.provider, providerSessionId: turn.providerSessionId, now };
+  const { written } = await lookAtCheckout(roots.executionRoot, new Date(since));
+  if (written === null) return uncheckedWriteLine({ ...line, calls: [{ kind: "write" }] });
+  const counted = new Set(session.writtenPaths);
+  const found = written.filter((path) => !counted.has(path));
+  if (found.length === 0) return null;
+  const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
+  try {
+    const rules = await readDeliverableKnowledgeRules(
+      storage,
+      roots.executionRoot,
+      sha256(turn.providerSessionId),
+    );
+    return checkedWriteLine({
+      ...line,
+      rules: rules.rules,
+      version: rules.version,
+      triggers: [{ kind: "written", paths: found }],
+      delivered: session.delivered,
+      agentId: null,
+    });
+  } finally {
+    await storage.close();
+  }
+}
+
+/** Counts what the turn's shell commands wrote; a look that cannot finish counts one unchecked. */
+async function countTurnWrites(turn: StoppedTurn): Promise<void> {
+  const roots = await resolveTerminalRoots(turn.workingDirectory);
+  const read = () =>
+    readTerminalKnowledgeSession(roots.evidenceRoot, turn.provider, turn.providerSessionId);
+  const session = await read();
+  const since = session.unprovenWrites?.since;
+  if (since === undefined) return;
+  const line = await withinTerminalDeadline(
+    performance.now() + TURN_WRITES_LOOK_MS,
+    "turn_writes",
+    () => lateWriteLine(turn, roots, session, since),
+  ).catch(() =>
+    uncheckedWriteLine({
+      calls: [{ kind: "write" }],
+      adapter: turn.provider,
+      providerSessionId: turn.providerSessionId,
+      now: new Date(),
+    }),
+  );
+  await appendTurnWriteLine(roots.evidenceRoot, turn.provider, turn.providerSessionId, line);
+  // Counted, so the next prompt does not count them again; read again, since the look took time.
+  const { unprovenWrites: _counted, ...kept } = await read();
+  await writeTerminalKnowledgeSession(
+    roots.evidenceRoot,
+    turn.provider,
+    turn.providerSessionId,
+    kept,
+  );
+}
+
+/**
+ * A `Stop` ends the turn's rule checks, so the observer it launches records them. One that cannot
+ * end them in time leaves them running, and the next prompt ends them as `next_prompt`.
+ */
+export async function endTurnRuleChecksAtStop(turn: StoppedTurn): Promise<void> {
+  // A look that could not be counted stays with the session, and the next prompt counts it.
+  await countTurnWrites(turn).catch(() => undefined);
+  await withinTerminalDeadline(
+    performance.now() + TURN_RULES_END_MS,
+    "turn_rules_end",
+    async () => {
+      const { evidenceRoot } = await resolveTerminalRoots(turn.workingDirectory);
+      await endTurnRuleChecks({ ...turn, evidenceRoot, endedBy: "stop", now: new Date() });
+    },
+  ).catch(() => undefined);
+}
