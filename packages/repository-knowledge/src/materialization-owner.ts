@@ -21,6 +21,61 @@ export interface LiveKnowledgeMaterializationOwner {
 export type KnowledgeMaterializationOwner =
   { state: "none" } | LiveKnowledgeMaterializationOwner | { state: "interrupted" };
 
+/**
+ * The open transaction a process runs inside: the owner started the process, such as a command of
+ * the suite that verifies the effect, and waits for it before the transaction can settle.
+ */
+export interface EnclosingKnowledgeTransaction {
+  ownerPid: number;
+  planId: string;
+}
+
+/** Carries the enclosing transaction to a process its owner starts; the CLI's entry reads it. */
+export const ENCLOSING_KNOWLEDGE_TRANSACTION_VARIABLE = "LERVO_KNOWLEDGE_TRANSACTION";
+
+export function formatEnclosingKnowledgeTransaction(value: EnclosingKnowledgeTransaction): string {
+  return `${value.ownerPid}:${value.planId}`;
+}
+
+/** Null for anything else than the form above, so a malformed value grants nothing. */
+export function parseEnclosingKnowledgeTransaction(
+  value: string | undefined,
+): EnclosingKnowledgeTransaction | null {
+  const match = /^([1-9][0-9]{0,9}):([A-Za-z0-9_]{1,128})$/u.exec(value ?? "");
+  return match === null ? null : { ownerPid: Number(match[1]), planId: match[2]! };
+}
+
+/** Whether a journal is the one its reader runs inside; a stale or foreign identity never is. */
+function encloses(
+  journal: Pick<KnowledgeMaterializationJournal, "ownerPid" | "planId">,
+  enclosing: EnclosingKnowledgeTransaction,
+): boolean {
+  return journal.ownerPid === enclosing.ownerPid && journal.planId === enclosing.planId;
+}
+
+export function runsInsideKnowledgeTransaction(
+  owner: KnowledgeMaterializationOwner,
+  enclosing: EnclosingKnowledgeTransaction | null | undefined,
+): boolean {
+  return owner.state === "live" && enclosing != null && encloses(owner, enclosing);
+}
+
+/**
+ * The open transaction this process owns, for the processes it starts inside it, or null. A journal
+ * that is gone or unreadable by the time it is read is another process's: this one's stays while it
+ * runs.
+ */
+export async function ownKnowledgeMaterializationTransaction(input: {
+  repositoryRoot: string;
+}): Promise<EnclosingKnowledgeTransaction | null> {
+  const root = resolve(input.repositoryRoot);
+  if (!(await markerPresent(root))) return null;
+  const journal = await readJournal(root).catch(() => null);
+  return journal?.ownerPid === process.pid
+    ? { ownerPid: journal.ownerPid, planId: journal.planId }
+    : null;
+}
+
 /** A journal owned by the current process is never live to itself: it cannot wait on itself. */
 export function materializationOwnerAlive(pid: number): boolean {
   if (pid === process.pid) return false;
@@ -100,13 +155,18 @@ export function knowledgeMaterializationMarkerError(
  */
 export async function assertNoKnowledgeMaterializationTransaction(input: {
   repositoryRoot: string;
-  allowedPlanId?: string;
+  /** This process's own transaction by plan, or the one its owner started this process inside. */
+  allowedPlanId?: string | EnclosingKnowledgeTransaction;
 }): Promise<void> {
   const root = resolve(input.repositoryRoot);
   if (!(await markerPresent(root))) return;
   if (input.allowedPlanId !== undefined) {
     const journal = await readJournal(root);
-    if (journal.planId === input.allowedPlanId && journal.ownerPid === process.pid) return;
+    const allowed =
+      typeof input.allowedPlanId === "string"
+        ? { ownerPid: process.pid, planId: input.allowedPlanId }
+        : input.allowedPlanId;
+    if (encloses(journal, allowed)) return;
   }
   const owner = await describeKnowledgeMaterializationOwner({ repositoryRoot: root });
   if (owner.state === "none") return;

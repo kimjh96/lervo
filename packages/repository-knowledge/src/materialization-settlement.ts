@@ -2,6 +2,8 @@ import {
   describeKnowledgeMaterializationOwner,
   knowledgeMaterializationMarkerError,
   liveKnowledgeMaterializationLabel,
+  runsInsideKnowledgeTransaction,
+  type EnclosingKnowledgeTransaction,
   type LiveKnowledgeMaterializationOwner,
 } from "./materialization-owner.js";
 import { RepositoryKnowledgeError } from "./types.js";
@@ -14,6 +16,11 @@ const MAXIMUM_OPERATION_ATTEMPTS = 32;
 
 export interface KnowledgeMaterializationSettlementOptions {
   repositoryRoot: string;
+  /**
+   * The transaction this process runs inside. Its owner waits for this process, so waiting for
+   * the owner would hold both until one of them times out.
+   */
+  enclosing?: EnclosingKnowledgeTransaction | null;
   waitMs?: number;
   pollIntervalMs?: number;
   now?: () => number;
@@ -23,13 +30,17 @@ export interface KnowledgeMaterializationSettlementOptions {
 }
 
 export interface KnowledgeMaterializationSettlement {
-  /** Waits while a live owner holds the marker and returns what remains; it never changes a marker. */
-  settle(): Promise<"none" | "interrupted">;
+  /**
+   * Waits while a live owner holds the marker and returns what remains; it never changes a marker.
+   * `enclosed` is the marker of the transaction this process runs inside, returned at once.
+   */
+  settle(): Promise<"none" | "interrupted" | "enclosed">;
   /**
    * Runs a marker-guarded operation once no live owner holds the marker. An interrupted marker
    * refuses immediately with the recovery command. When a new live owner refuses the operation,
    * by error or by a value `refusedByMarker` recognizes, the settlement waits and runs it again.
-   * Only operations that check the marker before any effect may be run here.
+   * Only operations that check the marker before any effect may be run here. Inside the enclosing
+   * transaction the operation runs once, and its refusal stands.
    */
   run<T>(operation: () => Promise<T>, refusedByMarker?: (value: T) => boolean): Promise<T>;
 }
@@ -54,10 +65,11 @@ export function createKnowledgeMaterializationSettlement(
   let deadline: number | undefined;
   let announcedPlanId: string | undefined;
 
-  async function settle(): Promise<"none" | "interrupted"> {
+  async function settle(): Promise<"none" | "interrupted" | "enclosed"> {
     for (;;) {
       const owner = await describeKnowledgeMaterializationOwner(options);
       if (owner.state !== "live") return owner.state;
+      if (runsInsideKnowledgeTransaction(owner, options.enclosing)) return "enclosed";
       const current = now();
       deadline ??= current + waitMs;
       if (current >= deadline)
@@ -78,8 +90,10 @@ export function createKnowledgeMaterializationSettlement(
     refusedByMarker?: (value: T) => boolean,
   ): Promise<T> {
     for (let attempt = 1; ; attempt += 1) {
-      if ((await settle()) === "interrupted")
+      const marker = await settle();
+      if (marker === "interrupted")
         throw knowledgeMaterializationMarkerError({ state: "interrupted" });
+      if (marker === "enclosed") return operation();
       let value: T;
       try {
         value = await operation();

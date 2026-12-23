@@ -108,8 +108,13 @@ export * from "./durable-apply.js";
 export {
   assertNoKnowledgeMaterializationTransaction,
   describeKnowledgeMaterializationOwner,
+  ENCLOSING_KNOWLEDGE_TRANSACTION_VARIABLE,
+  formatEnclosingKnowledgeTransaction,
   inspectKnowledgeMaterializationOwner,
   KNOWLEDGE_MATERIALIZATION_RECOVERY_COMMAND,
+  ownKnowledgeMaterializationTransaction,
+  parseEnclosingKnowledgeTransaction,
+  type EnclosingKnowledgeTransaction,
   type KnowledgeMaterializationOwner,
   type LiveKnowledgeMaterializationOwner,
 } from "./materialization-owner.js";
@@ -311,6 +316,7 @@ export * from "./knowledge-convergence-artifact.js";
 export {
   KNOWLEDGE_STAGE_FAILURE_EVALUATION_CONTRACT,
   KNOWLEDGE_TURN_QUANTUM_SPENT,
+  normalizedConvergenceFailure,
   reevaluatedConvergenceFailure,
   VERIFICATION_ENVIRONMENT_FAILED,
   VERIFICATION_FAILURE_CODES,
