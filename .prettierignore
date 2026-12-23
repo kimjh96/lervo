@@ -903,8 +903,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/search/0224-natural-language-grounding-quality-evaluation.md
 # sha256:b5e7d9fbe01d816ebe7f24dec72a9b2ecb0141753bf14f88fb1f2d0a90562831
 /docs/decisions/search/0225-revise-local-hybrid-for-cross-language-recall.md
-# sha256:27c191f9c477c9847648fe22940225d3e1e606717e1c4d4f3e4a68e861714f76
-/docs/decisions/search/0226-retire-local-hybrid-and-evaluate-bounded-model-fallback.md
 # sha256:a434e73752cfd17bdd6df958b2b3ae83ec4e6266202b0e831ded436cdbf336ec
 /docs/decisions/search/0238-evaluate-evidence-gap-lexical-assistance-v2.md
 # sha256:255003f1d3b6fba3fe0102c80c4981277ecffc3cee7a901ecb9446760b9ec9ed
