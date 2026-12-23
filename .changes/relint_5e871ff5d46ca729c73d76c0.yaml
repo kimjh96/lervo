@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5e871ff5d46ca729c73d76c0"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge maintenance records the commit each verification starts from, so a batch that changes only documents is verified without building the workspace."

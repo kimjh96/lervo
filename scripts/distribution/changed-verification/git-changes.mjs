@@ -1,8 +1,8 @@
 import { execFile as execFileCallback } from "node:child_process";
-import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 
 const execFile = promisify(execFileCallback);
+const VERIFICATION_BASE_REF = "refs/worktree/lervo/verification-base";
 const MAX_CHANGED_PATHS = 4096;
 const MAX_GIT_OUTPUT_BYTES = 1024 * 1024;
 
@@ -21,38 +21,32 @@ async function gitPaths(repositoryRoot, arguments_) {
 }
 
 /**
- * The commit a change is measured from. A linked worktree starts at the commit it was provisioned
- * from, the first entry of its own HEAD log: canonical integration commits its drafts before it
- * verifies them, so a comparison with HEAD would see no change at all. The primary checkout's
- * commits are the repository's own history, and only what is not committed there is the change.
+ * The commit Lervo recorded when it made this checkout or moved it, or null when it recorded none.
+ * `packages/repository-knowledge-runtime/src/verification-base.ts` writes the ref. Git keeps a
+ * `refs/worktree/` ref for one worktree only and removes it with that worktree.
  */
-async function changeBase(repositoryRoot) {
+async function recordedBase(repositoryRoot) {
   const { stdout } = await execFile(
     "git",
-    [
-      "rev-parse",
-      "--path-format=absolute",
-      "--git-dir",
-      "--git-common-dir",
-      "--git-path",
-      "logs/HEAD",
-    ],
+    ["for-each-ref", "--format=%(objectname)", VERIFICATION_BASE_REF],
     { cwd: repositoryRoot, encoding: "utf8" },
   );
-  const [gitDirectory, commonDirectory, headLog] = stdout.trimEnd().split("\n");
-  if (gitDirectory === commonDirectory) return "HEAD";
-  const provisioned = /^[0-9a-f]+ ([0-9a-f]{40,64}) /u.exec(await readFile(headLog, "utf8"));
-  if (provisioned === null) throw new Error("The worktree's HEAD log names no first commit.");
-  return provisioned[1];
+  return stdout.trim() || null;
 }
 
-export async function collectChangedRepositoryPaths(repositoryRoot) {
+/**
+ * What changed in a checkout, and the recorded commit it was measured from. Without a recorded
+ * commit the paths are what is not committed yet, and commits made since the checkout's start are
+ * unknown: a reader that would skip work must not read an empty list as no change.
+ */
+export async function observeRepositoryChange(repositoryRoot) {
+  let base;
   let trackedPaths;
   let untrackedPaths;
   try {
-    const base = await changeBase(repositoryRoot);
+    base = await recordedBase(repositoryRoot);
     [trackedPaths, untrackedPaths] = await Promise.all([
-      gitPaths(repositoryRoot, ["diff", "--name-only", "--no-renames", "-z", base]),
+      gitPaths(repositoryRoot, ["diff", "--name-only", "--no-renames", "-z", base ?? "HEAD"]),
       gitPaths(repositoryRoot, ["ls-files", "--others", "--exclude-standard", "-z"]),
     ]);
   } catch (error) {
@@ -62,5 +56,9 @@ export async function collectChangedRepositoryPaths(repositoryRoot) {
   const paths = [...new Set([...trackedPaths, ...untrackedPaths])].sort();
   if (paths.length > MAX_CHANGED_PATHS)
     throw new Error(`Changed repository path count exceeds ${MAX_CHANGED_PATHS}.`);
-  return paths;
+  return { base, paths };
+}
+
+export async function collectChangedRepositoryPaths(repositoryRoot) {
+  return (await observeRepositoryChange(repositoryRoot)).paths;
 }

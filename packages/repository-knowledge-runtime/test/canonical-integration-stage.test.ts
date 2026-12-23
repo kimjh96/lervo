@@ -7,6 +7,7 @@ import * as knowledge from "@lervo/repository-knowledge";
 import { listAssignments, listWorkspaces } from "@lervo/agent-workforce";
 import { planWorkspaceCleanup } from "@lervo/orchestrator";
 import { GitWorkspaceHostAdapter } from "@lervo/workspace-host-git";
+import { observeRepositoryChange } from "../../../scripts/distribution/changed-verification/git-changes.mjs";
 import * as workspace from "../src/canonical-workspace.js";
 import { KnowledgeConvergenceRuntimeError } from "../src/failure.js";
 import { compactConvergenceWorkspaces } from "../src/workspace-retention.js";
@@ -147,6 +148,10 @@ it(
     vi.spyOn(workspace, "sealCanonicalDrafts").mockImplementation(async (...args) => {
       const first = await seal(...args);
       expect(await seal(...args)).toEqual(first);
+      // The drafts are committed by now; a verification must still see them as the change.
+      const change = await observeRepositoryChange(first.path);
+      expect(change.base).not.toBeNull();
+      expect(change.paths).toEqual(expect.arrayContaining(args[3].map((draft) => draft.path)));
       return first;
     });
     expect(await converge()).toMatchObject({ state: "idle", outstanding: 0 });

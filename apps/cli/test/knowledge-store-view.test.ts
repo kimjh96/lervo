@@ -62,6 +62,7 @@ import {
 import { runDocumentFreshnessCycleByWriteRoute } from "../../../packages/repository-knowledge-runtime/src/freshness-write-route.js";
 import { knowledgeStoreViewOf } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-location.js";
 import { syncKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-sync.js";
+import { observeRepositoryChange } from "../../../scripts/distribution/changed-verification/git-changes.mjs";
 import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
 import { runKnowledgeProposal } from "../src/knowledge-proposal-command.js";
 import { readKnowledgeStoreViewAttention } from "../src/knowledge-store-view-attention.js";
@@ -261,6 +262,24 @@ describe("convergence under store authority", () => {
     expect(await lintKnowledgeAuthorityAgreement(location.viewRoot)).toEqual([]);
     // The base's own changes, such as the policy, are never harvested.
     expect(await harvestOnly(root, location)).toEqual({ status: "unchanged" });
+  });
+
+  it("gives a verification the view's last base, not the commit the view was made at", async () => {
+    const root = await moved();
+    const { viewRoot } = await sync(root);
+    expect(await observeRepositoryChange(viewRoot)).toEqual({
+      base: git(viewRoot, "rev-parse", "HEAD").trim(),
+      paths: [],
+    });
+    await write(root, "docs/other.md", "# Other\n\nMerged after the view was made.\n");
+    git(root, "add", "docs/other.md");
+    git(root, "commit", "--quiet", "-m", "docs: add another document");
+    await sync(root);
+    const base = git(viewRoot, "rev-parse", "HEAD").trim();
+    expect(await readFile(join(viewRoot, "docs/other.md"), "utf8")).toContain("Merged after");
+    await writeFile(join(viewRoot, "docs/guide.md"), "# Guide\n\nNormalized.\n");
+    git(viewRoot, "commit", "--quiet", "-am", "docs: normalize");
+    expect(await observeRepositoryChange(viewRoot)).toEqual({ base, paths: ["docs/guide.md"] });
   });
 
   it("stores a verified change as one proposal and one item, and proposes it only once", async () => {

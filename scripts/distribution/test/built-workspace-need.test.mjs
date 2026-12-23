@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { builtWorkspaceUnneeded } from "../changed-verification/built-workspace-need.mjs";
 
 const scripts = resolve(import.meta.dirname, "..");
+const BASE = "0".repeat(40);
 const roots = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -15,10 +16,10 @@ afterEach(() => {
 
 /**
  * A checkout with the suite's own scripts, whose `pnpm` records what it was asked and fails a
- * build. The change is left uncommitted in the primary checkout, or committed in a linked worktree
- * as canonical integration does before it verifies.
+ * build. The checkout records the base it was made from unless told not to. The change is left
+ * uncommitted, or committed in a linked worktree as canonical integration does before it verifies.
  */
-function workspace(changed, { committed = false } = {}) {
+function workspace(changed, { committed = false, recorded = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), "lervo-built-workspace-"));
   roots.push(root);
   cpSync(scripts, join(root, "scripts/distribution"), { recursive: true });
@@ -42,6 +43,7 @@ function workspace(changed, { committed = false } = {}) {
     git("worktree", "add", "--detach", linked, "HEAD");
     checkout = linked;
   }
+  if (recorded) git("update-ref", "refs/worktree/lervo/verification-base", "HEAD");
   write(changed, "after\n");
   if (committed) git("commit", "-qam", "candidate");
   const tools = mkdtempSync(join(tmpdir(), "lervo-built-workspace-tools-"));
@@ -71,11 +73,14 @@ function workspace(changed, { committed = false } = {}) {
 describe("what a change needs from a built workspace", () => {
   it("needs none for documents and Lervo state, as a normalization batch changes", () => {
     expect(
-      builtWorkspaceUnneeded([
-        "AGENTS.md",
-        "docs/architecture/data-ownership-and-failure.md",
-        ".lervo/knowledge/document-normalizations/x.yaml",
-      ]),
+      builtWorkspaceUnneeded({
+        base: BASE,
+        paths: [
+          "AGENTS.md",
+          "docs/architecture/data-ownership-and-failure.md",
+          ".lervo/knowledge/document-normalizations/x.yaml",
+        ],
+      }),
     ).toBe(true);
   });
 
@@ -89,7 +94,14 @@ describe("what a change needs from a built workspace", () => {
       "packages/skills/assets/skill.md",
       "scripts/quality/notes.md",
     ])
-      expect(builtWorkspaceUnneeded(["docs/guide.md", path]), path).toBe(false);
+      expect(builtWorkspaceUnneeded({ base: BASE, paths: ["docs/guide.md", path] }), path).toBe(
+        false,
+      );
+  });
+
+  it("needs one whenever the base is unknown, whatever the paths say", () => {
+    for (const paths of [[], ["docs/guide.md"]])
+      expect(builtWorkspaceUnneeded({ base: null, paths })).toBe(false);
   });
 
   it("builds for a code change and not for a document change", () => {
@@ -136,5 +148,15 @@ describe("what a change needs from a built workspace", () => {
       changedPathCount: 1,
     });
     expect(code(typecheck, "typecheck").stdout).toContain('"mode":"full"');
+  });
+
+  it("builds a committed change whose base was not recorded", () => {
+    const unrecorded = workspace("packages/core/src/index.ts", {
+      committed: true,
+      recorded: false,
+    });
+    const prepared = unrecorded("prepare-isolated-verification-workspace.mjs");
+    expect(prepared.code).not.toBe(0);
+    expect(prepared.stdout).toContain("asked-pnpm build");
   });
 });

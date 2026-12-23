@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { lstatSync } from "node:fs";
 
 import { builtWorkspaceUnneeded } from "./changed-verification/built-workspace-need.mjs";
-import { collectChangedRepositoryPaths } from "./changed-verification/git-changes.mjs";
+import { observeRepositoryChange } from "./changed-verification/git-changes.mjs";
 import {
   archiveVerificationBuild,
   recordVerificationBuild,
@@ -24,7 +24,7 @@ const run = (label, args, timeout) => {
   }
 };
 if (gitMetadata.isFile()) run("install", ["install", "--frozen-lockfile", "--offline"], 300_000);
-if (builtWorkspaceUnneeded(await collectChangedRepositoryPaths("."))) {
+if (builtWorkspaceUnneeded(await observeRepositoryChange("."))) {
   console.log("Isolated verification build skipped: no later command reads it for this change.");
 } else {
   prepareBuild();

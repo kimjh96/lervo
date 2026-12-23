@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { builtWorkspaceUnneeded } from "./changed-verification/built-workspace-need.mjs";
-import { collectChangedRepositoryPaths } from "./changed-verification/git-changes.mjs";
+import { observeRepositoryChange } from "./changed-verification/git-changes.mjs";
 import { createChangedRuntimeVerificationPlanV8 } from "./changed-verification/verification-plan-v8.mjs";
 
 const shard = process.argv.length === 3 ? /^([1-4])\/4$/u.exec(process.argv[2]) : null;
@@ -12,9 +12,9 @@ if (shard === null) {
 }
 
 const repositoryRoot = resolve(import.meta.dirname, "../..");
-const changedPaths = await collectChangedRepositoryPaths(repositoryRoot);
-const plan = createChangedRuntimeVerificationPlanV8(changedPaths, Number(shard[1]));
-const unaffected = builtWorkspaceUnneeded(changedPaths);
+const change = await observeRepositoryChange(repositoryRoot);
+const plan = createChangedRuntimeVerificationPlanV8(change.paths, Number(shard[1]));
+const unaffected = builtWorkspaceUnneeded(change);
 const displayedTriggers = plan.escalationTriggers.slice(0, 32);
 
 process.stdout.write(

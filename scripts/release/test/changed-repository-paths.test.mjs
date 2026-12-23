@@ -6,7 +6,10 @@ import { promisify } from "node:util";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { collectChangedRepositoryPaths } from "../../distribution/changed-verification/git-changes.mjs";
+import {
+  collectChangedRepositoryPaths,
+  observeRepositoryChange,
+} from "../../distribution/changed-verification/git-changes.mjs";
 
 const execFile = promisify(execFileCallback);
 const roots = [];
@@ -32,6 +35,15 @@ async function repositoryFixture() {
   return root;
 }
 
+async function linkedWorktree(root) {
+  const path = resolve(root, "candidate");
+  await git(root, "worktree", "add", "--detach", path, "HEAD");
+  return path;
+}
+
+const record = (root, commit) =>
+  git(root, "update-ref", "refs/worktree/lervo/verification-base", commit);
+
 describe("changed repository path observation", () => {
   it("collects modified, staged, and untracked paths without newline ambiguity", async () => {
     const root = await repositoryFixture();
@@ -52,10 +64,10 @@ describe("changed repository path observation", () => {
     await expect(collectChangedRepositoryPaths(root)).resolves.toEqual([]);
   });
 
-  it("counts what a linked worktree committed since it was provisioned", async () => {
+  it("counts what a checkout committed since its recorded base", async () => {
     const root = await repositoryFixture();
-    const candidate = resolve(root, "candidate");
-    await git(root, "worktree", "add", "--detach", candidate, "HEAD");
+    const candidate = await linkedWorktree(root);
+    await record(candidate, "HEAD");
     await expect(collectChangedRepositoryPaths(candidate)).resolves.toEqual([]);
 
     await writeFile(resolve(candidate, "tracked/base.ts"), "export const base = 2;\n");
@@ -67,24 +79,26 @@ describe("changed repository path observation", () => {
     ]);
   });
 
-  it("counts a commit a linked worktree fast-forwarded to", async () => {
+  it("counts only what follows the last recorded base of a worktree that moved", async () => {
     const root = await repositoryFixture();
-    const candidate = resolve(root, "candidate");
-    await git(root, "worktree", "add", "--detach", candidate, "HEAD");
+    const view = await linkedWorktree(root);
+    await record(view, "HEAD");
     await writeFile(resolve(root, "tracked/base.ts"), "export const base = 2;\n");
-    await git(root, "commit", "-am", "test: commit a source");
-    await git(candidate, "merge", "--ff-only", "main");
-    await expect(collectChangedRepositoryPaths(candidate)).resolves.toEqual(["tracked/base.ts"]);
+    await git(root, "commit", "-am", "test: commit elsewhere");
+    await git(view, "checkout", "--detach", "--force", "main");
+    await record(view, "main");
+    await writeFile(resolve(view, "tracked/document.md"), "changed\n");
+    await expect(collectChangedRepositoryPaths(view)).resolves.toEqual(["tracked/document.md"]);
   });
 
-  it("fails instead of seeing no change when a linked worktree's first commit is unknown", async () => {
+  it("says when no base was recorded, so an empty list is not read as no change", async () => {
     const root = await repositoryFixture();
-    const candidate = resolve(root, "candidate");
-    await git(root, "worktree", "add", "--detach", candidate, "HEAD");
-    await writeFile(resolve(root, ".git/worktrees/candidate/logs/HEAD"), "");
-    await expect(collectChangedRepositoryPaths(candidate)).rejects.toThrow(
-      "Changed repository paths could not be observed from Git.",
-    );
+    const candidate = await linkedWorktree(root);
+    // Another worktree's record is not this one's.
+    await record(root, "HEAD");
+    await writeFile(resolve(candidate, "tracked/base.ts"), "export const base = 2;\n");
+    await git(candidate, "commit", "-am", "test: commit a candidate");
+    await expect(observeRepositoryChange(candidate)).resolves.toEqual({ base: null, paths: [] });
   });
 
   it("preserves a typed failure when the target is not a Git repository", async () => {

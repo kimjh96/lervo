@@ -68,18 +68,25 @@ Decision date: 2026-12-24.
 
 **Cause.** Normalization and canonical integration change only documents and Lervo state, yet each verification paid for code it could not affect. On 2026-12-23 at 15:11Z this repository's first applied batch of three documents took 950 seconds to verify. The build took 492 seconds, because the build-input digest is new after every merge of code. The four test shards took 446 seconds, and each walked the module graph to report `No test files found`. The documentation check, the one command that read the batch, took 12 seconds. The seven verifications that failed at the documentation check that day first spent between 1 and 378 seconds on preparation. In the 97 minutes to 15:51Z the resident applied that one batch, and the pending normalization debt went from 1,367 to 1,366 because new documents arrived.
 
-**Rule.** `scripts/distribution/changed-verification/built-workspace-need.mjs` decides once whether a change can reach anything that runs built or compiled code. It needs no built workspace only when both hold:
+**Rule.** `scripts/distribution/changed-verification/built-workspace-need.mjs` decides once whether a change can reach anything that runs built or compiled code. It needs no built workspace only when all three hold:
 
+- The commit the checkout started from is recorded, so the list of changed paths is complete.
 - `static-verification-plan.mjs` says the change cannot alter lint or type checking.
 - `verification-plan.mjs` ([ADR-0352](0352-escalate-opaque-runtime-changes.md)) names no escalation. Markdown inside a package, an app, or `scripts/` still builds and runs every test.
 
 `scripts/distribution/prepare-isolated-verification-workspace.mjs` then installs dependencies and stops. `scripts/distribution/run-changed-runtime-verification-v8.mjs` prints its summary with mode `unaffected` and starts no Vitest.
 
-**What counts as the change.** `scripts/distribution/changed-verification/git-changes.mjs` compares the files with the commit the checkout started from. Canonical integration commits its drafts before it verifies them, so a comparison with `HEAD` would find nothing changed and skip the build whatever the commit holds. A linked worktree therefore compares with the first commit in its own `HEAD` log, the one it was provisioned from, and fails when that log names none. Lint, type checking, and the test shards read the same list, so they now check committed code too. The primary checkout still compares with `HEAD`: its commits are the repository's history, not the change. An empty list then means that nothing differs from that starting commit.
+**What counts as the change.** The stage that verifies has already committed: canonical integration commits its drafts first, so a comparison with `HEAD` finds nothing changed whatever the commit holds. The starting commit cannot be read back from the checkout either. The convergence view of the knowledge store is one linked worktree that moves with every base, and its `HEAD` log starts at a commit weeks old. So the code that makes or moves a checkout records it: `packages/repository-knowledge-runtime/src/verification-base.ts` writes the commit to `refs/worktree/lervo/verification-base`, a ref Git keeps for that worktree alone and removes with it.
+
+- `packages/repository-knowledge-runtime/src/canonical-workspace.ts` records the provisioned base of a worker or integrator workspace.
+- `packages/repository-knowledge-runtime/src/knowledge-store-view-sync.ts` records the view's new base before it registers it.
+- `scripts/distribution/changed-verification/git-changes.mjs` compares the files with the recorded commit. Lint, type checking, and the test shards read the same list, so in these checkouts they now check committed code too.
+
+**When no base is recorded.** A primary checkout, an agent's own worktree, and a checkout made by an earlier CLI have none. The list is then what is not committed yet, as before, and the build and the test shards always run, because commits made there are unknown. The saving therefore starts with a CLI release that records the base. A recorded commit that Git cannot read fails the verification.
 
 **What stays the same.** The suite, its hash, and the documentation check do not change, and `docs:check` runs from sources in a workspace that was never built. A test that reads a document through the filesystem was not selected before either; the pull request's checks run it.
 
-**Limits.** This removes the cost per batch. It changes neither how many documents a batch may hold nor what counts as pending. A merge between two stages still restarts the obligation at assessment. The effect on the installed backlog is measured after the merge.
+**Limits.** This removes the cost per batch. It changes neither how many documents a batch may hold nor what counts as pending. A merge between two stages still restarts the obligation at assessment. The effect on the installed backlog is measured after a release with this change is installed.
 
 ## References
 
