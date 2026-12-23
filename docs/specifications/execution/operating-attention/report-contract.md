@@ -172,7 +172,7 @@ cannot grant those effects. Other failures do not establish owner authority. The
 
 ## In the application
 
-`attention.read` answers what only a person can solve, for the ADE's sidebar footer ([patterns](../product-surfaces/ade-design-patterns.md), "Sidebar footer notices"). It takes `projectId`, reads only, and runs only the checks whose items can need the user, so its cost does not follow the whole report's. Attribution still decides whether an item needs the user.
+`attention.read` answers what only a person can solve, for the ADE's sidebar footer ([patterns](../product-surfaces/ade-design-patterns.md), "Sidebar footer notices"). It takes `projectId`, reads only, and runs only the checks whose items can need the user, so its cost does not follow the whole report's. Attribution still decides whether an item needs the user. `apps/cli/src/owner-attention-read.ts` answers it, and `owner-attention-read.test.ts` tests it.
 
 - **Checks.** `git_index_lock_stale`, `agent_memory_unattributed`, `launch_records_set_aside`, `workspace_worktree_foreign`, `cli_resident_stale`, `session_block_unsupported`, `turn_judgments_unreadable`, `denial_effects_unaudited`, `conversation_cleanup_degraded`, `work_records_unavailable` with `work_ledger_fold_unkept`, and `knowledge_convergence_owner`. A new kind that can need the user joins them in the same change.
 - **Left out.** `work_for_owner`, which its conversation shows, and the `cli_resident_stale` of `application_serve`, which the ADE offers to restart as "Lervo updated". Of `launch_records_set_aside`, a file Lervo kept, since it went on by itself: only a folder that cannot be listed needs a person.
