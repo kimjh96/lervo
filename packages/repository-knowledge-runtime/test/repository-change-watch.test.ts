@@ -183,7 +183,7 @@ const expectBranchUpdateNotifies = (notify: ReturnType<typeof vi.fn>, main: stri
     { timeout: 10_000 },
   );
 
-const churnRepository = async (options: { watchMode?: "recursive" }) => {
+const churnRepository = async () => {
   const root = await temporaryDirectory("lervo-watch-");
   let stop: (() => void) | undefined;
   try {
@@ -193,9 +193,7 @@ const churnRepository = async (options: { watchMode?: "recursive" }) => {
     await writeFile(join(root, "source/nested/file.ts"), "first");
     const notify = vi.fn();
     resetRecords();
-    stop = await watchRepositoryChanges(root, notify, notify, {
-      ...options,
-    });
+    stop = await watchRepositoryChanges(root, notify, notify);
     await expectNotified(notify, join(root, "source/nested/file.ts"));
     expect(opened).toEqual([{ directory: root, recursive: true }]);
     // Each of these refreshed or reopened per-directory watches before; on macOS every reopen
@@ -246,15 +244,12 @@ it("selects recursive watching only where per-directory handles leak or are unne
   expect(defaultRepositoryChangeWatchMode("linux")).toBe("directories");
 });
 
-it("keeps one recursive handle per repository while directories churn", async () => {
-  await churnRepository({ watchMode: "recursive" });
-}, 30_000);
-
-it.runIf(process.platform === "darwin" || process.platform === "win32")(
-  "keeps one handle per repository by default on this host",
-  async () => {
-    await churnRepository({});
-  },
+// Only hosts whose default is recursive have a native recursive watch. Elsewhere Node emulates it
+// with one watch per directory, and Node 22 ends that watch with `scandir ENOENT` when a directory
+// is removed between its event and its read, so churn there tests a mode the product never selects.
+it.runIf(defaultRepositoryChangeWatchMode(process.platform) === "recursive")(
+  "keeps one recursive handle per repository by default while directories churn",
+  churnRepository,
   30_000,
 );
 
