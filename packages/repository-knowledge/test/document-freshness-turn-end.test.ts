@@ -417,6 +417,19 @@ describe("ADR-0716 turn end", () => {
     expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toHaveLength(2);
   });
 
+  it("keeps the misses of one turn in two checkouts, and one for each however often it is tried", async () => {
+    const repo = await repository(living);
+    for (const checkoutDigest of ["sha256:left", "sha256:ended", "sha256:ended"])
+      await recordDocumentFreshnessUncheckedChange(repo.root, {
+        enforcementPoint: "turn_end",
+        changeDigest: "sha256:turn",
+        reasonCode: "deadline_exceeded",
+        occurredAt: now.toISOString(),
+        checkoutDigest,
+      });
+    expect(await readDocumentFreshnessUncheckedChanges(repo.root)).toHaveLength(2);
+  });
+
   it("keeps the misses of two turns that started at one revision", async () => {
     const repo = await repository(living);
     for (const changeDigest of ["sha256:one", "sha256:two"])

@@ -15,8 +15,13 @@ import {
   type DocumentFreshnessTurnEnd,
 } from "@lervo/repository-knowledge";
 
-import { changeIn, foundCheckouts, type TurnCheckout } from "./terminal-freshness-turn-change.js";
-import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import {
+  changeIn,
+  foundCheckouts,
+  type TurnCheckout,
+  type UntoldChange,
+} from "./terminal-freshness-turn-change.js";
+import { TerminalHookFailure, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { repositoryCheckouts } from "./terminal-turn-checkouts.js";
 
@@ -48,69 +53,120 @@ interface CheckedCheckout {
   result: DocumentFreshnessTurnEnd;
 }
 
-/** The turn's check in each checkout it changed; empty when it changed nothing. */
+/** `performance.now()` at the two bounds of a turn's check; the declaration's has neither. */
+interface TurnCheckBounds {
+  /** Where each step stops itself. */
+  core?: number;
+  /** Where the hook stops waiting for a step that did not. */
+  hook?: number;
+}
+
+/** Waits for `work` no longer than the hook does; `passed` answers for work it stopped waiting for. */
+async function withinHookBound<T>(
+  hook: number | undefined,
+  work: () => Promise<T>,
+  passed: () => Promise<T>,
+): Promise<T> {
+  if (hook === undefined) return work();
+  try {
+    return await withinTerminalDeadline(hook, "turn_freshness", work);
+  } catch (error) {
+    if (error instanceof TerminalHookFailure) return passed();
+    throw error;
+  }
+}
+
+/**
+ * The turn's check in each checkout it changed; empty when it changed nothing. The checkouts are
+ * checked side by side and each comes back with its own result, so one whose Git fails or hangs
+ * takes neither the other's time nor its findings.
+ */
 async function checkTurn(input: TurnCheckInput): Promise<CheckedCheckout[]> {
   // The declaration check records nothing and waits for its answer, so only a recording one is bound.
-  const deadlineAt = input.record ? performance.now() + TURN_END_CORE_MS : undefined;
-  let roots: TerminalRoots;
-  try {
-    roots = await resolveTerminalRoots(input.workingDirectory);
-  } catch {
-    return [];
-  }
-  const checkouts = await foundCheckouts(roots.executionRoot, input.observationId, deadlineAt);
-  if (typeof checkouts === "string")
-    return [
-      { left: null, result: await unchecked(roots, input, checkouts, "prepared_snapshot", null) },
-    ];
-  const checked: CheckedCheckout[] = [];
-  for (const checkout of checkouts) {
-    const change = await changeIn(checkout, input.turnStartedAt, deadlineAt);
-    if (change === null) continue;
-    const result =
-      typeof change === "string"
-        ? await unchecked(roots, input, change, "turn_change", checkout)
-        : await checkDocumentFreshnessAtTurnEnd({
-            root: checkout.root,
-            stateRoot: roots.evidenceRoot,
-            change,
-            turnStartedAt: input.turnStartedAt,
-            sessionDigest: input.sessionDigest,
-            checkoutDigest: documentFreshnessCheckoutDigest(checkout.root),
-            workId: null,
-            now: input.now,
-            record: input.record,
-            ...(deadlineAt === undefined ? {} : { deadlineAt }),
-          });
-    checked.push({ left: checkout.left ? checkout.root : null, result });
-  }
-  return checked;
+  const startedAt = performance.now();
+  const bounds: TurnCheckBounds = input.record
+    ? { core: startedAt + TURN_END_CORE_MS, hook: startedAt + TURN_END_FRESHNESS_MS }
+    : {};
+  const roots = await resolveTerminalRoots(input.workingDirectory).catch(() => null);
+  if (roots === null) return [{ left: null, result: uncheckedTurn("store_unavailable") }];
+  const missed = async (...miss: [UntoldChange, "prepared_snapshot" | "hook_bound"]) => [
+    { left: null, result: await unchecked(roots, input, ...miss, null) },
+  ];
+  const checkouts = await withinHookBound(
+    bounds.hook,
+    () => foundCheckouts(roots.executionRoot, input.observationId, bounds.core),
+    () => Promise.resolve(null),
+  );
+  if (checkouts === null) return missed("deadline_exceeded", "hook_bound");
+  if (typeof checkouts === "string") return missed(checkouts, "prepared_snapshot");
+  const checked = await Promise.all(
+    checkouts.map(async (checkout) => {
+      const result = await withinHookBound(
+        bounds.hook,
+        () => checkCheckout(roots, input, checkout, bounds.core),
+        // The core stops recording at its own bound, so a late result writes nothing.
+        () => unchecked(roots, input, "deadline_exceeded", "hook_bound", checkout),
+      );
+      return result === null ? [] : [{ left: checkout.left ? checkout.root : null, result }];
+    }),
+  );
+  return checked.flat();
+}
+
+/** The turn's check in one checkout; null when the turn changed nothing there. */
+async function checkCheckout(
+  roots: TerminalRoots,
+  input: TurnCheckInput,
+  checkout: TurnCheckout,
+  deadlineAt: number | undefined,
+): Promise<DocumentFreshnessTurnEnd | null> {
+  const change = await changeIn(checkout, input.turnStartedAt, deadlineAt);
+  if (change === null) return null;
+  if (typeof change === "string") return unchecked(roots, input, change, "turn_change", checkout);
+  return checkDocumentFreshnessAtTurnEnd({
+    root: checkout.root,
+    stateRoot: roots.evidenceRoot,
+    change,
+    turnStartedAt: input.turnStartedAt,
+    sessionDigest: input.sessionDigest,
+    checkoutDigest: documentFreshnessCheckoutDigest(checkout.root),
+    workId: null,
+    now: input.now,
+    record: input.record,
+    ...(deadlineAt === undefined ? {} : { deadlineAt }),
+  });
+}
+
+/** What a check that could not run answers. */
+function uncheckedTurn(reasonCode: UntoldChange): DocumentFreshnessTurnEnd {
+  return {
+    status: "unchecked",
+    reasonCode,
+    notice: documentFreshnessUncheckedNotice("this turn", reasonCode),
+  };
 }
 
 /** A turn end that could not run, recorded for the resident when the check records. */
 async function unchecked(
   roots: { evidenceRoot: string },
   input: { observationId: string; now: Date; record: boolean },
-  reasonCode: "store_unavailable" | "deadline_exceeded",
+  reasonCode: UntoldChange,
   failedStep: "prepared_snapshot" | "turn_change" | "hook_bound",
-  /** The checkout it could not read, so the two of a moved turn stay apart; null for the turn. */
+  /** The checkout it could not check, so the two of a moved turn stay apart; null for the turn. */
   checkout: TurnCheckout | null,
 ): Promise<DocumentFreshnessTurnEnd> {
   if (input.record)
     await recordDocumentFreshnessUncheckedChange(roots.evidenceRoot, {
       enforcementPoint: "turn_end",
-      changeDigest: sha256(
-        ["turn", input.observationId, ...(checkout?.left ? [checkout.root] : [])].join("\0"),
-      ),
+      changeDigest: sha256(["turn", input.observationId].join("\0")),
       reasonCode,
       occurredAt: input.now.toISOString(),
       failedStep,
+      ...(checkout === null
+        ? {}
+        : { checkoutDigest: documentFreshnessCheckoutDigest(checkout.root) }),
     }).catch(() => undefined);
-  return {
-    status: "unchecked",
-    reasonCode,
-    notice: documentFreshnessUncheckedNotice("this turn", reasonCode),
-  };
+  return uncheckedTurn(reasonCode);
 }
 
 /**
@@ -125,16 +181,10 @@ export async function freshnessBlockAtStop(input: {
   turnStartedAt: Date;
   now: Date;
 }): Promise<string | null> {
-  const record = { ...input, sessionDigest: sha256(input.providerSessionId), record: true };
-  const checked = await withinTerminalDeadline(
-    performance.now() + TURN_END_FRESHNESS_MS,
-    "turn_freshness",
-    () => checkTurn(record),
-  ).catch(async () => {
-    // The core stops recording at its own bound, so a late result writes nothing.
-    const roots = await resolveTerminalRoots(input.workingDirectory).catch(() => null);
-    if (roots !== null) await unchecked(roots, record, "deadline_exceeded", "hook_bound", null);
-    return [];
+  const checked = await checkTurn({
+    ...input,
+    sessionDigest: sha256(input.providerSessionId),
+    record: true,
   });
   const blocks = checked.flatMap(({ left, result }) => {
     if (result.status === "unchecked" || result.blockReason === null) return [];
@@ -180,7 +230,7 @@ export async function settleFreshnessAtReenteredStop(input: {
 
 /**
  * The living documents the turn's change leaves open, for the declaration; nothing is recorded.
- * A check that cannot run names none, and the reason says why.
+ * A checkout that cannot be checked names none, and `unchecked` says why, one line for each.
  */
 export async function freshnessOpenAtDeclaration(input: {
   workingDirectory: string;
@@ -188,12 +238,13 @@ export async function freshnessOpenAtDeclaration(input: {
   turnStartedAt: Date;
   now: Date;
 }): Promise<{ documents: string[]; unchecked: string | null }> {
-  const checked = await checkTurn({ ...input, sessionDigest: "", record: false }).catch(() => []);
-  const open = { documents: [] as string[], unchecked: null as string | null };
-  for (const { left, result } of checked)
-    if (result.status === "unchecked") open.unchecked ??= result.notice;
+  const documents: string[] = [];
+  const unchecked: string[] = [];
+  for (const { left, result } of await checkTurn({ ...input, sessionDigest: "", record: false }))
+    if (result.status === "unchecked")
+      unchecked.push(left === null ? result.notice : `In ${left}: ${result.notice}`);
     else
-      open.documents.push(
+      documents.push(
         ...result.suspicions
           .filter(documentFreshnessSuspicionActionable)
           // As `confirm` takes it from the checkout the turn is in now.
@@ -201,7 +252,7 @@ export async function freshnessOpenAtDeclaration(input: {
             left === null ? item.documentPath : `${item.documentPath} --root ${left}`,
           ),
       );
-  return open;
+  return { documents, unchecked: unchecked.length === 0 ? null : unchecked.join("\n") };
 }
 
 /**
@@ -214,7 +265,7 @@ export async function freshnessConfirmationTurn(input: {
   workingDirectory: string;
   observationId: string;
   turnStartedAt: Date;
-}): Promise<DocumentFreshnessConfirmationTurn | "store_unavailable" | "deadline_exceeded" | null> {
+}): Promise<DocumentFreshnessConfirmationTurn | UntoldChange | null> {
   const roots = await resolveTerminalRoots(input.workingDirectory).catch(() => null);
   if (roots === null) return "store_unavailable";
   const checkouts = await foundCheckouts(roots.executionRoot, input.observationId, undefined);

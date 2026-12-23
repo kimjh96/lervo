@@ -235,7 +235,8 @@ async function lookUpTurnEnd(
  * current bytes, is settled. With `record`, the turn end records one set with every commit the
  * turn created, even when it finds nothing, so the resident never checks them again, and settles
  * the open entries this checkout left earlier for the documents the turn updated. Without it (the declaration
- * check), nothing is written. A web it cannot refresh is unchecked, never passed.
+ * check), nothing is written. A web it cannot refresh is unchecked, never passed, and so is a step
+ * that fails: it comes back as a result, so a caller with a second checkout keeps that one's.
  */
 export async function checkDocumentFreshnessAtTurnEnd(input: {
   /** The checkout the turn worked in. */
@@ -277,6 +278,7 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
         occurredAt: input.now.toISOString(),
         baseRevision: change.baseRevision,
         failedStep: step,
+        checkoutDigest: input.checkoutDigest,
       }).catch(() => undefined);
     return {
       status: "unchecked" as const,
@@ -290,8 +292,9 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
     // Nothing is recorded past the bound: the caller stopped waiting, and the turn never saw it.
     enter("record");
   } catch (error) {
-    if (error instanceof WorkDeadlineExceededError) return unchecked("deadline_exceeded");
-    throw error;
+    return unchecked(
+      error instanceof WorkDeadlineExceededError ? "deadline_exceeded" : "check_failed",
+    );
   }
   if ("reasonCode" in found) return unchecked(found.reasonCode);
   const { suspicions, blockReason, summary, authored } = found;
