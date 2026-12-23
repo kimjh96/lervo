@@ -130,6 +130,26 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(again.err()).toContain("has no open freshness suspicion");
   });
 
+  it("says it is unknown what is suspect when the recorded suspicions cannot be read", async () => {
+    const root = await stagedCodeChange();
+    await runKnowledgeGate(["--action", "commit"], io(root).io, environment);
+    await writeFile(
+      resolve(root, ".lervo/state/knowledge/freshness-suspicions/sets.json"),
+      '{"schemaVersion":',
+    );
+    const listed = io(root);
+    expect(await runKnowledgeFreshness(["suspects"], listed.io)).toBe(1);
+    expect(listed.out()).toBe("");
+    expect(listed.err()).toContain("[freshness_suspicions_unreadable]");
+    const confirmed = io(root);
+    expect(
+      await runKnowledgeFreshness(["confirm", "docs/architecture/system.md"], confirmed.io),
+    ).toBe(1);
+    expect(confirmed.err()).toContain(
+      "[freshness_suspicions_unreadable] Lervo could not read the recorded suspicions, so it is unknown whether docs/architecture/system.md is suspect.",
+    );
+  });
+
   it("names its decision before it prints the documents, which the suspicion set keeps either way", async () => {
     // The hook acts on a named decision at its deadline, so a notice printed after that is not
     // shown at the commit; the documents stay suspect in the store for `suspects` to list.
