@@ -82,7 +82,7 @@ export type KnowledgeWorkerCycleOutcome =
       freshness?: DocumentFreshnessCycleResult;
       /**
        * Every third cycle's step before the other stages, which applies nothing; absent on the
-       * others. It is kept apart from `freshness`: while a backlog held convergence open, each
+       * others and when it did not finish. It is kept apart from `freshness`: while a backlog held convergence open, each
        * line said only `yielded`, although preparation had checked the repository.
        */
       freshnessPreparation?: DocumentFreshnessCycleResult;

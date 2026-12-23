@@ -69,10 +69,12 @@ import { convergenceStageAdmitted } from "./stage-admission-wait.js";
 export async function runAutonomousKnowledgeWorker(
   input: KnowledgeWorkerCycleInput,
 ): Promise<KnowledgeWorkerCycleOutcome> {
+  // Held outside the cycle, so a stage an upgrade abandons does not take the result with it.
+  const kept: KeptPreparation = {};
   try {
-    return await withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input));
+    return await withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input, kept));
   } catch (error) {
-    if (isUpgradePreemption(error)) return yieldedToUpgrade;
+    if (isUpgradePreemption(error)) return { ...yieldedToUpgrade, ...kept };
     throw error;
   }
 }
@@ -197,8 +199,17 @@ function stagesPerTurn(
   );
 }
 
+/**
+ * What this cycle's freshness preparation found, once it finished. Every outcome after it carries
+ * this; a cycle that a later stage fails has no outcome, only its error.
+ */
+interface KeptPreparation {
+  freshnessPreparation?: DocumentFreshnessCycleResult;
+}
+
 async function runKnowledgeWorkerCycle(
   input: KnowledgeWorkerCycleInput,
+  kept: KeptPreparation,
 ): Promise<KnowledgeWorkerCycleOutcome> {
   const root = input.storage.paths.repositoryRoot;
   // ADR-0561: the owner's repository hold stops every effect of the resident here. Nothing is
@@ -281,8 +292,6 @@ async function runKnowledgeWorkerCycle(
     now: () => new Date(),
     providerQuantum: context.providerQuantum!,
   };
-  // However the cycle ends after preparation, its result says what preparation found.
-  const kept: { freshnessPreparation?: DocumentFreshnessCycleResult } = {};
   const result = await withRepositoryKnowledgeWorkerLock(root, async () => {
     const transaction = await materializationTransactionState(root);
     if (transaction === "busy") return MATERIALIZATION_BUSY;
