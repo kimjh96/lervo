@@ -192,9 +192,7 @@ impl Successor {
         occupied: impl FnOnce() -> bool,
         diagnostics: &Diagnostics,
     ) -> Option<PathBuf> {
-        if self.handover.is_none() {
-            return None;
-        }
+        self.handover.as_ref()?;
         let installed = stamp(&self.executable);
         let replaced = |found: &Found| Some(&found.stamp) != installed.as_ref();
         if self.found.as_ref().is_some_and(replaced) {
