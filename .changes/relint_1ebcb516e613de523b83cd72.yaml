@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1ebcb516e613de523b83cd72"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A start holds deliveries again when an earlier start could not read some of a project's old answers, so an agent never gets work before those answers are moved."
