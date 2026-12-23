@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f343d8b8eec5b278b053844f"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "When Lervo cannot read the checkout right after a compaction, the next tool call still brings the owner rules for editing, and the rules for the files written follow at the next look."

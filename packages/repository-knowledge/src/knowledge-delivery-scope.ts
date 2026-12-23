@@ -30,7 +30,8 @@ export type KnowledgeDeliveryTrigger =
    * written.
    */
   | { kind: "write"; paths: readonly string[]; possible?: true }
-  | { kind: "written"; paths: readonly string[] }
+  /** `unseen`: the look at the checkout failed, so other files may have been written as well. */
+  | { kind: "written"; paths: readonly string[]; unseen?: true }
   | { kind: "action"; action: KnowledgeConsequentialAction };
 
 /** Who is acting, when known. Unknown never excludes a rule: a missed rule costs more. */

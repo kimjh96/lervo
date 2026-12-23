@@ -143,6 +143,31 @@ describe("health projection from recorded sources", () => {
     },
   );
 
+  it("calls an empty queue partial only while a due cycle has not scanned the repository", () => {
+    const input = sources();
+    const measure = (state: "idle" | "running" | "busy", scanMinutes: number) => {
+      input.resident!.state = state;
+      input.maintenance!.scannedAt = new Date(
+        healthNow.getTime() - scanMinutes * 60_000,
+      ).toISOString();
+      return projectRepositoryHealth(input).measures.convergence;
+    };
+    for (const state of ["running", "busy"] as const) {
+      expect(measure(state, 20)).toMatchObject({ status: "within_target", coverage: "complete" });
+      expect(measure(state, 21)).toMatchObject({
+        status: "within_target",
+        coverage: "partial",
+        reason: "repository_scan_pending",
+        value: { state: "idle" },
+      });
+    }
+    // An idle resident has nothing to look at, however long ago it last scanned.
+    expect(measure("idle", 600)).toMatchObject({ status: "within_target", coverage: "complete" });
+    // A stop the queue holds stays a stop, whatever the age of the scan.
+    input.maintenance!.status.state = "attention_required";
+    expect(measure("running", 600)).toMatchObject({ status: "gap", coverage: "complete" });
+  });
+
   it("counts held freshness and capture as Lervo debt and marks missing sources partial", () => {
     const input = sources();
     input.attention = createOperatingAttentionReport({
@@ -545,6 +570,11 @@ describe("health projection from recorded sources", () => {
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).not.toContain(
       "canon-named",
     );
+    // A turn with a checkout Lervo could not read shows even when no named path changed.
+    const untold = { ...input, governance: { ...input.governance, untoldTurnCount: 2 } };
+    expect(formatRepositoryHealth(projectRepositoryHealth(untold), healthNow)).toContain(
+      "; 2 turns with changes Lervo could not read",
+    );
     // ADR-0862: the named share shows only when a recorded turn counted code paths.
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).not.toContain(
       "changed code paths named by canon",
@@ -578,6 +608,7 @@ describe("health projection from recorded sources", () => {
       governedTurnCount: 4,
       missedTurnCount: 3,
       missedUnknownTurnCount: 1,
+      untoldTurnCount: 2,
     };
     const projection = projectRepositoryHealth(input);
     expect(validHealthProjection(projection)).toBe(true);

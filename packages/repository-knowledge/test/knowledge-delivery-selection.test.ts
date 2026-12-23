@@ -206,6 +206,12 @@ describe("delivery scope", () => {
     const next = select([edit, here, elsewhere], written, first.session);
     expect(next).toMatchObject({ decision: "context", loadedRuleIds: [edit.ruleId] });
     expect(select([edit, here, elsewhere], written, next.session).decision).toBe("none");
+    // A failed look is told whether or not a written file is known (ADR-0908).
+    expect(first.text).not.toContain("could not see");
+    const partly = select([edit], { kind: "written", paths: ["README.md"], unseen: true });
+    expect(partly.text).toContain("wrote (README.md). Lervo could not see whether");
+    const blind = select([edit], { kind: "written", paths: [], unseen: true });
+    expect(blind.text).toContain("Lervo could not see which files");
   });
 
   it("selects by trigger: session start takes every rule that applies to every action", () => {

@@ -185,7 +185,8 @@ export function selectKnowledgeDelivery(input: {
   const { full, titles, wide, tooLong, alreadyDelivered, remaining } = deliveryCandidates(input);
 
   const parts = [input.header];
-  if (trigger.kind === "written" && full.length > 0) parts.push(writtenFilesLine(trigger.paths));
+  if (trigger.kind === "written" && full.length > 0)
+    parts.push(writtenFilesLine(trigger.paths, trigger.unseen === true));
   const loaded: Candidate[] = [];
   const shown: Candidate[] = [];
   const omitted: Candidate[] = [];

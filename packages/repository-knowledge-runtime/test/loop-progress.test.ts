@@ -1,0 +1,173 @@
+import type { ProjectStorage } from "@lervo/project-storage";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
+import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
+import { startAutonomousKnowledgeWorker } from "../src/loop.js";
+import { runAutonomousKnowledgeWorker } from "../src/worker.js";
+
+// Only the loop's own order and timers are under test, so every effect it calls is a fake and no
+// real file, socket or Git call runs beside the fake clock.
+vi.mock("../src/worker.js", () => ({ runAutonomousKnowledgeWorker: vi.fn() }));
+vi.mock("../src/resident-cycle.js", async (original) => ({
+  ...(await original<typeof import("../src/resident-cycle.js")>()),
+  runResidentCycle: vi.fn(async (input: { runFull(): Promise<unknown> }) => ({
+    state: {
+      schemaVersion: 1,
+      fingerprint: null,
+      lastCycleAt: new Date().toISOString(),
+      lastResult: "waiting",
+      idleStreak: 1,
+    },
+    earliestAvailableAt: null,
+    observedAt: Date.now(),
+    outcome: { kind: "completed", result: await input.runFull() },
+  })),
+}));
+vi.mock("../src/full-cycle-admission.js", async (original) => ({
+  ...(await original<typeof import("../src/full-cycle-admission.js")>()),
+  acquireFullCycleAdmission: vi.fn(async () => ({ release: async () => undefined })),
+}));
+vi.mock("@lervo/repository-registry", async (original) => ({
+  ...(await original<typeof import("@lervo/repository-registry")>()),
+  readRepositoryHold: vi.fn(async () => null),
+}));
+vi.mock("../src/resident-health.js", async (original) => ({
+  ...(await original<typeof import("../src/resident-health.js")>()),
+  recordKnowledgeResidentHealth: vi.fn(async () => undefined),
+}));
+vi.mock("../src/resident-cycle-state.js", () => ({
+  readResidentCycleState: vi.fn(async () => null),
+  writeResidentCycleState: vi.fn(async () => undefined),
+}));
+vi.mock("../src/retention-only-slice.js", () => ({
+  runRetentionOnlySlice: vi.fn(async () => ({ kind: "off_base" as const })),
+}));
+vi.mock("../src/held-presence.js", async (original) => ({
+  ...(await original<typeof import("../src/held-presence.js")>()),
+  heldRepositoryPresence: vi.fn(() => ({
+    presence: {},
+    token: async () => "presence-fixture",
+    release: async () => undefined,
+  })),
+}));
+const watches = vi.hoisted(() => [] as { paths: readonly string[]; notify: () => void }[]);
+vi.mock("../src/resident-file-watch.js", () => ({
+  watchFiles: vi.fn((paths: readonly string[], notify: () => void) => {
+    watches.push({ paths, notify });
+    return { stop: () => undefined, unwatched: [] };
+  }),
+}));
+
+const MINUTE = 60_000;
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.mocked(runAutonomousKnowledgeWorker).mockReset();
+  watches.length = 0;
+});
+
+/** Starts a resident that refreshes health each minute and keeps how long it had been still. */
+function resident(continuity?: ConvergenceContinuity) {
+  const still: number[] = [];
+  const stop = startAutonomousKnowledgeWorker({
+    storage: {
+      paths: { repositoryRoot: "/fixture" },
+      manifest: { projectId: "prj_fixture" },
+    } as unknown as ProjectStorage,
+    workerId: "resident",
+    provider: "codex",
+    subscribe: () => () => undefined,
+    refreshHealth: async (movedAt) => void still.push(Date.now() - movedAt.getTime()),
+    projectionMaximumAgeMilliseconds: MINUTE,
+    onFailure: () => undefined,
+    ...(continuity === undefined ? {} : { continuity }),
+  });
+  return { still, stop };
+}
+
+const done = { status: "busy" } as const;
+
+it("moves with a long cycle's boundaries, stands still between them, and moves once it ended", async () => {
+  let boundary!: () => void;
+  let finish!: () => void;
+  vi.mocked(runAutonomousKnowledgeWorker).mockImplementation(({ onBoundary }) => {
+    boundary = onBoundary!;
+    return new Promise((resolve) => (finish = () => resolve(done)));
+  });
+  const { still, stop } = resident();
+  try {
+    await vi.advanceTimersByTimeAsync(5 * MINUTE + 1_000);
+    expect(still.at(-1)).toBeGreaterThan(3 * MINUTE);
+    boundary();
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(still.at(-1)).toBeLessThanOrEqual(MINUTE);
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(still.at(-1)).toBeGreaterThan(3 * MINUTE);
+    finish();
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(still.at(-1)).toBe(0);
+  } finally {
+    finish();
+    await stop();
+  }
+});
+
+it("moves while its cycle waits behind other repositories, and stands still once admitted and stuck", async () => {
+  let admit!: () => void;
+  vi.mocked(acquireFullCycleAdmission).mockImplementationOnce(({ onWait, signal }) => {
+    onWait!();
+    return new Promise((resolve, reject) => {
+      admit = () =>
+        resolve({ release: async () => undefined } as Awaited<
+          ReturnType<typeof acquireFullCycleAdmission>
+        >);
+      signal?.addEventListener("abort", () => reject(new Error("stopped")));
+    });
+  });
+  let finish!: () => void;
+  vi.mocked(runAutonomousKnowledgeWorker).mockImplementation(
+    () => new Promise((resolve) => (finish = () => resolve(done))),
+  );
+  const { still, stop } = resident();
+  try {
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(runAutonomousKnowledgeWorker).not.toHaveBeenCalled();
+    expect(still.length).toBeGreaterThan(2);
+    expect(Math.max(...still)).toBe(0);
+    admit();
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(runAutonomousKnowledgeWorker).toHaveBeenCalledTimes(1);
+    expect(still.at(-1)).toBeGreaterThan(3 * MINUTE);
+  } finally {
+    finish();
+    await stop();
+  }
+});
+
+it("stands still with a continuity turn that is stuck outside a cycle", async () => {
+  vi.mocked(runAutonomousKnowledgeWorker).mockResolvedValue(done);
+  let release!: () => void;
+  const stuck = new Promise<void>((resolve) => (release = resolve));
+  const turn = vi.fn(async () => {
+    if (turn.mock.calls.length > 1) await stuck;
+    return { status: "reconciled", state: { nextReconcileAt: null } };
+  });
+  const { still, stop } = resident({
+    inputPaths: () => ["/fixture/policy.json"],
+    turn,
+  } as unknown as ConvergenceContinuity);
+  try {
+    await vi.advanceTimersByTimeAsync(3 * MINUTE);
+    expect(still.at(-1)).toBe(0);
+    for (const watch of watches) if (watch.paths.includes("/fixture/policy.json")) watch.notify();
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(turn).toHaveBeenCalledTimes(2);
+    expect(still.at(-1)).toBeGreaterThan(3 * MINUTE);
+  } finally {
+    release();
+    await stop();
+  }
+});

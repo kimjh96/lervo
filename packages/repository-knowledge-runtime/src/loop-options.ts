@@ -35,8 +35,10 @@ export interface AutonomousKnowledgeWorkerInput {
    * and on their own check cadence, so a long cycle never leaves the projection older than its
    * display window. ADR-0595: an offer refreshes only when the projection's inputs changed, or
    * after the maximum age while nothing changed; a held repository has no age refresh.
+   * `movedAt` is when the resident last moved (`residentProgress`): an offer also comes while a
+   * cycle is stuck, so the offer alone proves no progress.
    */
-  refreshHealth?: () => Promise<void>;
+  refreshHealth?: (movedAt: Date) => Promise<void>;
   projectionMaximumAgeMilliseconds?: number;
   /** An absent subject is `convergence`. */
   onFailure: (error: unknown, subject?: ResidentFailureSubject) => void;

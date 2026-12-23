@@ -309,7 +309,10 @@ export {
 } from "./knowledge-convergence-failure.js";
 export {
   replayKnowledgeConvergence,
+  resumeKnowledgeConvergenceReplay,
   type KnowledgeConvergenceProjection,
+  type KnowledgeConvergenceReplay,
+  type KnowledgeConvergenceReplayState,
 } from "./knowledge-convergence-replay.js";
 export { createStoredDocumentNormalizationSubsetCandidate } from "./document-normalization-subset.js";
 export * from "./knowledge-stage-lint.js";

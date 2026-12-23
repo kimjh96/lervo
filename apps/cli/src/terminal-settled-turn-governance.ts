@@ -8,29 +8,47 @@ import { turnQueryRuns } from "./knowledge-query-answered.js";
 import { turnChangedPaths } from "./terminal-repository-change.js";
 import { turnFileSteps } from "./terminal-turn-reads.js";
 import { selectedTerminalDocuments } from "./terminal-turn-selection.js";
-import type { TerminalTurnSettlementRequest } from "./terminal-turn-settlement.js";
+import type { UntoldCheckout } from "./terminal-turn-changes.js";
+import type { OwedTurnCheck, TerminalTurnSettlementRequest } from "./terminal-turn-settlement.js";
 import { recordTurnGovernance } from "./turn-governance.js";
 
 /**
- * The turn's own changed paths as it ended at `endedAt`, for its check (ADR-0862). They are read
- * before the turn is recorded and kept in its request, because the next turn may already have
- * changed the checkout, and the snapshots may be gone by a retry.
+ * The check the turn owes as it ended at `endedAt` (ADR-0862), or null when it changed nothing. It is
+ * read before the turn is recorded and kept in its request, because the next turn may already have
+ * changed the checkout, and the snapshots may be gone by a retry. `untold` names the turn's other
+ * checkouts; a changed one without both snapshots joins them, since its paths cannot be told.
  */
-export function settledTurnChangedPaths(input: {
+export async function owedTurnCheck(input: {
   request: TerminalTurnSettlementRequest;
   context: EventEnvelope;
-  before: RepositorySnapshot;
-  after: RepositorySnapshot;
+  before: RepositorySnapshot | null;
+  after: RepositorySnapshot | null;
+  changed: boolean;
   endedAt: Date;
-}): Promise<string[]> {
-  const { request, context, before, after, endedAt } = input;
-  return turnChangedPaths({
-    root: request.executionRoot,
-    before,
-    after,
-    turnStartedAt: new Date(context.occurredAt),
-    end: { head: Object.values(after.commits ?? {})[0] ?? null, at: endedAt },
-  });
+  untold: readonly UntoldCheckout[];
+}): Promise<OwedTurnCheck | null> {
+  const { request, context, before, after, changed, endedAt } = input;
+  const checkout = request.executionRoot;
+  if (changed && (before === null || after === null)) {
+    const elsewhere = input.untold.filter((entry) => entry.checkout !== checkout);
+    return {
+      changedPaths: [],
+      checkout,
+      untold: [...elsewhere, { checkout, reason: "store_unavailable" }],
+    };
+  }
+  if (!changed && input.untold.length === 0) return null;
+  const changedPaths =
+    changed && before !== null && after !== null
+      ? await turnChangedPaths({
+          root: checkout,
+          before,
+          after,
+          turnStartedAt: new Date(context.occurredAt),
+          end: { head: Object.values(after.commits ?? {})[0] ?? null, at: endedAt },
+        })
+      : [];
+  return { changedPaths, checkout, untold: input.untold };
 }
 
 /**
@@ -43,10 +61,16 @@ export async function recordSettledTurnGovernance(input: {
   storage: ProjectStorage;
   request: TerminalTurnSettlementRequest;
   context: EventEnvelope;
-  changedPaths: readonly string[];
+  owedCheck: OwedTurnCheck;
 }): Promise<void> {
-  const { request, context, changedPaths } = input;
-  const checkout = request.executionRoot;
+  const { request, context, owedCheck } = input;
+  const checkout = owedCheck.checkout ?? request.executionRoot;
+  const untold = owedCheck.untold ?? [];
+  // A checkout whose changes are untold holds no told paths, not a told empty list.
+  const told = untold.some((entry) => entry.checkout === checkout)
+    ? []
+    : [{ checkout, paths: owedCheck.changedPaths }];
+  const checkouts = [...told, ...untold].map((entry) => entry.checkout);
   const payload = context.payload as Record<string, unknown>;
   const loaded = (payload.loadedDocuments ?? []) as readonly { readonly path: string }[];
   const consulted = [
@@ -60,17 +84,16 @@ export async function recordSettledTurnGovernance(input: {
     root: input.root,
     session: request.providerSessionDigest,
     turnKey: context.eventId,
-    changedPaths,
+    changes: { told, untold },
     selectedPaths: consulted,
     steps: await turnFileSteps({
       provider: request.provider,
       start: request.transcriptStart,
       end: request.transcriptEnd,
       workingDirectory: checkout,
-      sources: consulted.map((path) => resolve(checkout, path)),
+      sources: checkouts.flatMap((root) => consulted.map((path) => resolve(root, path))),
     }),
     query: turnQueryRuns(input.storage, context),
-    checkout,
     at: request.requestedAt,
   });
 }

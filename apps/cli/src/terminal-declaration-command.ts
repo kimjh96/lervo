@@ -22,6 +22,7 @@ import {
   readPreparedRepositorySnapshot,
   type PreparedRepositorySnapshot,
 } from "./terminal-prepared-snapshot.js";
+import { foundCheckouts } from "./terminal-freshness-turn-change.js";
 import { freshnessOpenAtDeclaration } from "./terminal-freshness-turn-end.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import { turnAuthoredFiles } from "./terminal-turn-authored-files.js";
@@ -38,6 +39,9 @@ type TerminalTurnDeclarationDraft = Pick<
   | "deliberationDisposition"
   | "deliberationId"
 > & { canonicalizationOutcome: CanonicalizationOutcome | null };
+
+/** The bound on finding where the turn began, for a declaration that cannot be assessed. */
+const UNASSESSED_REASON_MS = 2_500;
 
 const PENDING_USER_APPROVAL_REMOVED =
   "pending_user_approval was removed: no change waits for the owner. Write the canonical change yourself and declare canonical_sources_updated with a canonical_update outcome, or canonical_sources_current. Declare knowledgeDisposition current or refreshed, or pending_background when knowledge lifecycle work remains for Lervo's background reviewer. Git undoes any change.";
@@ -233,6 +237,10 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
       turnStartedAt: context.occurredAt,
     });
     const preparedSnapshot = await readPreparedRepositorySnapshot(root, parsed.values.observation);
+    const unassessed =
+      repositoryChanged && preparedSnapshot === null
+        ? await unassessedReason(root, parsed.values.observation)
+        : null;
     const supplementalSources = repositoryChanged ? await collectLocalKnowledgeSources(root) : [];
     const canonicalizationAssessment =
       repositoryChanged && preparedSnapshot !== null
@@ -317,8 +325,8 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
     if (unchecked !== null) io.stderr(`${unchecked}\n`);
     io.stdout(
       parsed.values.json
-        ? `${JSON.stringify({ schemaVersion: 1, status: "declared", eventId: recorded.event.eventId, canonicalizationAssessment, knowledgeLifecycleIssues, ...payload }, null, 2)}\n`
-        : `Terminal turn disposition declared.\nobservation: ${parsed.values.observation}\nrepositoryRevision: ${repository.revision}\ncanonicalization: ${canonicalizationAssessment?.status ?? "not_applicable"}\n`,
+        ? `${JSON.stringify({ schemaVersion: 1, status: "declared", eventId: recorded.event.eventId, canonicalizationAssessment, ...(unassessed === null ? {} : { canonicalizationUnassessed: unassessed }), knowledgeLifecycleIssues, ...payload }, null, 2)}\n`
+        : `Terminal turn disposition declared.\nobservation: ${parsed.values.observation}\nrepositoryRevision: ${repository.revision}\ncanonicalization: ${canonicalizationAssessment?.status ?? (unassessed === null ? "not_applicable" : `not_assessed (${unassessed})`)}\n`,
     );
     return 0;
   } catch (error) {
@@ -327,4 +335,17 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
   } finally {
     await storage?.close();
   }
+}
+
+/**
+ * Why a changed checkout's canonicalization is not assessed: it holds no snapshot of how the turn
+ * found it, because the turn began in another checkout or the snapshot is gone.
+ */
+async function unassessedReason(root: string, observationId: string): Promise<string> {
+  const found = await foundCheckouts(root, observationId, performance.now() + UNASSESSED_REASON_MS);
+  if (typeof found === "string") return `no snapshot of the turn's start: ${found}`;
+  const began = found.find((checkout) => checkout.prepared !== null);
+  return began === undefined
+    ? "no snapshot of the turn's start"
+    : `the turn began in ${began.root}`;
 }
