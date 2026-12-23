@@ -2,6 +2,7 @@ import type {
   OperatingAttentionItemV1,
   OperatingAttentionReportV1,
 } from "@lervo/application-contract";
+import { ownerRuleJudgmentErrorSummary } from "@lervo/repository-knowledge";
 
 import { capContextBytes, MAXIMUM_TERMINAL_ATTENTION_BYTES } from "./terminal-context-budget.js";
 import { formatRepositoryHealth } from "./repository-health-format.js";
@@ -80,10 +81,10 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   conversation_language_mismatch: (item) =>
     `${item.reason} · policy ${item.policyLanguage ?? "none"} · ${item.rules.length === 0 ? "no placed rule fixes a language" : item.rules.map((rule) => `${rule.ruleId} ${rule.language}`).join(", ")}`,
   owner_rule_violated: (item) =>
-    `${item.agentId ?? "no agent"} · ${item.ruleId} · ${item.count} in the last day · newest ${item.newestAt} · ${item.counted === true ? "counted, not held" : `sent back ${item.sentBack}, put right ${item.putRight}${item.correctionUnchecked === 0 ? "" : `, ${item.correctionUnchecked} not judged`}`}`,
+    `${item.agentId ?? "no agent"} · ${item.ruleId} · ${item.count} in the last day · newest ${item.newestAt} · ${item.counted === true ? "counted, not held" : `sent back ${item.sentBack}, put right ${item.putRight}${item.correctionUnchecked === 0 ? "" : `, ${item.correctionUnchecked} not judged`}`} · ${ownerRuleJudgmentErrorSummary(item.ruleId)}`,
   turn_judgments_unreadable: (item) => `${item.path} · ${item.reason}`,
   owner_rule_repeated: (item) =>
-    `${item.agentId} · ${item.ruleId} · ${item.count} turns in the last day · since ${item.firstAt} · newest ${item.newestAt}`,
+    `${item.agentId} · ${item.ruleId} · ${item.count} turns in the last day · since ${item.firstAt} · newest ${item.newestAt} · ${ownerRuleJudgmentErrorSummary(item.ruleId)}`,
   rule_compliance_unchecked: (item) =>
     `${item.unchecked} unchecked${
       Object.keys(item.reasons).length === 0
