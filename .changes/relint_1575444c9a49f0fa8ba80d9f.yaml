@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1575444c9a49f0fa8ba80d9f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Document freshness applies cross-checked edits in the knowledge store view while convergence work is queued, including edits to user-owned documents."
