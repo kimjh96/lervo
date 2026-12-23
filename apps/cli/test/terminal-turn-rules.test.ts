@@ -26,11 +26,11 @@ import {
 import {
   appendTurnWriteLine,
   countUncheckedWrites,
-  endTurnRuleChecksAtStop,
   listEndedTurns,
   MAXIMUM_ENDED_TURNS,
   MAXIMUM_RUNNING_TURNS,
 } from "../src/terminal-turn-rules-record.js";
+import { endTurnRuleChecksAtStop } from "../src/terminal-turn-rules-stop.js";
 import { pathRule, repository, required, storeEvents, tool } from "./knowledge-delivery-fixture.js";
 
 const now = new Date("2026-12-06T08:00:00.000Z");

@@ -18,7 +18,7 @@ import { answerStop } from "./terminal-stop-answer.js";
 import { TEXT_HANDOFF_CHECK_MS, textHandoffAtStop } from "./text-handoff-stop.js";
 import { NEXT_STEPS_CHECK_MS, nextStepsAtStop } from "./next-steps-stop.js";
 import type { CliIo } from "./types.js";
-import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
+import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-stop.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
 import { parkedTurnJudgment } from "./turn-judgment-parking.js";

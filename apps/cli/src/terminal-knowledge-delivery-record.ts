@@ -20,11 +20,11 @@ import {
 
 import { retainDeliveredRuleTexts } from "./terminal-knowledge-enforcement.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
+import { type TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import {
   withPendingObservation,
   type PendingKnowledgeObservation,
-  type TerminalKnowledgeSession,
-} from "./terminal-knowledge-session.js";
+} from "./terminal-pending-observation.js";
 import type { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
 import type { MemorySelectionMeter } from "./terminal-memory-meter.js";
 

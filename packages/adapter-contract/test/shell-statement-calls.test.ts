@@ -56,6 +56,23 @@ describe("shell statement calls (ADR-0743, ADR-0860)", () => {
     ]);
   });
 
+  it("reads output redirected to a file as a write of it, whatever the command reads (ADR-0886)", () => {
+    const written = (command: string) =>
+      shellStatementCalls(command, cwd).filter((call) => call.kind === "write");
+    for (const redirect of ["> b.ts", ">>b.ts", ">| b.ts", "&> b.ts"])
+      expect(written(`cat a.ts ${redirect}`), redirect).toEqual([
+        { kind: "write", paths: ["/repo/b.ts"] },
+      ]);
+    expect(written("cd apps && cat a.ts > b.ts")).toEqual([
+      { kind: "write", paths: ["/repo/apps/b.ts"] },
+    ]);
+    // A name only the shell knows may be any file.
+    expect(written("cat a.ts > $OUT")).toEqual([{ kind: "write", paths: [], possible: true }]);
+    // A descriptor or a device is no file, and input is read.
+    for (const redirect of ["2>/dev/null", "2>&1", "> /dev/null 2>&1", "< a.ts"])
+      expect(written(`cat a.ts ${redirect}`), redirect).toEqual([]);
+  });
+
   it("reads `sed` editing in place, by any spelling of the option, as a possible write", () => {
     for (const option of ["-i", "-ni", "-I", "--in-place", "--in-place=.bak", "--in-pl"]) {
       const calls = shellStatementCalls(`sed ${option} s/a/b/ docs/a.md`, cwd);

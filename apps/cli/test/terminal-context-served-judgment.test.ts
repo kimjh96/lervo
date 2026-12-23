@@ -46,7 +46,7 @@ vi.mock("../src/conversation-turn-reconciliation.js", () => ({
 vi.mock("../src/terminal-cached-base-turn-record.js", () => ({
   recordCachedBaseTurnAtStop: async () => undefined,
 }));
-vi.mock("../src/terminal-turn-rules-record.js", () => ({
+vi.mock("../src/terminal-turn-rules-stop.js", () => ({
   endTurnRuleChecksAtStop: async () => undefined,
 }));
 vi.mock("../src/terminal-turn-observation.js", () => ({
