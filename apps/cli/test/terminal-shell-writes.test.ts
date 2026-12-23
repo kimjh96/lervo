@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+  emptiedKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
 import { readShellWrites } from "../src/terminal-shell-writes.js";
@@ -164,6 +165,37 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     const { writtenRulesDue: _due, ...settled } = proven;
     expect((await at([read], settled, after(3))).written).toBeNull();
     expect(look.looks).toBe(1);
+  });
+
+  it("keeps the rules due after an emptying and a failed look, and brings those for any file at once (ADR-0908)", async () => {
+    const lookedAt = after(0).toISOString();
+    // A look that failed before the emptying does not delay the first one after it.
+    const emptied = emptiedKnowledgeSession(
+      { ...waiting, unprovenWrites: { since: start.toISOString(), lookedAt } },
+      after(1),
+    );
+    look.changed = null;
+    const failed = await at([read], emptied, after(2));
+    expect(look.looks).toBe(1);
+    expect(failed.written).toEqual({ kind: "written", paths: [] });
+    const left = failed.after({ ...emptied, delivered: held }, given);
+    expect(left.writtenRulesDue).toBe(true);
+    // The next look waits its interval, and comes though no rule for any file is awaited.
+    look.changed = ["apps/b.ts"];
+    expect((await at([read], left, after(10_001))).written).toBeNull();
+    expect(look.looks).toBe(1);
+    const looked = await at([read], left, after(10_002));
+    expect(looked.written).toEqual({ kind: "written", paths: ["apps/b.ts"] });
+    expect(looked.after(left, given).writtenRulesDue).toBeUndefined();
+  });
+
+  it("makes rules due at an emptying only in a turn that wrote or may have (ADR-0908)", () => {
+    const due = (fields: Partial<TerminalKnowledgeSession>) =>
+      emptiedKnowledgeSession({ ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, ...fields }, start)
+        .writtenRulesDue;
+    expect(due({ writtenPaths: ["apps/a.ts"] })).toBe(true);
+    expect(due({ unprovenWrites: { since: start.toISOString() } })).toBe(true);
+    expect(due({})).toBeUndefined();
   });
 
   it("keeps the rules held before an emptying only while a write is unproven (ADR-0908)", async () => {
