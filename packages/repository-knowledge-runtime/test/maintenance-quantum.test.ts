@@ -148,7 +148,11 @@ it.each([
 );
 
 /** Runs turns of one provider call each until convergence is current, keeping each turn's calls. */
-async function turnsToCurrency(f: Awaited<ReturnType<typeof fixture>>, workerId: string) {
+async function turnsToCurrency(
+  f: Awaited<ReturnType<typeof fixture>>,
+  workerId: string,
+  beforeTurn: (turn: number) => Promise<void> = async () => {},
+) {
   const requests = async () =>
     (await readFile(f.log, "utf8").catch(() => ""))
       .trim()
@@ -161,6 +165,7 @@ async function turnsToCurrency(f: Awaited<ReturnType<typeof fixture>>, workerId:
   const turns: { normalizations: number[]; calls: number }[] = [];
   let result;
   for (let turn = 0; turn < 32; turn++) {
+    await beforeTurn(turn);
     const before = (await requests()).length;
     result = await runAutonomousKnowledgeWorker({
       storage: f.storage,
@@ -288,5 +293,32 @@ it(
         failureCode: "knowledge_turn_quantum_spent",
       }),
     );
+  },
+);
+
+it(
+  "asks each document once while the login shell alternates between two PATHs (ADR-0918)",
+  { timeout: 180_000 },
+  async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    await writeFile(resolve(f.root, "docs/specs/a.md"), "# A\n\nKeep this local contract.\n");
+    await writeFile(resolve(f.root, "docs/specs/b.md"), "# B\n\nKeep this local contract.\n");
+    // The host detection cache holds what the last login shell lookup reported.
+    const detected = resolve(f.admissionDirectory, "provider-clis/current.json");
+    let login: string | undefined;
+    const paths = new Set<string>();
+    const { turns } = await turnsToCurrency(f, "paths", async (turn) => {
+      const cache = JSON.parse(await readFile(detected, "utf8").catch(() => "null"));
+      if (cache === null) return;
+      login ??= cache.environment.PATH as string;
+      cache.environment.PATH = turn % 2 === 0 ? login : `${login}:/usr/sbin`;
+      paths.add(cache.environment.PATH);
+      await writeFile(detected, JSON.stringify(cache), { mode: 0o600 });
+    });
+    expect(paths.size).toBe(2);
+    expect(
+      turns.flatMap((turn) => (turn.normalizations.length > 0 ? [turn.normalizations] : [])),
+    ).toEqual([[2], [1]]);
   },
 );

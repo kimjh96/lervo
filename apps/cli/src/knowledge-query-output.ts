@@ -1,7 +1,7 @@
 // The text lines `lervo knowledge query` prints for its hits, and their reading back. The ADE
 // shows what an agent's search found from these lines (ADE session-host protocol, "Tool detail"),
 // so the format and its reader live together and a test holds them to each other.
-import type { InteractiveKnowledgeEvidence } from "@lervo/repository-context";
+import type { EvidenceOmission, InteractiveKnowledgeEvidence } from "@lervo/repository-context";
 import type {
   KnowledgeFreshness,
   KnowledgeQueryHit,
@@ -74,11 +74,40 @@ function unstoredPreparationCacheLine(unstored: UnstoredPreparationCache): strin
   return `${unstored.code}: Lervo could not store the ${unstored.cache} preparation cache: ${cause}. The next query prepares it again.`;
 }
 
+const OMITTED_PATHS_SHOWN = 5;
+const OMISSION_CAUSES: Record<EvidenceOmission["reason"], string> = {
+  evidence_over_budget: "the sections that must stay together exceed the bytes left for exact text",
+  evidence_section_bound: "the sections that must stay together are too many for one document",
+  evidence_no_matching_section: "the whole text does not fit and no section shares a query term",
+  evidence_source_too_large: "the file is over the bound for a document read whole",
+  evidence_observation_bound: "the preparation already holds as many sources or sections as it can",
+  evidence_instruction_source: "the document is an instruction source of this query",
+  evidence_rank_limit: "only the first recommended documents are read for exact text",
+  evidence_not_prepared: "context preparation did not finish; the Context quality line says why",
+};
+
+/** One line per reason recommended documents have no exact text: its code, how many, and which. */
+function omittedEvidenceLines(omissions: readonly EvidenceOmission[]): string[] {
+  return [...new Set(omissions.map(({ reason }) => reason))].map((reason) => {
+    const omitted = omissions.filter((omission) => omission.reason === reason);
+    const shown = omitted
+      .slice(0, OMITTED_PATHS_SHOWN)
+      .map((omission) =>
+        "bytes" in omission
+          ? `${omission.path} (${omission.bytes} bytes, limit ${omission.maximumBytes})`
+          : omission.path,
+      );
+    const more = omitted.length - shown.length;
+    return `${reason}: exact text is not shown for ${omitted.length} recommended ${omitted.length === 1 ? "document" : "documents"}, because ${OMISSION_CAUSES[reason]}: ${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
+  });
+}
+
 /** The lines a query that prepared its recommendations starts with: count, coverage, and hits. */
 export function knowledgeQueryResultLines(
   result: KnowledgeQueryResult,
   knowledgeBuild: "built" | "not_built",
   evidence: InteractiveKnowledgeEvidence,
+  omittedPassages: readonly EvidenceOmission[],
 ): string[] {
   return [
     knowledgeQueryHeadline(result.hits.length),
@@ -91,6 +120,7 @@ export function knowledgeQueryResultLines(
         ]),
     ...result.unsearchedDocuments.map(unsearchedDocumentsLine),
     ...result.unstoredPreparationCaches.map(unstoredPreparationCacheLine),
+    ...omittedEvidenceLines(omittedPassages),
     ...result.hits.map(knowledgeQueryHitLine),
   ];
 }

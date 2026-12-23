@@ -3,6 +3,8 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::ports::Decoded;
 use crate::transcript::NoticeValue;
 
@@ -15,7 +17,7 @@ pub const RUNNING_SESSIONS: &str = "runningSessionIds";
 /// A turn for another agent of the conversation (Lervo ADE rooms, "The core link and the session
 /// host"). The session host gives it to the agent's session, joining the agent first through
 /// `room.join` when it has none, and after the session's running turn.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomDelivery {
     pub delivery_id: String,
     pub workspace_id: String,
@@ -62,7 +64,7 @@ pub enum CoreCall {
 }
 
 /// What the core hears of a turn or of a message of the owner's, by its number.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TurnReport {
     /// The turn's `deliveryId`, or the message's `messageId`.
     pub id: String,
@@ -81,7 +83,7 @@ pub struct ConversationNotice {
 }
 
 /// What became of a turn, as the core hears it (core link, "Turns the core starts").
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TurnOutcome {
     /// The provider of its session has it.
     Written,

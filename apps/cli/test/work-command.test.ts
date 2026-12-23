@@ -385,7 +385,7 @@ describe("lervo work (ADR-0700)", () => {
       record.itemId,
     );
     expect(upward).toMatchObject({ code: 1, error: { code: "work_upward" } });
-    expect(upward.error?.message).toContain("lervo work ask");
+    expect(upward.error?.message).toContain("lervo work ask --question <text>");
     const others = await at.run(at.orin, "assign", "--to", at.orin, ...words, "--parent", ROOT);
     expect(others).toMatchObject({
       code: 1,
@@ -729,7 +729,7 @@ describe("lervo work (ADR-0700)", () => {
     it("is refused where a question is answered or taken back", async () => {
       const at = await setup();
       const record = await given(at);
-      const asked = await at.run(at.orin, "ask", record.itemId);
+      const asked = await at.run(at.orin, "ask", record.itemId, "--question", "A or B?");
       expect(asked.code, asked.text).toBe(0);
       for (const [who, said] of [
         [at.juno, "give your answer with --answer <text>"],
@@ -989,17 +989,17 @@ describe("lervo work (ADR-0700)", () => {
   it("asks whoever asked for the work, and takes the answer", async () => {
     const at = await setup();
     const record = await given(at);
-    const asked = await at.run(at.orin, "ask");
+    const asked = await at.run(at.orin, "ask", "--question", "A or B?");
     expect(asked, asked.text).toMatchObject({
       code: 0,
       record: { with: party(at.juno), question: true },
     });
-    const again = await at.run(at.orin, "ask");
+    const again = await at.run(at.orin, "ask", "--question", "A or B?");
     expect(again).toMatchObject({ code: 1, error: { code: "work_not_yours" } });
     const answered = await at.run(at.juno, "return", record.itemId, "--answer", "Use the queue.");
     expect(answered).toMatchObject({ code: 0, record: { with: party(at.orin), question: false } });
     // Nothing new since: the second question goes one step up, to the owner.
-    const second = await at.run(at.orin, "ask");
+    const second = await at.run(at.orin, "ask", "--question", "A or B?");
     expect(second).toMatchObject({ code: 0, record: { with: { kind: "owner" } } });
   });
 
@@ -1007,9 +1007,16 @@ describe("lervo work (ADR-0700)", () => {
     const at = await setup();
     const record = await given(at);
     // Unnamed, the question would go to Juno; named, it goes nowhere else.
-    const self = await at.run(at.orin, "ask", "--to", at.orin);
+    const self = await at.run(at.orin, "ask", "--to", at.orin, "--question", "A or B?");
     expect(self).toMatchObject({ code: 1, error: { code: "work_not_above" } });
-    const unknown = await at.run(at.orin, "ask", "--to", `agt_${"0".repeat(24)}`);
+    const unknown = await at.run(
+      at.orin,
+      "ask",
+      "--to",
+      `agt_${"0".repeat(24)}`,
+      "--question",
+      "A or B?",
+    );
     expect(unknown).toMatchObject({ code: 1, error: { code: "work_not_above" } });
     expect(
       (await at.store((storage) => readWorkLedger(storage).records)).get(record.itemId),
@@ -1019,16 +1026,20 @@ describe("lervo work (ADR-0700)", () => {
   it("asks the same agent again after a commit in the agent's own worktree, wherever it runs", async () => {
     await inWorktree(async (at, { commit, others }) => {
       const record = await given(at);
-      await at.run(at.orin, "ask");
+      await at.run(at.orin, "ask", "--question", "A or B?");
       await at.run(at.juno, "return", record.itemId, "--answer", "Yes.");
       // A commit made elsewhere is not the agent's own.
       await others("elsewhere");
       // The reflog keeps whole seconds.
       await new Promise((done) => setTimeout(done, 1100));
       await commit("own");
-      expect(await at.run(at.orin, "ask")).toMatchObject({ record: { with: party(at.juno) } });
+      expect(await at.run(at.orin, "ask", "--question", "A or B?")).toMatchObject({
+        record: { with: party(at.juno) },
+      });
       await at.run(at.juno, "return", record.itemId, "--answer", "Still yes.");
-      expect(await at.run(at.orin, "ask")).toMatchObject({ record: { with: { kind: "owner" } } });
+      expect(await at.run(at.orin, "ask", "--question", "A or B?")).toMatchObject({
+        record: { with: { kind: "owner" } },
+      });
     });
   });
 
@@ -1350,7 +1361,7 @@ describe("lervo work (ADR-0700)", () => {
     ).toEqual(before);
     expect(await at.run(at.orin, "next", "none")).toMatchObject({ code: 0, next: [] });
     // Work Orin asked Juno about is Juno's move now, and the answer brings it back to Orin.
-    expect((await at.run(at.orin, "ask", record.itemId)).code).toBe(0);
+    expect((await at.run(at.orin, "ask", record.itemId, "--question", "A or B?")).code).toBe(0);
     expect(await at.run(at.orin, "next", record.itemId)).toMatchObject({
       code: 0,
       next: [record.itemId],
@@ -1732,6 +1743,8 @@ describe("lervo work (ADR-0700)", () => {
     [["drop", `pli_${"1".repeat(24)}`, "--commit", "x"], "drop takes no --commit"],
     [["return", `pli_${"1".repeat(24)}`, "--branch", "main"], "--branch says where --commit is"],
     [["ask", "--to", "juno"], "--to is"],
+    [["ask"], "--question <text>"],
+    [["done", "--question", "A or B?"], "done takes no --question"],
     [["done"], "This turn is for no work"],
   ])("refuses %j with a usage line", async (args, message) => {
     const at = await setup();

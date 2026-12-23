@@ -33,7 +33,7 @@ it("runs and staffs the stage with the admitted fallback instead of the rejected
     ...context,
     provider: "claude" as const,
     executable: "/installed/claude",
-    providerCliIdentityHash: "identity",
+    providerCliAnswerHash: "identity",
     providerCliIdentity: {
       provider: "claude" as const,
       executable: "/installed/claude",

@@ -9,6 +9,16 @@ export interface ExactEvidenceSection {
   sectionHash: string;
   locator: string;
 }
+/** Why a source has no complete sections to give, with the sizes that decided it. */
+export type EvidenceSelectionOmission =
+  | { reason: "evidence_no_matching_section" }
+  | { reason: "evidence_over_budget"; bytes: number; maximumBytes: number }
+  | { reason: "evidence_section_bound" };
+export type EvidenceSelection =
+  | { status: "selected"; content: string; sections: ExactEvidenceSection[]; sourceHash: string }
+  | { status: "omitted"; omission: EvidenceSelectionOmission };
+
+const MAXIMUM_SOURCE_SECTIONS = 64;
 const hash = (bytes: Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 const terms = (text: string) =>
   new Set(text.toLocaleLowerCase("en").match(/[\p{L}\p{N}_-]{2,}/gu) ?? []);
@@ -19,7 +29,7 @@ export function selectEvidenceSections(input: {
   expectedHash: string;
   query: string;
   maximumBytes: number;
-}): { content: string; sections: ExactEvidenceSection[]; sourceHash: string } | null {
+}): EvidenceSelection {
   if (
     input.bytes.byteLength > MAX_CONTEXT_SOURCE_BYTES ||
     !Number.isSafeInteger(input.maximumBytes) ||
@@ -40,7 +50,12 @@ export function selectEvidenceSections(input: {
     };
   };
   if (input.bytes.length <= input.maximumBytes)
-    return { content: text, sections: [section(0, text.length, "full source")], sourceHash };
+    return {
+      status: "selected",
+      content: text,
+      sections: [section(0, text.length, "full source")],
+      sourceHash,
+    };
   const tree = fromMarkdown(text);
   const headings = tree.children
     .filter((node) => node.type === "heading")
@@ -68,7 +83,8 @@ export function selectEvidenceSections(input: {
     })
     .filter((item) => item.score > 0)
     .sort((a, b) => b.score - a.score || a.index - b.index);
-  if (!ranked.length) return null;
+  if (!ranked.length)
+    return { status: "omitted", omission: { reason: "evidence_no_matching_section" } };
   const selected = new Set<number>([0]);
   // Dependency headings are deliberately conservative. Explicit source prose remains unmodified.
   for (const [index, unit] of units.entries())
@@ -103,7 +119,7 @@ export function selectEvidenceSections(input: {
       section(range.start, range.end, `bytes:${Buffer.byteLength(text.slice(0, range.start))}`),
     );
     const content = ranges.map((range) => text.slice(range.start, range.end)).join("\n\n");
-    return { content, sections, sourceHash };
+    return { status: "selected" as const, content, sections, sourceHash };
   };
   for (const index of [...selected]) if (index !== 0) include(index, selected);
   for (const node of tree.children)
@@ -114,13 +130,22 @@ export function selectEvidenceSections(input: {
     }
   include(ranked[0]!.index, selected);
   let result = render(selected);
-  if (Buffer.byteLength(result.content) > input.maximumBytes || result.sections.length > 64)
-    return null;
+  const bytes = Buffer.byteLength(result.content);
+  if (bytes > input.maximumBytes)
+    return {
+      status: "omitted",
+      omission: { reason: "evidence_over_budget", bytes, maximumBytes: input.maximumBytes },
+    };
+  if (result.sections.length > MAXIMUM_SOURCE_SECTIONS)
+    return { status: "omitted", omission: { reason: "evidence_section_bound" } };
   for (const candidate of ranked.slice(1)) {
     const next = new Set(selected);
     include(candidate.index, next);
     const packed = render(next);
-    if (Buffer.byteLength(packed.content) <= input.maximumBytes && packed.sections.length <= 64) {
+    if (
+      Buffer.byteLength(packed.content) <= input.maximumBytes &&
+      packed.sections.length <= MAXIMUM_SOURCE_SECTIONS
+    ) {
       for (const index of next) selected.add(index);
       result = packed;
     }

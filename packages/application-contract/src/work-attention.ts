@@ -2,8 +2,8 @@
 import type { OperatingAttentionItemBaseV1 } from "./operating-attention.js";
 
 /**
- * Work that waits for the owner, or that its agent does not start. One item per open record. No
- * item carries message text. `requiresUserAction` is false only for `waiting`.
+ * Work that waits for the owner, or that its agent does not start. One item per open record. The
+ * only words an item carries are those of its open question, given to be read with the record. `requiresUserAction` is false only for `waiting`.
  */
 export interface WorkForOwnerAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "work_for_owner";
@@ -37,6 +37,11 @@ export interface WorkForOwnerAttentionItemV1 extends OperatingAttentionItemBaseV
    * wait, `approval` or `landing`, for `waiting_too_long`.
    */
   code: string | null;
+  /**
+   * What the record asks, for `question`, when its title does not say it: the words its asker gave,
+   * or `words: null` when this host kept none. Null for every other item.
+   */
+  question: { words: string | null } | null;
   /** The agent that does the work, and its conversation. */
   agentId: string;
   workspaceId: string;

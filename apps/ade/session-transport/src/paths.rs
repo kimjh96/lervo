@@ -38,6 +38,9 @@ pub struct Layout {
     /// session host that answers. A successor it hands over to gets the same arguments and
     /// environment, so the mark stays true across a handover.
     pub without_login_path: PathBuf,
+    /// What a session host leaves for the installed one that takes over inside its process. It is
+    /// there only for that moment.
+    pub taking_over: PathBuf,
 }
 
 impl Layout {
@@ -56,6 +59,7 @@ impl Layout {
             turns: root.join("turns.json"),
             claims: root.join(CLAIMS),
             without_login_path: root.join("session-host.no-login-path"),
+            taking_over: root.join("session-host.handover.json"),
             root,
         }
     }

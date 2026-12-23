@@ -237,6 +237,10 @@ routes:
     path: operations/storage
     priority: 60
     description: "Scope carried from the legacy title terms: storage; event store; cas; cleanup."
+  - id: execution.applications.session-host
+    path: execution/applications/session-host
+    priority: 58
+    description: "How the program that runs the ADE's sessions starts, is updated, and ends, and what becomes of its sessions then."
   - id: execution.applications
     path: execution/applications
     priority: 57

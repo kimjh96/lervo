@@ -7,13 +7,15 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 thiserror = "2"
-tokio = { version = "1", features = ["io-util", "process", "rt", "sync"] }
+tokio = { version = "1", features = ["io-util", "process", "rt", "signal", "sync"] }
 
-# Signals let programs run their own shutdown, and the kernel session tells what a command left; nix
-# is already in the tree through portable-pty.
+# Signals let programs run their own shutdown, the kernel session tells what a command left, and
+# descriptor flags let a process outlive the program that started it; nix is already in the tree
+# through portable-pty.
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.28", default-features = false, features = ["process", "signal"] }
+nix = { version = "0.28", default-features = false, features = ["fs", "process", "signal"] }
 
 # Only the kernel still shows the environment of a program that wrote over its title, and `ps` does
 # not; reading it directly would take unsafe code, which this workspace forbids.

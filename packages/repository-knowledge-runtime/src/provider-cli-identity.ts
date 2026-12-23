@@ -76,6 +76,16 @@ export function providerCliIdentityHash(
   );
 }
 /**
+ * What can shape a model's answer, for reusing one: everything the identity covers except the
+ * lookup `PATH`. A login shell can report two of them for one unchanged file (ADR-0863), and a
+ * dispatcher that `PATH` sends to another version already differs in its version output. Never
+ * admit an executable by this; admission stays bound to the identity hash.
+ */
+export function providerCliAnswerHash(identity: ProviderCliIdentity): string {
+  const { PATH: _lookupPath, ...environment } = identity.environment;
+  return providerCliIdentityHash({ ...identity, environment });
+}
+/**
  * What one identification observed. `unidentified` is a finished observation: no executable file
  * at the path, a file or link that changed while it was read, or a version command that completed
  * without a version. `unfinished` means the version command failed or timed out, so nothing about

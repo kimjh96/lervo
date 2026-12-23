@@ -20,6 +20,7 @@ import { wordsBeforeClose } from "./work-closed-words.js";
 import { keptWordsFor } from "./work-move-words.js";
 import type { OriginWords } from "./work-origin-words.js";
 import { originsOf, originWordsText } from "./work-origin-words-text.js";
+import { questionAsked } from "./work-question-words.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { resultCommits } from "./work-room-records.js";
 import type { TurnWords } from "./work-room-words.js";
@@ -135,6 +136,7 @@ export class CallTexts {
       nameOf: (party) => nameOf(context, party),
       problems: reasons,
       ...told,
+      question: questionAsked(ledger, record, exchanges),
       waitOutput: runWaitOutput(root, ledger, call.itemId),
       ownerWords: await this.ownerWordsOf(root, [record, ...shown]),
     });

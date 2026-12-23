@@ -10,7 +10,7 @@ use lervo_session_core::ports::{
 };
 use lervo_session_protocol::{HostMessage, Identifier};
 use serde_json::{Map, Value};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::diagnostics::Field;
 use crate::host::Host;
@@ -22,10 +22,13 @@ use crate::turns::Turns;
 use crate::watch::CoreReach;
 
 mod failures;
+mod incoming;
 mod performed;
 mod reports;
 mod starts;
 
+pub(crate) use incoming::CarriedRoom;
+use incoming::Incoming;
 use performed::Performed;
 pub(crate) use reports::{MESSAGE, NOT_WRITTEN, OWNER_STOPPED};
 use reports::{Reports, report_of, returned};
@@ -62,6 +65,9 @@ pub(crate) enum RoomWork {
     Settled(String),
     /// How the first finished turn of a session's run went, by session.
     FirstTurn { session: String, outcome: Outcome },
+    /// The next program is about to take over and asks for what the worker goes on from. The
+    /// worker keeps it too, should that program not start.
+    HandOver(oneshot::Sender<CarriedRoom>),
 }
 
 /// Gives the delivered turn to the session. False when the session cannot take it: its actor is
@@ -78,18 +84,20 @@ impl<C: Core> Host<C> {
     /// Performs the deliveries native sessions send, one at a time and in order, for as long as
     /// the host serves. A delivery a session took is ignored when it arrives again. One that
     /// failed, or that its session did not write, is tried again, because its agent never got
-    /// the turn.
+    /// the turn. It goes on from what the last program `carried`.
     pub(crate) async fn deliver_all(
         self: Arc<Self>,
-        mut delivered: mpsc::UnboundedReceiver<RoomWork>,
+        delivered: mpsc::UnboundedReceiver<RoomWork>,
+        carried: CarriedRoom,
     ) {
-        let mut performed = Performed::default();
+        let mut performed = Performed::from_carried(carried.performed);
+        let mut incoming = Incoming::new(delivered, self.ask.subscribe(), carried.held);
         let mut starts = Starts::default();
         let reports = Reports::new(Arc::clone(&self.core), self.room.clone());
         for left in self.room.turns.unheard() {
             performed.ended(report_of(&left));
         }
-        while let Some(work) = delivered.recv().await {
+        while let Some(work) = incoming.next().await {
             let delivery = match work {
                 RoomWork::Deliver(delivery) | RoomWork::Call(CoreCall::Deliver(delivery)) => {
                     delivery
@@ -153,6 +161,13 @@ impl<C: Core> Host<C> {
                 }
                 RoomWork::FirstTurn { session, outcome } => {
                     self.first_turn(&mut starts, &session, outcome).await;
+                    continue;
+                }
+                RoomWork::HandOver(asked) => {
+                    let _ = asked.send(CarriedRoom {
+                        performed: performed.carried(),
+                        held: incoming.held(),
+                    });
                     continue;
                 }
             };

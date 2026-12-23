@@ -300,6 +300,28 @@ fn ends_with_its_session_a_daemon_a_look_saw_under_the_provider() {
     assert!(!alive(&commands(), &never.seen).contains(&60));
 }
 
+#[test]
+fn the_next_program_goes_on_from_what_the_last_one_found() {
+    let mut last = looked();
+    last.sort_left(&commands(), Instant::now(), 10);
+    let mut next = Family::carried(&root(), last.carry().unwrap());
+    assert_eq!(next.carry(), last.carry());
+    // Nothing is told or reported again, not even 53, which nobody can read.
+    let took_over = Instant::now();
+    let (found, tell) = next.sort_left(&commands(), took_over, 10);
+    assert_eq!((found, tell), (Left::default(), vec![]));
+    let (found, _) = next.sort_left(&commands(), took_over + Duration::from_secs(6), 10);
+    assert_eq!(found.outlived, vec![51, 52, 53, 54]);
+    assert!(alive(&commands(), &next.seen).contains(&53));
+}
+
+#[test]
+fn the_next_program_takes_no_later_process_for_one_the_last_one_saw() {
+    let last = seen(&[(20, "20:01:00"), (51, "19:00:00")]);
+    let next = Family::carried(&root(), last.carry().unwrap());
+    assert_eq!(alive(&commands(), &next.seen), vec![20]);
+}
+
 /// Two providers in the kernel session of a session host whose leader ended: 20, which left 92,
 /// and 90, whose program 91 nobody can read.
 const SHARED: &str = "\

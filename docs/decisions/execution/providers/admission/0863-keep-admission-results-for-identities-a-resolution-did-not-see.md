@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0536](0536-admit-provider-clis-by-contract.md) (host admission cache replacement)
+Amended by: [ADR-0918](0918-reuse-an-answer-whichever-path-found-its-author.md) (stored answers do not depend on the lookup `PATH`)
 
 ## Context
 

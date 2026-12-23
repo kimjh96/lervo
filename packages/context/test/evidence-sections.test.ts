@@ -11,13 +11,18 @@ const pick = (text: string, maximumBytes = 700) => {
     maximumBytes,
   });
 };
+const picked = (text: string) => {
+  const selection = pick(text);
+  if (selection.status === "omitted") throw new Error(selection.omission.reason);
+  return selection;
+};
 describe("exact evidence sections", () => {
   it("finds the operative tail clause and retains definitions, nested exceptions and ancestors", () => {
     const text =
       "# Runtime\nOverview.\n## Definitions\nWaiter means consumer.\n## Background\n" +
       "irrelevant ".repeat(300) +
       "\n## Cancellation\nStop only detached consumers.\n## Exceptions\n### Shared tasks\nPreserve another waiter.\n";
-    const result = pick(text)!;
+    const result = picked(text);
     expect(result.content).toContain("Stop only detached consumers.");
     expect(result.content).toContain("Waiter means consumer.");
     expect(result.content).toContain("Preserve another waiter.");
@@ -32,7 +37,7 @@ describe("exact evidence sections", () => {
       "\uFEFF# Runtime\n도입.\n## Noise\n" +
       "filler ".repeat(300) +
       "\n## Cancellation\n```md\n# not a heading\n```\n취소 조건.\n";
-    const result = pick(text)!;
+    const result = picked(text);
     expect(result.content).toContain("```md\n# not a heading\n```");
     expect(result.content).toContain("취소 조건.");
     expect(result.content.startsWith("\uFEFF")).toBe(true);
@@ -42,7 +47,15 @@ describe("exact evidence sections", () => {
       );
   });
   it("refuses partial clauses and changed or invalid source bytes", () => {
-    expect(pick("# Runtime\n## Cancellation\n" + "mandatory ".repeat(500), 200)).toBeNull();
+    const text = "# Runtime\n## Cancellation\n" + "mandatory ".repeat(500);
+    expect(pick(text, 200)).toEqual({
+      status: "omitted",
+      omission: {
+        reason: "evidence_over_budget",
+        bytes: Buffer.byteLength(text),
+        maximumBytes: 200,
+      },
+    });
     expect(() =>
       selectEvidenceSections({
         bytes: Buffer.from("changed"),
@@ -62,6 +75,17 @@ describe("exact evidence sections", () => {
     ).toThrow();
   });
   it("does not label a relevance miss as an empty corpus", () => {
-    expect(pick("# Other\n" + "other ".repeat(1000))).toBeNull();
+    expect(pick("# Other\n" + "other ".repeat(1000))).toEqual({
+      status: "omitted",
+      omission: { reason: "evidence_no_matching_section" },
+    });
+  });
+  it("names the section bound when the required sections fit in bytes but are too many", () => {
+    // Each exception is required and each gap between them is not, so no two ranges join.
+    const text = "## Exception\nx\n## Other\ny\n".repeat(65) + "## Cancellation\nStop.\n";
+    expect(pick(text, Buffer.byteLength(text) - 1)).toEqual({
+      status: "omitted",
+      omission: { reason: "evidence_section_bound" },
+    });
   });
 });

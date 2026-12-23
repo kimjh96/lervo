@@ -315,6 +315,15 @@ impl Link {
         )
     }
 
+    /// The numbers of the resident processes that run, a draining one included.
+    pub(crate) fn processes(&self) -> Vec<u32> {
+        let residents = self.residents();
+        let running = residents.current.iter().chain(&residents.draining);
+        running
+            .filter_map(|process| process.running_pid())
+            .collect()
+    }
+
     fn residents(&self) -> MutexGuard<'_, Residents> {
         self.residents
             .lock()

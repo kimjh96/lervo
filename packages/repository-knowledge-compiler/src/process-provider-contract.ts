@@ -24,7 +24,8 @@ export interface CreateProcessProviderOptions {
   strategy: NoCapabilityJsonInvocationStrategy;
   executable?: string;
   environment?: NodeJS.ProcessEnv;
-  identityHash?: string;
+  /** Identifies what can shape an answer, so a stored one is reused only for the same author. */
+  answerHash?: string;
   beforeCall?: () => Promise<void>;
   onCall?: () => Promise<void>;
   model?: string;

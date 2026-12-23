@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use lervo_session_core::content::ToolStatus;
 use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::Identifier;
-use lervo_session_stream::family::{Ended, Family, Left, Root};
+use lervo_session_stream::family::{CarriedFamily, Ended, Family, Left, Root};
 
 use crate::diagnostics::{Diagnostics, Field};
 
@@ -206,6 +206,21 @@ impl Known {
             (*name, field)
         }));
         self.diagnostics.record(event, &fields);
+    }
+
+    /// What the looks found, for the next program; none before the first look.
+    pub(super) async fn carry(&self) -> Option<CarriedFamily> {
+        let known = self.clone();
+        let carried = tokio::task::spawn_blocking(move || known.state().family.as_ref()?.carry());
+        carried.await.ok().flatten()
+    }
+
+    /// Goes on from what the last program found, with a look at what changed since.
+    pub(super) fn resume(&self, carried: Option<CarriedFamily>) {
+        if let (Some(root), Some(carried)) = (&self.root, carried) {
+            self.state().family = Some(Family::carried(root, carried));
+        }
+        self.command_ended();
     }
 
     /// Asks the provider and what it started to end; nothing is looked at after that. `None`

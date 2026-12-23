@@ -393,6 +393,8 @@ export interface WorkLedger {
    * gone. What was said with that change is still the last thing said on the record.
    */
   readonly actedRevision: ReadonlyMap<string, number>;
+  /** By record: the revision of its last ask, whose words an open question is read by. */
+  readonly askedRevision: ReadonlyMap<string, number>;
   /** When each record last changed; `changedSince` reads the records changed after a time. */
   readonly changedAt: IndexedMap<string>;
   /** How many results each record was given: changes from no result to one, in order. */
@@ -533,6 +535,7 @@ export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
   deliveredFrom: LayeredMap.empty(plainShape<string>()),
   causes: LayeredMap.empty(plainShape<WorkCause>()),
   actedRevision: LayeredMap.empty(plainShape<number>()),
+  askedRevision: LayeredMap.empty(plainShape<number>()),
   changedAt: LayeredMap.empty(CHANGED_AT_SHAPE),
   resultsGiven: LayeredMap.empty(plainShape<number>()),
   resultOfVerdict: LayeredMap.empty(plainShape<readonly number[]>()),
@@ -631,6 +634,7 @@ export function foldWorkLedger(
   const deliveredFrom = derivedMap(base.deliveredFrom, plainShape());
   const causes = derivedMap(base.causes, plainShape());
   const actedRevision = derivedMap(base.actedRevision, plainShape());
+  const askedRevision = derivedMap(base.askedRevision, plainShape());
   const changedAt = derivedMap(base.changedAt, CHANGED_AT_SHAPE);
   const resultsGiven = derivedMap(base.resultsGiven, plainShape());
   const resultOfVerdict = derivedMap(base.resultOfVerdict, plainShape());
@@ -700,7 +704,7 @@ export function foldWorkLedger(
       continue;
     }
     const fold = { records, questions, changedOrder, waits, causedBy, notByWorker, forOwner };
-    const said = { writtenBy, causes, actedRevision, changedAt, reached, messages };
+    const said = { writtenBy, causes, actedRevision, askedRevision, changedAt, reached, messages };
     const writes = { ...fold, ...said, resultsGiven, resultOfVerdict };
     if (foldRecordChange(writes, event.payload, changes + 1)) changes += 1;
   }
@@ -717,6 +721,7 @@ export function foldWorkLedger(
     deliveredFrom,
     causes,
     actedRevision,
+    askedRevision,
     changedAt,
     resultsGiven,
     resultOfVerdict,
@@ -747,6 +752,7 @@ type RecordChangeFold = {
       | "notByWorker"
       | "causes"
       | "actedRevision"
+      | "askedRevision"
       | "changedAt"
       | "reached"
       | "resultsGiven"
@@ -794,6 +800,7 @@ function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: n
   else forOwner.delete(record.itemId);
   causes.set(record.itemId, change.cause);
   if (change.cause !== "gone") ledger.actedRevision.set(record.itemId, record.revision);
+  if (change.cause === "asked") ledger.askedRevision.set(record.itemId, record.revision);
   const at = change.occurredAt ?? record.createdAt;
   changedAt.set(record.itemId, at);
   const agentId = calledAgent(record, change.by);

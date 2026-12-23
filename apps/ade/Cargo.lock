@@ -2269,6 +2269,7 @@ dependencies = [
 name = "lervo-session-core"
 version = "0.27.18"
 dependencies = [
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
 ]
@@ -2287,6 +2288,7 @@ dependencies = [
  "lervo-session-store",
  "lervo-session-stream",
  "lervo-session-transport",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -2334,6 +2336,7 @@ name = "lervo-session-stream"
 version = "0.27.18"
 dependencies = [
  "nix",
+ "serde",
  "sysinfo",
  "thiserror 2.0.21",
  "tokio",
