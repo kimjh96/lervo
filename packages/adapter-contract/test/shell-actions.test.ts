@@ -1,13 +1,37 @@
 import { describe, expect, it } from "vitest";
 
 import { shellConsequentialActions } from "../src/shell-actions.js";
-import { shellCommandWords, shellStatements } from "../src/shell.js";
+import { shellCommandWords, shellStatements, shellWordsFromCommand } from "../src/shell.js";
 
 /** The actions each statement of `command` runs, as the provider adapters read them. */
 const actions = (command: string) =>
   shellStatements(command).flatMap(({ words }) =>
     shellConsequentialActions(shellCommandWords(words)).map((call) => call.action),
   );
+
+describe("the subshells a statement opens and closes", () => {
+  const subshells = (command: string) =>
+    shellStatements(command).map(({ words, opened, closed }) => ({ words, opened, closed }));
+
+  it("counts each subshell a statement opens, and the words before each `)`", () => {
+    expect(subshells("(ls) > a")).toEqual([{ words: ["(ls", ">", "a"], opened: 1, closed: [1] }]);
+    expect(subshells("((ls; pwd); id)")).toEqual([
+      { words: ["((ls"], opened: 2, closed: undefined },
+      { words: ["pwd"], opened: undefined, closed: [1] },
+      { words: ["id"], opened: undefined, closed: [1] },
+    ]);
+    expect(subshells("(\nls -a\n)\npwd")).toEqual([
+      { words: ["("], opened: 1, closed: undefined },
+      { words: ["ls", "-a"], opened: undefined, closed: [2] },
+      { words: ["pwd"], opened: undefined, closed: undefined },
+    ]);
+  });
+
+  it("finds a command after reserved words and subshells", () => {
+    expect(shellWordsFromCommand(["then", "((cd", "a"])).toEqual(["cd", "a"]);
+    expect(shellWordsFromCommand(["("])).toEqual([]);
+  });
+});
 
 describe("shell consequential actions (ADR-0729)", () => {
   it("keeps the actions it already found", () => {

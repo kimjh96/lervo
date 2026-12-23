@@ -151,6 +151,27 @@ describe("what a Claude Code tool call writes", () => {
     ]);
   });
 
+  it("keeps a cd inside its subshell, and follows one after a reserved word", () => {
+    const at = (...names: string[]) => names.map((name) => `/work/repo/${name}`);
+    for (const [command, expected] of [
+      ["(cd ~/x && touch a)", []],
+      ["(cd ~/x && touch a); touch b", at("b")],
+      ["(cd sub && touch a) && touch b", at("sub/a", "b")],
+      ["(cd sub); (ls; touch b)", at("b")],
+      ["(cd sub && (cd deep && touch a) && touch b); touch c", at("sub/deep/a", "sub/b", "c")],
+      ["((cd sub; touch a); touch b)", at("sub/a", "b")],
+      ["(cd sub && ls > in) > out", at("sub/in", "out")],
+      ["(\n  cd sub\n  touch a\n)\ntouch b", at("sub/a", "b")],
+      ["(\n  cd sub\n  touch a\n) > out", at("sub/a", "out")],
+      ["(cd sub && cat > a <<'EOF'\ntext )\nEOF\n)\ntouch b", at("sub/a", "b")],
+      ["cd sub && (cd ~/x; ls) && touch b", at("sub/b")],
+      ["{ cd ~/x; touch a; }; touch b", []],
+      ["if cd sub; then touch x; fi; touch a", at("sub/a")],
+      ["echo '(cd sub' && touch a", at("a")],
+    ] as const)
+      expect(files(command), command).toEqual(expected);
+  });
+
   it("follows a cd whose glob matches one folder", () => {
     const root = mkdtempSync(resolve(tmpdir(), "lervo-claims-cd-"));
     try {

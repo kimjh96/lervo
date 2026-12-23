@@ -15,7 +15,7 @@ import {
   type HostedWriteTarget,
   MAX_CLAIM_REASON_CHARACTERS,
 } from "@lervo/adapter-contract";
-import { shellStatements } from "@lervo/adapter-contract/shell";
+import { shellStatements, shellWordsFromCommand } from "@lervo/adapter-contract/shell";
 
 import { gitBranchTargets } from "./git-branch-targets.js";
 
@@ -242,13 +242,15 @@ function movedDirectory(operands: readonly string[], directory: string | null): 
  * The targets a shell command writes, following each `cd` and reading its redirections, and the
  * branches its `git` statements push to or detach onto. After a `cd` whose directory cannot be
  * read, a relative path is unknown until a `cd` to an absolute one, never the session's own file.
+ * A `cd` in a subshell holds until the subshell's `)`.
  */
 function shellIntent(command: string, workingDirectory: string): HostedWriteIntent {
   const writeTargets: HostedWriteTarget[] = [];
   const branches: HostedBranchTarget[] = [];
-  let directory: string | null = workingDirectory;
+  // The directory of the shell and of each subshell open inside it, innermost last.
+  const directories: (string | null)[] = [workingDirectory];
   let undetected = false;
-  const add = (operand: string, kind: "file" | "directory") => {
+  const add = (operand: string, directory: string | null, kind: "file" | "directory") => {
     // An operand that starts like an operator, such as `>>>>>`, is a misread word, not a path.
     const found = /^[<>]/u.test(operand) ? null : targets(operand, directory, kind);
     if (found === null) undetected = true;
@@ -257,6 +259,11 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
         if (!item.path.startsWith("/dev/")) writeTargets.push({ ...item, operand });
   };
   for (const statement of shellStatements(command)) {
+    const closed = statement.closed ?? [];
+    for (let open = statement.opened ?? 0; open > 0; open -= 1)
+      directories.push(directories.at(-1) ?? null);
+    const inner = directories.length - 1;
+    const directory = directories[inner] ?? null;
     const words: string[] = [];
     for (let at = 0; at < statement.words.length; at += 1) {
       const word = statement.words[at]!;
@@ -272,15 +279,22 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
       }
       const operator = redirect[1]!;
       const operand = redirect[2] !== "" ? redirect[2] : statement.words[(at += 1)];
-      if (operand !== undefined && !namesDescriptor(operator, operand)) add(operand, "file");
+      if (operand !== undefined && !namesDescriptor(operator, operand)) {
+        // A redirection after a subshell's `)`, as in `(cd x) > a`, is the outer shell's.
+        const outer = closed.filter((before) => before <= at).length;
+        add(operand, directories[inner - outer] ?? null, "file");
+      }
     }
-    if (words[0] === "cd") {
-      directory = movedDirectory(words.slice(1), directory);
-      if (directory === null) undetected = true;
-      continue;
+    const [name, ...operands] = shellWordsFromCommand(words);
+    if (name === "cd") {
+      const moved = movedDirectory(operands, directory);
+      if (moved === null) undetected = true;
+      directories[inner] = moved;
+    } else {
+      for (const { operand, kind } of written(words)) add(operand, directory, kind);
+      branches.push(...gitBranchTargets(words, directory, workingDirectory));
     }
-    for (const { operand, kind } of written(words)) add(operand, kind);
-    branches.push(...gitBranchTargets(words, directory, workingDirectory));
+    directories.length -= closed.length;
   }
   return {
     toolClass: "shell",

@@ -22,7 +22,8 @@ export interface HostedBranchTarget {
   readonly operation: "push" | "detach";
   /**
    * Where Git runs: the session's working directory after each `cd` and `git -C`. When one of
-   * them cannot be read it is the working directory itself, and `resolvable` is false.
+   * them cannot be read a push names the working directory itself and is not `resolvable`, and a
+   * detach has no target.
    */
   readonly directory: string;
   /** The remote or URL a push names, or null when it names none. */
