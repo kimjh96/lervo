@@ -45,7 +45,7 @@ export class PageReader {
     const heard: LiveMessage[] = [];
     this.reads.add(heard);
     try {
-      const answer = await this.client.request({
+      const answer = await this.client.request(() => ({
         kind: "conversation.range",
         sessionId,
         // The newest page and each earlier page both read toward the start.
@@ -53,7 +53,7 @@ export class PageReader {
         limit: PAGE_ITEMS,
         ...(anchor === undefined ? {} : { anchorItemId: anchor }),
         ...(this.namesSequence() ? { withSequence: true } : {}),
-      });
+      }));
       if (answer.kind !== "conversation.page") throw new RequestFailure("range_invalid");
       this.arriving();
       return caughtUp(answer, heard);
