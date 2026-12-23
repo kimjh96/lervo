@@ -1,7 +1,5 @@
 import { readRepositoryHold } from "@lervo/repository-registry";
-import { runCasRetentionSlice } from "./cas-retention-slice.js";
-import { fullCycleAdmissionDirectory } from "./full-cycle-admission.js";
-import { recordCasRetentionFailure } from "./cas-retention-observation.js";
+import { fullCycleRetentionSlice } from "./full-cycle-retention-slice.js";
 import { checkoutBaseHold } from "./checkout-base-branch.js";
 import { keepConvergenceDelegationHostLocal } from "./delegation-tracking.js";
 import { runPracticeLearningCycle } from "./practice-stage.js";
@@ -159,25 +157,6 @@ async function documentUpkeep(
   return { backLinks, freshness };
 }
 
-/** One retention slice; it stops between items for live work or a waiting repository. */
-async function artifactRetention(
-  input: KnowledgeWorkerCycleInput,
-  liveWorkPending: () => Promise<boolean>,
-  signal: AbortSignal,
-  at: ReturnType<typeof workerCycleBoundaries>["at"],
-): Promise<void> {
-  await withProcessCostScope("artifact_retention", () =>
-    runCasRetentionSlice({
-      storage: input.storage,
-      directory: fullCycleAdmissionDirectory(input.admissionDirectory),
-      shouldYield: at(
-        async () =>
-          signal.aborted || (await liveWorkPending()) || ((await input.shouldYield?.()) ?? false),
-      ),
-    }),
-  ).catch((error: unknown) => recordCasRetentionFailure(input.storage, error));
-}
-
 /**
  * Every third cycle's freshness step before the other stages. It observes and drafts but applies
  * nothing, because a convergence batch may be open. `null`: this cycle's turn does not prepare.
@@ -276,7 +255,7 @@ async function runKnowledgeWorkerCycle(
   // ADR-0610: an older repository still tracks its host-local delegation; untrack it once.
   await keepConvergenceDelegationHostLocal(root).catch(() => undefined);
   // ADR-0660: under this host's retention turn, so the host-wide pace holds in full cycles too.
-  await artifactRetention(input, liveWorkPending, signal, boundaries.at);
+  await fullCycleRetentionSlice(input, liveWorkPending, signal, boundaries.at);
   const owner = input.owner === undefined ? null : await input.owner();
   if (owner !== null && owner.role !== "owner")
     return runNonOwnerCycle({
