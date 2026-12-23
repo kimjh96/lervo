@@ -1,0 +1,136 @@
+//! A native session as one program of the session host leaves it and the next takes it up. The
+//! provider keeps running between the two. What only shows how the session does, such as its
+//! sequence and its subscribers, starts anew, as it does for a client that connects again.
+
+use std::collections::VecDeque;
+
+use lervo_session_core::ports::{CarriedDecoder, Core, StreamDecoder};
+use lervo_session_core::signals::BackgroundTask;
+use lervo_session_core::status::SessionEvent;
+use lervo_session_protocol::Identifier;
+use lervo_session_stream::{HandedProcess, StreamProcess};
+use serde::{Deserialize, Serialize};
+
+use super::first_turn::FirstTurn;
+use super::prepare::{Prepared, open_index};
+use super::{ExitReport, FirstInput, IndexPlace, Native, StartError, Surroundings};
+use crate::session::SessionHandle;
+
+/// What the next program needs to go on with a session.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CarriedNative {
+    pub(crate) session: String,
+    process: HandedProcess,
+    decoder: CarriedDecoder,
+    pub(crate) in_turn: bool,
+    /// Delivered turns waiting for the running turn, oldest first.
+    waiting: VecDeque<(String, String)>,
+    first_turn: FirstTurn,
+    background: Option<CarriedBackground>,
+}
+
+/// The work the provider last said it runs in the background.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct CarriedBackground {
+    tasks: Vec<BackgroundTask>,
+    unconfirmed: bool,
+}
+
+/// Why a session could not be taken up. Its provider ends then.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum AdoptError {
+    #[error("session_name_invalid")]
+    Session,
+    #[error("decoder_not_carried")]
+    Decoder,
+    #[error("session_not_prepared")]
+    Start(#[from] StartError),
+}
+
+impl<D: StreamDecoder> Native<D> {
+    /// The session for the next program, whose provider it now inherits; none when its provider
+    /// or its decoder cannot be handed over.
+    pub(super) async fn carry(&mut self, process: &StreamProcess) -> Option<CarriedNative> {
+        let decoder = self.decoder.carry()?;
+        Some(CarriedNative {
+            session: self.fanout.session().as_str().to_owned(),
+            process: process.hand().await.ok()?,
+            decoder,
+            in_turn: self.in_turn,
+            waiting: self.waiting.clone(),
+            first_turn: self.first_turn.clone(),
+            background: self
+                .fanout
+                .background()
+                .map(|(tasks, unconfirmed)| CarriedBackground { tasks, unconfirmed }),
+        })
+    }
+
+    /// Puts back what the last program knew, and shows where the session is.
+    fn resume(&mut self, carried: Resumed) {
+        self.waiting = carried.waiting;
+        self.first_turn = carried.first_turn;
+        self.fanout.change(SessionEvent::Launched);
+        if carried.in_turn {
+            self.set_turn(true);
+            self.fanout.change(SessionEvent::TurnStarted);
+        }
+        if let Some(CarriedBackground { tasks, unconfirmed }) = carried.background {
+            self.known.background_changed(!tasks.is_empty());
+            self.fanout.signal(|signals| signals.background(tasks));
+            if unconfirmed {
+                self.fanout.signal(|signals| signals.reopened(true));
+            }
+        }
+    }
+}
+
+/// What the actor itself takes from the last program.
+struct Resumed {
+    in_turn: bool,
+    waiting: VecDeque<(String, String)>,
+    first_turn: FirstTurn,
+    background: Option<CarriedBackground>,
+}
+
+/// Takes up a session on `channel` and goes on with it. Blocking while its index opens.
+pub(crate) fn adopt<C: Core>(
+    core: &C,
+    carried: CarriedNative,
+    channel: u32,
+    indexes: &IndexPlace,
+    around: Surroundings,
+    on_exit: ExitReport,
+) -> Result<SessionHandle, AdoptError> {
+    // First, so that a provider whose session cannot go on ends instead of running unseen.
+    let process = StreamProcess::adopt(carried.process).map_err(StartError::from)?;
+    let session =
+        Identifier::try_from(carried.session.as_str()).map_err(|_| AdoptError::Session)?;
+    let decoder = core
+        .carried_decoder(carried.decoder)
+        .ok_or(AdoptError::Decoder)?;
+    let directory = indexes.root.join(session.as_str());
+    let (index, stored) = open_index(&directory, &session, indexes, None)?;
+    let prepared = Prepared {
+        session,
+        channel,
+        initial_input: None,
+        initial_images: Vec::new(),
+        directory,
+        stored,
+        index,
+        process,
+        decoder,
+        diagnostics: indexes.diagnostics.clone(),
+    };
+    let mut started = prepared.actor(around, on_exit, FirstInput::Other);
+    started.actor.resume(Resumed {
+        in_turn: carried.in_turn,
+        waiting: carried.waiting,
+        first_turn: carried.first_turn,
+        background: carried.background,
+    });
+    tokio::spawn(started.actor.follow(started.process, started.commands));
+    Ok(started.handle)
+}

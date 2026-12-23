@@ -5,8 +5,8 @@
 //! provider adapters in the Lervo core, so this crate never branches on a provider.
 
 pub mod family;
-#[cfg(unix)]
 mod handed;
+mod lent;
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -16,8 +16,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
 
-#[cfg(unix)]
 pub use handed::HandedProcess;
+pub use lent::LentFile;
 
 const READ_BYTES: usize = 64 * 1024;
 

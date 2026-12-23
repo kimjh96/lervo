@@ -12,6 +12,7 @@ use lervo_session_transport::token::Token;
 
 use crate::claims::Claims;
 use crate::diagnostics::Diagnostics;
+use crate::native::{Ask, Surroundings};
 use crate::registry::Registry;
 use crate::rooms::{Room, RoomWork};
 use crate::turns::Turns;
@@ -42,6 +43,8 @@ pub(crate) struct Host<C> {
     /// never held across a wait, so other clients' messages flow meanwhile.
     pub(crate) lifecycle: tokio::sync::Mutex<()>,
     pub(crate) next_channel: AtomicU32,
+    /// What this host asks of every native session before the next program takes over.
+    pub(crate) ask: tokio::sync::watch::Sender<Ask>,
     /// Where native sessions send the turns their mentions set off (Lervo ADE rooms), and the
     /// turns of this host.
     pub(crate) room: Room,
@@ -71,6 +74,7 @@ impl<C: Core> Host<C> {
             watch: watch::spawn(),
             lifecycle: tokio::sync::Mutex::new(()),
             next_channel: AtomicU32::new(1),
+            ask: tokio::sync::watch::Sender::new(Ask::GoOn),
             room: Room {
                 work,
                 turns: Arc::new(kept.turns),
@@ -86,6 +90,15 @@ impl<C: Core> Host<C> {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take()
+    }
+
+    /// What every native session reaches of this host.
+    pub(crate) fn surroundings(&self) -> Surroundings {
+        Surroundings {
+            watchers: self.watch.clone(),
+            room: self.room.clone(),
+            ask: self.ask.subscribe(),
+        }
     }
 
     /// The registry, for a quick lookup or insert. Never hold it across an await.

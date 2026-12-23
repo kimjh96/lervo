@@ -12,8 +12,8 @@ thiserror = "2"
 tokio = { version = "1", features = ["io-util", "process", "rt", "signal", "sync"] }
 
 # Signals let programs run their own shutdown, the kernel session tells what a command left, and
-# descriptor flags let a process outlive the program that started it; nix
-# is already in the tree through portable-pty.
+# descriptor flags let a process outlive the program that started it; nix is already in the tree
+# through portable-pty.
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.28", default-features = false, features = ["fs", "process", "signal"] }
 

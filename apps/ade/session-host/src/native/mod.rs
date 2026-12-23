@@ -21,6 +21,7 @@ use deliveries::Outage;
 use lervo_session_core::ports::{Decoded, SentImage, StreamDecoder};
 
 mod brake;
+mod carry;
 mod changes;
 mod deliveries;
 mod ending;
@@ -32,17 +33,21 @@ mod prepare;
 mod range;
 mod reading;
 mod rest;
+mod standing;
 
 pub(crate) use brake::Brake;
+pub(crate) use carry::{AdoptError, CarriedNative, adopt};
 pub(crate) use first_input::FirstInput;
 pub(crate) use first_turn::Outcome;
-pub(crate) use prepare::{IndexPlace, StartError, prepare};
+pub(crate) use prepare::{IndexPlace, StartError, Surroundings, prepare};
+pub(crate) use standing::{Ask, Stood};
 
 use ending::{EXIT_GRACE, Ending};
 use first_turn::FirstTurn;
 use known::Known;
 use owner_message::HeldMessage;
 use rest::{Holds, Rest};
+use standing::Standing;
 
 /// How long the end of a provider that was ended waits for the core, which may be why.
 const LONGEST_CLOSE: Duration = Duration::from_millis(200);
@@ -83,12 +88,29 @@ struct Native<D> {
     first_turn: FirstTurn,
     /// What the provider started, and what its finished commands left.
     known: Known,
+    /// What the session host asks before the next program takes over, and what this actor says.
+    standing: Standing,
+}
+
+/// How a session came to its end.
+struct End {
+    /// A stop or the session's rest asked for it.
+    stopped: bool,
+    /// The session rested until it stopped.
+    idled: bool,
+    ending: Ending,
 }
 
 impl<D: StreamDecoder> Native<D> {
-    async fn run(mut self, mut process: StreamProcess, mut commands: mpsc::Receiver<Command>) {
+    /// Tells the provider what the session starts with, then follows it.
+    async fn run(mut self, mut process: StreamProcess, commands: mpsc::Receiver<Command>) {
         self.fanout.change(SessionEvent::Launched);
         self.send_first_input(&mut process).await;
+        self.follow(process, commands).await;
+    }
+
+    /// Follows the provider and the session's commands until the provider ends.
+    async fn follow(mut self, mut process: StreamProcess, mut commands: mpsc::Receiver<Command>) {
         let mut stopped = false;
         let mut listening = true;
         // Armed once the provider is asked to end; it and what it started are killed then.
@@ -104,6 +126,8 @@ impl<D: StreamDecoder> Native<D> {
         loop {
             self.brake.arm(self.decoder.stop_input());
             self.give_held(&mut process).await;
+            let leaves = !stopped && !ending.armed;
+            let still = self.stand(&process, leaves, commands.is_empty()).await;
             // Work the provider left running would end with it.
             let holds = Holds {
                 stopped,
@@ -127,7 +151,7 @@ impl<D: StreamDecoder> Native<D> {
             tokio::select! {
                 // Not its output, which what it started may hold open.
                 _ = brake.forced() => break,
-                output = process.output() => match output {
+                output = process.output(), if !still => match output {
                     Ok(Some(bytes)) => {
                         if self.read(&mut process, &bytes).await.is_break() {
                             break;
@@ -137,7 +161,7 @@ impl<D: StreamDecoder> Native<D> {
                     Ok(None) | Err(_) => break,
                 },
                 // What it decoded may hold the turn's end, which delivered turns wait for.
-                () = self.decoder.late() => {
+                () = self.decoder.late(), if !still => {
                     if self.read(&mut process, &[]).await.is_break() {
                         break;
                     }
@@ -188,6 +212,7 @@ impl<D: StreamDecoder> Native<D> {
                     ending.kill(&mut process).await;
                     break;
                 }
+                () = self.standing.changed() => {}
                 () = &mut unheld, if held_until.is_some() => {}
                 () = rest.over() => {
                     // The provider ends as a stop ends it; the conversation and its index stay.
@@ -197,6 +222,30 @@ impl<D: StreamDecoder> Native<D> {
                 }
             }
         }
+        self.finish(
+            process,
+            commands,
+            End {
+                stopped,
+                idled,
+                ending,
+            },
+        )
+        .await;
+    }
+
+    /// Ends what the provider left, reports the end, and serves the ended session a while.
+    async fn finish(
+        mut self,
+        mut process: StreamProcess,
+        mut commands: mpsc::Receiver<Command>,
+        end: End,
+    ) {
+        let End {
+            mut stopped,
+            idled,
+            mut ending,
+        } = end;
         // A turn the provider ran when it ended may have started what nothing ties to it any more.
         let mid_turn = self.in_turn;
         self.apply(vec![Decoded::Conversation(Input::Finish)]);
