@@ -175,7 +175,9 @@ function useEdges(
  * rows, the room the dock covers, or its own height, as when the window is resized. It goes there
  * in the commit or the frame of the change, before that paints. A change that leaves the list as
  * long as it was, such as a reply's new words before they are measured, asks for no scroll; the
- * virtualizer follows the growth once it is measured, by as much as the row grew.
+ * growth does once it is measured. The virtualizer follows that by as much as the row grew, but a
+ * scroll rests on whole pixels and a line has a fraction of one, so a reply that grew a line at a
+ * time fell behind by each fraction until the view no longer stood at the end (pli_d0c17226).
  *
  * It is judged by where the element stood just before the change, against the list laid out then.
  * The page that brings the live end lands below a reader who had come to the end of the pages
@@ -205,6 +207,7 @@ function useEndInView(
   onAtEnd: (atEnd: boolean) => void,
 ): boolean {
   const [settled, setSettled] = useState(false);
+  const length = virtualizer.getTotalSize();
   /**
    * The list as last laid out: its length, and the end the view last had to stand at, which is the
    * farthest its element scrolled at the height the observer last answered. A commit can come
@@ -235,7 +238,7 @@ function useEndInView(
   });
   useLayoutEffect(() => {
     if (scroller.current !== null) changed();
-  }, [scroller, rows, endRoom]);
+  }, [scroller, rows, endRoom, length]);
   useEffect(() => {
     const element = scroller.current;
     if (element === null || !settled) return;

@@ -206,6 +206,38 @@ const whileGrowing = async (page, act) => {
     .evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
 };
 
+/** Every how many ms a slow reply grows by a line: past the virtualizer's wait for a scroll's end. */
+const SLOW_GROWTH_MS = 200;
+const SLOW_GROWTHS = 16;
+/**
+ * The reply grown slowly: each sentence of it adds one line at most widths. A line is 24.6 px and a
+ * scroll rests on whole pixels, so a view that follows by each line's height falls behind by the
+ * fraction each time; longer sentences make most of it up again.
+ */
+const SLOW_REPLY = 20_000;
+
+/**
+ * Grows a reply at the live end by a line every `SLOW_GROWTH_MS`, each once the scroll before it has
+ * ended. Answers the farthest above the end a line left the view, read before the next one.
+ */
+const growSlowly = (page) =>
+  page.evaluate(
+    async ([at, every, times]) => {
+      const log = document.querySelector('[role="log"]');
+      const wait = () => new Promise((resolve) => setTimeout(resolve, every));
+      globalThis.__mainArea.arrive("growing", at);
+      await wait();
+      let above = 0;
+      for (let grown = 0; grown < times; grown += 1) {
+        globalThis.__mainArea.grow(at);
+        await wait();
+        above = Math.max(above, log.scrollHeight - log.clientHeight - log.scrollTop);
+      }
+      return above;
+    },
+    [SLOW_REPLY, SLOW_GROWTH_MS, SLOW_GROWTHS],
+  );
+
 /** Wheels up from the live end by `step` px at a time while its reply grows every frame. */
 const wheelUpWhileGrowing = async (page, step) => {
   const { x, y, width, height } = await page.locator('[role="log"]').boundingBox();
@@ -297,6 +329,14 @@ export const liveEndChecks = (theme, count, open) => [
       const { least, most, moved } = await followDock(page, "a\nb\nc");
       assert.ok(moved > 20, `${theme}: the message box grew ${moved} px`);
       assert.ok(most - least < 1, `${theme}: the room went from ${least} to ${most} px`);
+    },
+  ],
+  [
+    `a reply that grows a line at a time, slowly, keeps the end in view, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const above = await growSlowly(page);
+      assert.ok(above <= 1, `${theme}: a line left the view ${above} px above the end`);
     },
   ],
   ...WHEEL_STEPS_PX.map((step) => [
