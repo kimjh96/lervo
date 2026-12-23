@@ -219,6 +219,15 @@ describe("an approval judges every rule its change reaches (ADR-0890)", () => {
     ]);
   });
 
+  it("refuses an approval silent on a rule its scope gives to a commit alone", async () => {
+    const scope = { ...everywhere, actions: ["commit" as const] };
+    const rules = [{ ...reviewed(KEPT, "the commit is read"), scope }];
+    const given = ports(["docs/b.md"], { rules: async () => ({ rules, unreadable: [] }) });
+    const refused = await failure(approve({}, given));
+    expect(refused.code).toBe("work_rules_unjudged");
+    expect(refused.details).toEqual({ ruleIds: [KEPT] });
+  });
+
   it("asks for nothing when no rule has a review point, without reading the change", async () => {
     const none = ports([], {
       rules: async () => ({ rules: [RULES[2]!], unreadable: [] }),

@@ -17,6 +17,7 @@ import {
 import {
   recordOwnerRulePointResult,
   type OwnerRulePointResult,
+  type OwnerRulePointOutcome,
 } from "../src/owner-rule-point-results.js";
 import {
   TURN_JUDGMENT_RECORD_PATH,
@@ -211,7 +212,13 @@ describe("the daily owner rule report (ADR-0743)", () => {
             ),
           ),
           // Each outcome is counted apart, and only at the point that recorded it.
-          ...(["kept", "violated", "violated", "untouched", "unknown"] as const).map((outcome) =>
+          ...(
+            [
+              ...["kept", "violated", "violated"],
+              ...["untouched", "untouched", "untouched"],
+              ...["unknown", "unknown", "unknown", "unknown"],
+            ] as OwnerRulePointOutcome[]
+          ).map((outcome) =>
             refused("rule_product", "2026-12-06T08:00:00.000Z", "", "review", outcome),
           ),
           refused("rule_product", "2026-12-06T08:00:00.000Z", "", "ci", "violated"),
@@ -250,8 +257,8 @@ describe("the daily owner rule report (ADR-0743)", () => {
           counted: false,
           kept: 1,
           violated: 2,
-          untouched: 1,
-          unknown: 1,
+          untouched: 3,
+          unknown: 4,
           note: "counts the verdicts that name the rule",
         },
       ],

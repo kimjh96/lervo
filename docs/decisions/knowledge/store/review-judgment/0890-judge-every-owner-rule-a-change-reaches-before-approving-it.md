@@ -18,7 +18,7 @@ The cause is that nothing connected a change to the rules it reaches. The review
 `lervo work done --approve --commit <sha>` is refused with `work_rules_unjudged` until the verdict judges each rule in force that has a `review` point and whose scope reaches the change. The refusal lists each missing rule with its title and check text.
 
 - **The change.** What the commit adds to `main` since it branched off; for a commit already on `main`, what the merge that brought it added up to that commit, or the commit's own step. `main` is the remote's copy as last fetched, else the local branch; with neither, the whole tree is the change. Both names of a renamed file count.
-- **Reach.** The rule's own scope against the change's paths, by the match that delivers the rule to a write. The author's role and phase are unknown, and unknown never excludes a rule. A rule with no path scope reaches every change.
+- **Reach.** The paths of the rule's own scope against the change's paths, by the match that delivers the rule to a write. The author's role and phase are unknown, and unknown never excludes a rule. The actions a scope names do not exclude one either: they say when the rule is delivered, and a rule for a commit, a push, a merge, or a claim still asks for review with its `review` point. A rule with no path scope reaches every change.
 - **An answer.** `--rule-kept <rule-id>=<path>:<line>` names the line of a changed file that shows the rule kept. `--rule-untouched <rule-id>` says nothing in the change is the rule's subject. `--rule-unknown <rule-id>=<why>` says the reviewer could not tell, and why, in one line of at most 300 characters. An approval may carry it: the rule was judged, and the requester reads that the answer is open.
 
 `--problem`, and an approval that names no commit, judge only the rules they name. `--rule-violated <rule-id>[=<path>:<line>]` goes with `--problem` alone.
@@ -76,7 +76,7 @@ No model judges a verdict in this decision: these results do not support one.
 
 ## Verification
 
-- `packages/repository-knowledge/test/knowledge-rule-review.test.ts`: which rules have a `review` point and which reach a change.
+- `packages/repository-knowledge/test/knowledge-rule-review.test.ts`: which rules have a `review` point and which reach a change, for every action a scope can name.
 - `apps/cli/test/work-review-change.test.ts`: the change of an open branch, a landed merge, a direct commit, and a first commit, and Git failures, against real repositories.
 - `apps/cli/test/work-rule-point-results.test.ts` and `apps/cli/test/work-command-rule-refusal.test.ts`: each refusal, the evidence check, and nothing written on a refusal.
 - `apps/cli/test/work-review-rule-words.test.ts` and `apps/cli/test/work-call-review-rules.test.ts`: what the requester's call says, with none recorded and an unreadable record.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { KNOWLEDGE_RULE_ACTIONS } from "../src/knowledge-rule-profile.js";
 import {
   knowledgeRuleReviewPoints,
   knowledgeRulesReviewReaches,
@@ -45,5 +46,14 @@ describe("which owner rules a review judges (ADR-0890)", () => {
   it("keeps a rule scoped to a role or phase, since a change's author is not known", () => {
     expect(reached([rule("role", { roles: ["developer"] })], ["a.ts"])).toEqual(["role"]);
     expect(reached([rule("phase", { phases: ["implementation"] })], ["a.ts"])).toEqual(["phase"]);
+  });
+
+  it.each(KNOWLEDGE_RULE_ACTIONS)("keeps a rule scoped to %s, within its paths", (action) => {
+    const rules = [
+      rule("anywhere", { actions: [action] }),
+      rule("ade", { actions: [action], paths: ["apps/ade/**"] }),
+    ];
+    expect(reached(rules, ["docs/a.md"])).toEqual(["anywhere"]);
+    expect(reached(rules, ["apps/ade/src/a.ts"])).toEqual(["anywhere", "ade"]);
   });
 });
