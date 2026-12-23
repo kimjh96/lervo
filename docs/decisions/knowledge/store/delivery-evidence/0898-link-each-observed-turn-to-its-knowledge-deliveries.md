@@ -18,12 +18,16 @@ No reader could join the two. The turn's `providerSessionDigest` and the deliver
 - `sessionDigest`: the digest the knowledge store keeps for the session.
 - `startSeq`: the knowledge store's newest sequence at the turn's own prompt, or null when that prompt recorded none.
 
+**Every ending writes the link.** The prompt keeps both values in the turn's open marker, so a turn that the next prompt, a session start, a cached-base prompt, or the six-hour expiry ends carries the same link as one its `Stop` ends. On 2026-12-22 UTC, 360 of the 607 turns recorded in the `lervo` repository ended without a `Stop`. A link only at the `Stop` would leave the rules of most turns unknown.
+
 The record cannot hold the rules themselves. The observer reads the transcript after the `Stop` has answered, so at the `Stop` the turn's last deliveries are not observed yet.
 
 **A turn's rule records** are those of its session after `startSeq`, from its prompt up to the session's next prompt. The next prompt is the bound, not the `Stop`, because a turn that a `Stop` held goes on, and its second `Stop` records no turn. Two kinds of delivery in that span are not the turn's:
 
 - A `launch` delivery. It put rules in the system prompt before any prompt, and no observer looks for them.
-- A `session_start` delivery after the turn's first `Stop` with nothing else of the session recorded after it in the span: a compaction or clear between turns. One followed by a call's delivery or an acknowledgement came inside a held turn and stays.
+- A `session_start` delivery after the turn's first `Stop` with nothing else of the session recorded after it in the span: a compaction or clear between turns. One followed by a call's delivery or an acknowledgement came inside a held turn and stays. In a turn with no `Stop`, every `session_start` delivery is read this way, because any of them may be the one that ended the turn.
+
+A cached-base prompt prepares no context, so the turn it ended stops at the time that turn's record gives.
 
 **`lervo terminal coverage` shows each turn's `knowledgeUse`**, and every state names its evidence or its reason:
 
@@ -45,9 +49,9 @@ The prompt hook reads rules and memory from the knowledge store side by side. `s
 
 ## Consequences
 
-- Turns recorded below schema 32, and turns that ended without a `Stop`, have no link and show `no_knowledge_link`.
+- Turns recorded below schema 32 have no link and show `no_knowledge_link`. So do turns that ended without a `Stop` when their marker or settlement request was written before it kept the link.
 - A session with no agent, such as the owner's own terminal, can reach a prompt where neither read opened the store. Its turn shows `turn_start_unknown`.
-- Rules delivered at session start, before the turn's prompt, and rules a launch carried are not counted in it. A compaction inside a held turn that then recorded no delivery and no acknowledgement reads as one between turns, so its rules are left out. Rules sent by title or ID alone are not counted as delivered in full.
+- Rules delivered at session start, before the turn's prompt, and rules a launch carried are not counted in it. A compaction inside a turn that was held or had no `Stop`, and that then recorded no delivery and no acknowledgement, reads as one between turns, so its rules are left out. Rules sent by title or ID alone are not counted as delivered in full.
 - When the next prompt's hook records nothing, that prompt's records count in the turn before it.
 - The report reads the knowledge store once, from the earliest shown turn to the store's end. Its cost grows with what was recorded since that turn, not with the store's whole history, and `--limit` bounds the turns.
 - Measured on this Mac on 2026-12-23 at load 24 to 26, over the newest day of the store (14,865 of 114,404 sequences) with 20 turns, that read took 1.2 to 3.6 s in five runs. The whole command took 38 and 46 s against 34 s for one run of the installed 0.105.4, because it already checks and reads the whole event history. This record does not change that.
@@ -57,5 +61,5 @@ The prompt hook reads rules and memory from the knowledge store side by side. `s
 
 ## Verification
 
-- **Tests.** `terminal-turn-knowledge-link.test.ts` covers the schema 32 boundary. `turn-rule-use.test.ts` covers the window, the session, launch rules, each place a session start can fall, and settled observations. `terminal-turn-knowledge-use.test.ts` in diagnostics covers each state and reason, and in the event contract that redaction keeps the link. `terminal-turn-rule-use.test.ts` runs the hooks end to end, with a held turn, both orders of the prompt's two reads, and a store that does not open. Each of 9 mutations of the launch, session start, and store failure handling fails at least one test. So did 14 mutations of the join, run before that handling was added.
+- **Tests.** `terminal-turn-knowledge-link.test.ts` covers the schema 32 boundary. `turn-rule-use.test.ts` covers the window, the session, launch rules, each place a session start can fall, and settled observations. `terminal-turn-knowledge-use.test.ts` in diagnostics covers each state and reason, and in the event contract that redaction keeps the link. `terminal-turn-rule-use.test.ts` runs the hooks end to end, with a held turn, both orders of the prompt's two reads, a store that does not open, a turn ended by the next prompt or by a session start, and a settlement request without a link. `terminal-turn-settlement.test.ts` covers the link of a turn ended by a cached-base prompt or by expiry, at writers 17 and 32. Each of 9 mutations of the launch, session start, and store failure handling fails at least one test. So did 14 mutations of the join, run before that handling was added. So did each of 11 mutations of the link of a turn without a `Stop`.
 - **Installed day.** On the first full UTC day after a release that carries this record, count the observed turns by injected and used state and by reason, with the denominator. Report what was not measured as unknown.

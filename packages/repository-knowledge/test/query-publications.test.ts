@@ -39,7 +39,7 @@ describe("fresh query publications", () => {
     await mkdir(resolve(root, "directory.md"));
     const deprecated = concept("doc-0.md");
     deprecated.value!.publicationStatus = "deprecated";
-    const result = await readKnowledgeQueryPublications(
+    const { publications: result, unread } = await readKnowledgeQueryPublications(
       root,
       [
         ...paths.map(concept),
@@ -58,8 +58,21 @@ describe("fresh query publications", () => {
     expect(result.at(-1)).toMatchObject({
       content: "# doc-40.md\n한글",
       contentHash: sha256("# doc-40.md\n한글"),
+      byteCount: Buffer.byteLength("# doc-40.md\n한글"),
     });
-    expect(await readKnowledgeQueryPublications(root, [concept("doc-0.md")], 1)).toEqual([]);
+    // Every publication asked for and not read is named; a deprecated one is not asked for.
+    expect(unread.sort()).toEqual([
+      "../outside.md",
+      "directory.md",
+      "invalid.md",
+      "linked.md",
+      "missing.md",
+      "oversized.md",
+    ]);
+    expect(await readKnowledgeQueryPublications(root, [concept("doc-0.md")], 1)).toEqual({
+      publications: [],
+      unread: ["doc-0.md"],
+    });
   });
 
   it("observes same-size edits with restored timestamps, deletions, and new publications", async () => {
@@ -69,16 +82,18 @@ describe("fresh query publications", () => {
     await writeFile(path, "old text");
     const before = await stat(path);
     const concepts = [concept("current.md"), concept("new.md")];
-    const first = await readKnowledgeQueryPublications(root, concepts, 64);
+    const { publications: first } = await readKnowledgeQueryPublications(root, concepts, 64);
     await writeFile(path, "new text");
     await utimes(path, before.atime, before.mtime);
     await writeFile(resolve(root, "new.md"), "new publication");
-    const second = await readKnowledgeQueryPublications(root, concepts, 64);
+    const { publications: second } = await readKnowledgeQueryPublications(root, concepts, 64);
     expect(second.map((item) => item.content)).toEqual(["new text", "new publication"]);
     expect(second[0]!.contentHash).not.toBe(first[0]!.contentHash);
     await rm(path);
     expect(
-      (await readKnowledgeQueryPublications(root, concepts, 64)).map((item) => item.content),
+      (await readKnowledgeQueryPublications(root, concepts, 64)).publications.map(
+        (item) => item.content,
+      ),
     ).toEqual(["new publication"]);
   });
 });

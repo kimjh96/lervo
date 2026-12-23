@@ -55,7 +55,7 @@ it("names the unprepared recommendations and still prints the applied owner inst
   expect(text.output).not.toContain("Artifact verification:");
   // The coverage notes still describe the checkout the recommendations would have come from.
   expect(lines).toContain(
-    "Repository knowledge is not built in this checkout, so zero recommendations does not mean no source matches. Run `lervo migrate knowledge`; Git ignores the generated output.",
+    "Repository knowledge is not built in this checkout, so a query searches only its documents, without generated pages or reviewed claims. Run `lervo migrate knowledge`; Git ignores the generated output.",
   );
   // The ADE reads no count from it, so the missing recommendations never show as zero.
   expect(readKnowledgeQueryOutput(text.output)).toBeUndefined();

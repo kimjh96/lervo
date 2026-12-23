@@ -8,8 +8,8 @@ export interface TerminalRuleUseWindow {
   sessionDigest: string;
   afterSeq: number;
   from: string;
-  /** When the turn's first `Stop` was recorded; a held turn goes on after it. */
-  stoppedAt: string;
+  /** When the turn's first `Stop` was recorded; a held turn goes on after it. Null without one. */
+  stoppedAt: string | null;
   /** The session's next prompt, not itself in the turn; null when none followed. */
   before: string | null;
 }
@@ -55,6 +55,11 @@ function turnWindow(
       event.seq > context.seq &&
       event.payload.providerSessionDigest === context.payload.providerSessionDigest,
   );
+  const stop = turns.find((turn) => (turn.payload.ending ?? "stop_hook") === "stop_hook");
+  // A cached-base prompt ended this turn and prepared no context, so its record is the bound.
+  const cachedPrompt = turns.find(
+    (turn) => turn.payload.repositoryUnobservedReason === "cached_base_boundary",
+  );
   // A second Stop of one turn finds its marker closed, so only the first knows where it began.
   for (const { sessionDigest, startSeq } of links)
     if (startSeq !== null)
@@ -63,8 +68,8 @@ function turnWindow(
         sessionDigest,
         afterSeq: startSeq,
         from: context.occurredAt,
-        stoppedAt: turns[0]!.occurredAt,
-        before: next?.occurredAt ?? null,
+        stoppedAt: stop?.occurredAt ?? null,
+        before: (cachedPrompt ?? next)?.occurredAt ?? null,
       };
   return "turn_start_unknown";
 }

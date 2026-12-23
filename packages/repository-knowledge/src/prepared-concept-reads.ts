@@ -5,7 +5,16 @@ import type { KnowledgeQueryPublication, PublicationText } from "./query-publica
 import type { StoredConcept, StoredValue } from "./store-reader.js";
 import type { KeyedPreparationProjection } from "./types.js";
 
-const CONCEPT_READS_SCHEMA_VERSION = 1;
+const CONCEPT_READS_SCHEMA_VERSION = 2;
+
+/** A concept a query searches: registered by a concept file, or derived from the scan. */
+export interface ReadConcept extends StoredValue<StoredConcept> {
+  /**
+   * Set only on a derived concept, whose `file` is its document: together they determine it, as a
+   * concept file's own stamp vouches for a registered one.
+   */
+  stamp?: string;
+}
 
 /** The code and inputs that a kept read was decoded under; a different one keeps nothing. */
 export interface ConceptReadsKey {
@@ -68,7 +77,8 @@ function keptRecord(value: unknown): value is KeptConceptRead {
     (publication === null ||
       (typeof publication?.stamp === "string" &&
         typeof publication.text?.content === "string" &&
-        typeof publication.text.contentHash === "string"))
+        typeof publication.text.contentHash === "string" &&
+        typeof publication.text.byteCount === "number"))
   );
 }
 
@@ -139,13 +149,10 @@ export class PreparedConceptReads {
   }
 
   /** Keeps every concept file and publication this preparation read under a vouching stamp. */
-  keep(
-    concepts: readonly StoredValue<StoredConcept>[],
-    publications: readonly KnowledgeQueryPublication[],
-  ): void {
+  keep(concepts: readonly ReadConcept[], publications: readonly KnowledgeQueryPublication[]): void {
     const texts = new Map(publications.map((publication) => [publication.file, publication]));
-    for (const { file, value: concept } of concepts) {
-      const stamp = concept === null ? undefined : this.stamps.concept(file);
+    for (const { file, stamp: derived, value: concept } of concepts) {
+      const stamp = concept === null ? undefined : (derived ?? this.stamps.concept(file));
       if (concept === null || stamp === undefined) continue;
       const read = texts.get(file);
       const publicationStamp =
@@ -159,7 +166,11 @@ export class PreparedConceptReads {
             ? null
             : {
                 stamp: publicationStamp.stamp,
-                text: { content: read.content, contentHash: read.contentHash },
+                text: {
+                  content: read.content,
+                  contentHash: read.contentHash,
+                  byteCount: read.byteCount,
+                },
               },
       };
       const recordKey = keyOf(record);

@@ -20,6 +20,7 @@ import {
 // The entry's contract moved to its own module; callers keep importing it from here.
 export {
   settledTurnJudgment,
+  TURN_JUDGMENT_PARKED_LIMIT_MS,
   TURN_JUDGMENT_PENDING_MS,
   TURN_JUDGMENT_UNJUDGED_MS,
   type TurnJudgmentAfterHold,
@@ -190,8 +191,8 @@ async function writeRecord(root: string, text: string): Promise<void> {
  * A writer reads an entry before its calls and writes after them, so `readAs` names the copies it
  * read: an entry whose turn key one of them has is written only while the record still holds
  * that copy, as time alone may have settled it since, and otherwise is dropped, so nothing
- * another writer recorded meanwhile is undone. With `only: "afterHold"`, each entry adds its
- * `afterHold` to the entry the record holds now, where that one has none, and nothing else of it
+ * another writer recorded meanwhile is undone. An entry without an `afterHold` keeps the one the
+ * record holds. With `only: "afterHold"`, each entry adds its `afterHold` to the entry the record holds now, where that one has none, and nothing else of it
  * is written: a second `Stop` read its named entries before its calls, and a judgment the
  * resident recorded meanwhile stays. The lock wait is at most `waitMs`; past it this throws the
  * lock's contention error, and nothing was written. `shape`, under the lock, gets the entries the
@@ -227,7 +228,14 @@ export async function writeTurnJudgments(
         const latest = held.get(entry.turnKey);
         const copy = read.get(entry.turnKey);
         if (copy !== undefined && (latest === undefined || unsettled(latest) !== copy)) continue;
-        if (options.only !== "afterHold") replaced.set(entry.turnKey, entry);
+        if (options.only !== "afterHold")
+          replaced.set(
+            entry.turnKey,
+            // The turn's second `Stop` may have recorded its stretch while the first one judged.
+            entry.afterHold === undefined && latest?.afterHold !== undefined
+              ? { ...entry, afterHold: latest.afterHold }
+              : entry,
+          );
         else if (latest !== undefined && latest.afterHold === undefined && entry.afterHold)
           replaced.set(entry.turnKey, {
             ...latest,

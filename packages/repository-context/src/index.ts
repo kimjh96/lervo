@@ -1,5 +1,6 @@
 export * from "./knowledge-sources.js";
 export * from "./managed-search-context.js";
+export { contextSizedHits } from "./context-sized-hits.js";
 export * from "./managed-operational-search-context.js";
 export * from "./managed-search-summary.js";
 export * from "./product-default-search.js";

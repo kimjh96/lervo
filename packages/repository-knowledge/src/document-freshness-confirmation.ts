@@ -10,7 +10,7 @@ import {
   type OpenDocumentFreshnessSuspicion,
 } from "./document-freshness-suspicion-queue.js";
 import {
-  readDocumentFreshnessSuspicionSets,
+  readDocumentFreshnessSuspicionStore,
   recordDocumentFreshnessSuspicionSet,
   settleDocumentFreshnessSuspicion,
 } from "./document-freshness-suspicion-store.js";
@@ -26,6 +26,8 @@ import { sha256, stableId } from "./integrity.js";
 export type DocumentFreshnessConfirmation =
   | { status: "confirmed"; suspicionSetId: string; documentHash: string }
   | { status: "not_suspect" }
+  /** The recorded suspicions could not be read, so whether the document is suspect is unknown. */
+  | { status: "suspicions_unreadable" }
   | { status: "document_missing" }
   /** The calling turn's own change could not be checked, so its suspicions are not known. */
   | { status: "turn_unchecked"; reasonCode: DocumentFreshnessUncheckedChange["reasonCode"] };
@@ -38,11 +40,12 @@ export interface DocumentFreshnessConfirmationTurn {
   checkoutDigest: string;
 }
 
-/** The open suspicions an agent can settle, one per document. */
+/** The open suspicions an agent can settle, one per document; null when they could not be read. */
 export async function listOpenDocumentFreshnessSuspicions(
   root: string,
-): Promise<OpenDocumentFreshnessSuspicion[]> {
-  return openDocumentFreshnessSuspicions(await readDocumentFreshnessSuspicionSets(root));
+): Promise<OpenDocumentFreshnessSuspicion[] | null> {
+  const store = await readDocumentFreshnessSuspicionStore(root);
+  return store.unreadable === null ? openDocumentFreshnessSuspicions(store.sets) : null;
 }
 
 /**
@@ -68,11 +71,16 @@ export async function confirmDocumentFreshnessSuspicion(input: {
 }): Promise<DocumentFreshnessConfirmation> {
   const stateRoot = input.stateRoot ?? input.root;
   const checkoutDigest = documentFreshnessCheckoutDigest(input.root);
-  const open = openDocumentFreshnessSuspicions(
-    await readDocumentFreshnessSuspicionSets(stateRoot),
-    checkoutDigest,
-  ).find((item) => item.document.documentPath === input.documentPath);
-  if (open === undefined) return confirmTurnSuspicion(input, stateRoot);
+  const store = await readDocumentFreshnessSuspicionStore(stateRoot);
+  const open = openDocumentFreshnessSuspicions(store.sets, checkoutDigest).find(
+    (item) => item.document.documentPath === input.documentPath,
+  );
+  if (open === undefined) {
+    const confirmed = await confirmTurnSuspicion(input, stateRoot);
+    return confirmed.status === "not_suspect" && store.unreadable !== null
+      ? { status: "suspicions_unreadable" }
+      : confirmed;
+  }
   const confirmation = await confirmationOf(input, open.document);
   if (confirmation === null) return { status: "document_missing" };
   const settled = await settleDocumentFreshnessSuspicion(

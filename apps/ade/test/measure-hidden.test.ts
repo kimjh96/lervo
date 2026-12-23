@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { watchCovered } from "../src/platform/measure/covered";
+import { watchHidden } from "../src/platform/measure/hidden";
 
 function hiddenPage() {
   const target = new EventTarget();
@@ -11,18 +11,18 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("the covered-window watch", () => {
+describe("the hidden-window watch", () => {
   it("leaves a scenario that hides the window itself unwatched", () => {
-    expect(watchCovered("idle-hidden")).toBeNull();
+    expect(watchHidden("idle-hidden")).toBeNull();
   });
 
   it("keeps a scenario running while its window shows again within the while", async () => {
     vi.useFakeTimers();
     const page = hiddenPage();
     vi.stubGlobal("document", page);
-    const watch = watchCovered("conversation");
+    const watch = watchHidden("conversation");
     const settled = vi.fn();
-    void watch?.covered.catch(settled);
+    void watch?.hidden.catch(settled);
     vi.advanceTimersByTime(1999);
     await Promise.resolve();
     expect(settled).not.toHaveBeenCalled();
@@ -44,15 +44,15 @@ describe("the covered-window watch", () => {
   it("stops a scenario whose window stays hidden past the while, and not once stopped", async () => {
     vi.useFakeTimers();
     vi.stubGlobal("document", hiddenPage());
-    const watch = watchCovered("conversation");
+    const watch = watchHidden("conversation");
     expect(watch).not.toBeNull();
-    const failed = watch?.covered.catch((error: unknown) => (error as Error).message);
+    const failed = watch?.hidden.catch((error: unknown) => (error as Error).message);
     vi.advanceTimersByTime(2000);
-    expect(await failed).toMatch(/^measure_window_covered: \d+ ms$/);
+    expect(await failed).toMatch(/^measure_window_hidden: \d+ ms$/);
 
-    const stopped = watchCovered("conversation");
+    const stopped = watchHidden("conversation");
     const settled = vi.fn();
-    void stopped?.covered.catch(settled);
+    void stopped?.hidden.catch(settled);
     stopped?.stop();
     vi.advanceTimersByTime(5000);
     await Promise.resolve();

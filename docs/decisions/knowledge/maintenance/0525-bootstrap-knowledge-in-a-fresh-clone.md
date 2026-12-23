@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-10-21
+Amended by: [ADR-0906](preparation/0906-search-every-current-document.md) (what a query of an unbuilt checkout searches)
 
 ## Context
 
@@ -22,7 +23,7 @@ An agent cannot tell "nothing matched" from "nothing was built", so it works wit
 
 A checkout is unbuilt when it has no applied structural generation manifest.
 
-- `lervo knowledge query --json` adds `knowledgeBuild: "built" | "not_built"`. Text output adds one line saying that zero recommendations do not mean zero matches and naming `lervo migrate knowledge`.
+- `lervo knowledge query --json` adds `knowledgeBuild: "built" | "not_built"`. Text output adds one line saying that a query searches only the checkout's documents, without generated pages or reviewed claims, and naming `lervo migrate knowledge`.
 - `lervo knowledge lint` keeps its `missing_generation_manifest` warning and now says that a fresh clone starts there.
 
 ### Tell the agent and build in the background

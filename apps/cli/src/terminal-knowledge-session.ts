@@ -12,6 +12,8 @@ import {
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 
+import { heldUntil, type HeldRules } from "./terminal-held-rules.js";
+
 export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState {
   /**
    * When this session's pre-tool hook first ran. Until then its prompts carry its rules
@@ -61,6 +63,16 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    * (ADR-0886); ended by the look that does, or with the turn.
    */
   unprovenWrites?: UnprovenWrites;
+  /**
+   * What the session held before each time its context was emptied while `unprovenWrites` was set,
+   * oldest first, so a file written then is checked against it (ADR-0908); goes with that field.
+   */
+  heldBefore?: HeldRules[];
+  /**
+   * Set when the context was emptied in a turn that had written: the next tool call brings the
+   * rules for what the turn wrote back, before its next write (ADR-0908). Ends with the turn.
+   */
+  writtenRulesDue?: true;
 }
 
 export interface UnprovenWrites {
@@ -97,15 +109,21 @@ export const EMPTY_TERMINAL_KNOWLEDGE_SESSION: TerminalKnowledgeSession = {
   preToolHookObservedAt: null,
 };
 
-/** The state after the provider emptied its context at `now`: nothing delivered is still held. */
+/**
+ * The state after the provider emptied its context at `now`: nothing delivered is still held. A
+ * turn that had written is still writing, so its rules are due again.
+ */
 export function emptiedKnowledgeSession(
   session: TerminalKnowledgeSession,
   now: Date,
 ): TerminalKnowledgeSession {
   const { everyReplyRecorded: _forgotten, ...kept } = session;
+  const unproven = session.unprovenWrites !== undefined;
   return {
     ...kept,
     ...EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+    ...(unproven ? { heldBefore: heldUntil(session.heldBefore, session.delivered, now) } : {}),
+    ...(unproven || session.writtenPaths !== undefined ? { writtenRulesDue: true as const } : {}),
     contextStartedAt: now.toISOString(),
   };
 }
@@ -186,6 +204,16 @@ function unprovenWritesField(value: unknown): { unprovenWrites?: UnprovenWrites 
   };
 }
 
+function heldBeforeField(value: unknown): { heldBefore?: HeldRules[] } {
+  if (!Array.isArray(value)) return {};
+  const held = value.flatMap((entry: Partial<HeldRules> | null): HeldRules[] =>
+    entry !== null && isTime(entry.until)
+      ? [{ until: entry.until, rules: stringRecord(entry.rules) }]
+      : [],
+  );
+  return held.length === 0 ? {} : { heldBefore: held };
+}
+
 function enforcementFields(
   parsed: Record<string, unknown>,
 ): Pick<
@@ -194,9 +222,11 @@ function enforcementFields(
   | "changeToldDigest"
   | "contextStartedAt"
   | "everyReplyRecorded"
+  | "heldBefore"
   | "replayFailureTold"
   | "unprovenWrites"
   | "writtenPaths"
+  | "writtenRulesDue"
 > {
   const baseline = parsed.baseline as Partial<KnowledgeSessionBaseline> | null | undefined;
   const writtenPaths = Array.isArray(parsed.writtenPaths)
@@ -224,6 +254,8 @@ function enforcementFields(
       ? { replayFailureTold: parsed.replayFailureTold }
       : {}),
     ...unprovenWritesField(parsed.unprovenWrites),
+    ...heldBeforeField(parsed.heldBefore),
+    ...(parsed.writtenRulesDue === true ? { writtenRulesDue: true as const } : {}),
     ...(writtenPaths.length > 0 ? { writtenPaths } : {}),
   };
 }

@@ -1,0 +1,73 @@
+# ADR-0908: Check a file against the rules held when it was written
+
+Status: `accepted`
+Decision date: 2026-12-23
+Amends: [ADR-0886](0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md) (which rules a found file is checked against, and when the rules come back after a context is emptied), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#rules-a-turns-writes-were-checked-against)
+Related: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [ADR-0853](../0853-record-what-each-rule-delivery-carried-and-for-which-call.md), [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md)
+
+## Context
+
+A file a shell command wrote is found by a later look at the checkout (ADR-0886). The provider may compact the session's context between the write and the look. The session's delivered set is then empty, so the look checked the file against nothing and recorded its rules as `not_received`, although the session held them when it wrote.
+
+The installed records of the `lervo` project show it. From 2026-12-22T00:00Z to 2026-12-23T07:06Z, 23 turns ended with a rule recorded as missing. In all 8 of them since 05:50Z, the rule had come whole earlier in the same turn. One was traced through its transcript: the file was written at 06:27:02Z, the context was emptied at 06:29:01Z, and the rules came at 06:29:15Z. About four more have the same order. About three are likely real: a shell write ran after the context was emptied and before the rules came back.
+
+The daily report could not show either case. The resident read rule deliveries from the project's own event store, and the hooks record them in the knowledge store. Every report therefore said that no delivery was found.
+
+## Decision
+
+### A found file is checked against the rules held when it was written
+
+When a context empties while a write is unproven, the session's state keeps the rules it held and the time. A look gives each file its time: the later of its write time and change time. A committed file takes the earlier of that and its commit's time, and a deleted one takes its commit's. The file is checked against the rules of the first context that ended at or after that time, else against the rules held now. A file committed and then changed again is checked for both writes.
+
+At most two emptied contexts are kept, about 7 KB each of the state's 64 KB. They go when the unproven writes are accounted for.
+
+### An emptied context gets the turn's rules back at its first tool call
+
+When a context empties in a turn that wrote, or may have written, the next tool call looks at once instead of after 10 seconds. It brings the rules for every file the turn wrote as context, never as a denial. An agent in the middle of a change thus has the rules for editing again before its next shell write, unless that first call is itself the write.
+
+A turn that wrote nothing gets nothing extra, so a read-only turn is not flooded.
+
+### The daily report reads the store the hooks write
+
+The resident's report opens the knowledge store for reading. A store it cannot read is reported as unreadable, never as a day without deliveries.
+
+## Criteria and denominators
+
+Measured from the installed build over one full UTC day after install, from the records of ADR-0853 and the turn judgments of ADR-0738. A figure the window cannot give is unknown.
+
+| Measure                            | Numerator                                                         | Denominator                                | Baseline                                       | Target |
+| ---------------------------------- | ----------------------------------------------------------------- | ------------------------------------------ | ---------------------------------------------- | ------ |
+| Breaks whose rule came too late    | confirmed breaks of an owner rule the session did not hold before | confirmed breaks of owner rules            | 0 of 35 with a scope; 6 of the 35 are unknown  | 0      |
+| Turns with a rule recorded missing | writing turns with a missing rule                                 | writing turns, unproven ones counted apart | 11 of 223 (12-22), 12 of 87 (12-23, to 06:53Z) | falls  |
+| Rules brought outside their scope  | rules for an action brought at a call whose only kind is `read`   | rules brought at those calls               | 0 of 3,212 (12-23, part)                       | 0      |
+
+The first row covers 2026-12-22T00:00Z to 2026-12-23T07:06Z. In that window 52 breaks were confirmed: 35 of owner rules and 17 of Lervo's own requirement to record promises. All 35 were of rules without a scope. The session had received 29 of them whole in the running context. For the other 6 the last whole delivery was before the context was last emptied, shortly before the turn's end, and the records do not say which came first, the break or the emptying.
+
+The third row covers 2026-12-23T00:01Z to 07:06Z, 990 deliveries at read-only calls. Before ADR-0856, 6,790 of the 13,409 rules brought whole at such calls were rules for an action.
+
+So late rules do not explain the breaks confirmed in this window: most were broken while held. Such breaks are found by the turn judgment of [ADR-0738](../turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), which sends them back; this decision does not change it.
+
+## Rejected alternatives
+
+- **Keep the delivered set through a compaction.** The model no longer holds the text, so later calls would go without rules they need.
+- **Count a file written before the emptying as held without a record.** That would pass a check Lervo did not make.
+- **Deny the first call after an emptying.** It is usually a read, and holding reads was the cost ADR-0886 removed.
+- **Bring every rule for editing after each compaction.** A turn that only reads would be flooded again.
+
+## Consequences
+
+- When the first call after an emptying is itself a shell write, its rules arrive with it, not before it.
+- A turn that wrote nothing before the emptying still follows ADR-0886: its first shell write can run before the rules arrive.
+- Within one context, a rule counted `held` may still have arrived after the write.
+- Beyond two emptied contexts the oldest is dropped, and its files are checked against the next one's rules.
+- A committed file whose bytes were touched later by another tool, such as a checkout, takes its commit's time.
+- Whether these changes lower the installed counts is unknown until a release carries them.
+
+## Verification
+
+- `apps/cli/test/terminal-held-rules.test.ts`: the bound, the boundaries, and that only rules are kept.
+- `apps/cli/test/checkout-changed-files.test.ts`: a committed file is timed by its write, a deleted one by its commit, and one changed again by both.
+- `apps/cli/test/terminal-shell-writes.test.ts`: the first call after an emptying looks at once, and the rules stay due until all are given.
+- `apps/cli/test/terminal-turn-rules-stop.test.ts`: a file written before the emptying is checked against the rules held then, and one written after against the rules held now.
+- `apps/cli/test/terminal-knowledge-delivery.test.ts`: after a compaction, `git status` brings the rules of what the turn wrote as context, and a turn that wrote nothing gets none.
+- `packages/repository-knowledge-runtime/test/owner-turn-capture-work-deliveries.test.ts`: the report shows a delivery the knowledge store recorded.

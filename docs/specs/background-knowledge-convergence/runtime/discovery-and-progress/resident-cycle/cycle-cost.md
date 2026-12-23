@@ -12,6 +12,13 @@ Each completed host-resident cycle reports what it spent, so fence and capture w
 
 The cost covers the fence observation and the full cycle. Publication and health projection refreshes run afterwards and are not included.
 
+`result` is what the cycle returned. Document freshness has two steps in it, and each reports for itself:
+
+- `freshness` is the step after convergence, which applies edits. `yielded` means convergence still had work, so the step waits; with a standing backlog that is every cycle.
+- `freshnessPreparation` is the step before the other stages, which runs on every third turn of the schedule, checks the repository and applies nothing. Once preparation has finished, every result the cycle returns carries what it found, also when an upgrade abandons a later stage midway. `completed` or `unchanged` here means the check ran, whatever `freshness` says.
+
+An absent `freshnessPreparation` does not say that the cycle had no preparation to do. Either it was not this cycle's turn, or the cycle ended before preparation finished, for example because an upgrade abandoned its scan. When a later stage fails, the cycle returns no `result`: the log holds that failure only, and a preparation that recorded an outcome is found in its `document.freshness.cycle.completed` event.
+
 ## Scopes
 
 Scope names are fixed labels in code, joined by `/` and nested at most four deep:

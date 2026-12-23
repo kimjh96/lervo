@@ -20,12 +20,14 @@ import {
   judgeWholeTurn,
   noteUnrecorded,
   record,
-  TURN_JUDGMENT_HANDLER_LIMIT_MS,
-  TURN_JUDGMENT_MARGIN_MS,
-  TURN_JUDGMENT_MINIMUM_MS,
   type TurnIdentity,
   type TurnJudgmentStopInput,
 } from "./turn-judgment-stop.js";
+import {
+  judgmentDeadline,
+  TURN_JUDGMENT_HANDLER_LIMIT_MS,
+  TURN_JUDGMENT_MINIMUM_MS,
+} from "./turn-judgment-time.js";
 
 /**
  * The second `Stop` of a turn its first held: it judges what the turn wrote after the first, and
@@ -195,9 +197,10 @@ async function judgeAfterHold(
     return;
   }
   const { first, named, heldRules: namedRules } = found;
-  const deadline = input.startedAt + TURN_JUDGMENT_HANDLER_LIMIT_MS - TURN_JUDGMENT_MARGIN_MS;
+  const deadline = judgmentDeadline(input);
   // A first judgment that did not finish is the turn's own, done again over what the first read.
-  const whole = first.status !== "judged";
+  // One still `pending` runs on parked and records itself (ADR-0907), so it is not made twice.
+  const whole = first.status !== "judged" && first.status !== "pending";
   const { after, unchecked } = afterHoldWriter(input, ports, first, named, now);
   // A first `Stop` that read no transcript, such as one that found neither an open-turn marker nor
   // the turn's prompt, left no point to judge the turn's later words from, so the correction is

@@ -1064,6 +1064,39 @@ it("stops a new opening whose superseded obligation already spent its three rewi
   }
 });
 
+it("applies finished work once when the owner undoes its commit afterwards (ADR-0902)", async () => {
+  const f = await fixture();
+  const discover = f.host.discover;
+  const first = await discover();
+  // The same bytes hold the same debt again, so the return meets the finished obligation.
+  f.host.discover = async () => {
+    const found = await discover();
+    return found.sourceSnapshotHash === first.sourceSnapshotHash ? first : found;
+  };
+  const obligationsAtFirstBytes = () =>
+    replayKnowledgeConvergence(f.events).filter(
+      (row) => row.baseline.payload.sourceSnapshotHash === first.sourceSnapshotHash,
+    );
+  try {
+    f.commitAt("canonical_integration");
+    await f.cycle(knowledgeConvergenceStages.length);
+    await f.cycle(knowledgeConvergenceStages.length);
+    expect(obligationsAtFirstBytes().map((row) => row.outcome?.payload.terminalState)).toEqual([
+      "current",
+    ]);
+    const ran = f.calls.length;
+
+    f.revert();
+    await f.cycle(knowledgeConvergenceStages.length);
+    await f.cycle(knowledgeConvergenceStages.length);
+    expect(f.calls).toHaveLength(ran);
+    expect(f.calls.filter((stage) => stage === "canonical_integration")).toHaveLength(1);
+    expect(obligationsAtFirstBytes()).toHaveLength(1);
+  } finally {
+    f.events.close();
+  }
+});
+
 // ADR-0820: a foreground turn settles the stage as a wait, and the resumed stage used to start its
 // count again, so a failure that kept returning between turns never reached attention.
 it("keeps a failure's attempts across a foreground yield, so its repeats reach attention", async () => {

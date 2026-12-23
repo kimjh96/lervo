@@ -69,10 +69,12 @@ import { convergenceStageAdmitted } from "./stage-admission-wait.js";
 export async function runAutonomousKnowledgeWorker(
   input: KnowledgeWorkerCycleInput,
 ): Promise<KnowledgeWorkerCycleOutcome> {
+  // Held outside the cycle, so a stage an upgrade abandons does not take the result with it.
+  const kept: KeptPreparation = {};
   try {
-    return await withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input));
+    return await withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input, kept));
   } catch (error) {
-    if (isUpgradePreemption(error)) return yieldedToUpgrade;
+    if (isUpgradePreemption(error)) return { ...yieldedToUpgrade, ...kept };
     throw error;
   }
 }
@@ -156,6 +158,34 @@ async function documentUpkeep(
   return { backLinks, freshness };
 }
 
+/**
+ * Every third cycle's freshness step before the other stages. It observes and drafts but applies
+ * nothing, because a convergence batch may be open. `null`: this cycle's turn does not prepare.
+ */
+async function prepareDocumentFreshness(
+  root: string,
+  context: Parameters<typeof runDocumentFreshnessCycleByWriteRoute>[0]["context"],
+): Promise<DocumentFreshnessCycleResult | null> {
+  if (!(await reserveFreshnessPreparation(root))) return null;
+  return withProcessCostScope("freshness_prepare", () =>
+    runDocumentFreshnessCycleByWriteRoute({ context, effects: "prepare", maximumCandidates: 1 }),
+  );
+}
+
+/** Whether preparation did the cycle's work: it spent the provider quantum or moved a candidate. */
+function preparationEndsCycle(
+  prepared: DocumentFreshnessCycleResult | null,
+  remainingCalls: number,
+): prepared is Extract<DocumentFreshnessCycleResult, { status: "completed" }> {
+  return (
+    prepared?.status === "completed" &&
+    (remainingCalls <= 0 ||
+      prepared.candidateCount > 0 ||
+      prepared.verifiedCount > 0 ||
+      prepared.deferred !== null)
+  );
+}
+
 /** The most stages one convergence turn runs when neither the caller nor the delegation says less. */
 const MAXIMUM_STAGES_PER_TURN = 8;
 
@@ -169,8 +199,17 @@ function stagesPerTurn(
   );
 }
 
+/**
+ * What this cycle's freshness preparation found, once it finished. Every outcome after it carries
+ * this; a cycle that a later stage fails has no outcome, only its error.
+ */
+interface KeptPreparation {
+  freshnessPreparation?: DocumentFreshnessCycleResult;
+}
+
 async function runKnowledgeWorkerCycle(
   input: KnowledgeWorkerCycleInput,
+  kept: KeptPreparation,
 ): Promise<KnowledgeWorkerCycleOutcome> {
   const root = input.storage.paths.repositoryRoot;
   // ADR-0561: the owner's repository hold stops every effect of the resident here. Nothing is
@@ -259,28 +298,15 @@ async function runKnowledgeWorkerCycle(
     if (transaction === "recovery_required")
       return { outcomes: [], convergence: convergenceRecoveryStatus(input.storage) };
     if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
-    if (await reserveFreshnessPreparation(root)) {
-      const prepared = await withProcessCostScope("freshness_prepare", () =>
-        runDocumentFreshnessCycleByWriteRoute({
-          context: freshnessContext,
-          effects: "prepare",
-          maximumCandidates: 1,
-        }),
-      );
-      if (
-        prepared.status === "completed" &&
-        (context.providerQuantum!.remaining <= 0 ||
-          prepared.candidateCount > 0 ||
-          prepared.verifiedCount > 0 ||
-          prepared.deferred !== null)
-      ) {
-        const observed = await readMaintenanceObservation(root, input.storage.manifest.projectId);
-        return {
-          outcomes: [],
-          convergence: observed?.status ?? (await inspectConvergenceDebt(input.storage)).status,
-          freshness: prepared,
-        };
-      }
+    const prepared = await prepareDocumentFreshness(root, freshnessContext);
+    if (prepared !== null) kept.freshnessPreparation = prepared;
+    if (preparationEndsCycle(prepared, context.providerQuantum!.remaining)) {
+      const observed = await readMaintenanceObservation(root, input.storage.manifest.projectId);
+      return {
+        outcomes: [],
+        convergence: observed?.status ?? (await inspectConvergenceDebt(input.storage)).status,
+        freshness: prepared,
+      };
     }
     if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
     await withProcessCostScope("retention", async () => {
@@ -343,8 +369,9 @@ async function runKnowledgeWorkerCycle(
     if (upkeep === null) return YIELDED_TO_UPGRADE;
     return { outcomes, convergence, ...upkeep, ownerTurns };
   });
-  if (result.status === "busy" || result.result === MATERIALIZATION_BUSY) return { status: "busy" };
-  if (result.result === YIELDED_TO_UPGRADE) return yieldedToUpgrade;
+  if (result.status === "busy" || result.result === MATERIALIZATION_BUSY)
+    return { status: "busy", ...kept };
+  if (result.result === YIELDED_TO_UPGRADE) return { ...yieldedToUpgrade, ...kept };
   // ADR-0562 section 3: the recorded stop names the failed verification command.
   const convergence = result.result.convergence;
   await recordMaintenanceObservation({
@@ -356,5 +383,5 @@ async function runKnowledgeWorkerCycle(
     owner,
     source: "worker",
   });
-  return { status: "processed", ...result.result };
+  return { status: "processed", ...result.result, ...kept };
 }

@@ -44,7 +44,8 @@ function freshnessLine(
   const queue = v.suspicionQueue ?? null;
   const parts = [
     `${v.cycleStale ?? "unknown"} freshness findings`,
-    ...(queue !== null && queue.unchecked > 0 ? [`${queue.unchecked} changes unchecked`] : []),
+    ...((queue?.unchecked ?? 0) > 0 ? [`${queue!.unchecked} changes unchecked`] : []),
+    ...(queue?.unchecked === null ? ["it is unknown how many changes are unchecked"] : []),
     ...((queue?.residentUnchecked ?? 0) > 0
       ? [`${queue!.residentUnchecked} of them ranges the resident could not check`]
       : []),
@@ -55,7 +56,8 @@ function freshnessLine(
       ? ["it is unknown how many dropped changes stay unchecked"]
       : []),
     ...(queue?.resident === "unchecked" ? ["the last resident check could not finish"] : []),
-    ...(queue !== null && queue.dropped > 0 ? [`${queue.dropped} suspicion sets dropped`] : []),
+    ...((queue?.dropped ?? 0) > 0 ? [`${queue!.dropped} suspicion sets dropped`] : []),
+    ...(queue?.dropped === null ? ["it is unknown how many suspicion sets were lost"] : []),
     ...((v.debt?.length ?? 0) > 0 ? [`${v.debt!.length} held as Lervo debt`] : []),
   ];
   const stalled =

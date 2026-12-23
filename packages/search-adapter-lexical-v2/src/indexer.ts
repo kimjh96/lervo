@@ -23,15 +23,18 @@ import {
   type LexicalV2IndexedField,
 } from "./features.js";
 import type { LexicalV2FieldAnalysisCache } from "./field-analysis-cache.js";
+import {
+  RankFusion,
+  type LexicalV2SearchScope,
+  type RankedSource,
+  type WeightedBranch,
+} from "./rank-fusion.js";
 import { LexicalV2TermPostings, type LexicalV2FrequencyProjection } from "./term-postings.js";
 import { fuzzyAliases, vocabularyGrams, type VocabularyGrams } from "./vocabulary-grams.js";
 export const LEXICAL_V2_SEARCH_ENGINE = { id: "lexical", version: 2 } as const;
 const LEXICAL_V2_ADAPTER_IMPLEMENTATION_REVISION = 7;
 // v4: the phrase branch weighs terms by rarity and document length (ADR-0852 §8).
 const LEXICAL_V2_SCORING = "bm25f-identifier-component-trigram-rrf-v4";
-const RRF_RANK_CONSTANT = 60;
-const RRF_SCORE_SCALE = 1_000_000;
-const RRF_WINDOW = 100;
 
 export const LEXICAL_V2_ADAPTER_BUILD_ID = contentId("sebuild", {
   package: "@lervo/search-adapter-lexical-v2",
@@ -44,16 +47,6 @@ interface IndexedSource {
   input: SearchSourceInput;
   fields: LexicalV2IndexedField[];
   length: number;
-}
-
-interface RankedSource {
-  sourceIndex: number;
-  score: number;
-}
-
-interface WeightedBranch {
-  ranks: RankedSource[];
-  weight: number;
 }
 
 function compareText(left: string, right: string): number {
@@ -98,6 +91,7 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
   readonly indexId: string;
   readonly corpusDigest: string;
   private readonly sources: IndexedSource[];
+  private readonly identities: readonly { sourceId: string; key: string }[];
   private readonly averageLength: number;
   private readonly vocabulary: ReadonlySet<string>;
   private readonly postings: LexicalV2TermPostings;
@@ -126,6 +120,10 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
       }
       return { input, fields, length };
     });
+    this.identities = this.sources.map(({ input }) => ({
+      sourceId: input.sourceId,
+      key: searchSourceKey(input),
+    }));
     this.averageLength = Math.max(
       1,
       Math.floor(
@@ -150,6 +148,7 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
   private rankTerms(
     terms: readonly string[],
     projection: LexicalV2FrequencyProjection,
+    fusion: RankFusion,
   ): RankedSource[] {
     if (terms.length === 0) return [];
     const scores = new Map<number, number>();
@@ -165,17 +164,17 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
         scores.set(sourceIndex, (scores.get(sourceIndex) ?? 0) + contribution);
       }
     }
-    return [...scores]
+    const sorted = [...scores]
       .map(([sourceIndex, score]) => ({ sourceIndex, score }))
       .sort(
         (left, right) =>
           right.score - left.score ||
           compareText(
-            searchSourceKey(this.sources[left.sourceIndex]!.input),
-            searchSourceKey(this.sources[right.sourceIndex]!.input),
+            this.identities[left.sourceIndex]!.key,
+            this.identities[right.sourceIndex]!.key,
           ),
-      )
-      .slice(0, RRF_WINDOW);
+      );
+    return fusion.window(sorted);
   }
 
   /**
@@ -185,7 +184,7 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
    * candidate that holds it, whole or inside a word; the phrase is at least as rare as its rarest
    * term, so it takes that term's.
    */
-  private rankPhrase(terms: readonly string[], phrase: string): RankedSource[] {
+  private rankPhrase(terms: readonly string[], phrase: string, fusion: RankFusion): RankedSource[] {
     const candidates = new Set<number>();
     for (const term of terms) {
       for (const sourceIndex of this.postings.get(term, "exactFrequencies").keys()) {
@@ -218,7 +217,7 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
       0,
       ...terms.map((term) => inverseDocumentFrequency(total, holding.get(term) ?? 0)),
     );
-    return found
+    const sorted = found
       .map(({ sourceIndex, frequencies, phraseFrequency }) => {
         const length = this.lengthNormalization(sourceIndex);
         let score =
@@ -236,11 +235,11 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
         (left, right) =>
           right.score - left.score ||
           compareText(
-            searchSourceKey(this.sources[left.sourceIndex]!.input),
-            searchSourceKey(this.sources[right.sourceIndex]!.input),
+            this.identities[left.sourceIndex]!.key,
+            this.identities[right.sourceIndex]!.key,
           ),
-      )
-      .slice(0, RRF_WINDOW);
+      );
+    return fusion.window(sorted);
   }
 
   /** A candidate field's normalized text, kept once computed; a search reads only candidates. */
@@ -258,10 +257,10 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
     return fuzzyAliases(this.vocabularyGrams, queryTerms);
   }
 
-  private rankFuzzy(aliases: ReadonlyMap<string, number>): RankedSource[] {
+  private rankFuzzy(aliases: ReadonlyMap<string, number>, fusion: RankFusion): RankedSource[] {
     if (aliases.size === 0) return [];
     const terms = [...aliases.keys()];
-    return this.rankTerms(terms, "exactFrequencies").map((item) => ({
+    return this.rankTerms(terms, "exactFrequencies", fusion).map((item) => ({
       ...item,
       score: Math.max(
         1,
@@ -281,14 +280,10 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
   }
 
   /**
-   * `excludeSourceIds` drops sources before the limit applies, so a caller that withholds some
-   * sources, such as historical documents, still gets a full page of the rest.
+   * A page holds `limit` documents whenever that many in `scope` match. A document of several
+   * sources takes its best place in each branch and is returned as one of them.
    */
-  search(
-    query: string,
-    limit = 10,
-    options: { excludeSourceIds?: ReadonlySet<string> } = {},
-  ): SearchResponse {
+  search(query: string, limit = 10, scope: LexicalV2SearchScope = {}): SearchResponse {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > SEARCH_MAX_RESULTS) {
       throw new SearchError(
         "invalid_query",
@@ -304,35 +299,22 @@ export class LexicalV2SearchIndex implements SearchEvaluationIndexPort {
       ...new Set([...unmatchedTerms, ...lexicalV2IdentifierTerms(query, exactTermSet)]),
     ].filter((term) => [...term].length > 1);
     const aliases = this.fuzzyAliases(unmatchedTerms);
+    const fusion = new RankFusion(this.identities, scope);
     const branches: WeightedBranch[] = [
-      { ranks: this.rankPhrase(exactTerms, normalizeSearchText(query)), weight: 3 },
-      { ranks: this.rankTerms(exactTerms, "exactFrequencies"), weight: 1 },
-      { ranks: this.rankTerms(expandedTerms, "exactFrequencies"), weight: 1 },
-      { ranks: this.rankTerms(expandedTerms, "identifierFrequencies"), weight: 1 },
-      { ranks: this.rankFuzzy(aliases), weight: 1 },
+      { ranks: this.rankPhrase(exactTerms, normalizeSearchText(query), fusion), weight: 3 },
+      { ranks: this.rankTerms(exactTerms, "exactFrequencies", fusion), weight: 1 },
+      { ranks: this.rankTerms(expandedTerms, "exactFrequencies", fusion), weight: 1 },
+      { ranks: this.rankTerms(expandedTerms, "identifierFrequencies", fusion), weight: 1 },
+      { ranks: this.rankFuzzy(aliases, fusion), weight: 1 },
     ].filter((branch) => branch.ranks.length > 0);
-    const fused = new Map<number, number>();
-    for (const branch of branches) {
-      branch.ranks.forEach((item, index) => {
-        const contribution = Math.floor(
-          (branch.weight * RRF_SCORE_SCALE) / (RRF_RANK_CONSTANT + index + 1),
-        );
-        fused.set(item.sourceIndex, (fused.get(item.sourceIndex) ?? 0) + contribution);
-      });
-    }
-    const excluded = options.excludeSourceIds;
-    const scored = [...fused]
-      .filter(
-        ([sourceIndex]) =>
-          excluded === undefined || !excluded.has(this.sources[sourceIndex]!.input.sourceId),
-      )
-      .map(([sourceIndex, score]) => ({ sourceIndex, score }))
+    const scored = fusion
+      .fuse(branches)
       .sort(
         (left, right) =>
           right.score - left.score ||
           compareText(
-            searchSourceKey(this.sources[left.sourceIndex]!.input),
-            searchSourceKey(this.sources[right.sourceIndex]!.input),
+            this.identities[left.sourceIndex]!.key,
+            this.identities[right.sourceIndex]!.key,
           ),
       )
       .slice(0, limit);

@@ -1,8 +1,12 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import {
+  confirmDocumentFreshnessSuspicion,
+  listOpenDocumentFreshnessSuspicions,
+} from "../src/document-freshness-confirmation.js";
 import {
   documentFreshnessConnected,
   documentFreshnessUnconnected,
@@ -233,6 +237,129 @@ describe("ADR-0716 suspicion queue", () => {
       droppedSetCount: 88,
       lastDroppedAt: now.toISOString(),
     });
+  });
+});
+
+describe("ADR-0716 suspicion sets that cannot be read", () => {
+  const store = async (content?: string) => {
+    const root = await mkdtemp(join(tmpdir(), "lervo-suspicions-"));
+    directories.push(root);
+    const path = join(root, ".lervo/state/knowledge/freshness-suspicions/sets.json");
+    await mkdir(dirname(path), { recursive: true });
+    if (content !== undefined) await writeFile(path, content);
+    return { root, path };
+  };
+  const first = set("1", "2026-12-04T01:00:00.000Z", [document("docs/a.md", null)]);
+  const add = (root: string) =>
+    updateDocumentFreshnessSuspicionSets(root, now, (sets) => [...sets, first]);
+
+  it("reads no drop only from a store that does not exist yet", async () => {
+    const { root } = await store();
+    expect(await readDocumentFreshnessSuspicionStore(root)).toEqual({
+      sets: [],
+      unreadable: null,
+      droppedSetCount: 0,
+      lastDroppedAt: null,
+    });
+    expect(await listOpenDocumentFreshnessSuspicions(root)).toEqual([]);
+  });
+
+  it.each([
+    ["cut short", '{"schemaVersion":1,"sets":['],
+    ["holding no list", '{"schemaVersion":1,"sets":{}}'],
+    ["of another version", '{"schemaVersion":2,"sets":[]}'],
+    ["holding null", "null"],
+    ["past the size bound", " ".repeat(8 * 1024 * 1024 + 1)],
+  ])("keeps a store %s beside the new one, whose drops stay unknown", async (_, damaged) => {
+    const { root, path } = await store(damaged);
+    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+      sets: [],
+      unreadable: "content_invalid",
+      droppedSetCount: null,
+    });
+    expect(await listOpenDocumentFreshnessSuspicions(root)).toBeNull();
+    await add(root);
+    await updateDocumentFreshnessSuspicionSets(root, now, (sets) => sets);
+    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+      sets: [first],
+      unreadable: null,
+      droppedSetCount: null,
+    });
+    const kept = (await readdir(dirname(path))).filter((name) => name.includes(".damaged-"));
+    expect(kept).toHaveLength(1);
+    expect((await readFile(join(dirname(path), kept[0]!), "utf8")) === damaged).toBe(true);
+  });
+
+  it("replaces a damaged store on the retry after a write that failed once it was kept", async () => {
+    const { root, path } = await store("null");
+    const kept = async () =>
+      (await readdir(dirname(path))).filter((name) => name.includes(".damaged-"));
+    const tooLarge = { ...first, workId: "w".repeat(8 * 1024 * 1024) };
+    await expect(
+      updateDocumentFreshnessSuspicionSets(root, now, () => [tooLarge]),
+    ).rejects.toMatchObject({ code: "freshness_suspicion_capacity" });
+    expect(await kept()).toHaveLength(1);
+    expect(await readFile(path, "utf8")).toBe("null");
+    await add(root);
+    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+      sets: [first],
+      droppedSetCount: null,
+    });
+    expect(await kept()).toHaveLength(1);
+  });
+
+  it.each([
+    ["link", (path: string) => symlink("elsewhere.json", path)],
+    ["folder", (path: string) => mkdir(path)],
+  ])("does not know the sets of a %s, and refuses to replace it", async (_, place) => {
+    const { root, path } = await store();
+    await place(path);
+    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+      droppedSetCount: null,
+    });
+    await expect(add(root)).rejects.toMatchObject({ code: "freshness_suspicions_unreadable" });
+  });
+
+  // Root reads a file whatever its mode, so this needs an ordinary user.
+  it.skipIf(process.getuid?.() === 0)(
+    "keeps a store it could not read now, and fails the update",
+    async () => {
+      const { root, path } = await store();
+      await add(root);
+      await chmod(path, 0o000);
+      expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+        unreadable: "read_failed",
+        droppedSetCount: null,
+      });
+      await expect(add(root)).rejects.toMatchObject({ code: "freshness_suspicions_unreadable" });
+      await chmod(path, 0o600);
+      expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+        sets: [first],
+        droppedSetCount: 0,
+      });
+    },
+  );
+
+  it("counts a set it cannot read as dropped", async () => {
+    const { root } = await store(
+      JSON.stringify({ schemaVersion: 1, sets: [first, { later: true }], droppedSetCount: 2 }),
+    );
+    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+      sets: [first],
+      droppedSetCount: 3,
+    });
+  });
+
+  it("answers suspicions_unreadable, never not_suspect, for a confirmation", async () => {
+    const { root } = await store("null");
+    expect(
+      await confirmDocumentFreshnessSuspicion({
+        root,
+        documentPath: "docs/a.md",
+        sessionDigest: null,
+        now,
+      }),
+    ).toEqual({ status: "suspicions_unreadable" });
   });
 });
 

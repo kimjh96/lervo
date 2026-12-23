@@ -28,9 +28,8 @@ export interface ServedAnswer {
 
 /**
  * A turn's first `Stop`: its checks, its judgment against the owner rules (ADR-0738), which runs
- * beside the checks and records within the time the handler has left, and its records. An
- * in-process answer waits for the judgment; a served one waits only while an earlier turn may be
- * held (ADR-0845), and the hook hands that waiting answer on and ends (ADR-0799).
+ * beside the checks, and its records. An in-process answer waits for the judgment; a served one
+ * waits only while an earlier turn may be held (ADR-0845), and the hook hands that waiting answer on and ends (ADR-0799).
  */
 export async function answerFirstStop({
   io,
@@ -88,6 +87,7 @@ export async function answerFirstStop({
                 ? {}
                 : { transcriptPath: input.transcriptPath }),
               startedAt,
+              answerWaits: true,
             },
             { ...defaultTurnJudgmentStopPorts, openAsk: parked },
             holdsNothing,

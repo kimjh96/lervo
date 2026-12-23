@@ -18,6 +18,7 @@ import {
   pathRule,
   repository,
   storeEvents,
+  tool,
 } from "./knowledge-delivery-fixture.js";
 
 const since = new Date(Date.now() - 1_000).toISOString();
@@ -75,6 +76,38 @@ describe("the files a turn's shell commands wrote, counted at its Stop (ADR-0886
       missingRules: [{ itemId: pathRule, reason: "not_received" }],
     });
   });
+
+  it.each([
+    { written: "before", minutesAfter: 5, missing: [] },
+    {
+      written: "after",
+      minutesAfter: -5,
+      missing: [{ itemId: pathRule, reason: "not_received" }],
+    },
+  ])(
+    "checks a file written $written the context was emptied against what was held then (ADR-0908)",
+    async ({ minutesAfter, missing }) => {
+      const root = await unproven();
+      await tool(root, "Read", { file_path: resolve(root, "apps/a.ts") });
+      const { delivered } = await session(root);
+      expect(Object.keys(delivered)).toContain(pathRule);
+      await writeTerminalKnowledgeSession(root, "claude", "session-1", {
+        ...(await session(root)),
+        delivered: {},
+        unprovenWrites: { since },
+        heldBefore: [
+          {
+            until: new Date(Date.now() + minutesAfter * 60_000).toISOString(),
+            rules: { [pathRule]: delivered[pathRule]! },
+          },
+        ],
+      });
+      await writeFile(resolve(root, "apps/a.ts"), "export const a = 1;\n");
+      const [checked] = await checksAfterStop(root);
+      expect(checked!.missingRules).toEqual(missing);
+      expect((await session(root)).heldBefore).toBeUndefined();
+    },
+  );
 
   it("counts one unchecked write, never none, when the checkout cannot be read", async () => {
     const root = await unproven();

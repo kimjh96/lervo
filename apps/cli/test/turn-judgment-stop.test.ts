@@ -14,11 +14,8 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
-import {
-  judgeWholeTurn,
-  turnJudgmentAtStop,
-  TURN_JUDGMENT_HANDLER_LIMIT_MS,
-} from "../src/turn-judgment-stop.js";
+import { judgeWholeTurn, turnJudgmentAtStop } from "../src/turn-judgment-stop.js";
+import { TURN_JUDGMENT_HANDLER_LIMIT_MS } from "../src/turn-judgment-time.js";
 import { ownerRuleViolatedItems } from "../src/turn-judgment-attention.js";
 import { ruleViolationsReport } from "../src/knowledge-rule-violations-command.js";
 import { uncheckedCorrections } from "../src/turn-judgment-correction.js";

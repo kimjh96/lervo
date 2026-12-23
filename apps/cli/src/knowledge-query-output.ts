@@ -6,6 +6,7 @@ import type {
   KnowledgeFreshness,
   KnowledgeQueryHit,
   KnowledgeQueryResult,
+  UnsearchedDocuments,
   UnstoredPreparationCache,
 } from "@lervo/repository-knowledge";
 
@@ -38,7 +39,7 @@ export function knowledgeQueryCoverageNotes(
   const notes: string[] = [];
   if (knowledgeBuild === "not_built")
     notes.push(
-      "Repository knowledge is not built in this checkout, so zero recommendations does not mean no source matches. Run `lervo migrate knowledge`; Git ignores the generated output.",
+      "Repository knowledge is not built in this checkout, so a query searches only its documents, without generated pages or reviewed claims. Run `lervo migrate knowledge`; Git ignores the generated output.",
     );
   const verification = evidence.verificationResults;
   if (verification.status === "partial")
@@ -54,6 +55,12 @@ export function knowledgeQueryCoverageNotes(
       `Evidence degraded: the recorded execution events could not be verified, so they were left out of the search; ${UNAFFECTED}.`,
     );
   return notes;
+}
+
+/** One line per reason documents were left out: its fixed code first, then how many and which. */
+function unsearchedDocumentsLine({ reason, count, paths }: UnsearchedDocuments): string {
+  const more = count - paths.length;
+  return `${reason}: Lervo could not search ${count} current ${count === 1 ? "document" : "documents"}: ${paths.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
 }
 
 /** One line per projection the preparation could not store, its fixed code first. */
@@ -82,6 +89,7 @@ export function knowledgeQueryResultLines(
       : [
           `Find gap (repository scanner): ${result.retention.observedOnly.count} observed-only sources, ${result.retention.observedOnly.bytes} bytes (${result.retention.observedOnly.classes.join(", ")}) are hashed and change-tracked but not searched by symbol or section.`,
         ]),
+    ...result.unsearchedDocuments.map(unsearchedDocumentsLine),
     ...result.unstoredPreparationCaches.map(unstoredPreparationCacheLine),
     ...result.hits.map(knowledgeQueryHitLine),
   ];

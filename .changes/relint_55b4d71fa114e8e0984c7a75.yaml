@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_55b4d71fa114e8e0984c7a75"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge queries search every current document in a repository, including ones added since knowledge was last compiled and long ones, and name any document they could not search with the reason"

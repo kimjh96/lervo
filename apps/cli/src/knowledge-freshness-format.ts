@@ -21,11 +21,11 @@ function summarySetLines(summary: DocumentFreshnessStatusReport["summarySet"]): 
   return [`summary set (${summary.minimumAreas} areas): ${listed === "" ? "none" : listed}`];
 }
 
-/** Which dropped changes no later check covers; nothing to add when there are none. */
+/** Which dropped changes no later check covers; nothing to add to none or to an unknown count. */
 function droppedResidentNote(
   queue: NonNullable<DocumentFreshnessStatusReport["suspicionQueue"]>,
 ): string {
-  if (queue.droppedUncheckedCount === 0) return "";
+  if (queue.droppedUncheckedCount === 0 || queue.droppedUncheckedCount === null) return "";
   // A cycle state an older version wrote has no such count.
   const resident = queue.droppedResidentUncheckedCount ?? "unknown";
   return ` (${resident} of them ranges of the resident)`;
@@ -41,9 +41,9 @@ function suspicionQueueLines(queue: DocumentFreshnessStatusReport["suspicionQueu
   const resident = queue.resident;
   const parts = [
     `resident ${resident.status}${resident.status === "unchecked" ? ` (${resident.reasonCode}${resident.failedStep === undefined ? "" : ` at ${resident.failedStep}`})` : ""}`,
-    `unchecked changes ${queue.uncheckedCount}`,
-    `unchecked changes dropped for capacity ${queue.droppedUncheckedCount}${droppedResidentNote(queue)}`,
-    `sets dropped for capacity ${queue.droppedSetCount}`,
+    `unchecked changes ${queue.uncheckedCount ?? "unknown"}`,
+    `unchecked changes dropped ${queue.droppedUncheckedCount ?? "unknown"}${droppedResidentNote(queue)}`,
+    `sets dropped ${queue.droppedSetCount ?? "unknown"}`,
   ];
   return [`suspicion queue: ${parts.join(" · ")}`];
 }

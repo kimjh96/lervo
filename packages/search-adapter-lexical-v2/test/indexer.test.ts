@@ -307,3 +307,49 @@ describe("lexical v2 search evaluation adapter", () => {
     ).toThrow("content contract");
   });
 });
+
+describe("a search scoped to documents (ADR-0906)", () => {
+  const source = (sourceId: string, text: string): SearchSourceInput => ({
+    kind: "document",
+    sourceId,
+    contentHash: HASH_A,
+    path: `docs/${sourceId}.md`,
+    title: sourceId,
+    labels: [],
+    text,
+  });
+  // More strong sources than a branch ranks, and one weak match behind them.
+  const strong = Array.from({ length: 120 }, (_, index) =>
+    source(`part${index}`, "zebra zebra zebra"),
+  );
+  const index = new LexicalV2SearchIndex([
+    ...strong,
+    source("weak", `zebra ${"plain words ".repeat(40)}`),
+  ]);
+  const found = (scope: Parameters<LexicalV2SearchIndex["search"]>[2]) =>
+    index.search("zebra", 5, scope).hits.map((hit) => hit.source.sourceId);
+
+  it("counts a document's sources as one, so they push no other document out", () => {
+    const documentOf = new Map(strong.map(({ sourceId }) => [sourceId, "long"]));
+    expect(found({ documentOf })).toEqual(["part0", "weak"]);
+  });
+
+  it("gives withheld sources no place in a branch", () => {
+    expect(found({ excludeSourceIds: new Set(strong.map(({ sourceId }) => sourceId)) })).toEqual([
+      "weak",
+    ]);
+  });
+
+  it("returns a document as the source that matched best", () => {
+    const parts = new LexicalV2SearchIndex([
+      source("a", `quokka ${"plain words ".repeat(40)}`),
+      source("b", "quokka quokka habitat"),
+    ]);
+    const documentOf = new Map([
+      ["a", "long"],
+      ["b", "long"],
+    ]);
+    const { hits } = parts.search("quokka habitat", 5, { documentOf });
+    expect(hits.map((hit) => hit.source.sourceId)).toEqual(["b"]);
+  });
+});

@@ -872,63 +872,82 @@ describe("turn evidence for cached-base and Stop-less turns (schema 17, ADR-0669
     }
   }, 60_000);
 
-  it("settles the turn a cached-base prompt ended, once, with its change unobserved", async () => {
-    const root = await sandbox(17);
-    await say(root, "cached-b", "Raise it.");
-    const [first] = await events(root, ["terminal.context.prepared"]);
-    // The owner interrupts turn 1, which changed a file; the launcher answers turn 2 from the cache.
-    await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
-    const delivered = secondsAfter(first!.occurredAt, 1);
-    await cachedPrompt("cached-b", delivered);
-    await stop(root, "cached-b");
+  /** The link a turn record of `writer` carries for `session` (ADR-0898): none below schema 32. */
+  const linkOf = (writer: number, session: string) =>
+    writer < 32
+      ? undefined
+      : {
+          sessionDigest: `sha256:${createHash("sha256").update(session).digest("hex")}`,
+          startSeq: expect.any(Number) as number,
+        };
 
-    const [settled] = await events(root, ["terminal.turn.observed"]);
-    expect(settled).toMatchObject({
-      eventId: settledTerminalTurnEventId(first!.eventId),
-      // The turn ended at the cached-base prompt, whichever hook records it.
-      occurredAt: delivered.toISOString(),
-      schemaVersion: 17,
-      payload: {
-        contextEventId: first?.eventId,
-        ending: "next_prompt",
-        completionResult: "not_checked",
-        lifecycleStatus: "not_inspected",
-        repositoryObservation: "unobserved",
-        repositoryUnobservedReason: "cached_base_boundary",
-      },
-    });
-    for (const field of ["repositoryChanged", "repositoryRevisionBefore", "finalWorkstreamId"])
-      expect(settled!.payload).not.toHaveProperty(field);
-    expect(await events(root, ["terminal.turn.cached_base_observed"])).toHaveLength(1);
-    expect(await events(root, ["repository.change.completed"])).toEqual([]);
-    expect(await exists(markerPath(root, "cached-b"))).toBe(false);
+  it.each([17, 32])(
+    "settles the turn a cached-base prompt ended, once, with its change unobserved (writer %i)",
+    async (writer) => {
+      const root = await sandbox(writer);
+      await say(root, "cached-b", "Raise it.");
+      const [first] = await events(root, ["terminal.context.prepared"]);
+      // The owner interrupts turn 1, which changed a file; the launcher answers turn 2 from the cache.
+      await writeFile(resolve(root, "login.ts"), "export const maximum = 1024;\n");
+      const delivered = secondsAfter(first!.occurredAt, 1);
+      await cachedPrompt("cached-b", delivered);
+      await stop(root, "cached-b");
 
-    // The next prepared prompt finds nothing left to settle and requests nothing.
-    await say(root, "cached-b", "Go on.");
-    expect(await listTerminalTurnSettlements(root)).toEqual([]);
-    expect(await events(root, ["terminal.turn.observed"])).toHaveLength(1);
-  }, 60_000);
+      const [settled] = await events(root, ["terminal.turn.observed"]);
+      expect(settled).toMatchObject({
+        eventId: settledTerminalTurnEventId(first!.eventId),
+        // The turn ended at the cached-base prompt, whichever hook records it.
+        occurredAt: delivered.toISOString(),
+        schemaVersion: writer,
+        payload: {
+          contextEventId: first?.eventId,
+          ending: "next_prompt",
+          completionResult: "not_checked",
+          lifecycleStatus: "not_inspected",
+          repositoryObservation: "unobserved",
+          repositoryUnobservedReason: "cached_base_boundary",
+        },
+      });
+      for (const field of ["repositoryChanged", "repositoryRevisionBefore", "finalWorkstreamId"])
+        expect(settled!.payload).not.toHaveProperty(field);
+      expect(settled!.payload.knowledgeLink).toEqual(linkOf(writer, "cached-b"));
+      expect(await events(root, ["terminal.turn.cached_base_observed"])).toHaveLength(1);
+      expect(await events(root, ["repository.change.completed"])).toEqual([]);
+      expect(await exists(markerPath(root, "cached-b"))).toBe(false);
 
-  it("settles it at the next prepared prompt when the cached-base turn's Stop never ran", async () => {
-    const root = await sandbox(17);
-    await say(root, "cached-c", "Raise it.");
-    const [first] = await events(root, ["terminal.context.prepared"]);
-    // An older launcher's empty turn file still dates the cached-base prompt.
-    const delivered = secondsAfter(first!.occurredAt, 1);
-    await cachedPrompt("cached-c", delivered, null);
-    await say(root, "cached-c", "Go on.");
+      // The next prepared prompt finds nothing left to settle and requests nothing.
+      await say(root, "cached-b", "Go on.");
+      expect(await listTerminalTurnSettlements(root)).toEqual([]);
+      expect(await events(root, ["terminal.turn.observed"])).toHaveLength(1);
+    },
+    60_000,
+  );
 
-    expect(await listTerminalTurnSettlements(root)).toEqual([]);
-    const [settled] = await events(root, ["terminal.turn.observed"]);
-    expect(settled).toMatchObject({
-      eventId: settledTerminalTurnEventId(first!.eventId),
-      // The same time its Stop would have recorded: the cached-base prompt's delivery.
-      occurredAt: delivered.toISOString(),
-      payload: { ending: "next_prompt", repositoryUnobservedReason: "cached_base_boundary" },
-    });
-    expect(await settleTerminalTurns(root)).toBe(0);
-    expect(await events(root, ["terminal.turn.cached_base_observed"])).toEqual([]);
-  }, 60_000);
+  it.each([17, 32])(
+    "settles it at the next prepared prompt when the cached-base turn's Stop never ran (writer %i)",
+    async (writer) => {
+      const root = await sandbox(writer);
+      await say(root, "cached-c", "Raise it.");
+      const [first] = await events(root, ["terminal.context.prepared"]);
+      // An older launcher's empty turn file still dates the cached-base prompt.
+      const delivered = secondsAfter(first!.occurredAt, 1);
+      await cachedPrompt("cached-c", delivered, null);
+      await say(root, "cached-c", "Go on.");
+
+      expect(await listTerminalTurnSettlements(root)).toEqual([]);
+      const [settled] = await events(root, ["terminal.turn.observed"]);
+      expect(settled).toMatchObject({
+        eventId: settledTerminalTurnEventId(first!.eventId),
+        // The same time its Stop would have recorded: the cached-base prompt's delivery.
+        occurredAt: delivered.toISOString(),
+        payload: { ending: "next_prompt", repositoryUnobservedReason: "cached_base_boundary" },
+      });
+      expect(settled!.payload.knowledgeLink).toEqual(linkOf(writer, "cached-c"));
+      expect(await settleTerminalTurns(root)).toBe(0);
+      expect(await events(root, ["terminal.turn.cached_base_observed"])).toEqual([]);
+    },
+    60_000,
+  );
 
   it("still settles it inline when the hook reads a half-written turn file", async () => {
     const root = await sandbox(17);
@@ -980,49 +999,54 @@ describe("turn evidence for cached-base and Stop-less turns (schema 17, ADR-0669
     expect(await events(root, ["terminal.turn.cached_base_observed"])).toHaveLength(2);
   }, 60_000);
 
-  it("expires a turn whose session never returned, after six hours only", async () => {
-    const root = await sandbox(17);
-    await say(root, "crashed-session", "Raise it.");
-    await say(root, "recent-session", "Raise it too.");
-    const [crashed, recent] = await events(root, ["terminal.context.prepared"]);
-    const age = async (session: string, hours: number) => {
-      const path = markerPath(root, session);
-      const marker = JSON.parse(await readFile(path, "utf8")) as { openedAt: string };
-      const openedAt = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
-      await writeFile(path, `${JSON.stringify({ ...marker, openedAt })}\n`, { mode: 0o600 });
-      return openedAt;
-    };
-    const openedAt = await age("crashed-session", 7);
-    await age("recent-session", 5);
-    await say(root, "third-session", "Unrelated.");
+  it.each([17, 32])(
+    "expires a turn whose session never returned, after six hours only (writer %i)",
+    async (writer) => {
+      const root = await sandbox(writer);
+      await say(root, "crashed-session", "Raise it.");
+      await say(root, "recent-session", "Raise it too.");
+      const [crashed, recent] = await events(root, ["terminal.context.prepared"]);
+      const age = async (session: string, hours: number) => {
+        const path = markerPath(root, session);
+        const marker = JSON.parse(await readFile(path, "utf8")) as { openedAt: string };
+        const openedAt = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+        await writeFile(path, `${JSON.stringify({ ...marker, openedAt })}\n`, { mode: 0o600 });
+        return openedAt;
+      };
+      const openedAt = await age("crashed-session", 7);
+      await age("recent-session", 5);
+      await say(root, "third-session", "Unrelated.");
 
-    const observed = await events(root, ["terminal.turn.observed"]);
-    expect(observed).toHaveLength(1);
-    expect(observed[0]).toMatchObject({
-      eventId: settledTerminalTurnEventId(crashed!.eventId),
-      occurredAt: new Date(Date.parse(openedAt) + 6 * 60 * 60 * 1000).toISOString(),
-      payload: {
-        contextEventId: crashed?.eventId,
-        ending: "expired",
-        repositoryObservation: "unobserved",
-        repositoryUnobservedReason: "no_end_snapshot",
-      },
-    });
-    expect(await exists(markerPath(root, "crashed-session"))).toBe(false);
-    expect(await exists(markerPath(root, "recent-session"))).toBe(true);
-    expect(recent).toBeDefined();
-    // A Stop that arrives after the expiry adds no second record, but still passes the
-    // lifecycle inspection and the gate: its stage observation names the expired turn.
-    await stop(root, "crashed-session");
-    expect(await events(root, ["terminal.turn.observed"])).toHaveLength(1);
-    const stopStages = (await events(root, ["execution.stages.observed"])).filter(
-      (event) =>
-        event.payload.terminalHook === "Stop" &&
-        event.payload.terminalObservationId === crashed!.payload.observationId,
-    );
-    expect(stopStages).toHaveLength(1);
-    expect(JSON.stringify(stopStages[0]!.payload)).toContain('"lifecycle_inspection"');
-  }, 60_000);
+      const observed = await events(root, ["terminal.turn.observed"]);
+      expect(observed).toHaveLength(1);
+      expect(observed[0]).toMatchObject({
+        eventId: settledTerminalTurnEventId(crashed!.eventId),
+        occurredAt: new Date(Date.parse(openedAt) + 6 * 60 * 60 * 1000).toISOString(),
+        payload: {
+          contextEventId: crashed?.eventId,
+          ending: "expired",
+          repositoryObservation: "unobserved",
+          repositoryUnobservedReason: "no_end_snapshot",
+        },
+      });
+      expect(observed[0]!.payload.knowledgeLink).toEqual(linkOf(writer, "crashed-session"));
+      expect(await exists(markerPath(root, "crashed-session"))).toBe(false);
+      expect(await exists(markerPath(root, "recent-session"))).toBe(true);
+      expect(recent).toBeDefined();
+      // A Stop that arrives after the expiry adds no second record, but still passes the
+      // lifecycle inspection and the gate: its stage observation names the expired turn.
+      await stop(root, "crashed-session");
+      expect(await events(root, ["terminal.turn.observed"])).toHaveLength(1);
+      const stopStages = (await events(root, ["execution.stages.observed"])).filter(
+        (event) =>
+          event.payload.terminalHook === "Stop" &&
+          event.payload.terminalObservationId === crashed!.payload.observationId,
+      );
+      expect(stopStages).toHaveLength(1);
+      expect(JSON.stringify(stopStages[0]!.payload)).toContain('"lifecycle_inspection"');
+    },
+    60_000,
+  );
 
   it("records nothing new below writer schema 17", async () => {
     const root = await sandbox(16);

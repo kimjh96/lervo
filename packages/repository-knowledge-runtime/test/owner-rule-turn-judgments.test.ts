@@ -66,11 +66,11 @@ describe("the turn judgment record (ADR-0738)", () => {
     await writeTurnJudgments(
       root,
       [
-        entry("fresh", { status: "pending", at: minutesAgo(0.5), updatedAt: minutesAgo(0.5) }),
+        entry("fresh", { status: "pending", at: minutesAgo(1.5), updatedAt: minutesAgo(1.5) }),
         entry("ended", {
           status: "pending",
-          at: minutesAgo(2),
-          updatedAt: minutesAgo(2),
+          at: minutesAgo(3),
+          updatedAt: minutesAgo(3),
           transcript,
         }),
         entry("old", {
@@ -394,6 +394,17 @@ describe("the turn judgment record (ADR-0738)", () => {
       "judged",
       "judged",
     ]);
+  });
+
+  it("keeps the afterHold recorded while the turn's own judgment ran", async () => {
+    const root = await temporaryRoot();
+    const afterHold = { status: "judged" as const, violations: [] };
+    await writeTurnJudgments(root, [entry("t1", { status: "pending", afterHold })], {
+      now,
+      waitMs: 1_000,
+    });
+    await writeTurnJudgments(root, [entry("t1")], { now, waitMs: 1_000 });
+    expect(await readTurnJudgments(root, now)).toMatchObject([{ status: "judged", afterHold }]);
   });
 
   it("adds only afterHold onto the entry as it is now, and only where it has none", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { returnWork } from "../src/work-record-answers.js";
+import { returnWork, SEND_BACKS_WITHOUT_A_COMMIT } from "../src/work-record-answers.js";
 import { workChangedElsewhere } from "../src/work-record-elsewhere.js";
 import { delegateHolds } from "../src/work-record-for-owner.js";
 import { dropWork } from "../src/work-record-drop.js";
@@ -25,14 +25,14 @@ function heldByOwner(worker: WorkAgent): { room: Room; itemId: string } {
 }
 
 /**
- * A result of work `requester` gave `worker`, sent back twice with nothing new, so rule 2 sent it
- * past every agent above it to the owner.
+ * A result of work `requester` gave `worker`, sent back once more than results without a commit go
+ * back to their worker (ADR-0905), so rule 2 sent it past every agent above it to the owner.
  */
 function resultHeldByOwner(requester: WorkAgent, worker: WorkAgent) {
   const room = new Room();
   const root = room.owner(requester);
   const itemId = room.given(requester, worker, root);
-  for (let round = 0; round < 2; round += 1) {
+  for (let round = 0; round <= SEND_BACKS_WITHOUT_A_COMMIT; round += 1) {
     room.done(worker, itemId);
     room.send(requester, itemId);
   }
