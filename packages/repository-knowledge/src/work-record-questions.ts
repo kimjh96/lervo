@@ -29,9 +29,22 @@ import { childrenOf } from "./work-record-links.js";
 /** When a question record is finished, unless the asker says otherwise. */
 export const OWNER_ANSWERS = "The owner answers.";
 
+/** The open question record of this title under a record: what asking the owner it again finds. */
+export function openQuestionOf(
+  ledger: WorkLedger,
+  itemId: string,
+  title: string,
+): WorkRecord | undefined {
+  return childrenOf(ledger, itemId).find(
+    (item) => ledger.questions.has(item.itemId) && item.state === "open" && item.title === title,
+  );
+}
+
 /**
  * Asks the owner. The worker of the record asks with a question record; an agent above that was
- * asked passes the question on, on the same record, as {@link askWork} does.
+ * asked passes the question on, on the same record, as {@link askWork} does. A question asked again
+ * is the one still open: it is written again only when it says something new, so its words are kept
+ * at a revision of their own.
  */
 export function askOwner(
   ledger: WorkLedger,
@@ -45,6 +58,8 @@ export function askOwner(
     readonly doneWhen: string | null;
     readonly now: string;
     readonly changedFiles?: boolean;
+    /** The ask gives words the open question of this title does not have; records hold no words. */
+    readonly newWords?: boolean;
   },
 ): WorkMove {
   const { itemId, by, changedFiles } = input;
@@ -56,12 +71,14 @@ export function askOwner(
   if (!sameParty(record.with, by) || record.result !== null)
     return refuseWork("work_not_yours", itemId);
   const title = input.title ?? record.title;
-  // The same question asked again is the one still open.
-  const same = childrenOf(ledger, itemId).find(
-    (item) => ledger.questions.has(item.itemId) && item.state === "open" && item.title === title,
-  );
-  if (same !== undefined) return { ok: true, itemId: same.itemId, events: [] };
+  const same = openQuestionOf(ledger, itemId, title);
   const draft = new WorkDraft(ledger, by);
+  if (same !== undefined) {
+    const doneWhen = input.doneWhen ?? same.doneWhen;
+    if (input.newWords === true || doneWhen !== same.doneWhen)
+      draft.change(same.itemId, "asked", { doneWhen });
+    return draft.move(same.itemId);
+  }
   draft.create(
     {
       itemId: input.questionId,
