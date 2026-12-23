@@ -66,6 +66,13 @@ impl Diagnostics {
     }
 }
 
+/// Records one event at once, for a program that ends right after it.
+pub(crate) fn record_now(path: PathBuf, event: &str, fields: &[(&str, Field<'_>)]) {
+    if let Ok(mut writer) = Writer::open(path, LOG_FILE_BYTES) {
+        let _ = writer.write(&entry(now_ms(), event, fields));
+    }
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

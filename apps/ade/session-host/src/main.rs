@@ -4,20 +4,24 @@ use std::path::Path;
 use std::process::{ExitCode, Stdio};
 
 use lervo_core_link::CoreLink;
-use lervo_session_host::arguments::{Command, parse};
+use lervo_session_host::arguments::{Command, anew, in_place, parse};
 use lervo_session_host::login_path::LoginPath;
 use lervo_session_host::paths::Layout;
-use lervo_session_host::serve::{Ended, ServeError, run_following};
-use lervo_session_host::successor::{Following, version_line};
+use lervo_session_host::serve::{Begin, Ended, ServeError, Start, run_following};
+use lervo_session_host::successor::{Following, Replace, hand_over_format_line, version_line};
 use lervo_session_transport::handshake::HostIdentity;
 
-const USAGE: &str = "usage: lervo-session-host --version | serve [--state-dir <path>] [--lervo <path>] [--without-login-path]";
+const USAGE: &str = "usage: lervo-session-host --version | --hand-over-format | serve [--state-dir <path>] [--lervo <path>] [--without-login-path] [--taking-over]";
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match parse(&arguments) {
         Command::Version => {
             println!("{}", version_line(&version()));
+            ExitCode::SUCCESS
+        }
+        Command::HandOverFormat => {
+            println!("{}", hand_over_format_line());
             ExitCode::SUCCESS
         }
         Command::Usage => {
@@ -28,7 +32,8 @@ fn main() -> ExitCode {
             state_dir,
             lervo,
             login_path,
-        } => serve(state_dir, lervo, login_path, &arguments),
+            begin,
+        } => serve(state_dir, lervo, (login_path, begin), &arguments),
     }
 }
 
@@ -45,7 +50,7 @@ fn version() -> String {
 fn serve(
     state_dir: Option<std::path::PathBuf>,
     lervo: Option<String>,
-    login_path: LoginPath,
+    (login_path, begin): (LoginPath, Begin),
     arguments: &[String],
 ) -> ExitCode {
     let Some(mut layout) = state_dir.map(Layout::at).or_else(Layout::for_user) else {
@@ -85,22 +90,37 @@ fn serve(
     };
     // The file this one started from, which an install replaces.
     let following = std::env::current_exe().ok().map(Following::at);
+    #[cfg(unix)]
+    let following = following.map(|following| following.replaced_by(replacing(arguments)));
     let result = runtime.block_on(run_following(
         &layout,
         core,
         identity,
-        following,
-        login_path,
+        Start {
+            following,
+            login_path,
+            begin,
+        },
         shutdown_signal(),
     ));
     match result {
-        Ok(Ended::HandedOver(executable)) => hand_over(&executable, arguments),
+        Ok(Ended::HandedOver(executable)) => hand_over(&executable, &anew(arguments)),
         Ok(Ended::Shutdown) | Err(ServeError::AlreadyRunning) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("lervo-session-host: {error}");
             ExitCode::FAILURE
         }
     }
+}
+
+/// Lets the installed session host take over inside this process, with the same arguments.
+#[cfg(unix)]
+fn replacing(arguments: &[String]) -> Replace {
+    let arguments = in_place(arguments);
+    Box::new(move |executable| {
+        let mut command = std::process::Command::new(executable);
+        std::os::unix::process::CommandExt::exec(command.args(&arguments))
+    })
 }
 
 /// Starts the installed session host in this one's place with the same arguments, detached in its

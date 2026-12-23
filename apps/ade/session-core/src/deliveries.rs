@@ -17,7 +17,7 @@ pub const RUNNING_SESSIONS: &str = "runningSessionIds";
 /// A turn for another agent of the conversation (Lervo ADE rooms, "The core link and the session
 /// host"). The session host gives it to the agent's session, joining the agent first through
 /// `room.join` when it has none, and after the session's running turn.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomDelivery {
     pub delivery_id: String,
     pub workspace_id: String,

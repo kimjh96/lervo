@@ -4,6 +4,7 @@
 //! The adapter moves bytes only. Decoding the stream into conversation items belongs to the
 //! provider adapters in the Lervo core, so this crate never branches on a provider.
 
+mod collect;
 pub mod family;
 mod handed;
 mod lent;
@@ -16,6 +17,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::Mutex;
 
+pub use collect::collect;
 pub use handed::HandedProcess;
 pub use lent::LentFile;
 

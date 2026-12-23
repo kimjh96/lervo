@@ -8,10 +8,11 @@ use lervo_session_core::ports::TurnReport;
 /// Performed deliveries the worker remembers, the oldest forgotten first.
 const REMEMBERED_DELIVERIES: usize = 1024;
 
-/// The deliveries a session took, by `deliveryId`, with what became of each. The core cannot always tell whether the
-/// session host read a delivery, so it may offer one again; the agent still gets the turn once.
-/// A delivery no session took, or one its session reports as unwritten, is not remembered. The
-/// memory lasts as long as the session host runs.
+/// The deliveries a session took, by `deliveryId`, with what became of each. The core cannot
+/// always tell whether the session host read a delivery, so it may offer one again; the agent
+/// still gets the turn once. A delivery no session took, or one its session reports as unwritten,
+/// is not remembered. The memory lasts as long as the session host runs, also across a program
+/// that takes over in place.
 #[derive(Default)]
 pub(super) struct Performed {
     order: VecDeque<String>,
@@ -19,6 +20,20 @@ pub(super) struct Performed {
 }
 
 impl Performed {
+    /// What `carried` gave, in the same order.
+    pub(super) fn from_carried(carried: Vec<(String, Option<TurnReport>)>) -> Self {
+        Self {
+            order: carried.iter().map(|(id, _)| id.clone()).collect(),
+            known: carried.into_iter().collect(),
+        }
+    }
+
+    /// Everything remembered, oldest first, for the next program.
+    pub(super) fn carried(&self) -> Vec<(String, Option<TurnReport>)> {
+        let ids = self.order.iter();
+        ids.map(|id| (id.clone(), self.report(id))).collect()
+    }
+
     pub(super) fn contains(&self, delivery_id: &str) -> bool {
         self.known.contains_key(delivery_id)
     }
@@ -88,6 +103,20 @@ mod tests {
         performed.remember("call_1");
         assert_eq!(performed.report("call_1"), Some(written));
         assert_eq!(performed.order.len(), 1);
+    }
+
+    #[test]
+    fn goes_on_in_the_next_program_as_it_was() {
+        let mut performed = Performed::default();
+        performed.remember("call_waiting");
+        performed.ended(TurnReport {
+            id: "call_written".to_owned(),
+            session: Some("ses_arin".to_owned()),
+            outcome: TurnOutcome::Written,
+        });
+        let next = Performed::from_carried(performed.carried());
+        assert_eq!(next.order, performed.order);
+        assert_eq!(next.known, performed.known);
     }
 
     #[test]

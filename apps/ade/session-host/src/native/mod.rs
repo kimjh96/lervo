@@ -36,7 +36,7 @@ mod rest;
 mod standing;
 
 pub(crate) use brake::Brake;
-pub(crate) use carry::{AdoptError, CarriedNative, adopt};
+pub(crate) use carry::{CarriedNative, adopt};
 pub(crate) use first_input::FirstInput;
 pub(crate) use first_turn::Outcome;
 pub(crate) use prepare::{IndexPlace, StartError, Surroundings, prepare};

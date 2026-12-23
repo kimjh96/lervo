@@ -335,6 +335,10 @@ impl Core for CoreLink {
         self.start_again();
     }
 
+    fn processes(&self) -> Vec<u32> {
+        self.link.processes()
+    }
+
     async fn report_turn(&self, report: &TurnReport) -> bool {
         self.send_turn_report(report).await
     }

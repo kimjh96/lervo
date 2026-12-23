@@ -294,6 +294,12 @@ pub trait Core: Send + Sync + 'static {
     /// even while no window is open.
     fn wake(&self) {}
 
+    /// The core's own running processes. They end by themselves once this program is replaced in
+    /// place, and the next one collects them.
+    fn processes(&self) -> Vec<u32> {
+        Vec::new()
+    }
+
     /// Reports what became of a delivered turn, or of a message of the owner's. False when the
     /// core did not take the report, so it is made again once the core watches. The first poll
     /// sends it or finds that no core takes it, so what is asked of the core next comes after it.
