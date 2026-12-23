@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d71d35f6b354fad920b76f44"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "An installed session host takes over while agents work, without cutting a running turn."
