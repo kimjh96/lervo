@@ -13,7 +13,12 @@ import {
   type ManagedProjectVerification,
 } from "@lervo/orchestrator";
 import { GitWorkspaceHostAdapter } from "@lervo/workspace-host-git";
-import { canonicalJson, sha256, type KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  planInstructionBridgeRebindings,
+  sha256,
+  type KnowledgeConvergenceInput,
+} from "@lervo/repository-knowledge";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import { assertConvergenceVerificationPassed } from "./verification-outcome.js";
 import type { CanonicalDraft } from "./canonical-assessment-contract.js";
@@ -174,6 +179,22 @@ export async function verifyCanonicalWorkspace(
   return receipts;
 }
 
+/** Writes one file durably, following no symbolic link. */
+async function writeWorkspaceFile(root: string, path: string, content: string): Promise<void> {
+  await safeDirectory(root, dirname(resolve(root, path)));
+  const file = await open(
+    resolve(root, path),
+    constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
+    0o600,
+  );
+  try {
+    await file.writeFile(content);
+    await file.sync();
+  } finally {
+    await file.close();
+  }
+}
+
 export async function sealCanonicalDrafts(
   context: ConvergenceRuntimeContext,
   state: KnowledgeConvergenceInput,
@@ -246,18 +267,16 @@ export async function sealCanonicalDrafts(
         await authority.assertCurrent();
         // The draft write and the workspace commit are durable; another writer must refuse them.
         context.assertSourceExact(state);
-        await safeDirectory(provision.path, dirname(resolve(provision.path, draft.path)));
-        const file = await open(
-          resolve(provision.path, draft.path),
-          constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
-          0o600,
-        );
-        try {
-          await file.writeFile(draft.content);
-          await file.sync();
-        } finally {
-          await file.close();
-        }
+        await writeWorkspaceFile(provision.path, draft.path, draft.content);
+      }
+      // The suite runs in this workspace, so the bridge record must already bind these bytes.
+      for (const record of await planInstructionBridgeRebindings(
+        provision.path,
+        new Map(drafts.map((draft) => [draft.path, sha256(draft.content)])),
+      )) {
+        context.assertSourceExact(state);
+        await writeWorkspaceFile(provision.path, record.path, record.content);
+        extraPaths.push(record.path);
       }
       await convergenceGit(provision.path, [
         "add",
