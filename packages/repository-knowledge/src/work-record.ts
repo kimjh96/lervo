@@ -220,7 +220,7 @@ export interface WorkWait {
   readonly ended: WorkWaitEnd | "left" | "called" | null;
   /** The revision its end's own change left, so that call can say why it came; else null. */
   readonly endedAt: number | null;
-  /** Whether its worker, called by that end, then made the record wait for another (`waits_for`). */
+  /** Whether its worker, after that end, made the record wait for another (`waits_for`). */
   readonly answered: boolean;
   /** How many of the core's own waits the record has had; a handed wait does not count. */
   readonly count: number;
@@ -783,7 +783,7 @@ function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: n
     waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
   else if (
     wait !== undefined &&
-    wait.endedAt === record.callRevision &&
+    wait.endedAt !== null &&
     change.cause === "waits_for" &&
     sameParty(change.by, wait.agent)
   )
