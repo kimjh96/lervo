@@ -128,7 +128,7 @@ Do not copy `events.sqlite`, `workstreams/`, or the knowledge store before an in
 
 1. Keep only small files: each repository's `.lervo/data/event-contract.json` and the follower's state. They go in `~/.lervo/backups/event-contract-<version>-before/`.
 2. Record the free disk space before and after the install (`df -h ~`), and report both with the version, commit, and time.
-3. Name the rollback floor in the plan. Above the floor, `lervo host upgrade --rollback <activation-id> --apply` goes back. The id is the one the install you undo printed, so it exists only after that install: keep it then (step 6 of the release train). An activation id read before the install belongs to the release you return to, and rolling back with it goes one release too far. First run `lervo host upgrade --rollback <activation-id> --json` without `--apply`, and check that `current` names the release you want; only the JSON output has that field. At the floor there is no way back: pause the follower and fix the fault with a new release.
+3. Name the rollback floor in the plan. Above the floor, `lervo host upgrade --rollback <activation-id> --apply` goes back. The id is the one the install you undo printed, so it exists only after that install: keep it then (step 6 of the release train). An activation id read before the install belongs to the release you return to; while the new install is active, the command refuses it with `host_upgrade_rollback_superseded` and moves no link. First run `lervo host upgrade --rollback <activation-id> --json` without `--apply`, and check that `current` names the release you want; only the JSON output has that field. At the floor there is no way back: pause the follower and fix the fault with a new release.
 
 ## Order across hosts
 
