@@ -6,20 +6,24 @@ import type {
 } from "@lervo/application-contract";
 import {
   documentFreshnessCrossCheckNotice,
-  documentFreshnessCrossCheckRetryAt,
   documentFreshnessUndoCommand,
   documentFreshnessUserOwnedChange,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessDebt,
 } from "@lervo/repository-knowledge";
-import { documentFreshnessAttentionSources } from "@lervo/repository-knowledge-runtime";
+import {
+  documentFreshnessAttentionSources,
+  type HeldFreshnessCandidate,
+} from "@lervo/repository-knowledge-runtime";
+
+import { documentFreshnessRetryText } from "./document-freshness-retry-text.js";
 
 /**
  * Rebuildable freshness state the attention projection reads; absent means not observed. Since
  * ADR-0561 every item is Lervo's own work or an after-the-fact notice, never owner work.
  */
 export interface DocumentFreshnessAttentionInput {
-  held: readonly DocumentFreshnessCandidateV1[];
+  held: readonly HeldFreshnessCandidate[];
   applied: readonly DocumentFreshnessCandidateV1[];
   zeroSuccessHold: { since: string; until: string; attempts: number } | null;
   debt: readonly DocumentFreshnessDebt[];
@@ -34,10 +38,8 @@ function changeClasses(
   return [...new Set(candidate.hunks.map((hunk) => hunk.changeClass))].sort();
 }
 
-function heldItem(
-  candidate: DocumentFreshnessCandidateV1,
-): DocumentFreshnessCandidateAttentionItemV1 {
-  const retryAt = documentFreshnessCrossCheckRetryAt(candidate)?.toISOString() ?? null;
+function heldItem(candidate: HeldFreshnessCandidate): DocumentFreshnessCandidateAttentionItemV1 {
+  const retry = documentFreshnessRetryText(candidate);
   const suggestion =
     candidate.state === "suggested" ||
     (candidate.state === "partially_applied" && documentFreshnessUserOwnedChange(candidate));
@@ -57,14 +59,14 @@ function heldItem(
     changeClasses: changeClasses(candidate),
     hunkCount: candidate.pendingHunkIds.length,
     heldReason,
-    retryAt,
+    retryAt: candidate.retryAt,
     createdAt: candidate.createdAt,
     actionOwner: "host resident",
     requiresUserAction: false,
     blocking: false,
     instruction: suggestion
       ? `Suggestion: Lervo verified this change to user-owned bytes and never applies it (AGENTS.md invariant 5); apply it by hand if you want it, from lervo knowledge freshness review ${candidate.candidateId}. A later edit to the document replaces it.`
-      : `Lervo debt: the knowledge resident holds this verified candidate (${heldReason}) and ${retryAt === null ? "finishes or regenerates it in its next cycle" : `retries the cross-check at ${retryAt}`}; inspect with lervo knowledge freshness review ${candidate.candidateId}.`,
+      : `Lervo debt: the knowledge resident holds this verified candidate (${heldReason}) and ${retry === null ? "finishes or regenerates it in its next cycle" : `retries the cross-check at ${retry}`}; inspect with lervo knowledge freshness review ${candidate.candidateId}.`,
   };
 }
 

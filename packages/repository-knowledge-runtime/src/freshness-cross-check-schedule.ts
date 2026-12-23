@@ -1,13 +1,16 @@
 import {
-  documentFreshnessCrossCheckRetryAt,
   pendingDocumentFreshnessCrossCheck,
   type DocumentFreshnessCandidateV1,
 } from "@lervo/repository-knowledge";
 
 import { applyVerifiedFreshness } from "./freshness-auto-apply.js";
 import {
-  deferPendingFreshnessCrossCheck,
   freshnessCrossCheckPending,
+  freshnessCrossChecksDue,
+  type FreshnessCrossCheckDay,
+} from "./freshness-cross-check-budget.js";
+import {
+  deferPendingFreshnessCrossCheck,
   runFreshnessCrossCheck,
 } from "./freshness-cross-check.js";
 import { DocumentFreshnessOperationError } from "./freshness-document-io.js";
@@ -22,17 +25,23 @@ import { writeFreshnessCandidate } from "./freshness-state-store.js";
 /**
  * ADR-0561: Lervo retries a cross-check that settled as unavailable once its backoff elapsed. The
  * candidate keeps its agreeing rounds and its stored input, and waits for the call again.
+ * ADR-0914: a retry today's budget cannot pay for stays held, with its reason and next attempt.
  */
 export async function rearmFreshnessCrossChecks(
   context: FreshnessGenerationContext,
   candidates: readonly DocumentFreshnessCandidateV1[],
+  day: FreshnessCrossCheckDay,
 ): Promise<DocumentFreshnessCandidateV1[]> {
   const now = context.now();
+  const due = freshnessCrossChecksDue(candidates, day);
   const result: DocumentFreshnessCandidateV1[] = [];
   for (const candidate of candidates) {
-    const retryAt = documentFreshnessCrossCheckRetryAt(candidate);
     const review = candidate.crossCheckReview;
-    if (retryAt === null || retryAt > now || review === undefined) {
+    if (
+      !due.has(candidate.candidateId) ||
+      freshnessCrossCheckPending(candidate) ||
+      review === undefined
+    ) {
       result.push(candidate);
       continue;
     }
@@ -52,15 +61,14 @@ export async function rearmFreshnessCrossChecks(
 }
 
 /**
- * Resumes cross-checks a previous turn left pending, oldest first, until one stays pending for
- * lack of provider capacity. A settled agreement lets Lervo apply when effects allow.
+ * Resumes the pending cross-checks today's budget can pay for, oldest first, until one stays
+ * pending for lack of provider capacity. A settled agreement lets Lervo apply when effects allow.
  */
 export async function resumePendingFreshnessCrossChecks(input: {
   context: FreshnessGenerationContext;
   candidates: readonly DocumentFreshnessCandidateV1[];
-  maximumTokens: number;
-  /** Tokens left in today's freshness budget; each resumed call is bounded by what remains. */
-  dailyRemaining: number;
+  /** Today's freshness budget; each resumed call is bounded by what remains of it. */
+  day: FreshnessCrossCheckDay;
   /** Persists each settled spend before anything else runs, so a later failure cannot lose it. */
   recordSpend: (tokens: number) => Promise<void>;
   autoApply: boolean;
@@ -78,15 +86,16 @@ export async function resumePendingFreshnessCrossChecks(input: {
     disagreements: 0,
     pending: false,
   };
+  const due = freshnessCrossChecksDue(input.candidates, input.day);
   const pending = input.candidates
-    .filter(freshnessCrossCheckPending)
+    .filter((candidate) => freshnessCrossCheckPending(candidate) && due.has(candidate.candidateId))
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
   for (const [index, candidate] of pending.entries()) {
     const result = await runFreshnessCrossCheck({
       context: input.context,
       candidate,
-      maximumTokens: input.maximumTokens,
-      dailyRemaining: Math.max(0, input.dailyRemaining - totals.tokensObserved),
+      maximumTokens: input.day.maximumTokensPerCandidate,
+      dailyRemaining: Math.max(0, input.day.dailyRemaining - totals.tokensObserved),
       recordSpend: input.recordSpend,
     });
     totals.tokensObserved += result.tokensObserved;

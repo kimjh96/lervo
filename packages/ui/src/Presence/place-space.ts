@@ -5,6 +5,7 @@ import {
   closedMargins,
   holdSpace,
   marginsOf,
+  motionsOf,
   moveSpace,
   onItsWay,
   sizeOf,
@@ -164,9 +165,9 @@ const SIZES = {
  * move instead of where it stands.
  */
 function settledSize(layer: Element, axis: SpaceAxis): number {
-  const moving = layer
-    .getAnimations({ subtree: true })
-    .filter((animation) => animation.effect instanceof KeyframeEffect);
+  const moving = motionsOf(layer, { subtree: true }).filter(
+    (animation) => animation.effect instanceof KeyframeEffect,
+  );
   const targets = moving.map((animation) => (animation.effect as KeyframeEffect).target);
   let size = sizeOf(layer, axis);
   moving.forEach((animation, index) => {

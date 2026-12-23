@@ -35,6 +35,22 @@ export const documentFreshnessHeldStates = new Set<DocumentFreshnessCandidateV1[
   "partially_applied",
 ]);
 
+/**
+ * Whether Lervo holds the candidate, as every count and list shows it: a held state, or a held
+ * cross-check re-armed for its retry whose call has not run yet (ADR-0914). A first cross-check
+ * that waits for its call is still being generated.
+ */
+export function documentFreshnessHeld(
+  candidate: Pick<DocumentFreshnessCandidateV1, "state" | "crossCheckReview">,
+): boolean {
+  return (
+    documentFreshnessHeldStates.has(candidate.state) ||
+    (candidate.state === "generated" &&
+      candidate.crossCheckReview?.status === "pending" &&
+      (candidate.crossCheckReview.retries ?? 0) > 0)
+  );
+}
+
 function bounded(value: string, maximumBytes: number): string {
   if (Buffer.byteLength(value, "utf8") <= maximumBytes) return value;
   let text = value;

@@ -5,7 +5,7 @@ import { promisify } from "node:util";
 import {
   canonicalJson,
   sha256,
-  documentFreshnessHeldStates,
+  documentFreshnessHeld,
   DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
   documentFreshnessPriorityClass,
   orderDocumentFreshnessFindings,
@@ -156,9 +156,7 @@ export function summarize(input: {
     staleCount: input.findings.length,
     safetyCount: safety.length,
     firstSafetyPath: safety[0]?.finding.documentPath ?? null,
-    awaitingReviewCount: input.candidates.filter((candidate) =>
-      documentFreshnessHeldStates.has(candidate.state),
-    ).length,
+    awaitingReviewCount: input.candidates.filter(documentFreshnessHeld).length,
     appliedRecentPaths: input.candidates
       .filter(
         (candidate) =>

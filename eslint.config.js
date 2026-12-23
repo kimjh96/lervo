@@ -464,6 +464,15 @@ export default defineConfig(
     rules: { "lervo-ade-motion/declared-motion": "error" },
   },
   {
+    // ADE motion, "Coming and going": a motion that is over is let go, so one module makes and
+    // reads them all.
+    name: "lervo/ade-met-motion",
+    files: ["apps/ade/src/**/*.{ts,tsx}", "packages/ui/src/**/*.{ts,tsx}"],
+    ignores: ["packages/ui/src/motion/ended.ts"],
+    plugins: { "lervo-ade-motion": adeMotionPlugin },
+    rules: { "lervo-ade-motion/met-motion": "error" },
+  },
+  {
     name: "lervo/ade-build-config",
     files: ["apps/ade/vite.config.ts", "packages/catalog/vite.config.ts"],
     languageOptions: {
