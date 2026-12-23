@@ -131,10 +131,11 @@ describe("what a Claude Code tool call writes", () => {
       "cd",
       "cd -",
       "cd -P sub",
+      "cd sub other",
       "cd none-*",
       "cd ~/x && cd sub",
     ])
-      for (const write of ["cat > plan.md", "rm -r src", "sed -i '' s/a/b/ src/*.ts"])
+      for (const write of ["cat > plan.md", "rm -r src", "sed -i '' s/a/b/ src/*.ts", "ls"])
         expect(bash(`${cd} && ${write}`), `${cd} && ${write}`).toEqual(unknown);
   });
 
