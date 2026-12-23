@@ -1,10 +1,5 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
-import {
-  defaultRangeExtractor,
-  measureElement,
-  useVirtualizer,
-  type Virtualizer,
-} from "@tanstack/react-virtual";
+import { defaultRangeExtractor, useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import {
   type RefObject,
   useCallback,
@@ -17,6 +12,7 @@ import {
 
 import { grownEdges } from "../model/grown-edges";
 import { useDockRoom } from "./dock-room";
+import { useGrowthInFrame } from "./growth-in-frame";
 import { END_PX, standsAtEnd } from "./live-end";
 import { estimatedRowHeight } from "./row-estimate";
 import { withUnmeasuredAbove } from "./rows-to-mount";
@@ -99,6 +95,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   const [atEnd, setAtEnd] = useState(true);
   const live = atEnd && !window.hasLater;
   const endRoom = useDockRoom(input.dock, live);
+  const growth = useGrowthInFrame(live);
   /** The heights of the rows measured so far, once the list has settled at its end. */
   const measured = useRef<ReadonlyMap<unknown, number> | null>(null);
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
@@ -123,12 +120,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     paddingEnd: endRoom,
     anchorTo: "end",
     scrollEndThreshold: END_PX,
-    // A row is measured as the browser lays it out, to the fraction of a pixel, so the rows not
-    // mounted keep the height they had.
-    measureElement: (element, entry, instance) => {
-      const box = entry?.borderBoxSize[0];
-      return box === undefined ? measureElement(element, entry, instance) : box.blockSize;
-    },
+    ...growth,
   });
   const standsAt = useEffectEvent((atLive: boolean) => input.onLiveEnd(atLive));
   const readBack = window.readBack === true;
