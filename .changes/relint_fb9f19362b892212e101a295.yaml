@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fb9f19362b892212e101a295"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Stop reading a subshell's closing parenthesis as part of a written file's name"
