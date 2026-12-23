@@ -56,7 +56,8 @@ function freshnessLine(
       ? ["it is unknown how many dropped changes stay unchecked"]
       : []),
     ...(queue?.resident === "unchecked" ? ["the last resident check could not finish"] : []),
-    ...(queue !== null && queue.dropped > 0 ? [`${queue.dropped} suspicion sets dropped`] : []),
+    ...((queue?.dropped ?? 0) > 0 ? [`${queue!.dropped} suspicion sets dropped`] : []),
+    ...(queue?.dropped === null ? ["it is unknown how many suspicion sets were lost"] : []),
     ...((v.debt?.length ?? 0) > 0 ? [`${v.debt!.length} held as Lervo debt`] : []),
   ];
   const stalled =

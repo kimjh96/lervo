@@ -19,6 +19,7 @@ import {
 } from "./document-freshness-suspicion-queue.js";
 import {
   readDocumentFreshnessSuspicionSets,
+  readDocumentFreshnessSuspicionStore,
   recordDocumentFreshnessSuspicionSet,
 } from "./document-freshness-suspicion-store.js";
 import {
@@ -92,12 +93,13 @@ const CHECKPOINT_LOST = "checkpoint_lost";
  * that exist but cannot be read may be the resident's, so they count.
  */
 async function residentStateExists(root: string): Promise<boolean> {
-  const [sets, unchecked] = await Promise.all([
-    readDocumentFreshnessSuspicionSets(root),
+  const [suspicions, unchecked] = await Promise.all([
+    readDocumentFreshnessSuspicionStore(root),
     readDocumentFreshnessUncheckedStore(root),
   ]);
   return (
-    sets.some((set) => set.enforcementPoint === "resident") ||
+    suspicions.unreadable !== null ||
+    suspicions.sets.some((set) => set.enforcementPoint === "resident") ||
     unchecked.unreadable !== null ||
     unchecked.changes.some((change) => change.enforcementPoint === "resident")
   );

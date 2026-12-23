@@ -43,7 +43,7 @@ function suspicionQueueLines(queue: DocumentFreshnessStatusReport["suspicionQueu
     `resident ${resident.status}${resident.status === "unchecked" ? ` (${resident.reasonCode}${resident.failedStep === undefined ? "" : ` at ${resident.failedStep}`})` : ""}`,
     `unchecked changes ${queue.uncheckedCount ?? "unknown"}`,
     `unchecked changes dropped ${queue.droppedUncheckedCount ?? "unknown"}${droppedResidentNote(queue)}`,
-    `sets dropped for capacity ${queue.droppedSetCount}`,
+    `sets dropped ${queue.droppedSetCount ?? "unknown"}`,
   ];
   return [`suspicion queue: ${parts.join(" · ")}`];
 }

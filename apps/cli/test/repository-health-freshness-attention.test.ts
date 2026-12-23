@@ -204,13 +204,18 @@ describe("ADR-0716 suspicion queue in repository health", () => {
       },
       "gap",
     ],
+    [
+      "suspicion sets nobody could read",
+      { uncheckedCount: 0, lastUncheckedAt: null, droppedSetCount: null },
+      "gap",
+    ],
   ])(
     "decides the status from %s, keeps the count, and says why it is a gap",
     (_, queue, status) => {
       const now = new Date("2026-12-05T12:00:00.000Z");
       const suspicionQueue = {
         resident: { status: "checked" },
-        droppedSetCount: 0,
+        droppedSetCount: 0 as number | null,
         uncheckedCount: 4,
         residentUncheckedCount: 0,
         ...queue,
@@ -244,6 +249,9 @@ describe("ADR-0716 suspicion queue in repository health", () => {
       );
       expect(shown.includes("it is unknown how many changes are unchecked")).toBe(
         suspicionQueue.uncheckedCount === null,
+      );
+      expect(shown.includes("it is unknown how many suspicion sets were lost")).toBe(
+        suspicionQueue.droppedSetCount === null,
       );
       expect(validHealthProjection(projection)).toBe(true);
       expect(shown.includes("1 of them ranges the resident could not check")).toBe(

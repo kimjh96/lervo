@@ -38,7 +38,7 @@ describe("ADR-0716 suspicion queue in freshness status", () => {
       }),
     );
     expect(text).toContain(
-      "suspicion queue: resident unchecked (relation_web_stale at policy) · unchecked changes 2 · unchecked changes dropped 3 (1 of them ranges of the resident) · sets dropped for capacity 88",
+      "suspicion queue: resident unchecked (relation_web_stale at policy) · unchecked changes 2 · unchecked changes dropped 3 (1 of them ranges of the resident) · sets dropped 88",
     );
   });
 
@@ -60,9 +60,10 @@ describe("ADR-0716 suspicion queue in freshness status", () => {
       uncheckedCount: null,
       residentUncheckedCount: null,
       droppedUncheckedCount: null,
+      droppedSetCount: null,
     };
     expect(formatDocumentFreshnessStatus(status(unread))).toContain(
-      "unchecked changes unknown · unchecked changes dropped unknown · sets",
+      "unchecked changes unknown · unchecked changes dropped unknown · sets dropped unknown",
     );
   });
 

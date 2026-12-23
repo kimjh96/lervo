@@ -109,8 +109,9 @@ There is no event, history directory or append-only collection.
   (`residentUnchecked`), a range of the resident dropped for capacity
   (`droppedResident`, null when an older store did not say whose misses it
   dropped), or another change left unchecked within the last day
-  (`lastUncheckedAt`). An unknown value counts as a gap; `unchecked` is null when
-  its store exists but could not be read. Older misses of a gate
+  (`lastUncheckedAt`). An unknown value counts as a gap; `unchecked` and
+  `dropped` are null when their stores exist but could not be read
+  (`apps/cli/src/repository-health-freshness.ts` decides the gap). Older misses of a gate
   stay counted but are no gap alone: the resident checks those changes, though
   some records can never be matched to that check. The line reads, for example, `Lervo health: 2 freshness findings,
 1 changes unchecked; freshness cycle. The stage has not run for 8h (resident

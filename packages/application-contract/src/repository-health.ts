@@ -104,7 +104,7 @@ export interface RepositoryHealthProjectionV1 {
        * check there is; absent from an older cycle. `droppedResident` is how many ranges of the
        * resident were dropped for capacity, null when changes were dropped and it is unknown
        * whose; absent when none was. `unchecked` and `residentUnchecked` are null when the store
-       * that keeps those changes could not be read.
+       * that keeps those changes could not be read, and `dropped` when the suspicion sets could not.
        */
       suspicionQueue?: {
         findings: number;
@@ -112,7 +112,7 @@ export interface RepositoryHealthProjectionV1 {
         lastUncheckedAt?: string | null;
         residentUnchecked?: number | null;
         droppedResident?: number | null;
-        dropped: number;
+        dropped: number | null;
         resident: string | null;
         stalledMilliseconds: number | null;
       } | null;
