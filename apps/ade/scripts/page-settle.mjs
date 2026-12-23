@@ -5,7 +5,7 @@
 /* global document, requestAnimationFrame -- handed to the page */
 
 /** Frames in a row with nothing left to do, the frames a list takes to place itself at its end. */
-const QUIET_FRAMES = 10;
+export const QUIET_FRAMES = 10;
 /** How long a page may take to settle before the check names what it still waits for. */
 const SETTLE_LIMIT_MS = 10_000;
 /** The same for a page whose list has thousands of rows to measure, a few in each frame. */

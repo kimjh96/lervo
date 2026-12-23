@@ -1,4 +1,4 @@
-import { measureElement, type Virtualizer } from "@tanstack/react-virtual";
+import type { Virtualizer } from "@tanstack/react-virtual";
 import { useReducer, useRef } from "react";
 import { flushSync } from "react-dom";
 
@@ -22,10 +22,11 @@ export function useGrowthInFrame(live: boolean): {
   const grew = useRef(false);
   return {
     // A row is measured as the browser lays it out, to the fraction of a pixel, so the rows not
-    // mounted keep the height they had.
+    // mounted keep the height they had. The virtualizer's own measure rounds a row that mounts, half
+    // a pixel on each of 600 rows, and answers one it knows with the height it had before.
     measureElement: (element, entry, list) => {
       const box = entry?.borderBoxSize[0];
-      if (box === undefined) return measureElement(element, entry, list);
+      if (box === undefined) return element.getBoundingClientRect().height;
       const key = list.options.getItemKey(list.indexFromElement(element));
       if (list.itemSizeCache.get(key) !== box.blockSize) grew.current = true;
       return box.blockSize;

@@ -226,7 +226,7 @@ function show(
   later = false,
 ): void {
   document.documentElement.dataset.theme = theme;
-  useRoomStore.setState({ members: {} });
+  useRoomStore.setState({ leadAgentId: null, members: {} });
   index = view === "start" ? [] : windowOf(view, ending).items;
   if (view !== "start")
     useConversationStore.setState({
@@ -324,6 +324,8 @@ function grow(at: number): void {
   }));
 }
 
+/** The agent whose session leads the conversation, once others join it. */
+const LEAD = "agt_lead";
 /** Another agent of the conversation, whose session the room shows with the lead's. */
 const MEMBER = { agentId: "agt_member", sessionId: "ses_member" };
 
@@ -343,7 +345,10 @@ function join(at: number): void {
   useRoomStore.setState({ members: { [MEMBER.sessionId]: lane } });
 }
 
-/** Brings a page of each of `agents` other agents at once, their items between those already there. */
+/**
+ * Brings a page of each of `agents` other agents at once, their items between those already there.
+ * The lead's items then name their speaker where it changes, as in a room.
+ */
 function joinPages(agents: number): void {
   const members = Array.from({ length: agents }, (_, at) => {
     const sessionId = `${MEMBER.sessionId}_${at}`;
@@ -351,7 +356,7 @@ function joinPages(agents: number): void {
     const window = { items, hasEarlier: false, hasLater: false };
     return [sessionId, { agentId: `${MEMBER.agentId}_${at}`, sessionId, window }] as const;
   });
-  useRoomStore.setState({ members: Object.fromEntries(members) });
+  useRoomStore.setState({ leadAgentId: LEAD, members: Object.fromEntries(members) });
 }
 
 /** Holds the conversation's first `messages` items, with later ones left to load when `hasLater`. */

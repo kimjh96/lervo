@@ -25,25 +25,42 @@ const ROWS_A_FRAME = 4;
  * rows still waiting as the reader leaves the end keep that pace. A reader who wheels to the top
  * without a pause before they are measured is still pulled back there (conversation-scroll.md).
  *
- * `committed` is told of each commit's rows: the heights measured so far once the list has settled
- * at its end, and null before, when only the rows around the view mount.
+ * A height holds for what the row showed as it was measured (`shows`), which rows before it can
+ * change while it is not mounted: another agent's item that lands between two rows gives the second
+ * a speaker line. Such a row is measured again as one never measured is. Trusted, its old height
+ * was corrected as the reader came to it: 34 or 50 px on each of 48 rows of a room, and each write
+ * dropped the first event of the next flick (pli_b8625522).
+ *
+ * `measured` is told of each row the list measures. `committed` is told of each commit's rows: the
+ * heights measured so far once the list has settled at its end, and null before, when only the rows
+ * around the view mount; and the rows mounted.
  */
 export function useMeasuredAbove(
   live: boolean,
   count: number,
   keyOf: (index: number) => Key,
+  shows: (index: number) => string,
 ): {
   rangeExtractor: (range: Range) => number[];
-  committed: (heights: Heights | null) => void;
+  measured: (index: number) => void;
+  committed: (heights: Heights | null, mounted: readonly { index: number; key: Key }[]) => void;
 } {
   const [, render] = useReducer((renders: number) => renders + 1, 0);
-  const measured = useRef<Heights | null>(null);
+  const known = useRef<Heights | null>(null);
+  /** What each row showed as it was measured, and the mounted rows measured since they mounted. */
+  const shown = useRef(new Map<Key, string>());
+  const watched = useRef(new Set<Key>());
   /** The rows that wait for their frame, and those whose frame has come. */
   const waiting = useRef(new Set<Key>());
   const taken = useRef(new Set<Key>());
   const frame = useRef<number | null>(null);
+  /** Whether the height known of a row is that of what it shows now. */
+  const holds = (index: number) => {
+    const key = keyOf(index);
+    return known.current?.has(key) === true && shown.current.get(key) === shows(index);
+  };
   /** The rows as last committed, which the frame after it takes from. */
-  const rows = useRef({ count, keyOf });
+  const rows = useRef({ count, keyOf, holds });
   useEffect(
     () => () => {
       if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -56,7 +73,7 @@ export function useMeasuredAbove(
     let room = ROWS_A_FRAME;
     for (let index = rows.current.count - 1; index >= 0 && room > 0; index -= 1) {
       const key = rows.current.keyOf(index);
-      if (!waiting.current.delete(key) || measured.current?.has(key) === true) continue;
+      if (!waiting.current.delete(key) || rows.current.holds(index)) continue;
       taken.current.add(key);
       room -= 1;
     }
@@ -67,22 +84,32 @@ export function useMeasuredAbove(
   };
   return {
     rangeExtractor: (range) => {
-      const heights = measured.current;
-      if (heights === null) return defaultRangeExtractor(range);
+      if (known.current === null) return defaultRangeExtractor(range);
       return withRowsToMeasure(range, (index) => {
+        if (holds(index)) return false;
         const key = keyOf(index);
-        if (heights.has(key)) return false;
         return taken.current.has(key) || !(live || waiting.current.has(key));
       });
     },
-    committed: (heights) => {
-      measured.current = heights;
-      rows.current = { count, keyOf };
+    measured: (index) => {
+      const key = keyOf(index);
+      shown.current.set(key, shows(index));
+      watched.current.add(key);
+      taken.current.delete(key);
+    },
+    committed: (heights, mounted) => {
+      known.current = heights;
+      rows.current = { count, keyOf, holds };
+      // The browser tells of any height a mounted row comes to, so its height stays that of what it
+      // shows, also where a change leaves it as tall.
+      const still = mounted.filter(({ key }) => watched.current.has(key));
+      for (const { index, key } of still) shown.current.set(key, shows(index));
+      watched.current = new Set(still.map(({ key }) => key));
       if (heights === null) return;
       if (live)
         for (let index = 0; index < count; index += 1) {
           const key = keyOf(index);
-          if (!heights.has(key) && !taken.current.has(key)) waiting.current.add(key);
+          if (!holds(index) && !taken.current.has(key)) waiting.current.add(key);
         }
       if (waiting.current.size > 0) frame.current ??= requestAnimationFrame(take);
     },

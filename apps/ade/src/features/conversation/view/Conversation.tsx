@@ -208,6 +208,7 @@ export function Conversation(props: {
     scroller,
     window,
     over,
+    changes: room.changes,
     startRoom: earlierHeight,
     dock,
     continues: props.continues === true,

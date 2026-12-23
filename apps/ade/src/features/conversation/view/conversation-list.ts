@@ -17,6 +17,7 @@ import { useGrowthInFrame } from "./growth-in-frame";
 import { END_PX, standsAtEnd } from "./live-end";
 import { useMeasuredAbove } from "./measure-above";
 import { estimatedRowHeight } from "./row-estimate";
+import { rowRoom } from "./row-marks";
 import { firstInFlow } from "./rows-to-mount";
 import { useShownItems } from "./shown-rows";
 
@@ -57,6 +58,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   window: W;
   /** The items whose rows show nothing, now or once they are over. */
   over: ReadonlySet<string>;
+  /** The items before which the speaker changes, whose rows name who speaks. */
+  changes: ReadonlySet<string>;
   startRoom: number;
   /** What floats over the list's end, such as the reply card. */
   dock: RefObject<HTMLElement | null>;
@@ -101,13 +104,15 @@ export function useConversationList<W extends ShownWindow>(input: {
   const live = atEnd && !window.hasLater;
   const endRoom = useDockRoom(input.dock, live);
   const growth = useGrowthInFrame(live);
-  const { rangeExtractor, committed } = useMeasuredAbove(live, count, getItemKey);
+  const above = useMeasuredAbove(live, count, getItemKey, (index) =>
+    rowRoom(window.items, index + behind, input.over, input.changes),
+  );
   // The interface does not use the React Compiler, so the virtualizer's unmemoizable functions
   // need no compiler support.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer<HTMLDivElement, Element>({
     count,
-    rangeExtractor,
+    rangeExtractor: above.rangeExtractor,
     getScrollElement: () => scroller.current,
     estimateSize: (index) => {
       const item = shown[index];
@@ -122,6 +127,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     ...growth,
     measureElement: (element, entry, list) => {
       judgeHeight(list, element);
+      above.measured(list.indexFromElement(element));
       return growth.measureElement(element, entry, list);
     },
   });
@@ -133,7 +139,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   const follow = useJump(virtualizer, window.hasLater, setAtEnd);
   const settled = useEndInView(scroller, virtualizer, !window.hasLater, shown, endRoom, setAtEnd);
   useLayoutEffect(() => {
-    committed(settled ? virtualizer.itemSizeCache : null);
+    above.committed(settled ? virtualizer.itemSizeCache : null, virtualizer.getVirtualItems());
   });
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
   useEdges(scroller, virtualizer, input, window, settled);
