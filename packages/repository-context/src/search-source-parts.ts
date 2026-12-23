@@ -2,16 +2,15 @@ import type { RepositoryKnowledgeRankerEntry } from "@lervo/repository-knowledge
 import { SEARCH_MAX_SOURCE_CHARACTERS, type SearchSourceInput } from "@lervo/search";
 
 /**
- * How a document of any length and content enters a search corpus whose sources are bounded text.
+ * How a document of any length enters a search corpus whose sources are bounded text.
  * One source outside the corpus contract refuses the whole corpus, so a document is brought
  * inside it here: a long one as several sources, each a run of whole sections (ADR-0902).
  */
 
 const SEARCH_MAX_TITLE_CHARACTERS = 500;
 
-/** Characters the corpus refuses; none of them is part of a searchable term. */
-const UNSEARCHABLE_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
-const LINE_SPACING = /[\t\n\r]/g;
+/** A title is one line: the corpus refuses control characters in it, line breaks included. */
+const TITLE_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/g;
 
 /** The largest cut at or before `end` that does not split a surrogate pair. */
 function characterBoundary(text: string, end: number): number {
@@ -32,8 +31,8 @@ function partEnd(text: string, start: number): number {
 
 /** The search sources that together hold one document, in document order. */
 export function searchSourceParts(entry: RepositoryKnowledgeRankerEntry): SearchSourceInput[] {
-  const text = entry.text.replace(UNSEARCHABLE_CHARACTERS, " ");
-  const title = entry.title.replace(UNSEARCHABLE_CHARACTERS, " ").replace(LINE_SPACING, " ");
+  const { text } = entry;
+  const title = entry.title.replace(TITLE_CONTROL_CHARACTERS, " ");
   const source = {
     kind: "verified_knowledge" as const,
     sourceId: entry.conceptId,

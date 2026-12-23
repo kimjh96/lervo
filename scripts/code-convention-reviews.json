@@ -137,9 +137,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:b0cab126216b6959233715dd2133ed686e8a758204856f80b733422b92620b64",
+      "contentHash": "sha256:d092cb78c9c5ffb4310d1e74acefd68cd5a3751c35a1af013bf8983a7f34d2e0",
       "responsibility": "Deterministic structural knowledge compiler",
-      "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic structural compilation contract; historical marker detection lives in its own module. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader remains partial-capable; private diagnostic persistence lives in scan-coverage.ts.",
+      "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers and document concept identity live in their own modules. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader stays partial-capable; private diagnostics live in scan-coverage.ts.",
       "disposition": "cohesive"
     },
     {
@@ -207,9 +207,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:cac71ec1a00936e2e53b57f8ad9a6a1cc795cd1c9c19c6cf95dd16416d6b8530",
+      "contentHash": "sha256:3130a80fb78f0f372dfe14cc9b35ac63b6e70999f66204289710de8f22634649",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, why a scan is incomplete, retention markers (ADR-0544, ADR-0831), ranker entries' projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), stored or unstored preparation caches (ADR-0831, ADR-0837, ADR-0839), and a cached scan's unit identity (ADR-0842). No runtime decisions or effects; those stay in their owners.",
+      "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), ranker entries' projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839), a cached scan's unit identity (ADR-0842), and unsearched documents (ADR-0902). No runtime decisions or effects; those stay in their owners.",
       "disposition": "cohesive"
     },
     {

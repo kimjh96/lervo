@@ -90,9 +90,9 @@ describe("product-default repository knowledge ranker", () => {
       expect(ranker.rank({ query: "quokka", limit: 5 })).toHaveLength(1);
     });
 
-    it("searches a document that holds control characters or an overlong title", async () => {
+    it("searches a document that has a title of several lines or an overlong one", async () => {
       const ranker = await prepare([
-        entry("control", "terminal\u0007quokka\u001b log", "A\ttitle\u0007"),
+        entry("control", "quokka log", "A\ttitle\u0007"),
         entry("titled", "wombat burrow", "word ".repeat(200)),
       ]);
       expect(ranker.rank({ query: "quokka", limit: 5 })[0]?.conceptId).toBe("control");

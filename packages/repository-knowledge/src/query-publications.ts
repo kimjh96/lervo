@@ -3,8 +3,15 @@ import { mapKnowledgeReads } from "./knowledge-read-scheduling.js";
 import { readSafePublication } from "./repository-publication-files.js";
 import type { StoredConcept, StoredValue } from "./store-reader.js";
 
+/**
+ * Control characters other than tab and line breaks. A search corpus refuses text that holds one,
+ * and no search term does, so a query reads each as a space: once, when it reads the file.
+ */
+const UNSEARCHABLE_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+
 /** A publication's text as a query reads it. */
 export interface PublicationText {
+  /** The decoded text with each unsearchable character as a space. */
   content: string;
   contentHash: string;
   byteCount: number;
@@ -46,7 +53,9 @@ export async function readKnowledgeQueryPublications(
         return {
           file,
           concept,
-          content: new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+          content: new TextDecoder("utf-8", { fatal: true })
+            .decode(bytes)
+            .replace(UNSEARCHABLE_CHARACTERS, " "),
           contentHash: sha256(bytes),
           byteCount: bytes.byteLength,
         };
