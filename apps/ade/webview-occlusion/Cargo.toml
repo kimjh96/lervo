@@ -1,0 +1,23 @@
+[package]
+name = "lervo-webview-occlusion"
+version.workspace = true
+description = "Keeps a measured window's webview drawing while another window covers it."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView"] }
+
+# The one ADE crate that may hold unsafe code (ADE convention, "Rust"): WebKit offers this setting
+# only as an Objective-C method, and the shell itself forbids unsafe code. Clippy's are the
+# workspace's.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+undocumented_unsafe_blocks = "deny"

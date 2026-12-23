@@ -133,19 +133,6 @@ describe("the ADE install command (pli_770246de)", () => {
     expect(fake.effects.at(-1)).toBe("git worktree remove --force /scratch/tree");
   });
 
-  it("names a covered screen, not a broken app, when the check could not see its window", () => {
-    const fake = mac({
-      answer: (key) =>
-        key === "node scripts/check-real-app.mjs"
-          ? { status: 3, stdout: "real-app check: SCREEN COVERED before building\n" }
-          : undefined,
-    });
-    const error = refusal(() => installApp("ade-v0.26.2", PATHS, fake));
-    expect(error).toMatchObject({ code: "ade_install_screen_covered", app: "unchanged" });
-    expect(error.message).toContain("SCREEN COVERED before building");
-    expect(installing(fake.effects)).toEqual([]);
-  });
-
   it("checks and builds only the tag's commit, in a worktree with no changes", () => {
     const fake = mac();
     installApp("ade-v0.26.2", PATHS, fake);

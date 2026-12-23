@@ -25,9 +25,13 @@ pub fn open<R: Runtime>(
         .ok_or(tauri::Error::WindowNotFound)?;
     let window = tauri::WebviewWindowBuilder::from_config(app, &config)?;
     match measurement {
-        Some(measurement) => measurement.shape(window).build()?,
-        None => window.build()?,
-    };
+        Some(measurement) => {
+            crate::measure::draw_while_covered(&measurement.shape(window).build()?)
+        }
+        None => {
+            window.build()?;
+        }
+    }
     Ok(())
 }
 
