@@ -1,3 +1,4 @@
+import type { EventDraftV4 } from "@lervo/event-contract";
 import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
 
 import { sha256, stableId } from "./integrity.js";
@@ -9,7 +10,12 @@ import {
   type KnowledgeConvergenceInput,
 } from "./knowledge-convergence-contract.js";
 import type { KnowledgeConvergenceProjection } from "./knowledge-convergence-replay.js";
-import { reconcileUndoneObligation } from "./knowledge-convergence-rewind.js";
+import {
+  obligationOpening,
+  openingAttention,
+  reconcileUndoneObligation,
+  undoneRepeatedlyStage,
+} from "./knowledge-convergence-rewind.js";
 import { convergenceEventId } from "./knowledge-convergence-settlement.js";
 import {
   CONVERGENCE_DIGEST_REFERENCES_WRITABLE,
@@ -43,11 +49,48 @@ async function carriedStageData(
   return input.host.carriedStageData(state, baseline);
 }
 
+/** The terminal record of an open obligation that `successorId` replaces. */
+function supersededOutcome(
+  previous: KnowledgeConvergenceProjection,
+  baseline: KnowledgeConvergenceBaseline,
+  successorId: string,
+  occurredAt: string,
+): EventDraftV4 {
+  const requested = previous.baseline;
+  return {
+    eventId: convergenceEventId([requested.payload.obligationId, "terminal"]),
+    projectId: baseline.projectId,
+    runId: requested.runId,
+    sessionId: requested.sessionId,
+    actor: { kind: "system" },
+    schemaVersion: 4,
+    policyVersion: baseline.policyHash,
+    type: "repository.knowledge.convergence.recorded",
+    occurredAt,
+    payload: {
+      obligationId: requested.payload.obligationId,
+      originalEventId: requested.eventId,
+      originalEventHash: requested.eventHash,
+      scope: "baseline",
+      terminalState: "superseded",
+      snapshotHash: previous.latest?.payload.snapshotHash ?? requested.payload.sourceSnapshotHash,
+      canonicalDispositionDigest: sha256("superseded"),
+      normalizationCoverageDigest: sha256("superseded"),
+      lifecycleReceiptDigest: sha256("superseded"),
+      knowledgeSnapshotHash: null,
+      successorId,
+      failureCode: "source_bytes_changed",
+      resolvedAt: occurredAt,
+    },
+  };
+}
+
 /**
  * Opens at most one obligation for the observed baseline and supersedes every older open one in
  * the same transaction. A current or already open matching obligation records nothing, except
  * that an open obligation whose own effects were undone restarts from its baseline, at most
- * three times (ADR-0600).
+ * three times (ADR-0600). A matching obligation that was superseded never runs again, so a
+ * repository that returned to its bytes gets another one (ADR-0902).
  */
 export async function discoverKnowledgeConvergenceObligation(
   input: {
@@ -80,18 +123,21 @@ export async function discoverKnowledgeConvergenceObligation(
   if (existing !== undefined) return baseline;
   if (rows.filter((row) => row.outcome === null).length >= MAXIMUM_CONVERGENCE_OBLIGATIONS)
     return baseline;
-  const obligationId = stableId("kconv", {
+  const firstId = stableId("kconv", {
     projectId: baseline.projectId,
     snapshot: baseline.sourceSnapshotHash,
     policy: baseline.policyHash,
     debt: baseline.debtDigest,
     delegation: baseline.delegationHash,
   });
-  const eventId = convergenceEventId([obligationId, "baseline"]);
-  if (input.events.get(eventId) !== null) {
-    await reconcileUndoneObligation({ ...input, rows, obligationId, baseline, now });
+  const opening = obligationOpening(input.events, firstId);
+  if (opening.recorded) {
+    await reconcileUndoneObligation({ ...input, rows, opening, baseline, now });
     return baseline;
   }
+  const { obligationId } = opening;
+  const eventId = convergenceEventId([obligationId, "baseline"]);
+  const attention = await openingAttention({ ...input, opening, baseline });
   // ADR-0667: the form is chosen once per obligation, so every input it records hashes alike.
   const state: KnowledgeConvergenceInput = openedConvergenceInput(
     {
@@ -108,7 +154,7 @@ export async function discoverKnowledgeConvergenceObligation(
   await input.host.assertCurrent(state);
   input.events.transact((transaction) => {
     input.host.assertSettlement(state);
-    transaction.append({
+    const opened = transaction.append({
       eventId,
       projectId: baseline.projectId,
       runId: `run_${sha256(obligationId).slice(7, 39)}`,
@@ -130,7 +176,21 @@ export async function discoverKnowledgeConvergenceObligation(
         requestedAt: now.toISOString(),
       },
     });
-    if (
+    if (attention !== null)
+      transaction.append(
+        undoneRepeatedlyStage({
+          predecessor: opened.event,
+          obligationId,
+          stage: "assessment",
+          snapshotHash: baseline.sourceSnapshotHash,
+          attemptCount: 0,
+          inputArtifactHash: artifact.contentHash,
+          resultArtifactHash: null,
+          dependencyHash: attention.dependencyHash,
+          occurredAt: now.toISOString(),
+        }),
+      );
+    else if (
       transaction.outstandingCount(KNOWLEDGE_CONVERGENCE_DESTINATION) <
       MAXIMUM_CONVERGENCE_OBLIGATIONS
     )
@@ -139,35 +199,8 @@ export async function discoverKnowledgeConvergenceObligation(
         destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
         enqueuedAt: now.toISOString(),
       });
-    for (const previous of rows.filter((row) => row.outcome === null)) {
-      transaction.append({
-        eventId: convergenceEventId([previous.baseline.payload.obligationId, "terminal"]),
-        projectId: baseline.projectId,
-        runId: previous.baseline.runId,
-        sessionId: previous.baseline.sessionId,
-        actor: { kind: "system" },
-        schemaVersion: 4,
-        policyVersion: baseline.policyHash,
-        type: "repository.knowledge.convergence.recorded",
-        occurredAt: now.toISOString(),
-        payload: {
-          obligationId: previous.baseline.payload.obligationId,
-          originalEventId: previous.baseline.eventId,
-          originalEventHash: previous.baseline.eventHash,
-          scope: "baseline",
-          terminalState: "superseded",
-          snapshotHash:
-            previous.latest?.payload.snapshotHash ?? previous.baseline.payload.sourceSnapshotHash,
-          canonicalDispositionDigest: sha256("superseded"),
-          normalizationCoverageDigest: sha256("superseded"),
-          lifecycleReceiptDigest: sha256("superseded"),
-          knowledgeSnapshotHash: null,
-          successorId: obligationId,
-          failureCode: "source_bytes_changed",
-          resolvedAt: now.toISOString(),
-        },
-      });
-    }
+    for (const previous of rows.filter((row) => row.outcome === null))
+      transaction.append(supersededOutcome(previous, baseline, obligationId, now.toISOString()));
   });
   return baseline;
 }

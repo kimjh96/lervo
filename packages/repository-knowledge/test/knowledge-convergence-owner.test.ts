@@ -8,7 +8,9 @@ import type { ArtifactStore } from "@lervo/storage-contract";
 
 import { SQLiteEventStore } from "../../event-store-sqlite/src/index.js";
 import { canonicalJson, sha256 } from "../src/integrity.js";
+import { discoverKnowledgeConvergenceObligation } from "../src/knowledge-convergence-discovery.js";
 import { processKnowledgeConvergence } from "../src/knowledge-convergence-owner.js";
+import { replayKnowledgeConvergence } from "../src/knowledge-convergence-replay.js";
 import {
   KNOWLEDGE_CONVERGENCE_DESTINATION,
   type KnowledgeConvergenceBaseline,
@@ -827,6 +829,147 @@ it("settles an obligation whose effects keep being undone as attention after thr
     await f.cycle(3);
     await f.cycle(3);
     expect(stageRecords(f)).toHaveLength(settled);
+  } finally {
+    f.events.close();
+  }
+});
+
+// ADR-0902: `stages` is how far the obligation got before the repository moved away.
+it.each([1, 3])(
+  "runs stages again when the repository returns to bytes whose obligation was superseded after %i stages",
+  async (stages) => {
+    const f = await fixture();
+    snapshotDependencies(f);
+    try {
+      await f.cycle(stages);
+      // Five returns without any commit of Lervo's own, as a branch switch makes them.
+      for (let visit = 0; visit < 5; visit++) {
+        f.drift();
+        await f.cycle();
+        f.revert();
+        const before = f.calls.length;
+        await f.cycle();
+        expect(f.calls.length).toBe(before + 1);
+      }
+      for (let index = 0; index < 12 && !f.current(); index++) await f.cycle(8);
+      expect(f.current()).toBe(true);
+      expect(stageRecords(f).some((record) => record.state === "attention_required")).toBe(false);
+      expect(f.events.verifyIntegrity().valid).toBe(true);
+    } finally {
+      f.events.close();
+    }
+  },
+);
+
+it("opens another obligation when the superseded one never ran a stage (ADR-0902)", async () => {
+  const f = await fixture();
+  const discover = () =>
+    discoverKnowledgeConvergenceObligation(f, new Date(), () =>
+      replayKnowledgeConvergence(f.events),
+    );
+  try {
+    await discover();
+    f.drift();
+    await discover();
+    f.revert();
+    await discover();
+    const open = replayKnowledgeConvergence(f.events).filter((row) => row.outcome === null);
+    expect(open.map((row) => row.baseline.payload.sourceSnapshotHash)).toEqual([sha256("source")]);
+    // The open obligation now matches, so another look records nothing.
+    const recorded = f.events.list({ limit: 1_000 }).length;
+    await discover();
+    expect(f.events.list({ limit: 1_000 })).toHaveLength(recorded);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("counts undone commits across superseded obligations, so three re-applies stay the most (ADR-0902)", async () => {
+  const f = await fixture();
+  snapshotDependencies(f);
+  try {
+    // Each commit is followed by other bytes and then by a return to the bytes before the commit.
+    for (let round = 0; round < 7; round++) {
+      f.commitAt("canonical_integration");
+      await f.cycle(3);
+      f.drift();
+      await f.cycle();
+      f.revert();
+    }
+    await f.cycle(3);
+    const records = stageRecords(f);
+    expect(records.at(-1)).toMatchObject({
+      stage: "assessment",
+      state: "attention_required",
+      failureCode: "knowledge_effect_undone_repeatedly",
+      dependencyHash: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
+    });
+    // The first run and three more; every later return is stopped before its first stage.
+    expect(f.calls.filter((stage) => stage === "canonical_integration")).toHaveLength(4);
+    const settled = records.length;
+    await f.cycle(3);
+    await f.cycle(3);
+    expect(stageRecords(f)).toHaveLength(settled);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("adds the rewinds of a superseded obligation to its successor's (ADR-0902)", async () => {
+  const f = await fixture();
+  snapshotDependencies(f);
+  const commitAndUndo = async () => {
+    f.commitAt("canonical_integration");
+    await f.cycle(3);
+    f.revert();
+    await f.cycle();
+  };
+  try {
+    // Two undone commits inside the first obligation, then other bytes supersede it.
+    await commitAndUndo();
+    await commitAndUndo();
+    f.drift();
+    await f.cycle();
+    f.revert();
+    await f.cycle();
+    // The successor may re-apply once more; the undo after that stops it.
+    await commitAndUndo();
+    await commitAndUndo();
+    await commitAndUndo();
+    const records = stageRecords(f);
+    expect(records.at(-1)).toMatchObject({
+      failureCode: "knowledge_effect_undone_repeatedly",
+    });
+    expect(f.calls.filter((stage) => stage === "canonical_integration")).toHaveLength(4);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("stops a new opening whose superseded obligation already spent its three rewinds (ADR-0902)", async () => {
+  const f = await fixture();
+  snapshotDependencies(f);
+  try {
+    for (let rewind = 0; rewind < 3; rewind++) {
+      f.commitAt("canonical_integration");
+      await f.cycle(3);
+      f.revert();
+      await f.cycle();
+    }
+    // The fourth commit meets other bytes, so only the supersession shows that it was undone.
+    f.commitAt("canonical_integration");
+    await f.cycle(3);
+    f.drift();
+    await f.cycle();
+    f.revert();
+    const ran = f.calls.length;
+    await f.cycle(3);
+    await f.cycle(3);
+    expect(f.calls).toHaveLength(ran);
+    expect(stageRecords(f).at(-1)).toMatchObject({
+      state: "attention_required",
+      failureCode: "knowledge_effect_undone_repeatedly",
+    });
   } finally {
     f.events.close();
   }
