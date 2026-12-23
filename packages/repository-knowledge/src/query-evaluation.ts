@@ -91,7 +91,7 @@ export interface PreparedKnowledgeQueryData {
 export interface KnowledgeQueryInput {
   query: string;
   limit?: number;
-  /** The canonical documents that name the task's target paths (ADR-0556, ADR-0901). */
+  /** The canonical documents that name the task's target paths (ADR-0556, ADR-0903). */
   canon?: TaskCanon;
 }
 

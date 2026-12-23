@@ -69,6 +69,39 @@ describe("knowledge query evaluation with a ranker", () => {
     ]);
   });
 
+  it("returns a document canon names even unranked, but not one the query withholds", () => {
+    const superseded = entry("concept_old", "Old", "docs/old.md", "Replaced.");
+    const data = prepared(
+      [runtime.value, cache.value, { ...superseded.value, historical: true }],
+      ["concept_runtime"],
+    );
+    const canon = {
+      named: [
+        { path: "docs/old.md", weight: 2 },
+        { path: "docs/cache.md", weight: 1 },
+      ],
+      nearby: [{ path: "docs/old.md", weight: 1 }],
+    };
+
+    const result = evaluateKnowledgeQuery(data, { query: "runtime replay", canon });
+
+    expect(result.hits.map((hit) => hit.path)).toEqual(["docs/cache.md", "docs/runtime.md"]);
+  });
+
+  it("orders a short page like a long one when canon joins the search", () => {
+    const layout = entry("concept_layout", "Layout", "docs/layout.md", "Folders.");
+    const data = prepared(
+      [runtime.value, cache.value, layout.value],
+      ["concept_runtime", "concept_cache", "concept_layout"],
+    );
+    // Rank 3 counts as 1.2. Taken as unranked after a page of one, it would count as 0.8.
+    const canon = { named: [], nearby: [{ path: "docs/layout.md", weight: 0.6 }] };
+    const first = (limit: number) =>
+      evaluateKnowledgeQuery(data, { query: "runtime", canon, limit }).hits[0]!.path;
+
+    expect([first(1), first(3)]).toEqual(["docs/runtime.md", "docs/runtime.md"]);
+  });
+
   it("reads only the entries a query returns, and each one once across queries", () => {
     const returned = entry("concept_returned", "Returned", "docs/returned.md", "Kept text.");
     const skipped = entry("concept_skipped", "Skipped", "docs/skipped.md", "Other text.");

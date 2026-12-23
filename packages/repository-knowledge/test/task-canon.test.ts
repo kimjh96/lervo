@@ -65,9 +65,17 @@ it("weighs a directory by how much it narrows what canon names", () => {
   );
 });
 
+it("does not count a sibling whose name only starts like the directory", () => {
+  const siblings = index({ "app/": ["docs/app.md"], "app-old/x.ts": ["docs/old.md"] });
+  expect(taskCanonOf(siblings, ["app/new.ts"]).nearby).toEqual([
+    { path: "docs/app.md", weight: 1 },
+  ]);
+});
+
 it("treats a target that holds other named paths as a directory, and a leaf directory as named", () => {
   expect(taskCanonOf(repository, ["packages"]).named).toEqual([]);
   expect(taskCanonOf(repository, ["packages"]).nearby).toHaveLength(1);
+  expect(taskCanonOf(repository, ["packages/"])).toEqual(taskCanonOf(repository, ["packages"]));
   const leaf = index({ "scripts/": ["docs/scripts.md"], "src/a.ts": ["docs/a.md"] });
   expect(taskCanonOf(leaf, ["scripts"])).toEqual({
     named: [{ path: "docs/scripts.md", weight: 1 }],
@@ -75,17 +83,24 @@ it("treats a target that holds other named paths as a directory, and a leaf dire
   });
 });
 
-it("keeps better matches above a document that names only a broad directory", () => {
-  const ranked = Array.from({ length: 20 }, (_, position) => `docs/match-${position}.md`);
+it("lets a broad directory pass only its share of the better matches", () => {
   const canon = taskCanonOf(repository, ["packages/c/new.ts"]);
-  const result = order(ranked, canon, { unranked: ["docs/layout.md"] });
-  expect(result.slice(0, 5)).toEqual(ranked.slice(0, 5));
+  const placeOf = (rank: number | null) => {
+    const ranked = Array.from({ length: 20 }, (_, position) => `docs/match-${position + 1}.md`);
+    if (rank !== null) ranked[rank - 1] = "docs/layout.md";
+    return order(ranked, canon, { unranked: ["docs/layout.md"] }).indexOf("docs/layout.md") + 1;
+  };
+  // The directory narrows by 0.23, so rank 7 counts as 5.4 and rank 10 as 7.7.
+  expect([placeOf(3), placeOf(7), placeOf(10), placeOf(null)]).toEqual([3, 6, 8, 17]);
 });
 
 it("lifts a match whose narrow directory a document names", () => {
   const ranked = Array.from({ length: 20 }, (_, position) => `docs/match-${position}.md`);
   ranked[12] = "docs/engine.md";
-  expect(order(ranked, taskCanonOf(repository, ["engine/new.ts"]))[0]).toBe("docs/engine.md");
+  // The directory narrows by two thirds, so rank 13 counts as 4.3.
+  expect(order(ranked, taskCanonOf(repository, ["engine/new.ts"]))[4]).toBe("docs/engine.md");
+  const narrowest = { nearby: [{ path: "docs/engine.md", weight: 1 }] };
+  expect(order(ranked, narrowest)[0]).toBe("docs/engine.md");
 });
 
 it("puts up to five documents that name a target first: weight, then ranked order, then path", () => {

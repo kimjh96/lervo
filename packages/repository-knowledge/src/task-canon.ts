@@ -18,8 +18,6 @@ export interface TaskCanon {
 }
 
 const MAXIMUM_NAMED_FIRST = 5;
-/** The rank constant of reciprocal rank fusion, the same the search engines fuse with. */
-const RANK_FUSION_CONSTANT = 60;
 
 /**
  * How much naming `directory` narrows the repository: the inverse frequency of the paths canon
@@ -34,7 +32,7 @@ function narrowing(namedPaths: readonly string[], directory: string): number {
 }
 
 /**
- * ADR-0556 and ADR-0901: a document that names a target governs it. A document that names only a
+ * ADR-0556 and ADR-0903: a document that names a target governs it. A document that names only a
  * directory above the target, or a target that itself holds other named paths, says where the task
  * is, not what decides it. A target takes only its nearest named level (ADR-0852 §8), and a named
  * Markdown document governs itself; without an index only those are known.
@@ -51,7 +49,8 @@ export function taskCanonOf(
     ...new Set(Object.keys(index?.entries ?? {}).map((path) => path.replace(/\/$/u, ""))),
   ];
   const narrowings = new Map<string, number>();
-  for (const target of targetPaths) {
+  for (const targetPath of targetPaths) {
+    const target = targetPath.replace(/\/+$/u, "");
     if (/\.mdx?$/iu.test(target)) {
       add(named, target, 1);
       continue;
@@ -72,10 +71,10 @@ export function taskCanonOf(
 
 /**
  * Up to five documents that name a target come first: more targets first, then ranked order, then
- * path. Every other document is ordered by reciprocal rank fusion of its search rank with its
- * nearby weight. The narrowest directory counts as much as the first search rank, and one that
- * holds most named paths hardly counts. `hitOf` gives a document the search did not rank, or undefined when
- * the query may not return it.
+ * path. Every other document keeps its search rank, less the share its nearby weight takes off: a
+ * directory that narrows by a fifth passes at most a fifth of the better matches, and the
+ * narrowest passes them all. `hitOf` gives a document the search did not rank, or undefined when
+ * the query may not return it; such a document starts right after the last ranked one.
  */
 export function rankWithTaskCanon(
   ranked: readonly KnowledgeQueryHit[],
@@ -83,31 +82,24 @@ export function rankWithTaskCanon(
   hitOf: (path: string) => KnowledgeQueryHit | undefined,
   limit: number,
 ): KnowledgeQueryHit[] {
-  const position = new Map(ranked.map((hit, index) => [hit.path, index] as const));
+  const rankOf = new Map(ranked.map((hit, index) => [hit.path, index + 1] as const));
   const hits = new Map(ranked.map((hit) => [hit.path, hit] as const));
   for (const { path } of [...canon.named, ...canon.nearby]) {
     const hit = hits.get(path) ?? hitOf(path);
     if (hit !== undefined) hits.set(path, hit);
   }
-  const strongestFirst = (left: WeightedDocument, right: WeightedDocument): number =>
-    right.weight - left.weight ||
-    (position.get(left.path) ?? ranked.length) - (position.get(right.path) ?? ranked.length) ||
-    (left.path < right.path ? -1 : left.path > right.path ? 1 : 0);
+  const searchRank = (path: string): number => rankOf.get(path) ?? ranked.length + 1;
+  const bySearch = (left: string, right: string): number =>
+    searchRank(left) - searchRank(right) || (left < right ? -1 : left > right ? 1 : 0);
   const first = canon.named
     .filter((document) => document.weight > 0 && hits.has(document.path))
-    .sort(strongestFirst)
+    .sort((left, right) => right.weight - left.weight || bySearch(left.path, right.path))
     .slice(0, MAXIMUM_NAMED_FIRST)
     .map((document) => document.path);
-  const fused = new Map(
-    ranked.map((hit, index) => [hit.path, 1 / (RANK_FUSION_CONSTANT + index + 1)] as const),
-  );
-  for (const { path, weight } of canon.nearby)
-    if (weight > 0 && hits.has(path))
-      fused.set(path, (fused.get(path) ?? 0) + weight / (RANK_FUSION_CONSTANT + 1));
-  for (const path of first) fused.delete(path);
-  const rest = [...fused]
-    .map(([path, weight]) => ({ path, weight }))
-    .sort(strongestFirst)
-    .map((document) => document.path);
+  const nearbyWeight = new Map(canon.nearby.map(({ path, weight }) => [path, weight] as const));
+  const position = (path: string): number => searchRank(path) * (1 - (nearbyWeight.get(path) ?? 0));
+  const rest = [...hits.keys()]
+    .filter((path) => !first.includes(path) && (rankOf.has(path) || nearbyWeight.has(path)))
+    .sort((left, right) => position(left) - position(right) || bySearch(left, right));
   return [...first, ...rest].slice(0, limit).map((path) => hits.get(path)!);
 }
