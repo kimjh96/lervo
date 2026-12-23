@@ -24,6 +24,7 @@ import { readPlanLedger } from "../src/plan-ledger-store.js";
 import {
   moveOldRecords,
   oldOwedAnswers,
+  oldRecordsMovedBefore,
   readOldCommitments,
   type OldSource,
 } from "../src/work-record-adoption.js";
@@ -163,6 +164,42 @@ describe("moving the old records of a project (ADR-0700)", () => {
     const again = await moveOldRecords(storage, { ...input, now: "2026-12-03T00:00:00.000Z" });
     expect(again.written).toEqual({ commitments: 0, guesses: 0, owedAnswers: 0, unreadable: 0 });
     expect(events(storage)).toBe(count);
+  });
+
+  it("reads no ledger and takes no lock when every source has moved, and still moves a new one", async () => {
+    const { storage, before } = await project([{}]);
+    expect(oldRecordsMovedBefore(storage, [])).toBe(false);
+    await moveOldRecords(storage, { read: reading(storage), directory, now });
+    const moved = await reading(storage)();
+    expect(oldRecordsMovedBefore(storage, moved)).toBe(true);
+    const unread = oldOwedAnswers([], [{ id: "unread", workspaceId: null }]);
+    expect(oldRecordsMovedBefore(storage, [...moved, unread])).toBe(false);
+    const used: string[] = [];
+    const watched: ProjectStorage = {
+      ...storage,
+      events: new Proxy(storage.events, {
+        get(target, name) {
+          const value = Reflect.get(target, name) as unknown;
+          if (typeof value !== "function") return value;
+          return (...input: unknown[]) => {
+            const types = (input[0] as { types?: readonly string[] } | undefined)?.types;
+            used.push(types === undefined ? String(name) : `${String(name)} ${types.join()}`);
+            return Reflect.apply(value, target, input) as unknown;
+          };
+        },
+      }),
+    };
+    let reads = 0;
+    const read = async () => ((reads += 1), reading(storage)());
+    const none = { commitments: 0, guesses: 0, owedAnswers: 0, unreadable: 0 };
+    expect(await moveOldRecords(watched, { read, directory, now })).toEqual({
+      read: none,
+      written: none,
+    });
+    expect({ reads, used }).toEqual({ reads: 1, used: ["list plan.work.adopted"] });
+    await commit(before, { subject: "late", text: "Came late." });
+    const late = await moveOldRecords(watched, { read, directory, now });
+    expect(late.written.commitments).toBe(1);
   });
 
   it("keeps a moved guess when its source changes and moves again", async () => {

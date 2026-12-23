@@ -721,8 +721,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/operations/services/0475-judge-node-replacement-readiness-by-regression.md
 # sha256:bcb172da5c1403e82eac717aea0a82a408c49fc1f85535330b914e3e5eb1b1d9
 /docs/decisions/operations/services/0480-defer-node-cache-warmups-past-readiness.md
-# sha256:8ab798524bfe341a5653e7ae9a1932a9b0ea2a206935f6b16ed323aa1e6049fc
-/docs/decisions/operations/services/0484-keep-upgrades-exclusive-with-background-knowledge-work.md
 # sha256:b868963a9aaa937f917fbb17bc0803437623bd67d293ace3b089c7c903a9c0b3
 /docs/decisions/operations/services/0487-plan-and-apply-approval-free-upgrades-in-one-exclusive-window.md
 # sha256:0be8108a566f28d4d399c7a57b57f74ebe353271dec023f5f99884240648661c

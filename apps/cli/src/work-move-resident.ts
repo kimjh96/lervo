@@ -60,17 +60,27 @@ export function workMovePorts(environment: NodeJS.ProcessEnv = process.env): Wor
 
 /**
  * Copies the room's old file at once, then moves what is left and records what could not move. It
- * never stops the core from starting.
+ * never stops the core from starting. `deliver` is called once nothing has to wait for the move any
+ * more, also when it failed; the promise settles when all of it is over. The log line says how long
+ * each part took.
  */
 export function moveOldRecordsAtStart(
   report: (message: string) => void,
   environment: NodeJS.ProcessEnv = process.env,
-): () => Promise<void> {
+): (deliver: () => void) => Promise<void> {
   const copied = copyOldRoom(roomRoutingPath(environment), oldRoomCopiesPath(environment));
-  return async () => {
+  return async (deliver) => {
+    const began = performance.now();
+    let waited: number | null = null;
+    const release = () => {
+      waited ??= Math.round(performance.now() - began);
+      deliver();
+    };
     try {
       const ports = workMovePorts(environment);
-      const { unmoved } = await moveHostRecords(ports);
+      const { moved, unmoved } = await moveHostRecords(ports, release);
+      const took = Math.round(performance.now() - began);
+      report(`work_records_moved took_ms=${took} waited_ms=${waited ?? took} moved=${moved}`);
       const all: UnmovedWork[] = [
         ...(copied
           ? []
@@ -84,6 +94,8 @@ export function moveOldRecordsAtStart(
       await recordWorkMoveState(workMoveStatePath(environment), all, ports.now());
     } catch {
       report("work_move_unrecorded");
+    } finally {
+      release();
     }
   };
 }

@@ -1,5 +1,6 @@
 import {
   canonicalJson,
+  normalizedConvergenceFailure,
   sha256,
   type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
@@ -139,6 +140,9 @@ export async function applyLifecycleEffect<T>(input: {
       return applied;
     },
   }).catch((error: unknown) => {
+    // A failure that already names itself, such as the suite's, keeps its code and evidence: only
+    // what no stage can classify becomes a failed apply, with its cause.
+    if (normalizedConvergenceFailure(error) !== "knowledge_stage_failure_unclassified") throw error;
     throw new KnowledgeConvergenceRuntimeError("knowledge_apply_failed", { cause: error });
   });
   return {
