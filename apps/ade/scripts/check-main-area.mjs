@@ -34,6 +34,7 @@ import { liveEndChecks } from "./live-end-checks.mjs";
 import { openingChecks } from "./opening-checks.mjs";
 import { MEASURING_LIMIT_MS, settle, watchTimers } from "./page-settle.mjs";
 import { readingChecks } from "./reading-checks.mjs";
+import { resizeChecks } from "./resize-checks.mjs";
 import { viewMoveChecks } from "./view-move-checks.mjs";
 
 const HEIGHT = 700;
@@ -267,6 +268,7 @@ function assertPlacedOnItsHoldersClock(frames, scene) {
 
 const checks = Object.fromEntries([
   ...readingChecks(settle),
+  ...resizeChecks(settle),
   ...["light", "dark"].flatMap((theme) => [
     [
       `a conversation placed as the window opens fades with the window alone, however late, in ${theme}`,

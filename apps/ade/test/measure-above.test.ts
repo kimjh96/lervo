@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { useMeasuredAbove } from "../src/features/conversation/view/measure-above";
 
+const WIDTH = 1200;
 const ROWS = [
   { index: 0, key: "reply" },
   { index: 1, key: "next" },
@@ -18,6 +19,7 @@ function twoRows(live = true) {
     made.push(
       useMeasuredAbove(
         live,
+        WIDTH,
         ROWS.length,
         (index) => ROWS[index]?.key ?? index,
         (index) => texts[index] ?? "",
@@ -38,12 +40,12 @@ describe("useMeasuredAbove", () => {
     const { above, texts, measureNow } = twoRows();
     above.measured(0);
     above.measured(1);
-    above.committed(null, ROWS);
+    above.committed(null, ROWS, 0);
     expect(measureNow).not.toHaveBeenCalled();
 
     texts[1] = "next, under its speaker's name";
-    above.committed(null, ROWS);
-    above.committed(null, ROWS);
+    above.committed(null, ROWS, 0);
+    above.committed(null, ROWS, 0);
     expect(measureNow.mock.calls).toEqual([[1]]);
   });
 
@@ -54,13 +56,13 @@ describe("useMeasuredAbove", () => {
     const aside = () => above.rangeExtractor({ startIndex: 2, endIndex: 2, overscan: 0, count: 3 });
     above.measured(0);
     above.measured(1);
-    above.committed(heights, ROWS);
+    above.committed(heights, ROWS, 2);
     expect(aside()).not.toContain(1);
 
     texts[1] = "next, under its speaker's name";
-    above.committed(heights, ROWS);
+    above.committed(heights, ROWS, 2);
     expect(aside()).not.toContain(1);
-    above.committed(heights, []);
+    above.committed(heights, [], 2);
     expect(aside()).toContain(1);
     expect(aside()).not.toContain(0);
   });
@@ -69,7 +71,7 @@ describe("useMeasuredAbove", () => {
     const { above, texts, measureNow } = twoRows();
     above.measured(0);
     texts[1] = "next, under its speaker's name";
-    above.committed(null, ROWS);
+    above.committed(null, ROWS, 0);
     expect(measureNow).not.toHaveBeenCalled();
   });
 });

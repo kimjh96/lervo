@@ -22,6 +22,7 @@ import { estimatedRowHeight } from "./row-estimate";
 import { rowRoom } from "./row-marks";
 import { firstInFlow } from "./rows-to-mount";
 import type { useViewMoves } from "./view-moves";
+import { useViewWidth } from "./view-width";
 
 /** A window of the conversation's items, and whether pages lie before or after it. */
 interface ShownWindow {
@@ -98,7 +99,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   const { scroller, window } = input;
   const [atEnd, setAtEnd] = useState(true);
   const live = atEnd && !window.hasLater;
-  const shows = (at: number) => rowRoom(window.items, at, input.over, input.changes);
+  const width = useViewWidth(scroller);
+  const shows = (at: number) => `${width} ${rowRoom(window.items, at, input.over, input.changes)}`;
   const landing = usePageLanding(window, live, shows);
   const { behind, shown } = landing;
   const startsConversation = !window.hasEarlier && behind === 0;
@@ -119,6 +121,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   const growth = useGrowthInFrame(live);
   const above = useMeasuredAbove(
     live,
+    width,
     count,
     getItemKey,
     (index) => shows(index + behind),
@@ -160,21 +163,20 @@ export function useConversationList<W extends ShownWindow>(input: {
   }, [live, readBack]);
   const follow = useJump(virtualizer, window.hasLater, setAtEnd);
   const settled = useEndInView(scroller, virtualizer, !window.hasLater, shown, endRoom, setAtEnd);
+  const flowFrom = firstInFlow(virtualizer.range, OVERSCAN_ROWS);
   useLayoutEffect(() => {
-    above.committed(settled ? virtualizer.itemSizeCache : null, virtualizer.getVirtualItems());
+    const heights = settled ? virtualizer.itemSizeCache : null;
+    above.committed(heights, virtualizer.getVirtualItems(), flowFrom);
   });
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element === null) return;
-    landing.committed(!virtualizer.isScrolling, virtualizer.scrollOffset ?? 0, {
-      height: element.clientHeight,
-      width: element.clientWidth,
-    });
+    const rests = !virtualizer.isScrolling;
+    landing.committed(rests, virtualizer.scrollOffset ?? 0, element.clientHeight);
   });
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
   useEdges(scroller, virtualizer, input, window, settled && !landing.waits);
   const rows = [...landing.rows, ...virtualizer.getVirtualItems()];
-  const flowFrom = firstInFlow(virtualizer.range, OVERSCAN_ROWS);
   const { measure } = landing;
   return { shown, behind, virtualizer, rows, measure, flowFrom, live, placed, follow };
 }

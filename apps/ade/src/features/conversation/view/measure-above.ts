@@ -32,9 +32,15 @@ const ROWS_A_FRAME = 4;
  * was corrected as the reader came to it: 34 or 50 px on each of 48 rows of a room, and each write
  * dropped the first event of the next flick (pli_b8625522).
  *
+ * `shows` counts the view's `width` too, which breaks a row's lines elsewhere. Trusted after a
+ * resize, the heights of the old width were corrected as the reader came to them: 2 or 3 moves of
+ * 23 to 149 px against the wheel (pli_e2c8fe42). A new width takes every height at once, so those
+ * rows wait for their frames also away from the live end.
+ *
  * `measured` is told of each row the list measures. `committed` is told of each commit's rows: the
  * heights measured so far once the list has settled at its end, and null before, when only the rows
- * around the view mount; and the rows mounted. A mounted row that the commit changed is measured
+ * around the view mount; the rows mounted; and the first of them in the flow of the view, since only
+ * rows before it are measured aside. A mounted row that the commit changed is measured
  * with it (`measureNow`): the browser tells of a height only before it paints, and by then other
  * agents' items can have unmounted the row, which kept the height it had before the change. What
  * the change brought can also still be opening its space, so once the row unmounts it is measured
@@ -42,6 +48,7 @@ const ROWS_A_FRAME = 4;
  */
 export function useMeasuredAbove(
   live: boolean,
+  width: number,
   count: number,
   keyOf: (index: number) => Key,
   shows: (index: number) => string,
@@ -50,10 +57,16 @@ export function useMeasuredAbove(
 ): {
   rangeExtractor: (range: Range) => number[];
   measured: (index: number) => void;
-  committed: (heights: Heights | null, mounted: readonly { index: number; key: Key }[]) => void;
+  committed: (
+    heights: Heights | null,
+    mounted: readonly { index: number; key: Key }[],
+    flowFrom: number,
+  ) => void;
 } {
   const [, render] = useReducer((renders: number) => renders + 1, 0);
   const known = useRef<Heights | null>(null);
+  /** The width at which the rows to measure were last put to wait. */
+  const wide = useRef(0);
   /** What each row showed as it was measured, and the mounted rows measured since they mounted. */
   const shown = useRef(new Map<Key, string>());
   const watched = useRef(new Set<Key>());
@@ -95,10 +108,11 @@ export function useMeasuredAbove(
   return {
     rangeExtractor: (range) => {
       if (known.current === null) return defaultRangeExtractor(range);
+      const paced = live || wide.current !== width;
       return withRowsToMeasure(range, (index) => {
         if (holds(index)) return false;
         const key = keyOf(index);
-        return taken.current.has(key) || !(live || waiting.current.has(key));
+        return taken.current.has(key) || !(paced || waiting.current.has(key));
       });
     },
     measured: (index) => {
@@ -107,7 +121,7 @@ export function useMeasuredAbove(
       watched.current.add(key);
       taken.current.delete(key);
     },
-    committed: (heights, mounted) => {
+    committed: (heights, mounted, flowFrom) => {
       known.current = heights;
       rows.current = { count, keyOf, holds };
       const still = mounted.filter(({ key }) => watched.current.has(key));
@@ -125,11 +139,12 @@ export function useMeasuredAbove(
         shown.current.delete(key);
       }
       if (heights === null) return;
-      if (live)
-        for (let index = 0; index < count; index += 1) {
+      if (live || wide.current !== width)
+        for (let index = 0; index < flowFrom; index += 1) {
           const key = keyOf(index);
           if (!holds(index) && !taken.current.has(key)) waiting.current.add(key);
         }
+      wide.current = width;
       if (waiting.current.size > 0) frame.current ??= requestAnimationFrame(take);
     },
   };
