@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_935400843849b18061a1b770"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Send a new result without a commit back to its worker, at most three times for each sender, instead of one step up."

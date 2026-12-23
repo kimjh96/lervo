@@ -2,7 +2,12 @@ import {
   documentFreshnessUndoCommand,
   type DocumentFreshnessCandidateV1,
 } from "@lervo/repository-knowledge";
-import type { DocumentFreshnessStatusReport } from "@lervo/repository-knowledge-runtime";
+import type {
+  DocumentFreshnessStatusReport,
+  HeldFreshnessCandidate,
+} from "@lervo/repository-knowledge-runtime";
+
+import { documentFreshnessRetryText } from "./document-freshness-retry-text.js";
 
 function counts(record: Record<string, number>): string {
   const entries = Object.entries(record).sort(([left], [right]) => left.localeCompare(right));
@@ -86,16 +91,24 @@ function classes(candidate: DocumentFreshnessCandidateV1): string {
 }
 
 export function formatDocumentFreshnessReview(
-  candidates: ReadonlyArray<DocumentFreshnessCandidateV1 & { retryAt: string | null }>,
+  candidates: readonly HeldFreshnessCandidate[],
 ): string {
   if (candidates.length === 0) return "Document freshness review: Lervo holds no candidate.\n";
   return `${[
     `Document freshness review: Lervo holds ${candidates.length} ${candidates.length === 1 ? "candidate" : "candidates"} (inspection only; no owner action)`,
-    ...candidates.map(
-      (candidate) =>
-        `  ${candidate.state} ${candidate.candidateId} ${candidate.documentPath} · ${candidate.priorityClass} · ${classes(candidate)} · hunks pending ${candidate.pendingHunkIds.length}${candidate.crossCheckReview?.unavailableReason == null ? "" : ` · cross-check unavailable (${candidate.crossCheckReview.unavailableReason})`}${candidate.retryAt === null ? "" : ` · Lervo retries at ${candidate.retryAt}`}`,
-    ),
+    ...candidates.map((candidate) => {
+      const retry = documentFreshnessRetryText(candidate);
+      return `  ${candidate.state} ${candidate.candidateId} ${candidate.documentPath} · ${candidate.priorityClass} · ${classes(candidate)} · hunks pending ${candidate.pendingHunkIds.length}${heldCrossCheck(candidate)}${retry === null ? "" : ` · Lervo retries at ${retry}`}`;
+    }),
   ].join("\n")}\n`;
+}
+
+function heldCrossCheck(candidate: DocumentFreshnessCandidateV1): string {
+  const review = candidate.crossCheckReview;
+  if (review?.status === "pending") return " · cross-check pending";
+  return review?.unavailableReason == null
+    ? ""
+    : ` · cross-check unavailable (${review.unavailableReason})`;
 }
 
 function crossCheckSummary(candidate: DocumentFreshnessCandidateV1): string {

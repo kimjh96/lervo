@@ -227,7 +227,7 @@ describe("lervo upgrade with a blocked stage", () => {
   }, 30_000);
 });
 
-/** A backup laid out as `createEventWriterActivationBackup` writes it, `daysAgo` days old. */
+/** A backup with the full copy that a release before 2026-12-23 made, `daysAgo` days old. */
 async function eventWriterBackup(root: string, version: number, daysAgo: number): Promise<string> {
   const directory = resolve(root, ".lervo/data/event-writer-backups", `schema-${version}`);
   await mkdir(directory, { recursive: true });

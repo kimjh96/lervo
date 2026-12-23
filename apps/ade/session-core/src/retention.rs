@@ -1,8 +1,8 @@
-//! Which conversation indexes to remove when all of them exceed their cap (sessions
-//! specification, "Conversation index"). Indexes are rebuildable projections, so removal loses
-//! nothing canonical.
+//! Which conversation indexes to remove when those that can be rebuilt exceed their cap (sessions
+//! specification, "Conversation index"). Only an index its session's transcript can rebuild
+//! belongs here; one that holds the only copy of anything is never a candidate (ADR-0910).
 
-/// Bytes all conversation indexes on a host may use together.
+/// Bytes the conversation indexes on a host that can be rebuilt may use together.
 pub const INDEX_CAP_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// One index on disk.
@@ -15,23 +15,12 @@ pub struct IndexEntry {
 }
 
 /// The names to remove, least recently opened first, until the rest fit within `cap`. Indexes
-/// named in `keep`, such as those of sessions that still run, are never removed. Indexes named in
-/// `held`, such as those a carry still waits for, are removed only after every other one.
-pub fn evictions(
-    mut entries: Vec<IndexEntry>,
-    cap: u64,
-    keep: &[&str],
-    held: &[&str],
-) -> Vec<String> {
+/// named in `keep`, such as those of sessions that still run, are never removed.
+pub fn evictions(mut entries: Vec<IndexEntry>, cap: u64, keep: &[&str]) -> Vec<String> {
     let mut total: u64 = entries.iter().map(|entry| entry.bytes).sum();
     entries.sort_by(|a, b| {
-        let (a_held, b_held) = (
-            held.contains(&a.name.as_str()),
-            held.contains(&b.name.as_str()),
-        );
-        a_held
-            .cmp(&b_held)
-            .then_with(|| a.opened_at.cmp(&b.opened_at))
+        a.opened_at
+            .cmp(&b.opened_at)
             .then_with(|| a.name.cmp(&b.name))
     });
     let mut removed = Vec::new();
@@ -66,10 +55,7 @@ mod tests {
             entry("old", 40, 1),
             entry("mid", 40, 2),
         ];
-        assert_eq!(
-            evictions(entries, 80, &["new"], &[]),
-            vec!["old".to_owned()]
-        );
+        assert_eq!(evictions(entries, 80, &["new"]), vec!["old".to_owned()]);
     }
 
     #[test]
@@ -80,31 +66,13 @@ mod tests {
             entry("other", 10, 3),
         ];
         assert_eq!(
-            evictions(entries, 50, &["open", "live"], &[]),
+            evictions(entries, 50, &["open", "live"]),
             vec!["other".to_owned()]
-        );
-    }
-
-    #[test]
-    fn removes_a_held_index_only_after_every_other_one() {
-        let entries = vec![
-            entry("held", 40, 1),
-            entry("open", 40, 2),
-            entry("other", 40, 3),
-            entry("later", 40, 4),
-        ];
-        assert_eq!(
-            evictions(entries.clone(), 120, &["open"], &["held"]),
-            vec!["other".to_owned()]
-        );
-        assert_eq!(
-            evictions(entries, 40, &["open"], &["held"]),
-            vec!["other".to_owned(), "later".to_owned(), "held".to_owned()]
         );
     }
 
     #[test]
     fn removes_nothing_within_the_cap() {
-        assert!(evictions(vec![entry("a", 10, 1)], 10, &["b"], &[]).is_empty());
+        assert!(evictions(vec![entry("a", 10, 1)], 10, &["b"]).is_empty());
     }
 }

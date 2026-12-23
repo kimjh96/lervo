@@ -72,7 +72,7 @@ export async function runKnowledgeFreshness(args: string[], io: CliIo): Promise<
     if (action === "suspects" || action === "confirm")
       return await runFreshnessSuspicionAction(action, parsed.positionals, root, now, write);
     if (action === "review" && parsed.positionals.length === 0) {
-      const candidates = await listDocumentFreshnessReview(root);
+      const candidates = await listDocumentFreshnessReview(root, now);
       write({ schemaVersion: 1, candidates }, formatDocumentFreshnessReview(candidates));
       return 0;
     }

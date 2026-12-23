@@ -22,6 +22,7 @@ import {
 import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
 import {
   terminalEventDraft,
+  terminalProviderSessionDigest,
   unmanagedTerminalCoordinates,
 } from "../src/terminal-event-coordinates.js";
 import { freshnessTurnChange } from "../src/terminal-freshness-turn-change.js";
@@ -41,11 +42,13 @@ import {
   writePreparedRepositorySnapshot,
 } from "../src/terminal-prepared-snapshot.js";
 import { captureTerminalRepositorySnapshot } from "../src/terminal-repository-snapshot.js";
+import { noteReachedCheckouts } from "../src/terminal-turn-reached-checkouts.js";
 
 let turns = 0;
+const TERMINAL_SESSION = terminalProviderSessionDigest("claude", "session-1");
 
 /** Starts a turn as the prompt hook does: its time and the checkout's bytes then. */
-async function startTurn(root: string): Promise<{ observationId: string; turnStartedAt: Date }> {
+async function startTurn(root: string) {
   // A second's gap keeps the reflog's whole-second times of earlier commits outside the turn.
   await new Promise((done) => setTimeout(done, 1100));
   const observationId = `tobs_freshnessturn${String((turns += 1)).padStart(3, "0")}`;
@@ -56,7 +59,7 @@ async function startTurn(root: string): Promise<{ observationId: string; turnSta
   });
   const turnStartedAt = new Date();
   await fileTimesReach(root, turnStartedAt);
-  return { observationId, turnStartedAt };
+  return { observationId, turnStartedAt, terminalSessionDigest: TERMINAL_SESSION };
 }
 
 /**
@@ -487,6 +490,61 @@ describe("a turn that moves to another worktree (pli_c414a75e)", () => {
     const at = await movedTurn(true);
     await rm(resolve(at.moved, "src/runtime.ts"));
     expect(await at.block()).toContain("which this turn removes");
+  });
+
+  it("checks a checkout the turn worked in and left, and confirms its document there", async () => {
+    const at = await movedTurn(true);
+    const call = (now: Date) =>
+      noteReachedCheckouts({
+        provider: "claude",
+        providerSessionId: "session-1",
+        workingDirectory: at.root,
+        calls: [{ kind: "write", paths: [resolve(at.moved, "src/runtime.ts")] }],
+        now,
+      });
+    await call(at.turn.turnStartedAt);
+    await at.writeMoved("src/runtime.ts", "export const alive = false;\n");
+    const back = { ...at.stop, workingDirectory: at.root };
+    const declared = await freshnessOpenAtDeclaration({ ...back, ...at.turn });
+    expect(declared).toEqual({
+      documents: [`docs/specs/runtime.md --root ${at.moved}`],
+      unchecked: null,
+    });
+    const block = await freshnessBlockAtStop({ ...back, ...at.turn });
+    expect(block).toContain(`In ${at.moved}, where this turn also worked`);
+    expect(block).toContain("docs/specs/runtime.md");
+    expect((await at.sets()).map((set) => set.checkoutDigest)).toEqual([
+      documentFreshnessCheckoutDigest(at.moved),
+    ]);
+    await confirmDocumentFreshnessSuspicion({
+      root: at.moved,
+      stateRoot: at.root,
+      documentPath: "docs/specs/runtime.md",
+      sessionDigest: "sha256:session-1",
+      now: new Date(),
+    });
+    expect((await at.sets())[0]?.documents[0]?.settlement).not.toBeNull();
+  });
+
+  it("records a change in a checkout it reached that no editing tool of the turn named", async () => {
+    const at = await movedTurn(true);
+    await noteReachedCheckouts({
+      provider: "claude",
+      providerSessionId: "session-1",
+      workingDirectory: at.root,
+      calls: [{ kind: "write", paths: [at.moved], possible: true }],
+      now: at.turn.turnStartedAt,
+    });
+    await at.writeMoved("src/runtime.ts", "export const alive = false;\n");
+    const back = { ...at.stop, workingDirectory: at.root };
+    expect(await freshnessBlockAtStop({ ...back, ...at.turn })).toBeNull();
+    expect(await at.misses()).toMatchObject([
+      {
+        reasonCode: "turn_authorship_unknown",
+        failedStep: "turn_change",
+        checkoutDigest: documentFreshnessCheckoutDigest(at.moved),
+      },
+    ]);
   });
 
   it("confirms the document of the checkout it is run for", async () => {

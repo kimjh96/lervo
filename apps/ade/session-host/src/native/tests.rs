@@ -2,13 +2,16 @@
 #![allow(clippy::unwrap_used)]
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
+use lervo_session_core::content::ToolStatus;
 use lervo_session_core::ports::{ConversationMode, Decoded, Launch, StreamDecoder};
+use lervo_session_core::signals::{BackgroundKind, BackgroundTask};
 use lervo_session_core::status::SessionEvent;
+use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::Identifier;
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::mpsc;
 
 use super::{FirstInput, IndexPlace, prepare};
 use crate::diagnostics::Diagnostics;
@@ -17,10 +20,15 @@ use crate::session::{Command, Reply, SessionHandle};
 use crate::subscriber::{Outgoing, Output};
 use crate::turns::Turns;
 
+mod commands;
+mod index;
+mod stopped;
+
 /// How long a step of the provider may take to show in the session.
 const STEP: Duration = Duration::from_secs(5);
 
-/// Decodes the provider's lines `started` and `finished` as its turn's start and finish.
+/// Decodes the provider's lines `started` and `finished` as its turn's start and finish, and
+/// `ran` as the end of a command. `holds` says that it runs a task in the background.
 #[derive(Default)]
 struct Lines {
     partial: Vec<u8>,
@@ -36,6 +44,30 @@ impl StreamDecoder for Lines {
         let mut decoded = Vec::new();
         while let Some(end) = self.partial.iter().position(|byte| *byte == b'\n') {
             let line: Vec<u8> = self.partial.drain(..=end).collect();
+            if line.trim_ascii() == b"ran" {
+                let content = Content::ToolActivity {
+                    name: "shell".to_owned(),
+                    status: ToolStatus::Succeeded,
+                    calls: 1,
+                    detail: None,
+                };
+                let input = Input::Item {
+                    content,
+                    created_at_ms: 0,
+                };
+                decoded.push(Decoded::Conversation(input));
+                continue;
+            }
+            if line.trim_ascii() == b"holds" {
+                let task = BackgroundTask {
+                    id: "task".to_owned(),
+                    kind: BackgroundKind::Command,
+                    description: String::new(),
+                    started_at_ms: 0,
+                };
+                decoded.push(Decoded::Background(vec![task]));
+                continue;
+            }
             let event = match line.trim_ascii() {
                 b"started" => SessionEvent::TurnStarted,
                 b"finished" => SessionEvent::TurnFinished,
@@ -47,37 +79,11 @@ impl StreamDecoder for Lines {
     }
 }
 
-/// Notes each message the core is asked to encode, and holds `held words` until `release`.
-#[derive(Clone, Default)]
-struct Asked {
-    asked: Arc<Mutex<Vec<String>>>,
-    release: Arc<Notify>,
-}
-
-impl StreamDecoder for Asked {
-    async fn send(&mut self, text: &str) -> (Vec<u8>, Vec<Decoded>) {
-        self.asked.lock().unwrap().push(text.to_owned());
-        if text == "held words" {
-            self.release.notified().await;
-        }
-        (format!("{text}\n").into_bytes(), Vec::new())
-    }
-
-    async fn output(&mut self, _bytes: &[u8]) -> Vec<Decoded> {
-        Vec::new()
-    }
-}
-
 /// A provider that starts a turn at once and finishes it once `gate` exists, then stays.
 fn provider(gate: &Path) -> Launch {
     let script =
         "echo started; while [ ! -e \"$0\" ]; do sleep 0.02; done; echo finished; exec cat";
     running(script, gate)
-}
-
-/// A provider that keeps what it is given in `file`, and shows it, so its output stays open.
-fn keeping(file: &Path) -> Launch {
-    running("exec tee \"$0\"", file)
 }
 
 /// The provider `script`, which reads `path` as `$0`.
@@ -146,10 +152,29 @@ fn started<D: StreamDecoder>(
     turns: &Arc<Turns>,
     first: FirstInput,
 ) -> SessionHandle {
+    recorded(
+        directory,
+        launch,
+        decoder,
+        turns,
+        first,
+        Diagnostics::disabled(),
+    )
+}
+
+/// Starts the session as `started` does, and keeps its diagnostics.
+fn recorded<D: StreamDecoder>(
+    directory: &Path,
+    launch: &Launch,
+    decoder: D,
+    turns: &Arc<Turns>,
+    first: FirstInput,
+    diagnostics: Diagnostics,
+) -> SessionHandle {
     let place = IndexPlace {
         root: directory.join("indexes"),
         in_use: Vec::new(),
-        diagnostics: Diagnostics::disabled(),
+        diagnostics,
     };
     let session = Identifier::try_from("ses_1").unwrap();
     let prepared = prepare(launch, session, 1, decoder, &place, None).unwrap();
@@ -188,94 +213,4 @@ async fn answer(mut answers: mpsc::UnboundedReceiver<Outgoing>) -> String {
         panic!("no answer");
     };
     String::from_utf8_lossy(&payload).into_owned()
-}
-
-/// Words that lift a stop lift it only for themselves: a message that arrived before the stop is
-/// not written, and the core is not asked for it (core link, "Turns the core starts").
-#[cfg(unix)]
-#[tokio::test]
-async fn writes_no_message_stopped_after_it_arrived_once_later_words_lifted_the_stop() {
-    let directory = tempfile::tempdir().unwrap();
-    let kept = directory.path().join("kept");
-    let turns = Arc::new(Turns::open(directory.path().join("turns.json")).0);
-    let decoder = Asked::default();
-    let handle = started(
-        directory.path(),
-        &keeping(&kept),
-        decoder.clone(),
-        &turns,
-        FirstInput::Other,
-    );
-    let waiting = turns.arrived();
-    assert!(turns.stop("ses_1"));
-    let next = turns.go_on("ses_1");
-    let refused = answer(says(&handle, "stopped words", waiting).await).await;
-    assert!(refused.contains("application_timeout"), "{refused}");
-    let sent = answer(says(&handle, "next words", next.arrived).await).await;
-    assert!(sent.contains("session.sent"), "{sent}");
-    assert_eq!(*decoder.asked.lock().unwrap(), ["next words"]);
-    until("the provider has the next words", || {
-        std::fs::read_to_string(&kept).is_ok_and(|text| text == "next words\n")
-    })
-    .await;
-}
-
-/// A stop while the core encodes the message holds for it when the core answers, although later
-/// words lifted the stop meanwhile.
-#[cfg(unix)]
-#[tokio::test]
-async fn writes_no_message_stopped_while_the_core_encoded_it() {
-    let directory = tempfile::tempdir().unwrap();
-    let kept = directory.path().join("kept");
-    let turns = Arc::new(Turns::open(directory.path().join("turns.json")).0);
-    let decoder = Asked::default();
-    let handle = started(
-        directory.path(),
-        &keeping(&kept),
-        decoder.clone(),
-        &turns,
-        FirstInput::Other,
-    );
-    let held = says(&handle, "held words", turns.arrived()).await;
-    until("the core is asked", || {
-        !decoder.asked.lock().unwrap().is_empty()
-    })
-    .await;
-    assert!(turns.stop("ses_1"));
-    let next = turns.go_on("ses_1");
-    decoder.release.notify_one();
-    let refused = answer(held).await;
-    assert!(refused.contains("application_timeout"), "{refused}");
-    let sent = answer(says(&handle, "next words", next.arrived).await).await;
-    assert!(sent.contains("session.sent"), "{sent}");
-    until("the provider has the next words", || {
-        std::fs::read_to_string(&kept).is_ok_and(|text| text == "next words\n")
-    })
-    .await;
-}
-
-/// The owner's first instruction keeps the mark it took when it arrived: a stop while the session
-/// was prepared holds for it after later words lifted the stop.
-#[cfg(unix)]
-#[tokio::test]
-async fn writes_no_first_instruction_stopped_while_the_session_was_prepared() {
-    let directory = tempfile::tempdir().unwrap();
-    let kept = directory.path().join("kept");
-    let turns = Arc::new(Turns::open(directory.path().join("turns.json")).0);
-    let decoder = Asked::default();
-    let mut launch = keeping(&kept);
-    launch.initial_input = Some("first words".to_owned());
-    let first = FirstInput::Owner {
-        arrived: turns.arrived(),
-    };
-    assert!(turns.stop("ses_1"));
-    let next = turns.go_on("ses_1");
-    let handle = started(directory.path(), &launch, decoder.clone(), &turns, first);
-    let sent = answer(says(&handle, "next words", next.arrived).await).await;
-    assert!(sent.contains("session.sent"), "{sent}");
-    assert_eq!(*decoder.asked.lock().unwrap(), ["next words"]);
-    until("the provider has the next words", || {
-        std::fs::read_to_string(&kept).is_ok_and(|text| text == "next words\n")
-    })
-    .await;
 }

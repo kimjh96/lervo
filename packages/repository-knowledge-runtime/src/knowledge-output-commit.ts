@@ -29,9 +29,12 @@ import {
   restoreUnchangedKnowledgeOutputFiles,
   type KnowledgeOutputFormatter,
 } from "./knowledge-output-formatter.js";
+import {
+  NORMALIZATION_RECORD_ROOT,
+  selectSettledKnowledgeOutputs,
+} from "./knowledge-output-selection.js";
 
 const execute = promisify(execFile);
-const RECORD_ROOT = ".lervo/knowledge/document-normalizations/";
 export const KNOWLEDGE_OUTPUT_COMMIT_AUTHOR = {
   name: "Lervo Knowledge",
   email: LERVO_KNOWLEDGE_COMMIT_EMAIL,
@@ -130,63 +133,6 @@ function dirtyPaths(status: string): Map<string, "deleted" | "present"> {
   return paths;
 }
 
-export interface KnowledgeOutputSelectionInput {
-  dirty: ReadonlyMap<string, "deleted" | "present">;
-  /** Committed `HEAD` content hash, or null when absent. */
-  head: (path: string) => Promise<string | null>;
-  current: (path: string) => string;
-  /** Integrated draft `(path, hash)` keys mapped to the preimage hash they replaced. */
-  drafts: ReadonlyMap<string, string | null>;
-  /** Current reviewed normalization records with their exact source binding. */
-  records: readonly {
-    path: string;
-    reviewedRewritePaths: readonly string[];
-    source: { sourcePath: string; sourceContentHash: string };
-  }[];
-  /** Source binding of a deleted record as committed in `HEAD`. */
-  deletedRecordSource: (path: string) => Promise<{ sourcePath: string } | null>;
-}
-
-/**
- * Select dirty paths whose exact bytes are reviewed Lervo output over committed preimages:
- * integrated drafts, normalization of committed or drafted sources, and their records.
- * Content the developer has not committed is never selected.
- */
-export async function selectSettledKnowledgeOutputs(
-  input: KnowledgeOutputSelectionInput,
-): Promise<string[]> {
-  const selected = new Set<string>();
-  for (const [path, state] of input.dirty) {
-    if (state !== "present") continue;
-    const key = canonicalDraftKey(path, input.current(path));
-    if (input.drafts.has(key) && input.drafts.get(key) === (await input.head(path)))
-      selected.add(path);
-  }
-  // Accept committed bytes, or an integrated draft whose own preimage is committed.
-  const committedSource = async (path: string, contentHash: string) => {
-    const head = await input.head(path);
-    const draft = canonicalDraftKey(path, contentHash);
-    return head === contentHash || (input.drafts.has(draft) && input.drafts.get(draft) === head);
-  };
-  const committedSources = new Set<string>();
-  for (const record of input.records) {
-    if (!(await committedSource(record.source.sourcePath, record.source.sourceContentHash)))
-      continue;
-    committedSources.add(record.source.sourcePath);
-    for (const path of [record.path, ...record.reviewedRewritePaths])
-      if (input.dirty.get(path) === "present") selected.add(path);
-    if (input.dirty.get(record.source.sourcePath) === "deleted")
-      selected.add(record.source.sourcePath);
-  }
-  // A superseded record of the same committed source is retired with its replacement.
-  for (const [path, state] of input.dirty) {
-    if (state !== "deleted" || !path.startsWith(RECORD_ROOT)) continue;
-    const source = await input.deletedRecordSource(path);
-    if (source && committedSources.has(source.sourcePath)) selected.add(path);
-  }
-  return [...selected].sort();
-}
-
 /**
  * Formats the selected outputs that the repository formatter owns after the commit, plus clean
  * paths a retired normalization record released from lifecycle ownership, so the commit never
@@ -267,7 +213,7 @@ async function reviewedKnowledgeOutputPaths(
   if (
     ![...dirty].some(
       ([path, state]) =>
-        path.startsWith(RECORD_ROOT) ||
+        path.startsWith(NORMALIZATION_RECORD_ROOT) ||
         (state === "present" && drafts.has(canonicalDraftKey(path, current(path)))),
     )
   )
@@ -292,6 +238,7 @@ async function reviewedKnowledgeOutputPaths(
       const committed = await headBlob(root, path);
       return committed && documentNormalizationRecordSource(committed.toString("utf8"));
     },
+    committedBridge: (path) => headBlob(root, path),
   });
 }
 

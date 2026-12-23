@@ -17,6 +17,8 @@ export type TerminalKnowledgeCall =
       kind: "action";
       action: KnowledgeToolAction;
       hooksSkipped?: true;
+      /** Where it runs, when that is not the call's working directory. */
+      directory?: string;
       /** The pull request a `gh pr merge` names (ADR-0712). */
       pullRequest?: number;
       /** The branch a `gh pr merge` names instead of a number (ADR-0725). */

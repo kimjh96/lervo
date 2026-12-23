@@ -7,6 +7,10 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
+  INSTRUCTION_BRIDGE_DIRECTORY,
+  instructionBridgeEntrypoints,
+  isInstructionBridgeRecordPath,
+  rebindInstructionBridgeRecord,
   sha256,
   withPolicyKnowledgeAuthority,
   GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
@@ -31,6 +35,8 @@ export interface KnowledgeStoreViewBase {
   entries: Map<string, Uint8Array | null>;
   /** The proposal items applied, with the content hash read, by item ID. */
   proposals: Map<string, string>;
+  /** Bridge records the base rebound: no change of the view shows them, so harvest is told. */
+  reboundRecords: string[];
   /** Names the base's content, so an unchanged store and HEAD rebuild nothing. */
   digest: string;
 }
@@ -51,6 +57,47 @@ async function ruleFiles(
     );
   }
   return files;
+}
+
+/**
+ * Binds each instruction bridge record to the entrypoint bytes the base holds (ADR-0912). A pending
+ * proposal can set an entrypoint without its record, such as after a commit moved the record's
+ * base; the view would then start stale, and every effect verified in it would be refused. Returns
+ * the records it changed.
+ */
+async function rebindInstructionBridges(
+  checkoutRoot: string,
+  head: string,
+  entries: Map<string, Uint8Array | null>,
+): Promise<string[]> {
+  const rebindings: string[] = [];
+  const held = async (paths: readonly string[]) => {
+    const committed = await committedFiles(
+      checkoutRoot,
+      head,
+      paths.filter((path) => !entries.has(path)),
+    );
+    return new Map(paths.map((path) => [path, entries.get(path) ?? committed.get(path) ?? null]));
+  };
+  const records = new Set([
+    ...(await committedPaths(checkoutRoot, head, [`${INSTRUCTION_BRIDGE_DIRECTORY}/`])),
+    ...[...entries.keys()].filter(isInstructionBridgeRecordPath),
+  ]);
+  for (const [path, record] of await held([...records])) {
+    if (record === null) continue;
+    const entrypoints = instructionBridgeEntrypoints(record);
+    // Bytes the base leaves as committed are the repository's own, stale or not.
+    if (![path, ...entrypoints].some((name) => entries.has(name))) continue;
+    const bytes = await held(entrypoints);
+    const rebound = rebindInstructionBridgeRecord(record, (name) => {
+      const content = bytes.get(name) ?? null;
+      return content === null ? null : sha256(content);
+    });
+    if (rebound === null) continue;
+    entries.set(path, new TextEncoder().encode(rebound));
+    rebindings.push(path);
+  }
+  return rebindings;
 }
 
 /** The entries a view's base sets over the checkout's `head`. */
@@ -75,6 +122,7 @@ export async function knowledgeStoreViewBase(
     entries.set(proposal.path, await readDocumentProposalContent(storage, proposal));
     applied.set(proposal.itemId, proposal.itemContentHash);
   }
+  const reboundRecords = await rebindInstructionBridges(checkoutRoot, head, entries);
   // A file under a moved root that the store does not hold, such as one left before the cleanup
   // merges or one whose item was removed since, is not in the base, as under repository authority.
   for (const path of await committedPaths(checkoutRoot, head, [
@@ -100,7 +148,7 @@ export async function knowledgeStoreViewBase(
       proposals: [...applied].sort(([left], [right]) => (left < right ? -1 : 1)),
     }),
   );
-  return { head, entries, proposals: applied, digest };
+  return { head, entries, proposals: applied, reboundRecords, digest };
 }
 
 /** Writes the base as a commit on `head`; the same base is the same commit. */

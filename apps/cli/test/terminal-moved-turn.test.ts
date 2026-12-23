@@ -31,6 +31,17 @@ const prompt = (cwd: string, turn: string) =>
   });
 const start = (cwd: string, source: string) =>
   hook(cwd, { hook_event_name: "SessionStart", session_id: SESSION, source });
+const beforeTool = (cwd: string, tool: string, input: Record<string, unknown>) =>
+  hook(
+    cwd,
+    {
+      hook_event_name: "PreToolUse",
+      session_id: SESSION,
+      tool_name: tool,
+      tool_input: input,
+    },
+    "--knowledge",
+  );
 const stop = (cwd: string, turn: string) =>
   hook(cwd, {
     hook_event_name: "Stop",
@@ -85,6 +96,94 @@ describe("the Stop of a turn that moved to another checkout", () => {
     const [turn] = (await readTurnGovernance(main))?.turns ?? [];
     expect(turn).toMatchObject({ changedCount: 0, untold: ["store_unavailable"] });
     expect(turn).not.toHaveProperty("codePathCount");
+  }, 60_000);
+});
+
+describe("a turn that worked in another checkout and came back", () => {
+  it("counts the file it wrote there with an editing tool", async () => {
+    const { main, side } = await checkouts();
+    await prompt(main, "turn-1");
+    await edit(main, "login.ts");
+    await beforeTool(main, "Write", { file_path: resolve(side, "later.ts"), content: "x" });
+    await edit(side, "later.ts");
+    await stop(main, "turn-1");
+    const [turn] = (await readTurnGovernance(main))?.turns ?? [];
+    expect(turn).toMatchObject({ changedCount: 2, codePathCount: 2 });
+    expect(turn).not.toHaveProperty("untold");
+    const changes = await events(main, ["repository.change.completed"]);
+    expect(changes.map((change) => change.payload)).toMatchObject([{ changedPaths: ["login.ts"] }]);
+  }, 60_000);
+
+  it("says a change there is of unknown authorship when no editing tool named it", async () => {
+    const { main, side } = await checkouts();
+    await prompt(main, "turn-1");
+    await edit(main, "login.ts");
+    await beforeTool(main, "Bash", { command: `some-generator ${resolve(side, "later.ts")}` });
+    await edit(side, "later.ts");
+    await stop(main, "turn-1");
+    expect((await readTurnGovernance(main))?.turns).toMatchObject([
+      { changedCount: 1, untold: ["turn_authorship_unknown"] },
+    ]);
+  }, 60_000);
+
+  it("says nothing of a checkout it only looked at, or one changed before it got there", async () => {
+    const { main, side } = await checkouts();
+    await prompt(main, "turn-1");
+    await edit(main, "login.ts");
+    await edit(side, "later.ts");
+    // A file's change time has to be older than the moment the turn got there.
+    await new Promise((passed) => setTimeout(passed, 50));
+    await beforeTool(main, "Bash", { command: `some-reader ${resolve(side, "later.ts")}` });
+    await stop(main, "turn-1");
+    const [turn] = (await readTurnGovernance(main))?.turns ?? [];
+    expect(turn).toMatchObject({ changedCount: 1 });
+    expect(turn).not.toHaveProperty("untold");
+  }, 60_000);
+
+  it("keeps a reason when the notes of where it went cannot be read", async () => {
+    const { main, side } = await checkouts();
+    await prompt(main, "turn-1");
+    await edit(main, "login.ts");
+    await beforeTool(main, "Write", { file_path: resolve(side, "later.ts"), content: "x" });
+    await edit(side, "later.ts");
+    const notes = resolve(main, ".lervo/state/terminal-integration/turn-reached");
+    await rm(notes, { recursive: true });
+    await writeFile(notes, "not a directory");
+    await stop(main, "turn-1");
+    expect((await readTurnGovernance(main))?.turns).toMatchObject([
+      { changedCount: 1, untold: ["store_unavailable"] },
+    ]);
+    // A turn the next prompt settles keeps the same reason.
+    await prompt(main, "turn-2");
+    await edit(main, "later.ts");
+    await prompt(main, "turn-3");
+    await nameNothing(main);
+    expect(await settleTerminalTurns(main)).toBe(1);
+    const turns = (await readTurnGovernance(main))?.turns ?? [];
+    expect(turns.map((turn) => turn.untold)).toEqual([
+      ["store_unavailable"],
+      ["store_unavailable"],
+    ]);
+  }, 60_000);
+
+  it("keeps the reason when the next prompt settles it", async () => {
+    const { main, side } = await checkouts();
+    await prompt(main, "turn-1");
+    await edit(main, "login.ts");
+    await beforeTool(main, "Write", { file_path: resolve(side, "later.ts"), content: "x" });
+    await edit(side, "later.ts");
+    await prompt(main, "turn-2");
+    await nameNothing(main);
+    expect(await settleTerminalTurns(main)).toBe(1);
+    expect((await readTurnGovernance(main))?.turns).toMatchObject([
+      { changedCount: 1, untold: ["next_turn_started"] },
+    ]);
+    // The next turn did not go there, so its own end says nothing of it.
+    await edit(main, "later.ts");
+    await stop(main, "turn-2");
+    const turns = (await readTurnGovernance(main))?.turns ?? [];
+    expect(turns).toHaveLength(2);
+    expect(turns.filter((turn) => turn.untold !== undefined)).toHaveLength(1);
   }, 60_000);
 });
 
