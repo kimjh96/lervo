@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_58630e7e2b66411e0fa284bd"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "When an agent makes a work record wait for another record after a time or program wait it handed Lervo has ended, Lervo no longer calls the agent for the old end."

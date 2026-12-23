@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_611a749fc6257af1657e224a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the record of a commit Lervo could not check when one command switches branches and commits, in repositories without Lervo's commit hook."

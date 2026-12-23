@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f972dd13b23233e450eacda4"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Check document freshness for a turn that moves to another worktree, in the checkout it began in and the one it ends in, instead of recording the turn as unchecked."
