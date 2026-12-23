@@ -208,7 +208,8 @@ export function pendingDocumentFreshnessCrossCheck(
  * whole candidate with the contested hunk IDs. Agreement short of the required number of
  * independent checks records the round and arms a fresh pending round; the required agreement
  * lets Lervo apply every hunk or the archive. An over-budget call rejects the candidate as
- * `freshness_budget_exhausted`; any other unavailable call waits for Lervo's retry.
+ * `freshness_budget_exhausted`; any other unavailable call waits for Lervo's retry, and what it was
+ * charged is kept apart from the rounds' bound (ADR-0914).
  */
 export function settleDocumentFreshnessCrossCheck(
   candidate: DocumentFreshnessCandidateV1,
@@ -239,11 +240,11 @@ export function settleDocumentFreshnessCrossCheck(
       ? {}
       : { retries: candidate.crossCheckReview.retries }),
   };
-  const settled = {
+  const settled: DocumentFreshnessCandidateV1 = {
     ...candidate,
     crossCheck: outcome,
     crossCheckReview: review,
-    authorityRequired: "none" as const,
+    authorityRequired: "none",
     tokensObserved: candidate.tokensObserved + settlement.tokensObserved,
     updatedAt: settlement.settledAt,
   };
@@ -267,6 +268,9 @@ export function settleDocumentFreshnessCrossCheck(
         contestedHunkIds: [],
       },
     };
+  if (settlement.status === "unavailable" && settlement.tokensObserved > 0)
+    settled.crossCheckUnansweredTokens =
+      (candidate.crossCheckUnansweredTokens ?? 0) + settlement.tokensObserved;
   const rounds = candidate.crossCheckRounds ?? [];
   if (
     outcome === "agreement" &&

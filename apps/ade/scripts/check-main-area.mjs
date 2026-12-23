@@ -15,7 +15,8 @@
 //
 // It opens a conversation whose first window lands before the wait for it is named, and after
 // (`opening-checks.mjs`), and runs the live end's checks (`live-end-checks.mjs`), the list's layer
-// checks (`list-layer-checks.mjs`), and the reading checks (`reading-checks.mjs`).
+// checks (`list-layer-checks.mjs`), the reading checks (`reading-checks.mjs`), and the check that a
+// view that left leaves memory too (`left-view-checks.mjs`).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-main-area.mjs
@@ -26,6 +27,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { leftViewChecks } from "./left-view-checks.mjs";
 import { listLayerChecks } from "./list-layer-checks.mjs";
 import { liveEndChecks } from "./live-end-checks.mjs";
 import { openingChecks } from "./opening-checks.mjs";
@@ -304,6 +306,7 @@ const checks = Object.fromEntries([
     ...openingChecks(theme, ENDED),
     ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, ENDED, (page) => show(page, ENDED, theme)),
+    ...leftViewChecks(theme, (page, messages) => show(page, messages, theme, "tools")),
     [
       `the working line stands where the next item would, under tool lines, a reply, a reply whose turn ended, and a notice that is over, in ${theme}`,
       async (page) => {

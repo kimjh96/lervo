@@ -1,4 +1,4 @@
-import { reducedMotion } from "./reduced-motion";
+import { animate, letGoOfEnded, motionsOf, rememberMotions } from "./ended";
 
 /**
  * Every motion starts on the frame that first shows it (ADE motion, "Coming and going"). WebKit
@@ -14,12 +14,6 @@ import { reducedMotion } from "./reduced-motion";
  * makes it. A stylesheet motion that no change to the page started, such as a hover's, is moved
  * back as it first shows instead, which covers a task shorter than the motion.
  */
-
-/** The page whose motions start on their first frame. */
-export type MotionPage = Pick<
-  Document,
-  "addEventListener" | "removeEventListener" | "getAnimations" | "documentElement" | "defaultView"
->;
 
 /** What a stylesheet's motion names, to find its animation from its start event. */
 const nameOf = (animation: Animation): string | undefined =>
@@ -83,13 +77,15 @@ function startNow(animation: Animation): void {
  * it. A change to the page makes its motions as the page's style is next read, so each change is
  * followed by a read that makes them and holds each one that waits to start. A motion no change
  * started is moved back by its start event, which comes in the rendering update that first draws
- * it, before the frame is painted. Returns the unbind function.
+ * it, before the frame is painted. A motion that is over is let go at the next change (`ended.ts`). Returns the unbind function.
  */
-export function startMotionsOnTheirFrame(page: MotionPage): () => void {
+export function startMotionsOnTheirFrame(page: Document): () => void {
+  const forget = rememberMotions(page);
   const changed = () => {
-    for (const animation of page.getAnimations())
+    for (const animation of motionsOf(page))
       if (animation.pending && animation.startTime === null && animation.playState === "running")
         startOnItsFrame(animation);
+    letGoOfEnded(page);
   };
   const started = (event: Event) => {
     const target = event.target;
@@ -102,7 +98,7 @@ export function startMotionsOnTheirFrame(page: MotionPage): () => void {
           : undefined;
     const pseudo =
       "pseudoElement" in event && event.pseudoElement !== "" ? event.pseudoElement : null;
-    for (const animation of target.getAnimations({ subtree: true })) {
+    for (const animation of motionsOf(target, { subtree: true })) {
       const effect = animation.effect as KeyframeEffect | null;
       if (effect?.target !== target || (effect.pseudoElement ?? null) !== pseudo) continue;
       if (nameOf(animation) === name) startNow(animation);
@@ -115,6 +111,7 @@ export function startMotionsOnTheirFrame(page: MotionPage): () => void {
   page.addEventListener("transitionstart", started, true);
   return () => {
     observer?.disconnect();
+    forget();
     page.removeEventListener("animationstart", started, true);
     page.removeEventListener("transitionstart", started, true);
   };
@@ -122,17 +119,14 @@ export function startMotionsOnTheirFrame(page: MotionPage): () => void {
 
 /**
  * Starts a script's motion on an element, as `element.animate` does, on the frame that first shows
- * it. Under reduced motion it ends at once, so no script motion moves (ADE motion, principle 9).
+ * it. Under reduced motion it ends at once, as every motion `animate` makes does.
  */
 export function startMotion(
   element: Element,
   keyframes: Keyframe[] | PropertyIndexedKeyframes,
   options: KeyframeAnimationOptions,
 ): Animation {
-  const animation = element.animate(
-    keyframes,
-    reducedMotion() ? { ...options, duration: 0 } : options,
-  );
+  const animation = animate(element, keyframes, options);
   startOnItsFrame(animation);
   return animation;
 }

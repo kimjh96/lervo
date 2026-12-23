@@ -142,6 +142,17 @@ it.each([
   await expect(read({ from: 0 })).rejects.toThrow("Damaged reached-checkout notes");
 });
 
+it("throws for damage in the ended turn's notes alone, though the next turn's are whole", async () => {
+  const { main, side, notes, note, read } = await repositories();
+  await note(1, { kind: "action", action: "commit" });
+  const [file] = await readdir(notes);
+  await appendFile(join(notes, file!), '{"at":"2026-');
+  await setReachedCheckoutsAside(main, DIGEST, at(5));
+  await note(6, write(join(side, "a.ts")));
+  expect(await readdir(notes)).toHaveLength(2);
+  await expect(read({ from: 0, until: 5 })).rejects.toThrow("Damaged reached-checkout notes");
+});
+
 it("starts a new line after one that only lacks its end, so both notes are read", async () => {
   const { side, notes, note, read } = await repositories();
   await note(1, write(join(side, "a.ts")));

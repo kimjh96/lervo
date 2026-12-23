@@ -4,7 +4,7 @@ import {
   documentFreshnessFindingsDigest,
   documentFreshnessOwnershipResolver,
   documentFreshnessPolicy,
-  documentFreshnessHeldStates,
+  documentFreshnessHeld,
   loadRepositoryKnowledgePolicy,
   observeDocumentFreshnessFindings,
   stableId,
@@ -17,7 +17,7 @@ import {
   supersedeMovedCandidates,
   resumeVerifiedCandidates,
 } from "./freshness-candidate-recovery.js";
-import { freshnessCrossCheckPending } from "./freshness-cross-check.js";
+import { freshnessBudgetDay, freshnessCrossCheckDay } from "./freshness-cross-check-budget.js";
 import {
   rearmFreshnessCrossChecks,
   resumePendingFreshnessCrossChecks,
@@ -80,7 +80,7 @@ export async function runDocumentFreshnessCycle(input: {
   if ((storage.writableEventSchemaVersion ?? 1) < FRESHNESS_EVENT_SCHEMA_VERSION)
     return { status: "unavailable" };
   const now = context.now();
-  const day = now.toISOString().slice(0, 10);
+  const day = freshnessBudgetDay(now);
   const state: FreshnessCycleState = await readFreshnessCycleState(root);
   if (state.budget.day !== day) state.budget = { day, tokensUsed: 0, attempts: 0, verified: 0 };
   const holds = await listFreshnessHolds(root);
@@ -89,8 +89,6 @@ export async function runDocumentFreshnessCycle(input: {
   // ADR-0580: a pending no-change assessment reopens the stage only when today's budget can pay
   // for its review. Otherwise every cycle would observe again, append the same cycle event, and
   // wake the resident that just finished; the day in the key reopens the stage with a new budget.
-  const reviewAffordable =
-    state.budget.tokensUsed + policy.maximumTokensPerCandidate <= policy.maximumTokensPerDay;
   if (
     key !== null &&
     key === state.observationKey &&
@@ -103,8 +101,7 @@ export async function runDocumentFreshnessCycle(input: {
         (candidate) => candidate.state === "verified" && candidate.operation === "edit",
       )
     ) &&
-    !candidates.some(freshnessCrossCheckPending) &&
-    !freshnessBackoffDue(state, candidates, now, { debtAffordable: reviewAffordable }) &&
+    !freshnessBackoffDue(state, candidates, now, policy) &&
     !Object.values(state.evidenceRecovery ?? {}).some(
       (item) => item.attempts < 2 || item.nextCursor !== null,
     )
@@ -115,15 +112,15 @@ export async function runDocumentFreshnessCycle(input: {
   await pruneFreshnessState(root, now);
   candidates = await recoverFreshnessCandidates(context, await listFreshnessCandidates(root));
   candidates = await supersedeMovedCandidates(context, candidates);
-  candidates = await rearmFreshnessCrossChecks(context, candidates);
+  const crossCheckDay = freshnessCrossCheckDay(state.budget, policy, now);
+  candidates = await rearmFreshnessCrossChecks(context, candidates, crossCheckDay);
   if (input.effects !== "prepare") await resumeVerifiedCandidates(context, candidates);
   // A cross-check a previous turn left pending runs before new spend; its tokens were reserved
   // inside the candidate budget when the finding was admitted.
   const crossChecks = await resumePendingFreshnessCrossChecks({
     context,
     candidates,
-    maximumTokens: policy.maximumTokensPerCandidate,
-    dailyRemaining: Math.max(0, policy.maximumTokensPerDay - state.budget.tokensUsed),
+    day: crossCheckDay,
     // Each settled spend is written at once, before auto-apply or the next candidate can fail.
     recordSpend: async (tokens) => {
       state.budget.tokensUsed += tokens;
@@ -147,9 +144,7 @@ export async function runDocumentFreshnessCycle(input: {
     if (review.candidate.state === "verified") state.budget.verified += 1;
     const cycleId = stableId("kfcy", [pendingAssessment.candidateId, now.toISOString()]);
     const finalCandidates = await listFreshnessCandidates(root);
-    state.summary.awaitingReviewCount = finalCandidates.filter((candidate) =>
-      documentFreshnessHeldStates.has(candidate.state),
-    ).length;
+    state.summary.awaitingReviewCount = finalCandidates.filter(documentFreshnessHeld).length;
     state.debt = nextFreshnessDebt(state, finalCandidates, now);
     state.summary.debt = freshnessDebtSummary(state.debt);
     const reviewVerified =

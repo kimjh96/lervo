@@ -177,7 +177,7 @@ describe("health projection from recorded sources", () => {
       canonicalization: { coverage: "complete", candidates: [] },
       knowledgeLifecycle: { coverage: "cached", issues: [] },
       documentFreshness: {
-        held: [healthFreshnessCandidate({})],
+        held: [{ ...healthFreshnessCandidate({}), retryAt: null, waitsForDailyBudget: false }],
         applied: [],
         zeroSuccessHold: null,
         debt: [],
