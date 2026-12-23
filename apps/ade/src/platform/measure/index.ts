@@ -125,6 +125,7 @@ async function idle(view: IdleView, host: HostMessages): Promise<Report> {
   await new Promise((resolve) => setTimeout(resolve, IDLE_OBSERVE_MS));
   observer.disconnect();
   stop();
+  // eslint-disable-next-line lervo-ade-motion/met-motion -- An adapter imports no @lervo/ui, and this reads an idle window once, only in a measuring run.
   const running = document
     .getAnimations()
     .filter((animation) => animation.playState === "running")

@@ -13,6 +13,7 @@ use lervo_session_transport::handshake::HostIdentity;
 use lervo_session_transport::socket::bind;
 use lervo_session_transport::token::{self, Token, create_private_directory};
 
+use crate::carried_limit;
 use crate::claims::{Claims, LentClaim};
 use crate::connection;
 use crate::core_errors;
@@ -152,6 +153,7 @@ pub async fn run_following<C: Core>(
         kept,
     ));
     go_on(&host, start.begin, carried).await;
+    tokio::spawn(carried_limit::follow(Arc::downgrade(&host)));
     let follow = tokio::spawn(resident::follow(Arc::downgrade(&host), successor, in_place));
     let ended = accept_until(&listener, &host, shutdown, handed).await;
     // Gone first, so nobody reaches a session host that is ending. The lock stays held until its

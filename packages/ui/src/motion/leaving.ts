@@ -1,5 +1,6 @@
 import { motion } from "@lervo/design-tokens";
 
+import { motionsOf } from "./ended";
 import { startMotion, startOnItsFrame } from "./first-frame";
 import { reducedMotion } from "./reduced-motion";
 
@@ -18,7 +19,7 @@ export const LAYER = "data-layer";
  * until the room closed (pli_c56ccb77).
  */
 export function fadesOf(element: Element): Animation[] {
-  return element.getAnimations({ subtree: true }).filter((animation) => {
+  return motionsOf(element, { subtree: true }).filter((animation) => {
     const effect = animation.effect;
     let target = effect !== null && "target" in effect ? (effect as KeyframeEffect).target : null;
     if ("transitionProperty" in animation) return false;

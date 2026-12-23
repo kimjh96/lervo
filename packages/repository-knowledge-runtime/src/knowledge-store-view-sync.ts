@@ -119,6 +119,7 @@ export async function syncKnowledgeStoreView(
     baseCommit: commit,
     baseDigest: base.digest,
     baseProposals: Object.fromEntries(base.proposals),
+    reboundRecords: base.reboundRecords,
   });
   const ref = await copyDelegation(location);
   if (moved) await resetIntegrationRef(location, ref, commit);

@@ -7,8 +7,8 @@ import { inspectAutonomousKnowledgeStatus } from "../src/status.js";
 import {
   KNOWLEDGE_OUTPUT_COMMIT_AUTHOR,
   commitSettledKnowledgeOutputs,
-  selectSettledKnowledgeOutputs,
 } from "../src/knowledge-output-commit.js";
+import { selectSettledKnowledgeOutputs } from "../src/knowledge-output-selection.js";
 import { fixture } from "./fixture.js";
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
@@ -203,6 +203,7 @@ it("follows committed preimage, integrated draft, and reviewed normalization as 
         },
       ],
       deletedRecordSource: async () => ({ sourcePath: "docs/spec.md" }),
+      committedBridge: async () => null,
     });
   expect(await selection(new Map([["docs/spec.md\0sha256:drafted", "sha256:committed"]]))).toEqual([
     ".lervo/knowledge/document-normalizations/aa/old.yaml",

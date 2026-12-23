@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { motion } from "@lervo/design-tokens";
 
+import { animate } from "./ended";
 import { onItsWay, startMotion } from "./first-frame";
 import { fadeItem } from "./item-fade";
 import { markLeaving, unmarkLeaving } from "./leaving";
@@ -162,7 +163,7 @@ export function holdSpace(element: HTMLElement, axis: SpaceAxis, size: number): 
   const property = axis === "block" ? "height" : "width";
   const clipped = axis === "block" ? "overflow-y" : "overflow-x";
   element.style.setProperty(clipped, "clip");
-  const hold = element.animate([{ [property]: `${size}px` }, { [property]: `${size}px` }], {
+  const hold = animate(element, [{ [property]: `${size}px` }, { [property]: `${size}px` }], {
     duration: 1,
     fill: "forwards",
   });

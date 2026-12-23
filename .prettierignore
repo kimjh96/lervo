@@ -592,8 +592,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/0192-repository-scoped-decision-taxonomy.md
 # sha256:a51b28ce1851700931e52d60cff856065aa1f26cb292621fb3b7d862f708c5fd
 /docs/decisions/knowledge/repository/0193-semantic-repository-and-agent-surface-migration.md
-# sha256:6723e2dc3d2a868bdd0d239a23e4638fd0aa37f9b11e748054a0b4f0fe61d6da
-/docs/decisions/knowledge/repository/0195-reviewed-document-content-normalization.md
 # sha256:8f5e0b0bf4c997e1f59c46f67d1a26204040acfdb87bb5de382d08024e6d2ed0
 /docs/decisions/knowledge/repository/0199-structured-workstream-continuation-state.md
 # sha256:73e288bc48ada7bfebd14c625b23d97ff014a4ad41ac8a5d5060451d8a3d616d
@@ -2752,8 +2750,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/scheduling-and-events/discovery-and-scheduling/state-contract.md
 # sha256:ef93d36004e07b2e8242da20ee32665b258c459b7ea109d13d69f772ddcf2a0d
 /docs/specs/document-content-normalization.md
-# sha256:a5030ee39265ceda1cf44c5da26adc1758b49b09acd36b102e5845503662572e
-/docs/specs/document-content-normalization/contract.md
 # sha256:f59bc77cd6036ce55f97bc51beac691198e7235ae72fbb481026de4a78065428
 /docs/specs/document-content-normalization/worksets-and-preflight.md
 # sha256:419ac0fe927fabfd416c323abd651004961166b5fd473ccdbca98b69c0591cc6

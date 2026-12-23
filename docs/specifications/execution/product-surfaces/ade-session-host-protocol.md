@@ -1,7 +1,8 @@
 # Lervo ADE session-host protocol
 
 Status: `proposed`
-As of: 2026-11-30
+As of: 2026-12-23
+Amended by: [ADR-0917](../../../decisions/execution/providers/resource-limits/0917-bound-the-disk-that-carried-conversation-indexes-take.md)
 
 This specification defines version 1 of the protocol between the ADE interface (the client) and the session host. `@lervo/session-host-contract` holds its JSON Schema. The TypeScript types and the Rust types are generated from that schema, and both sides decode the same fixtures in contract tests. The [sessions specification](ade-sessions.md) defines the sessions, events, and failure meanings this protocol carries.
 
@@ -199,7 +200,7 @@ The CLI and the ADE release apart, so a core can send a code the interface does 
 
 ### Tool detail
 
-A tool call's `detail` says what the call acted on and what it showed, bounded so a page of tool lines stays well within one frame. The provider's transcript keeps the full input and output.
+A tool call's `detail` says what the call acted on and what it showed, bounded so a page of tool lines stays well within one frame. The provider's transcript keeps the full input and output, as long as it exists. An item carried from an earlier session may have lost the output lines of a call that succeeded to the limit on carried items: `lines` is then empty, `omittedAt` is 0, and `omittedLines` counts them.
 
 | Field     | Content                                                                                                                                                                                                                                                                                               |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

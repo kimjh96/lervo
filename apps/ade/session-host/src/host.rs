@@ -10,6 +10,7 @@ use lervo_session_protocol::codec::MessageCodec;
 use lervo_session_transport::handshake::HostIdentity;
 use lervo_session_transport::token::Token;
 
+use crate::carried_limit::CarriedIndexes;
 use crate::claims::Claims;
 use crate::diagnostics::Diagnostics;
 use crate::native::{Ask, Surroundings};
@@ -42,6 +43,8 @@ pub(crate) struct Host<C> {
     /// Serializes session starts and mode switches, which wait on I/O; the registry's lock is
     /// never held across a wait, so other clients' messages flow meanwhile.
     pub(crate) lifecycle: tokio::sync::Mutex<()>,
+    /// Keeps a carry and the pass that bounds what carries left from changing one index at once.
+    pub(crate) carried: Arc<CarriedIndexes>,
     pub(crate) next_channel: AtomicU32,
     /// What this host asks of every native session before the next program takes over.
     pub(crate) ask: tokio::sync::watch::Sender<Ask>,
@@ -73,6 +76,7 @@ impl<C: Core> Host<C> {
             registry: Mutex::new(Registry::default()),
             watch: watch::spawn(),
             lifecycle: tokio::sync::Mutex::new(()),
+            carried: Arc::default(),
             next_channel: AtomicU32::new(1),
             ask: tokio::sync::watch::Sender::new(Ask::GoOn),
             room: Room {

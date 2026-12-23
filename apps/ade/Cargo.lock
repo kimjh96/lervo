@@ -2222,7 +2222,7 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "lervo-ade"
-version = "0.27.16"
+version = "0.27.17"
 dependencies = [
  "block2",
  "fd-lock",
@@ -2247,7 +2247,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-core-link"
-version = "0.27.16"
+version = "0.27.17"
 dependencies = [
  "base64 0.22.1",
  "lervo-session-core",
@@ -2259,7 +2259,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-session-core"
-version = "0.27.16"
+version = "0.27.17"
 dependencies = [
  "serde",
  "serde_json",
@@ -2268,7 +2268,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-session-host"
-version = "0.27.16"
+version = "0.27.17"
 dependencies = [
  "base64 0.22.1",
  "fd-lock",
@@ -2289,7 +2289,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-session-protocol"
-version = "0.27.16"
+version = "0.27.17"
 dependencies = [
  "jsonschema",
  "prettyplease",
@@ -2305,7 +2305,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-session-pty"
-version = "0.27.16"
+version = "0.27.17"
 dependencies = [
  "portable-pty",
  "thiserror 2.0.21",
@@ -2314,8 +2314,9 @@ dependencies = [
 
 [[package]]
 name = "lervo-session-store"
-version = "0.27.16"
+version = "0.27.17"
 dependencies = [
+ "flate2",
  "lervo-session-core",
  "tempfile",
  "thiserror 2.0.21",
@@ -2323,7 +2324,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-session-stream"
-version = "0.27.16"
+version = "0.27.17"
 dependencies = [
  "nix",
  "serde",
@@ -2334,7 +2335,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-session-transport"
-version = "0.27.16"
+version = "0.27.17"
 dependencies = [
  "dirs",
  "getrandom 0.4.3",
@@ -2347,7 +2348,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-webview-occlusion"
-version = "0.27.16"
+version = "0.27.17"
 dependencies = [
  "objc2",
  "objc2-app-kit",

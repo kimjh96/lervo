@@ -137,7 +137,9 @@ export function projectDocumentFreshnessDebt(input: {
 
 /**
  * When Lervo retries a cross-check that settled as unavailable: one hour after the settlement,
- * doubled for each earlier retry, at most one day. Null when the candidate has no such call.
+ * doubled for each earlier retry, at most one day. A call that was charged tokens keeps doubling to
+ * the debt backoff's bound instead, so a call that always fails takes ever less of the daily budget
+ * (ADR-0914). Null when the candidate has no such call.
  */
 export function documentFreshnessCrossCheckRetryAt(
   candidate: Pick<DocumentFreshnessCandidateV1, "state" | "crossCheck" | "crossCheckReview">,
@@ -151,6 +153,8 @@ export function documentFreshnessCrossCheckRetryAt(
     review.settledAt === null
   )
     return null;
-  const backoff = Math.min(MAXIMUM_CROSS_CHECK_RETRY_BACKOFF, HOUR * 2 ** (review.retries ?? 0));
+  const maximum =
+    review.tokensObserved > 0 ? MAXIMUM_DEBT_BACKOFF : MAXIMUM_CROSS_CHECK_RETRY_BACKOFF;
+  const backoff = Math.min(maximum, HOUR * 2 ** (review.retries ?? 0));
   return new Date(Date.parse(review.settledAt) + backoff);
 }

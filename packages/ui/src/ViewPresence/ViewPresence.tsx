@@ -1,6 +1,6 @@
 import { Component, createRef, type ReactNode } from "react";
 
-import { Arriving, restartLeaving, valuesOnScreen } from "../motion";
+import { Arriving, motionsOf, restartLeaving, valuesOnScreen } from "../motion";
 import styles from "./ViewPresence.module.css";
 
 /** Where a glass surface sits in the window, by the edges it hangs from: its sides and its bottom. */
@@ -99,7 +99,7 @@ function keepControls(original: Node, copy: Node): void {
 function movingValues(elements: readonly Element[]): Map<number, Record<string, string>> {
   const values = new Map<number, Record<string, string>>();
   elements.forEach((element, index) => {
-    for (const animation of element.getAnimations()) {
+    for (const animation of motionsOf(element)) {
       const effect = animation.effect;
       if (!(effect instanceof KeyframeEffect) || effect.target !== element) continue;
       if (effect.getComputedTiming().iterations === Infinity) continue;
@@ -207,7 +207,7 @@ function place(
   }
   // The copy's own elements count from the layer's children, as the view's did from its layer.
   holdValues(elementsOf(layer), ghost.moving);
-  for (const animation of layer.getAnimations({ subtree: true })) {
+  for (const animation of motionsOf(layer, { subtree: true })) {
     const iterations = animation.effect?.getComputedTiming().iterations;
     if (iterations === Infinity) animation.pause();
     else animation.finish();
@@ -220,12 +220,12 @@ function place(
     if (other !== layer && other instanceof HTMLElement && other.hasAttribute("data-leaving"))
       restartLeaving(
         other,
-        other
-          .getAnimations({ subtree: true })
-          .filter((motion) => motion.effect?.getComputedTiming().iterations !== Infinity),
+        motionsOf(other, { subtree: true }).filter(
+          (motion) => motion.effect?.getComputedTiming().iterations !== Infinity,
+        ),
       );
   layer.setAttribute("data-leaving", "");
-  afterMotion(layer.getAnimations({ subtree: true }), left);
+  afterMotion(motionsOf(layer, { subtree: true }), left);
 }
 
 interface Props {
@@ -289,7 +289,7 @@ export class ViewPresence extends Component<Props, State> {
     // The view's arrival ends with its own fade, so its marks come off: a view left marked as arriving replayed its arrival on every part that joined it later, and read as never
     // shown when the next view came (Orin, pli_c222a814).
     const { view } = this.state;
-    afterMotion(layer?.getAnimations({ subtree: true }) ?? [], () => {
+    afterMotion(layer === null ? [] : motionsOf(layer, { subtree: true }), () => {
       if (this.mounted)
         this.setState((state) => (state.view === view ? { arriving: false } : null));
     });

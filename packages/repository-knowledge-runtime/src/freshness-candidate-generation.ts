@@ -18,11 +18,8 @@ import {
 
 import { applyVerifiedFreshness } from "./freshness-auto-apply.js";
 import { freshnessUserOwnedBytes } from "./freshness-user-owned-bytes.js";
-import {
-  freshnessCrossCheckPending,
-  prepareFreshnessCrossCheck,
-  runFreshnessCrossCheck,
-} from "./freshness-cross-check.js";
+import { prepareFreshnessCrossCheck, runFreshnessCrossCheck } from "./freshness-cross-check.js";
+import { freshnessCrossCheckPending } from "./freshness-cross-check-budget.js";
 import {
   freshnessBundleBytes,
   type FreshnessRegenerationEvidence,

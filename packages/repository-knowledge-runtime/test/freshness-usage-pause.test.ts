@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import { defaultDocumentFreshnessPolicy } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { freshnessBackoffDue } from "../src/freshness-debt-state.js";
@@ -44,8 +45,10 @@ describe("the freshness usage pause", () => {
     await writeFile(resolve(root, FRESHNESS_CYCLE_PATH), JSON.stringify(state));
     expect(freshnessUsagePauseEndsAt(root, now.getTime())).toBe(Date.parse(until));
     expect(freshnessUsagePauseEndsAt(root, Date.parse(until) + 1)).toBeNull();
-    expect(freshnessBackoffDue(state, [], now)).toBe(false);
-    expect(freshnessBackoffDue(state, [], new Date(until))).toBe(true);
+    expect(freshnessBackoffDue(state, [], now, defaultDocumentFreshnessPolicy)).toBe(false);
+    expect(freshnessBackoffDue(state, [], new Date(until), defaultDocumentFreshnessPolicy)).toBe(
+      true,
+    );
     expect((await documentFreshnessAttentionSources(root, now)).usageUnavailable).toMatchObject({
       count: 3,
     });

@@ -39,11 +39,13 @@ class FakeAnimation {
   animationName: string;
   #start: number | null = null;
   readonly effect;
+  timeline: { currentTime: number };
   constructor(
-    readonly timeline: { currentTime: number },
+    timeline: { currentTime: number },
     target: FakeElement,
     { name = "lervo-appear", delay = 0, iterations = 1, duration = 200 } = {},
   ) {
+    this.timeline = timeline;
     this.animationName = name;
     this.effect = {
       target,
@@ -73,6 +75,9 @@ class FakeAnimation {
   running(ran: number) {
     this.startTime = this.timeline.currentTime - ran;
     return this;
+  }
+  cancel() {
+    this.playState = "idle";
   }
   finish() {
     this.#start = this.timeline.currentTime - 200;
@@ -203,6 +208,16 @@ describe("a stylesheet motion a change to the page started", () => {
     change();
     frames.frame(400);
     expect([settled.startTime, loop.startTime, loop.pending]).toEqual([10, null, true]);
+  });
+
+  it("is let go with its element once it was cancelled and the page changed again", () => {
+    const { page: document, motion, change } = bound();
+    const fade = motion();
+    fade.effect.target.ownerDocument = document as unknown as { defaultView: unknown };
+    change();
+    fade.playState = "idle";
+    change();
+    expect(fade.timeline).toBeNull();
   });
 
   it("holds nothing once unbound", () => {

@@ -1,6 +1,8 @@
 // Where each path convergence changed in its view goes (knowledge-store.md "Convergence under
 // store authority"). Pure: the inventory and the ownership registry decide, never the content.
 import {
+  instructionBridgeEntrypoints,
+  isInstructionBridgeRecordPath,
   knowledgeStoreMigrationDecision,
   knowledgeStoreMigrationItemId,
   normalizationRecordPaths,
@@ -79,7 +81,9 @@ const NORMALIZATIONS = ".lervo/knowledge/document-normalizations/";
 
 /**
  * The paths that form one atomic effect with a changed normalization record: the record, its
- * source, and its outputs. Every other changed path is an effect of its own.
+ * source, and its outputs. A changed instruction bridge record joins the effects that changed the
+ * entrypoints it binds, since either alone leaves the binding stale (ADR-0912). Every other changed
+ * path is an effect of its own.
  */
 export function knowledgeStoreViewGroups(
   changed: ReadonlyMap<string, Uint8Array | null>,
@@ -98,7 +102,24 @@ export function knowledgeStoreViewGroups(
     groups.push([...new Set(members)]);
   }
   for (const path of changed.keys()) if (!grouped.has(path)) groups.push([path]);
-  return groups;
+  return joinInstructionBridges(groups, changed);
+}
+
+function joinInstructionBridges(
+  groups: string[][],
+  changed: ReadonlyMap<string, Uint8Array | null>,
+): string[][] {
+  let joined = groups;
+  for (const [path, bytes] of changed) {
+    if (!isInstructionBridgeRecordPath(path) || bytes === null) continue;
+    const entrypoints = instructionBridgeEntrypoints(bytes);
+    const bound = (group: readonly string[]) =>
+      group.includes(path) || group.some((member) => entrypoints.includes(member));
+    const members = joined.filter(bound);
+    if (members.length < 2) continue;
+    joined = [members.flat(), ...joined.filter((group) => !bound(group))];
+  }
+  return joined;
 }
 
 /** Whether a group came from normalization: it holds a normalization record. */

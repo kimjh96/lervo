@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_44cb8f8b20b1a4f605bc372b"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "End the programs an agent's command left running when that command ends, so stopped test runs no longer hold memory"
