@@ -239,11 +239,7 @@ export function Conversation(props: {
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
         >
-          <div
-            className={styles.list}
-            data-placed={placed ?? undefined}
-            style={{ height: virtualizer.getTotalSize() }}
-          >
+          <div className={styles.list} data-placed={placed ?? undefined}>
             <EarlierFailureLine ref={earlier} window={window} onRetry={props.onRetryEarlier} />
             {/* The mounted rows lie in one flow that starts where the first of them does, so each
                 keeps its place under the one before it in the frame that one changes height. They
@@ -272,6 +268,13 @@ export function Conversation(props: {
                 })}
               </ListPaces>
             </div>
+            {/* The list is as long as this mark is far down. A box that tall, given a new height at
+                each arrival, had the whole window drawn again (`.end`). */}
+            <div
+              className={styles.end}
+              data-list-end=""
+              style={{ insetBlockEnd: `calc(100% - ${virtualizer.getTotalSize()}px)` }}
+            />
           </div>
         </div>
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>
