@@ -26,12 +26,13 @@ Neither removal left a record: the session host recorded only a dropped carry.
 
 **The cap applies only to indexes that can be rebuilt. An index that holds carried items is never removed by it, and every removal is recorded.**
 
-- **What counts as an only copy.** An index with a `carried.` marker, whichever session the marker names and whether or not it can be read. A join or rename that stopped halfway leaves carried items under another name, and a damaged marker says nothing about the items. An index a carry still waits for is kept too, because the core may have removed its transcript before the carry was made.
+- **What counts as an only copy.** An index with a `carried.` marker, whichever session the marker names and whether or not it can be read. A join or rename that stopped halfway leaves carried items under another name, and a damaged marker says nothing about the items. An index a carry still waits for is kept too, because the core removes the transcript while it plans the start that makes the carry, so a carry that then fails leaves the index as the only copy. The bound of 256 waiting carries therefore drops only a carry with no index on disk.
 - **An only copy takes nothing from the cap.** If it did, agents' long conversations would push out every other index, and each of those would be rebuilt whole at its next open.
-- **A removal is recorded.** The session host records `session.index_removed` with the session identifier and the code `index_cap`. It holds no conversation text.
+- **A removal is recorded.** The session host records `session.index_removed` with the session identifier and the code `index_cap`. An index that cannot be removed is recorded as `session.index_remove_failed` with the kind of the file error. It stops neither the other removals nor the start, and the next start tries it again. Neither event holds conversation text or a path.
 
 ## Consequences
 
+- The index of a lane whose last session never starts again stays, because its carry waits for good. On 2026-12-23 one carry waited on the owner's Mac.
 - The cap no longer bounds the disk that carried indexes use. Tool activity is about 234 of the 261 MiB of the three largest ones, and messages are about 24 MiB. Bounding old tool detail while keeping every message is the follow-up `pli_78a1566a`.
 - The indexes that can be rebuilt used 175.8 MiB on 2026-12-23, so the cap now leaves them about 848 MiB.
 - The session host cannot tell whether the provider removed a transcript by its own cleanup. Claude Code does so 30 days after a session's last write. An index of such a session has no marker, so the cap may still remove it once the indexes without a marker pass 1 GiB. The removal is then recorded.
@@ -39,6 +40,7 @@ Neither removal left a record: the session host recorded only a dropped carry.
 
 ## Verification
 
-- Tests in `carried/capped/tests.rs`: an index with carried items stays, with a damaged marker and under a stopped join's name too; it takes nothing from the cap; an index a carry waits for stays until the carry is forgotten.
-- A store test that an only copy stays while an index that can be rebuilt goes.
+- Tests in `carried/capped/tests.rs`: an index with carried items stays, with a damaged marker and under a stopped join's name too; it takes nothing from the cap; an index a carry waits for stays until the carry is forgotten, also when more than 256 later carries wait.
+- A store test that an only copy stays while an index that can be rebuilt goes, and one that an index that cannot be removed hides no other removal.
+- A start test that a removal, a failed removal, and a dropped carry are each recorded, and that the starting session's own index stays.
 - On the installed build: the number of indexes with a `carried.` marker does not fall except by a carry, and `session.index_removed` events are counted.
