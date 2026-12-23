@@ -290,6 +290,24 @@ describe("ADR-0716 suspicion sets that cannot be read", () => {
     expect((await readFile(join(dirname(path), kept[0]!), "utf8")) === damaged).toBe(true);
   });
 
+  it("replaces a damaged store on the retry after a write that failed once it was kept", async () => {
+    const { root, path } = await store("null");
+    const kept = async () =>
+      (await readdir(dirname(path))).filter((name) => name.includes(".damaged-"));
+    const tooLarge = { ...first, workId: "w".repeat(8 * 1024 * 1024) };
+    await expect(
+      updateDocumentFreshnessSuspicionSets(root, now, () => [tooLarge]),
+    ).rejects.toMatchObject({ code: "freshness_suspicion_capacity" });
+    expect(await kept()).toHaveLength(1);
+    expect(await readFile(path, "utf8")).toBe("null");
+    await add(root);
+    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
+      sets: [first],
+      droppedSetCount: null,
+    });
+    expect(await kept()).toHaveLength(1);
+  });
+
   it.each([
     ["link", (path: string) => symlink("elsewhere.json", path)],
     ["folder", (path: string) => mkdir(path)],

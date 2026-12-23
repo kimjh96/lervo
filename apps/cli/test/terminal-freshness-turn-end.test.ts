@@ -809,6 +809,18 @@ describe("lervo knowledge freshness confirm in an open turn (pli_1cef0c26)", () 
     ).toBeNull();
   });
 
+  it("confirms the calling turn's own suspicion while the recorded ones cannot be read", async () => {
+    const { repo, declare } = await changedTurn("session-cli");
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", "session-cli");
+    const sets = resolve(repo.root, ".lervo/state/knowledge/freshness-suspicions/sets.json");
+    await mkdir(dirname(sets), { recursive: true });
+    await writeFile(sets, '{"schemaVersion":');
+    const run = await freshnessCommand(repo.root, ["confirm", "docs/specs/runtime.md", "--json"]);
+    expect(run).toMatchObject({ code: 0, err: "" });
+    expect(JSON.parse(run.out)).toMatchObject({ status: "confirmed" });
+    expect(await declare()).toEqual({ documents: [], unchecked: null });
+  });
+
   it("confirms nothing for a session whose own turn is not the one that changed the code", async () => {
     const { repo, declare } = await changedTurn("session-cli");
     vi.stubEnv("CLAUDE_CODE_SESSION_ID", "session-other");
