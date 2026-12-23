@@ -622,15 +622,13 @@ it("reopens a missing outside Git directory on refresh without reopening open ha
       { directory: linked, recursive: true },
       { directory: gitDirectory, recursive: true },
     ]);
-    // A rename in the worktree schedules the refresh that retries the missing base.
-    let trigger = 0;
+    // The read after the first retries the missing base. Its earlier changes were not reported, so
+    // the caller is told to read once the watch has begun.
     await vi.waitFor(
-      async () => {
-        await mkdir(join(linked, `trigger-${(trigger += 1)}`));
-        expect(opened).toContainEqual({ directory: commonDirectory, recursive: true });
-      },
+      () => expect(opened).toContainEqual({ directory: commonDirectory, recursive: true }),
       { timeout: 10_000 },
     );
+    await vi.waitFor(() => expect(notify).toHaveBeenCalled(), { timeout: 5_000 });
     notify.mockClear();
     await expectBranchUpdateNotifies(notify, main);
     await mkdir(join(linked, "fresh/inner"), { recursive: true });
