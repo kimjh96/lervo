@@ -81,7 +81,8 @@ export class ViewMoves {
 
   /** Takes a frame, and returns the move it ended, if any. */
   take(frame: ViewFrame): ViewMove | null {
-    this.recent = this.recent.filter((came) => frame.atMs - came.atMs <= BEFORE_MS);
+    while (this.recent[0] !== undefined && frame.atMs - this.recent[0].atMs > BEFORE_MS)
+      this.recent.shift();
     if (frame.rowsBefore || frame.rowsAfter || frame.listChange || frame.viewChange)
       this.recent.push(frame);
     const ended = this.isOver(frame.atMs) ? this.end() : null;

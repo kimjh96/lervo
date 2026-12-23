@@ -156,10 +156,41 @@ These are limits, stated so a reader can test them. None has a correction of the
 4. A view that starts for another session's items starts from the live end, with its message box mounted again: a reader who scrolled up in the rows a stopped session saved, or who typed in the message box, finds the view at the end and the message box without focus. Its draft stays (`draftKey`).
 5. The window grows past `MAX_WINDOW_ITEMS` while the reader reads earlier pages, bounded by the conversation's length, and drops back to the bound at the live end.
 
+## The record of a move
+
+A jump that shows only now and then cannot be found from test scenes alone, so the app records each move of the view that no reader made, on this computer, when it happens (pli_78793133). It records and corrects nothing.
+
+- **What counts.** In each painted frame that changed, a row that both frames show should have moved by the reader's own scroll and by nothing else. The rest is the jump: the row's move on screen, plus the scroll place's change, less the part the virtualizer wrote. A jump of 2 px or more is recorded. At the live end the view follows what arrives, so there a frame that carries the rows up by 32 px or less, one line of text, is following and no jump. Frames within 150 ms of each other are one move, and one move covers at most about a second.
+- **Reading.** `useViewMoves` (`view/view-moves.ts`) reads where the mounted rows stand after a frame painted, and only while the view scrolls, receives rows, or changes size, and for 200 ms after. It writes nothing to the page. `ViewMoves` (`model/view-moves.ts`) judges the frames.
+- **Where it is kept.** The shell appends JSON lines to `view-moves.log` in the [host state directory](../ade-session-host-protocol.md#host-state-directory) (`apps/ade/src-tauri/src/view_moves.rs`). The interface gathers moves for one second and sends at most 64 in one call.
+
+| Event                | Fields                                                | Meaning                                                                                                    |
+| -------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `view.log_opened`    | `appVersion`                                          | The first move since this app started. The moves after it come from this version.                          |
+| `view.moved`         | `atMs`, `spanMs`, `frames`                            | When the move began, how long it took, and how many frames moved.                                          |
+|                      | `moved`, `largest`, `read`                            | The jump in all, in its largest frame (down is positive), and how far the reader scrolled meanwhile.       |
+|                      | `gapMs`, `unreadFrames`                               | The longest gap between two frames, and the frames since the last move that shared no row and say nothing. |
+|                      | `live`, `fromEndBefore`, `fromEndAfter`               | Whether the view stood at the live end, and its distance from the end before and after.                    |
+|                      | `rowsBefore`, `rowsAfter`, `listChange`, `viewChange` | What came up to 250 ms before the move or during it: earlier rows, new rows, and changes of height.        |
+|                      | `input`, `inputAgoMs`, `openForMs`                    | The kind of the reader's last input and its age, and how long the conversation had been open.              |
+| `view.moves_dropped` | `count`                                               | Moves that were not kept, because the queue was full or a write failed.                                    |
+
+**Privacy.** Every field is a number, a flag, or one of `none`, `wheel`, `key`, and `pointer`. The shell refuses any other field or name, so no conversation text, key, or identifier can reach the file. Nothing sends the file anywhere.
+
+**Failure.** A move the shell could not write is counted and reported by the next call that succeeds. A log with no lines means that no move was recorded, not that the view never moved; the limits below say what it misses.
+
+**Limits.**
+
+1. A change inside a row whose top stays in place is not seen, and neither is a row in mid-view that grows and pushes only the rows under it.
+2. A frame that shares no row with the one before it cannot be judged. `unreadFrames` counts those frames.
+3. The scroll thread's own movement that a scroll write discards is not seen on its own.
+4. A smooth scroll the interface starts, or one that focus causes, counts as the reader's.
+5. At the live end every arrival taller than 32 px is recorded, since a reader sees it as a step. A busy conversation can therefore fill the log, about 1,600 moves, within hours.
+
 ## Checks
 
 `check-main-area.mjs` brings tool lines, replies, messages, and a growing reply to the live end, one by one and in a burst, and fails when a row already there comes down more than 1 px between two painted frames. The code before `1d97306ec` fails it.
 
 `list-layer-checks.mjs`, which it runs, opens a conversation that arrives and fails when anything between the scroller and a row could make the list a layer, or when the scroller does not run the arrival. It also fails when the pane is positioned, when the scroller is masked at its live end or a row reaches into the fade's room there, or when nothing fades above it. It checks the causes and measures no memory. The `busy-conversation` scenario of `measure-webview.mjs` measures the memory in the release shell ([performance](../../../../foundation/ade-convention/performance.md)).
 
-No automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the distance from the end and the live-end judgment, and `row-estimate.test.ts` checks the estimates.
+`view-moves.test.ts` checks which frames count as a jump and what the page sends; the shell's own tests check what reaches the file. No automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the distance from the end and the live-end judgment, and `row-estimate.test.ts` checks the estimates.

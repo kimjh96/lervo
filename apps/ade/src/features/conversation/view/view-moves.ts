@@ -50,9 +50,10 @@ function shiftBetween(before: Place, now: Place): number | null {
   let shift: number | null = null;
   // The first row on screen is the last one that starts at or above the view's top; the rows below
   // it stand in for it when it was not mounted before.
-  for (const [index, row] of now.rows.entries()) {
+  for (let index = 0; index < now.rows.length; index += 1) {
+    const row = now.rows[index];
     const top = now.tops[index] ?? 0;
-    if (top >= now.view || (shift !== null && top > 0)) break;
+    if (row === undefined || top >= now.view || (shift !== null && top > 0)) break;
     const was = before.tops[before.rows.indexOf(row)];
     if (was !== undefined) shift = top - was;
   }
@@ -112,14 +113,18 @@ class ViewWatch {
     let stopped = false;
     this.moves = new ViewMoves();
     this.openedAt = performance.now();
+    // A frame's layout is done once it painted, which the task after its callbacks finds.
+    const afterPaint = () => {
+      painted.port2.postMessage(null);
+    };
     painted.port1.onmessage = () => {
-      if (!stopped && this.read(scroller, flow)) this.next(painted.port2);
+      if (!stopped && this.read(scroller, flow)) requestAnimationFrame(afterPaint);
     };
     this.wake = () => {
       if (this.reading) return;
       this.reading = true;
       this.readAt = this.movedAt = performance.now();
-      this.next(painted.port2);
+      requestAnimationFrame(afterPaint);
     };
     const listening = new AbortController();
     const { signal } = listening;
@@ -148,11 +153,6 @@ class ViewWatch {
   }
 
   private wake: () => void = () => undefined;
-
-  /** Reads the next frame once it painted, when its layout is done. */
-  private next(painted: MessagePort): void {
-    requestAnimationFrame(() => painted.postMessage(null));
-  }
 
   /** Reads one frame, and returns whether the next one should be read too. */
   private read(scroller: HTMLElement, flow: HTMLElement): boolean {

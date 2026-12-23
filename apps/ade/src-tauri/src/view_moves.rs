@@ -154,7 +154,7 @@ mod tests {
         let layout = Layout::at(directory.path());
         let log = ViewMoveLog::new(Some(layout.clone()));
         let one: ViewMove = serde_json::from_value(moved()).map_err(|error| error.to_string())?;
-        log.write(&[one.clone()], 0)?;
+        log.write(std::slice::from_ref(&one), 0)?;
         log.write(&[one], 3)?;
         let lines: Vec<Value> = std::fs::read_to_string(&layout.view_moves)
             .map_err(|error| error.to_string())?
