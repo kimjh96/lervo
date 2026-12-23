@@ -61,7 +61,7 @@ import { checkSlotAttentionItems } from "./check-slot-attention.js";
 import { cliResidentAttentionItems } from "./cli-resident-attention.js";
 import { conversationCleanupAttentionItems } from "./conversation-cleanup-attention.js";
 import type { ReportReading } from "./conversation-cleanup-report.js";
-import type { SetAsideFile } from "./hosted-launch-set-aside.js";
+import type { SetAsideReport } from "./hosted-launch-restores.js";
 import { launchRecordsAttentionItems } from "./launch-records-attention.js";
 import type { CliResidentObservation } from "./cli-resident-inspection.js";
 import {
@@ -195,7 +195,7 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   /** ADR-0700: the report of closed conversations; null when it could not be inspected. */
   conversationCleanup?: ReportReading | null;
   /** ADR-0869: launch-record files kept unread, oldest first; null when they could not be listed. */
-  setAsideLaunchRecords?: readonly SetAsideFile[] | null;
+  setAsideLaunchRecords?: readonly SetAsideReport[] | null;
   /** ADR-0852 decision 7: stop windows that ended unshown and wait to be shown once. */
   unshownStops?: readonly (
     KnowledgeStopUnshownAttentionItemV1 | KnowledgeStopUnshownUnreadableAttentionItemV1

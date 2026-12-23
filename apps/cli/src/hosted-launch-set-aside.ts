@@ -49,14 +49,14 @@ export async function setAsideFiles(recordsPath: string): Promise<SetAsideFile[]
   return files.flat().sort((left, right) => left.at.getTime() - right.at.getTime());
 }
 
-/** Removes the oldest files past the limit, never `added`. One that stays is still told of. */
+/** Removes the oldest files past the limit, never `added`. One that stays goes at the next. */
 async function dropOldestSetAside(recordsPath: string, added: string): Promise<void> {
   try {
     const earlier = (await setAsideFiles(recordsPath)).filter(({ path }) => path !== added);
     const excess = Math.max(0, earlier.length + 1 - SET_ASIDE_FILE_LIMIT);
     for (const { path } of earlier.slice(0, excess)) await rm(path, { force: true });
   } catch {
-    // The launch goes on: the attention item counts every file that is still there.
+    // The launch goes on: the next file set aside removes every one past the limit.
   }
 }
 
@@ -64,10 +64,10 @@ async function dropOldestSetAside(recordsPath: string, added: string): Promise<v
 export interface UnreadFile {
   readonly text: string;
   /**
-   * Keeps the bytes under their own name. The file also stays where it is until the write that
+   * Keeps the bytes under their own name, and returns where. The file also stays where it is until the write that
    * follows replaces it, so a process that ends in between loses neither.
    */
-  setAside(): Promise<void>;
+  setAside(): Promise<string>;
 }
 
 /**
@@ -91,6 +91,7 @@ export async function unreadFile(recordsPath: string): Promise<UnreadFile> {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       });
       await dropOldestSetAside(recordsPath, path);
+      return path;
     },
   };
 }

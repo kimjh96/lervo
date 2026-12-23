@@ -144,7 +144,16 @@ Closing finished conversations and [the places agents left](../../knowledge/work
 
 ## Launch records set aside
 
-`launch_records_set_aside` (`action_required`, consequence `owner_host_file`) means the host's [launch records](../product-surfaces/ade-sessions.md) did not read as a whole at least once, so Lervo kept the file under another name and went on from the records that still read. There is one item for the host, shown in every project. It carries `paths` (the kept files, oldest first, absolute and host-local), `limit` (8, past which the oldest leave), and `since` (when the oldest kept file was set aside). The files hold identifiers and branch names, never message text, and no event carries the item. It never blocks. Its instruction says to remove the files once no conversation is missing from the list, because only a kept file may name one that is; the item leaves with them. When the state directory cannot be listed, whether a file is kept is unknown: the item then has null `paths` and `since`, and its instruction asks the owner to make the folder readable.
+`launch_records_set_aside` (`informational`) means the host's [launch records](../product-surfaces/ade-sessions.md) did not read as a whole, so Lervo kept the file under another name and went on from the records that still read. It reports that after the fact and asks nothing of the owner. There is one item for the host, shown in every project. It never blocks. It carries `limit` (8, past which Lervo removes the oldest file itself), `since` (when the oldest file in the report was set aside), and `files`, oldest first. Each of `files` has:
+
+- `path` (absolute and host-local) and `setAsideAt`;
+- `restored`, the open conversations that stayed in the list, and `maybeLost`, the conversations the file still names whose record did not read. Damage often takes the later fields that say a record was a member's or a removed conversation's, so one of these may be either, and the report says so. Both are null, meaning unknown, when Lervo has no note of that file, such as when the process ended before writing it;
+- `named`, at most ten of those, each with its `workspaceId` and `title`: the owner's title, else the branch, else null. The branch is given only when the record's own fields before the damage make a whole record, because later ones may be another record's;
+- `mayMissMore`, false only when every record in the file came back. Otherwise whether others were lost is unknown, because nothing names them.
+
+The item leaves once the owner has seen it: `lervo workspace sweep acknowledge` marks it, as it marks `conversations_cleaned`, and the next damaged file brings a new one. The files stay, within their bound. The files and the notes hold identifiers, branch names, and owner titles, never message text, and no event carries the item.
+
+When the state directory cannot be listed, whether a file is kept is unknown. Only then is the item `action_required` (consequence `owner_host_file`), with null `files` and `since`: its instruction asks the owner to make the folder readable, which only their account can do.
 
 ## Cross-host knowledge convergence
 

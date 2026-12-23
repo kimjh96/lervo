@@ -1,117 +1,36 @@
 import { createHash } from "node:crypto";
-import { dirname, resolve } from "node:path";
 
-import type { HostedConversationMode, HostedLaunch } from "@lervo/adapter-contract";
+import type { HostedLaunch } from "@lervo/adapter-contract";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
-import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
 import { noteHostedLaunchEvictions } from "./hosted-launch-evictions.js";
+import {
+  conversationOf,
+  isConversationLead,
+  isHostedLaunchRecord,
+  leadsItsWorkspace,
+  type HostedLaunchRecord,
+} from "./hosted-launch-record.js";
+import { HOSTED_LAUNCH_RECORD_LIMIT, hostedLaunchRecordsPath } from "./hosted-launch-place.js";
+import { noteHostedLaunchRestore } from "./hosted-launch-restores.js";
+import { restoredRecords, restoreOf, type ReplacedFile } from "./hosted-launch-restoration.js";
 import { retainRecords } from "./hosted-launch-retention.js";
-import { wholeObjectsIn } from "./hosted-launch-salvage.js";
 import { unreadFile } from "./hosted-launch-set-aside.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
 import type { HostedWorkspaceBase } from "./workspace-base.js";
 
 export type { HostedWorkspaceBase };
+export {
+  conversationOf,
+  HOSTED_LAUNCH_RECORD_LIMIT,
+  hostedLaunchRecordsPath,
+  isConversationLead,
+  isHostedLaunchRecord,
+  leadsItsWorkspace,
+};
+export type { HostedLaunchRecord };
 
-/**
- * Records kept per host; `retainRecords` chooses which. Lervo 0.73.0 and earlier keep the newest
- * this many by appending, so the bound stays the same for a host that rolls back.
- */
-export const HOSTED_LAUNCH_RECORD_LIMIT = 256;
 export const HOSTED_LAUNCH_FILE_BYTES = 1024 * 1024;
-
-/**
- * What Lervo prepared for one hosted launch (Lervo ADE sessions, "Launch descriptor record").
- * It holds identifiers and digests only: no instruction text, environment values, credentials, or
- * absolute paths. The project and branch locate the workspace's worktree again.
- */
-export interface HostedLaunchRecord {
-  schemaVersion: 1;
-  workspaceId: string;
-  sessionId: string;
-  provider: string;
-  projectId: string;
-  branch: string;
-  conversationMode: HostedConversationMode;
-  argumentDigest: string;
-  settingsDigest: string | null;
-  mcpConfigDigest: string | null;
-  preparedAt: string;
-  /** The project's work-record change count at launch, when it could be read (pli_e0cb9916). */
-  workChanges?: number;
-  /**
-   * The conversation's latest activity the conversation list orders by: when it began, or when an
-   * agent joined it. Reopening a conversation, or resuming a joined agent's session, keeps the
-   * time it had, so opening a conversation never moves it in the list. Records without it count
-   * their `preparedAt`.
-   */
-  listedAt?: string;
-  /** Where the workspace started; records from before Lervo 0.47.7 have none. */
-  base?: HostedWorkspaceBase;
-  /**
-   * The Lervo terminal hooks the launch added for events the worktree's project settings lack,
-   * and whether they run the host launcher or, on an older install, the CLI (ADR-0632, S2a).
-   * `everyReply` marks the ADR-0728 group added for the tools the knowledge handler does not
-   * answer. Absent when the project hooks every event and runs that group.
-   */
-  terminalHooks?: { events: string[]; via: "launcher" | "cli"; everyReply?: true };
-  /**
-   * The agent whose session this is, and every agent the conversation started with (Lervo ADE
-   * agents, "Participants and sessions"). Absent for a conversation started without agents.
-   */
-  agentId?: string;
-  participants?: string[];
-  /**
-   * The team agent that started the conversation (Lervo ADE rooms, slice 2): its lead, or the
-   * teammate that handed it to the lead (ADR-0657).
-   */
-  startedBy?: string;
-  /**
-   * `read` for an agent that joined the conversation (Lervo ADE rooms, "Participants and their
-   * sessions"). Absent for the lead, whose session writes.
-   */
-  access?: "read";
-  /**
-   * The conversation a member workspace belongs to (ADR-0661): a member's session writes in its
-   * own workspace, which this record names by `workspaceId` and `branch`, and takes part in the
-   * conversation named here. Absent for a conversation's own records.
-   */
-  room?: string;
-  /**
-   * The conversation this one is a sub-conversation of (ADR-0666): the conversation whose agent
-   * started it. Its reports to that agent go there. Absent for a top-level conversation.
-   */
-  parent?: string;
-  /**
-   * Whether the conversation's session host answers the agents' questions with choices (Lervo ADE
-   * sessions, "Questions"), so its native sessions ask through the provider's stream.
-   */
-  questions?: true;
-  /**
-   * When `lervo workspace retire` removed the record's workspace. A retired workspace's records
-   * leave first once the host keeps more than its bound; an open one's newest stay.
-   */
-  retiredAt?: string;
-  /**
-   * The members this conversation's records name may not be all: the host dropped the last record
-   * of a member's workspace to stay within its bound (ADR-0884, `retainRecords`), or the record was
-   * taken back from a file that did not read, which may have held others (`restoredRecords`).
-   */
-  membersForgotten?: true;
-  /**
-   * The session this one continues (ADR-0821): the agent's earlier session, whose provider record
-   * reached `HOSTED_TRANSCRIPT_BOUND_BYTES` while it rested. Lervo removes that record once this
-   * session is resumed after resting, and then drops the field.
-   */
-  continues?: string;
-  /**
-   * The session that continues this record's session (ADR-0821), in the same workspace. Every write
-   * marks each record of a session that a record `continues`, so the mark outlives the `continues`
-   * a later launch drops. A read that chooses or identifies a session leaves the record out.
-   */
-  continuedBy?: string;
-}
 
 /** What removing a workspace reads of its launch record: which one it is, and where it belongs. */
 export type HostedPlace = Pick<
@@ -119,37 +38,10 @@ export type HostedPlace = Pick<
   "workspaceId" | "projectId" | "branch" | "room" | "parent"
 >;
 
-/** The host's record file, next to the repository registry in the user state directory. */
-export function hostedLaunchRecordsPath(environment: NodeJS.ProcessEnv = process.env): string {
-  return resolve(dirname(defaultRepositoryRegistryPath(environment)), "hosted-launches.json");
-}
-
 /** A digest of the launch's program and arguments; the arguments may hold the instruction. */
 export function launchArgumentDigest(launch: HostedLaunch): string {
   const hash = createHash("sha256").update(JSON.stringify([launch.program, ...launch.arguments]));
   return `sha256:${hash.digest("hex")}`;
-}
-
-export function isHostedLaunchRecord(value: unknown): value is HostedLaunchRecord {
-  if (value === null || typeof value !== "object") return false;
-  const record = value as Record<string, unknown>;
-  return (
-    record.schemaVersion === 1 &&
-    ["workspaceId", "sessionId", "provider", "projectId", "branch", "preparedAt"].every(
-      (key) => typeof record[key] === "string",
-    ) &&
-    (record.conversationMode === "native" || record.conversationMode === "cli") &&
-    (record.listedAt === undefined || typeof record.listedAt === "string") &&
-    (record.workChanges === undefined || Number.isSafeInteger(record.workChanges)) &&
-    (record.access === undefined || record.access === "read") &&
-    (record.room === undefined || typeof record.room === "string") &&
-    (record.parent === undefined || typeof record.parent === "string") &&
-    (record.questions === undefined || record.questions === true) &&
-    (record.retiredAt === undefined || typeof record.retiredAt === "string") &&
-    (record.membersForgotten === undefined || record.membersForgotten === true) &&
-    (record.continues === undefined || typeof record.continues === "string") &&
-    (record.continuedBy === undefined || typeof record.continuedBy === "string")
-  );
 }
 
 /**
@@ -205,39 +97,6 @@ export async function readHostedLaunchRecords(path: string): Promise<HostedLaunc
   return unread === null ? [] : withoutContinued(restoredRecords(unread.text));
 }
 
-/**
- * The whole records in the text of a file that does not read. What was lost beside them is unknown,
- * so each says its conversation may have had other members.
- */
-function restoredRecords(text: string): HostedLaunchRecord[] {
-  return withoutLostSuccessors(wholeObjectsIn(text, isHostedLaunchRecord)).map((record) => ({
-    ...record,
-    membersForgotten: true,
-  }));
-}
-
-/**
- * `records` with `continuedBy` dropped where no later session of the same agent there came back, the
- * one that took its place included. The mark would hide the last record the conversation, or the
- * agent's part in it, still has.
- */
-function withoutLostSuccessors(records: readonly HostedLaunchRecord[]): HostedLaunchRecord[] {
-  return records.map((record, index) => {
-    const { continuedBy, ...own } = record;
-    if (continuedBy === undefined) return record;
-    const replaced = records
-      .slice(index + 1)
-      .some(
-        (later) =>
-          later.workspaceId === record.workspaceId &&
-          later.agentId === record.agentId &&
-          later.access === record.access &&
-          later.room === record.room,
-      );
-    return replaced ? record : own;
-  });
-}
-
 /** The newest record of any session of `agentId`, or null when it has none. */
 export async function latestHostedLaunchOfAgent(
   path: string,
@@ -260,15 +119,16 @@ export function listedTime(record: HostedLaunchRecord): string {
 async function readForRewrite(
   path: string,
   at: string,
-): Promise<{ entries: readonly unknown[]; since: string | null }> {
+): Promise<{ entries: readonly unknown[]; since: string | null; replaced?: ReplacedFile }> {
   let file = await readHostedLaunchFile(path, "kept");
   if (file.status === "unreadable") {
     const unread = await unreadFile(path);
     // The first read may have failed for a moment only.
     file = await readHostedLaunchFile(path, "kept");
     if (file.status === "unreadable") {
-      await unread.setAside();
-      return { entries: restoredRecords(unread.text), since: at };
+      const keptPath = await unread.setAside();
+      const records = restoredRecords(unread.text);
+      return { entries: records, since: at, replaced: { keptPath, text: unread.text, records } };
     }
   }
   return file.status === "read" ? file : { entries: [], since: at };
@@ -292,7 +152,7 @@ async function rewriteRecords(
 ): Promise<void> {
   await withPrivateFileLock(path, async () => {
     const at = new Date().toISOString();
-    const { entries, since } = await readForRewrite(path, at);
+    const { entries, since, replaced } = await readForRewrite(path, at);
     const changed = markContinued([
       ...entries.map((entry) => (isHostedLaunchRecord(entry) ? revise(entry) : entry)),
       ...added,
@@ -312,6 +172,8 @@ async function rewriteRecords(
         isHostedLaunchRecord(entry) ? (stays.get(index) ?? []) : [entry],
       ),
     });
+    if (replaced !== undefined)
+      await noteHostedLaunchRestore(path, replaced.keptPath, await restoreOf(path, replaced));
     await noteHostedLaunchEvictions(
       path,
       evicted.map((record) => ({
@@ -458,22 +320,4 @@ export async function latestHostedLaunch(
     records.findLast((record) => record.workspaceId === workspaceId && record.access !== "read") ??
     null
   );
-}
-
-/**
- * Whether a record is its workspace's own writer: a conversation's lead, or a member in its member
- * workspace. A joined agent that reads in the lead's worktree is neither.
- */
-export function leadsItsWorkspace(record: HostedLaunchRecord): boolean {
-  return record.access === undefined && record.room === undefined;
-}
-
-/** Whether `record` is the lead's session of the conversation `workspaceId`. */
-export function isConversationLead(record: HostedLaunchRecord, workspaceId: string): boolean {
-  return record.workspaceId === workspaceId && leadsItsWorkspace(record);
-}
-
-/** The conversation a session takes part in: its member workspace's conversation, or its own. */
-export function conversationOf(record: HostedLaunchRecord): string {
-  return record.room ?? record.workspaceId;
 }

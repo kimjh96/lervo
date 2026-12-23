@@ -652,9 +652,18 @@ describe("attention authority at consequential effects", () => {
     launch_records_set_aside: {
       ...base,
       kind: "launch_records_set_aside",
-      state: "action_required",
+      state: "informational",
       itemId: "launch_records_set_aside",
-      paths: ["/state/hosted-launches.unread-0123456789abcdef.json"],
+      files: [
+        {
+          path: "/state/hosted-launches.unread-0123456789abcdef.json",
+          setAsideAt: healthNow.toISOString(),
+          restored: 2,
+          maybeLost: 0,
+          named: [],
+          mayMissMore: true,
+        },
+      ],
       limit: 8,
       since: healthNow.toISOString(),
     },
@@ -779,8 +788,8 @@ describe("attention authority at consequential effects", () => {
     ["conversations_cleaned", "conversation cleanup", false],
     ["conversations_unrecoverable", "conversation cleanup", false],
     ["conversation_cleanup_degraded", "owner", true],
-    // ADR-0869: only the owner knows whether a conversation the kept file names is missing.
-    ["launch_records_set_aside", "owner", true],
+    // ADR-0869: Lervo reports what it took back; an unlistable folder is tested on its own.
+    ["launch_records_set_aside", "hosted launch", false],
     ["terminal_texts_unread", "knowledge resident", false],
     ["owner_words_dropped", "knowledge resident", false],
     ["owner_turns_too_long", "knowledge resident", false],
