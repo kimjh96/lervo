@@ -21,6 +21,16 @@ function summarySetLines(summary: DocumentFreshnessStatusReport["summarySet"]): 
   return [`summary set (${summary.minimumAreas} areas): ${listed === "" ? "none" : listed}`];
 }
 
+/** Which dropped changes no later check covers; nothing to add when there are none. */
+function droppedResidentNote(
+  queue: NonNullable<DocumentFreshnessStatusReport["suspicionQueue"]>,
+): string {
+  if (queue.droppedUncheckedCount === 0) return "";
+  // A cycle state an older version wrote has no such count.
+  const resident = queue.droppedResidentUncheckedCount ?? "unknown";
+  return ` (${resident} of them ranges of the resident)`;
+}
+
 /**
  * ADR-0716: what the suspicion queue could not keep complete, said where the owner and agents
  * look, never as a passed check. Nothing here asks the owner to act.
@@ -32,7 +42,7 @@ function suspicionQueueLines(queue: DocumentFreshnessStatusReport["suspicionQueu
   const parts = [
     `resident ${resident.status}${resident.status === "unchecked" ? ` (${resident.reasonCode}${resident.failedStep === undefined ? "" : ` at ${resident.failedStep}`})` : ""}`,
     `unchecked changes ${queue.uncheckedCount}`,
-    `unchecked changes dropped for capacity ${queue.droppedUncheckedCount}`,
+    `unchecked changes dropped for capacity ${queue.droppedUncheckedCount}${droppedResidentNote(queue)}`,
     `sets dropped for capacity ${queue.droppedSetCount}`,
   ];
   return [`suspicion queue: ${parts.join(" · ")}`];
