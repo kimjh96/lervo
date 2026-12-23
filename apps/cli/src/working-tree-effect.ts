@@ -139,8 +139,12 @@ export function workingTreeEffectLine(effect: WorkingTreeEffect, undo: string | 
   const uncompacted = effect.uncompactedBackups ?? [];
   if (uncompacted.length > 0) {
     const codes = [...new Set(uncompacted.map(({ code }) => code))].join(", ");
+    // A pass that looked at no backup knows no count.
+    const backups = uncompacted.some(({ backupId }) => backupId === null)
+      ? "the older backups"
+      : `${uncompacted.length} backup(s)`;
     lines.push(
-      `Lervo could not shrink ${uncompacted.length} backup(s) (${codes}). They still work, and the next effect tries again.`,
+      `Lervo could not shrink ${backups} (${codes}). They still work, and the next effect tries again.`,
     );
   }
   return lines.join("\n");

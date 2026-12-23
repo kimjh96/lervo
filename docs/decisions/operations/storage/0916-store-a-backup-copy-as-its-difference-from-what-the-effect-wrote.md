@@ -20,9 +20,11 @@ A sealed backup stores a large copy as its difference from what the effect wrote
 - **When.** After an effect in the working tree is sealed, Lervo shrinks the whole copies of sealed backups, oldest first, at most 8 backups for each effect. This includes copies that earlier versions left. A copy under 64 KB stays whole.
 - **What it is compared with.** The content the effect wrote is still in the file, or a later backup copied it. When neither has it, the copy stays whole.
 - **Order of writes.** Lervo writes the difference, checks that it gives back the recorded hash, writes the manifest, and only then deletes the whole copy.
+- **Clean-up.** Each pass first removes the copies that a sealed manifest does not name. A stop after the manifest, or a whole copy that could not be deleted, therefore leaves nothing that a later pass misses.
+- **One pass at a time.** A pass holds a lock for the repository and reads every manifest under it, so no pass writes over a manifest that another has changed. A second pass shrinks nothing and reports `backup_compaction_busy`. The lock of a process that has ended is taken over.
 - **A running effect.** A backup that is still `taken` keeps its whole copies, because its effect may need them to roll back.
-- **A failure.** The effect has already succeeded, so a backup that cannot shrink keeps its whole copies. The command still names its undo, and reports how many backups stayed large and the failure code. The next effect tries again.
-- **A restore.** It reads and checks every copy before its first write. A missing or damaged copy fails with `backup_damaged` and changes nothing.
+- **A failure.** The effect has already succeeded, so a backup that cannot shrink keeps every copy its manifest names. The command still names its undo, and reports how many backups stayed large and the failure code. The next effect tries again.
+- **A restore.** It reads and checks every copy before its first write. A missing or damaged copy fails with `backup_damaged` and changes nothing. A restore does not wait for a pass: when the manifest changed while it read the copies, it starts again with the new one.
 
 No undo is given up, and the conditions of a restore stay as they were. It puts back all paths of an effect or none, so files of two generations are never mixed.
 
@@ -42,10 +44,12 @@ A manifest that names a difference has `schemaVersion` 2. An earlier CLI answers
 - Copies under 64 KB still add up within 30 days. In the repository above they are 12 MB.
 - An effect that failed and was put back keeps its whole copies until the count bound of 16 removes it.
 - A copy stays whole while something other than a backed-up effect has changed the file and no backup holds what the effect wrote.
+- When someone edits a file of 64 KB or more by hand after the effect, its earlier bytes can no longer be taken from the backup folder by hand. `lervo state restore` already refused that case.
 - After a return to an earlier CLI, the undo of a shrunk backup needs the newer CLI again. The earlier CLI keeps such a backup and does not prune it.
 
 ## Verification
 
 - `apps/cli/test/effect-backup-delta.test.ts` covers the encoding with edge cases and scattered edits.
 - `apps/cli/test/effect-backup-compaction.test.ts` covers repeated refreshes undone in reverse order, created and removed files, overlapping effects, an undo refused as a whole, a backlog, a missing base, a running effect, the manifest version, damaged copies, and a backup that cannot shrink.
+- `apps/cli/test/effect-backup-overlap.test.ts` covers a pass that stopped before the deletion, a deletion that failed, two passes at once, and a restore during a pass.
 - On clones of the real backups of five repositories in a temporary folder, stored files went from 1,226.2 to 14.7 MB, 72.7 to 0.8 MB, 14.2 to 0.1 MB, 11.8 to 5.5 MB, and 0.7 to 0.1 MB. The largest took 7 passes of 0.7 to 1.7 seconds each. A pass with nothing left to shrink took 0.2 seconds.

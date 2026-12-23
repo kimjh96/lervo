@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { chmod, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { capabilityRoot } from "@lervo/capabilities";
 
@@ -14,6 +15,7 @@ import {
   writeManifest,
   type BackedUpLayoutMove,
   type BackupEntry,
+  type BackupManifest,
   type EffectBackupKind,
 } from "./effect-backup-manifest.js";
 import { pruneBackups } from "./effect-backup-retention.js";
@@ -165,6 +167,27 @@ export async function sealEffectBackup(
   });
 }
 
+/** Reads and checks every file's copy, so a damaged one is found before the first write. */
+async function readPreimages(
+  directory: string,
+  manifest: BackupManifest,
+): Promise<Map<BackupEntry, Buffer | null>> {
+  const preimages = new Map<BackupEntry, Buffer | null>();
+  for (const entry of manifest.entries)
+    if (entry.kind === "file")
+      preimages.set(
+        entry,
+        await readPreimage(
+          directory,
+          entry,
+          entry.delta === undefined || entry.afterHash === null
+            ? new Uint8Array()
+            : await readFile(entry.path),
+        ),
+      );
+  return preimages;
+}
+
 /**
  * Restores a backup. Every file and created directory must still hold what the effect wrote, or
  * the restore fails with `restore_conflict` and changes nothing. A damaged copy fails it with
@@ -194,20 +217,15 @@ export async function restoreEffectBackup(input: {
         `A path in backup ${input.backupId} changed after Lervo wrote it, so nothing was restored.`,
       );
   }
-  // Every copy is read and checked before the first write, so a damaged one changes nothing.
-  const preimages = new Map<BackupEntry, Buffer | null>();
-  for (const entry of manifest.entries)
-    if (entry.kind === "file")
-      preimages.set(
-        entry,
-        await readPreimage(
-          directory,
-          entry,
-          entry.delta === undefined || entry.afterHash === null
-            ? new Uint8Array()
-            : await readFile(entry.path),
-        ),
-      );
+  let preimages: Map<BackupEntry, Buffer | null>;
+  try {
+    preimages = await readPreimages(directory, manifest);
+  } catch (error) {
+    // A pass that shrank this backup meanwhile moved its copies: read what the manifest names now.
+    const current = await readManifest(input.repositoryRoot, input.backupId);
+    if (isDeepStrictEqual(current, manifest)) throw error;
+    return restoreEffectBackup(input);
+  }
   for (const entry of manifest.entries) {
     if (entry.kind === "file") {
       const preimage = preimages.get(entry) ?? null;
