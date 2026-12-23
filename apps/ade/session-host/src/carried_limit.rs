@@ -1,4 +1,4 @@
-//! When the carried indexes are brought within their limit (ADR-0916): once after the session
+//! When the carried indexes are brought within their limit (ADR-0917): once after the session
 //! host starts and after each carry, behind every start, one segment at a time with a rest
 //! between, so the work the owner sees comes first.
 

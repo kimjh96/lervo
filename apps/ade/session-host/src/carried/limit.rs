@@ -1,4 +1,4 @@
-//! The limit on the indexes that hold carried items (ADR-0916). They are the only copy of those
+//! The limit on the indexes that hold carried items (ADR-0917). They are the only copy of those
 //! items, so no index and no item goes: their full segments are packed, and only past the limit
 //! is the output of the oldest tool calls that succeeded emptied. Every message, notice, item
 //! position and image stays, and so do what each tool was asked, how it ended, the diff of an edit

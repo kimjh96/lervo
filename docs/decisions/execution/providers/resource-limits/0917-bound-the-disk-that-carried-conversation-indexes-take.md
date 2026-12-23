@@ -1,4 +1,4 @@
-# ADR-0916: Bound the disk that carried conversation indexes take
+# ADR-0917: Bound the disk that carried conversation indexes take
 
 Status: `accepted`
 Decision date: 2026-12-23

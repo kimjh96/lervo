@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-23
-Amended by: [ADR-0916](0916-bound-the-disk-that-carried-conversation-indexes-take.md) (indexes that hold carried items have their own limit)
+Amended by: [ADR-0917](0917-bound-the-disk-that-carried-conversation-indexes-take.md) (indexes that hold carried items have their own limit)
 Amends: [Lervo ADE sessions](../../../../specifications/execution/product-surfaces/ade-sessions.md#conversation-index) (which indexes the cap may remove, and what a removal records)
 Related: [ADR-0821](0821-start-a-resting-agents-next-session-fresh-past-a-transcript-bound.md) (an agent's next session starts fresh, and the old transcript is removed), pli_d1d4aba2
 
@@ -35,7 +35,7 @@ Neither removal left a record: the session host recorded only a dropped carry.
 
 - The index of a lane whose last session never starts again stays, because its carry waits for good. On 2026-12-23 one carry waited on the owner's Mac.
 - A waiting carry with no index of its own can be the link to an earlier one: a third session waits for the second, which has no index and waits for the first. When 256 later carries without an index are recorded, the third session's record is dropped. The first index stays, but nothing carries it on any more, and `session.carry_dropped` names the session.
-- The cap no longer bounds the disk that carried indexes use. Tool activity is about 234 of the 261 MiB of the three largest ones, and messages are about 24 MiB. ADR-0916 bounds old tool detail while keeping every message.
+- The cap no longer bounds the disk that carried indexes use. Tool activity is about 234 of the 261 MiB of the three largest ones, and messages are about 24 MiB. ADR-0917 bounds old tool detail while keeping every message.
 - The indexes that can be rebuilt used 175.8 MiB on 2026-12-23, so the cap now leaves them about 848 MiB.
 - The session host cannot tell whether the provider removed a transcript by its own cleanup. Claude Code does so 30 days after a session's last write. An index of such a session has no marker, so the cap may still remove it once the indexes without a marker pass 1 GiB. The removal is then recorded.
 - Removing a conversation does not remove its index. The specification said it did, but no code does.

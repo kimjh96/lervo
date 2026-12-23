@@ -1,4 +1,4 @@
-//! Packed segments: a full segment rewritten to take less disk (ADR-0916). A packed segment
+//! Packed segments: a full segment rewritten to take less disk (ADR-0917). A packed segment
 //! holds the same number of records at the same slots, behind a four-byte head that no plain
 //! segment starts with: it reads as a record longer than `MAX_RECORD_BYTES`, so a reader that
 //! does not know the form finds a damaged segment, never wrong items. A rewrite is written whole
