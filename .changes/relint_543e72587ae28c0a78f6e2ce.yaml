@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_543e72587ae28c0a78f6e2ce"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A commit's document check reads only the part of the relation web its paths touch, names the step that ran out of time, and clears a commit's miss once the turn end covers it."

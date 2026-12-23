@@ -54,7 +54,7 @@ it("lets the oldest waiter take the next turn and tells the holder others are wa
 });
 
 it(
-  "stops a cycle at the next stage boundary when another repository waits",
+  "gives way before a cycle repeats a stage when another repository waits",
   { timeout: 120_000 },
   async () => {
     const f = await fixture(true);

@@ -6,6 +6,7 @@ import { expect, it } from "vitest";
 import { scanTurnRuleUse, type TurnRuleUseWindow } from "../src/index.js";
 
 const rule = (letter: string) => `rule_${letter.repeat(24)}`;
+const observable = (adapter: string) => adapter === "claude";
 const minute = (at: number) => new Date(Date.UTC(2026, 11, 22, 0, at)).toISOString();
 type Stored = { seq: number; type: string; payload: Record<string, unknown> };
 
@@ -33,7 +34,14 @@ const delivered = (
 ): Stored => ({
   seq,
   type: "knowledge.delivery.recorded",
-  payload: { sessionDigest, turnDigest, loadedRuleIds: [], occurredAt: minute(at), ...fields },
+  payload: {
+    sessionDigest,
+    turnDigest,
+    adapter: "claude",
+    loadedRuleIds: [],
+    occurredAt: minute(at),
+    ...fields,
+  },
 });
 const observed = (
   seq: number,
@@ -67,11 +75,27 @@ it("joins a turn's deliveries to the observations recorded after it ended", () =
     acknowledged(13, 13, [rule("a")]),
     observed(40, "one", [rule("a")]),
   ]);
-  expect(scanTurnRuleUse(storage, [turn()]).get("evt_turn")).toEqual({
+  expect(scanTurnRuleUse(storage, [turn()], observable).get("evt_turn")).toEqual({
     deliveredRuleIds: [rule("a"), rule("b"), rule("c")],
     observedRuleIds: [rule("a")],
     appliedRuleIds: [rule("a")],
     unsettledDeliveries: 1,
+    unobservableDeliveries: 0,
+  });
+});
+
+it("tells a delivery no observer can settle from one still waiting, unless it was settled", () => {
+  const codex = { adapter: "codex", loadedRuleIds: [rule("a")] };
+  const { storage } = store([
+    delivered(11, 11, "one", codex),
+    delivered(12, 12, "two", codex),
+    observed(13, "two", [rule("a")]),
+    delivered(14, 13, "three", { loadedRuleIds: [rule("b")] }),
+  ]);
+  expect(scanTurnRuleUse(storage, [turn()], observable).get("evt_turn")).toMatchObject({
+    observedRuleIds: [rule("a")],
+    unsettledDeliveries: 1,
+    unobservableDeliveries: 1,
   });
 });
 
@@ -84,11 +108,12 @@ it("counts a rule sent by title or ID as no delivery of its text", () => {
       ],
     }),
   ]);
-  expect(scanTurnRuleUse(storage, [turn()]).get("evt_turn")).toEqual({
+  expect(scanTurnRuleUse(storage, [turn()], observable).get("evt_turn")).toEqual({
     deliveredRuleIds: [],
     observedRuleIds: [],
     appliedRuleIds: [],
     unsettledDeliveries: 0,
+    unobservableDeliveries: 0,
   });
 });
 
@@ -104,11 +129,12 @@ it("takes nothing of another session, of an earlier sequence, or of a time outsi
     delivered(16, 12, "own", { loadedRuleIds: [rule("b")] }),
     observed(17, "own", [rule("c")], "theirs"),
   ]);
-  expect(scanTurnRuleUse(storage, [turn({ afterSeq: 10 })]).get("evt_turn")).toEqual({
+  expect(scanTurnRuleUse(storage, [turn({ afterSeq: 10 })], observable).get("evt_turn")).toEqual({
     deliveredRuleIds: [rule("b")],
     observedRuleIds: [],
     appliedRuleIds: [],
     unsettledDeliveries: 1,
+    unobservableDeliveries: 0,
   });
 });
 
@@ -118,9 +144,10 @@ it("counts no launch rules, which no turn's hook sent and no transcript shows", 
     delivered(12, 12, "call", { trigger: "tool_call", loadedRuleIds: [rule("b")] }),
     observed(13, "call", [rule("b")]),
   ]);
-  expect(scanTurnRuleUse(storage, [turn()]).get("evt_turn")).toMatchObject({
+  expect(scanTurnRuleUse(storage, [turn()], observable).get("evt_turn")).toMatchObject({
     deliveredRuleIds: [rule("b")],
     unsettledDeliveries: 0,
+    unobservableDeliveries: 0,
   });
 });
 
@@ -140,6 +167,23 @@ it.each([
     counted: ["a"],
   },
   {
+    name: "twice after a held Stop, with a call of the turn after both",
+    events: [
+      delivered(11, 16, "start", start),
+      delivered(12, 17, "again", { ...start, loadedRuleIds: [rule("c")] }),
+      delivered(13, 18, "call", call),
+    ],
+    counted: ["a", "b", "c"],
+  },
+  {
+    name: "after a held Stop, with a call that carried no rule in full after it",
+    events: [
+      delivered(11, 16, "start", start),
+      delivered(12, 17, "call", { trigger: "tool_call" }),
+    ],
+    counted: ["a"],
+  },
+  {
     name: "after the turn's last call",
     events: [delivered(11, 16, "call", call), delivered(12, 17, "start", start)],
     counted: ["b"],
@@ -150,7 +194,7 @@ it.each([
     counted: [],
   },
 ])("places a session start $name", ({ events, counted }) => {
-  const found = scanTurnRuleUse(store(events).storage, [turn()]).get("evt_turn")!;
+  const found = scanTurnRuleUse(store(events).storage, [turn()], observable).get("evt_turn")!;
   expect(found.deliveredRuleIds).toEqual(counted.map(rule));
   expect(found.unsettledDeliveries).toBe(counted.length);
 });
@@ -160,7 +204,9 @@ it("runs to the newest record when no prompt followed", () => {
     delivered(11, 10, "at-prompt", { loadedRuleIds: [rule("a")] }),
     acknowledged(12, 58, [rule("a")]),
   ]);
-  expect(scanTurnRuleUse(storage, [turn({ before: null })]).get("evt_turn")).toMatchObject({
+  expect(
+    scanTurnRuleUse(storage, [turn({ before: null })], observable).get("evt_turn"),
+  ).toMatchObject({
     deliveredRuleIds: [rule("a")],
     appliedRuleIds: [rule("a")],
   });
@@ -173,10 +219,14 @@ it("keeps two turns of one session apart and starts at the earlier prompt", () =
     delivered(10, 10, "between", { loadedRuleIds: [rule("c")] }),
     delivered(11, 11, "second", { loadedRuleIds: [rule("b")] }),
   ]);
-  const found = scanTurnRuleUse(storage, [
-    turn({ contextEventId: "evt_second" }),
-    turn({ contextEventId: "evt_first", afterSeq: 5, from: minute(0), before: minute(5) }),
-  ]);
+  const found = scanTurnRuleUse(
+    storage,
+    [
+      turn({ contextEventId: "evt_second" }),
+      turn({ contextEventId: "evt_first", afterSeq: 5, from: minute(0), before: minute(5) }),
+    ],
+    observable,
+  );
   expect(found.get("evt_first")!.deliveredRuleIds).toEqual([rule("a")]);
   expect(found.get("evt_second")!.deliveredRuleIds).toEqual([rule("b")]);
   expect(reads).toEqual([5]);
@@ -190,9 +240,11 @@ it("reads on past a full page, and reads nothing for no turn", () => {
     ...filler,
     delivered(1011, 12, "late", { loadedRuleIds: [rule("a")] }),
   ]);
-  expect(scanTurnRuleUse(storage, [turn()]).get("evt_turn")!.deliveredRuleIds).toEqual([rule("a")]);
+  expect(scanTurnRuleUse(storage, [turn()], observable).get("evt_turn")!.deliveredRuleIds).toEqual([
+    rule("a"),
+  ]);
   expect(reads).toEqual([10, 1010]);
   reads.length = 0;
-  expect(scanTurnRuleUse(storage, [])).toEqual(new Map());
+  expect(scanTurnRuleUse(storage, [], observable)).toEqual(new Map());
   expect(reads).toEqual([]);
 });

@@ -13,7 +13,9 @@ use crate::session::Range;
 
 impl<D: StreamDecoder> Native<D> {
     /// Answers a range: stored items come from the index thread and the open item from memory.
-    /// The answer waits on its own task, so the actor keeps serving the stream meanwhile.
+    /// The answer waits on its own task, so the actor keeps serving the stream meanwhile, and
+    /// changes made after this read can reach the client first. The page names the sequence it was
+    /// read at to a client that asked, which tells them from the changes the page holds.
     pub(super) fn range(&mut self, range: Range) {
         let session = self.fanout.session().clone();
         let Ok(page) = page(
@@ -45,6 +47,7 @@ impl<D: StreamDecoder> Native<D> {
             },
             None => None,
         };
+        let through = range.with_sequence.then(|| self.fanout.sequence());
         let records = self.index.read(page.start, page.end);
         tokio::spawn(async move {
             let items = records.await.ok().flatten().and_then(|records| {
@@ -60,8 +63,8 @@ impl<D: StreamDecoder> Native<D> {
                     &range.request,
                     &session,
                     items,
-                    page.has_earlier,
-                    page.has_later,
+                    (page.has_earlier, page.has_later),
+                    through,
                 ),
                 None => messages::failed(
                     &range.request,

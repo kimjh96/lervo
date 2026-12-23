@@ -20,6 +20,7 @@ export interface TerminalRuleUseRecords {
   observedRuleIds: string[];
   appliedRuleIds: string[];
   unsettledDeliveries: number;
+  unobservableDeliveries: number;
 }
 
 /** Reads the records of `windows` by context event ID, or null when the store does not read. */
@@ -88,7 +89,12 @@ function rulesUse(records: TerminalRuleUseRecords): RulesUse {
         ? { status: "unknown", reason: "no_rule_delivery" }
         : {
             status: "unknown",
-            reason: records.unsettledDeliveries > 0 ? "not_observed_yet" : "transcript_unmatched",
+            reason:
+              records.unsettledDeliveries > 0
+                ? "not_observed_yet"
+                : records.unobservableDeliveries > 0
+                  ? "delivery_not_observable"
+                  : "transcript_unmatched",
             unobservedRuleIds,
           };
   return {

@@ -44,6 +44,8 @@ pub(crate) struct Range {
     pub anchor: Option<String>,
     pub direction: Direction,
     pub limit: u64,
+    /// Whether the client asked for the page's sequence, which an older client cannot read.
+    pub with_sequence: bool,
     pub reply: Reply,
 }
 

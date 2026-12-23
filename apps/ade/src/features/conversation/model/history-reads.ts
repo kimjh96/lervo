@@ -7,14 +7,12 @@ import type { ConversationPageMessage } from "@lervo/session-host-contract";
 
 import { failureCode } from "../../../ports";
 import { earlierRetryable, shownEarlierFailure } from "./earlier-failure";
+import type { PageSide } from "./page-reader";
 import { type ConversationStoreHold, useConversationStore } from "./store";
 import { applyPage, emptyWindow } from "./window";
 
 /** Reads one page of the session shown: the newest, or the one before or after an item. */
-export type ReadPage = (
-  side: "latest" | "before" | "after",
-  anchor?: string,
-) => Promise<ConversationPageMessage>;
+export type ReadPage = (side: PageSide, anchor?: string) => Promise<ConversationPageMessage>;
 
 /**
  * Loads the page before the window's first item. A read that failed is not sent again by

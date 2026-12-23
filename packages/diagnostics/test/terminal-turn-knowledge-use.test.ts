@@ -23,6 +23,7 @@ const nothing: TerminalRuleUseRecords = {
   observedRuleIds: [],
   appliedRuleIds: [],
   unsettledDeliveries: 0,
+  unobservableDeliveries: 0,
 };
 
 afterEach(async () => {
@@ -145,12 +146,13 @@ describe("a turn's rules", () => {
   });
 
   it.each([
-    ["not_observed_yet", 1],
-    ["transcript_unmatched", 0],
-  ])("delivered but not seen are %s, never injected", async (reason, unsettledDeliveries) => {
+    ["not_observed_yet", { unsettledDeliveries: 1, unobservableDeliveries: 1 }],
+    ["delivery_not_observable", { unobservableDeliveries: 1 }],
+    ["transcript_unmatched", {}],
+  ])("delivered but not seen are %s, never injected", async (reason, deliveries) => {
     const use = await knowledgeUse(
       [link(4)],
-      recorded({ deliveredRuleIds: [rule("a")], unsettledDeliveries }),
+      recorded({ deliveredRuleIds: [rule("a")], ...deliveries }),
     );
     expect(use!.rules.injected).toEqual({ ...unknown(reason), unobservedRuleIds: [rule("a")] });
   });

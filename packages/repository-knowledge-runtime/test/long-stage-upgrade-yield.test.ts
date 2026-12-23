@@ -190,7 +190,7 @@ describe("freshness preparation for a waiting upgrade (ADR-0832)", () => {
         executable: f.executable,
         admissionDirectory: f.admissionDirectory,
         yieldToUpgrade: async () => stage.freshnessScans > 0,
-        // Convergence stops after its first stage; the test is about the stage after it.
+        // Convergence gives way before it repeats its first stage; the test is about the stage after it.
         shouldYield: async () => true,
       });
       expect(result).toEqual({ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" });

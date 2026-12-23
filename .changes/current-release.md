@@ -1,15 +1,15 @@
-<!-- lervo-release package="@lervo/cli" version="0.105.5" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.105.6" schema="1" -->
 
 ## What's changed
 
-- A slow Git in one repository's background knowledge check no longer holds up the other repositories the knowledge host serves: the change fence and discovery wait for Git without stopping the process.
-- A turn that ends without a Stop hook, such as an interrupted one, now gets the same check for changed code no canonical document names, and its session is asked to name it.
-- Background knowledge convergence runs several stages in one turn: its 30 seconds start at the first stage, and clearing a superseded request no longer takes the turn.
-- Check every document whose code changed since the last check, even when main moved in between, and show one meaning of stale documents.
-- Judge repeated corrections over the same 24 hours before and after, and keep why a result was sent back with lervo work return --reason as its worker's lesson.
-- Keep build output, dependencies, and caches that tools can make again within 10 GiB in the worktrees agents rest in, whatever the language, and leave worktrees in use and every other file alone.
-- Keep conversations listed when the launch-record file is damaged: every record that still reads is taken back, the damaged file is kept (at most 8), and an attention item names it.
-- Knowledge lint no longer fails because a document was deleted after the last knowledge refresh; it reports the leftover concept as due for refresh and still fails when a stage loses a document.
-- Knowledge resident failure lines and host cycle lines state the Mac's load average and how many cycles were running and waiting, so a slow Git can be compared with load.
-- Record the form of every owner rule a knowledge delivery carried and the kind of call it answered, and show in the rule reports whether a rule had arrived whole before the act.
-- Rules about one surface get their scope: a derivation stays confident when only a further area is in doubt, judges each clause on its own, and adds the areas its check names as missed.
+- A commit is checked for the documents it affects without waiting for another process that writes the Lervo store, and finding a checkout no longer rereads every removed conversation workspace.
+- A commit's document check reads only the part of the relation web its paths touch, names the step that ran out of time, and clears a commit's miss once the turn end covers it.
+- A shell command that only reads is no longer held for the rules for editing. Lervo reads from the checkout which files a command wrote, brings the rules for them afterwards, and holds a commit until they have arrived.
+- Answer attention.read with what only a person can solve, so the application can show it
+- Before an automatic rollback, the host follower asks the previous CLI whether it reads every repository; if not, the failed release stays active and the status names the repositories and the next step.
+- Check document freshness for a turn that moves to another worktree, in the checkout it began in and the one it ends in, instead of recording the turn as unchecked.
+- Creating or claiming an assignment waits up to 3 seconds for a workforce lock another writer holds, instead of ending workforce_busy after eight quick tries.
+- Keep an answer Git or another process already gave when Lervo was blocked past that call's time limit, instead of reading it as empty
+- Keep the record of a commit Lervo could not check when one command switches branches and commits, in repositories without Lervo's commit hook.
+- Repository health no longer reports a lasting freshness gap for commit and turn-end document checks missed more than a day ago; it still counts them, keeps the gap for ranges no later check covers, and says when the last resident check could not finish
+- When an agent makes a work record wait for another record after a time or program wait it handed Lervo has ended, Lervo no longer calls the agent for the old end.

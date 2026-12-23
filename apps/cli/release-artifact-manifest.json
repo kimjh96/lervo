@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.105.5",
+    "version": "0.105.6",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -50,6 +50,7 @@
       "@lervo/agent-organization@0.1.0",
       "@lervo/agent-workforce@0.1.0",
       "@lervo/application-contract@0.1.0",
+      "@lervo/bounded-process@0.1.0",
       "@lervo/capabilities@0.1.0",
       "@lervo/cas@0.1.0",
       "@lervo/context-coverage@0.1.0",
@@ -140,7 +141,7 @@
     "externalImports": [
       "@anthropic-ai/claude-agent-sdk"
     ],
-    "bundleDigest": "sha256:f143089ab11f70ab9f65b8e76ff04a63ec95ef2e18a16536b22e8e07dbb4bf90"
+    "bundleDigest": "sha256:6f85603c2cb12e41d874408312dad83caea88a6e198612601278d94b12b616a1"
   },
   "archive": {
     "rootFiles": [
@@ -1354,13 +1355,13 @@
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 14768248,
-        "sha256": "sha256:f822b4a5a3f5a54491cf922443e2b36f5aa1e66961edeed20856a0664d74952e"
+        "size": 14830856,
+        "sha256": "sha256:fc244662e7e5938a9c74e69554e0c853d8c1b020c375dcd4cfd7330a4596d197"
       },
       {
         "path": "dist/repository-runtime.json",
         "size": 48340,
-        "sha256": "sha256:b56de4181d4c91df0dc6dd33e4343250bbe947be9691c2b4b8e3bb9798e06991"
+        "sha256": "sha256:3fbc3d243519c3ef7353d18d34a2db9082ff3509301757d46997b16e71c0a1b4"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
@@ -1369,12 +1370,12 @@
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 2507454,
-        "sha256": "sha256:3c9078c856273adac349ab047bb8a3d18425b23e8a5c1dea2a574d9923a66db5"
+        "size": 2526661,
+        "sha256": "sha256:e3b6e79b2960ceb8c9d234a57550c3e537265304977419ac0cf01acc2371cdf6"
       }
     ],
     "fileCount": 246,
-    "contentDigest": "sha256:94fcfcb3a7d92424037b0e09b60f26840876be921fc8c7a79f8cc63dcbe99949"
+    "contentDigest": "sha256:bb88cfb30d309c7e767198df578f470bcb5b0dea765ab5d0940e1ffbb9424cac"
   },
   "dependencies": {
     "portable": [
@@ -1487,5 +1488,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:44c6e16f6e26d6f6eea49569037a9bdb232dcae0133aab46851380d8823f212a"
+  "artifactDigest": "sha256:b66152ef80b831461b236f86fc5746dfa86355f9647c96a8d04676567c6d5db4"
 }

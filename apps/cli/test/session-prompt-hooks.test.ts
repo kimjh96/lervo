@@ -19,6 +19,7 @@ import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js"
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
 import { noLongerApplies, retiredNotice } from "../src/terminal-launch-carried-rules.js";
 import { loadRepositoryRuleSet } from "../src/terminal-repository-rule-set.js";
+import { listPendingKnowledgeObservations } from "../src/terminal-knowledge-pending-observations.js";
 import { answerRulePart, withoutLaunchCarried } from "../src/terminal-rule-part-hook.js";
 import { repository, required, storeEvents } from "./knowledge-delivery-fixture.js";
 import { FakeForge, git, ruleId, rulePath, storeRepository } from "./knowledge-store-fixture.js";
@@ -53,7 +54,13 @@ async function launch(
   });
 }
 
-function deliver(root: string, session: string, environment: NodeJS.ProcessEnv, at: string) {
+function deliver(
+  root: string,
+  session: string,
+  environment: NodeJS.ProcessEnv,
+  at: string,
+  transcriptPath?: string,
+) {
   return deliverTerminalKnowledge({
     evidenceRoot: root,
     executionRoot: root,
@@ -66,6 +73,7 @@ function deliver(root: string, session: string, environment: NodeJS.ProcessEnv, 
     deadlineMs: Number.POSITIVE_INFINITY,
     now: new Date(),
     environment,
+    ...(transcriptPath === undefined ? {} : { transcriptPath }),
   });
 }
 
@@ -154,6 +162,24 @@ describe("hooks of a launch that carried the session block (ADR-0728)", () => {
     expect(recorded).not.toContainEqual(
       expect.objectContaining({ trigger: "session_start", loadedRuleIds: [required] }),
     );
+  });
+
+  it("wait for no transcript to show what the system prompt carried (ADR-0900)", async () => {
+    const root = await repository(23);
+    const transcriptPath = join(root, "session.jsonl");
+    await writeFile(transcriptPath, "");
+    const hash = await carriedHash(root, required);
+    await launch(root, "session-carried", [{ ruleId: required, contentHash: hash }]);
+    await deliver(root, "session-carried", launched, "tool-1", transcriptPath);
+    await deliver(root, "session-sent", {}, "tool-2", transcriptPath);
+    const { waiting } = await listPendingKnowledgeObservations(root);
+    const waitsFor = (session: string) =>
+      waiting
+        .filter((item) => item.providerSessionId === session)
+        .flatMap((item) => item.pending.rules.map((rule) => rule.ruleId));
+    expect(waitsFor("session-carried")).not.toContain(required);
+    // The same rule sent by the hook itself does wait.
+    expect(waitsFor("session-sent")).toContain(required);
   });
 
   it("tell a rule whose file is gone once, then name it in one line", async () => {
