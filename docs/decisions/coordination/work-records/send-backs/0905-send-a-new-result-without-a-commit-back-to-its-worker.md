@@ -26,7 +26,7 @@ We read every work record change in the `lervo` project's event store on 2026-12
 
 - Sending back takes the result off the record. A result on it was therefore given since, and no text needs to be compared.
 - The bound is `SEND_BACKS_WITHOUT_A_COMMIT` in `packages/repository-knowledge/src/work-record-answers.ts`. Lervo cannot tell whether a new finding is better than the last, so the bound is what ends a loop.
-- A problem the worker reports with a reason (`lervo work done --problem`) is also a result without a commit. It comes back up to three times too, and counts toward the same bound.
+- A problem reported with a reason and without a commit (`lervo work done --problem` with no `--commit`) is also a result without a commit. It comes back up to three times too, and counts toward the same bound.
 - A new commit starts the count again, as it already did.
 
 **Everything else in rule 2 stays.** A second send-back goes up at once when no result was given since the first, or when the result names a commit that is not new. A sender whose send-back went up to the owner is still refused with `work_with_owner`.
