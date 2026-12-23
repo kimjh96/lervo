@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { lstat, rename, rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { inspectEventWriterCoordinate } from "@lervo/project";
 
 import { EVENT_WRITER_BACKUP_DIRECTORY } from "./event-writer-activation-backup.js";
 import {
+  EVENT_WRITER_BACKUP_DATABASE,
   eventWriterBackupRoot,
   readEventWriterBackupInventory,
 } from "./event-writer-backup-inventory.js";
@@ -16,11 +17,12 @@ import {
 } from "./event-writer-backup-retention-policy.js";
 
 export interface EventWriterBackupRetentionCandidate {
-  /** Directory name under `.lervo/data/event-writer-backups`. */
+  /** Path under `.lervo/data/event-writer-backups`: a directory, or the rollback point's copy. */
   name: string;
+  kind: "superseded" | "interrupted_removal" | "database_copy";
   identity: string;
   bytes: number;
-  /** Null for a directory an interrupted removal left behind. */
+  /** Set only for `superseded`. */
   supersededAt: string | null;
 }
 
@@ -37,7 +39,7 @@ export interface EventWriterBackupRetentionPlan {
     | "event_writer_backup_retention_failed"
     | "owner_hold";
   selectedSchemaVersion: number | null;
-  /** Repository-relative directory of the selected version's backup, which always stays. */
+  /** Repository-relative directory of the selected version's backup; its coordinate always stays. */
   rollbackPoint: string | null;
   candidates: EventWriterBackupRetentionCandidate[];
   retained: RetainedEventWriterBackup[];
@@ -116,14 +118,30 @@ export async function planEventWriterBackupRetention(
     now: ports.now(),
   });
   if (decision.kind === "keep_all") return keepAll(decision.reason, selected);
+  const copy = decision.rollbackPoint?.databaseCopy ?? null;
   const candidates: EventWriterBackupRetentionCandidate[] = [
-    ...inventory.retired.map((item) => ({ ...item, supersededAt: null })),
+    ...inventory.retired.map((item) => ({
+      ...item,
+      kind: "interrupted_removal" as const,
+      supersededAt: null,
+    })),
     ...decision.retiring.map(({ entry, supersededAt }) => ({
       name: entry.name,
+      kind: "superseded" as const,
       identity: entry.identity,
       bytes: entry.bytes,
       supersededAt,
     })),
+    ...(decision.rollbackPoint === null || copy === null
+      ? []
+      : [
+          {
+            name: `${decision.rollbackPoint.name}/${EVENT_WRITER_BACKUP_DATABASE}`,
+            kind: "database_copy" as const,
+            ...copy,
+            supersededAt: null,
+          },
+        ]),
   ];
   return {
     disposition: candidates.length ? "safe_apply" : "current",
@@ -134,7 +152,7 @@ export async function planEventWriterBackupRetention(
     rollbackPoint:
       decision.rollbackPoint === null
         ? null
-        : `${EVENT_WRITER_BACKUP_DIRECTORY}/${decision.rollbackPoint}`,
+        : `${EVENT_WRITER_BACKUP_DIRECTORY}/${decision.rollbackPoint.name}`,
     candidates,
     retained: decision.retained,
     reclaimableBytes: candidates.reduce((sum, item) => sum + item.bytes, 0),
@@ -146,8 +164,9 @@ export async function planEventWriterBackupRetention(
  * Removes only the approved candidates that a fresh plan still names with the same identity. A
  * candidate is renamed aside before its files go, so an interrupted removal leaves a
  * `.retired-*` directory the next pass removes instead of a damaged `schema-<n>`. `rm` unlinks a
- * link it meets and never follows it. A failed removal stops the apply and is returned, never
- * thrown: retention is housekeeping and must not fail the upgrade.
+ * link it meets and never follows it. The rollback point's database copy is one file, so it is
+ * unlinked in place and the small files beside it stay. A failed removal stops the apply and is
+ * returned, never thrown: retention is housekeeping and must not fail the upgrade.
  */
 export async function applyEventWriterBackupRetention(
   repositoryRoot: string,
@@ -190,6 +209,14 @@ async function removeConfirmedCandidate(
   if ((await eventWriterBackupRoot(repositoryRoot)) !== "directory") return null;
   const directory = resolve(repositoryRoot, EVENT_WRITER_BACKUP_DIRECTORY);
   const path = resolve(directory, item.name);
+  if (confirmed.kind === "database_copy") {
+    const parent = await lstat(dirname(path));
+    const file = await lstat(path);
+    if (!parent.isDirectory() || !file.isFile() || `${file.dev}:${file.ino}` !== item.identity)
+      return null;
+    await rm(path);
+    return confirmed.bytes;
+  }
   const info = await lstat(path).catch(() => null);
   if (
     info === null ||
