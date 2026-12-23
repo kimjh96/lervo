@@ -1,4 +1,4 @@
-import { constants, chmodSync, closeSync, lstatSync, openSync, rmSync } from "node:fs";
+import { constants, chmodSync, closeSync, openSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 
 import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
@@ -9,58 +9,25 @@ import type {
   DocumentLifecycleState,
 } from "./document-lifecycle-model.js";
 import {
-  type RelationDocument,
-  type RelationEdge,
-  type RelationEdgeKind,
-  type RelationEdgeStrength,
-  type RelationLineageKind,
-  type RelationLineageRecord,
-} from "./relation-web-model.js";
+  optionalText,
+  relationDocumentsOf,
+  relationLineageOf,
+  relationPackageOf,
+  rows,
+  text,
+} from "./relation-web-store-rows.js";
+import {
+  readStoredRelationWeb,
+  RELATION_WEB_SCHEMA_VERSION,
+  relationWebIndexes,
+  relationWebTables,
+  storedRevision,
+  storedVersion,
+} from "./relation-web-store-schema.js";
 import { assembleRelationWeb, type RelationWeb } from "./relation-web.js";
 
 /** Repository-relative location of the private, rebuildable relation web (ADR-0562). */
 export const RELATION_WEB_STATE_PATH = ".lervo/state/relation-web.sqlite";
-
-/**
- * Bumped when a table changes; a different stored version is discarded and rebuilt. Version 2 adds
- * the document lifecycle table, which is rebuilt from the lifecycle record and the web.
- */
-const SCHEMA_VERSION = 2;
-
-const schema = [
-  "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)",
-  "CREATE TABLE documents(path TEXT PRIMARY KEY, content_hash TEXT NOT NULL, extractor_version INTEGER NOT NULL, observed_revision TEXT, adr TEXT, status TEXT, truncated INTEGER NOT NULL, role TEXT NOT NULL, historical INTEGER NOT NULL)",
-  "CREATE TABLE edges(source_document TEXT NOT NULL, kind TEXT NOT NULL, from_node TEXT NOT NULL, to_node TEXT NOT NULL, line INTEGER NOT NULL, strength TEXT NOT NULL, extractor_version INTEGER NOT NULL, observed_revision TEXT, part TEXT)",
-  "CREATE INDEX edges_by_source ON edges(source_document)",
-  "CREATE INDEX edges_by_target ON edges(to_node)",
-  "CREATE TABLE tracked_files(path TEXT PRIMARY KEY)",
-  "CREATE TABLE packages(name TEXT PRIMARY KEY, directory TEXT NOT NULL)",
-  "CREATE TABLE commands(name TEXT PRIMARY KEY)",
-  "CREATE TABLE lineage(kind TEXT NOT NULL, from_path TEXT NOT NULL, to_path TEXT, record TEXT NOT NULL)",
-  "CREATE TABLE lifecycle(path TEXT PRIMARY KEY, state TEXT NOT NULL, reasons TEXT NOT NULL, assessed_revision TEXT, verified_revision TEXT, superseded_parts TEXT NOT NULL)",
-];
-
-type Row = Record<string, unknown>;
-
-function text(row: Row, key: string): string {
-  const value = row[key];
-  if (typeof value !== "string") throw new Error(`relation web column ${key} is not text`);
-  return value;
-}
-
-function optionalText(row: Row, key: string): string | null {
-  return row[key] === null ? null : text(row, key);
-}
-
-function integer(row: Row, key: string): number {
-  const value = Number(row[key]);
-  if (!Number.isSafeInteger(value)) throw new Error(`relation web column ${key} is not integer`);
-  return value;
-}
-
-function rows(database: DatabaseSync, sql: string): Row[] {
-  return database.prepare(sql).all() as Row[];
-}
 
 function removeStore(path: string): void {
   for (const suffix of ["", "-journal", "-wal", "-shm"])
@@ -78,91 +45,26 @@ function openStore(path: string): DatabaseSync {
   return openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
 }
 
-function storedVersion(database: DatabaseSync): number {
-  return integer(database.prepare("PRAGMA user_version").get() as Row, "user_version");
-}
-
-function readDocuments(database: DatabaseSync): RelationDocument[] {
-  const edges = new Map<string, RelationEdge[]>();
-  for (const row of rows(database, "SELECT * FROM edges ORDER BY rowid")) {
-    const source = text(row, "source_document");
-    const part = optionalText(row, "part");
-    const edge: RelationEdge = {
-      kind: text(row, "kind") as RelationEdgeKind,
-      from: text(row, "from_node"),
-      to: text(row, "to_node"),
-      evidence: {
-        extractorVersion: integer(row, "extractor_version"),
-        sourceDocument: source,
-        line: integer(row, "line"),
-        strength: text(row, "strength") as RelationEdgeStrength,
-        observedRevision: optionalText(row, "observed_revision"),
-      },
-      ...(part === null ? {} : { part }),
-    };
-    edges.set(source, [...(edges.get(source) ?? []), edge]);
-  }
-  return rows(database, "SELECT * FROM documents").map((row) => ({
-    path: text(row, "path"),
-    contentHash: text(row, "content_hash"),
-    extractorVersion: integer(row, "extractor_version"),
-    observedRevision: optionalText(row, "observed_revision"),
-    adr: optionalText(row, "adr"),
-    status: optionalText(row, "status"),
-    truncated: integer(row, "truncated") === 1,
-    role: text(row, "role"),
-    historical: integer(row, "historical") === 1,
-    edges: edges.get(text(row, "path")) ?? [],
-  }));
-}
-
 /**
  * Reads the stored web. A missing, unreadable, or differently versioned store is null, so the
  * caller extracts every document again; the store holds nothing that cannot be rebuilt.
  */
 export function readRelationWebStore(path: string): RelationWeb | null {
-  try {
-    if (!lstatSync(path).isFile()) return null;
-  } catch {
-    return null;
-  }
-  let database: DatabaseSync | undefined;
-  try {
-    database = openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS, readOnly: true });
-    if (storedVersion(database) !== SCHEMA_VERSION) return null;
-    const meta = new Map(
-      rows(database, "SELECT key, value FROM meta").map((row) => [
-        text(row, "key"),
-        text(row, "value"),
-      ]),
-    );
-    const revision = meta.get("observedRevision");
-    return assembleRelationWeb({
-      documents: readDocuments(database),
+  return readStoredRelationWeb(path, (database) =>
+    assembleRelationWeb({
+      documents: relationDocumentsOf(
+        rows(database, "SELECT * FROM documents"),
+        rows(database, "SELECT * FROM edges ORDER BY rowid"),
+      ),
       trackedFiles: rows(database, "SELECT path FROM tracked_files").map((row) =>
         text(row, "path"),
       ),
-      packages: rows(database, "SELECT name, directory FROM packages").map((row) => ({
-        name: text(row, "name"),
-        directory: text(row, "directory"),
-      })),
+      packages: rows(database, "SELECT name, directory FROM packages").map(relationPackageOf),
       commands: rows(database, "SELECT name FROM commands").map((row) => text(row, "name")),
-      lineage: rows(database, "SELECT * FROM lineage").map((row): RelationLineageRecord => {
-        const to = optionalText(row, "to_path");
-        return {
-          kind: text(row, "kind") as RelationLineageKind,
-          from: text(row, "from_path"),
-          record: text(row, "record"),
-          ...(to === null ? {} : { to }),
-        };
-      }),
-      observedRevision: revision === undefined || revision === "" ? null : revision,
-    });
-  } catch {
-    return null;
-  } finally {
-    database?.close();
-  }
+      lineage: rows(database, "SELECT * FROM lineage").map(relationLineageOf),
+      observedRevision: storedRevision(database),
+    }),
+  );
 }
 
 function insertWeb(database: DatabaseSync, web: RelationWeb, builtAt: string): void {
@@ -209,24 +111,18 @@ function insertWeb(database: DatabaseSync, web: RelationWeb, builtAt: string): v
 
 /** The stored document lifecycle rows, or an empty list when the store is missing or other. */
 export function readRelationWebLifecycle(path: string): DocumentLifecycleEntry[] {
-  let database: DatabaseSync | undefined;
-  try {
-    if (!lstatSync(path).isFile()) return [];
-    database = openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS, readOnly: true });
-    if (storedVersion(database) !== SCHEMA_VERSION) return [];
-    return rows(database, "SELECT * FROM lifecycle ORDER BY path").map((row) => ({
-      path: text(row, "path"),
-      state: text(row, "state") as DocumentLifecycleState,
-      reasons: JSON.parse(text(row, "reasons")) as DocumentLifecycleEvidence[],
-      assessedRevision: optionalText(row, "assessed_revision"),
-      verifiedRevision: optionalText(row, "verified_revision"),
-      supersededParts: JSON.parse(text(row, "superseded_parts")) as string[],
-    }));
-  } catch {
-    return [];
-  } finally {
-    database?.close();
-  }
+  return (
+    readStoredRelationWeb(path, (database) =>
+      rows(database, "SELECT * FROM lifecycle ORDER BY path").map((row) => ({
+        path: text(row, "path"),
+        state: text(row, "state") as DocumentLifecycleState,
+        reasons: JSON.parse(text(row, "reasons")) as DocumentLifecycleEvidence[],
+        assessedRevision: optionalText(row, "assessed_revision"),
+        verifiedRevision: optionalText(row, "verified_revision"),
+        supersededParts: JSON.parse(text(row, "superseded_parts")) as string[],
+      })),
+    ) ?? []
+  );
 }
 
 function writeLifecycle(
@@ -270,7 +166,8 @@ export function writeRelationWebStore(
   try {
     database = openStore(path);
     const version = storedVersion(database);
-    if (version !== 0 && version !== SCHEMA_VERSION) throw new Error("other schema version");
+    if (version !== 0 && version !== RELATION_WEB_SCHEMA_VERSION)
+      throw new Error("other schema version");
   } catch {
     database?.close();
     removeStore(path);
@@ -279,9 +176,9 @@ export function writeRelationWebStore(
   try {
     database.exec("BEGIN IMMEDIATE");
     try {
-      if (storedVersion(database) !== SCHEMA_VERSION) {
-        for (const statement of schema) database.exec(statement);
-        database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+      if (storedVersion(database) !== RELATION_WEB_SCHEMA_VERSION) {
+        for (const statement of relationWebTables) database.exec(statement);
+        database.exec(`PRAGMA user_version = ${RELATION_WEB_SCHEMA_VERSION}`);
       } else
         for (const table of [
           "meta",
@@ -293,6 +190,7 @@ export function writeRelationWebStore(
           "lineage",
         ])
           database.exec(`DELETE FROM ${table}`);
+      for (const statement of relationWebIndexes) database.exec(statement);
       insertWeb(database, web, builtAt);
       writeLifecycle(database, web, lifecycle);
       database.exec("COMMIT");

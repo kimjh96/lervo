@@ -13,10 +13,8 @@ import {
   recordResidentDocumentFreshnessSuspicions,
   type ResidentFreshnessCheck,
 } from "./document-freshness-resident-check.js";
-import {
-  readDocumentFreshnessSuspicionStore,
-  readDocumentFreshnessUncheckedStore,
-} from "./document-freshness-suspicion-store.js";
+import { readDocumentFreshnessSuspicionStore } from "./document-freshness-suspicion-store.js";
+import { readDocumentFreshnessUncheckedStore } from "./document-freshness-unchecked-store.js";
 import { sha256 } from "./integrity.js";
 
 /**
@@ -55,6 +53,13 @@ export interface DocumentFreshnessQueueHealth {
   droppedSetCount: number;
   /** Changes a gate or the resident could not check, kept for the turn end or the resident. */
   uncheckedCount: number;
+  /** When the newest kept unchecked change was missed; null when none is kept. */
+  lastUncheckedAt: string | null;
+  /**
+   * How many of them are ranges of the resident. The resident is the last check, so one it did not
+   * clear waits for its retry or, when its start is lost, is never checked.
+   */
+  residentUncheckedCount: number;
   /** Unchecked changes dropped past the bound since the store began; none is dropped silently. */
   droppedUncheckedCount: number;
 }
@@ -99,6 +104,14 @@ export async function queuedLivingSuspicions(
       resident,
       droppedSetCount: store.droppedSetCount,
       uncheckedCount: unchecked.changes.length,
+      lastUncheckedAt:
+        unchecked.changes
+          .map((change) => change.occurredAt)
+          .sort()
+          .at(-1) ?? null,
+      residentUncheckedCount: unchecked.changes.filter(
+        (change) => change.enforcementPoint === "resident",
+      ).length,
       droppedUncheckedCount: unchecked.droppedCount,
     },
   };

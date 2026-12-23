@@ -2,7 +2,6 @@
 // from the calling session's open-turn marker, so the confirmation answers the suspicions the
 // declaration finds before any `Stop` records them.
 import { openProjectStorage } from "@lervo/project-storage";
-import type { DocumentFreshnessConfirmationTurn } from "@lervo/repository-knowledge";
 
 import { freshnessConfirmationTurn } from "./terminal-freshness-turn-end.js";
 import { queryOpenTerminalTurn } from "./terminal-open-turns.js";
@@ -42,9 +41,7 @@ export async function confirmationTurnOf(
   roots: { evidenceRoot: string; executionRoot: string },
   environment: NodeJS.ProcessEnv,
   now: Date,
-): Promise<
-  DocumentFreshnessConfirmationTurn | "store_unavailable" | "deadline_exceeded" | undefined
-> {
+): Promise<Exclude<Awaited<ReturnType<typeof freshnessConfirmationTurn>>, null> | undefined> {
   const prepared = await preparedTurnOf(roots.evidenceRoot, environment, now);
   if (prepared === null) return undefined;
   const turn = await freshnessConfirmationTurn({

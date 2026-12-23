@@ -5,6 +5,7 @@
 import { promisify } from "node:util";
 
 import { execFile } from "@lervo/bounded-process";
+import { repositorySnapshotGitHead } from "@lervo/orchestrator";
 import {
   checkDocumentFreshnessAtCommit,
   documentFreshnessUncheckedNotice,
@@ -65,9 +66,9 @@ export async function commitPaths(
  * The commit's freshness notice, or null when the commit makes no living document suspect. A
  * check that cannot run, including a path list Git could not produce, says so in one line and is
  * recorded as unchecked; it never reads as passed. With `until`, an instant on the `performance.now()`
- * clock, the path list and the check share the time left before it, and a check with none left is
- * recorded as `deadline_exceeded` before it reads anything, so a caller stopped at that instant
- * has its miss on record.
+ * clock, the path list, any HEAD read beside it, and the check share the time left before it, and a
+ * check with none left is recorded as `deadline_exceeded` before it reads anything, so a caller
+ * stopped at that instant has its miss on record.
  */
 export async function freshnessNoticeAtCommit(input: {
   workingDirectory: string;
@@ -93,16 +94,27 @@ export async function freshnessNoticeAtCommit(input: {
     const left = () => (input.until ?? Number.POSITIVE_INFINITY) - performance.now();
     // `execFile` refuses a timeout that is not a whole number, and `left()` rarely is one.
     const listing = Math.floor(Math.min(COMMIT_PATHS_TIMEOUT_MS, left()));
-    const paths =
+    // Only Git's own hook runs where the commit starts. Before a command, HEAD says nothing about
+    // it: the command may switch branches first. A miss without a start is kept, never cleared.
+    const readStart = async () =>
+      scope === "staged"
+        ? repositorySnapshotGitHead(executionRoot, performance.now() + listing)
+        : undefined;
+    const [paths, startRevision] =
       listing <= 0
-        ? null
-        : await (input.listPaths ?? commitPaths)(executionRoot, scope, listing).catch(() => null);
+        ? [null, undefined]
+        : await Promise.all([
+            (input.listPaths ?? commitPaths)(executionRoot, scope, listing).catch(() => null),
+            readStart().catch(() => undefined),
+          ]);
     const checked = await checkDocumentFreshnessAtCommit({
       root: executionRoot,
       stateRoot: evidenceRoot,
       stagedPaths: paths,
+      startRevision,
       now: input.now,
       deadlineMs: Math.min(DOCUMENT_FRESHNESS_COMMIT_GATE_MS, left()),
+      callerStep: listing <= 0 ? "before_check" : "staged_paths",
     });
     if (checked.notice === null || scope === "staged" || checked.status === "unchecked")
       return checked.notice;

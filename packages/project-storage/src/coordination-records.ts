@@ -194,8 +194,10 @@ export class RepositoryCoordinationRecords {
    * Writes a record's next state and its event. The record becomes visible last and is never put
    * back: a reader that finds a state finds a transition that happened, so a listing may keep a
    * final state for good (`listUnsettled`). A transition that fails leaves the record as it was.
-   * One that stopped between the two leaves its event alone, and the same transition takes that
-   * event over.
+   * A process that dies between the two leaves its event and its lock file: nothing takes a dead
+   * process's lock over, so each later transition of the record answers `coordination_busy` until
+   * the file is removed. Then only a transition with the same event, byte for byte, goes on; a
+   * retry that writes a new time into its event answers `coordination_state_conflict`.
    */
   async writeTransition<T, E>(input: {
     collection: Exclude<RepositoryCoordinationCollection, "events">;

@@ -1,6 +1,7 @@
 // A check a gate decided and published whose record the knowledge store refused (pli_6de1981d):
 // the checkout keeps it whole, and the next Lervo call there records it as it was decided.
-import { access, chmod, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { access, chmod, mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -16,7 +17,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
-import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
+import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import {
   knowledgeGateCheckRecord,
@@ -191,9 +192,82 @@ describe("what runs before the record, which waits for the store's one writer (p
     ]);
   }, 30_000);
 
+  it("runs before both when the launch records that name the agent do not read", async () => {
+    const root = await repository(29);
+    await launched();
+    await sessionStart(root, "startup");
+    await leaveFailedOpenMarker(root, "commit", "git_hook", decidedAt, { cause: "deadline" });
+    const records = hostedLaunchRecordsPath();
+    const readable = await readFile(records);
+    await writeFile(records, "{ not json");
+    const release = await lockedStore(root);
+    let ran = 0;
+    try {
+      const checked = await checkKnowledgeAction({
+        workingDirectory: root,
+        action: "commit",
+        enforcementPoint: "git_hook",
+        environment: agentEnvironment(),
+        now: nextCallAt,
+        // A replay or a record tried first would wait the other writer out and fail.
+        beforeRecord: async () => {
+          ran += 1;
+          release();
+        },
+      });
+      expect(checked).toMatchObject({
+        outcome: "failed_open",
+        recorded: true,
+        kept: null,
+        replayFailure: null,
+      });
+    } finally {
+      await writeFile(records, readable);
+      if (ran === 0) release();
+    }
+    expect(ran).toBe(1);
+    expect(await checks(root)).toHaveLength(2);
+  }, 30_000);
+
+  it("checks a commit's documents in time when it held an owner rule's deletion too late", async () => {
+    const root = await repository(29);
+    await sessionStart(root, "startup");
+    const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args]);
+    const rule = `docs/instructions/generated/rule_${"a".repeat(24)}.md`;
+    await mkdir(join(root, "docs/instructions/generated"), { recursive: true });
+    await writeFile(join(root, rule), "# Use Korean.\n\nRespond in Korean.\n");
+    git("add", rule);
+    git("-c", "user.name=Someone", "-c", "user.email=a@example.com", "commit", "-qm", "docs: rule");
+    git("rm", "-q", rule);
+    // The hook stopped waiting and took the claim, so the commit runs.
+    const claims = join(root, ".git/lervo/claims");
+    await mkdir(claims, { recursive: true });
+    await symlink("deadline", join(claims, CHECK_ID));
+    const release = await lockedStore(root);
+    try {
+      expect(
+        await runKnowledgeGate(
+          ["--action", "commit", "--claim", join(claims, CHECK_ID)],
+          { cwd: root, stdout: () => undefined, stderr: () => undefined },
+          agentEnvironment(),
+          decidedAt,
+          performance.now() + GATE_WORK_UNTIL_MS,
+        ),
+      ).toBe(0);
+      // This repository has no relation web; a check that waited for the writer has no time left.
+      expect(await readDocumentFreshnessUncheckedChanges(root)).toMatchObject([
+        { reasonCode: "relation_web_missing" },
+      ]);
+    } finally {
+      release();
+    }
+  }, 30_000);
+
   it("checks a commit's documents in time when the gate could not decide", async () => {
     const root = await repository(29);
     await sessionStart(root, "startup");
+    await writeFile(join(root, "staged.txt"), "a change to commit\n");
+    execFileSync("git", ["-C", root, "add", "staged.txt"]);
     const release = await lockedStore(root);
     // The gate cannot tell who commits, so its check fails without a decision.
     const environment = new Proxy<NodeJS.ProcessEnv>(

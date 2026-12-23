@@ -44,9 +44,47 @@ function changedSinceSuspected(root: string, document: DocumentFreshnessSuspectD
   );
 }
 
+/** Finds the checkout a set was recorded in by its digest; null when it is gone. */
+type CheckoutRootOf = (checkoutDigest: string) => Promise<string | null>;
+
+/**
+ * The checkout each set's documents are read in: its own, since a turn that moved to another
+ * worktree leaves one set in each. Without a finder every set is read in `root`.
+ */
+async function rootsOfSets<Root extends string | undefined>(
+  sets: readonly DocumentFreshnessSuspicionSetV1[],
+  root: Root,
+  checkoutRoot: CheckoutRootOf | undefined,
+): Promise<(set: DocumentFreshnessSuspicionSetV1) => string | null | Root> {
+  const found = new Map<string, string | null>();
+  if (checkoutRoot !== undefined)
+    for (const { checkoutDigest } of sets)
+      if (checkoutDigest !== undefined && !found.has(checkoutDigest))
+        found.set(checkoutDigest, await checkoutRoot(checkoutDigest));
+  return ({ checkoutDigest }) => {
+    const own = checkoutDigest === undefined ? undefined : found.get(checkoutDigest);
+    return own === undefined ? root : own;
+  };
+}
+
+/** The sets of the session's newest turn end: one for each checkout the turn changed. */
+function newestTurnEnd(
+  sets: readonly DocumentFreshnessSuspicionSetV1[],
+  sessionDigest: string,
+): DocumentFreshnessSuspicionSetV1[] {
+  const ofSession = sets.filter(
+    (set) => set.enforcementPoint === "turn_end" && set.sessionDigest === sessionDigest,
+  );
+  const newest = ofSession.reduce(
+    (latest, { occurredAt }) => (occurredAt > latest ? occurredAt : latest),
+    "",
+  );
+  return ofSession.filter((set) => set.occurredAt === newest);
+}
+
 /**
  * ADR-0716 section 4: the second `Stop` lets the turn end. Each open entry of the session's newest
- * turn-end set becomes `updated` when the agent changed the document after the first `Stop`, else
+ * turn end becomes `updated` when the agent changed the document after the first `Stop`, else
  * `unresolved`, bound to its work, waiting for that work's next turn for 24 hours before the queue
  * takes it. Returns how many became `unresolved`.
  */
@@ -54,21 +92,25 @@ export async function settleDocumentFreshnessTurnEndUnresolved(input: {
   stateRoot: string;
   /** The checkout whose bytes tell an update; without it every open entry becomes unresolved. */
   root?: string;
+  checkoutRoot?: CheckoutRootOf;
   sessionDigest: string;
   workId: string | null;
   now: Date;
 }): Promise<number> {
   let unresolved = 0;
   const occurredAt = input.now.toISOString();
-  const settle = (document: DocumentFreshnessSuspectDocument): DocumentFreshnessSuspectDocument => {
+  const settle = (
+    document: DocumentFreshnessSuspectDocument,
+    root: string | null | undefined,
+  ): DocumentFreshnessSuspectDocument => {
     if (document.settlement !== null || !documentFreshnessSuspicionActionable(document))
       return document;
-    if (input.root !== undefined && changedSinceSuspected(input.root, document))
+    if (typeof root === "string" && changedSinceSuspected(root, document))
       return {
         ...document,
         settlement: {
           settlement: "updated",
-          documentHash: documentFreshnessCurrentHash(input.root, document.documentPath),
+          documentHash: documentFreshnessCurrentHash(root, document.documentPath),
           occurredAt,
         },
       };
@@ -78,19 +120,24 @@ export async function settleDocumentFreshnessTurnEndUnresolved(input: {
       settlement: { settlement: "unresolved", documentHash: null, occurredAt },
     };
   };
-  await updateDocumentFreshnessSuspicionSets(input.stateRoot, input.now, (sets) => {
-    const newest = sets
-      .filter(
-        (set) => set.enforcementPoint === "turn_end" && set.sessionDigest === input.sessionDigest,
-      )
-      .sort((left, right) => (left.occurredAt < right.occurredAt ? 1 : -1))[0];
-    if (newest === undefined) return sets;
-    return sets.map((set) =>
-      set.suspicionSetId !== newest.suspicionSetId
-        ? set
-        : { ...set, workId: set.workId ?? input.workId, documents: set.documents.map(settle) },
-    );
-  });
+  const ended = newestTurnEnd(
+    await readDocumentFreshnessSuspicionSets(input.stateRoot),
+    input.sessionDigest,
+  );
+  if (ended.length === 0) return 0;
+  const rootOf = await rootsOfSets(ended, input.root, input.checkoutRoot);
+  const endedIds = new Set(ended.map((set) => set.suspicionSetId));
+  await updateDocumentFreshnessSuspicionSets(input.stateRoot, input.now, (sets) =>
+    sets.map((set) =>
+      endedIds.has(set.suspicionSetId)
+        ? {
+            ...set,
+            workId: set.workId ?? input.workId,
+            documents: set.documents.map((document) => settle(document, rootOf(set))),
+          }
+        : set,
+    ),
+  );
   return unresolved;
 }
 
@@ -137,6 +184,7 @@ function summaryChangeLine(
 export async function documentFreshnessTurnDelta(input: {
   stateRoot: string;
   root: string;
+  checkoutRoot?: CheckoutRootOf;
   sessionDigest: string;
   now: Date;
 }): Promise<string[]> {
@@ -145,23 +193,33 @@ export async function documentFreshnessTurnDelta(input: {
     (set) => set.enforcementPoint === "turn_end" && set.sessionDigest === input.sessionDigest,
   );
   const ofSession = new Map(sessionSets.map((set) => [set.suspicionSetId, set]));
-  const still = openDocumentFreshnessSuspicions(sets).filter((open) => {
-    const set = ofSession.get(open.suspicionSetId);
-    return (
-      set !== undefined &&
-      open.document.settlement?.settlement === "unresolved" &&
+  const waiting = openDocumentFreshnessSuspicions(sets).flatMap(({ suspicionSetId, document }) => {
+    const set = ofSession.get(suspicionSetId);
+    return set !== undefined &&
+      document.settlement?.settlement === "unresolved" &&
       // Past the grace period the queue holds it, by the same rule the queue reads.
-      !documentFreshnessEntryQueued(set, open.document, input.now) &&
-      !changedSinceSuspected(input.root, open.document)
-    );
+      !documentFreshnessEntryQueued(set, document, input.now)
+      ? [{ set, document }]
+      : [];
+  });
+  const rootOf = await rootsOfSets(
+    waiting.map(({ set }) => set),
+    input.root,
+    input.checkoutRoot,
+  );
+  // A checkout that is gone leaves nothing to update; the queue takes its entries.
+  const still = waiting.flatMap(({ set, document }) => {
+    const root = rootOf(set);
+    return root === null || changedSinceSuspected(root, document) ? [] : [{ root, document }];
   });
   const summary = summaryChangeLine(sessionSets, input.now);
   const lines = summary === null ? [] : [summary];
-  for (const { document } of still.slice(0, MAXIMUM_STILL_SUSPECT_LINES)) {
+  for (const { root, document } of still.slice(0, MAXIMUM_STILL_SUSPECT_LINES)) {
     const reason =
       document.reasons.find((item) => item.reason !== "target_amended") ?? document.reasons[0]!;
+    const elsewhere = root === input.root ? "" : ` --root ${root}`;
     lines.push(
-      `Lervo: ${document.documentPath} is still suspect (${stillSuspectReason(reason)}); update it in this work or run lervo knowledge freshness confirm ${document.documentPath}.`,
+      `Lervo: ${document.documentPath} is still suspect (${stillSuspectReason(reason)}); update it in this work or run lervo knowledge freshness confirm ${document.documentPath}${elsewhere}.`,
     );
   }
   const more = still.length - MAXIMUM_STILL_SUSPECT_LINES;
