@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_81f22d311db0f23d18f5f571"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Clear build output in resting agent worktrees when a place has rested, at most once an hour, instead of up to 6 hours late."
