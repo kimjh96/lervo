@@ -66,8 +66,12 @@ function globExpression(glob: string): RegExp {
 export function knowledgeGlobMatch(glob: string, path: string): number | null {
   // A literal path matches itself and everything below it, as applied instruction scope does.
   const literal = glob.replace(/\/$/u, "");
-  if (!/[*?]/u.test(literal) && (path === literal || path.startsWith(`${literal}/`)))
-    return literal.length;
+  const wildcard = literal.search(/[*?]/u);
+  if (wildcard === -1)
+    return path === literal || path.startsWith(`${literal}/`) ? literal.length : null;
+  // Every tool call asks this for each path of each memory kept, and most name another folder. The
+  // text before the first wildcard settles those, so only a glob that can match is compiled.
+  if (!path.startsWith(literal.slice(0, wildcard))) return null;
   const expression = globExpression(glob.replace(/\/$/u, "/**"));
   const target = path.endsWith("/") ? `${path}${PLACEHOLDER}` : path;
   const matched = expression.test(target) || (path.endsWith("/") && expression.test(path));
