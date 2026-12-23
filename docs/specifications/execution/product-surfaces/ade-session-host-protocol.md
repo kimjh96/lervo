@@ -190,7 +190,7 @@ The CLI and the ADE release apart, so a core can send a code the interface does 
 
 ### Tool detail
 
-A tool call's `detail` says what the call acted on and what it showed, bounded so a page of tool lines stays well within one frame. The provider's transcript keeps the full input and output, as long as it exists. An item carried from an earlier session may have lost its preview lines to the limit on carried items: `lines` is then empty, `omittedAt` is 0, and `omittedLines` counts them.
+A tool call's `detail` says what the call acted on and what it showed, bounded so a page of tool lines stays well within one frame. The provider's transcript keeps the full input and output, as long as it exists. An item carried from an earlier session may have lost the output lines of a call that succeeded to the limit on carried items: `lines` is then empty, `omittedAt` is 0, and `omittedLines` counts them.
 
 | Field     | Content                                                                                                                                                                                                                                                                                               |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

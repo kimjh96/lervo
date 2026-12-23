@@ -1,7 +1,8 @@
 //! The limit on the indexes that hold carried items (ADR-0916). They are the only copy of those
 //! items, so no index and no item goes: their full segments are packed, and only past the limit
-//! are the oldest tool outputs in them shortened. Every message, notice, item position and image
-//! stays, and so does what each tool was asked and how it ended.
+//! is the output of the oldest tool calls that succeeded emptied. Every message, notice, item
+//! position and image stays, and so do what each tool was asked, how it ended, the diff of an edit
+//! and the output of a call that failed.
 //!
 //! A pass works in steps of one segment, so whoever runs it can yield between them. It packs from
 //! the oldest segment up, so the next pass finds what is left by looking from the newest down to
@@ -28,8 +29,8 @@ pub(crate) struct Outcome {
     pub(crate) shortened: u64,
     /// Bytes both freed.
     pub(crate) freed: u64,
-    /// The bytes of all carried indexes when they stay past the limit with nothing left to
-    /// shorten.
+    /// The bytes of all carried indexes when they stay past the limit with nothing left that the
+    /// pass could shorten.
     pub(crate) over: Option<u64>,
     /// The indexes with a part the pass left as it was, and why.
     pub(crate) failed: Vec<(String, StoreError)>,
@@ -78,18 +79,17 @@ impl Pass {
     }
 
     /// Does the next step and says whether another follows. No carry may run during a step; one
-    /// may run between two. A file error ends the pass, since the rest would meet it too; a
-    /// damaged segment is only passed over.
+    /// may run between two. An index that meets a file error is left for the next pass, and a
+    /// damaged segment is passed over; the pass goes on with the rest.
     pub(crate) fn step(&mut self) -> bool {
         self.stage = match std::mem::replace(&mut self.stage, Stage::Done) {
             Stage::Plan => Stage::Pack(self.unpacked()),
             Stage::Pack(mut places) => match places.pop_front() {
                 Some(place) => {
-                    if self.pack(&place) {
-                        Stage::Pack(places)
-                    } else {
-                        Stage::Done
+                    if !self.pack(&place) {
+                        places.retain(|other| other.directory != place.directory);
                     }
+                    Stage::Pack(places)
                 }
                 None => Stage::Measure,
             },
@@ -139,7 +139,7 @@ impl Pass {
         places
     }
 
-    /// Packs the segment at `place` and says whether the pass goes on.
+    /// Packs the segment at `place` and says whether the pass goes on with its index.
     fn pack(&mut self, place: &Place) -> bool {
         let packed = still_full(place).and_then(|full| {
             full.then(|| packed::pack(&place.directory, place.segment))
@@ -153,7 +153,7 @@ impl Pass {
             }
             Ok(None) => true,
             Err(error) => {
-                let goes_on = !ends_pass(&error);
+                let goes_on = !leaves_index(&error);
                 self.failed(&place.directory, error);
                 goes_on
             }
@@ -215,10 +215,10 @@ impl Pass {
             }
             Ok(None) => 0,
             Err(error) => {
-                let ends = ends_pass(&error);
+                let leaves = leaves_index(&error);
                 self.failed(&place.directory, error);
-                if ends {
-                    return Stage::Done;
+                if leaves {
+                    return Stage::Shorten { bytes, oldest };
                 }
                 0
             }
@@ -242,8 +242,9 @@ impl Pass {
     }
 }
 
-/// A file error, such as a full disk, would meet every later segment too.
-fn ends_pass(error: &StoreError) -> bool {
+/// A file error would meet the later segments of the same index too. Another index may be free of
+/// it: a folder that cannot be written says nothing of the one beside it.
+fn leaves_index(error: &StoreError) -> bool {
     matches!(error, StoreError::Io(_))
 }
 
@@ -323,11 +324,18 @@ fn created_at_ms(directory: &Path, segment: u64) -> Result<u64, StoreError> {
         .unwrap_or(0))
 }
 
-/// `record` with its tool output counted as omitted instead of kept, or `None` when it holds no
-/// tool output.
+/// `record` with its tool output counted as omitted instead of kept, or `None` when it holds none
+/// that may go. Only the output of a call that succeeded may: a diff, and what a failed call
+/// said, can be the only account of what changed or went wrong.
 fn without_output(record: &[u8]) -> Option<Vec<u8>> {
     let mut item = decode_record::<Value>(record).ok()?;
+    if item.pointer("/tool/status")? != "succeeded" {
+        return None;
+    }
     let preview = item.pointer_mut("/tool/detail/preview")?.as_object_mut()?;
+    if preview.get("format")? != "output" {
+        return None;
+    }
     let lines = preview.get("lines")?.as_array()?.len() as u64;
     if lines == 0 {
         return None;

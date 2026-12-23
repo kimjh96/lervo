@@ -113,6 +113,8 @@ fn a_damaged_packed_segment_is_corrupt_and_is_not_rewritten() {
     assert!(corrupt(store.read(0, 1).map(drop)));
     assert!(corrupt(store.truncate(5)));
     assert!(corrupt(pack(path, 0).map(drop)));
+    // A rewrite would give it a good checksum, and hide the damage.
+    assert!(corrupt(shorten(path, 0, |_| None).map(drop)));
     assert_eq!(fs::read(&segment).unwrap(), bytes);
     // What came before the damage can still be kept.
     let kept = store.intact(0).unwrap();

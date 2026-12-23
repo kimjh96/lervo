@@ -15,26 +15,32 @@ const FULL: u64 = ITEMS_PER_SEGMENT;
 const ROOMY: u64 = u64::MAX;
 const NONE: u64 = 0;
 
-/// Every other item is a tool call with output, made a millisecond after the one before.
+/// Every other item is a tool call, made a millisecond after the one before: one that succeeded
+/// with output, then an edit with its diff, then one that failed.
 fn item(position: u64, from_ms: u64) -> Value {
     let (item_id, created_at_ms) = (item_id(position), from_ms + position);
     if position.is_multiple_of(2) {
         return json!({ "itemId": item_id, "createdAtMs": created_at_ms, "kind": "agent_message",
             "text": format!("said {position}") });
     }
+    let (name, status, format) = match position % 6 {
+        1 => ("Bash", "succeeded", "output"),
+        3 => ("Edit", "succeeded", "diff"),
+        _ => ("Bash", "failed", "output"),
+    };
     json!({ "itemId": item_id, "createdAtMs": created_at_ms, "kind": "tool_activity", "tool": {
-        "name": "Bash", "status": "succeeded", "detail": {
+        "name": name, "status": status, "detail": {
             "subject": { "kind": "command", "text": format!("run {position}") },
-            "preview": { "format": "text", "lines": [format!("out {position}"), "end"],
+            "preview": { "format": format, "lines": [format!("+out {position}"), " end"],
                 "omittedLines": 3, "omittedAt": 1 } } } })
 }
 
-/// As `item`, with its output counted as omitted.
+/// As `item`, with the output of a call that succeeded counted as omitted.
 fn without_output(position: u64, from_ms: u64) -> Value {
     let mut item = item(position, from_ms);
-    if let Some(tool) = item.get_mut("tool") {
-        tool["detail"]["preview"] =
-            json!({ "format": "text", "lines": [], "omittedLines": 5, "omittedAt": 0 });
+    if position % 6 == 1 {
+        item["tool"]["detail"]["preview"] =
+            json!({ "format": "output", "lines": [], "omittedLines": 5, "omittedAt": 0 });
     }
     item
 }
@@ -104,7 +110,7 @@ fn packs_only_full_carried_segments_and_changes_no_item() {
 }
 
 #[test]
-fn an_older_host_never_meets_a_packed_last_segment() {
+fn a_pass_never_packs_the_last_segment() {
     let root = tempfile::tempdir().unwrap();
     index(root.path(), "ses_1", FULL * 2, FULL * 2, 0);
     assert_eq!(run(root.path(), ROOMY).packed, 1);
@@ -187,6 +193,33 @@ fn a_damaged_segment_and_marker_stay_and_are_named_beside_the_rest() {
         |(name, error)| name == "ses_1" && matches!(error, StoreError::Corrupt { segment: 0 })
     ));
     assert!(outcome.failed.iter().any(|(name, _)| name == "ses_2"));
+    // What lies before a packed segment was met once, and is not read again.
+    let again = run(root, ROOMY);
+    assert!(again.failed.iter().all(|(name, _)| name == "ses_2"));
+}
+
+#[test]
+fn an_index_that_cannot_be_written_holds_back_no_other() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    // The oldest, so a pass meets it first in both of its stages.
+    index(root, "ses_1", FULL * 2 + 1, FULL * 2, 0);
+    index(root, "ses_2", FULL * 2 + 1, FULL * 2, 1_000_000);
+    let before = stored(root, "ses_1");
+    // A directory in the place of the staged file, so no rewrite of this index can start.
+    for segment in 0..2 {
+        fs::create_dir(root.join(format!("ses_1/{segment:016}.seg-staged"))).unwrap();
+    }
+
+    let outcome = run(root, NONE);
+    assert_eq!((outcome.packed, outcome.shortened), (2, 2));
+    assert_eq!(forms(root, "ses_1", 2), [Form::Plain; 2]);
+    assert_eq!(forms(root, "ses_2", 2), [Form::Shortened; 2]);
+    // Once in each stage: its second segment is not tried after its first.
+    let failed: Vec<_> = outcome.failed.iter().map(|(name, _)| &**name).collect();
+    assert_eq!(failed, ["ses_1", "ses_1"]);
+    assert!(outcome.over.is_some());
+    assert_eq!(stored(root, "ses_1"), before);
 }
 
 #[test]
