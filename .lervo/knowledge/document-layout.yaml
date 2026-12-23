@@ -157,6 +157,10 @@ routes:
     path: coordination/work-records/workspace-folders
     priority: 86
     description: "What becomes of the folders Lervo makes for conversations: what an owner's removal looks at, takes, and leaves, and what is bounded while a folder rests."
+  - id: coordination.work-records.send-backs
+    path: coordination/work-records/send-backs
+    priority: 86
+    description: "What happens to a result that does not hold: whom it goes back to, how often, and when it goes one step up."
   - id: coordination.work-records
     path: coordination/work-records
     priority: 85

@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-23
-Amends: [ADR-0700](0700-call-agents-only-when-work-changes.md) (rule 2, what is new for sending back), [work commands](../../../specifications/knowledge/work-records/commands.md) (`return`), [work records](../../../specifications/knowledge/work-records.md) (test 10)
-Related: [ADR-0765](0765-let-the-owners-delegate-act-on-what-the-owner-holds.md), pli_6cff68a46064472ee7ebebef
+Amends: [ADR-0700](../0700-call-agents-only-when-work-changes.md) (rule 2, what is new for sending back), [work commands](../../../../specifications/knowledge/work-records/commands.md) (`return`), [work records](../../../../specifications/knowledge/work-records.md) (test 10)
+Related: [ADR-0765](../0765-let-the-owners-delegate-act-on-what-the-owner-holds.md), pli_6cff68a46064472ee7ebebef
 
 ## Context
 
