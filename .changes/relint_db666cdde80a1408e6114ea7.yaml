@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_db666cdde80a1408e6114ea7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Tell agents that a program a finished command left running ends with it, and how to keep one running"
