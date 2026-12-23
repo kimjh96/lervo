@@ -2,6 +2,7 @@ import {
   CONTINUITY_RETRY_MILLISECONDS,
   type ConvergenceContinuity,
 } from "./convergence-continuity.js";
+import type { ResidentProgress } from "./resident-progress.js";
 
 /**
  * When continuity looks again after a turn: its own next reconciliation, never sooner than a
@@ -33,6 +34,8 @@ export function residentContinuityTurns(input: {
   held: () => Promise<boolean>;
   /** Whether this resident's own full cycle is running, so a busy lock is its own. */
   cycleRunning?: () => boolean;
+  /** A turn also runs outside a cycle, so it counts as a step of its own. */
+  progress?: ResidentProgress;
   onDue: (at: number | null) => void;
   onFailure: (error: unknown) => void;
 }): {
@@ -51,6 +54,7 @@ export function residentContinuityTurns(input: {
       if (options.force === true) forceAgain = true;
       return running;
     }
+    const step = input.progress?.begin();
     running = input
       .held()
       .then(async (held) => {
@@ -80,6 +84,7 @@ export function residentContinuityTurns(input: {
         },
       )
       .finally(() => {
+        step?.end();
         running = null;
       })
       .then(() => {

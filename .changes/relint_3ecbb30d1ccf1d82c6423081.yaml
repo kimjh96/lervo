@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3ecbb30d1ccf1d82c6423081"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge upkeep health stays visible while Lervo works on other repositories: the running resident reads the queue again each time it prepares health, and a resident that stopped still shows as unknown."

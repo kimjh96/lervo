@@ -34,7 +34,12 @@ export interface HealthProjectionSources {
   repositoryRevision: string;
   headRevision: string | null;
   resident: Awaited<ReturnType<typeof inspectKnowledgeResidentHealth>> | null;
-  maintenance: { observedAt: string; status: KnowledgeConvergenceStatus } | null;
+  /** `scannedAt` is when a full cycle last looked at the repository; absent means `observedAt`. */
+  maintenance: {
+    observedAt: string;
+    scannedAt?: string;
+    status: KnowledgeConvergenceStatus;
+  } | null;
   continuity: ConvergenceContinuityState | null;
   /** ADR-0466 verdict for this host; a non-owner reports the owner's state, not its own past. */
   ownerRole?: {
@@ -90,6 +95,7 @@ function observed<T>(
   };
 }
 
+const CONVERGENCE_MAXIMUM_AGE_MS = 20 * 60_000;
 const OWNER_PEER_MAXIMUM_AGE_MS = 90 * 60_000;
 
 /**
@@ -178,7 +184,7 @@ function convergence(
       ? input.continuity.continuationFailure.firstObservedAt
       : null);
   const recovery = convergenceRecovery(status);
-  const measure = observed(
+  const measure: RepositoryHealthProjectionV1["measures"]["convergence"] = observed(
     {
       state: status.state,
       reason: status.reason ?? resident?.reason ?? null,
@@ -188,11 +194,21 @@ function convergence(
       residentState: resident.state,
     },
     maintenance.observedAt,
-    20 * 60_000,
+    CONVERGENCE_MAXIMUM_AGE_MS,
     source,
     stopped,
     now,
   );
+  // An empty queue is no news of a change that a due cycle has not looked at yet.
+  const scanAge = now.getTime() - Date.parse(maintenance.scannedAt ?? maintenance.observedAt);
+  if (
+    measure.status === "within_target" &&
+    (resident.state === "running" || resident.state === "busy") &&
+    scanAge > CONVERGENCE_MAXIMUM_AGE_MS
+  ) {
+    measure.coverage = "partial";
+    measure.reason = "repository_scan_pending";
+  }
   return measure;
 }
 
