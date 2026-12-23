@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_cde741f3a9a82be71db0ed9e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge query no longer puts documents that name only a broad parent folder above better matches"
