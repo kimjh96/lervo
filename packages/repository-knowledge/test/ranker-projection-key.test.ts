@@ -72,6 +72,7 @@ describe("ranker projection keys", () => {
   it("determine an entry's search text from its content hash and claims", () => {
     const concept = { conceptId: "cpt_a", title: "A", path: "a.md", ownership: "user" };
     const judgment = {
+      title: "A",
       freshness: "current",
       assurance: "unreviewed",
       historical: false,
@@ -79,7 +80,7 @@ describe("ranker projection keys", () => {
     } as const;
     const entry = (contentHash: string, claims: string) =>
       preparedKnowledgeEntry(
-        { concept: concept as StoredConcept, content: "Body.", contentHash },
+        { concept: concept as StoredConcept, content: "Body.", contentHash, byteCount: 5 },
         { ...judgment, claims },
       );
     expect(entry("sha256:a", "A claim.").searchKey).toBe(entry("sha256:a", "A claim.").searchKey);
@@ -101,6 +102,7 @@ describe("ranker projection keys", () => {
         assurance: "unreviewed",
         freshness: "current",
         contentHash: `sha256:${"a".repeat(64)}`,
+        byteCount: 5,
       },
       searchText: "Body.",
       searchKey: "key-a",

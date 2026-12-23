@@ -1,3 +1,4 @@
+import { documentConceptTitle } from "./document-concepts.js";
 import { historicalDocumentMarker, type archiveScopes } from "./historical-documents.js";
 import { sha256 } from "./integrity.js";
 import type { PreparedKnowledgeEntry } from "./query-evaluation.js";
@@ -11,6 +12,8 @@ import type { KnowledgeQueryHit } from "./types.js";
  * entry, so that a reused corpus needs no claim, taxonomy, or scan read (ADR-0837).
  */
 export interface PreparedEntryJudgment {
+  /** A document's own title as its current text gives it; a generated page keeps its concept's. */
+  title: string;
   freshness: KnowledgeQueryHit["freshness"];
   assurance: KnowledgeQueryHit["assurance"];
   historical: boolean;
@@ -25,10 +28,19 @@ export function preparedEntryJudgment(
     linkedClaims: readonly StoredClaim[];
     freshness: KnowledgeQueryHit["freshness"];
     archiveScopes: ReturnType<typeof archiveScopes>;
+    titles: { language: string; fallback: string };
   },
 ): PreparedEntryJudgment {
   const { concept } = publication;
   return {
+    title:
+      concept.ownership === "user"
+        ? documentConceptTitle(
+            { path: concept.path, content: publication.content },
+            context.titles.language,
+            context.titles.fallback,
+          )
+        : concept.title,
     freshness: context.freshness,
     assurance:
       context.linkedClaims.length > 0 || concept.assurance === "human_reviewed"
@@ -60,12 +72,13 @@ export function preparedKnowledgeEntry(
   return {
     hit: {
       conceptId: concept.conceptId,
-      title: concept.title,
+      title: judgment.title,
       path: concept.path,
       ownership: concept.ownership,
       assurance: judgment.assurance,
       freshness: judgment.freshness,
       contentHash: publication.contentHash,
+      byteCount: publication.byteCount,
     },
     searchText: `${publication.content}\n${judgment.claims}`,
     searchKey: sha256(

@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
 
-import { MAX_CONTEXT_SOURCE_BYTES } from "@lervo/context";
 import { loadDecisionTaxonomy } from "@lervo/project";
 import { citedFreshness } from "./concept-freshness.js";
+import { currentDocumentConcepts } from "./current-document-concepts.js";
 import { RepositoryFileReadCache } from "./file-read-cache.js";
 import { archiveScopes } from "./historical-documents.js";
 import { analyzeRepositoryKnowledgeImpact } from "./impact.js";
@@ -14,6 +14,7 @@ import {
   preparedKnowledgeEntry,
   type PreparedEntryJudgment,
 } from "./prepared-entry.js";
+import { repositoryPublicationMessages } from "./publication-language.js";
 import { repositoryKnowledgePublicationSnapshotId } from "./publication-snapshot.js";
 import { readKnowledgeQueryPublications } from "./query-publications.js";
 import { QueryReadRecorder, type KnowledgeReadObservation } from "./query-read-observation.js";
@@ -42,6 +43,7 @@ import type {
   RepositorySourceUnitIdentity,
   UnstoredPreparationCache,
 } from "./types.js";
+import { unsearchedDocuments } from "./unsearched-documents.js";
 
 /** A corpus prepared from the repository, with what it was read from and the caches it used. */
 export interface FreshPreparedCorpus {
@@ -131,9 +133,20 @@ export async function prepareKnowledgeQueryCorpus(input: {
     kept === undefined ? undefined : (file) => kept.concept(file),
   );
   signal?.throwIfAborted();
+  const { language } = input.scan.policy.publication;
+  const titles = {
+    language,
+    fallback: repositoryPublicationMessages(language).sourceTitleFallback,
+  };
+  const concepts = currentDocumentConcepts({
+    scan,
+    stored: storedConcepts,
+    language,
+    fallbackTitle: titles.fallback,
+  });
   // A publication whose source text was not retained is not reread for the query either.
   const skippedPaths = new Set(scan.sources.filter(observedOnlySource).map((s) => s.path));
-  const read = storedConcepts.filter(
+  const read = concepts.filter(
     (stored) => stored.value === null || !skippedPaths.has(stored.value.path),
   );
   if (fingerprint !== null)
@@ -145,15 +158,17 @@ export async function prepareKnowledgeQueryCorpus(input: {
       },
       signal,
     );
-  const publications = await readKnowledgeQueryPublications(
+  const { publications, unread } = await readKnowledgeQueryPublications(
     root,
     read,
-    Math.min(input.scan.policy.limits.maxFileBytes, MAX_CONTEXT_SOURCE_BYTES),
+    input.scan.policy.limits.maxFileBytes,
     signal,
     kept === undefined ? undefined : (file, concept) => kept.publication(file, concept),
   );
   signal?.throwIfAborted();
-  kept?.keep(storedConcepts, publications);
+  kept?.keep(concepts, publications);
+  // A registered document that is gone is no gap; one the scan just read is.
+  const unsearched = unsearchedDocuments(scan, currentUnread(scan, unread));
   const judged = publications.map((publication) => ({
     publication,
     judgment: preparedEntryJudgment(publication, {
@@ -167,6 +182,7 @@ export async function prepareKnowledgeQueryCorpus(input: {
           currentPublication,
         }),
       archiveScopes: archiveScopePaths,
+      titles,
     }),
   }));
   return {
@@ -174,6 +190,7 @@ export async function prepareKnowledgeQueryCorpus(input: {
       coverage: scan.coverage,
       skippedForBudget: scan.skippedForBudget,
       retention: scan.retention,
+      unsearchedDocuments: unsearched,
       sourceSnapshotId: scan.snapshotId,
       impactReportId: impact.reportId,
       entries: judged.map(({ publication, judgment }) =>
@@ -190,10 +207,25 @@ export async function prepareKnowledgeQueryCorpus(input: {
     // The concept reads are stored before any witness names them.
     caches: [["corpus", kept?.snapshot()]],
     unstoredScanCaches,
-    fingerprint,
+    // A read that failed after the scan may succeed next time, so no witness keeps its absence.
+    fingerprint: unsearched.some(({ reason }) => reason === "unreadable") ? null : fingerprint,
     reads: recorder?.finish() ?? null,
     evidence: evidence.consulted(),
   };
+}
+
+/** The unread publications that the scan holds as current sources. */
+function currentUnread(
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
+  unread: readonly string[],
+): ReadonlySet<string> {
+  if (unread.length === 0) return new Set();
+  const failed = new Set(unread);
+  return new Set(
+    scan.sources
+      .filter((source) => source.status === "included" && failed.has(source.path))
+      .map((source) => source.path),
+  );
 }
 
 /**

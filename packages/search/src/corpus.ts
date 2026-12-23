@@ -108,6 +108,35 @@ function ownedSource(input: SearchSourceInput): SearchSourceInput {
   };
 }
 
+/** What a source takes of the corpus's total characters. */
+function sourceCharacters(source: Pick<SearchSourceInput, "text" | "title" | "labels">): number {
+  return source.text.length + (source.title?.length ?? 0) + source.labels.join("").length;
+}
+
+/**
+ * The groups of sources one corpus can hold, taken in the given order. A group is taken whole or
+ * not at all, and one that does not fit leaves its room to the groups after it.
+ */
+export function searchSourcesWithinCorpus<Group extends { sources: readonly SearchSourceInput[] }>(
+  groups: readonly Group[],
+): { held: Group[]; leftOut: Group[] } {
+  const held: Group[] = [];
+  const leftOut: Group[] = [];
+  let sources = 0;
+  let characters = 0;
+  for (const group of groups) {
+    const size = group.sources.reduce((sum, source) => sum + sourceCharacters(source), 0);
+    const fits =
+      sources + group.sources.length <= SEARCH_MAX_SOURCES &&
+      characters + size <= SEARCH_MAX_TOTAL_CHARACTERS;
+    (fits ? held : leftOut).push(group);
+    if (!fits) continue;
+    sources += group.sources.length;
+    characters += size;
+  }
+  return { held, leftOut };
+}
+
 /**
  * Validates, copies, orders, and hashes a corpus. A source whose `projectionKey` `recall`
  * answers keeps its recalled projection hash, and its text, title, and labels are not read
@@ -148,7 +177,7 @@ export function prepareSearchCorpus(
           "Search source kind and ID coordinates are duplicated.",
         );
       seen.add(key);
-      characters += input.text.length + (input.title?.length ?? 0) + input.labels.join("").length;
+      characters += sourceCharacters(input);
       if (characters > SEARCH_MAX_TOTAL_CHARACTERS) {
         throw new SearchError(
           "corpus_limit_exceeded",
