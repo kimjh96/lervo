@@ -36,6 +36,12 @@ Opens were sampled 100 times and pages 2,000 times.
 - The first pass worked for 51.3 s over 2,999 steps, so with its rests it takes about 3.5 minutes. Its longest step took 448 ms. The next pass took 58 ms.
 - A page from a packed segment is slower to read, because the whole segment is decompressed. The longest step and the 44 ms open were each seen once, and their cause is unknown.
 
+After these runs, decompression changed to read in 4 KiB pieces, so that a damaged segment keeps what came before the damage. The final code ran on new clones while other work kept the Mac busy, with a load average between 23 and 47, so its times are not comparable with the table:
+
+- The size fell from 813 to 281 MiB, and all 828,303 items were byte-identical. At the forced limit, 505,253 lost only preview lines, the other 323,050 were byte-identical, and the size was 154 MiB.
+- A page of 100 items took 0.08 / 2.49 / 36.32 ms before and 0.94 / 2.03 / 20.24 ms at 512 MiB.
+- The first pass worked for 88.8 s, and its longest step took 1.47 s. A carry that starts during a step waits for that step.
+
 ## Alternatives
 
 - **Remove the oldest carried items.** This loses messages and moves every later position.
