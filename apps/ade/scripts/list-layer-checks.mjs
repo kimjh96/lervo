@@ -4,6 +4,13 @@
 // tiles of each such layer after it was dropped, so a busy conversation in ADE 0.27.12 grew the
 // window by about 14 MB for each row of tiles, to 11.4 GB in 55 minutes (pli_6e4f7888).
 //
+// Each mounted row is a layer of its own, which keeps the rows out of the scroller's own
+// tiles, as wide as the window (pli_2e6bc861).
+//
+// While two views cross, WebKit held a picture as large as the view for a positioned pane and for
+// the scroller's bottom fade, in each of the two (pli_9aee6583). So the pane is not positioned, and
+// the scroller fades only above its live end, where rows lie at the view's bottom edge.
+//
 // The headless WebKit does not show the growth itself; the `busy-conversation` scenario of
 // `measure-webview.mjs` measures it in the real window.
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
@@ -57,7 +64,70 @@ const followLayers = (page, act) =>
     [act, FRAMES],
   );
 
+/** The mounted rows, and those among them that are not a layer of their own. */
+const plainRows = (page) =>
+  page.evaluate(() => {
+    const rows = [...document.querySelectorAll('[role="log"] [data-index]')];
+    return {
+      rows: rows.length,
+      plain: rows.filter((row) => getComputedStyle(row).willChange !== "transform").length,
+    };
+  });
+
+/**
+ * What the view draws as large as itself: the pane's position and the scroller's fade. `under` is
+ * how far the last row reaches into the fade's room at the view's bottom edge.
+ */
+const largePictures = (page) =>
+  page.evaluate(() => {
+    const log = document.querySelector('[role="log"]');
+    const pane = log.parentElement.parentElement;
+    const fade = Number.parseFloat(getComputedStyle(log).getPropertyValue("--space-24"));
+    const last = [...log.querySelectorAll("[data-index]")].at(-1).getBoundingClientRect();
+    return {
+      position: getComputedStyle(pane).position,
+      mask: getComputedStyle(log).maskImage,
+      under: last.bottom - (log.getBoundingClientRect().bottom - fade),
+    };
+  });
+
+/** How far the reader goes up: past the live end, and far enough that rows run under the dock. */
+const READ_UP_PX = 400;
+
 export const listLayerChecks = (theme, messages) => [
+  [
+    `a view draws no picture as large as itself at its live end, and fades above it, in ${theme}`,
+    async (page) => {
+      await page.evaluate(
+        ([shown, mode]) => globalThis.__mainArea.show(shown, mode),
+        [messages, theme],
+      );
+      await page.waitForSelector('[role="log"][data-live="true"] [data-index]');
+      const end = await largePictures(page);
+      assert.equal(end.position, "static", `${theme}: the pane is positioned`);
+      assert.equal(end.mask, "none", `${theme}: the scroller is masked at its live end`);
+      assert.ok(end.under <= 0, `${theme}: a row lies ${end.under} px into the fade at the end`);
+      await page.evaluate((up) => {
+        document.querySelector('[role="log"]').scrollTop -= up;
+      }, READ_UP_PX);
+      await page.waitForSelector('[role="log"]:not([data-live])');
+      const above = await largePictures(page);
+      assert.notEqual(above.mask, "none", `${theme}: nothing fades above the live end`);
+      assert.ok(above.under > 0, `${theme}: no row lies at the view's bottom edge`);
+    },
+  ],
+  [
+    `each mounted row is a layer of its own, in ${theme}`,
+    async (page) => {
+      await page.evaluate(
+        ([shown, mode]) => globalThis.__mainArea.show(shown, mode),
+        [messages, theme],
+      );
+      await page.waitForSelector('[role="log"] [data-index]');
+      const { rows, plain } = await plainRows(page);
+      assert.equal(plain, 0, `${theme}: ${plain} of ${rows} rows are drawn into the scroller`);
+    },
+  ],
   [
     `a conversation that arrives on its own never makes its list a layer, in ${theme}`,
     async (page) => {

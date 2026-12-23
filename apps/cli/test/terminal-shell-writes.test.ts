@@ -18,7 +18,12 @@ vi.mock("../src/checkout-changed-files.js", () => ({
     const { changed, committedUnknown } = look;
     if (since === null) return { changed, written: [] };
     if (changed === null || committedUnknown) return { changed, written: null };
-    return { changed, written: changed.filter((path) => !path.startsWith("older/")) };
+    return {
+      changed,
+      written: changed
+        .filter((path) => !path.startsWith("older/"))
+        .map((path) => ({ path, at: since.getTime() })),
+    };
   },
 }));
 
@@ -138,6 +143,38 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
       since: start.toISOString(),
       lookedAt: after(1).toISOString(),
     });
+  });
+
+  it("brings the rules back at the first call after an emptying, for all the turn wrote (ADR-0908)", async () => {
+    look.changed = ["apps/b.ts"];
+    const emptied = { ...waiting, writtenPaths: ["apps/a.ts"], writtenRulesDue: true as const };
+    const writes = await at([read], emptied, after(1));
+    expect(writes.written).toEqual({ kind: "written", paths: ["apps/a.ts", "apps/b.ts"] });
+    expect(writes.found.map(({ path }) => path)).toEqual(["apps/b.ts"]);
+    // They stay due until they are all given.
+    expect(writes.after(emptied, given).writtenRulesDue).toBeUndefined();
+    expect(writes.after(emptied, { ...given, writtenRulesLeft: true }).writtenRulesDue).toBe(true);
+    expect(writes.after(emptied, { ...given, denied: true }).writtenRulesDue).toBe(true);
+    // With nothing unproven it brings them without a look, and without them it brings nothing.
+    const { unprovenWrites: _none, ...proven } = emptied;
+    expect((await at([read], proven, after(2))).written).toEqual({
+      kind: "written",
+      paths: ["apps/a.ts"],
+    });
+    const { writtenRulesDue: _due, ...settled } = proven;
+    expect((await at([read], settled, after(3))).written).toBeNull();
+    expect(look.looks).toBe(1);
+  });
+
+  it("keeps the rules held before an emptying only while a write is unproven (ADR-0908)", async () => {
+    const heldBefore = [{ until: after(5).toISOString(), rules: held }];
+    const session = { ...waiting, heldBefore };
+    look.committedUnknown = true;
+    const failed = await at([commit], session, after(10));
+    expect(failed.after(session, given).heldBefore).toEqual(heldBefore);
+    look.committedUnknown = false;
+    const looked = await at([commit], session, after(20));
+    expect(looked.after(session, given).heldBefore).toBeUndefined();
   });
 
   it("never takes a failed look for one that found nothing", async () => {

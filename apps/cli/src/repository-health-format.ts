@@ -44,7 +44,8 @@ function freshnessLine(
   const queue = v.suspicionQueue ?? null;
   const parts = [
     `${v.cycleStale ?? "unknown"} freshness findings`,
-    ...(queue !== null && queue.unchecked > 0 ? [`${queue.unchecked} changes unchecked`] : []),
+    ...((queue?.unchecked ?? 0) > 0 ? [`${queue!.unchecked} changes unchecked`] : []),
+    ...(queue?.unchecked === null ? ["it is unknown how many changes are unchecked"] : []),
     ...((queue?.residentUnchecked ?? 0) > 0
       ? [`${queue!.residentUnchecked} of them ranges the resident could not check`]
       : []),

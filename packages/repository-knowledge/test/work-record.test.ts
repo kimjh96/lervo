@@ -325,16 +325,51 @@ describe("questions and reviews (ADR-0700)", () => {
     expect(room.calls()).toEqual([]);
   });
 
-  it("sends a result returned again with no new commit one step up", () => {
+  it("sends a result that names the same commit again one step up", () => {
     const room = new Room();
-    const root = room.owner(yuna);
-    const work = room.given(yuna, juno, root);
-    room.done(juno, work);
-    room.send(yuna, work);
+    const work = room.given(yuna, juno, room.owner(yuna));
+    const commit = "a".repeat(40);
+    room.done(juno, work, commit);
+    room.send(yuna, work, commit);
     expect(room.record(work)).toMatchObject({ with: juno, result: null });
+    room.done(juno, work, commit);
+    room.send(yuna, work);
+    expect(room.record(work).with).toEqual(OWNER);
+  });
+
+  // pli_1d64b399: Noel gave a new finding, and Yuna's second send-back went to the owner instead.
+  it("sends each new result without a commit back to its worker, up to a bound (ADR-0905)", () => {
+    const room = new Room();
+    const work = room.given(yuna, juno, room.owner(yuna));
+    for (let round = 0; round < 3; round += 1) {
+      room.done(juno, work);
+      room.send(yuna, work);
+      expect(room.record(work)).toMatchObject({ with: juno, result: null });
+    }
     room.done(juno, work);
     room.send(yuna, work);
     expect(room.record(work).with).toEqual(OWNER);
+    // The one whose send-back went up cannot send it down again for the owner.
+    expect(room.send(yuna, work)).toMatchObject({ ok: false, code: "work_with_owner" });
+  });
+
+  it("starts the bound again at a new commit, and counts each sender on its own (ADR-0905)", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const parent = room.given(yuna, haru, root);
+    const work = room.given(haru, juno, parent);
+    const back = (by: typeof haru, commit: string | null = null) => {
+      room.done(juno, work);
+      room.send(by, work, commit);
+      return room.record(work).with;
+    };
+    for (let round = 0; round < 3; round += 1) expect(back(haru)).toEqual(juno);
+    expect(back(haru, "b".repeat(40))).toEqual(juno);
+    for (let round = 0; round < 2; round += 1) expect(back(haru)).toEqual(juno);
+    expect(back(haru)).toEqual(yuna);
+    room.send(yuna, work);
+    expect(room.record(work)).toMatchObject({ with: juno, result: null });
+    expect(back(haru)).toEqual(yuna);
   });
 
   it("finishes reviewed work only with the approved commit", () => {

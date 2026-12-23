@@ -181,7 +181,7 @@ function denyingRules(rules: readonly ReportedRule[]): ReportedRule[] {
  * The agent turns due for the audit: ended within the last two days, settled, and not audited
  * yet. A session no launch record names is the owner's or unmanaged, and its calls are never
  * refused, so it is not audited (ADR-0743). A `pending` entry is never settled: it reads as
- * `unchecked` once a minute old (`TURN_JUDGMENT_PENDING_MS`), well within the settle time.
+ * `unchecked` past `TURN_JUDGMENT_PENDING_MS`, well within the settle time.
  */
 function dueTurns(
   entries: readonly TurnJudgmentEntry[],

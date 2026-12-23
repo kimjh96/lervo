@@ -145,6 +145,23 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect((await read()).hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
   });
 
+  it("brings the rules of what a turn wrote back at the first call after a compaction (ADR-0908)", async () => {
+    const root = await repository(23);
+    await sessionStart(root, "startup");
+    const status = () => tool(root, "Bash", { command: "git status" });
+    await sessionStart(root, "compact");
+    // A turn that wrote nothing gets none before a read that only looks.
+    expect(JSON.stringify(await status())).not.toContain("Split CLI modules");
+    const edit = () => tool(root, "Edit", { file_path: resolve(root, "apps/a.ts") });
+    expect((await edit()).hookSpecificOutput?.permissionDecision).toBe("deny");
+    expect((await edit()).hookSpecificOutput?.permissionDecision).toBeUndefined();
+    await sessionStart(root, "compact");
+    const back = await status();
+    expect(back.hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
+    expect(back.hookSpecificOutput?.permissionDecision).toBeUndefined();
+    expect(JSON.stringify(await status())).not.toContain("Split CLI modules");
+  });
+
   it("keeps a compaction's reset when the store cannot open, and says the start could not deliver (pli_9928a4a4)", async () => {
     const root = await repository();
     await sessionStart(root, "startup");

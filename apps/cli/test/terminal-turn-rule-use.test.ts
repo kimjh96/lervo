@@ -8,6 +8,11 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { runTerminalCommand } from "../src/terminal-command-runtime.js";
 import { promptKnowledge } from "../src/terminal-session-knowledge.js";
+import {
+  listTerminalTurnSettlements,
+  rewriteTerminalTurnSettlement,
+} from "../src/terminal-turn-settlement.js";
+import { settleTerminalTurns } from "../src/terminal-turn-settlement-worker.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
 import {
   commitRule,
@@ -227,6 +232,91 @@ it.each(["compact", "resume"])(
     expect(await use(root)).toEqual(ended);
   },
 );
+
+/** A turn that received the path rule in a session whose prompts leave the rules to the calls. */
+async function openTurn(schema: 31 | 32) {
+  memoryRead.seqs = { early: 0 };
+  const root = await repository(schema);
+  await sessionStart(root, "startup");
+  await tool(root, "Bash", { command: "ls" });
+  await prompt(root);
+  await tool(root, "Edit", { file_path: `${root}/apps/a.ts` });
+  return root;
+}
+const linked = { sessionDigest: sha256(session), startSeq: 0 };
+
+it("links a turn the next prompt ended, and leaves that prompt's rules to the next turn", async () => {
+  const root = await openTurn(32);
+  await prompt(root);
+  await tool(root, "Bash", { command: "git commit -m test" });
+  expect(await settleTerminalTurns(root)).toBe(1);
+  expect(await turnRecord(root)).toMatchObject({
+    schemaVersion: 32,
+    payload: { ending: "next_prompt", knowledgeLink: linked },
+  });
+  await observe(root);
+  const reports = JSON.parse(await coverage(root, "--json")).reports;
+  expect(reports.at(-1).knowledgeUse.rules.injected).toMatchObject({
+    status: "observed",
+    ruleIds: [pathRule],
+  });
+});
+
+it.each([
+  { name: "leaves out that start's rules when nothing followed", goesOn: false },
+  { name: "keeps that start's rules when the turn went on", goesOn: true },
+])("links a turn a session start ended, and $name", async ({ goesOn }) => {
+  const root = await openTurn(32);
+  await sessionStart(root, "compact");
+  if (goesOn) await tool(root, "Edit", { file_path: `${root}/apps/a.ts` });
+  // The worker records the turn after the start's own delivery, so its time is no bound.
+  expect(await settleTerminalTurns(root)).toBe(1);
+  expect(await turnRecord(root)).toMatchObject({
+    schemaVersion: 32,
+    payload: { ending: "session_start", knowledgeLink: linked },
+  });
+  await observe(root);
+  expect((await use(root)).injected.ruleIds.toSorted()).toEqual(
+    goesOn ? [required, pathRule] : [pathRule],
+  );
+});
+
+it("records a turn without a link from a request written before it, or below schema 32", async () => {
+  const older = await openTurn(32);
+  await prompt(older);
+  const [request] = await listTerminalTurnSettlements(older);
+  expect(request?.knowledgeLink).toEqual(linked);
+  const { knowledgeLink: _, ...before } = request!;
+  await rewriteTerminalTurnSettlement(older, before);
+  const lowWriter = await openTurn(31);
+  await prompt(lowWriter);
+  for (const root of [older, lowWriter]) {
+    expect(await settleTerminalTurns(root)).toBe(1);
+    const record = await turnRecord(root);
+    expect(record.schemaVersion).toBe(12);
+    expect(record.payload).not.toHaveProperty("knowledgeLink");
+    const reports = JSON.parse(await coverage(root, "--json")).reports;
+    expect(reports.at(-1).knowledgeUse.rules.injected).toEqual({
+      status: "unknown",
+      reason: "no_knowledge_link",
+    });
+  }
+});
+
+it.each([
+  { sessionDigest: "session-1", startSeq: 0 },
+  { sessionDigest: sha256(session), startSeq: -1 },
+  { sessionDigest: sha256(session) },
+])("keeps no settlement request whose link does not read: %j", async (knowledgeLink) => {
+  const root = await openTurn(32);
+  await prompt(root);
+  const [request] = await listTerminalTurnSettlements(root);
+  await expect(
+    rewriteTerminalTurnSettlement(root, { ...request!, knowledgeLink } as NonNullable<
+      typeof request
+    >),
+  ).rejects.toThrow("The turn settlement request cannot be kept.");
+});
 
 it("reports a knowledge store that does not open by its code, with the rest of the report", async () => {
   const root = await repository(32);

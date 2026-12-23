@@ -242,6 +242,7 @@ export {
   readTurnJudgmentRecord,
   readTurnJudgments,
   settledTurnJudgment,
+  TURN_JUDGMENT_PARKED_LIMIT_MS,
   TURN_JUDGMENT_PENDING_MS,
   TURN_JUDGMENT_RECORD_PATH,
   TURN_JUDGMENT_RETENTION_MS,

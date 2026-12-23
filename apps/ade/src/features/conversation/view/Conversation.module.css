@@ -1,12 +1,18 @@
 /* The conversation column (approved mockup "2a"): at most 720 px wide, turns 28 px apart, and a
    tool line 12 px above the reply it belongs to. */
+/* The frame takes its cell's height by a percentage, not by stretching, as the view's column does
+   and for the same reason (`MainView.module.css`). */
 .frame {
   position: relative;
-  flex: 1;
+  height: 100%;
   min-height: 0;
 }
 
-/* The conversation runs under the dock and fades out at the bottom edge of the window. The working
+/* The conversation runs under the dock and fades out at the bottom edge of the window while it is
+   read above its live end. At the live end nothing lies there to fade: the last row stands above
+   the dock. The fade is a mask, which WebKit holds as a picture as large as the view for each view
+   that crosses, so the view takes it only when there is something to fade (pli_9aee6583). It stays
+   a stacking context either way, as the mask makes it one. The working
    line stands where the agent's next item would, so the room above it is the room between a
    message and a run of tool lines, space.20 (ade-design-patterns.md, "The end of the conversation").
    Scroll anchoring is off, since the virtual list keeps the reader's place and the WebKit the app
@@ -19,6 +25,10 @@
   overflow-anchor: none;
   overscroll-behavior: none;
   box-sizing: border-box;
+  isolation: isolate;
+}
+
+.scroller:not([data-live="true"]) {
   mask-image: linear-gradient(to top, transparent 0, #000 var(--space-24));
 }
 
@@ -104,8 +114,14 @@
    A row holds only the room above it (`--row-room`), which follows what it is and what it follows,
    both known when it mounts. So a row keeps its height when another arrives under it, and the room
    under the newest row is the list's (`useConversationList`). A row that held room below it changed
-   height as the next one arrived, and the view moved for it (pli_7a1de43e). */
+   height as the next one arrived, and the view moved for it (pli_7a1de43e).
+
+   Each mounted row is a layer of its own for as long as it is mounted, not
+   drawn into the scroller, which is as wide as the window. Drawn there, a conversation that
+   messages kept arriving in held about twice the graphics memory (pli_2e6bc861; conversation-scroll.md, "What
+   each row as a layer saves"). */
 .row {
+  will-change: transform;
   --row-room: var(--space-28);
   display: grid;
   grid-template-columns: minmax(0, 1fr);

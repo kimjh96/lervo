@@ -68,13 +68,19 @@ async function changedCheckoutPaths(executionRoot: string): Promise<string[] | n
 /** Starts each commit in the log's output; a byte no path Git lists is expected to hold. */
 const COMMIT_MARK = "\u0001";
 
+/** One write of a file, at the latest time it can have happened, in milliseconds. */
+export interface WrittenFile {
+  path: string;
+  at: number;
+}
+
 /**
- * The paths of the commits made in this checkout at `since` or later, deleted files included. They
+ * The files of the commits made in this checkout at `since` or later, deleted files included. They
  * are read from the log of where HEAD has been, so a commit is seen after its branch is left too.
  * A commit HEAD only moved to, such as a pulled one, is older and left out; a merge names only the
  * files it has as neither side did. A checkout with commits but no such log rejects.
  */
-async function pathsCommittedSince(executionRoot: string, since: Date): Promise<string[]> {
+async function pathsCommittedSince(executionRoot: string, since: Date): Promise<WrittenFile[]> {
   // Git keeps whole seconds.
   const from = Math.floor(since.getTime() / 1_000);
   const [kept, read] = await Promise.allSettled([
@@ -106,22 +112,28 @@ async function pathsCommittedSince(executionRoot: string, since: Date): Promise<
     .slice(1)
     .flatMap((commit) => {
       const [committed, ...paths] = commit.split("\0");
-      return Number(committed) >= from ? paths.map((path) => path.replace(/^\n/u, "")) : [];
+      const second = Number(committed);
+      if (!(second >= from)) return [];
+      // The commit was made somewhere in its second, and what it holds was written before it.
+      return paths.map((path) => ({ path: path.replace(/^\n/u, ""), at: second * 1_000 + 999 }));
     })
-    .filter((path) => path !== "");
+    .filter(({ path }) => path !== "");
 }
 
-/** Whether the file changed at `since` or later, also when its writer kept an older write time. */
-async function touchedSince(executionRoot: string, path: string, since: Date): Promise<boolean> {
+/** When the file last changed, also when its writer kept an older write time; null when it is gone. */
+async function touchedAt(executionRoot: string, path: string): Promise<number | null> {
   const stats = await lstat(resolve(executionRoot, path)).catch(() => null);
-  return stats !== null && Math.max(stats.mtimeMs, stats.ctimeMs) >= since.getTime();
+  return stats === null ? null : Math.max(stats.mtimeMs, stats.ctimeMs);
 }
 
 export interface CheckoutLook {
   /** What a commit could take: every path that differs from the last one, or null when unknown. */
   changed: string[] | null;
-  /** What was written since the time asked for, committed or not, or null when unknown. */
-  written: string[] | null;
+  /**
+   * What was written since the time asked for, committed or not, or null when unknown. A file
+   * committed and then changed again is there once for each.
+   */
+  written: WrittenFile[] | null;
 }
 
 /**
@@ -139,9 +151,17 @@ export async function lookAtCheckout(
   ]);
   if (since === null) return { changed, written: [] };
   if (changed === null || committed === null) return { changed, written: null };
-  const touched = await Promise.all(
-    changed.map((path) => touchedSince(executionRoot, path, since)),
+  const uncommitted = await Promise.all(
+    changed.map(async (path) => ({ path, at: await touchedAt(executionRoot, path) })),
   );
-  const written = [...changed.filter((_, index) => touched[index]), ...committed];
-  return { changed, written: [...new Set(written)] };
+  const earlier = await Promise.all(
+    committed.map(async ({ path, at }) => ({
+      path,
+      at: Math.min(at, (await touchedAt(executionRoot, path)) ?? at),
+    })),
+  );
+  const touched = uncommitted.filter(
+    (file): file is WrittenFile => file.at !== null && file.at >= since.getTime(),
+  );
+  return { changed, written: [...touched, ...earlier] };
 }

@@ -2,6 +2,7 @@
 // done instead, and an agent's own records.
 import {
   partyName,
+  SEND_BACKS_WITHOUT_A_COMMIT,
   type WorkAgent,
   type WorkHold,
   type WorkLedgerEvent,
@@ -59,7 +60,7 @@ const where = (party: WorkParty): string =>
 function upText(action: ChangeAction, record: WorkRecord, to: WorkParty): string {
   const sent = `Sent ${record.itemId} "${record.title}" one step up to ${where(to)}, not to ${where(record.worker)}`;
   if (action === "return")
-    return `${sent}: it was sent back before, and this send-back names no new commit (rule 2). Only a send-back that names the worker's new fix with --commit stays with the worker.\n`;
+    return `${sent}: it was sent back before, and this send-back names no new commit (rule 2). A new result without a commit goes back to the worker ${SEND_BACKS_WITHOUT_A_COMMIT} times for each sender; beyond that, only a send-back that names the worker's new fix with --commit does.\n`;
   return `${sent}: it was handed over before, and nothing new came since (rule 2).\n`;
 }
 

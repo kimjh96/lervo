@@ -5,6 +5,8 @@
 // installed app only after the real-app check passed there and the bundle is signed and carries
 // the tag's version. Every effect goes through `effects`, so a test can show which ones never run.
 
+import { GATE_EXIT } from "./real-app-gate.mjs";
+
 /**
  * Why an install stopped, and what `/Applications/Lervo.app` is then (`app`): `unchanged` when
  * the old app is still in place, `new` when the tag's build replaced it, and `missing` when the
@@ -113,9 +115,12 @@ function installFrom(tree, release, paths, effects) {
     "--frozen-lockfile",
     "--prefer-offline",
   ]);
-  const gate = step("ade_install_gate_failed", process.execPath, ["scripts/check-real-app.mjs"], {
-    cwd: ade,
-  });
+  const gate = effects.run(process.execPath, ["scripts/check-real-app.mjs"], { cwd: ade });
+  if (gate.status !== GATE_EXIT.passed)
+    throw new InstallRefused(
+      gate.status === GATE_EXIT.covered ? "ade_install_screen_covered" : "ade_install_gate_failed",
+      tail(gate.stdout) || "the real-app check failed",
+    );
   step(
     "ade_install_bundle_failed",
     process.execPath,
@@ -167,7 +172,7 @@ function installFrom(tree, release, paths, effects) {
     installedAt: effects.now().toISOString(),
     app: installed,
     replaced,
-    gate: gate.trimEnd().split("\n").slice(-4),
+    gate: gate.stdout.trimEnd().split("\n").slice(-4),
     hashes,
   };
   try {

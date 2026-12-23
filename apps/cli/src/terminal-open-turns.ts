@@ -52,6 +52,11 @@ export interface OpenTerminalTurn {
    * keeps (pli_0411f564). Absent when the prompt could not read it.
    */
   knowledgeSeqAtPrompt?: number;
+  /**
+   * The digest the knowledge store keeps for the session, so a turn that ends without a Stop still
+   * records where its deliveries are (ADR-0898). Markers written before it existed lack it.
+   */
+  knowledgeSessionDigest?: string;
 }
 
 async function markerDirectory(root: string, create: boolean): Promise<string> {
@@ -89,6 +94,7 @@ function isMarker(value: unknown): value is OpenTerminalTurn {
     (item.executionRootDigest === undefined || HASH.test(item.executionRootDigest)) &&
     (item.knowledgeSeqAtPrompt === undefined ||
       (Number.isSafeInteger(item.knowledgeSeqAtPrompt) && item.knowledgeSeqAtPrompt >= 0)) &&
+    (item.knowledgeSessionDigest === undefined || HASH.test(item.knowledgeSessionDigest)) &&
     Number.isFinite(Date.parse(item.openedAt))
   );
 }

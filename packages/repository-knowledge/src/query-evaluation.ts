@@ -5,6 +5,7 @@ import type {
   KnowledgeQueryResult,
   PreparedRepositoryKnowledgeQueryRanker,
 } from "./types.js";
+import { withDocumentsLeftOut } from "./unsearched-documents.js";
 
 /**
  * Ranks a prepared query index without any effect: lexical or ranker scoring, historical
@@ -80,6 +81,7 @@ export interface PreparedKnowledgeQueryData {
   coverage: KnowledgeQueryResult["coverage"];
   skippedForBudget: KnowledgeQueryResult["skippedForBudget"];
   retention: KnowledgeQueryResult["retention"];
+  unsearchedDocuments: KnowledgeQueryResult["unsearchedDocuments"];
   unstoredPreparationCaches: KnowledgeQueryResult["unstoredPreparationCaches"];
   sourceSnapshotId: string;
   impactReportId: string;
@@ -104,6 +106,7 @@ export function evaluateKnowledgeQuery(
   input: KnowledgeQueryInput,
 ): KnowledgeQueryResult {
   const rankedHits: KnowledgeQueryHit[] = [];
+  const leftOut = new Set(data.ranker?.leftOut);
   const canon = input.canon ?? NO_CANON;
   const joinsCanon = canon.named.length + canon.nearby.length > 0;
   const rankedLimit = Math.max(input.limit ?? 20, joinsCanon ? CANON_RANKED_DEPTH : 0);
@@ -181,6 +184,12 @@ export function evaluateKnowledgeQuery(
     coverage: data.coverage,
     skippedForBudget: data.skippedForBudget,
     retention: data.retention,
+    unsearchedDocuments: withDocumentsLeftOut(
+      data.unsearchedDocuments,
+      data.entries
+        .filter((entry) => leftOut.has(entry.hit.conceptId) && eligible(entry))
+        .map((entry) => entry.hit.path),
+    ),
     unstoredPreparationCaches: data.unstoredPreparationCaches,
     semantics: "recommended",
     ...(data.ranker === undefined

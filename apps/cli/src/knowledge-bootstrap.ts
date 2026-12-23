@@ -31,7 +31,7 @@ export interface KnowledgeBootstrapState {
 }
 
 const BUILDING_NOTICE =
-  "Repository knowledge is not built in this checkout yet; a background build started and usually takes about a minute. Until it finishes, `lervo knowledge query` returns no recommendations, so read AGENTS.md and the tracked documentation directly.";
+  "Repository knowledge is not built in this checkout yet; a background build started and usually takes about a minute. Until it finishes, `lervo knowledge query` searches only the tracked documents, without generated pages or reviewed claims.";
 const DEFERRED_NOTICE =
   "Repository knowledge is not built in this checkout, and building it would change tracked files. Ask the owner to review and apply `lervo migrate knowledge`; until then, read AGENTS.md and the tracked documentation directly.";
 const MANUAL_NOTICE =

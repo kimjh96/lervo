@@ -77,6 +77,43 @@ Measured in a `WKWebView` over a page with the app's structure, one run of each,
 | The whole list fades, by opacity alone           | 574 to 1,930       |
 | The scroller fades and rises in the list's place | 332 to 342         |
 
+## What each row as a layer saves
+
+With the growth gone, a conversation that messages kept arriving in still held several hundred MB, and gave most of it back within seconds of the last message (pli_2e6bc861). The rows were drawn into the scroller, which is as wide as the window, so WebKit held tiles for the empty margins too: a scroller 760 points wide held 263 to 394 MB where the full width held 482 to 623. The rest is likely tiles drawn again for each row that arrives while WebKit still holds their earlier copies; that reading comes from tile counts, not from WebKit itself.
+
+**The rule.** Each mounted row is a layer of its own for as long as it is mounted (`will-change: transform` on `.row`). It is one row, not the list, so the rule above still holds.
+
+Measured in a 1920 by 985 point `WKWebView` at 2x over the app's conversation, as the process's footprint in MB. Three runs of each, alternated; each range covers the readings from 4 to 20 seconds in. The still conversation before the change is one run.
+
+| What the page did            | Rows in the scroller | Each row a layer |
+| ---------------------------- | -------------------- | ---------------- |
+| A message each 400 ms        | 446 to 622           | 208 to 336       |
+| The conversation open, still | 209                  | 113 to 125       |
+
+Those runs set the rule by an added style. One run of the interface built with it held 277 to 377 MB with messages and 117 to 120 MB still. The process held 51 to 53 MB before the conversation in most runs and 110 to 112 MB in others, for a reason not known, and runs that started higher read higher.
+
+In one run of each with rows as layers, 150 seconds of messages stayed between 209 and 408 MB with no rise over the run, and a minute of scrolling through 3,000 messages ended at 335 MB. Not known: the figures in the installed app over hours, and what holds the rest while messages arrive.
+
+## What a change of conversation draws
+
+Rows as layers did not lower the memory of changing conversations: Nari measured 339 to 531 MB before them and 339 to 523 after (pli_a7e72a35). With the change held still halfway, WebKit held four pictures as large as the view, about 25 MB each at 1687 by 936 points and 2x. Two styles made them, each once in the view that leaves and once in the one that comes (pli_9aee6583):
+
+1. **The pane was positioned** (`position: relative` on `.pane`), only so that the wait and a failure could hang from it.
+2. **The scroller faded at its bottom edge** (`mask-image` on `.scroller`), also at the live end, where the last row stands above the dock and nothing lies at that edge.
+
+Held still, the process held 234 to 243 MB as it was, 162 without the mask, and 106 to 108 without both, with no picture as large as the view left.
+
+**The rule.** The pane is not positioned: the wait, a failure, and the conversation share one grid cell. The scroller takes its fade only above the live end. Screenshots in Playwright's WebKit of the live end, of four places above it, and of the wait and a failure over the conversation, in light and dark, were the same before and after, or differed by at most 2 of 255 at the edges of letters.
+
+Measured in the same `WKWebView` over 110 seconds of changing between two conversations of 3,000 messages, as the process's footprint in MB. Before and after ran side by side, and each range leaves out the first reading.
+
+| A change each | Start (before, after) | Before                                     | After                                      |
+| ------------- | --------------------- | ------------------------------------------ | ------------------------------------------ |
+| 4 seconds     | 144, 144              | 203 to 317 at a change, 166 to 190 between | 154 to 222 at a change, 141 to 166 between |
+| 1.2 seconds   | 83, 85                | 325 to 394                                 | 196 to 285                                 |
+
+What is left at a change each 1.2 seconds is mostly the new view being drawn: with every motion and the leaving copy off as well, 24 seconds of it held 205 to 267 MB. WebKit gives it back late: about 4 seconds after the last change the process held 161 to 162 MB. Not known: the figures in the installed app.
+
 ## The mechanism
 
 - **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, placed by layout (`inset-block-start`) where the first of them starts, inside a box as tall as every row. They are never placed by a transform ([What the whole list as a layer costs](#what-the-whole-list-as-a-layer-costs)).
@@ -104,6 +141,6 @@ These are limits, stated so a reader can test them. None has a correction of the
 
 `check-main-area.mjs` brings tool lines, replies, messages, and a growing reply to the live end, one by one and in a burst, and fails when a row already there comes down more than 1 px between two painted frames. The code before `1d97306ec` fails it.
 
-`list-layer-checks.mjs`, which it runs, opens a conversation that arrives and fails when anything between the scroller and a row could make the list a layer, or when the scroller does not run the arrival. It checks the cause and measures no memory. The `busy-conversation` scenario of `measure-webview.mjs` measures the memory in the release shell ([performance](../../../../foundation/ade-convention/performance.md)).
+`list-layer-checks.mjs`, which it runs, opens a conversation that arrives and fails when anything between the scroller and a row could make the list a layer, or when the scroller does not run the arrival. It also fails when the pane is positioned, when the scroller is masked at its live end or a row reaches into the fade's room there, or when nothing fades above it. It checks the causes and measures no memory. The `busy-conversation` scenario of `measure-webview.mjs` measures the memory in the release shell ([performance](../../../../foundation/ade-convention/performance.md)).
 
 No automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the distance from the end and the live-end judgment, and `row-estimate.test.ts` checks the estimates.
