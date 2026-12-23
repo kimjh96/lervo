@@ -8,8 +8,11 @@ import { promisify } from "node:util";
 import {
   documentNormalizationRecordSource,
   inspectConfiguredDocumentNormalization,
+  instructionBridgeEntrypoints,
   isDocumentFormatOwnershipSource,
+  isInstructionBridgeRecordPath,
   LERVO_KNOWLEDGE_COMMIT_EMAIL,
+  rebindInstructionBridgeRecord,
 } from "@lervo/repository-knowledge";
 import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
 
@@ -145,19 +148,58 @@ export interface KnowledgeOutputSelectionInput {
   }[];
   /** Source binding of a deleted record as committed in `HEAD`. */
   deletedRecordSource: (path: string) => Promise<{ sourcePath: string } | null>;
+  /** Committed bytes of an instruction bridge record, or null when absent. */
+  committedBridge: (path: string) => Promise<Uint8Array | null>;
 }
 
 /**
  * Select dirty paths whose exact bytes are reviewed Lervo output over committed preimages:
  * integrated drafts, normalization of committed or drafted sources, and their records.
- * Content the developer has not committed is never selected.
+ * Content the developer has not committed is never selected. A selected entrypoint takes its
+ * instruction bridge record along; when that record also binds uncommitted developer bytes, the
+ * entrypoint waits, since committing it alone would leave the committed binding stale (ADR-0912).
  */
 export async function selectSettledKnowledgeOutputs(
   input: KnowledgeOutputSelectionInput,
 ): Promise<string[]> {
+  const selected = await reviewedOutputs(input, new Set());
+  const bridges = await settledInstructionBridges(input, selected);
+  const settled =
+    bridges.waiting.size === 0 ? selected : await reviewedOutputs(input, bridges.waiting);
+  return [...settled, ...bridges.records].sort();
+}
+
+/** The dirty bridge records that go with `selected`, and the entrypoints whose record cannot. */
+async function settledInstructionBridges(
+  input: KnowledgeOutputSelectionInput,
+  selected: ReadonlySet<string>,
+): Promise<{ records: string[]; waiting: Set<string> }> {
+  const records: string[] = [];
+  const waiting = new Set<string>();
+  for (const [path, state] of input.dirty) {
+    if (state !== "present" || !isInstructionBridgeRecordPath(path)) continue;
+    const committed = await input.committedBridge(path);
+    if (committed === null) continue;
+    const entrypoints = instructionBridgeEntrypoints(committed);
+    const settling = entrypoints.filter((name) => selected.has(name));
+    if (settling.length === 0) continue;
+    const after = new Map<string, string | null>();
+    for (const name of entrypoints)
+      after.set(name, selected.has(name) ? input.current(name) : await input.head(name));
+    const rebound = rebindInstructionBridgeRecord(committed, (name) => after.get(name) ?? null);
+    if (rebound !== null && sha256(rebound) === input.current(path)) records.push(path);
+    else for (const name of settling) waiting.add(name);
+  }
+  return { records, waiting };
+}
+
+async function reviewedOutputs(
+  input: KnowledgeOutputSelectionInput,
+  waiting: ReadonlySet<string>,
+): Promise<Set<string>> {
   const selected = new Set<string>();
   for (const [path, state] of input.dirty) {
-    if (state !== "present") continue;
+    if (state !== "present" || waiting.has(path)) continue;
     const key = canonicalDraftKey(path, input.current(path));
     if (input.drafts.has(key) && input.drafts.get(key) === (await input.head(path)))
       selected.add(path);
@@ -170,6 +212,7 @@ export async function selectSettledKnowledgeOutputs(
   };
   const committedSources = new Set<string>();
   for (const record of input.records) {
+    if (record.reviewedRewritePaths.some((path) => waiting.has(path))) continue;
     if (!(await committedSource(record.source.sourcePath, record.source.sourceContentHash)))
       continue;
     committedSources.add(record.source.sourcePath);
@@ -184,7 +227,7 @@ export async function selectSettledKnowledgeOutputs(
     const source = await input.deletedRecordSource(path);
     if (source && committedSources.has(source.sourcePath)) selected.add(path);
   }
-  return [...selected].sort();
+  return selected;
 }
 
 /**
@@ -292,6 +335,7 @@ async function reviewedKnowledgeOutputPaths(
       const committed = await headBlob(root, path);
       return committed && documentNormalizationRecordSource(committed.toString("utf8"));
     },
+    committedBridge: (path) => headBlob(root, path),
   });
 }
 

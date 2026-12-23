@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { parse, stringify } from "yaml";
+import { stringify } from "yaml";
 
 import {
   conceptRegistryDigests,
@@ -23,6 +23,13 @@ import {
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import {
+  INSTRUCTION_BRIDGE_DIRECTORY,
+  instructionBridgeProfile,
+  parseInstructionBridgeRecord,
+  type InstructionBridgeProfile,
+  type InstructionBridgeProvider,
+} from "./instruction-bridge-record.js";
+import {
   createInstructionBridgeTarget,
   type InstructionBridgeTargetClassification,
 } from "./instruction-bridge-target.js";
@@ -36,18 +43,6 @@ import {
   type KnowledgeMigrationPlan,
   type RepositoryKnowledgeScanOptions,
 } from "./types.js";
-
-export type InstructionBridgeProvider = "claude";
-
-export interface InstructionBridgeProfile {
-  profileId: "claude_agents_import_v1";
-  profileVersion: 1;
-  provider: "claude";
-  canonicalPath: "AGENTS.md";
-  targetPath: "CLAUDE.md";
-  blockId: "provider_entry";
-  discoveryContract: "claude-code-memory-import";
-}
 
 export interface KnowledgeInstructionBridgePlan {
   schemaVersion: 1;
@@ -110,71 +105,6 @@ export interface KnowledgeInstructionBridgeReceipt {
 
 const HASH = /^sha256:[a-f0-9]{64}$/;
 const decoder = new TextDecoder("utf-8", { fatal: true });
-
-const profiles: Readonly<Record<InstructionBridgeProvider, InstructionBridgeProfile>> = {
-  claude: {
-    profileId: "claude_agents_import_v1",
-    profileVersion: 1,
-    provider: "claude",
-    canonicalPath: "AGENTS.md",
-    targetPath: "CLAUDE.md",
-    blockId: "provider_entry",
-    discoveryContract: "claude-code-memory-import",
-  },
-};
-
-export function instructionBridgeProfile(
-  provider: InstructionBridgeProvider,
-): InstructionBridgeProfile {
-  return profiles[provider];
-}
-
-function validExistingBridgeRecord(
-  bytes: Buffer,
-  profile: InstructionBridgeProfile,
-  bridgeId: string,
-): boolean {
-  try {
-    const value = parse(bytes.toString("utf8")) as {
-      schemaVersion?: unknown;
-      bridgeId?: unknown;
-      profile?: {
-        id?: unknown;
-        version?: unknown;
-        provider?: unknown;
-        discoveryContract?: unknown;
-      };
-      canonical?: { path?: unknown; contentHash?: unknown };
-      target?: {
-        path?: unknown;
-        contentHash?: unknown;
-        blockId?: unknown;
-        managedContentHash?: unknown;
-      };
-    } | null;
-    return (
-      value !== null &&
-      typeof value === "object" &&
-      value.schemaVersion === 1 &&
-      value.bridgeId === bridgeId &&
-      value.profile?.id === profile.profileId &&
-      value.profile.version === profile.profileVersion &&
-      value.profile.provider === profile.provider &&
-      value.profile.discoveryContract === profile.discoveryContract &&
-      value.canonical?.path === profile.canonicalPath &&
-      typeof value.canonical.contentHash === "string" &&
-      HASH.test(value.canonical.contentHash) &&
-      value.target?.path === profile.targetPath &&
-      value.target.blockId === profile.blockId &&
-      typeof value.target.contentHash === "string" &&
-      HASH.test(value.target.contentHash) &&
-      typeof value.target.managedContentHash === "string" &&
-      HASH.test(value.target.managedContentHash)
-    );
-  } catch {
-    return false;
-  }
-}
 
 async function safeOptionalFile(path: string, maximumBytes: number): Promise<Buffer | null> {
   let handle;
@@ -395,7 +325,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     targetPath: profile.targetPath,
   });
   const bridgeRecordPath = shardedKnowledgeArtifactPath(
-    ".lervo/knowledge/instruction-bridges",
+    INSTRUCTION_BRIDGE_DIRECTORY,
     bridgeId,
     "yaml",
   );
@@ -439,7 +369,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
             mediaType: "application/yaml",
             desiredHash: bridgeRecordHash,
           }
-        : validExistingBridgeRecord(bridgeRecordBytes, profile, bridgeId)
+        : parseInstructionBridgeRecord(bridgeRecordBytes)?.bridgeId === bridgeId
           ? {
               path: bridgeRecordPath,
               action: "update",

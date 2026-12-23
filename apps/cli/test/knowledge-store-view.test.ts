@@ -132,8 +132,14 @@ function delegation(): string {
 }
 
 /** A repository whose knowledge moved to the store, by default with its cleanup merged. */
-async function moved(options: { cleanup?: boolean } = {}): Promise<string> {
-  const root = await storeRepository(roots, { "docs/guide.md": GUIDE, [RECORD]: record("1") });
+async function moved(
+  options: { cleanup?: boolean; files?: Record<string, string> } = {},
+): Promise<string> {
+  const root = await storeRepository(roots, {
+    "docs/guide.md": GUIDE,
+    [RECORD]: record("1"),
+    ...options.files,
+  });
   await write(root, ".lervo/knowledge/convergence-delegation.json", delegation());
   const forge = new FakeForge();
   await withStore(root, async (storage) => {
@@ -190,17 +196,21 @@ async function proposals(root: string) {
   );
 }
 
-/** Another checkout's proposal for the guide on the same commit, written straight to the store. */
-async function storeProposal(root: string, text: string): Promise<void> {
+/** Another checkout's proposal on the same commit, by default for the guide, straight to the store. */
+async function storeProposal(
+  root: string,
+  text: string,
+  { path, base } = { path: "docs/guide.md", base: GUIDE },
+): Promise<void> {
   await withStore(root, async (store) => {
     const theirs = new TextEncoder().encode(text);
     await store.artifacts.put(theirs);
-    await store.artifacts.put(new TextEncoder().encode(GUIDE));
-    const itemId = documentProposalItemId("docs/guide.md", sha256(GUIDE));
+    await store.artifacts.put(new TextEncoder().encode(base));
+    const itemId = documentProposalItemId(path, sha256(base));
     const encoded = encodeDocumentProposal({
       schemaVersion: 1,
-      path: "docs/guide.md",
-      baseHash: sha256(GUIDE),
+      path,
+      baseHash: sha256(base),
       contentHash: sha256(theirs),
       checkoutDigest: sha256("another checkout"),
       kinds: ["canonicalization"],
@@ -376,6 +386,42 @@ describe("convergence under store authority", () => {
     expect(await readFile(join(root, LAYOUT_MOVED), "utf8")).toBe(GUIDE);
     expect(await readFile(join(root, LAYOUT), "utf8")).toBe("moves:\n  - docs/guides/guide.md\n");
     expect(await readFile(join(root, BRIDGE), "utf8")).toBe('{"bridge":2}\n');
+  });
+
+  it("starts from a bridge record that names the entrypoint a pending proposal sets (ADR-0912)", async () => {
+    const recordPath = ".lervo/knowledge/instruction-bridges/ab/kbridge_ab.yaml";
+    const bridge = (agents: string) =>
+      canonicalJson({
+        schemaVersion: 1,
+        bridgeId: "kbridge_ab",
+        profile: {
+          id: "claude_agents_import_v1",
+          version: 1,
+          provider: "claude",
+          discoveryContract: "claude-code-memory-import",
+        },
+        canonical: { path: "AGENTS.md", contentHash: sha256(agents) },
+        target: {
+          path: "CLAUDE.md",
+          contentHash: sha256("# Claude\n"),
+          blockId: "provider_entry",
+          managedContentHash: sha256("block"),
+        },
+      });
+    const committed = "# Agents\n\nCommitted.\n";
+    const proposed = "# Agents\n\nProposed.\n";
+    const root = await moved({
+      files: { "AGENTS.md": committed, "CLAUDE.md": "# Claude\n", [recordPath]: bridge(committed) },
+    });
+    const recordIn = async (viewRoot: string) => readFile(join(viewRoot, recordPath), "utf8");
+    // Without a proposal the committed record stays byte for byte.
+    expect(await recordIn((await sync(root)).viewRoot)).toBe(bridge(committed));
+    await storeProposal(root, proposed, { path: "AGENTS.md", base: committed });
+    const location = await sync(root);
+    expect(await readFile(join(location.viewRoot, "AGENTS.md"), "utf8")).toBe(proposed);
+    expect(await recordIn(location.viewRoot)).toContain(sha256(proposed));
+    // The rebinding belongs to the base, so it is never proposed on its own.
+    expect(await harvestOnly(root, location)).toEqual({ status: "unchanged" });
   });
 
   it("applies a lifecycle effect in the detached view and harvests it as proposals", async () => {

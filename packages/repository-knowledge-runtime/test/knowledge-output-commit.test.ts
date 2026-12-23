@@ -203,6 +203,7 @@ it("follows committed preimage, integrated draft, and reviewed normalization as 
         },
       ],
       deletedRecordSource: async () => ({ sourcePath: "docs/spec.md" }),
+      committedBridge: async () => null,
     });
   expect(await selection(new Map([["docs/spec.md\0sha256:drafted", "sha256:committed"]]))).toEqual([
     ".lervo/knowledge/document-normalizations/aa/old.yaml",
