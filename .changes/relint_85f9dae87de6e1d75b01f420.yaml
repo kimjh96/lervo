@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_85f9dae87de6e1d75b01f420"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Record the knowledge link of a turn that ended without a Stop, so terminal coverage can show the owner rules it was given and named"
