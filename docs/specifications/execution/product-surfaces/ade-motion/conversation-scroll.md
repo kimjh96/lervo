@@ -97,9 +97,31 @@ The last was found in review and measured on the same page (pli_ea76bd83):
 
 The list now renders in the frame that measures the growth while the view stands at the live end (`useGrowthInFrame`). It writes no scroll for it. A reply that grew by 32 sentences at once, three times, over a tool line, brought the line down 65 to 67 px in 20 of 20 runs before and in 0 of 20 after: 5 runs each at 820 and 1200 px wide, in light and dark. In review's scenes, where several replies grow while other items arrive, rows came down in 16 of 40 runs before (127 px at most) and in 0 of 40 after.
 
+## What the whole list as a layer costs
+
+On 2026-12-23 the owner's Mac (24 GB) froze. macOS had just recorded that the web process of ADE 0.27.12 held 11.4 GB, 55 minutes after it started; after the restart it passed 7 GB within minutes. Almost all of it was graphics memory (pli_6e4f7888).
+
+**The cause.** WebKit on macOS 26.5.1 gives an element a layer of its own while an animation needs one. When that element is the whole conversation, tens of thousands of pixels tall, WebKit kept the layer's tiles after it dropped the layer, so each pass added memory that never came back. Two things in 0.27.12 did this:
+
+1. The rows' box was placed with `transform: translateY` (`Conversation.tsx`, since #2013). Each row that faded in made that box, as tall as the mounted rows, a layer and dropped it again.
+2. The list itself ran the arrival of a conversation that opens (`.list[data-placed="arrive"]` in `Conversation.module.css`), once for each conversation opened.
+
+**The rule.** Nothing between the scroller and a row takes a transform, an opacity, a filter, `will-change`, or an animation. The rows are placed by layout, and the scroller, which is only as tall as the view, runs the arrival. A single row may fade: rows up to 6,000 px tall kept nothing.
+
+The scroller's edge mask (`mask-image`) had a part in it. In a second measurement of the first cause, in a system `WKWebView`, one run each, the footprint ended at 1,169 MB with the mask and at 120 MB without it. The mask is older than the growth, so the transform was removed and the mask stays.
+
+Measured in a `WKWebView` over a page with the app's structure, one run of each, as the process's footprint:
+
+| What the page did                                | First to last (MB) |
+| ------------------------------------------------ | ------------------ |
+| Rows fade in; their box placed by a transform    | 588 to 3,379       |
+| The same; their box placed by layout             | 211 to 244         |
+| The whole list fades, by opacity alone           | 574 to 1,930       |
+| The scroller fades and rises in the list's place | 332 to 342         |
+
 ## The mechanism
 
-- **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, moved to where the first of them starts, inside a box as tall as every row.
+- **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, placed by layout (`inset-block-start`) where the first of them starts, inside a box as tall as every row. They are never placed by a transform ([What the whole list as a layer costs](#what-the-whole-list-as-a-layer-costs)).
 - **An opening list** is hidden until every row in view is measured and the view stands at the end (`showsItsEnd`, `useEndInView`), whether or not a reply is growing. The view that holds it then fades in, unless it continues a view already shown, and the edges start to ask for pages.
 - **Above the reader**, a row that is measured or an earlier page that lands is kept from moving the row being read by the virtualizer (`anchorTo: "end"`).
 - **At the live end**, within 4 px of it (`END_PX`), the list goes to the end itself in the commit that changes its rows, wherever a row joins, its measured length, or the room the dock covers, which is its end padding (`useDockRoom`, `useEndInView`). It is judged by where the element stood just before that commit, not by the last scroll event. "Jump to latest" shows by the same judgment, so rows that grow never bring it. A row that grows there is laid out in the frame that measures it (`useGrowthInFrame`).
@@ -117,7 +139,7 @@ These are limits, stated so a reader can test them. None has a correction of the
 
 1. A swipe that starts just as a landed page's correction is written can show 1 to 3 blank frames (the last two rows of the table). Loading at the very start, pages of 30, a wider overscan, `scrollBy`, and a wheel listener that is not passive did not remove it. Pauses between swipes made it rarer: none in one run, one spell of 3 frames in the other.
 2. A line opened or closed at the live end moves by its details' height, 98 px in the measured case. Kept in place, its details would open behind the dock.
-3. The frame an earlier page lands in is longer, because it lays out the whole page (below). A page of 100 items took a median of 27 ms in Playwright's WebKit instead of 20 to 21 ms, and 29 ms at most instead of 27 ms (two rounds of 12 openings each, 16 lines of code in every reply). With bulleted replies the median was 30 to 31 ms and the longest frame 38 ms, over the 33 ms budget. It was not measured in a real window of the app.
+3. The frame an earlier page lands in is longer, because it lays out the whole page (below). A page of 100 items took a median of 27 ms in Playwright's WebKit instead of 20 to 21 ms, and 29 ms at most instead of 27 ms (two rounds of 12 openings each, 16 lines of code in every reply). With bulleted replies the median was 30 to 31 ms and the longest frame 38 ms, over the 33 ms budget. In review, in the same engine, the frame a page of long replies landed in took 70 to 88 ms instead of 26 to 30 ms, one such frame a run (`f06dffcd3`). In review's real-window captures of `244dc6345`, layouts stood 12 to 35 ms apart as 32 pages landed, in 5 runs. That is the time between two layouts, not the cost of one frame, and which of those pages held long replies was not recorded.
 4. A view that starts for another session's items starts from the live end, with its message box mounted again: a reader who scrolled up in the rows a stopped session saved, or who typed in the message box, finds the view at the end and the message box without focus. Its draft stays (`draftKey`).
 5. The window grows past `MAX_WINDOW_ITEMS` while the reader reads earlier pages, bounded by the conversation's length, and drops back to the bound at the live end.
 
@@ -127,7 +149,7 @@ A row taller or shorter than its estimate moves the rows below it when it is fir
 
 The same write can do worse. In review's real-window captures of `390967f84`, which lacks this change, a sum of -854 px was written while the wheel turned in 2 of 3 runs (the third could not be judged). In one, `scrollTop` then stayed at 763 px for 40 s of wheeling, with the top 512 px of the view blank, until the next page landed (pli_272c5b0c). The record shows the write and the stop in one frame. That WebKit's painted place and `scrollTop` parted there is inferred. Whether the list on main can stop so is not known; it makes the same write.
 
-So the list mounts every row above the view from the first one not yet measured (`withUnmeasuredAbove`). The rows of a landed page are measured in the frame it lands in, and unmount in the same frame, so none paints. No correction is left for the way up. In Playwright's WebKit, wheeling without a pause through three pages that each landed 400 ms late, the rows went back 4 times in each of 6 runs before (121 px at most), and never in 6 runs after: 3 in the app's font and 3 in Verdana each time. The list with this change has not been recorded in a real window.
+So the list mounts every row above the view from the first one not yet measured (`withUnmeasuredAbove`). The rows of a landed page are measured in the frame it lands in, and unmount in the same frame, so none paints. No correction is left for the way up. In Playwright's WebKit, wheeling without a pause through three pages that each landed 400 ms late, the rows went back 4 times in each of 6 runs before (121 px at most), and never in 6 runs after: 3 in the app's font and 3 in Verdana each time. In review's real-window captures of `244dc6345`, which has this change, one run in light and two in dark showed no pull-back, no stop, and no blank taller than 120 px.
 
 A closer estimate is not the fix. One was tried and removed on 2026-12-23: it repeated the style sheets' sizes, the shapes of Markdown, and WebKit's line breaking in a second place, took five commits to follow them, and missed again with another font.
 
@@ -138,5 +160,7 @@ A closer estimate is not the fix. One was tried and removed on 2026-12-23: it re
 It opens a conversation in the app's own pane too, with a first window that lands before the wait is named and after. It fails when "Opening the conversation" stays over the messages, when "Jump to latest" shows in any frame, when the newest row is more than 1 px from its place in a frame that shows the list, or when an earlier page is asked for (`opening-checks.mjs`). The list of `b1dd4e556` fails it.
 
 It reads back through a history too: it wheels up without a pause through pages that land late, in the app's font and in Verdana, and fails when a row goes back up more than 1 px between two painted frames (`reading-checks.mjs`). The list of `aa642a150` fails it in both.
+
+`list-layer-checks.mjs`, which it runs, opens a conversation that arrives and fails when anything between the scroller and a row could make the list a layer, or when the scroller does not run the arrival. It checks the cause and measures no memory. The `busy-conversation` scenario of `measure-webview.mjs` measures the memory in the release shell ([performance](../../../../foundation/ade-convention/performance.md)).
 
 No other automated check judges the reader's scroll. The owner judges the list on the installed preview (rule_6521fb1a). `live-end.test.ts` checks the live-end judgment, and `row-estimate.test.ts` checks the estimates.

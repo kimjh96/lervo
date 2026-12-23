@@ -16,6 +16,8 @@ const git = vi.hoisted(() => ({
   bound: 0,
   reads: 0,
   readBound: Infinity,
+  /** Whether a read of the turn's own files never answers, as on a disk that stopped. */
+  readsHang: false,
   /** The turn's own files the turn end read after the bound passed. */
   lateReads: [] as string[],
   /** The Git commands the turn end started after the read bound passed. */
@@ -29,6 +31,7 @@ vi.mock("node:fs/promises", async (original) => {
     if (git.on && TURN_FILE.test(String(path))) {
       if (pastBound()) git.lateReads.push(String(path));
       git.reads += 1;
+      if (git.readsHang) return new Promise(() => undefined);
     }
     return (real.lstat as (...forwarded: unknown[]) => unknown)(path, ...rest);
   };
@@ -81,6 +84,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   git.bound = 0;
   git.readBound = Infinity;
+  git.readsHang = false;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -204,3 +208,13 @@ it("starts no Git command or further read once the bound passes while it reads t
   // The turn changed `src/runtime.ts` and wrote `notes.txt`; the turn end reads both.
   expect(git.readBound).toBeGreaterThan(2);
 }, 60_000);
+
+it("answers at the hook's own bound when a read never does, and records the change unchecked", async () => {
+  const { stop, expectStopped } = await turnWithChange();
+  git.bound = Infinity;
+  git.readsHang = true;
+  // No step sees a bound pass here: the read that hangs is what the turn end waits for.
+  const block = await stop();
+  expect(git.reads).toBeGreaterThan(0);
+  expect(await expectStopped(block, "a read that hangs")).toBe("hook_bound");
+});

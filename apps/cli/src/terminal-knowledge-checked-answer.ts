@@ -18,6 +18,7 @@ import {
   LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
   type KnowledgeGateAction,
 } from "./knowledge-action-gate.js";
+import type { ObservedKnowledgeCall } from "./terminal-knowledge-delivery-record.js";
 import { providerCheckId } from "./knowledge-late-check.js";
 import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
 import { countUncheckedWrites } from "./terminal-turn-rules-record.js";
@@ -28,6 +29,24 @@ import type { SessionAgent } from "./session-agent.js";
 import { repositoryWideAnswerCharacters } from "./terminal-knowledge-reading.js";
 import type { everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 import { sendBackWithinHook } from "./rule-send-back-delivery.js";
+
+/**
+ * Where the observer finds what this answer gives (ADR-0900). A subagent whose transcript the
+ * provider does not name keeps the session's, where its call never shows, so it ends unknown.
+ */
+function observedCallOf(
+  { toolUseId, subagentId }: ParsedPreToolUseInput,
+  transcriptPath: string,
+  reading: KnowledgeDeliveryReading,
+): ObservedKnowledgeCall {
+  return {
+    toolUseId: reading.answeredCalls === undefined ? null : toolUseId,
+    transcriptPath:
+      (subagentId === undefined
+        ? null
+        : reading.subagentTranscript?.(transcriptPath, subagentId)) ?? transcriptPath,
+  };
+}
 
 /**
  * The part of a call's answer its deadline bounds: what the session's words were sent back for,
@@ -139,7 +158,10 @@ export async function checkedKnowledgeAnswer({
       now,
       ...(input.transcriptPath === undefined || reading.modelContexts === undefined
         ? {}
-        : { transcriptPath: input.transcriptPath }),
+        : {
+            transcriptPath: input.transcriptPath,
+            observedCall: observedCallOf(input, input.transcriptPath, reading),
+          }),
       session: (current) =>
         current.preToolHookObservedAt === null
           ? { ...current, preToolHookObservedAt: now.toISOString() }

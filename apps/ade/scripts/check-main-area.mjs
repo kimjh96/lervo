@@ -14,8 +14,8 @@
 // left 11.81 and 12.36 px, a room the conversation has nowhere else (pli_ddb19275).
 //
 // It opens a conversation whose first window lands before the wait for it is named, and after
-// (`opening-checks.mjs`), and runs the live end's checks (`live-end-checks.mjs`) and the reading
-// checks (`reading-checks.mjs`).
+// (`opening-checks.mjs`), and runs the live end's checks (`live-end-checks.mjs`), the list's layer
+// checks (`list-layer-checks.mjs`), and the reading checks (`reading-checks.mjs`).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-main-area.mjs
@@ -26,6 +26,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { listLayerChecks } from "./list-layer-checks.mjs";
 import { liveEndChecks } from "./live-end-checks.mjs";
 import { openingChecks } from "./opening-checks.mjs";
 import { settle, watchTimers } from "./page-settle.mjs";
@@ -301,6 +302,7 @@ const checks = Object.fromEntries([
       },
     ],
     ...openingChecks(theme, ENDED),
+    ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, ENDED, (page) => show(page, ENDED, theme)),
     [
       `the working line stands where the next item would, under tool lines, a reply, a reply whose turn ended, and a notice that is over, in ${theme}`,

@@ -3,9 +3,10 @@ import type { HostMessage } from "@lervo/session-host-contract";
 
 import { failureCode, RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, useWorkspaceStore, withoutArrivals } from "../../workspaces/model";
+import { PageReader } from "./page-reader";
 import type { MemberLane } from "./room";
 import { useRoomStore } from "./room-store";
-import { applyAppended, applyDelta, applyPage, emptyWindow, PAGE_ITEMS } from "./window";
+import { applyAppended, applyDelta, applyPage, emptyWindow } from "./window";
 
 /** One agent's session in the conversation. */
 export interface RoomMember {
@@ -39,6 +40,7 @@ export class RoomMembers {
   private readonly shown = new Set<string>();
   /** The sessions being attached or read now. */
   private readonly loading = new Set<string>();
+  private readonly pages: PageReader;
   private closed = false;
 
   constructor(
@@ -49,7 +51,10 @@ export class RoomMembers {
      * keeping its provider running. An older session host keeps it running while the lane shows.
      */
     private readonly follows = false,
+    /** Whether the session host reached now can name a page's sequence. */
+    pagesNameSequence: () => boolean = () => false,
   ) {
+    this.pages = new PageReader(client, pagesNameSequence);
     useRoomStore.setState({ leadAgentId, members: {}, unrouted: null });
     this.unsubscribe.push(
       this.client.onMessage((message) => this.receive(message)),
@@ -129,13 +134,7 @@ export class RoomMembers {
     try {
       // A running session attaches at once, even before its status report arrives.
       const attached = await this.attach(member);
-      const page = await this.client.request({
-        kind: "conversation.range",
-        sessionId,
-        direction: "before",
-        limit: PAGE_ITEMS,
-      });
-      if (page.kind !== "conversation.page") throw new RequestFailure("range_invalid");
+      const page = await this.pages.read(sessionId, "latest");
       // A stored page comes from the index of a session that does not run.
       if (attached && page.stored !== true) this.live.add(sessionId);
       this.lane(member, (lane) => ({ ...lane, window: applyPage(emptyWindow, page, "latest") }));
@@ -187,6 +186,8 @@ export class RoomMembers {
     if (!("sessionId" in message)) return;
     const member = this.members.get(message.sessionId);
     if (member === undefined) return;
+    if (message.kind === "conversation.delta" || message.kind === "conversation.appended")
+      this.pages.hear(message);
     if (message.kind === "session.resync_required") void this.load(member);
     else if (message.kind === "conversation.delta")
       this.lane(member, (lane) => ({

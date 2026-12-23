@@ -148,7 +148,7 @@ export async function transition<T>(input: {
   }
 }
 
-/** How long a transition waits for a lock another writer holds before it ends `workforce_busy`. */
+/** How long a transition waits in all for locks other writers hold before it ends `workforce_busy`. */
 const LOCK_WAIT_MS = 3_000;
 const LOCK_RETRY_MS = 25;
 /** How often a transition rereads its inputs after another writer changed them first. */
@@ -158,14 +158,19 @@ const CONFLICT_RETRY_MS = 5;
 const pause = (milliseconds: number) =>
   new Promise<void>((resolvePromise) => setTimeout(resolvePromise, milliseconds));
 
+const lockWaitEnd = () => performance.now() + LOCK_WAIT_MS;
+
 /**
- * Runs `operation` until it takes the lock, for at most `LOCK_WAIT_MS`. A holder can keep the lock
- * for over a second on a busy host, so the wait is bounded by time, never by a number of tries. An
- * operation that checks its own deadline or signal before each try ends the wait sooner. The wait
- * is spread, so that writers waiting together do not try at the same moments.
+ * Runs `operation` until it takes the lock, or until `until`, by default `LOCK_WAIT_MS` from now. A
+ * holder can keep the lock for over a second on a busy host, so the wait is bounded by time, never
+ * by a number of tries. An operation that checks its own deadline or signal before each try ends
+ * the wait sooner. The wait is spread, so that writers waiting together do not try at the same
+ * moments.
  */
-export async function waitForLock<T>(operation: () => Promise<T>): Promise<T> {
-  const until = performance.now() + LOCK_WAIT_MS;
+export async function waitForLock<T>(
+  operation: () => Promise<T>,
+  until = lockWaitEnd(),
+): Promise<T> {
   for (;;) {
     try {
       return await operation();
@@ -178,13 +183,15 @@ export async function waitForLock<T>(operation: () => Promise<T>): Promise<T> {
 
 /**
  * Waits for the lock, and runs a transition again when another writer changed what it read before
- * the lock. Some conflicts are stable, such as an inactive agent, so those attempts are few. A
+ * the lock. Some conflicts are stable, such as an inactive agent, so those attempts are few. All
+ * attempts share one wait: once it is spent, a reread still runs, but a held lock ends it. A
  * transition that rereads every input under the lock needs only `waitForLock`.
  */
 export async function retryConcurrent<T>(operation: () => Promise<T>): Promise<T> {
+  const until = lockWaitEnd();
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await waitForLock(operation);
+      return await waitForLock(operation, until);
     } catch (error) {
       if (!hasCode(error, "agent_state_conflict") || attempt >= MAXIMUM_CONFLICT_ATTEMPTS)
         throw error;

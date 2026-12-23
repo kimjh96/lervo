@@ -2,12 +2,15 @@ import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/pr
 
 import { checkAgentMemoryAnchors } from "./agent-memory-anchor-cycle.js";
 import { checkAgentMemoryAgainstCanon } from "./agent-memory-canon.js";
+import { createAgentMemoryEvidenceCheck } from "./agent-memory-evidence.js";
+import { failedChecksUnread, keepFailedChecks } from "./agent-memory-failed-checks.js";
 import { readReachedItems, settleTurnEffects } from "./agent-memory-effects.js";
 import { listAgentMemoryTurns, removeAgentMemoryTurn } from "./agent-memory-queue.js";
 import { riseAgentMemory } from "./agent-memory-rise.js";
 import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
 import { backfillSubjectOrigins } from "./agent-memory-subject-origins.js";
 import { readAgentMemoryTurn } from "./agent-memory-turn.js";
+import { ghCheckForge, type CheckForge } from "./check-forge.js";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { agentMemoryWritable } from "./knowledge-store-writability.js";
 import { readPlanLedger } from "./plan-ledger-store.js";
@@ -36,6 +39,11 @@ export type AgentMemoryCycleResult =
       /** Entries a check against the owner rules held back or released this cycle. */
       heldAgainstCanon: number;
       releasedByCanon: number;
+      /** Lessons from checks that failed on pushed commits (ADR-0896), and commits given up unread. */
+      failedChecks: number;
+      pushedHeadsGivenUp: number;
+      /** Pushed commits let go because the repository is on no forge Lervo reads. */
+      pushedHeadsWithoutForge: number;
       rose: number;
       /** Lessons the once-per-checkout backfill marked as named from their paths (#1381). */
       subjectOrigins: number;
@@ -46,7 +54,10 @@ export type AgentMemoryCycleResult =
 /** One resident cycle of agent memory upkeep. */
 export async function runAgentMemoryCycle(
   context: InstructionCaptureContext,
-  options: { openStore?: (root: string) => Promise<KnowledgeStoreStorage> } = {},
+  options: {
+    openStore?: (root: string) => Promise<KnowledgeStoreStorage>;
+    forge?: CheckForge;
+  } = {},
 ): Promise<AgentMemoryCycleResult> {
   const root = context.storage.paths.repositoryRoot;
   const store = await (options.openStore ?? openKnowledgeStoreStorage)(root);
@@ -62,6 +73,9 @@ export async function runAgentMemoryCycle(
       expired,
       heldAgainstCanon: 0,
       releasedByCanon: 0,
+      failedChecks: 0,
+      pushedHeadsGivenUp: 0,
+      pushedHeadsWithoutForge: 0,
       rose: 0,
       subjectOrigins: 0,
       subjectOriginsFailure: null as string | null,
@@ -105,6 +119,26 @@ export async function runAgentMemoryCycle(
       readPlanLedger: readLedger,
       now,
     });
+    const checks = await runAgentMemoryStep({
+      root,
+      step: "failed_checks",
+      now,
+      run: () =>
+        keepFailedChecks({
+          root,
+          store,
+          forge: options.forge ?? ghCheckForge(root),
+          checkEvidence: createAgentMemoryEvidenceCheck({
+            repositoryRoot: root,
+            readPlanLedger: readLedger,
+          }),
+          now,
+        }),
+      failed: failedChecksUnread,
+    });
+    result.failedChecks = checks?.kept ?? 0;
+    result.pushedHeadsGivenUp = checks?.givenUp ?? 0;
+    result.pushedHeadsWithoutForge = checks?.withoutForge ?? 0;
     // ADR-0693 decision 8: team levels and growth, every 6 hours.
     // A failed rise is kept like the anchor steps' failures and runs again when next due.
     const rise = await runAgentMemoryStep({
@@ -117,6 +151,7 @@ export async function runAgentMemoryCycle(
     const idle =
       turns.length === 0 &&
       expired === 0 &&
+      result.failedChecks + result.pushedHeadsGivenUp + result.pushedHeadsWithoutForge === 0 &&
       result.rose === 0 &&
       result.subjectOrigins === 0 &&
       result.subjectOriginsFailure === null &&

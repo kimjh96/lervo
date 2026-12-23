@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_a9a27e44172279059da4a0e7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep an answer Git or another process already gave when Lervo was blocked past that call's time limit, instead of reading it as empty"

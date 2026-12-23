@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, normalize, resolve, sep } from "node:path";
 
-import { nearestGoverningDocumentsFor } from "@lervo/repository-knowledge";
+import { taskCanonOf, type TaskCanon } from "@lervo/repository-knowledge";
 
 import { readGoverningIndex } from "./turn-governance.js";
 
@@ -29,26 +29,12 @@ export function repositoryPathsNamedIn(root: string, text: string): string[] {
 }
 
 /**
- * ADR-0556: canonical documents that name the target paths, weighted by how many they name. Each
- * target takes only the nearest level a document names (ADR-0852 §8), and a named Markdown
- * document governs itself; the query keeps only preferred paths its corpus holds, so a named file
- * that is no canonical document is dropped there. A missing governing index still prefers the
- * named documents themselves.
+ * The canon of the target paths, judged from the stored governing index. A missing index still
+ * gives the Markdown documents the targets name themselves.
  */
 export async function governingPreference(
   root: string,
   targetPaths: readonly string[],
-): Promise<{ path: string; weight: number }[]> {
-  if (targetPaths.length === 0) return [];
-  const index = await readGoverningIndex(root).catch(() => null);
-  const counts = new Map<string, number>();
-  for (const target of targetPaths) {
-    const governing = /\.mdx?$/iu.test(target)
-      ? [target]
-      : index === null
-        ? []
-        : nearestGoverningDocumentsFor(index, target);
-    for (const document of governing) counts.set(document, (counts.get(document) ?? 0) + 1);
-  }
-  return [...counts].map(([path, weight]) => ({ path, weight }));
+): Promise<TaskCanon> {
+  return taskCanonOf(await readGoverningIndex(root).catch(() => null), targetPaths);
 }

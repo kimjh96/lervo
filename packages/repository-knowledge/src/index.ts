@@ -23,6 +23,7 @@ export * from "./anchor-check.js";
 export * from "./anchor-find.js";
 export * from "./agent-memory-dormancy.js";
 export * from "./agent-memory-entry.js";
+export * from "./agent-memory-failed-check.js";
 export * from "./agent-memory-paths.js";
 export * from "./agent-memory-sent-back.js";
 export * from "./agent-memory-subject.js";
@@ -406,6 +407,7 @@ export * from "./work-record-landed.js";
 export * from "./plan-item-capture-contract.js";
 export * from "./practice-privacy.js";
 export * from "./document-governing-index.js";
+export { taskCanonOf, type TaskCanon } from "./task-canon.js";
 export * from "./relation-web-model.js";
 export { extractRelationDocument } from "./relation-web-extraction.js";
 export {

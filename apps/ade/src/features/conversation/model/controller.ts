@@ -18,6 +18,7 @@ import {
 import { appendLive } from "./live-append";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
 import { openFailed, openStep, type Shown } from "./open-failure";
+import { PageReader } from "./page-reader";
 import { RecentWindows } from "./recent";
 import { type MessageNumbering, sendReply } from "./reply-sending";
 import type { ConversationSource } from "./source";
@@ -30,7 +31,6 @@ import {
   applyReaderAtLiveEnd,
   applyPage,
   emptyWindow,
-  PAGE_ITEMS,
 } from "./window";
 
 /** A workspace's session, whose conversation the controller shows. */
@@ -49,6 +49,8 @@ export interface SessionTarget {
    * session that runs after all, so a stale report costs nothing more.
    */
   readonly running?: boolean;
+  /** Whether the session host reached now can name a page's sequence; without it, none is asked. */
+  readonly pagesNameSequence?: () => boolean;
 }
 
 /** The windows of conversations closed recently, shared by every controller. */
@@ -71,6 +73,7 @@ export class ConversationController implements ConversationSource {
   private sessionId: string;
   private readonly unsubscribe: (() => void)[] = [];
   private readonly deltas: DeltaBuffer;
+  private readonly pages: PageReader;
   /** Whether the session's live page has shown, after which no stored page may replace it. */
   private live = false;
   /** What the conversation shows, which names the step a failed open says it could not do. */
@@ -99,6 +102,8 @@ export class ConversationController implements ConversationSource {
         return { window, grownAt: Object.fromEntries(arrived) };
       });
     }, nextFrame);
+    const namesSequence = target.pagesNameSequence ?? (() => false);
+    this.pages = new PageReader(client, namesSequence, () => this.deltas.release());
   }
 
   /**
@@ -243,7 +248,7 @@ export class ConversationController implements ConversationSource {
       if (this.target.reopenNatively === true) await this.openSession("native");
       else if (this.target.running === false) {
         // The index the session left shows while the session opens.
-        void this.range("latest").then(
+        void this.read("latest").then(
           (page) => this.showStored(page),
           () => undefined,
         );
@@ -285,7 +290,7 @@ export class ConversationController implements ConversationSource {
     await this.client.post({ kind: "session.attach", sessionId: this.sessionId, afterSequence: 0 });
     // `lervo:` marks time each step of opening a conversation for the interface harness.
     performance.mark("lervo:conversation-attached");
-    const page = await this.range("latest");
+    const page = await this.read("latest");
     performance.mark("lervo:conversation-page");
     // A session that does not run answers from the index it left: that shows, and it opens.
     if (page.stored === true) {
@@ -330,21 +335,8 @@ export class ConversationController implements ConversationSource {
     }));
   }
 
-  /** Reads one page of the session the controller shows, for the history reads. */
-  private readonly read: ReadPage = (side, anchor) => this.range(side, anchor);
-
-  private async range(side: "latest" | "before" | "after", anchor?: string) {
-    const answer = await this.client.request({
-      kind: "conversation.range",
-      sessionId: this.sessionId,
-      // The newest page and each earlier page both read toward the start.
-      direction: side === "after" ? "after" : "before",
-      limit: PAGE_ITEMS,
-      ...(anchor === undefined ? {} : { anchorItemId: anchor }),
-    });
-    if (answer.kind !== "conversation.page") throw new RequestFailure("range_invalid");
-    return answer;
-  }
+  /** Reads one page of the session the controller shows. */
+  private readonly read: ReadPage = (side, anchor) => this.pages.read(this.sessionId, side, anchor);
 
   /**
    * Opens the conversation again when its open failed but its session reports new items: the
@@ -370,6 +362,7 @@ export class ConversationController implements ConversationSource {
       return;
     }
     if (message.kind !== "conversation.delta" && message.kind !== "conversation.appended") return;
+    this.pages.hear(message);
     this.reopenOnNews(message.sequence);
     if (message.kind === "conversation.delta") {
       this.deltas.add(message.itemId, message.append);

@@ -36,11 +36,11 @@ import {
   recordKnowledgeDelivery,
 } from "@lervo/repository-knowledge-runtime";
 
+import { leaveForObservation } from "./terminal-knowledge-observation-wait.js";
 import {
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
-import { withPendingObservation } from "./terminal-pending-observation.js";
 
 export interface SessionMemory {
   /** The entries that reach the agent, then those a handoff gave this session. */
@@ -263,15 +263,19 @@ export async function deliverPromptMemory(input: {
       `${input.providerSessionId}\0prompt-memory:${input.now.toISOString()}`,
     );
     const version = readKnowledgeStore(storage).version;
-    let next = { ...session, delivered: { ...session.delivered, ...recalled.deliveredText } };
+    const next = { ...session, delivered: { ...session.delivered, ...recalled.deliveredText } };
     if (input.transcriptPath !== undefined)
-      next = withPendingObservation(next, {
-        provider: input.provider,
-        providerSessionId: input.providerSessionId,
-        transcriptPath: input.transcriptPath,
-        pending: {
+      await leaveForObservation(
+        input.evidenceRoot,
+        {
+          provider: input.provider,
+          providerSessionId: input.providerSessionId,
+          transcriptPath: input.transcriptPath,
+        },
+        {
           turnDigest,
           version,
+          deliveredAt: input.now.toISOString(),
           transcriptOffset: (await lstat(input.transcriptPath).catch(() => null))?.size ?? 0,
           rules: [],
           memory: recalled.loadedMemory.map((load) => ({
@@ -281,7 +285,8 @@ export async function deliverPromptMemory(input: {
             form: load.form,
           })),
         },
-      });
+        input.now,
+      );
     await writeTerminalKnowledgeSession(
       input.evidenceRoot,
       input.provider,

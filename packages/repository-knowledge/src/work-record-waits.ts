@@ -48,16 +48,23 @@ export function heldWait(ledger: WorkLedger, itemId: string): WorkWait | null {
 }
 
 /**
- * Whether the record's pending call is the end of a wait its worker handed Lervo (ADR-0730) that
- * the worker has not answered since by making the record wait for another (pli_4dd7024c).
+ * Whether the end of a wait on the record, of any kind, is still to be told: no call at or after it
+ * reached the worker. A later change that calls again, such as a result under the record, moves
+ * `callRevision` past the end and does not tell it (pli_ef4d5cad).
+ */
+export function waitEndUntold(ledger: WorkLedger, record: WorkRecord): boolean {
+  const endedAt = ledger.waits.get(record.itemId)?.endedAt ?? null;
+  return endedAt !== null && endedAt > (ledger.called.get(record.itemId) ?? 0);
+}
+
+/**
+ * Whether the record calls its worker for the end of a wait the worker handed Lervo (ADR-0730),
+ * which the worker has not answered since by making the record wait for another (pli_4dd7024c).
  */
 export function calledByHandedWaitEnd(ledger: WorkLedger, record: WorkRecord): boolean {
   const wait = ledger.waits.get(record.itemId);
   if (wait === undefined || !handed(wait) || wait.answered) return false;
-  return (
-    wait.endedAt === record.callRevision &&
-    record.callRevision > (ledger.called.get(record.itemId) ?? 0)
-  );
+  return withWorker(record, wait.agent) && waitEndUntold(ledger, record);
 }
 
 /** Ends the wait; `changed` when the end itself just changed the record, which a call then says. */

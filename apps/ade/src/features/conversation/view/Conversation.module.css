@@ -44,7 +44,12 @@
 }
 
 /* The virtual list: as tall as all its rows, mounted or not. The mounted rows stand where the
-   virtual list places the first of them. A conversation shorter than its view starts at the top. */
+   virtual list places the first of them. A conversation shorter than its view starts at the top.
+
+   Nothing between the scroller and its rows takes a transform, an opacity, or an animation. Any of
+   them made the whole list a layer of its own each time a row faded in, and WebKit kept the tiles
+   of every such layer: the window grew to 11.4 GB in 55 minutes and the Mac stopped
+   (pli_6e4f7888; ade-craft.md, "Motion"). */
 .list {
   position: relative;
   width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
@@ -94,8 +99,9 @@
 
 /* A conversation placed after its view arrived fades in on its own; one placed while its view
    arrives shows with it, on the view's clock alone. The reply card stays where it is (ADE motion,
-   "Switching workspaces"). The view fades and rises, not the list in it: a list that rose made what
-   scrolls 4 px longer, and the view followed its end there and back (pli_4b6e6082). */
+   "Switching workspaces"). The scroller fades and rises, not the list in it (`.list`): a list that
+   rose also made what scrolls 4 px longer, and the view followed its end there and back
+   (pli_4b6e6082). */
 .scroller:has(> .list[data-placed="arrive"]) {
   animation: global(lervo-arrive) var(--motion-duration-enter) var(--motion-easing-fade);
 }

@@ -3,8 +3,8 @@
 // prints nothing while its delivery work, already recorded, runs on. When the observer settles such
 // a delivery and finds an item missing from the transcript, the item leaves the session's delivered
 // set, so the next delivery sends it again.
+import type { PendingKnowledgeObservation } from "./terminal-knowledge-pending-observations.js";
 import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
-import { type PendingKnowledgeObservation } from "./terminal-pending-observation.js";
 
 /** How often one item, at one content hash, goes again before it is left as it is. */
 export const MAXIMUM_REDELIVERIES = 3;

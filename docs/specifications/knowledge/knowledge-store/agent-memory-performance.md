@@ -112,6 +112,7 @@ The first probe is already chosen. On 2026-12-05, Juno found that verdicts and s
 
 - **A committed work** is a work record, not a review, whose first change with a result commit falls in the window. Changes from an older copy of a record are skipped, as the ledger skips them.
 - **Corrected** means a `plan.work.changed` event with `cause` `problem` or `returned` on that record before `until`.
+- **Failed checks** are not corrections here: a lesson from one ([ADR-0896](../../../decisions/knowledge/store/agent-memory/0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md)) counts as a lesson, and the failure itself changes no rate.
 - **A work's paths** are the files its result commits changed, a merge's against its first parent, as Git reports them. A work with any commit this clone does not have is counted in the overall rate and reported as unread, never as a work with or without a lesson.
 - **A lesson** is a memory entry with scope paths whose text reached a session of its own agent before the work's first result, in a delivery event that names that agent. A delivery of the entry to another agent does not count. A work is **with a lesson** when one of its paths matches one of those scope globs.
 - **Before the lesson** counts works by any worker, from any time, on the paths of the lessons held in the window, whose first result came before the lesson was said.
@@ -216,6 +217,14 @@ The latencies follow the whole run's sampled time, which moved with the host's l
 | Wall time, p95         | 158.2, 67.3 ms    | 68.7, 132.3 ms   |
 
 The wall times moved with the host's load across runs, so they do not isolate this change; the installed product's p95 decides the target. Reading the agent's role (3 to 10 ms) and opening the project's storage for plan anchors (5 to 7 ms) are the largest warm steps left.
+
+**Path globs of every kept memory (pli_254eda89).** A tool call compares its paths with the scope of every entry the agent keeps, and each comparison compiled a regular expression, so the call slowed with every memory kept. `knowledgeGlobMatch` now compares the text before the first wildcard first and compiles only a glob that can still match; 3,000,000 random glob and path pairs gave the same answers as before. One path against globs made from this repository's files, 120 runs each on 2026-12-23:
+
+| Globs compared | Before, p50 and p95 | After, p50 and p95 |
+| -------------- | ------------------- | ------------------ |
+| 1,000          | 10.2, 42.0 ms       | 0.2, 2.3 ms        |
+| 5,000          | 37.7, 105.6 ms      | 0.8, 1.2 ms        |
+| 20,000         | 273.5, 706.6 ms     | 3.0, 7.6 ms        |
 
 **Lessons kept beside an earlier text.** At the CI rate, 53 of 1,099 lessons were kept beside an earlier text of the same subject, and the agent's next record merged each of them. In every one, the session's work read none of the paths in the earlier text's scope, so no hook gave it that text, while the lesson's subject, named from the work's directory, was the same. The store keeps both rather than replace a text the session never saw (ADR-0726 decision 5), so this is the intended behavior (pli_6e248d61). The test asserts that a session never got the text of a lesson it kept beside, and that its work read none of that text's paths.
 

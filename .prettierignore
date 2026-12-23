@@ -671,8 +671,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/semantics/0481-bind-generated-projections-by-hash-in-lifecycle-plan-review.md
 # sha256:3aa28499759195fe88acd0b39893e1b8c959161a69fbeac750bcd49ee8f09ae6
 /docs/decisions/knowledge/semantics/0482-absorb-squash-merged-semantic-candidates-and-type-verification-source-changes.md
-# sha256:03fba155cc835ed073d80c6278d41468a4005427ced80f139bd34e0aba853b9e
-/docs/decisions/knowledge/semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md
 # sha256:567f6029c0811208227cc205d2031784cca521c5b4f58be482a4b640955880d0
 /docs/decisions/knowledge/semantics/0490-regenerate-stale-semantic-candidates-before-the-pre-stage-check.md
 # sha256:0dd799695ef49253a46ea9fc8b4ca7a726fe9a31059dbe58bc53de0a41a9b994
@@ -775,8 +773,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/operations/trace/0333-record-causal-work-before-managed-execution.md
 # sha256:83076500e13cbb22ebd0596e3d243027b4315d362c1c1a9f9cc3a07274e294e0
 /docs/decisions/operations/trace/0334-project-provider-resources-into-one-work-report.md
-# sha256:8d3bcdf6cd34de82195114975390a87340579132ca2a5d8e17c5f7bca71700e1
-/docs/decisions/operations/trace/0335-record-and-verify-bounded-execution-stage-evidence.md
 # sha256:b974e54bee7218f05c1236977452f3a570939fa2a1c89742f04e17b257d18778
 /docs/decisions/operations/trace/0339-calibrate-short-profile-performance-measurement-floor.md
 # sha256:13b6904851132c33feeebfa4f424f1eac720f79bf7b495293d7d9f0371e28516
@@ -2045,8 +2041,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/coordination/node-change-driven-work/repository-replicas/readiness.md
 # sha256:ad8e42c24d86fcc62d2688f75d7d0336b52a1a5cf406562c3798c265415124ed
 /docs/specifications/coordination/node-change-driven-work/repository-replicas/snapshot-capture.md
-# sha256:a92e3da218901907788be53d30b36a894110b43939265cf83f5deeae6dc7e394
-/docs/specifications/coordination/node-change-driven-work/repository-replicas/subscriptions-and-recovery.md
 # sha256:e7882681985d54daf8c4356b7cd834b42d08a2b1fcb17cf0e8abfa2a19a36f4d
 /docs/specifications/coordination/node-change-driven-work/validation.md
 # sha256:b60a405c588c92faf3981faf915a0a97835cfccb0eae2f70c2029af64d6afb64
@@ -2175,8 +2169,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/events-and-privacy/knowledge-and-terminal-integration/terminal-integration.md
 # sha256:a9589b628fdcc85dd1b8f0383a387734a224e1663bbda49f1b9755505daa831d
 /docs/specifications/execution/events-and-privacy/provider-process-observations.md
-# sha256:99f908ad9e81477d104822c45a48cd107cb64083fd3426d697598c673f84031b
-/docs/specifications/execution/events-and-privacy/terminal-observations.md
 # sha256:cf711f1180be1d6ebe045ed294d9a502fbe477438de9469c13238babfbe72a69
 /docs/specifications/execution/events-and-privacy/terminal-observations/additive-evolution.md
 # sha256:b85d42a91508ad8a2e3301c732fa4fb613309aefc91047501f10dd53b36ba8ef
@@ -2205,8 +2197,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/events-and-privacy/workstreams-and-coverage/managed-context-evidence.md
 # sha256:7389b8d9b42e7ce2351dc6eeb1e6f25ae55ff851e7db8cae194bbe3e315377f0
 /docs/specifications/execution/events-and-privacy/workstreams-and-coverage/managed-resource-reporting.md
-# sha256:4a1c52e44bbfb40d9d73a2ca18788ac8cf27354f4b42ea7d6681824a8d67ddf7
-/docs/specifications/execution/events-and-privacy/workstreams-and-coverage/terminal-coverage.md
 # sha256:52815eb37c02815491190040425b99de6ae16576ea23bf6416f6b65654e75c8c
 /docs/specifications/execution/events-and-privacy/workstreams-and-coverage/workstream-snapshots.md
 # sha256:aedd7f78e2d64bd0953835d40b0551f87cbe140eb52ee37203f19de991882f76
