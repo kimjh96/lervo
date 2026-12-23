@@ -44,10 +44,14 @@ function absolute(path: string, directory: string): string | null {
  */
 function shellCalls(command: string, workingDirectory: string): KnowledgeToolCall[] {
   const calls = shellStatementCalls(command, workingDirectory);
-  const written = claudeWriteIntent("Bash", { command }, workingDirectory)?.targets ?? [];
-  if (written.length > 0)
-    calls.push({ kind: "write", paths: written.map((target) => target.path) });
-  return calls;
+  const intent = claudeWriteIntent("Bash", { command }, workingDirectory)?.targets ?? [];
+  if (intent.length === 0) return calls;
+  // Both readings name redirected files: they are one write.
+  const plain = (call: KnowledgeToolCall) => call.kind === "write" && call.possible !== true;
+  const written = new Set(intent.map((target) => target.path));
+  for (const call of calls)
+    if (call.kind === "write" && plain(call)) for (const path of call.paths) written.add(path);
+  return [...calls.filter((call) => !plain(call)), { kind: "write", paths: [...written] }];
 }
 
 /**

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f0e2a8e557b7e7f511c2d456"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Show what only a person can solve in the sidebar footer, with its code and the next step"

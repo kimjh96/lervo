@@ -56,6 +56,20 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    * delivery record names it, so an emptying whose own record was lost is still known (ADR-0853).
    */
   contextStartedAt?: string;
+  /**
+   * Set while a command that ran may have written files no look at the checkout accounted for yet
+   * (ADR-0886); ended by the look that does, or with the turn.
+   */
+  unprovenWrites?: UnprovenWrites;
+}
+
+export interface UnprovenWrites {
+  /** When the first such command was about to run; what it wrote was written after it. */
+  since: string;
+  /** When the last look for them failed. */
+  lookedAt?: string;
+  /** Set when such a command also commits, so the next call looks whatever rules are awaited. */
+  committed?: true;
 }
 
 export interface KnowledgeSessionBaseline {
@@ -157,6 +171,21 @@ function redeliveredField(value: unknown): { redelivered?: Record<string, number
   return entries.length === 0 ? {} : { redelivered: Object.fromEntries(entries) };
 }
 
+const isTime = (value: unknown): value is string =>
+  typeof value === "string" && !Number.isNaN(Date.parse(value));
+
+function unprovenWritesField(value: unknown): { unprovenWrites?: UnprovenWrites } {
+  const unproven = value as Partial<UnprovenWrites> | null | undefined;
+  if (typeof unproven !== "object" || unproven === null || !isTime(unproven.since)) return {};
+  return {
+    unprovenWrites: {
+      since: unproven.since,
+      ...(isTime(unproven.lookedAt) ? { lookedAt: unproven.lookedAt } : {}),
+      ...(unproven.committed === true ? { committed: true as const } : {}),
+    },
+  };
+}
+
 function enforcementFields(
   parsed: Record<string, unknown>,
 ): Pick<
@@ -166,6 +195,7 @@ function enforcementFields(
   | "contextStartedAt"
   | "everyReplyRecorded"
   | "replayFailureTold"
+  | "unprovenWrites"
   | "writtenPaths"
 > {
   const baseline = parsed.baseline as Partial<KnowledgeSessionBaseline> | null | undefined;
@@ -186,16 +216,14 @@ function enforcementFields(
     ...(typeof parsed.changeToldDigest === "string"
       ? { changeToldDigest: parsed.changeToldDigest }
       : {}),
-    ...(typeof parsed.contextStartedAt === "string" &&
-    !Number.isNaN(Date.parse(parsed.contextStartedAt))
-      ? { contextStartedAt: parsed.contextStartedAt }
-      : {}),
+    ...(isTime(parsed.contextStartedAt) ? { contextStartedAt: parsed.contextStartedAt } : {}),
     ...(typeof parsed.everyReplyRecorded === "string"
       ? { everyReplyRecorded: parsed.everyReplyRecorded }
       : {}),
     ...(typeof parsed.replayFailureTold === "string"
       ? { replayFailureTold: parsed.replayFailureTold }
       : {}),
+    ...unprovenWritesField(parsed.unprovenWrites),
     ...(writtenPaths.length > 0 ? { writtenPaths } : {}),
   };
 }

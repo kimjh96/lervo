@@ -1,19 +1,42 @@
-// Holding one pull request head on a `main` commit (ADR-0786): its finished Code quality run is
-// asked to run again first, then the required check on the head is opened as in progress, naming
-// that run (ADR-0802). A push to `main` and a base change no event reported both hold this way.
+// Holding one pull request head on a `main` commit (ADR-0786). Its finished Code quality run is
+// asked to run again first, unless a base change is verifying the head already. Then the required
+// check on the head is opened as in progress, naming that run (ADR-0802). A push to `main` and a
+// base change no event reported both hold this way.
 import {
   headSuperseded,
   newestPullRequestRun,
   runPredatesSettle,
   verificationMayHaveSettled,
 } from "./ci-main-moved.mjs";
-import { BudgetSpentError } from "./ci-github-rest.mjs";
+import { BudgetSpentError, retryTransient } from "./ci-github-rest.mjs";
+import { CODE_QUALITY_WORKFLOW, activeRunBeside, headRuns } from "./ci-main-moved-head-runs.mjs";
 import { openHold } from "./ci-main-moved-holds.mjs";
-import { CODE_QUALITY_WORKFLOW, MAIN_MOVED_WORKFLOW } from "./ci-main-moved-sweep.mjs";
+import { MAIN_MOVED_WORKFLOW } from "./ci-main-moved-sweep.mjs";
+
+/**
+ * Whether a rerun of the ended `run` could cancel another verification of its head (ADR-0899). A
+ * list that cannot be read counts as one that could: the hold must still open, or the head's older
+ * pass admits the merge, and the sweep reads the list again before it reruns the run.
+ */
+async function rerunMayCancel({ api, repository, run, log }) {
+  try {
+    const active = await activeRunBeside(api, repository, run.head_sha, run.id);
+    if (active) log(`run ${active.id} verifies ${run.head_sha}; ${run.id} is not rerun beside it`);
+    return active !== null;
+  } catch (error) {
+    // A spent budget too: opening the hold is the next call, and it stops there if none is left.
+    log(
+      `::warning::${run.head_sha}: its other runs could not be read (${error.message}); the sweep reruns ${run.id}`,
+    );
+    return true;
+  }
+}
 
 /** Starts the verification of a finished `run`; returns who settles the hold. */
 async function verifyAgain({ api, repository, run, jobs, totalCount, log }) {
   if (run.status === "completed") {
+    // The other run settles the hold or opens it again; the sweep reruns the named run if not.
+    if (await rerunMayCancel({ api, repository, run, log })) return "sweep";
     try {
       await api(`repos/${repository}/actions/runs/${run.id}/rerun`, { method: "POST" });
       return "rerun";
@@ -34,6 +57,9 @@ async function verifyAgain({ api, repository, run, jobs, totalCount, log }) {
  * a budget or call that ends between them never leaves a hold nothing settles: a rerun alone still
  * verifies the head on the new `main`. The hold comes milliseconds later, while the rerun's plan or
  * the running verification job takes minutes to reach the settle step.
+ *
+ * The reads and the hold are tried again after a transient failure. The rerun is not: a request
+ * GitHub took but did not answer would be asked for twice, and the sweep covers a refused one.
  */
 export async function holdOne({
   api,
@@ -43,13 +69,15 @@ export async function holdOne({
   pullRequest,
   summary,
   settleSince,
+  sleep,
   log,
 }) {
+  const retrying = retryTransient(api, { sleep });
   const headSha = pullRequest.head;
-  const { workflow_runs: runs } = await api(
-    `repos/${repository}/actions/workflows/${CODE_QUALITY_WORKFLOW}/runs?event=pull_request&head_sha=${headSha}&per_page=20`,
+  const run = newestPullRequestRun(
+    await headRuns(retrying, repository, CODE_QUALITY_WORKFLOW, headSha),
+    headSha,
   );
-  const run = newestPullRequestRun(runs, headSha);
   if (!run) {
     log(`#${pullRequest.number}: no Code quality pull request run to verify ${headSha}; not held`);
     return "unheld";
@@ -60,7 +88,7 @@ export async function holdOne({
     log(`#${pullRequest.number}: moved past ${headSha} since it was listed; not held`);
     return "superseded";
   }
-  const { jobs, total_count: totalCount } = await api(
+  const { jobs, total_count: totalCount } = await retrying(
     `repos/${repository}/actions/runs/${run.id}/jobs?per_page=100`,
   );
   if (runPredatesSettle({ run, jobs, settleSince })) {
@@ -68,7 +96,7 @@ export async function holdOne({
     return "predates";
   }
   const outcome = await verifyAgain({ api, repository, run, jobs, totalCount, log });
-  await openHold(api, repository, {
+  await openHold(retrying, repository, {
     headSha,
     mainSha: after,
     runUrl,

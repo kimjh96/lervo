@@ -213,6 +213,90 @@
       "value": ")."
     }
   ],
+  "connection.notice.attention.agent_memory_unattributed": [
+    {
+      "type": 0,
+      "value": "Lervo could not save agent memory"
+    }
+  ],
+  "connection.notice.attention.cli_resident_stale": [
+    {
+      "type": 0,
+      "value": "A background program is outdated"
+    }
+  ],
+  "connection.notice.attention.conversation_cleanup_degraded": [
+    {
+      "type": 0,
+      "value": "Lervo could not close finished work"
+    }
+  ],
+  "connection.notice.attention.denial_effects_unaudited": [
+    {
+      "type": 0,
+      "value": "Lervo could not check refused actions"
+    }
+  ],
+  "connection.notice.attention.git_index_lock_stale": [
+    {
+      "type": 0,
+      "value": "A Git lock blocks commits"
+    }
+  ],
+  "connection.notice.attention.knowledge_convergence_owner": [
+    {
+      "type": 0,
+      "value": "A retired Hub holds the knowledge"
+    }
+  ],
+  "connection.notice.attention.launch_records_set_aside": [
+    {
+      "type": 0,
+      "value": "Lervo could not list its data folder"
+    }
+  ],
+  "connection.notice.attention.other": [
+    {
+      "type": 0,
+      "value": "Lervo needs you"
+    }
+  ],
+  "connection.notice.attention.session_block_unsupported": [
+    {
+      "type": 0,
+      "value": "An agent program is too old"
+    }
+  ],
+  "connection.notice.attention.turn_judgments_unreadable": [
+    {
+      "type": 0,
+      "value": "Lervo could not check owner rules"
+    }
+  ],
+  "connection.notice.attention.work_ledger_fold_unkept": [
+    {
+      "type": 0,
+      "value": "Lervo could not save its work summary"
+    }
+  ],
+  "connection.notice.attention.work_records_unavailable": [
+    {
+      "type": 0,
+      "value": "Lervo could not read work records"
+    }
+  ],
+  "connection.notice.attention.workspace_worktree_foreign": [
+    {
+      "type": 0,
+      "value": "Lervo could not use a workspace folder"
+    }
+  ],
+  "connection.notice.attentionUnread": [
+    {
+      "type": 0,
+      "value": "Lervo could not check for problems"
+    }
+  ],
   "connection.notice.connecting": [
     {
       "type": 0,

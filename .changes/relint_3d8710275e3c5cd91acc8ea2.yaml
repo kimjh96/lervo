@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3d8710275e3c5cd91acc8ea2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Rules about one surface get their scope: a derivation stays confident when only a further area is in doubt, judges each clause on its own, and adds the areas its check names as missed."

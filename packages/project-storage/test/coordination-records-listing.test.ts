@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -11,7 +11,7 @@ import { RepositoryCoordinationRecords } from "../src/index.js";
 
 vi.mock("node:fs/promises", async (original) => {
   const actual = await original<typeof import("node:fs/promises")>();
-  return { ...actual, readFile: vi.fn(actual.readFile) };
+  return { ...actual, readFile: vi.fn(actual.readFile), rename: vi.fn(actual.rename) };
 });
 
 const execute = promisify(execFile);
@@ -20,6 +20,7 @@ const temporaryRoots: string[] = [];
 afterEach(async () => {
   vi.useRealTimers();
   vi.mocked(readFile).mockClear();
+  vi.mocked(rename).mockReset();
   await Promise.all(
     temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })),
   );
@@ -201,5 +202,145 @@ describe("coordination record listings (pli_e25a5a25)", () => {
     expect(await labels(store)).toEqual(["first"]);
     expect(listed!.contentHash).toBe(stored.contentHash);
     expect((await store.read("workspaces", WORKSPACE))?.contentHash).toBe(stored.contentHash);
+  });
+});
+
+describe("listings that skip settled records (pli_a46381fb)", () => {
+  const OTHER = "wks_listing0002";
+  const settledFile = (store: RepositoryCoordinationRecords) =>
+    resolve(store.home.workspaces, ".settled-records.json");
+  const open = async (store: RepositoryCoordinationRecords) =>
+    (
+      await store.listUnsettled<{ label: string }>(
+        "workspaces",
+        (value) => value.label === "settled",
+      )
+    ).map((record) => record.value.label);
+
+  it("reads a settled record's file once, whatever process lists next", async () => {
+    const store = await records();
+    await written(store, WORKSPACE, "settled");
+    await written(store, OTHER, "open");
+    expect(await open(store)).toEqual(["open"]);
+    // The clock has not passed the settling time, so nothing here comes from the process's memory.
+    expect(await open(store)).toEqual(["open"]);
+    expect(bytesRead(store, WORKSPACE)).toBe(1);
+    expect(bytesRead(store, OTHER)).toBe(2);
+    expect(await labels(store)).toEqual(["settled", "open"]);
+  });
+
+  it("finds records written, settled and removed after the last listing", async () => {
+    const store = await records();
+    const first = await written(store, WORKSPACE, "open");
+    expect(await open(store)).toEqual(["open"]);
+    const last = await store.write({
+      collection: "workspaces",
+      recordId: WORKSPACE,
+      value: { label: "settled" },
+      expectedContentHash: first.contentHash,
+    });
+    await written(store, OTHER, "added");
+    expect(await open(store)).toEqual(["added"]);
+    await store.remove({
+      collection: "workspaces",
+      recordId: WORKSPACE,
+      expectedContentHash: last.contentHash,
+    });
+    expect(await open(store)).toEqual(["added"]);
+    await written(store, WORKSPACE, "again");
+    expect(await open(store)).toEqual(["again", "added"]);
+  });
+
+  it.each(["{", '{"schemaVersion":2,"recordIds":["wks_listing0002"]}', '{"schemaVersion":1}'])(
+    "reads every record when the kept IDs are unusable: %s",
+    async (content) => {
+      const store = await records();
+      await written(store, WORKSPACE, "settled");
+      await written(store, OTHER, "open");
+      await writeFile(settledFile(store), content);
+      expect(await open(store)).toEqual(["open"]);
+      expect(JSON.parse(await readFile(settledFile(store), "utf8"))).toEqual({
+        schemaVersion: 1,
+        recordIds: [WORKSPACE],
+      });
+    },
+  );
+});
+
+describe("a transition a listing may read at any moment (pli_a46381fb)", () => {
+  const EVENT = "evt_listing0001";
+  const event = { to: "settled" };
+  const unsettled = async (store: RepositoryCoordinationRecords) =>
+    (
+      await store.listUnsettled<{ label: string }>(
+        "workspaces",
+        (value) => value.label === "settled",
+      )
+    ).map((record) => record.value.label);
+  const settle = (store: RepositoryCoordinationRecords, expectedContentHash: string) =>
+    store.writeTransition({
+      collection: "workspaces",
+      recordId: WORKSPACE,
+      value: { label: "settled" },
+      expectedContentHash,
+      eventId: EVENT,
+      event,
+    });
+  const actualRename = async () =>
+    (await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises")).rename;
+
+  it("never hides a record whose transition failed, listed after every step of it", async () => {
+    const store = await records();
+    const first = await written(store, WORKSPACE, "open");
+    const move = await actualRename();
+    const seen: string[][] = [];
+    vi.mocked(rename).mockImplementation(async (from, to) => {
+      if (String(to).startsWith(store.home.events)) {
+        seen.push(await unsettled(store));
+        throw new Error("the event was not written");
+      }
+      await move(from, to);
+    });
+    await expect(settle(store, first.contentHash)).rejects.toThrow("the event was not written");
+    expect(seen).toEqual([["open"]]);
+    expect(await unsettled(store)).toEqual(["open"]);
+  });
+
+  it("keeps no event of a transition whose record was not written", async () => {
+    const store = await records();
+    const first = await written(store, WORKSPACE, "open");
+    const move = await actualRename();
+    vi.mocked(rename).mockImplementation(async (from, to) => {
+      if (to === recordPath(store, WORKSPACE)) throw new Error("the record was not written");
+      await move(from, to);
+    });
+    await expect(settle(store, first.contentHash)).rejects.toThrow("the record was not written");
+    expect(await store.read("events", EVENT)).toBeNull();
+    expect(await unsettled(store)).toEqual(["open"]);
+    vi.mocked(rename).mockImplementation(move);
+    await settle(store, first.contentHash);
+    expect(await unsettled(store)).toEqual([]);
+  });
+
+  it("takes over the event an interrupted attempt of the same transition left, and no other", async () => {
+    const store = await records();
+    const first = await written(store, WORKSPACE, "open");
+    const left = await store.write({
+      collection: "events",
+      recordId: EVENT,
+      value: { to: "elsewhere" },
+      expectedContentHash: null,
+    });
+    await expect(settle(store, first.contentHash)).rejects.toThrow("changed before apply");
+    expect(await unsettled(store)).toEqual(["open"]);
+    await store.write({
+      collection: "events",
+      recordId: EVENT,
+      value: event,
+      expectedContentHash: left.contentHash,
+    });
+    await settle(store, first.contentHash);
+    expect(await unsettled(store)).toEqual([]);
+    expect((await store.read("events", EVENT))?.value).toEqual(event);
   });
 });

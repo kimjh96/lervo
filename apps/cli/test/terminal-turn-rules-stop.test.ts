@@ -1,0 +1,114 @@
+import { rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { observeTerminalKnowledgeDeliveries } from "../src/terminal-knowledge-observation.js";
+import {
+  EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+  readTerminalKnowledgeSession,
+  writeTerminalKnowledgeSession,
+  type TerminalKnowledgeSession,
+} from "../src/terminal-knowledge-session.js";
+import { endTurnRuleChecksAtStop } from "../src/terminal-turn-rules-stop.js";
+import { promptKnowledge } from "../src/terminal-session-knowledge.js";
+import {
+  afterFixtureCommit,
+  commitFile,
+  pathRule,
+  repository,
+  storeEvents,
+} from "./knowledge-delivery-fixture.js";
+
+const since = new Date(Date.now() - 1_000).toISOString();
+
+/** A repository whose session ran a command that may have written, then the turn's end. */
+async function unproven(fields: Partial<TerminalKnowledgeSession> = {}) {
+  const root = await repository(23);
+  await writeTerminalKnowledgeSession(root, "claude", "session-1", {
+    ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+    preToolHookObservedAt: since,
+    unprovenWrites: { since },
+    ...fields,
+  });
+  return root;
+}
+
+async function checksAfterStop(root: string) {
+  await endTurnRuleChecksAtStop({
+    workingDirectory: root,
+    provider: "claude",
+    providerSessionId: "session-1",
+  });
+  await observeTerminalKnowledgeDeliveries(root, new Date());
+  return storeEvents(root, "knowledge.turn.rules_checked");
+}
+
+const session = (root: string) => readTerminalKnowledgeSession(root, "claude", "session-1");
+
+describe("the files a turn's shell commands wrote, counted at its Stop (ADR-0886)", () => {
+  it("checks a file no tool call accounted for against what the session holds", async () => {
+    const root = await unproven();
+    await writeFile(resolve(root, "apps/a.ts"), "export const a = 1;\n");
+    const [checked] = await checksAfterStop(root);
+    expect(checked).toMatchObject({
+      endedBy: "stop",
+      uncheckedWrites: 0,
+      missingRules: [{ itemId: pathRule, reason: "not_received" }],
+    });
+    expect(checked!.writtenPaths).toBeGreaterThanOrEqual(1);
+    expect((await session(root)).unprovenWrites).toBeUndefined();
+  });
+
+  it("checks a file the turn's commands already committed (Nari, pli_962feadd)", async () => {
+    const root = await unproven();
+    await afterFixtureCommit();
+    await writeTerminalKnowledgeSession(root, "claude", "session-1", {
+      ...(await session(root)),
+      unprovenWrites: { since: new Date().toISOString() },
+    });
+    await commitFile(root, "apps/committed.ts", "export const c = 1;\n");
+    const [checked] = await checksAfterStop(root);
+    expect(checked).toMatchObject({
+      writtenPaths: 1,
+      uncheckedWrites: 0,
+      missingRules: [{ itemId: pathRule, reason: "not_received" }],
+    });
+  });
+
+  it("counts one unchecked write, never none, when the checkout cannot be read", async () => {
+    const root = await unproven();
+    // The index is no index, so Git refuses to read the work tree while the repository still resolves.
+    await writeFile(resolve(root, ".git/index"), "not an index");
+    expect(await checksAfterStop(root)).toEqual([
+      expect.objectContaining({ uncheckedWrites: 1, writtenPaths: 0 }),
+    ]);
+  });
+
+  it("counts nothing for a turn whose commands were all accounted for", async () => {
+    const root = await unproven();
+    const { unprovenWrites: _none, ...kept } = await session(root);
+    await rm(resolve(root, "apps/a.ts"));
+    await writeTerminalKnowledgeSession(root, "claude", "session-1", kept);
+    expect(await checksAfterStop(root)).toEqual([]);
+  });
+
+  it("counts an unchecked write at the next prompt when no Stop ran", async () => {
+    const root = await unproven({ unprovenWrites: { since, lookedAt: since } });
+    expect((await session(root)).unprovenWrites).toEqual({ since, lookedAt: since });
+    await promptKnowledge({
+      evidenceRoot: root,
+      executionRoot: root,
+      provider: "claude",
+      providerSessionId: "session-1",
+      agentId: null,
+      deadline: performance.now() + 5_000,
+      now: new Date(),
+    });
+    expect((await session(root)).unprovenWrites).toBeUndefined();
+    await observeTerminalKnowledgeDeliveries(root, new Date());
+    expect(await storeEvents(root, "knowledge.turn.rules_checked")).toEqual([
+      expect.objectContaining({ endedBy: "next_prompt", uncheckedWrites: 1 }),
+    ]);
+  });
+});
