@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bd242473b1058429ae65b3bb"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Check every agent memory entry, whatever its kind, against each owner rule in force, several entries to a call, and ask again only about a rule that changed. Results were never checked before, and one changed rule discarded every verdict."

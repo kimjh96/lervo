@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   agentMemoryCanonKey,
+  noteAgentMemoryCanonConsistent,
   readAgentMemoryCanonState,
   writeAgentMemoryCanonState,
 } from "../src/agent-memory-canon-state.js";
@@ -501,10 +502,13 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
     const stored = (await readAgentMemory(storage, null)).entries.find(
       (entry) => entry.itemId === lasting.itemId,
     )!;
-    const rules = await readDeliverableKnowledgeRules(storage, root);
+    const { ruleSetDigest } = await readDeliverableKnowledgeRules(storage, root);
     const state = await readAgentMemoryCanonState(root);
-    const key = agentMemoryCanonKey(stored, rules.ruleSetDigest);
-    state.checked[key] = "consistent";
+    const key = agentMemoryCanonKey(stored);
+    // A check that saw every rule in force settled it.
+    const rule = "rule-in-force";
+    state.rules = { digest: ruleSetDigest, keys: [rule], gap: null };
+    noteAgentMemoryCanonConsistent(state, key, [rule]);
     await writeAgentMemoryCanonState(root, state, new Set([key]));
     const later = new Date(now.getTime() + 7 * 3_600_000);
     expect(await run(later)).toMatchObject({ offered: 1 });

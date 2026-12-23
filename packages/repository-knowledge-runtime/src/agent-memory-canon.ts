@@ -6,9 +6,16 @@ import {
   parseAgentMemoryCanonResponse,
   sha256,
   type AgentMemoryCanonRule,
+  type AgentMemoryCanonVerdict,
   type AgentMemoryEntry,
 } from "@lervo/repository-knowledge";
 
+import {
+  agentMemoryCanonDue,
+  nextAgentMemoryCanonBatch,
+  noteAgentMemoryCanonFailure,
+  type AgentMemoryCanonDue,
+} from "./agent-memory-canon-batch.js";
 import {
   AgentMemoryError,
   readAgentMemory,
@@ -16,8 +23,11 @@ import {
   type StoredAgentMemory,
 } from "./agent-memory-store.js";
 import {
-  agentMemoryCanonCheckable,
   agentMemoryCanonKey,
+  agentMemoryCanonMissing,
+  agentMemoryCanonRuleKey,
+  noteAgentMemoryCanonAgainst,
+  noteAgentMemoryCanonConsistent,
   readAgentMemoryCanonState,
   writeAgentMemoryCanonState,
   type AgentMemoryCanonState,
@@ -29,34 +39,22 @@ import {
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
 
 /**
- * ADR-0693 decision 3, "Against canon", in the knowledge resident. Each decision or feedback entry
- * is checked once against the owner rules in force; a rule change checks it again. A
- * contradicted entry gets a new version that holds it back from delivery, naming the rules; one a
- * rule change made consistent is released the same way. A check that could not finish is never
- * passed: it is recorded with its reason, retried after a growing wait so it cannot starve the
- * other entries, and the entry is delivered marked unchecked until a check settles it.
+ * ADR-0693 decision 3, "Against canon", in the knowledge resident. Every entry, whatever its kind,
+ * is judged once against each owner rule in force, several entries to a call; a rule change asks
+ * only about the changed rule. A contradicted entry gets a new version that holds it back from
+ * delivery, naming the rules; one a rule change made consistent is released the same way. A check
+ * that could not finish is never passed: it is recorded, retried after a growing wait so it cannot
+ * starve the other entries, and the entry is delivered marked unchecked until a check settles it.
  */
 export const AGENT_MEMORY_CANON_STAGE = "agent_memory_canon_check";
-const CHECKS_PER_CYCLE = 2;
-const RETRY_FIRST_MS = 10 * 60_000;
-const RETRY_LONGEST_MS = 24 * 3_600_000;
+const CALLS_PER_CYCLE = 4;
 export interface AgentMemoryCanonResult {
+  /** Entries this cycle settled against every rule in force. */
   checked: number;
   held: number;
   released: number;
   failed: number;
   deferred: boolean;
-}
-
-function fail(
-  state: AgentMemoryCanonState,
-  key: string,
-  reason: "check_failed" | "rules_over_cap" | "rules_unreadable",
-  now: Date,
-): void {
-  const attempts = (state.failed[key]?.attempts ?? 0) + 1;
-  const wait = Math.min(RETRY_FIRST_MS * 2 ** (attempts - 1), RETRY_LONGEST_MS);
-  state.failed[key] = { reason, attempts, retryAt: new Date(now.getTime() + wait).toISOString() };
 }
 
 /** Writes the hold or release a verdict asks for, onto the version that was checked only. */
@@ -81,177 +79,185 @@ async function applyVerdict(
   }
 }
 
-type CanonVerdict = ReturnType<typeof parseAgentMemoryCanonResponse>;
-
-/**
- * ADR-0852 §7: one entry judged against every part of the rules, in order, from the first part not
- * yet answered. It is consistent only when every part says so, and contradicted as soon as one
- * part does. A part whose answer cannot be read ends the check unsettled. A deferred part names
- * itself, so the parts before it are not asked again. The first part keeps the call identity a
- * single-part check always had; each later part has its own.
- */
-async function judgeAgainstRuleParts(
-  context: InstructionCaptureContext,
-  stored: StoredAgentMemory,
-  key: string,
-  parts: readonly AgentMemoryCanonRule[][],
-  from: number,
-  sourceRevision: string,
-): Promise<CanonVerdict | null | { deferredAt: number }> {
-  for (const [index, part] of parts.entries()) {
-    if (index < from) continue;
-    const call = await runGovernedCaptureCall({
-      context,
-      call: {
-        captureId: `kcap_${(index === 0 ? key : sha256(`${key}:${index}`)).slice(7, 31)}`,
-        runPrefix: "memcanon",
-        turnEventPrefix: "kmem",
-        stage: AGENT_MEMORY_CANON_STAGE,
-      },
-      systemPrompt: agentMemoryCanonInstruction,
-      catalogEntries: [],
-      sourceRevision,
-      request: async () =>
-        agentMemoryCanonRequest({
-          entry: {
-            kind: stored.entry.kind,
-            subject: stored.entry.subject,
-            text: stored.entry.text,
-          },
-          rules: part,
-        }),
-    });
-    if (call.status === "deferred") return { deferredAt: index };
-    if (call.status !== "assessed") return null;
-    let verdict: CanonVerdict;
-    try {
-      verdict = parseAgentMemoryCanonResponse(call.value, new Set(part.map((rule) => rule.ruleId)));
-    } catch {
-      return null;
-    }
-    if (verdict.verdict === "contradicts") return verdict;
-  }
-  return { verdict: "consistent" };
+/** The rules in force as the check sends them, by key, and why they are not all of them. */
+async function canonRules(store: KnowledgeStoreStorage, root: string) {
+  const read = await readDeliverableKnowledgeRules(store, root);
+  const active = read.rules
+    .filter((rule) => rule.state === "active")
+    .map((rule) => ({ ruleId: rule.ruleId, title: rule.title, text: rule.text }));
+  const rules = new Map<string, AgentMemoryCanonRule>(
+    agentMemoryCanonRuleParts(active)
+      .flat()
+      .map((rule) => [agentMemoryCanonRuleKey(rule), rule]),
+  );
+  const gap =
+    read.unreadable.length > 0
+      ? ("rules_unreadable" as const)
+      : rules.size < active.length
+        ? ("rules_over_cap" as const)
+        : null;
+  return { digest: read.ruleSetDigest, rules, gap };
 }
 
-/** Checks up to two entries due a check; stops at a deferral, which the next cycle retries. */
+interface CanonCycle {
+  context: InstructionCaptureContext;
+  store: KnowledgeStoreStorage;
+  state: AgentMemoryCanonState;
+  digest: string;
+  rules: ReadonlyMap<string, AgentMemoryCanonRule>;
+  /** No consistent verdict settles while a rule in force is one no call can carry or read. */
+  whole: boolean;
+  now: Date;
+  result: AgentMemoryCanonResult;
+}
+
+/** One verdict for each entry of the batch, `null` for one the call did not judge. */
+async function judgeBatch(
+  cycle: CanonCycle,
+  batch: { entries: readonly AgentMemoryCanonDue[]; rules: readonly AgentMemoryCanonRule[] },
+): Promise<(AgentMemoryCanonVerdict | null)[] | "deferred"> {
+  // The same question keeps its identity, so a deferred call is asked again as itself.
+  const identity = JSON.stringify([
+    batch.entries.map((item) => item.key),
+    batch.rules.map(agentMemoryCanonRuleKey),
+  ]);
+  const call = await runGovernedCaptureCall({
+    context: cycle.context,
+    call: {
+      captureId: `kcap_${sha256(identity).slice(7, 31)}`,
+      runPrefix: "memcanon",
+      turnEventPrefix: "kmem",
+      stage: AGENT_MEMORY_CANON_STAGE,
+    },
+    systemPrompt: agentMemoryCanonInstruction,
+    catalogEntries: [],
+    sourceRevision: cycle.digest,
+    request: async () =>
+      agentMemoryCanonRequest({
+        entries: batch.entries.map(({ stored: { entry } }) => ({
+          kind: entry.kind,
+          subject: entry.subject,
+          text: entry.text,
+        })),
+        rules: batch.rules,
+      }),
+  });
+  if (call.status === "deferred") return "deferred";
+  const unjudged = batch.entries.map(() => null);
+  if (call.status !== "assessed") return unjudged;
+  try {
+    return parseAgentMemoryCanonResponse(
+      call.value,
+      batch.entries.length,
+      new Set(batch.rules.map((rule) => rule.ruleId)),
+    );
+  } catch {
+    return unjudged;
+  }
+}
+
+/** Writes what an entry's checks ask for, and counts it as settled only once that is written. */
+async function settle(
+  cycle: CanonCycle,
+  { stored, key }: AgentMemoryCanonDue,
+  ruleIds: string[] | null,
+): Promise<void> {
+  const { state, result, now } = cycle;
+  const held = (stored.entry.heldAgainstCanon ?? null) !== null;
+  const hold =
+    ruleIds === null
+      ? null
+      : { ruleIds, ruleSetDigest: cycle.digest, checkedAt: now.toISOString() };
+  const applied =
+    hold === null && !held ? "written" : await applyVerdict(cycle.store, stored, hold, now);
+  if (applied === "refused") {
+    // Asked again later: a hold or release that was not written is a check that did not finish.
+    delete state.judged[key];
+    noteAgentMemoryCanonFailure(state, key, now);
+    result.failed += 1;
+    return;
+  }
+  delete state.failed[key];
+  // A newer version superseded the one checked; it is checked on its own, not counted here.
+  if (applied === "superseded") return;
+  result.checked += 1;
+  if (hold !== null) result.held += 1;
+  else if (held) result.released += 1;
+}
+
+/** Takes one verdict in; returns whether the entry still misses a rule this cycle may ask about. */
+async function takeVerdict(
+  cycle: CanonCycle,
+  item: AgentMemoryCanonDue,
+  asked: readonly string[],
+  verdict: AgentMemoryCanonVerdict | null,
+): Promise<boolean> {
+  const { state, rules, now } = cycle;
+  if (verdict === null) {
+    noteAgentMemoryCanonFailure(state, item.key, now);
+    cycle.result.failed += 1;
+    return false;
+  }
+  if (verdict.verdict === "contradicts") {
+    const named = new Set(verdict.ruleIds);
+    const against = asked.filter((key) => named.has(rules.get(key)!.ruleId));
+    noteAgentMemoryCanonAgainst(state, item.key, against);
+    await settle(cycle, item, verdict.ruleIds);
+    return false;
+  }
+  noteAgentMemoryCanonConsistent(state, item.key, asked);
+  delete state.failed[item.key];
+  item.missing = agentMemoryCanonMissing(state, item.key, new Set(rules.keys())) ?? [];
+  if (item.missing.length > 0) return true;
+  if (cycle.whole) await settle(cycle, item, null);
+  return false;
+}
+
+/** Judges entries due a check, a few calls a cycle; a deferral ends it until the next cycle. */
 export async function checkAgentMemoryAgainstCanon(
   context: InstructionCaptureContext,
   store: KnowledgeStoreStorage,
 ): Promise<AgentMemoryCanonResult> {
   const root = context.storage.paths.repositoryRoot;
   const now = context.now();
-  const result: AgentMemoryCanonResult = {
-    checked: 0,
-    held: 0,
-    released: 0,
-    failed: 0,
-    deferred: false,
-  };
-  const rules = await readDeliverableKnowledgeRules(store, root);
-  const active = rules.rules.filter((rule) => rule.state === "active");
-  const parts = agentMemoryCanonRuleParts(
-    active.map((rule) => ({ ruleId: rule.ruleId, title: rule.title, text: rule.text })),
-  );
-  const carried = parts.flat().length;
-  // A rule that cannot be read is a rule the check did not see: like a rule past the cap, it lets
-  // no `consistent` verdict settle, and the record of checks is not pruned against a digest it
-  // may have changed.
-  const unreadable = rules.unreadable.length > 0;
-  const partial = carried < active.length || unreadable;
+  const { digest, rules, gap } = await canonRules(store, root);
   const state = await readAgentMemoryCanonState(root);
-  const all = (await readAgentMemory(store, null)).entries;
-  const candidates = all.filter((stored) => {
-    if (!agentMemoryCanonCheckable(stored)) return false;
-    const key = agentMemoryCanonKey(stored, rules.ruleSetDigest);
-    const failed = state.failed[key];
-    return (
-      state.checked[key] === undefined &&
-      (failed === undefined || Date.parse(failed.retryAt) <= now.getTime())
-    );
-  });
-  // With no rule in force, one call still records that the entry was checked.
-  const sent = parts.length === 0 ? [[]] : parts;
-  const partsDigest = sha256(JSON.stringify(sent.map((part) => part.map((rule) => rule.ruleId))));
-  for (const stored of candidates.slice(0, CHECKS_PER_CYCLE)) {
-    const key = agentMemoryCanonKey(stored, rules.ruleSetDigest);
-    const answered = state.answered[key];
-    const from = answered?.partsDigest === partsDigest ? answered.parts : 0;
-    const verdict = await judgeAgainstRuleParts(
-      context,
-      stored,
-      key,
-      sent,
-      Math.min(from, sent.length - 1),
-      rules.ruleSetDigest,
-    );
-    if (verdict !== null && "deferredAt" in verdict) {
-      if (verdict.deferredAt > 0) state.answered[key] = { partsDigest, parts: verdict.deferredAt };
+  state.rules = { digest, keys: [...rules.keys()], gap };
+  const result = { checked: 0, held: 0, released: 0, failed: 0, deferred: false };
+  const cycle: CanonCycle = {
+    context,
+    store,
+    state,
+    digest,
+    rules,
+    whole: gap === null,
+    now,
+    result,
+  };
+  const entries = (await readAgentMemory(store, null)).entries;
+  const all = agentMemoryCanonDue(state, entries, new Set(rules.keys()), now);
+  // The rule that held it is gone and every other rule agrees: released without a call.
+  if (cycle.whole)
+    for (const item of all) if (item.missing.length === 0) await settle(cycle, item, null);
+  let due = all.filter((item) => item.missing.length > 0);
+  for (let calls = 0; calls < CALLS_PER_CYCLE && due.length > 0; calls += 1) {
+    const batch = nextAgentMemoryCanonBatch(state, due, rules);
+    const verdicts = await judgeBatch(cycle, batch);
+    if (verdicts === "deferred") {
       result.deferred = true;
       break;
     }
-    delete state.answered[key];
-    // A consistent verdict over part of the rules settles nothing; a contradiction still holds.
-    if (verdict === null || (partial && verdict.verdict === "consistent")) {
-      fail(
-        state,
-        key,
-        verdict === null ? "check_failed" : unreadable ? "rules_unreadable" : "rules_over_cap",
-        now,
-      );
-      result.failed += 1;
-      continue;
-    }
-    const wasHeld = (stored.entry.heldAgainstCanon ?? null) !== null;
-    const heldAgainstCanon =
-      verdict.verdict === "contradicts"
-        ? {
-            ruleIds: verdict.ruleIds,
-            ruleSetDigest: rules.ruleSetDigest,
-            checkedAt: now.toISOString(),
-          }
-        : null;
-    // A verdict counts as settled only once what it asks for is written, or a newer version
-    // superseded it; a refused hold is a check that did not finish, never one passed.
-    const applied =
-      heldAgainstCanon === null && !wasHeld
-        ? "written"
-        : await applyVerdict(store, stored, heldAgainstCanon, now);
-    if (applied === "refused") {
-      fail(state, key, "check_failed", now);
-      result.failed += 1;
-      continue;
-    }
-    delete state.failed[key];
-    // A newer version superseded the one checked; it is checked on its own, not counted here.
-    if (applied === "superseded") continue;
-    result.checked += 1;
-    state.checked[key] = verdict.verdict;
-    if (heldAgainstCanon === null && !wasHeld) continue;
-    if (heldAgainstCanon === null) result.released += 1;
-    else result.held += 1;
+    const asked = batch.rules.map(agentMemoryCanonRuleKey);
+    const done = new Set<AgentMemoryCanonDue>();
+    for (const [index, item] of batch.entries.entries())
+      if (!(await takeVerdict(cycle, item, asked, verdicts[index] ?? null))) done.add(item);
+    due = due.filter((item) => !done.has(item));
   }
-  if (unreadable) {
-    // Keep every key while a rule is unreadable: the digest that would prune them may be wrong.
-    await writeAgentMemoryCanonState(
-      root,
-      state,
-      new Set([
-        ...Object.keys(state.checked),
-        ...Object.keys(state.failed),
-        ...Object.keys(state.answered),
-      ]),
-    );
-    return result;
-  }
+  // While a rule cannot be read, nothing is pruned: what was judged stays known.
   await writeAgentMemoryCanonState(
     root,
     state,
-    new Set(
-      all
-        .filter(agentMemoryCanonCheckable)
-        .map((stored) => agentMemoryCanonKey(stored, rules.ruleSetDigest)),
-    ),
+    gap === "rules_unreadable" ? null : new Set(entries.map(agentMemoryCanonKey)),
   );
   return result;
 }

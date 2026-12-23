@@ -112,12 +112,7 @@ export async function readSessionMemory(input: {
       ? null
       : await agentMemoryCanonUnchecked(input.evidenceRoot, entries, ruleSetDigest);
   const marked: DeliverableAgentMemory[] = entries.map((stored) => {
-    const checkable = stored.entry.kind === "decision" || stored.entry.kind === "feedback";
-    const why = !checkable
-      ? undefined
-      : unchecked === null
-        ? "rules_unreadable"
-        : unchecked.get(stored.itemId);
+    const why = unchecked === null ? "rules_unreadable" : unchecked.get(stored.itemId);
     return why === undefined ? stored : { ...stored, canonUnchecked: why };
   });
   const states = await agentMemoryAnchorStates({
