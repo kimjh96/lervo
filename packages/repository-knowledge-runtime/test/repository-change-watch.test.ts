@@ -43,6 +43,34 @@ vi.mock("node:fs", async (importActual) => {
   return { ...actual, default: actual, watch: record as unknown as typeof actual.watch };
 });
 
+// Counts how often the watch reads its scope, and lets a test act after the directories are listed
+// but before the watch covers them: no native timing reaches that moment reliably.
+const { scopeReads } = vi.hoisted(() => ({
+  scopeReads: { count: 0, afterListing: undefined as (() => Promise<void>) | undefined },
+}));
+vi.mock("../src/repository-change-git.js", async (importActual) => {
+  const actual = await importActual<typeof import("../src/repository-change-git.js")>();
+  return {
+    ...actual,
+    repositoryChangeGit: (root: string) => {
+      const git = actual.repositoryChangeGit(root);
+      return {
+        ...git,
+        read: async (args: string[]) => {
+          // The references are read last, once both directory lists are complete.
+          if (args[0] === "for-each-ref") {
+            scopeReads.count += 1;
+            const act = scopeReads.afterListing;
+            scopeReads.afterListing = undefined;
+            await act?.();
+          }
+          return git.read(args);
+        },
+      };
+    },
+  };
+});
+
 const { watchRepositoryChanges } = await import("../src/repository-change-watch.js");
 const { defaultRepositoryChangeWatchMode } = await import("../src/repository-change-platform.js");
 const execute = promisify(execFile);
@@ -390,6 +418,142 @@ it.each(nativeModes)(
       await vi.waitFor(() => expect(notify).toHaveBeenCalled(), { interval: 5, timeout: 5_000 });
       await writeFile(join(root, "made/file.ts"), "first");
       await vi.waitFor(() => expect(seen).toEqual(["file.ts"]), { timeout: 5_000 });
+    } finally {
+      stop?.();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
+
+it.each(nativeModes)(
+  "covers a directory made inside a new one while the watch reads its scope (%s)",
+  async (watchMode) => {
+    const root = await temporaryDirectory("lervo-watch-during-");
+    let stop: (() => void) | undefined;
+    // Its native event ends before the new scope counts, so only another read can find it.
+    const makeWhileReading = (directory: string) => {
+      scopeReads.afterListing = async () => {
+        await mkdir(join(root, directory), { recursive: true });
+        await settle(400);
+      };
+    };
+    try {
+      await execute("git", ["-C", root, "init"]);
+      await mkdir(join(root, "before"));
+      const notify = vi.fn();
+      makeWhileReading("before/inner");
+      stop = await watchRepositoryChanges(root, notify, notify, { watchMode });
+      await settle(1_500);
+      await expectFirstWriteNotified(notify, join(root, "before/inner/file.ts"));
+
+      await settle(1_500);
+      makeWhileReading("made/inner");
+      await mkdir(join(root, "made"));
+      await vi.waitFor(() => expect(existsSync(join(root, "made/inner"))).toBe(true), {
+        timeout: 5_000,
+      });
+      await settle(1_500);
+      await expectFirstWriteNotified(notify, join(root, "made/inner/file.ts"));
+    } finally {
+      scopeReads.afterListing = undefined;
+      stop?.();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
+
+it.each(nativeModes)(
+  "notices a file put into a directory that was removed and made again at once (%s)",
+  async (watchMode) => {
+    const root = await temporaryDirectory("lervo-watch-again-");
+    let stop: (() => void) | undefined;
+    try {
+      await execute("git", ["-C", root, "init"]);
+      await mkdir(join(root, "generated"));
+      await writeFile(join(root, "generated/old.ts"), "first");
+      let seen: string[] = [];
+      const read = () => {
+        seen = existsSync(join(root, "generated")) ? readdirSync(join(root, "generated")) : [];
+      };
+      const notify = vi.fn(read);
+      stop = await watchRepositoryChanges(root, notify, notify, { watchMode });
+      await expectNotified(notify, join(root, "generated/old.ts"));
+      await settle(1_500);
+      await rm(join(root, "generated"), { recursive: true });
+      await mkdir(join(root, "generated"));
+      // Inside the refresh delay: the old watch is closed and the new one is not open yet.
+      await settle(120);
+      await writeFile(join(root, "generated/new.ts"), "first");
+      await vi.waitFor(() => expect(seen).toEqual(["new.ts"]), { timeout: 5_000 });
+    } finally {
+      stop?.();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
+
+it("opens new watches below a directory that was moved away and made again (directories)", async () => {
+  const root = await temporaryDirectory("lervo-watch-swap-");
+  let stop: (() => void) | undefined;
+  try {
+    await execute("git", ["-C", root, "init"]);
+    await mkdir(join(root, "generated/inner"), { recursive: true });
+    await writeFile(join(root, "generated/inner/old.ts"), "first");
+    const notify = vi.fn();
+    stop = await watchRepositoryChanges(root, notify, notify, { watchMode: "directories" });
+    await expectNotified(notify, join(root, "generated/inner/old.ts"));
+    await settle(1_500);
+    resetRecords();
+    await rename(join(root, "generated"), join(root, "previous"));
+    await mkdir(join(root, "generated/inner"), { recursive: true });
+    // On Linux a watch follows the moved directory, so the old one never sees the new directory.
+    await vi.waitFor(
+      () => expect(opened.map((item) => item.directory)).toContain(join(root, "generated/inner")),
+      { timeout: 5_000 },
+    );
+    await settle(1_500);
+    await expectFirstWriteNotified(notify, join(root, "generated/inner/new.ts"));
+  } finally {
+    stop?.();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
+/** Waits until the watch has read nothing for several refresh delays; fails if it never rests. */
+async function readsAtRest(): Promise<number> {
+  await vi.waitFor(
+    async () => {
+      const before = scopeReads.count;
+      await settle(1_000);
+      expect(scopeReads.count).toBe(before);
+    },
+    { timeout: 8_000 },
+  );
+  return scopeReads.count;
+}
+
+it.each(nativeModes)(
+  "stops reading its scope once a read finds nothing new (%s)",
+  async (watchMode) => {
+    const root = await temporaryDirectory("lervo-watch-rest-");
+    let stop: (() => void) | undefined;
+    try {
+      // `.lervo/state` is always in scope and is missing here, so its watch can never open.
+      await execute("git", ["-C", root, "init"]);
+      await writeFile(join(root, "tracked.ts"), "first");
+      const notify = vi.fn();
+      stop = await watchRepositoryChanges(root, notify, notify, { watchMode });
+      const started = await readsAtRest();
+
+      await mkdir(join(root, "made"));
+      await vi.waitFor(() => expect(scopeReads.count).toBeGreaterThan(started), { timeout: 5_000 });
+      await readsAtRest();
+      notify.mockClear();
+      await settle(800);
+      expect(notify).not.toHaveBeenCalled();
     } finally {
       stop?.();
       await rm(root, { recursive: true, force: true });
