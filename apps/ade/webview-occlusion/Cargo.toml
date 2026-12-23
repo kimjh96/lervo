@@ -11,8 +11,8 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView"] }
 
 # The one ADE crate that may hold unsafe code (ADE convention, "Rust"): WebKit offers this setting
-# only as an Objective-C method, and the shell itself forbids unsafe code. Clippy's are the
-# workspace's.
+# only as an Objective-C method, and the shell itself forbids unsafe code. The Clippy rules repeat
+# the workspace's, which a crate cannot inherit in part.
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
