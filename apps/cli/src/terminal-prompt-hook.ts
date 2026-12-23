@@ -3,6 +3,7 @@ import {
   absentTerminalTranscript,
   terminalTranscriptPosition,
 } from "@lervo/repository-knowledge-runtime";
+import { setReachedCheckoutsAside } from "./terminal-turn-reached-checkouts.js";
 import { terminalKnowledgeBootstrapNotice } from "./knowledge-bootstrap.js";
 import {
   KNOWLEDGE_ACTION_CHARACTERS,
@@ -219,6 +220,8 @@ export async function prepareAndRecordTerminalPrompt({
       }),
     timing,
   );
+  // Before the answer: a call of this turn may run as soon as the prompt is delivered.
+  await setReachedCheckoutsAside(root, coordinates.providerSessionDigest, new Date(occurredAt));
   deliver?.(context.additionalContext);
   // A served prompt is shown now; any other only once every step below has succeeded.
   if (deliver !== undefined) await context.proposalsShown?.();
@@ -287,6 +290,35 @@ export async function prepareAndRecordTerminalPrompt({
   // successfully is the one the provider receives, so delivery is recorded last. A served prompt
   // already delivered it (ADR-0636). A failure loses only these observations.
   if (deliver === undefined) await context.proposalsShown?.();
+  await recordPromptContextShown(context, {
+    root,
+    provider,
+    providerSessionId,
+    occurredAt,
+    environment,
+  });
+  // A turn this prompt replaced without a Stop, or one an earlier worker never settled.
+  await launchTerminalTurnSettlements(root, executionRoot ?? root).catch(() => false);
+  return context.additionalContext;
+}
+
+/** Marks what the delivered context showed, so a later prompt does not show it again. */
+async function recordPromptContextShown(
+  context: Awaited<ReturnType<typeof endedPromptContext>>,
+  {
+    root,
+    provider,
+    providerSessionId,
+    occurredAt,
+    environment,
+  }: {
+    root: string;
+    provider: TerminalIntegrationProvider;
+    providerSessionId: string;
+    occurredAt: string;
+    environment: NodeJS.ProcessEnv;
+  },
+): Promise<void> {
   const governance = context.governance;
   if (governance !== undefined && context.additionalContext.includes(governance.line))
     await markTurnGovernanceShown(root, governance.session, governance.pendingAt, occurredAt).catch(
@@ -304,9 +336,6 @@ export async function prepareAndRecordTerminalPrompt({
     ending: context.everyReply ?? null,
     occurredAt,
   }).catch(() => undefined);
-  // A turn this prompt replaced without a Stop, or one an earlier worker never settled.
-  await launchTerminalTurnSettlements(root, executionRoot ?? root).catch(() => false);
-  return context.additionalContext;
 }
 
 /**

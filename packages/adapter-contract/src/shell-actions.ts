@@ -1,6 +1,7 @@
 // What a shell statement does for knowledge delivery, the same for every provider whose session
 // runs POSIX shell commands: the command's own words, and the consequential action it runs.
 import type { KnowledgeToolAction, KnowledgeToolCall } from "./knowledge-delivery-reading.js";
+import { shellPath } from "./shell-path.js";
 import { apiMerge } from "./shell-github.js";
 
 /** `git`'s global options whose value is the next word. */
@@ -17,6 +18,21 @@ function gitSubcommand(words: readonly string[]): { name: string; at: number } |
     else if (!word.startsWith("-")) return { name: word, at };
   }
   return undefined;
+}
+
+/**
+ * The directory a statement runs in, from `directory`: each `-C <dir>` before `git`'s subcommand
+ * moves it as a `cd` would; any other command stays. Null when only the shell knows it.
+ */
+export function shellActionDirectory(words: readonly string[], directory: string): string | null {
+  if (words[0] !== "git") return directory;
+  const end = gitSubcommand(words)?.at ?? words.length;
+  let current: string | null = directory;
+  for (let at = 1; at < end && current !== null; at += 1) {
+    if (words[at] === "-C") current = shellPath(words[at + 1]!, current);
+    if (TAKES_VALUE.has(words[at]!)) at += 1;
+  }
+  return current;
 }
 
 /** A global option's value that sets `core.hooksPath`, whose key Git reads in any case. */

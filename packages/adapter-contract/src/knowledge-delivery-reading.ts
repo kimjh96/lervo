@@ -43,6 +43,8 @@ export type KnowledgeToolCall =
        * pre-tool hook refuses it, so the push is checked on the host before it leaves.
        */
       readonly hooksSkipped?: true;
+      /** The absolute directory it runs in, when that is not the call's working directory. */
+      readonly directory?: string;
       /**
        * The pull request a `gh pr merge` names by number or URL (ADR-0712); absent when it names a
        * branch or nothing, so the current branch's pull request merges.

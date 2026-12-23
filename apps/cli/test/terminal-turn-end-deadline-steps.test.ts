@@ -74,6 +74,7 @@ const { readDocumentFreshnessSuspicionSets } =
   await import("../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js");
 const { readDocumentFreshnessUncheckedChanges } =
   await import("../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js");
+const { terminalProviderSessionDigest } = await import("../src/terminal-event-coordinates.js");
 const { freshnessBlockAtStop } = await import("../src/terminal-freshness-turn-end.js");
 const { writePreparedRepositorySnapshot } = await import("../src/terminal-prepared-snapshot.js");
 const { captureTerminalRepositorySnapshot } =
@@ -137,6 +138,7 @@ async function turnWithChange() {
       return await freshnessBlockAtStop({
         workingDirectory: root,
         providerSessionId: "session-steps",
+        terminalSessionDigest: terminalProviderSessionDigest("claude", "session-steps"),
         observationId,
         turnStartedAt,
         now: new Date(),
