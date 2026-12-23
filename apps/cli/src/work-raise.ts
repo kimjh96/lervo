@@ -41,7 +41,10 @@ export async function raiseRepositoriesAtStart(
     () => [],
   );
   const roots = registered.map(({ repositoryRoot }) => repositoryRoot);
+  const began = performance.now();
   const left = await raiseRepositories(roots, (root) => activateLocalEventWriter(root));
+  const took = Math.round(performance.now() - began);
+  report(`work_records_raised took_ms=${took} repositories=${roots.length}`);
   for (const { code } of left) report(`work_records_not_raised ${code}`);
   return left;
 }
