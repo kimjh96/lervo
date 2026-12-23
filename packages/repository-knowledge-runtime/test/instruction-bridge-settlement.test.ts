@@ -5,7 +5,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
-import { selectSettledKnowledgeOutputs } from "../src/knowledge-output-commit.js";
+import { selectSettledKnowledgeOutputs } from "../src/knowledge-output-selection.js";
 import { knowledgeStoreViewGroups } from "../src/knowledge-store-view-classify.js";
 
 const BRIDGE = `${INSTRUCTION_BRIDGE_DIRECTORY}/ab/kbridge_ab.yaml`;

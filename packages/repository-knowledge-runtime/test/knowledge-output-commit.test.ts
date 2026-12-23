@@ -7,8 +7,8 @@ import { inspectAutonomousKnowledgeStatus } from "../src/status.js";
 import {
   KNOWLEDGE_OUTPUT_COMMIT_AUTHOR,
   commitSettledKnowledgeOutputs,
-  selectSettledKnowledgeOutputs,
 } from "../src/knowledge-output-commit.js";
+import { selectSettledKnowledgeOutputs } from "../src/knowledge-output-selection.js";
 import { fixture } from "./fixture.js";
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];

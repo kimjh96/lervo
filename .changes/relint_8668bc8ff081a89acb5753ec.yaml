@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8668bc8ff081a89acb5753ec"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge cleanup no longer rolls back every batch that rewrites AGENTS.md: the instruction bridge record is updated in the same change"

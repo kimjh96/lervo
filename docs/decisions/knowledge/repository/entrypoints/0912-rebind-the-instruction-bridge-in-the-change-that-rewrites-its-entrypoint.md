@@ -1,0 +1,48 @@
+# ADR-0912: Rebind the instruction bridge in the change that rewrites its entrypoint
+
+Status: `proposed`
+Decision date: 2026-12-23
+Amends: [ADR-0195](../0195-reviewed-document-content-normalization.md) (what an apply leaves of the bridge record)
+Related: [ADR-0185](../0185-profiled-provider-instruction-bridge.md), [ADR-0872](0872-plan-the-instruction-bridge-after-migration-creates-agents.md), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), `pli_1d310a0ff9768ea21de21da7`
+
+## Context
+
+The instruction bridge record binds the exact bytes of `AGENTS.md` and `CLAUDE.md`. ADR-0195 let a normalization apply leave that binding stale until a later bridge stage, and Lervo's own lint tolerated `instruction_bridge_binding_stale` for that time.
+
+Background convergence runs the repository's verification suite inside the apply. This repository's suite checks the same binding and tolerates nothing, so an apply that rewrote `AGENTS.md` could not pass it.
+
+On the installed Mac (CLI 0.105.7), the first normalization apply in the retained event history failed this way at 2026-12-23T10:30:04Z. The batch held three approved documents. The command `repository-docs` exited 1 because the record still named the old `AGENTS.md`, and all three were rolled back. `AGENTS.md` is first among the 1,361 pending paths, so a new round starts with it again. The count of pending documents rose from 1,341 to 1,361 in the 14 hours before.
+
+## Decision
+
+- A change that rewrites a bridge entrypoint carries the bridge record rebound to the new bytes. `rebindInstructionBridgeRecord` is the one function that computes it. It changes only the two content hashes. The hash of the managed block stays, so lint still refuses a change that alters the block.
+- `createDocumentNormalizationPlan` adds the rebound record to its writes and binds it in the plan hash. Neither the background apply nor `lervo knowledge normalize` tolerates a stale binding any longer.
+- A settled-output commit takes the record with its entrypoint. When the record also binds an uncommitted developer edit, the entrypoint and its normalization record wait, because either one alone would commit a stale binding.
+- Under store authority, harvest keeps the record and its entrypoints in one version. The base of the view rebinds the record to the entrypoint bytes that the base holds, so a pending proposal for `AGENTS.md` does not make the view stale.
+
+### Alternatives
+
+- Skip `AGENTS.md` in normalization. Rejected: it hides the document instead of fixing the binding, and `CLAUDE.md` would need the same exception.
+- Tolerate the stale binding in the repository's check. Rejected: the check exists to refuse that state, and other repositories bring their own suites.
+- Run the bridge stage right after the apply. Rejected: the suite runs inside the apply, before any later stage.
+
+## Failure and privacy
+
+No event, state, or failure code is added. A record that cannot be parsed, or whose entrypoint is missing, is left as it is. Lint reports it, or a changed managed block, and the apply rolls back with its existing code. The record holds paths and hashes only.
+
+## Consequences
+
+- An approved rewrite of `AGENTS.md` no longer rolls back its batch for this reason. Whether typecheck and tests then pass in the installed product, and whether the pending count falls, is unknown until measured there.
+- A person or agent who applies an `AGENTS.md` proposal together with edits of their own still updates the record. `pnpm docs:check` names the hash.
+- A canonical integration draft for `AGENTS.md` or `CLAUDE.md` is verified in its own Git workspace and is not rebound by this decision.
+
+## Verification
+
+- `packages/repository-knowledge/test/instruction-bridge-rebinding.test.ts`: one apply writes both files, a refused apply restores both, a plan that rewrites no entrypoint carries no record, and only a valid record whose entrypoints exist and changed is rebound.
+- `packages/repository-knowledge-runtime/test/instruction-bridge-settlement.test.ts`: commit selection and harvest grouping.
+- `apps/cli/test/knowledge-store-view.test.ts`: the base of the view with a pending `AGENTS.md` proposal.
+- Trial on 2026-12-23: the refused candidate's outputs were written to a working tree of this repository. `docs:check` passed with the rebound record and exited 1 without it. This is not an installed result.
+
+## Rollout
+
+The change ships in the next CLI. The refused obligation is retried after a Lervo change. After installation, compare the pending count with 1,361 and read the outcome of `normalization_apply` from the stage events.
