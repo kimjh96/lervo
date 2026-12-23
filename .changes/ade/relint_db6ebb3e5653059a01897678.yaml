@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_db6ebb3e5653059a01897678"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "After a removal, the note about folders Lervo could not name says that it may no longer have their records, not that it has none."

@@ -112,8 +112,14 @@
    A row holds only the room above it (`--row-room`), which follows what it is and what it follows,
    both known when it mounts. So a row keeps its height when another arrives under it, and the room
    under the newest row is the list's (`useConversationList`). A row that held room below it changed
-   height as the next one arrived, and the view moved for it (pli_7a1de43e). */
+   height as the next one arrived, and the view moved for it (pli_7a1de43e).
+
+   Each mounted row is a layer of its own for as long as it is mounted, not
+   drawn into the scroller, which is as wide as the window. Drawn there, a conversation that
+   messages kept arriving in held about twice the graphics memory (pli_2e6bc861; conversation-scroll.md, "What
+   each row as a layer saves"). */
 .row {
+  will-change: transform;
   --row-room: var(--space-28);
   display: grid;
   grid-template-columns: minmax(0, 1fr);

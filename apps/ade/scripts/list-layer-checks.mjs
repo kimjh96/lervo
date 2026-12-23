@@ -4,6 +4,9 @@
 // tiles of each such layer after it was dropped, so a busy conversation in ADE 0.27.12 grew the
 // window by about 14 MB for each row of tiles, to 11.4 GB in 55 minutes (pli_6e4f7888).
 //
+// Each mounted row is a layer of its own, which keeps the rows out of the scroller's own
+// tiles, as wide as the window (pli_2e6bc861).
+//
 // The headless WebKit does not show the growth itself; the `busy-conversation` scenario of
 // `measure-webview.mjs` measures it in the real window.
 /* global document, getComputedStyle, requestAnimationFrame -- handed to the page */
@@ -57,7 +60,29 @@ const followLayers = (page, act) =>
     [act, FRAMES],
   );
 
+/** The mounted rows, and those among them that are not a layer of their own. */
+const plainRows = (page) =>
+  page.evaluate(() => {
+    const rows = [...document.querySelectorAll('[role="log"] [data-index]')];
+    return {
+      rows: rows.length,
+      plain: rows.filter((row) => getComputedStyle(row).willChange !== "transform").length,
+    };
+  });
+
 export const listLayerChecks = (theme, messages) => [
+  [
+    `each mounted row is a layer of its own, in ${theme}`,
+    async (page) => {
+      await page.evaluate(
+        ([shown, mode]) => globalThis.__mainArea.show(shown, mode),
+        [messages, theme],
+      );
+      await page.waitForSelector('[role="log"] [data-index]');
+      const { rows, plain } = await plainRows(page);
+      assert.equal(plain, 0, `${theme}: ${plain} of ${rows} rows are drawn into the scroller`);
+    },
+  ],
   [
     `a conversation that arrives on its own never makes its list a layer, in ${theme}`,
     async (page) => {

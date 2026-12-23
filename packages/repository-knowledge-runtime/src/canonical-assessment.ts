@@ -1,5 +1,5 @@
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
-import { convergenceAssessmentSources } from "./assessment-scope.js";
+import { convergenceAssessmentSources, obligationCapturedSources } from "./assessment-scope.js";
 import {
   canonicalJson,
   sha256,
@@ -12,7 +12,6 @@ import { prepareCanonicalAssessmentSources } from "./canonical-assessment-workse
 import { loadCanonicalReviewContext } from "./review-context.js";
 import { assessmentDocuments } from "./canonical-assessment-context.js";
 import { reviewKnowledgeJson } from "./provider-call.js";
-import type { captureConvergenceSources } from "./source-capture.js";
 import { loadAssessmentRetryTargets } from "./canonical-assessment-retry-targets.js";
 import { canonicalSourceFacts } from "./canonical-source-facts.js";
 import { canonicalReleaseManifestFacts } from "./canonical-release-manifest-facts.js";
@@ -118,12 +117,13 @@ export async function assessCanonicalBaseline(
     sourcePaths: selected.map((source) => source.path),
   });
   const documents = assessmentDocuments(loadedContext);
+  const capturedSources = obligationCapturedSources(state);
   const sourceFacts = [
     ...canonicalSourceFacts(selected),
     ...canonicalReleaseManifestFacts({
       repositoryRoot: root,
       sources: selected,
-      capturedSources: state.baseline.sources,
+      capturedSources,
     }),
   ];
   const documentLayout = (await canonicalDocumentLayout(root)).guidance;
@@ -153,9 +153,6 @@ export async function assessCanonicalBaseline(
     paths: selected.map((source) => source.path),
     assertLease,
     run: async (authority) => {
-      const capturedSources =
-        (state.stageData.sourceCapture as ReturnType<typeof captureConvergenceSources> | undefined)
-          ?.sources ?? state.baseline.sources;
       // ADR-0604: each call shares one contract with its parser; the retry shows its targets too.
       const contract = canonicalAssessmentContract({
         sources: selected,

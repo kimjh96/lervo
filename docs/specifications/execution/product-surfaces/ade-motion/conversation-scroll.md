@@ -119,6 +119,23 @@ Measured in a `WKWebView` over a page with the app's structure, one run of each,
 | The whole list fades, by opacity alone           | 574 to 1,930       |
 | The scroller fades and rises in the list's place | 332 to 342         |
 
+## What each row as a layer saves
+
+With the growth gone, a conversation that messages kept arriving in still held several hundred MB, and gave most of it back within seconds of the last message (pli_2e6bc861). The rows were drawn into the scroller, which is as wide as the window, so WebKit held tiles for the empty margins too: a scroller 760 points wide held 263 to 394 MB where the full width held 482 to 623. The rest is likely tiles drawn again for each row that arrives while WebKit still holds their earlier copies; that reading comes from tile counts, not from WebKit itself.
+
+**The rule.** Each mounted row is a layer of its own for as long as it is mounted (`will-change: transform` on `.row`). It is one row, not the list, so the rule above still holds.
+
+Measured in a 1920 by 985 point `WKWebView` at 2x over the app's conversation, as the process's footprint in MB. Three runs of each, alternated; each range covers the readings from 4 to 20 seconds in. The still conversation before the change is one run.
+
+| What the page did            | Rows in the scroller | Each row a layer |
+| ---------------------------- | -------------------- | ---------------- |
+| A message each 400 ms        | 446 to 622           | 208 to 336       |
+| The conversation open, still | 209                  | 113 to 125       |
+
+Those runs set the rule by an added style. One run of the interface built with it held 277 to 377 MB with messages and 117 to 120 MB still. The process held 51 to 53 MB before the conversation in most runs and 110 to 112 MB in others, for a reason not known, and runs that started higher read higher.
+
+In one run of each with rows as layers, 150 seconds of messages stayed between 209 and 408 MB with no rise over the run, and a minute of scrolling through 3,000 messages ended at 335 MB. Not known: the figures in the installed app over hours, and what holds the rest while messages arrive.
+
 ## The mechanism
 
 - **Order.** Index 0 is the oldest row of the window. The mounted rows lie in one flow, placed by layout (`inset-block-start`) where the first of them starts, inside a box as tall as every row. They are never placed by a transform ([What the whole list as a layer costs](#what-the-whole-list-as-a-layer-costs)).

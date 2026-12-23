@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ebf73882010af6f31d1b1626"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge maintenance no longer stops when it rewrites a document that it has yet to assess. It assesses the document by the bytes it wrote, so the documents after it are assessed too. A change from outside still stops the step."
