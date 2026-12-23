@@ -2,6 +2,8 @@
 //! and the work the provider left running (ADE core link, "Requests and responses"). Neither is a
 //! conversation item or a status change, so neither makes the session look busy.
 
+use serde::{Deserialize, Serialize};
+
 /// What the session's turn does between its visible items.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TurnActivity {
@@ -19,7 +21,8 @@ pub enum TurnActivity {
 }
 
 /// What kind of work a background task is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum BackgroundKind {
     Command,
     Subagent,
@@ -28,7 +31,8 @@ pub enum BackgroundKind {
 }
 
 /// One task the provider runs in the background, as its last report named it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BackgroundTask {
     pub id: String,
     pub kind: BackgroundKind,

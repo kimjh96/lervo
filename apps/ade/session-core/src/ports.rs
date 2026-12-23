@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 
 mod decoder;
 mod reports;
-pub use decoder::{OwnerMessage, StreamDecoder};
+pub use decoder::{CarriedDecoder, OwnerMessage, StreamDecoder};
 pub use reports::{CoreErrors, CoreReport, CoreReports};
 
 /// How the user sees a session.
@@ -212,6 +212,12 @@ pub trait Core: Send + Sync + 'static {
 
     /// The decoder for the provider of `launch`.
     fn decoder(&self, launch: &Launch) -> Self::Decoder;
+
+    /// The decoder that goes on where one of the program this one replaced stopped, or none when
+    /// this core cannot carry decoders.
+    fn carried_decoder(&self, _carried: CarriedDecoder) -> Option<Self::Decoder> {
+        None
+    }
 
     /// Prepares the agent session of an existing workspace (`session.open`), in `mode` when the
     /// interface asks for one and otherwise in the workspace's last mode.
