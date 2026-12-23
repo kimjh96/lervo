@@ -62,7 +62,10 @@ describe("the shared Rust build cache", () => {
     mkdirSync(join(base, "with space"));
     symlinkSync(scripts, join(base, "with space", "scripts"));
     const runner = join(base, "with space", "scripts", "with-shared-target.mjs");
-    const exit = (command: string) => spawnSync(process.execPath, [runner, command]).status;
+    // A cache of the test's own: the checkout's is locked for as long as any worktree builds in it.
+    const env = { ...process.env, CARGO_TARGET_DIR: join(base, "target") };
+    const exit = (command: string) =>
+      spawnSync(process.execPath, [runner, command], { env }).status;
     expect(exit("false")).toBe(1);
     expect(exit("true")).toBe(0);
     expect(spawnSync(process.execPath, [runner]).status).toBe(2);
