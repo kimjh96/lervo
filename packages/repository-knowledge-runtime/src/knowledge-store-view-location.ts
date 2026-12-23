@@ -26,6 +26,11 @@ export interface KnowledgeStoreViewRegistration {
    * view did not start from.
    */
   baseProposals: Record<string, string>;
+  /**
+   * Paths whose stored proposal the base corrected. The view equals its base there, so harvest
+   * reads them besides the changed paths; otherwise the store would keep the wrong proposal.
+   */
+  correctedProposals: string[];
 }
 
 export interface KnowledgeStoreViewLocation {
@@ -54,7 +59,11 @@ export async function readKnowledgeStoreViewRegistration(
     return value.schemaVersion === 1 &&
       value.checkoutRoot === location.checkoutRoot &&
       value.viewRoot === location.viewRoot
-      ? { ...value, baseProposals: value.baseProposals ?? {} }
+      ? {
+          ...value,
+          baseProposals: value.baseProposals ?? {},
+          correctedProposals: value.correctedProposals ?? [],
+        }
       : null;
   } catch {
     return null;

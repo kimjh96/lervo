@@ -94,7 +94,10 @@ function batches(plans: readonly Planned[]): Planned[] {
   return out.filter((plan) => plan.changes.length > 0);
 }
 
-/** Reads what convergence changed in the view since its base and plans its store changes. */
+/**
+ * Reads what convergence changed in the view since its base, and what the base itself corrected in
+ * a stored proposal, and plans the store changes.
+ */
 export async function planKnowledgeStoreViewHarvest(input: {
   location: KnowledgeStoreViewLocation;
   storage: KnowledgeStoreStorage;
@@ -116,8 +119,11 @@ export async function planKnowledgeStoreViewHarvest(input: {
   } catch {
     return none("busy");
   }
-  const paths = await viewChangedPaths(location.viewRoot, registration.baseCommit);
-  if (paths.length === 0) return none("unchanged");
+  const paths = new Set([
+    ...(await viewChangedPaths(location.viewRoot, registration.baseCommit)),
+    ...registration.correctedProposals,
+  ]);
+  if (paths.size === 0) return none("unchanged");
   if ((storage.writableEventSchemaVersion ?? 1) < KNOWLEDGE_STORE_VIEW_WRITER_SCHEMA)
     return none("held");
   const changed = new Map<string, Uint8Array | null>();

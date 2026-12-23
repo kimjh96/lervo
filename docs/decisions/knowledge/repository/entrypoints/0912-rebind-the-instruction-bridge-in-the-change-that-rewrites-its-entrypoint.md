@@ -19,6 +19,7 @@ On the installed Mac (CLI 0.105.7), the first normalization apply in the retaine
 - `createDocumentNormalizationPlan` adds the rebound record to its writes and binds it in the plan hash. Neither the background apply nor `lervo knowledge normalize` tolerates a stale binding any longer.
 - A settled-output commit takes the record with its entrypoint. When the record also binds an uncommitted developer edit, the entrypoint and its normalization record wait, because either one alone would commit a stale binding.
 - Under store authority, harvest keeps the record and its entrypoints in one version. The base of the view rebinds the record to the entrypoint bytes that the base holds, so a pending proposal for `AGENTS.md` does not make the view stale.
+- A stored proposal for the record can name bytes the base no longer holds: the `AGENTS.md` proposal was declined, or a commit wrote another `AGENTS.md`. The base corrects such a record, and the view registration keeps its path. The next harvest then settles the stored proposal: it withdraws the proposal when the corrected record equals the committed one, and rewrites it otherwise. Without this, the corrected base would hide the stale proposal, and applying it would write a stale binding.
 
 ### Alternatives
 
@@ -40,7 +41,7 @@ No event, state, or failure code is added. A record that cannot be parsed, or wh
 
 - `packages/repository-knowledge/test/instruction-bridge-rebinding.test.ts`: one apply writes both files, a refused apply restores both, a plan that rewrites no entrypoint carries no record, and only a valid record whose entrypoints exist and changed is rebound.
 - `packages/repository-knowledge-runtime/test/instruction-bridge-settlement.test.ts`: commit selection and harvest grouping.
-- `apps/cli/test/knowledge-store-view.test.ts`: the base of the view with a pending `AGENTS.md` proposal.
+- `apps/cli/test/knowledge-store-view-bridge.test.ts`: the base of the view with a pending `AGENTS.md` proposal, and the record's own proposal after that proposal is declined or another `AGENTS.md` is committed.
 - Trial on 2026-12-23: the refused candidate's outputs were written to a working tree of this repository. `docs:check` passed with the rebound record and exited 1 without it. This is not an installed result.
 
 ## Rollout

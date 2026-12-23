@@ -35,6 +35,8 @@ export interface KnowledgeStoreViewBase {
   entries: Map<string, Uint8Array | null>;
   /** The proposal items applied, with the content hash read, by item ID. */
   proposals: Map<string, string>;
+  /** Paths whose applied proposal the base corrected, so harvest settles the stored one. */
+  corrected: string[];
   /** Names the base's content, so an unchanged store and HEAD rebuild nothing. */
   digest: string;
 }
@@ -60,13 +62,15 @@ async function ruleFiles(
 /**
  * Binds each instruction bridge record to the entrypoint bytes the base holds (ADR-0912). A pending
  * proposal can set an entrypoint without its record, such as after a commit moved the record's
- * base; the view would then start stale, and every effect verified in it would be refused.
+ * base; the view would then start stale, and every effect verified in it would be refused. Returns
+ * the records it changed.
  */
 async function rebindInstructionBridges(
   checkoutRoot: string,
   head: string,
   entries: Map<string, Uint8Array | null>,
-): Promise<void> {
+): Promise<string[]> {
+  const rebindings: string[] = [];
   const held = async (paths: readonly string[]) => {
     const committed = await committedFiles(
       checkoutRoot,
@@ -89,8 +93,11 @@ async function rebindInstructionBridges(
       const content = bytes.get(name) ?? null;
       return content === null ? null : sha256(content);
     });
-    if (rebound !== null) entries.set(path, new TextEncoder().encode(rebound));
+    if (rebound === null) continue;
+    entries.set(path, new TextEncoder().encode(rebound));
+    rebindings.push(path);
   }
+  return rebindings;
 }
 
 /** The entries a view's base sets over the checkout's `head`. */
@@ -109,13 +116,17 @@ export async function knowledgeStoreViewBase(
     ...new Set([...proposals.map((proposal) => proposal.path), KNOWLEDGE_POLICY_PATH]),
   ]);
   const applied = new Map<string, string>();
+  const proposed = new Set<string>();
   for (const proposal of proposals) {
     const bytes = committed.get(proposal.path);
     if (!documentProposalPending(proposal, bytes === undefined ? null : sha256(bytes))) continue;
     entries.set(proposal.path, await readDocumentProposalContent(storage, proposal));
     applied.set(proposal.itemId, proposal.itemContentHash);
+    proposed.add(proposal.path);
   }
-  await rebindInstructionBridges(checkoutRoot, head, entries);
+  const corrected = (await rebindInstructionBridges(checkoutRoot, head, entries)).filter((path) =>
+    proposed.has(path),
+  );
   // A file under a moved root that the store does not hold, such as one left before the cleanup
   // merges or one whose item was removed since, is not in the base, as under repository authority.
   for (const path of await committedPaths(checkoutRoot, head, [
@@ -141,7 +152,7 @@ export async function knowledgeStoreViewBase(
       proposals: [...applied].sort(([left], [right]) => (left < right ? -1 : 1)),
     }),
   );
-  return { head, entries, proposals: applied, digest };
+  return { head, entries, proposals: applied, corrected, digest };
 }
 
 /** Writes the base as a commit on `head`; the same base is the same commit. */

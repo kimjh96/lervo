@@ -5,6 +5,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
+import { canonicalDraftKey } from "../src/canonical-disposition-ledger.js";
 import { selectSettledKnowledgeOutputs } from "../src/knowledge-output-selection.js";
 import { knowledgeStoreViewGroups } from "../src/knowledge-store-view-classify.js";
 
@@ -72,8 +73,22 @@ describe("instruction bridge records under store authority (ADR-0912)", () => {
 });
 
 describe("settled instruction bridge records (ADR-0912)", () => {
-  /** Selects from a tree where Lervo rewrote AGENTS.md from its committed bytes. */
-  const select = (files: { committedClaude: string; claude: string; record: string }) => {
+  /**
+   * Selects from a tree where AGENTS.md was rewritten from its committed bytes: by a reviewed
+   * normalization, by an integrated draft, or by a developer, whose edit is no output of Lervo's.
+   */
+  const select = (files: {
+    committedClaude: string;
+    claude: string;
+    record: string;
+    by?: "normalization" | "draft" | "developer";
+    committedRecord?: string | null;
+  }) => {
+    const by = files.by ?? "normalization";
+    const committedRecord =
+      files.committedRecord === undefined
+        ? bridge("committed", files.committedClaude)
+        : files.committedRecord;
     const current = new Map([
       ["AGENTS.md", sha256("rewritten")],
       ["CLAUDE.md", sha256(files.claude)],
@@ -86,23 +101,31 @@ describe("settled instruction bridge records (ADR-0912)", () => {
     ]);
     return selectSettledKnowledgeOutputs({
       dirty: new Map(
-        ["AGENTS.md", BRIDGE, NORMALIZATION]
+        ["AGENTS.md", BRIDGE]
+          .concat(by === "normalization" ? [NORMALIZATION] : [])
           .concat(files.claude === files.committedClaude ? [] : ["CLAUDE.md"])
           .map((path) => [path, "present"] as const),
       ),
       head: async (path) => head.get(path) ?? null,
       current: (path) => current.get(path)!,
-      drafts: new Map(),
-      records: [
-        {
-          path: NORMALIZATION,
-          reviewedRewritePaths: ["AGENTS.md"],
-          source: { sourcePath: "AGENTS.md", sourceContentHash: sha256("committed") },
-        },
-      ],
+      drafts: new Map(
+        by === "draft"
+          ? [[canonicalDraftKey("AGENTS.md", sha256("rewritten")), sha256("committed")]]
+          : [],
+      ),
+      records:
+        by === "normalization"
+          ? [
+              {
+                path: NORMALIZATION,
+                reviewedRewritePaths: ["AGENTS.md"],
+                source: { sourcePath: "AGENTS.md", sourceContentHash: sha256("committed") },
+              },
+            ]
+          : [],
       deletedRecordSource: async () => null,
       committedBridge: async (path) =>
-        path === BRIDGE ? encode(bridge("committed", files.committedClaude)) : null,
+        path === BRIDGE && committedRecord !== null ? encode(committedRecord) : null,
     });
   };
 
@@ -116,12 +139,39 @@ describe("settled instruction bridge records (ADR-0912)", () => {
     ).toEqual([BRIDGE, NORMALIZATION, "AGENTS.md"].sort());
   });
 
-  it("holds the entrypoint while its record binds uncommitted developer bytes", async () => {
+  it.each(["normalization", "draft"] as const)(
+    "holds an entrypoint a %s rewrote while its record binds uncommitted developer bytes",
+    async (by) => {
+      expect(
+        await select({
+          committedClaude: "claude",
+          claude: "developer edit",
+          record: bridge("rewritten", "developer edit"),
+          by,
+        }),
+      ).toEqual([]);
+    },
+  );
+
+  it("leaves a record HEAD does not hold to the change that adds the bridge", async () => {
     expect(
       await select({
         committedClaude: "claude",
-        claude: "developer edit",
-        record: bridge("rewritten", "developer edit"),
+        claude: "claude",
+        record: bridge("rewritten", "claude"),
+        committedRecord: null,
+      }),
+    ).toEqual([NORMALIZATION, "AGENTS.md"].sort());
+  });
+
+  it("commits no record on its own, even one that would mend a stale committed binding", async () => {
+    expect(
+      await select({
+        committedClaude: "claude",
+        claude: "claude",
+        record: bridge("committed", "claude"),
+        by: "developer",
+        committedRecord: bridge("earlier", "claude"),
       }),
     ).toEqual([]);
   });
