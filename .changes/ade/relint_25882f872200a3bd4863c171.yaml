@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_25882f872200a3bd4863c171"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A conversation already on screen as the app starts or reconnects reads its first page by the version of the session host that answers, so text sent at that moment is not missing."

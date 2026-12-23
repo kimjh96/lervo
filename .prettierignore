@@ -628,8 +628,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/canonicalization/0434-converge-background-canonicalization-normalization-and-knowledge.md
 # sha256:8ebc43f6884f1ef7edc87d6db92716e0ebcff61680492b346111d92f2e073c32
 /docs/decisions/knowledge/repository/canonicalization/0435-continue-normalization-after-canonical-rejection.md
-# sha256:409e80123ad2777b15b3f9f3419f8a5260065da8482ff0da3a2220ae4384f0ed
-/docs/decisions/knowledge/repository/canonicalization/0436-reviewed-source-capture-and-bounded-canonical-worksets.md
 # sha256:29e0a0a6f2e2e9a55630b4d7d3bf831b31f48afe1982afa423ddea1ffe1c993d
 /docs/decisions/knowledge/repository/canonicalization/0438-bind-bounded-asset-manifests-to-delegation.md
 # sha256:69659ce268e7e63717358448b21b18aef14ad80259cee4e09b44fb513ede417e
@@ -2705,8 +2703,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress.md
 # sha256:499ad42f054ce7e3054677a9aeb434252eb0637049ac621fb30e86c8ae006d86
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages.md
-# sha256:bab3782e10e02d6b11ce9577e4bbb23fb060de9e2a9d57db415464e8831a5b7c
-/docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/discovery.md
 # sha256:46a86440d9d4d23fcb03e662da74f8efeec497fd9d72855ba33f2ef2aa43a6c8
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/rejection-and-integration.md
 # sha256:e8b3b690cd855b34736a11f41cae24714875bbe783e975179993c0fd1c28b0c1

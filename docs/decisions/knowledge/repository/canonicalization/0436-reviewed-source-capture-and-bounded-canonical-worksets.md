@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-09-28
 Amended by: [ADR-0532](../../maintenance/0532-continue-background-review-past-capacity-and-optional-context-failures.md) (optional context reads preserve reference-only alias capture), [ADR-0546](../source-intake/0546-capture-in-repository-links-without-a-reviewed-declaration.md) (undeclared in-repository links are captured without review)
 Amended by: [ADR-0445](0445-scope-baseline-assessment-to-observed-obligations.md)
+Amended by: [ADR-0904](../../semantics/canonical-review/0904-assess-a-document-by-the-bytes-an-approved-integration-left.md) (a later workset binds the bytes an approved integration wrote)
 
 ## Context
 

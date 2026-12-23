@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cacbe74a8b555e44840cffa7"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Opening a conversation while its reply grows shows each piece of text once: none is added a second time, and none sent while the conversation loads is missing."
