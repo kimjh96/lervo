@@ -71,8 +71,25 @@ it("leaves a stop that carries no output below the debt line", () => {
   expect(lines()[1]).toContain("fix verification command prepare-isolated-dependencies");
 });
 
-it("keeps the stop line when an excerpt does not fit", () => {
-  const health = stopped({ stderr: "가".repeat(120), stdout: "" });
+it("shortens a long excerpt to the room beside the stop and the debt, and keeps its start", () => {
+  // What a lint that timed out had printed: 158 bytes, as long as an excerpt gets.
+  const waiting =
+    "Waiting up to 15 min for the live knowledge materialization owned by process 85314 (plan knormplan_1855b3de6c8f66360fde3f48, phase event_recording) to settle.";
+  const health = stopped({ stderr: waiting, stdout: "1 problem" });
+  const text = formatRepositoryHealth(health, healthNow, `sha256:${"9".repeat(64)}`);
+  const shown = text.split("\n");
+  expect(shown[0]).toContain("before the latest repository change");
+  expect(shown[1]).toMatch(
+    /stderr ends: Waiting up to 15 min for the live knowledge materialization owned by process 85314 .*…$/u,
+  );
+  expect(shown[2]).toBe("Lervo health: omitted 2; lervo application attention --json.");
+  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(MAXIMUM_HEALTH_SECTION_BYTES);
+  expect(carriedConvergenceStop(health, healthNow.toISOString(), text)).not.toBeNull();
+});
+
+it("counts an excerpt as omitted when the stop leaves no useful room for it", () => {
+  const health = stopped({ stderr: error, stdout: "" });
+  health.measures.convergence.value!.recovery = `fix ${"x".repeat(320)}`;
   const text = formatRepositoryHealth(health, healthNow);
   expect(text).not.toContain("stderr ends");
   expect(text).toContain("omitted 2");

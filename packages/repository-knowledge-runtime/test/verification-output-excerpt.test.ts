@@ -26,8 +26,32 @@ it("keeps the message of an uncaught error, not its stack (ADR-0921)", () => {
   );
 });
 
+it("goes on with the detail below the last message while it fits", () => {
+  const record = ".lervo/instruction-bridges/agents.yaml: AGENTS.md changed";
+  const listed = `Instruction bridge bindings are stale (1):\n  - ${record}`;
+  expect(excerpt(`${listed}\n`)).toBe(`Instruction bridge bindings are stale (1): | - ${record}`);
+  const long = excerpt(`${listed}; ${"set the hash again ".repeat(10)}\n`);
+  expect(long).toContain(record);
+  expect(long).toMatch(/…$/u);
+  expect(Buffer.byteLength(long)).toBeLessThanOrEqual(160);
+});
+
+it("never lets detail take the room of an earlier message", () => {
+  const cause = "The cause of it. ".repeat(6).trim();
+  expect(excerpt(`${cause}\nFailed:\n  ${"detail ".repeat(30)}\n`)).toMatch(
+    /^The cause of it\..* \| Failed: \| detail .*…$/u,
+  );
+});
+
+it("hides a key that starts in the last message and goes on below it", () => {
+  const shown = excerpt("-----BEGIN PRIVATE KEY-----\n  c2hvcnQ\n  a2V5\n");
+  expect(shown).toBe("[redacted:private_key]");
+});
+
 it("keeps indented lines when a command printed nothing else", () => {
   expect(excerpt("  first\n  second\n")).toBe("first | second");
+  // Its end, as for messages: the last line is whole however long the earlier ones are.
+  expect(excerpt(`  ${"earlier ".repeat(30)}\n  second\n`)).toBe("second");
 });
 
 it("bounds the excerpt in bytes and marks a line it cut", () => {

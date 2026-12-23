@@ -223,6 +223,8 @@ of what the command printed. That stop comes before the debt line, because someo
 has to fix the command, and one line per stream follows it
 ([ADR-0921](../../../decisions/knowledge/maintenance/cycle-observation/0921-show-what-a-failed-verification-command-printed.md)).
 The lines say when the command printed nothing or when a stream could not be read.
+`apps/cli/src/repository-health-projection.ts` puts the output in the projection, and
+`apps/cli/src/repository-health-format.ts` shortens it to the room left in the section.
 
 Currently read workstream approvals replace the cached workstream debt source.
 A missing, stale or changed-revision health file cannot hide a currently
