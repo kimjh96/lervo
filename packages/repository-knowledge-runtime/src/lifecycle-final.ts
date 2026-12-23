@@ -20,6 +20,7 @@ import {
   parkLifecyclePlan,
 } from "./lifecycle-plan-parking.js";
 import { commitSettledOutputsAtBoundary } from "./settled-output-boundary.js";
+import { reopenVerificationParkedDocuments } from "./normalization-readmission.js";
 import { nextLifecyclePlan } from "./lifecycle-next-plan.js";
 import { convergenceAssessmentSources, obligationCapturedSources } from "./assessment-scope.js";
 import {
@@ -73,6 +74,8 @@ export async function verifyConvergenceLifecycle(
       stageData: { canonicalRejection: null },
       proof: { status: "retained_rejection_isolated" },
     });
+  const reopened = await reopenVerificationParkedDocuments(context, state);
+  if (reopened !== null) return reopened;
   const candidates = await resolveConvergenceCandidates(context, state, assertLease);
   if (candidates !== null) return candidates;
   // Publication and instruction bridges bind HEAD, so they are planned only after this commit.
@@ -245,24 +248,7 @@ export async function verifyConvergenceLifecycle(
     pendingNormalization,
     currency.reasons,
   );
-  const parkedCanonical = new Set(
-    parked.filter((item) => item.stage === "canonical").map((item) => item.path),
-  );
-  const coveredSources = expectedSources.filter((source) => !parkedCanonical.has(source.path));
-  const coverage =
-    (state.stageData.canonicalCoverage as
-      { path: string; contentHash: string; disposition: string }[] | undefined) ?? [];
-  const completeCoverage =
-    coverage.length === coveredSources.length &&
-    new Set(coverage.map((item) => item.path)).size === coveredSources.length &&
-    coveredSources.every((source) =>
-      coverage.some(
-        (item) =>
-          item.path === source.path &&
-          item.contentHash === source.contentHash &&
-          ["no_change", "covered", "candidate"].includes(item.disposition),
-      ),
-    );
+  const coverage = (state.stageData.canonicalCoverage as CanonicalCoverage[] | undefined) ?? [];
   // Pending normalization that consists only of parked documents is reported as parked.
   const parkedNormalization = new Set(
     parked.filter((item) => item.stage === "normalization").map((item) => item.path),
@@ -281,7 +267,7 @@ export async function verifyConvergenceLifecycle(
     lint.coverage !== "complete" ||
     !lint.valid ||
     offset !== expectedSources.length ||
-    !completeCoverage
+    !canonicalCoverageComplete(coverage, expectedSources, parked)
   )
     return waitingConvergenceStage({
       artifacts: context.storage.artifacts,
@@ -347,6 +333,36 @@ export async function verifyConvergenceLifecycle(
       });
     },
   });
+}
+
+interface CanonicalCoverage {
+  path: string;
+  contentHash: string;
+  disposition: string;
+}
+
+/** Whether canonical review settled the exact bytes of every expected source that is not parked. */
+function canonicalCoverageComplete(
+  coverage: readonly CanonicalCoverage[],
+  expectedSources: readonly { path: string; contentHash: string }[],
+  parked: readonly ParkedConvergenceSource[],
+): boolean {
+  const parkedCanonical = new Set(
+    parked.filter((item) => item.stage === "canonical").map((item) => item.path),
+  );
+  const coveredSources = expectedSources.filter((source) => !parkedCanonical.has(source.path));
+  return (
+    coverage.length === coveredSources.length &&
+    new Set(coverage.map((item) => item.path)).size === coveredSources.length &&
+    coveredSources.every((source) =>
+      coverage.some(
+        (item) =>
+          item.path === source.path &&
+          item.contentHash === source.contentHash &&
+          ["no_change", "covered", "candidate"].includes(item.disposition),
+      ),
+    )
+  );
 }
 
 /**

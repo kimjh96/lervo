@@ -53,10 +53,11 @@ function nextBatch(
 }
 
 /**
- * Settles an apply whose bytes were rolled back because of the rewrite itself: it broke links, or
- * the repository's verification fails with it and passes without it. The batch is settled like a
- * review rejection, so its documents regenerate with the reason until their bounded attempts run
- * out and are then parked; convergence moves on either way. Any other failure is thrown again.
+ * Settles an apply whose bytes were rolled back because the repository refuses the batch: it broke
+ * links, or verification fails with it and passes without it. That shows the failure needs the
+ * batch, not whether the rewrite or Lervo's apply is wrong (ADR-0919). Its documents regenerate
+ * with the reason until their bounded attempts run out and are then parked; convergence moves on
+ * either way. Any other failure is thrown again.
  */
 export async function settleRefusedNormalization(input: {
   context: ConvergenceRuntimeContext;

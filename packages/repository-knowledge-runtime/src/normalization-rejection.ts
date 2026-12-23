@@ -12,17 +12,33 @@ import {
   type ParkedConvergenceSource,
 } from "./convergence-parking.js";
 import type { NormalizationSemanticDecision } from "./normalization-review.js";
+import {
+  refusedByEarlierLogic,
+  storedVerificationRefusal,
+  verificationRefusal,
+  type VerificationRefusal,
+} from "./verification-refusal.js";
 
 /** A pre-ADR-0479 rejection kept only its hash; regeneration then says only that it was rejected. */
 const UNRETAINED_REASON =
   "An independent reviewer rejected the previous rewrite of this exact source; its reasons were not retained.";
 
-/** One document's rejected generations for one exact content hash. */
-export interface NormalizationRejection {
-  contentHash: string;
+interface RejectedGenerations {
   attempts: number;
   reasons: string[];
 }
+
+/**
+ * One document's rejected generations for one exact content hash. `attempts` and `reasons` hold
+ * what a reviewer or the link check rejected. `verification` holds what the repository's own
+ * verification refused, and lasts only as long as the logic that applied those rewrites (ADR-0919).
+ */
+export interface NormalizationRejection extends RejectedGenerations {
+  contentHash: string;
+  verification?: RejectedGenerations & VerificationRefusal;
+}
+
+type CandidateItem = DocumentNormalizationCandidate["items"][number];
 
 function reviewReasons(decision: NormalizationSemanticDecision): string[] {
   const failed = Object.entries(decision.checks)
@@ -35,6 +51,32 @@ function reviewReasons(decision: NormalizationSemanticDecision): string[] {
   ]);
 }
 
+function rejectedGenerations(
+  value: Partial<RejectedGenerations> | null | undefined,
+): RejectedGenerations | null {
+  return Number.isSafeInteger(value?.attempts) && Array.isArray(value?.reasons)
+    ? {
+        attempts: value.attempts!,
+        reasons: boundedReviewReasons(value.reasons.filter((item) => typeof item === "string")),
+      }
+    : null;
+}
+
+/** A stored record as the current logic counts it, or null when nothing of it still counts. */
+function countedRejection(
+  record: Partial<NormalizationRejection> | null,
+): NormalizationRejection | null {
+  const reviewed = rejectedGenerations(record);
+  if (typeof record?.contentHash !== "string" || reviewed === null) return null;
+  const { contentHash } = record;
+  if (record.verification === undefined) return { contentHash, ...reviewed };
+  const refused = rejectedGenerations(record.verification);
+  const refusal = storedVerificationRefusal(record.verification);
+  if (refused !== null && refusal !== null && !refusedByEarlierLogic(refusal))
+    return { contentHash, ...reviewed, verification: { ...refused, ...refusal } };
+  return reviewed.attempts === 0 ? null : { contentHash, ...reviewed };
+}
+
 /**
  * ADR-0479 records keyed by source path. A pre-ADR record held only the rejected hash; it counts as
  * one attempt whose reasons are recovered from the obligation's last review when they still match.
@@ -45,17 +87,10 @@ export function normalizationRejections(
   const records = new Map<string, NormalizationRejection>();
   const current = state.stageData.normalizationRejections as
     Record<string, Partial<NormalizationRejection>> | undefined;
-  for (const [path, record] of Object.entries(current ?? {}))
-    if (
-      typeof record?.contentHash === "string" &&
-      Number.isSafeInteger(record.attempts) &&
-      Array.isArray(record.reasons)
-    )
-      records.set(path, {
-        contentHash: record.contentHash,
-        attempts: record.attempts!,
-        reasons: boundedReviewReasons(record.reasons.filter((item) => typeof item === "string")),
-      });
+  for (const [path, stored] of Object.entries(current ?? {})) {
+    const record = countedRejection(stored);
+    if (record !== null) records.set(path, record);
+  }
   const legacy = state.stageData.normalizationRejected as Record<string, unknown> | undefined;
   const review = state.stageData.normalizationReview as
     { decisions?: NormalizationSemanticDecision[] } | null | undefined;
@@ -86,24 +121,46 @@ export function boundNormalizationRejections(
   );
 }
 
+/** Rewrites the record of each item, starting from an empty one when its bytes were not rejected. */
+function rejectItems(
+  previous: ReadonlyMap<string, NormalizationRejection>,
+  items: readonly CandidateItem[],
+  reject: (prior: NormalizationRejection, item: CandidateItem) => NormalizationRejection,
+): Record<string, NormalizationRejection> {
+  const records = new Map(previous);
+  for (const item of items) {
+    const prior = records.get(item.sourcePath);
+    records.set(
+      item.sourcePath,
+      reject(
+        prior?.contentHash === item.sourceContentHash
+          ? prior
+          : { contentHash: item.sourceContentHash, attempts: 0, reasons: [] },
+        item,
+      ),
+    );
+  }
+  return Object.fromEntries([...records].sort(([left], [right]) => left.localeCompare(right)));
+}
+
 /** Adds one rejected generation per rejected candidate item, with the reviewer's bounded reasons. */
 export function recordNormalizationRejections(
   previous: Map<string, NormalizationRejection>,
   candidate: DocumentNormalizationCandidate,
   decisions: readonly NormalizationSemanticDecision[],
 ): Record<string, NormalizationRejection> {
-  const records = new Map(previous);
-  for (const decision of decisions) {
-    if (decision.decision !== "reject") continue;
-    const item = candidate.items.find((entry) => entry.operationId === decision.operationId)!;
-    const prior = records.get(item.sourcePath);
-    records.set(item.sourcePath, {
-      contentHash: item.sourceContentHash,
-      attempts: prior?.contentHash === item.sourceContentHash ? prior.attempts + 1 : 1,
-      reasons: reviewReasons(decision),
-    });
-  }
-  return Object.fromEntries([...records].sort(([left], [right]) => left.localeCompare(right)));
+  const rejected = new Map<CandidateItem, NormalizationSemanticDecision>();
+  for (const decision of decisions)
+    if (decision.decision === "reject")
+      rejected.set(
+        candidate.items.find((entry) => entry.operationId === decision.operationId)!,
+        decision,
+      );
+  return rejectItems(previous, [...rejected.keys()], (prior, item) => ({
+    ...prior,
+    attempts: prior.attempts + 1,
+    reasons: reviewReasons(rejected.get(item)!),
+  }));
 }
 
 /**
@@ -116,21 +173,23 @@ export function recordNormalizationLinkRejections(
   candidate: DocumentNormalizationCandidate,
   links: ReadonlyArray<{ path: string; target: string }>,
 ): Record<string, NormalizationRejection> {
-  const writes = (item: DocumentNormalizationCandidate["items"][number]) =>
+  const writes = (item: CandidateItem) =>
     new Set([item.sourcePath, ...item.outputs.map((output) => output.path)]);
   const blamed = candidate.items.filter((item) =>
     links.some((link) => writes(item).has(link.path)),
   );
-  return rejectItems(previous, blamed.length ? blamed : candidate.items, (item) => {
+  return rejectItems(previous, blamed.length ? blamed : candidate.items, (prior, item) => {
     const own = links.filter((link) => writes(item).has(link.path)).map((link) => link.target);
-    return `The rewrite broke Markdown links that the original did not: ${(own.length ? own : links.map((link) => link.target)).slice(0, 10).join(", ")}. Keep every link target an existing repository path.`;
+    const reason = `The rewrite broke Markdown links that the original did not: ${(own.length ? own : links.map((link) => link.target)).slice(0, 10).join(", ")}. Keep every link target an existing repository path.`;
+    return { ...prior, attempts: prior.attempts + 1, reasons: boundedReviewReasons([reason]) };
   });
 }
 
 /**
  * Rejects every candidate item of a batch the repository's own verification refused. The suite
- * judges the batch as a whole, so no single document is blamed: each counts one rejected
- * generation and regenerates alone, where the next verification judges it by itself.
+ * judges the batch as a whole, so no single document is blamed: each counts one refused
+ * generation and regenerates alone, where the next verification judges it by itself. The count is
+ * kept apart from review rejections, because how Lervo applied the batch can be the cause.
  */
 export function recordNormalizationVerificationRejections(
   previous: Map<string, NormalizationRejection>,
@@ -141,29 +200,17 @@ export function recordNormalizationVerificationRejections(
     failure === null
       ? "The repository's verification"
       : `The repository's verification suite ${failure.suiteId} failed at command ${failure.commandId}${failure.exitCode === null ? "" : ` (exit code ${failure.exitCode})`}. It`;
-  return rejectItems(
-    previous,
-    candidate.items,
-    () =>
-      `${command} failed with this batch of ${candidate.items.length} rewritten document(s) applied and passed without it.`,
-  );
-}
-
-function rejectItems(
-  previous: Map<string, NormalizationRejection>,
-  items: DocumentNormalizationCandidate["items"],
-  reason: (item: DocumentNormalizationCandidate["items"][number]) => string,
-): Record<string, NormalizationRejection> {
-  const records = new Map(previous);
-  for (const item of items) {
-    const prior = records.get(item.sourcePath);
-    records.set(item.sourcePath, {
-      contentHash: item.sourceContentHash,
-      attempts: prior?.contentHash === item.sourceContentHash ? prior.attempts + 1 : 1,
-      reasons: boundedReviewReasons([reason(item)]),
-    });
-  }
-  return Object.fromEntries([...records].sort(([left], [right]) => left.localeCompare(right)));
+  const reasons = boundedReviewReasons([
+    `${command} failed with this batch of ${candidate.items.length} rewritten document(s) applied and passed without it.`,
+  ]);
+  return rejectItems(previous, candidate.items, (prior) => ({
+    ...prior,
+    verification: {
+      attempts: (prior.verification?.attempts ?? 0) + 1,
+      reasons,
+      ...verificationRefusal(failure),
+    },
+  }));
 }
 
 export type NormalizationAdmission =
@@ -178,12 +225,15 @@ export function normalizationAdmission(
   rejection: NormalizationRejection | undefined,
 ): NormalizationAdmission {
   if (rejection === undefined || rejection.contentHash !== contentHash) return { kind: "fresh" };
-  if (rejection.attempts < MAXIMUM_SOURCE_GENERATION_ATTEMPTS)
+  const { verification } = rejection;
+  const attempts = rejection.attempts + (verification?.attempts ?? 0);
+  const reasons = boundedReviewReasons([...rejection.reasons, ...(verification?.reasons ?? [])]);
+  if (attempts < MAXIMUM_SOURCE_GENERATION_ATTEMPTS)
     return {
       kind: "regenerate",
       feedback: {
-        attempt: rejection.attempts + 1,
-        reasons: rejection.reasons.length ? rejection.reasons : [UNRETAINED_REASON],
+        attempt: attempts + 1,
+        reasons: reasons.length ? reasons : [UNRETAINED_REASON],
       },
     };
   return {
@@ -192,9 +242,17 @@ export function normalizationAdmission(
       stage: "normalization",
       path,
       contentHash: rejection.contentHash,
-      reason: "review_rejected",
-      attempts: rejection.attempts,
-      reasons: rejection.reasons,
+      attempts,
+      reasons,
+      ...(verification === undefined
+        ? { reason: "review_rejected" }
+        : {
+            reason: "verification_failed",
+            verification: {
+              evaluationContract: verification.evaluationContract,
+              failedCommand: verification.failedCommand,
+            },
+          }),
     },
   };
 }

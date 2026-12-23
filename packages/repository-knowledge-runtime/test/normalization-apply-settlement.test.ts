@@ -173,15 +173,24 @@ describe("a batch the repository's verification refuses", () => {
       normalizationAcceptedCandidateId: null,
       normalizationReview: null,
       normalizationRejections: {
-        "docs/a.md": { contentHash: "sha256:a", attempts: 1 },
-        "docs/b.md": { contentHash: "sha256:b", attempts: 2 },
+        "docs/a.md": { contentHash: "sha256:a", attempts: 0, verification: { attempts: 1 } },
+        "docs/b.md": {
+          contentHash: "sha256:b",
+          attempts: 1,
+          reasons: ["Earlier."],
+          verification: { attempts: 1 },
+        },
       },
     });
     const rejections = result.stageData.normalizationRejections as Record<
       string,
-      { reasons: string[] }
+      { verification: { reasons: string[]; failedCommand: unknown } }
     >;
-    expect(rejections["docs/a.md"]!.reasons).toEqual([
+    expect(rejections["docs/a.md"]!.verification.failedCommand).toEqual({
+      suiteId: "knowledge",
+      commandId: "knowledge-lint",
+    });
+    expect(rejections["docs/a.md"]!.verification.reasons).toEqual([
       "The repository's verification suite knowledge failed at command knowledge-lint (exit code 1). It failed with this batch of 2 rewritten document(s) applied and passed without it.",
     ]);
     expect(result.proof).toMatchObject({

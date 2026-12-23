@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   sha256,
   type KnowledgeConvergenceBaseline,
@@ -17,6 +17,15 @@ import {
   carriedConvergenceProgress,
 } from "../src/convergence-progress-carry.js";
 import type { ParkedConvergenceSource } from "../src/convergence-parking.js";
+
+const logic = vi.hoisted(() => ({ contract: "adr-0532:aaaa" }));
+vi.mock("../src/evaluation-contract.js", async (load) => ({
+  ...(await load<typeof import("../src/evaluation-contract.js")>()),
+  convergenceEvaluationContract: () => logic.contract,
+}));
+afterEach(() => {
+  logic.contract = "adr-0532:aaaa";
+});
 
 const hash = (text: string) => sha256(text);
 
@@ -296,6 +305,42 @@ it("keeps the normalization cursor and the rejections of unchanged bytes (pli_e9
     normalizationCursor: "docs/c.md",
     normalizationRejections: { "docs/b.md": rejection("docs/b.md") },
   });
+});
+
+it("carries verification refusals only under the logic that met them (ADR-0919)", async () => {
+  const verification = {
+    evaluationContract: "adr-0532:aaaa",
+    failedCommand: { suiteId: "docs", commandId: "docs-check" },
+  };
+  const reviewed = { contentHash: hash("b"), attempts: 1, reasons: ["Lost a rule."] };
+  const refused = {
+    ...reviewed,
+    verification: { attempts: 1, reasons: ["The suite failed."], ...verification },
+  };
+  const parked: ParkedConvergenceSource = {
+    stage: "normalization",
+    path: "docs/c.md",
+    contentHash: hash("c"),
+    reason: "verification_failed",
+    attempts: 3,
+    reasons: ["The suite failed."],
+    verification,
+  };
+  const carry = () =>
+    carriedConvergenceProgress(
+      "/unused",
+      predecessor(before, {
+        normalizationRejections: { "docs/b.md": refused },
+        parkedSources: [parked],
+      }),
+      baseline(before),
+    );
+  expect(await carry()).toEqual({
+    normalizationRejections: { "docs/b.md": refused },
+    parkedSources: [parked],
+  });
+  logic.contract = "adr-0532:bbbb";
+  expect(await carry()).toEqual({ normalizationRejections: { "docs/b.md": reviewed } });
 });
 
 it("carries no normalization progress where none was made", async () => {

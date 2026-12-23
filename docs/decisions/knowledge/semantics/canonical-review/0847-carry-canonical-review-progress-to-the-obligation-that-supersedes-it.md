@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0479](../0479-park-rejected-semantic-candidates-and-settle-opaque-assets-by-the-delegation-suite.md) (where parked sources and the bounded canonical retry live)
-Amended by: [ADR-0852](../../store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (a successor also carries a finished assessment), [ADR-0858](0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (a successor also carries held sources), [ADR-0918](../0918-let-normalization-pass-a-batch-it-cannot-apply.md) (a successor also carries the normalization cursor and rejections)
+Amended by: [ADR-0852](../../store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (a successor also carries a finished assessment), [ADR-0858](0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (a successor also carries held sources), [ADR-0919](../0919-let-normalization-pass-a-batch-it-cannot-apply.md) (a successor also carries the normalization cursor and rejections)
 Related: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0675](../../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md)
 
 ## Context
