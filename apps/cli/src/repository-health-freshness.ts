@@ -6,6 +6,7 @@ import type { HealthProjectionSources } from "./repository-health-projection.js"
 import { unknownHealthMeasure } from "./repository-health-measure.js";
 
 type Measure = RepositoryHealthProjectionV1["measures"]["freshness"];
+type SuspicionQueue = NonNullable<NonNullable<Measure["value"]>["suspicionQueue"]>;
 
 /** The freshness cycle state the projection reads, in the fields health uses. */
 export interface HealthFreshnessCycleSource {
@@ -26,6 +27,13 @@ export interface HealthFreshnessCycleSource {
     resident: { status: string };
     droppedSetCount: number;
     uncheckedCount: number;
+    /** Absent from a cycle state an older version wrote. */
+    lastUncheckedAt?: string | null;
+    /** Absent from a cycle state an older version wrote. */
+    residentUncheckedCount?: number;
+    droppedUncheckedCount?: number;
+    /** Null when the store did not say; absent from a cycle state an older version wrote. */
+    droppedResidentUncheckedCount?: number | null;
   } | null;
 }
 
@@ -40,6 +48,24 @@ const SOURCES = [
 function current(at: string | null, now: Date): boolean {
   const elapsed = now.getTime() - Date.parse(at ?? "");
   return Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= DAY;
+}
+
+/**
+ * Whether unchecked changes make a gap now. A range of the resident does at any age: no check comes
+ * after the resident, so the range waits for its retry or is never checked. A gate's miss does for
+ * a day: the resident checks that change later, but the miss may never be matched to that check. A
+ * range of the resident the bound dropped stays a gap when every kept one is cleared, since nothing
+ * shows it was checked; a gate's dropped miss does not. A cycle state that does not say whose
+ * misses these are, or when the newest was, counts as a gap.
+ */
+function uncheckedGap(queue: SuspicionQueue | null | undefined, now: Date): boolean {
+  if (queue == null) return false;
+  if (queue.resident === "unchecked") return true;
+  if ((queue.droppedResident ?? 0) > 0 || queue.droppedResident === null) return true;
+  if (queue.unchecked === 0) return false;
+  if (queue.residentUnchecked !== 0) return true;
+  const age = now.getTime() - Date.parse(queue.lastUncheckedAt ?? "");
+  return !(age > DAY);
 }
 
 /** Each source survives loss or expiry of the other; neither supplies the other's denominator. */
@@ -82,9 +108,8 @@ export function expireHealthFreshness(measure: Measure, now: Date): Measure {
     // ADR-0716: the staleness report is no longer what the stage acts on, so only the cycle and
     // its suspicion queue decide a gap.
     status:
-      [v.cycleStale, v.safety, v.awaitingReview, v.suspicionQueue?.unchecked].some(
-        (n) => (n ?? 0) > 0,
-      ) ||
+      [v.cycleStale, v.safety, v.awaitingReview].some((n) => (n ?? 0) > 0) ||
+      uncheckedGap(v.suspicionQueue, now) ||
       v.blocked === true ||
       (v.debt?.length ?? 0) > 0 ||
       (v.suspicionQueue?.stalledMilliseconds ?? null) !== null
@@ -123,19 +148,25 @@ function lifecycleCounts(
   };
 }
 
+/** The resident's dropped ranges, null when changes were dropped and nothing says whose. */
+function droppedResidentRanges(
+  queue: NonNullable<HealthFreshnessCycleSource["suspicionQueue"]>,
+): number | null {
+  if (queue.droppedResidentUncheckedCount !== undefined) return queue.droppedResidentUncheckedCount;
+  return (queue.droppedUncheckedCount ?? 0) > 0 ? null : 0;
+}
+
 /**
  * The queue behind the last cycle, with how long findings waited without one past six hours. Only
  * a cycle that left its fence open (`observationKey` null: a deferred call, findings past the
  * per-cycle count, a pending cross-check) wanted the next cycle; a closed fence waits for a change,
  * a hold, or a retry by design and writes nothing meanwhile, so its age is no stall.
  */
-function queueHealth(
-  cycle: HealthFreshnessCycleSource,
-  now: Date,
-): NonNullable<NonNullable<Measure["value"]>["suspicionQueue"]> | null {
+function queueHealth(cycle: HealthFreshnessCycleSource, now: Date): SuspicionQueue | null {
   const queue = cycle.suspicionQueue;
   if (queue === undefined || queue === null) return null;
   const idle = now.getTime() - Date.parse(cycle.lastCycleAt ?? "");
+  const droppedResident = droppedResidentRanges(queue);
   const stalled =
     cycle.summary.staleCount > 0 &&
     cycle.observationKey === null &&
@@ -144,6 +175,11 @@ function queueHealth(
   return {
     findings: cycle.summary.staleCount,
     unchecked: queue.uncheckedCount,
+    ...(queue.lastUncheckedAt === undefined ? {} : { lastUncheckedAt: queue.lastUncheckedAt }),
+    ...(queue.residentUncheckedCount === undefined
+      ? {}
+      : { residentUnchecked: queue.residentUncheckedCount }),
+    ...(droppedResident === 0 ? {} : { droppedResident }),
     dropped: queue.droppedSetCount,
     resident: queue.resident.status,
     stalledMilliseconds: stalled ? idle : null,

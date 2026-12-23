@@ -92,25 +92,8 @@ export function io(root: string, stdin = "") {
   return { value, stdout, stderr };
 }
 
-/**
- * A committed repository with three owner rule files and its writer at event schema 20 through 24, or,
- * with `19`, a writer never activated past what `init` gives, so the knowledge store records nothing.
- */
-export async function repository(schema: 19 | 20 | 21 | 22 | 23 | 24 | 29 = 20): Promise<string> {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-delivery-"));
-  roots.push(root);
-  await applyInitPlan(await createInitPlan({ root, projectId: "prj_knowledgedeliv1" }));
-  const git = (...args: string[]) =>
-    execute("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args]);
-  await git("init", "-q", "-b", "main");
-  await mkdir(resolve(root, "docs/instructions/generated"), { recursive: true });
-  await mkdir(resolve(root, "apps"), { recursive: true });
-  await writeFile(resolve(root, "apps/a.ts"), "export {};\n");
-  for (const [ruleId, text] of RULES)
-    await writeFile(resolve(root, `docs/instructions/generated/${ruleId}.md`), text);
-  await git("add", "docs", "apps");
-  await git("commit", "-q", "-m", "fixture");
-  if (schema === 19) return root;
+/** Activates the repository's event writer at `schema`, through the command an operator runs. */
+export async function selectWriter(root: string, schema: number): Promise<void> {
   const evidence = io(root);
   expect(await runEventContractCommand(["evidence", "--json"], evidence.value)).toBe(0);
   const plan = io(root, evidence.stdout.join(""));
@@ -128,7 +111,48 @@ export async function repository(schema: 19 | 20 | 21 | 22 | 23 | 24 | 29 = 20):
       applied.value,
     ),
   ).toBe(0);
+}
+
+/**
+ * A committed repository with three owner rule files and its writer at event schema 20 through 24, or,
+ * with `19`, a writer never activated past what `init` gives, so the knowledge store records nothing.
+ */
+export async function repository(
+  schema: 19 | 20 | 21 | 22 | 23 | 24 | 29 | 31 | 32 = 20,
+): Promise<string> {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-knowledge-delivery-"));
+  roots.push(root);
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_knowledgedeliv1" }));
+  const git = (...args: string[]) =>
+    execute("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args]);
+  await git("init", "-q", "-b", "main");
+  await mkdir(resolve(root, "docs/instructions/generated"), { recursive: true });
+  await mkdir(resolve(root, "apps"), { recursive: true });
+  await writeFile(resolve(root, "apps/a.ts"), "export {};\n");
+  for (const [ruleId, text] of RULES)
+    await writeFile(resolve(root, `docs/instructions/generated/${ruleId}.md`), text);
+  await git("add", "docs", "apps");
+  await git("commit", "-q", "-m", "fixture");
+  if (schema === 19) return root;
+  await selectWriter(root, schema);
   return root;
+}
+
+/**
+ * Waits until the fixture's own commit is older than anything after it: Git dates a commit by its
+ * whole second, so a look for commits since a time in that second would name the fixture's files.
+ */
+export async function afterFixtureCommit(): Promise<void> {
+  await new Promise((done) => setTimeout(done, 1_000 - (Date.now() % 1_000) + 20));
+}
+
+/** Commits `path` with `text`, as a script a command ran would. */
+export async function commitFile(root: string, path: string, text: string): Promise<void> {
+  const git = (...args: string[]) =>
+    execute("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args]);
+  await writeFile(resolve(root, path), text);
+  await git("add", path);
+  await git("commit", "-q", "-m", "by a command");
 }
 
 export async function hook(root: string, args: string[], input: Record<string, unknown>) {

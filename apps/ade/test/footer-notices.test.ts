@@ -5,6 +5,7 @@ import {
   footerNotices,
   type Notice,
   noticeAction,
+  noticeKey,
   type NoticeSources,
 } from "../src/features/connection/model/notices";
 import {
@@ -21,6 +22,7 @@ const quiet: NoticeSources = {
   appUpdate: { kind: "none" },
   knowledgeEmpty: false,
   coreFailure: null,
+  attention: null,
   turns: 0,
 };
 const { knowledgeEmpty: _, turns: __, ...connected } = quiet;
@@ -56,6 +58,34 @@ function fakes(options: { planned?: boolean; restart?: () => Promise<unknown> } 
 
 /** Lets the plan's read settle. */
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("what only a person can solve", () => {
+  const problem = (id: string) => ({
+    id,
+    code: "git_index_lock_stale",
+    path: ".git/index.lock",
+    name: null,
+    command: null,
+    reason: null,
+  });
+
+  it("lists each problem and one line for what is not known, above every wait", () => {
+    const attention = { items: [problem("a"), problem("b")], unread: ["cli_resident_stale"] };
+    expect(kinds({ knowledgeEmpty: true, state: "reconnecting", attention })).toEqual([
+      "knowledgeEmpty",
+      "attention",
+      "attention",
+      "attentionUnread",
+      "reconnecting",
+    ]);
+    expect(footerLine(footerNotices({ ...quiet, attention }))?.more).toBe(2);
+    expect(new Set(footerNotices({ ...quiet, attention }).map(noticeKey)).size).toBe(3);
+  });
+
+  it("shows nothing while nothing needs a person", () => {
+    expect(kinds({ attention: { items: [], unread: [] } })).toEqual([]);
+  });
+});
 
 describe("the sidebar footer's notices", () => {
   beforeEach(() => useConnectionStore.setState({ ...connected }));

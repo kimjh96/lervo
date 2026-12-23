@@ -363,6 +363,157 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     }
   });
 
+  // pli_4dd7024c: on 2026-12-23 Noel's time wait ended at 00:10:00Z, Noel made the record wait for
+  // another at 00:20:02Z in the turn that ran, and the old end still called Noel at 00:23:32Z.
+  /** Haru's handed wait has ended and calls Haru; `before` is other open work of Haru's. */
+  function endedWait(on: "run" | "time", waitsAlready = false) {
+    const { room, root, work, since, until } = handed(on);
+    const before = room.given(yuna, haru, root, "other work");
+    if (waitsAlready)
+      room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+    room.calls();
+    const exit = { exitCode: 0, signal: null };
+    room.apply(
+      on === "run"
+        ? handedWaitEnded(room.ledger, { itemId: work, since, ended: "met", exit })
+        : waitsRunOut(room.ledger, until),
+    );
+    expect(room.pending().map(({ itemId }) => itemId)).toContain(work);
+    return { room, work, before };
+  }
+
+  it("lets a wait for another record answer the end of the last one, and calls when it ends", () => {
+    for (const on of ["run", "time"] as const)
+      for (const waitsAlready of [false, true]) {
+        const { room, work, before } = endedWait(on, waitsAlready);
+        room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+        expect(room.record(work).after).toEqual([before]);
+        expect(room.calls().filter((call) => call.endsWith(work))).toEqual([]);
+        room.done(haru, before, null, null, before);
+        expect(room.calls().filter((call) => call.endsWith(work))).toEqual([`haru:${work}`]);
+      }
+  });
+
+  it("still calls for the end of a wait after another party's change that calls nobody", () => {
+    const { room, work } = endedWait("time", true);
+    const record = room.record(work);
+    for (const [cause, by] of [
+      ["added", haru],
+      ["waits_for", yuna],
+    ] as const)
+      room.apply({
+        ok: true,
+        itemId: work,
+        events: [
+          {
+            type: "plan.work.changed",
+            payload: {
+              record: { ...record, revision: room.record(work).revision + 1 },
+              cause,
+              by,
+            },
+          },
+        ],
+      });
+    expect(room.calls()).toContain(`haru:${work}`);
+  });
+
+  it("still delivers the end of a wait that another party's result rides on", () => {
+    const { room, root, work, since } = handed("run");
+    const under = room.given(haru, juno, work);
+    const before = room.given(yuna, haru, root, "other work");
+    room.calls();
+    room.done(juno, under, "a".repeat(40), null, under);
+    room.calls();
+    const exit = { exitCode: 0, signal: null };
+    room.apply(handedWaitEnded(room.ledger, { itemId: work, since, ended: "met", exit }));
+    room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+    expect(room.calls()).toContain(`haru:${work}`);
+  });
+
+  // pli_ef4d5cad (Orin, #2102): the result moved the record's call past the end, and the step still
+  // open then held both back.
+  it("still calls for an untold end after a result under the record and with a step open", () => {
+    for (const on of ["run", "time"] as const) {
+      const { room, work } = endedWait(on);
+      const under = room.given(haru, juno, work);
+      room.done(juno, under, "a".repeat(40), null, under);
+      const open = room.given(haru, juno, work, "a step still open");
+      const end = room.ledger.waits.get(work)?.endedAt;
+      expect(room.record(work).callRevision).toBeGreaterThan(end!);
+      expect(room.pending().map(({ itemId }) => itemId)).toContain(work);
+      expect(room.shown(work).map(({ itemId }) => itemId)).toEqual([under]);
+      // Its worker's answer to the end does not cover the result, which it may not have seen.
+      room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: open }));
+      expect(room.calls()).toContain(`haru:${work}`);
+      // Told once: the open step holds the record as before.
+      expect(room.calls().filter((call) => call.endsWith(work))).toEqual([]);
+    }
+  });
+
+  it("lets `--for` answer an end that the worker's own step ended after", () => {
+    const { room, work, before } = endedWait("time");
+    const step = room.given(haru, haru, work, "its own step");
+    room.done(haru, step);
+    const end = room.ledger.waits.get(work)?.endedAt;
+    expect(room.record(work).callRevision).toBeGreaterThan(end!);
+    room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+    expect(room.calls().filter((call) => call.endsWith(work))).toEqual([]);
+    room.done(haru, before, null, null, before);
+    expect(room.calls().filter((call) => call.endsWith(work))).toEqual([`haru:${work}`]);
+  });
+
+  // pli_496fcaef: what made the record urgent may have come before the end and be untold.
+  it("still calls an urgent record whose worker answered the end with `--for`", () => {
+    const { room, root, work, until } = handed("time");
+    const before = room.given(yuna, haru, root, "other work");
+    const record = room.record(work);
+    const revision = record.revision + 1;
+    room.apply({
+      ok: true,
+      itemId: work,
+      events: [
+        {
+          type: "plan.work.changed",
+          payload: {
+            record: { ...record, revision, callRevision: revision, urgent: true },
+            cause: "problem",
+            by: juno,
+          },
+        },
+      ],
+    });
+    room.apply(waitsRunOut(room.ledger, until));
+    room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+    expect(room.record(work)).toMatchObject({ urgent: true, after: [before] });
+    expect(room.calls()).toContain(`haru:${work}`);
+  });
+
+  it("answers one end only: a later handed wait's end calls again while the record is open", () => {
+    const { room, work, before } = endedWait("time");
+    room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+    const since = later(130);
+    room.apply(
+      handWait(room.ledger, {
+        itemId: work,
+        agent: haru,
+        on: "time",
+        now: since,
+        until: later(140),
+      }),
+    );
+    room.apply(waitsRunOut(room.ledger, later(140)));
+    expect(room.calls()).toEqual([`haru:${work}`]);
+  });
+
+  it("writes nothing when the record already waits and no wait's end calls its worker", () => {
+    const { room, work, before } = endedWait("time", true);
+    room.calls();
+    expect(
+      waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }),
+    ).toMatchObject({ ok: true, events: [] });
+  });
+
   it("ends for good when the record leaves the worker; its late end changes nothing", () => {
     const { room, work, since } = handed("run");
     room.done(haru, work);

@@ -13,6 +13,7 @@ import {
 import { AgentWorkforceError } from "./types.js";
 import {
   createWorkspace,
+  listLiveWorkspaces,
   listWorkspaces,
   readWorkspace,
   updateWorkspace,
@@ -26,7 +27,7 @@ export async function readNewestCheckoutWorkspace(
   repositoryRoot: string,
   pathDigests: string | readonly string[],
 ): Promise<AgentWorkspace | null> {
-  return newestCheckoutWorkspace(await listWorkspaces(repositoryRoot), pathDigests);
+  return newestCheckoutWorkspace(await listLiveWorkspaces(repositoryRoot), pathDigests);
 }
 
 /** The conversation's newest generation that is not `removed`, or null. */
@@ -34,7 +35,7 @@ export async function readNewestConversationWorkspace(
   repositoryRoot: string,
   conversationId: string,
 ): Promise<AgentWorkspace | null> {
-  return newestConversationWorkspace(await listWorkspaces(repositoryRoot), conversationId);
+  return newestConversationWorkspace(await listLiveWorkspaces(repositoryRoot), conversationId);
 }
 
 /** Every generation of one conversation, oldest first, `removed` ones included. */

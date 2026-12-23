@@ -21,10 +21,16 @@ import {
 import {
   MAXIMUM_CHECKED_COMMITS,
   readDocumentFreshnessSuspicionSets,
-  recordDocumentFreshnessUncheckedChange,
   updateDocumentFreshnessSuspicionSets,
-  type DocumentFreshnessUncheckedChange,
 } from "./document-freshness-suspicion-store.js";
+import {
+  recordDocumentFreshnessUncheckedChange,
+  type DocumentFreshnessUncheckedChange,
+} from "./document-freshness-unchecked-store.js";
+import {
+  clearMissesOfCheckedCommits,
+  type DocumentFreshnessCommitStart,
+} from "./document-freshness-commit-misses.js";
 import {
   documentFreshnessSuspicionsFor,
   type DocumentFreshnessSuspicion,
@@ -46,6 +52,11 @@ export interface DocumentFreshnessTurnChange {
   authoredPaths: readonly string[];
   /** The commits the turn created. */
   createdCommits: readonly string[];
+  /**
+   * Where HEAD was before each commit the checkout made during the turn, those on other branches
+   * included, so a commit gate's miss is matched to the commit that followed it.
+   */
+  commitStarts: readonly DocumentFreshnessCommitStart[];
 }
 
 export type DocumentFreshnessTurnEnd =
@@ -146,6 +157,10 @@ async function webForTurn(
   return refresh.status === "current" ? { web: refresh.web, previous: refresh.previous } : null;
 }
 
+/** The steps of a turn-end check, in order; a miss names the one that ran past the bound. */
+type TurnEndStep =
+  "before_check" | "relation_web" | "policy" | "headers" | "suspicion_sets" | "judgment" | "record";
+
 type TurnEndLookup =
   | { reasonCode: "relation_web_stale" }
   | {
@@ -157,7 +172,7 @@ type TurnEndLookup =
 
 /**
  * The suspicions the turn's authored paths raise, without recording anything. Past `deadlineAt`,
- * it stops before its next step with `WorkDeadlineExceededError`, so an abandoned turn end neither
+ * `enter` stops it before its next step with `WorkDeadlineExceededError`, so an abandoned turn end neither
  * writes the web nor keeps reading the checkout.
  */
 async function lookUpTurnEnd(
@@ -166,17 +181,18 @@ async function lookUpTurnEnd(
     "root" | "stateRoot" | "change" | "turnStartedAt" | "now" | "record"
   >,
   deadlineAt: number | undefined,
+  enter: (step: TurnEndStep) => void,
 ): Promise<TurnEndLookup> {
   const { change } = input;
-  stopPastDeadline(deadlineAt);
+  enter("relation_web");
   const webs = await webForTurn(input.root, input.record, input.now, deadlineAt);
   if (webs === null) return { reasonCode: "relation_web_stale" };
-  stopPastDeadline(deadlineAt);
+  enter("policy");
   const { web } = webs;
   const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
     await loadRepositoryKnowledgePolicy(input.root).catch(() => ({})),
   );
-  stopPastDeadline(deadlineAt);
+  enter("headers");
   const kindOf = (target: RelationWeb) => (path: string) =>
     documentFreshnessKind({
       path,
@@ -194,9 +210,9 @@ async function lookUpTurnEnd(
   } catch {
     return { reasonCode: "relation_web_stale" };
   }
-  stopPastDeadline(deadlineAt);
+  enter("suspicion_sets");
   const sets = await readDocumentFreshnessSuspicionSets(input.stateRoot ?? input.root);
-  stopPastDeadline(deadlineAt);
+  enter("judgment");
   const confirmed = confirmedThisTurn(input.root, sets, input.turnStartedAt);
   const { suspicions: all } = documentFreshnessSuspicionsFor({
     web,
@@ -219,7 +235,8 @@ async function lookUpTurnEnd(
  * current bytes, is settled. With `record`, the turn end records one set with every commit the
  * turn created, even when it finds nothing, so the resident never checks them again, and settles
  * the open entries this checkout left earlier for the documents the turn updated. Without it (the declaration
- * check), nothing is written. A web it cannot refresh is unchecked, never passed.
+ * check), nothing is written. A web it cannot refresh is unchecked, never passed, and so is a step
+ * that fails: it comes back as a result, so a caller with a second checkout keeps that one's.
  */
 export async function checkDocumentFreshnessAtTurnEnd(input: {
   /** The checkout the turn worked in. */
@@ -244,6 +261,14 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
   const stateRoot = input.stateRoot ?? input.root;
   const { change } = input;
   const changeDigest = documentFreshnessTurnChangeDigest(change);
+  // Only a recording check is bounded: the declaration check writes nothing and waits for its answer.
+  const deadlineAt = input.record ? input.deadlineAt : undefined;
+  let step: TurnEndStep = "before_check";
+  const enter = (next: TurnEndStep) => {
+    // Past the bound the step that ran over stays named; the next one never starts.
+    stopPastDeadline(deadlineAt);
+    step = next;
+  };
   const unchecked = async (reasonCode: DocumentFreshnessUncheckedChange["reasonCode"]) => {
     if (input.record)
       await recordDocumentFreshnessUncheckedChange(stateRoot, {
@@ -252,6 +277,8 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
         reasonCode,
         occurredAt: input.now.toISOString(),
         baseRevision: change.baseRevision,
+        failedStep: step,
+        checkoutDigest: input.checkoutDigest,
       }).catch(() => undefined);
     return {
       status: "unchecked" as const,
@@ -259,16 +286,15 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
       notice: documentFreshnessUncheckedNotice(SUBJECT, reasonCode),
     };
   };
-  // Only a recording check is bounded: the declaration check writes nothing and waits for its answer.
-  const deadlineAt = input.record ? input.deadlineAt : undefined;
   let found: TurnEndLookup;
   try {
-    found = await lookUpTurnEnd(input, deadlineAt);
+    found = await lookUpTurnEnd(input, deadlineAt, enter);
     // Nothing is recorded past the bound: the caller stopped waiting, and the turn never saw it.
-    stopPastDeadline(deadlineAt);
+    enter("record");
   } catch (error) {
-    if (error instanceof WorkDeadlineExceededError) return unchecked("deadline_exceeded");
-    throw error;
+    return unchecked(
+      error instanceof WorkDeadlineExceededError ? "deadline_exceeded" : "check_failed",
+    );
   }
   if ("reasonCode" in found) return unchecked(found.reasonCode);
   const { suspicions, blockReason, summary, authored } = found;
@@ -283,7 +309,13 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
   const occurredAt = input.now.toISOString();
   const set: DocumentFreshnessSuspicionSetV1 = {
     schemaVersion: 1,
-    suspicionSetId: stableId("kfsus", { changeDigest, occurredAt, point: "turn_end" }),
+    // A turn that moved ends in two checkouts at once, where the same change has the same digest.
+    suspicionSetId: stableId("kfsus", {
+      changeDigest,
+      occurredAt,
+      point: "turn_end",
+      checkout: input.checkoutDigest,
+    }),
     enforcementPoint: "turn_end",
     changeDigest,
     baseRevision: change.baseRevision,
@@ -311,6 +343,13 @@ export async function checkDocumentFreshnessAtTurnEnd(input: {
     const result = await unchecked("store_unavailable");
     return { ...result, notice: [blockReason, result.notice].filter(Boolean).join("\n") };
   }
+  await clearMissesOfCheckedCommits(stateRoot, {
+    starts: input.change.commitStarts,
+    checked: new Set(set.checkedCommits),
+    checkoutDigest: input.checkoutDigest,
+    turnStartedAt: input.turnStartedAt,
+    now: input.now,
+  });
   return {
     status: "checked",
     suspicions,

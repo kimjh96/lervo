@@ -1,6 +1,7 @@
 // The acknowledgement gate and change delivery of ADR-0687 (delivery, "Next tool call after a
 // change", "Acknowledgement", and "Enforcement points"), through the provider pre-tool hook, the
 // check Lervo's Git hooks and the claim command run, and the failed-open marker.
+import { execFileSync } from "node:child_process";
 import {
   access,
   appendFile,
@@ -25,6 +26,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it } from "vitest";
 
+import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
 import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
 import { LOCAL_KNOWLEDGE_VERSION_VERIFICATION } from "../src/knowledge-action-gate.js";
 import { assertClaimAcknowledged, KnowledgeClaimHeldError } from "../src/knowledge-claim-gate.js";
@@ -1223,6 +1225,8 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
     // counts as the same action (ADR-0855).
     const [check] = await checks(root);
     expect(check).toMatchObject({ action: "commit", outcome: "held", checkId: CHECK_ID });
+    // The commit did not run, so no document check applies to it.
+    expect(await readDocumentFreshnessUncheckedChanges(root)).toEqual([]);
   });
 
   it("records the hold it decided as late, holds nothing, and removes the hook's claim", async () => {
@@ -1230,6 +1234,8 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
     await launched();
     await sessionBeforeChange(root);
     await changePathRule(root);
+    await writeFile(resolve(root, "staged.txt"), "a change to commit\n");
+    execFileSync("git", ["-C", root, "add", "staged.txt"]);
     const ran = await gate(root, true);
     // The commit already ran: holding now would refuse nothing, so the gate only records.
     expect(ran.status).toBe(0);
@@ -1246,6 +1252,8 @@ describe("a Git hook's gate that finishes after the hook stopped waiting (ADR-08
         checkId: CHECK_ID,
       },
     ]);
+    // It ran, so its documents are checked too; this repository has no relation web to check with.
+    expect(await readDocumentFreshnessUncheckedChanges(root)).toHaveLength(1);
   });
 
   it("names an allowed decision in the claim it takes in time", async () => {

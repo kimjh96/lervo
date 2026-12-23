@@ -36,10 +36,11 @@ it("wakes on repository edits, retries a failed watcher and stops every subscrip
   const unsubscribe = subscribeKnowledgeWakeups(await storage(), notify, watch);
   await vi.waitFor(() => expect(stops).toHaveLength(1));
   expect(watch.mock.calls[0]![0]).toBe(roots[0]);
-  expect(notify).toHaveBeenCalledTimes(1);
+  // The edit, and the watch that armed.
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(2));
 
   failures[0]!();
-  expect(notify).toHaveBeenCalledTimes(2);
+  expect(notify).toHaveBeenCalledTimes(3);
   await vi.advanceTimersByTimeAsync(60_000);
   await vi.waitFor(() => expect(stops).toHaveLength(2));
 
@@ -96,4 +97,44 @@ it("keeps backing off a watch that arms and then fails at once (a flapping watch
   await vi.advanceTimersByTimeAsync(16 * 60_000);
   expect(startedAt.map((at) => Math.floor((at - start) / 60_000))).toEqual([0, 1, 3, 7, 15]);
   unsubscribe();
+});
+
+it("wakes once each time the repository watch arms, so a change made while it was down is read", async () => {
+  vi.useFakeTimers();
+  const notify = vi.fn();
+  const arms: ((stop: () => void) => void)[] = [];
+  const failures: (() => void)[] = [];
+  const watch = vi.fn((_root: string, _changed: () => void, failed?: () => void) => {
+    failures.push(failed!);
+    return new Promise<() => void>((resolve) => arms.push(resolve));
+  });
+  const unsubscribe = subscribeKnowledgeWakeups(await storage(), notify, watch);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(notify).not.toHaveBeenCalled();
+  arms[0]!(() => undefined);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(notify).toHaveBeenCalledTimes(1);
+
+  failures[0]!();
+  expect(notify).toHaveBeenCalledTimes(2);
+  // Down for a minute, and still arming: only an armed watch says the repository can be read.
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(watch).toHaveBeenCalledTimes(2);
+  expect(notify).toHaveBeenCalledTimes(2);
+  arms[1]!(() => undefined);
+  await vi.advanceTimersByTimeAsync(60 * 60_000);
+  expect(notify).toHaveBeenCalledTimes(3);
+  unsubscribe();
+});
+
+it("does not wake for a watch that arms after the subscription stopped", async () => {
+  const notify = vi.fn();
+  const stop = vi.fn();
+  let arm: (stop: () => void) => void = () => undefined;
+  const watch = vi.fn(() => new Promise<() => void>((resolve) => (arm = resolve)));
+  const unsubscribe = subscribeKnowledgeWakeups(await storage(), notify, watch);
+  unsubscribe();
+  arm(stop);
+  await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+  expect(notify).not.toHaveBeenCalled();
 });

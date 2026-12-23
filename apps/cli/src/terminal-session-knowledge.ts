@@ -4,7 +4,6 @@
 // says it could not, with the failure's code.
 import type { KnowledgeSessionStartSource } from "@lervo/adapter-contract";
 import {
-  EMPTY_KNOWLEDGE_DELIVERY_SESSION,
   installedRuleParts,
   KNOWLEDGE_ACTION_CHARACTERS,
   KNOWLEDGE_SESSION_START_CHARACTERS,
@@ -15,7 +14,10 @@ import {
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
 import { terminalHookFailureReason, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { deliverTerminalKnowledge } from "./terminal-knowledge-delivery.js";
-import { readTerminalKnowledgeSession } from "./terminal-knowledge-session.js";
+import {
+  emptiedKnowledgeSession,
+  readTerminalKnowledgeSession,
+} from "./terminal-knowledge-session.js";
 import { startPromptTurn } from "./terminal-turn-rules-record.js";
 import { settingsText } from "./hosted-terminal-hooks.js";
 import {
@@ -96,7 +98,7 @@ export async function sessionStartKnowledge(input: {
         : { transcriptPath: input.session.transcriptPath }),
       session: (current) =>
         contextResets(input.provider, input.session.source)
-          ? { ...current, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION }
+          ? emptiedKnowledgeSession(current, input.now)
           : current,
       answering: () => answering,
     });
@@ -120,6 +122,8 @@ export async function promptKnowledge(input: {
   providerSessionId: string;
   agentId: string | null;
   transcriptPath?: string;
+  /** Told the store's newest sequence before a delivery of this prompt records anything. */
+  opened?: (knowledgeSeq: number) => void;
   deadline: number;
   now: Date;
 }): Promise<string | null> {
@@ -148,12 +152,13 @@ export async function promptKnowledge(input: {
       agentId: input.agentId,
       deadlineMs: input.deadline,
       now: input.now,
+      ...(input.opened === undefined ? {} : { opened: input.opened }),
       ...(input.transcriptPath === undefined || !knowledgeObservable(input.provider)
         ? {}
         : { transcriptPath: input.transcriptPath }),
       session: (stored) =>
         contextResets(input.provider, "prompt")
-          ? { ...stored, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION }
+          ? emptiedKnowledgeSession(stored, input.now)
           : stored,
       answering: () => answering,
     });

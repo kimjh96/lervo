@@ -49,7 +49,7 @@ import {
   presentCleanupReport,
 } from "./conversation-cleanup-report.js";
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
-import { setAsideFiles } from "./hosted-launch-set-aside.js";
+import { unseenSetAsideReports } from "./hosted-launch-restores.js";
 
 export interface InspectOperatingAttentionInput {
   repositoryRoot: string;
@@ -209,7 +209,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readOwnerRuleAttention(input.repositoryRoot, observedAt),
       readBackgroundStepAttention(input.repositoryRoot),
       presentCleanupReport(conversationCleanupReportPath()).catch(() => null),
-      setAsideFiles(hostedLaunchRecordsPath()).catch(() => null),
+      unseenSetAsideReports(hostedLaunchRecordsPath()).catch(() => null),
       readKnowledgeProposalAttention(input.repositoryRoot, checkoutRoot, observedAt).catch(
         () => null,
       ),

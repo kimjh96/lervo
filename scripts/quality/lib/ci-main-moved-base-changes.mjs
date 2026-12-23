@@ -9,7 +9,7 @@ import { isRevision, verifiedSinceBaseChange } from "./ci-main-moved.mjs";
 import { BudgetSpentError } from "./ci-github-rest.mjs";
 import { holdOne, lazySettleSince } from "./ci-main-moved-hold-one.mjs";
 import { holdsOf } from "./ci-main-moved-holds.mjs";
-import { BASE_CHANGE_WORKFLOW, CODE_QUALITY_WORKFLOW } from "./ci-main-moved-sweep.mjs";
+import { VERIFYING_WORKFLOWS, headRuns } from "./ci-main-moved-head-runs.mjs";
 
 // 1,000 open pull requests; more fails the read instead of leaving some unread.
 const OPEN_PAGE_LIMIT = 10;
@@ -77,10 +77,8 @@ export async function baseChanges(api, repository) {
  */
 async function verifiedSince(api, repository, change) {
   const { head: headSha, changedAt } = change;
-  for (const workflow of [CODE_QUALITY_WORKFLOW, BASE_CHANGE_WORKFLOW]) {
-    const { workflow_runs: runs } = await api(
-      `repos/${repository}/actions/workflows/${workflow}/runs?event=pull_request&head_sha=${headSha}&per_page=20`,
-    );
+  for (const workflow of VERIFYING_WORKFLOWS) {
+    const runs = await headRuns(api, repository, workflow, headSha);
     if (verifiedSinceBaseChange({ headSha, changedAt, runs })) return true;
   }
   const holds = await holdsOf(api, repository, headSha);
@@ -104,6 +102,7 @@ export async function holdBaseChanges({
   repository,
   runUrl,
   skip = new Set(),
+  sleep,
   log = console.log,
   settleSince = lazySettleSince(api, repository, log),
 }) {
@@ -129,6 +128,7 @@ export async function holdBaseChanges({
         pullRequest: { number: change.number, head: change.head },
         summary: baseChangeSummary(change),
         settleSince: await settleSince(),
+        sleep,
         log,
       });
     } catch (error) {

@@ -124,6 +124,22 @@ describe("a failed knowledge observer step (pli_85ab3e21)", () => {
     );
   });
 
+  it("says a delivery left unobserved is tried again at the next delivery (ADR-0900)", async () => {
+    const root = await checkout();
+    await keepKnowledgeObserverStep(root, "delivery", "EACCES: pending", observedAt);
+    const [item] = report(await readKnowledgeObserverFailures(root)).items;
+    expect(item).toMatchObject({
+      itemId: "knowledge_observer_failed:delivery",
+      step: "delivery",
+      recordedInstruction: expect.stringMatching(
+        /left at least one delivery with no observation to come.*The next delivery is left for the observer again/u,
+      ),
+      attribution: {
+        recommendation: expect.stringMatching(/^Leave the next delivery for the observer;/u),
+      },
+    });
+  });
+
   it("shows nothing when the record did not read", () => {
     expect(knowledgeObserverAttentionItems(null, observedAt)).toEqual([]);
     expect(report(null).items).toEqual([]);

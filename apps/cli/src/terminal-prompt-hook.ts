@@ -27,6 +27,7 @@ import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { promptKnowledge } from "./terminal-session-knowledge.js";
 import { endedWithEveryReplyRules, everyReplyEndingFor } from "./terminal-every-reply-rules.js";
+import { recordPromptRuleForms } from "./terminal-prompt-rule-forms.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
@@ -68,7 +69,12 @@ async function promptContextWithKnowledge(input: {
     }),
   ).catch(() => null);
   const agent = sessionAgent.then((found) => found?.agentId ?? null);
+  // The rules and the memory read run side by side, and the rules may be recorded before the memory
+  // read sees the store, so the turn starts at the earlier of the two (ADR-0898).
   let knowledgeSeqAtPrompt: number | undefined;
+  const opened = (seq: number) => {
+    knowledgeSeqAtPrompt = Math.min(knowledgeSeqAtPrompt ?? seq, seq);
+  };
   const [assembled, knowledge, memory, oldMessages] = await Promise.all([
     prepareTerminalPromptContext({
       root: input.root,
@@ -100,6 +106,7 @@ async function promptContextWithKnowledge(input: {
         providerSessionId: input.providerSessionId,
         agentId,
         ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
+        opened,
         deadline: input.deadlineMs,
         now: new Date(input.occurredAt),
       }),
@@ -115,7 +122,7 @@ async function promptContextWithKnowledge(input: {
         prompt: input.prompt,
         characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
         ...(input.transcriptPath === undefined ? {} : { transcriptPath: input.transcriptPath }),
-        opened: (seq) => (knowledgeSeqAtPrompt = seq),
+        opened,
         deadlineMs: input.deadlineMs,
         now: new Date(input.occurredAt),
       }),
@@ -139,6 +146,7 @@ async function promptContextWithKnowledge(input: {
   );
   const kept = {
     ...assembled,
+    sessionAgentId: await agent,
     ...(knowledgeSeqAtPrompt === undefined ? {} : { knowledgeSeqAtPrompt }),
   };
   return extra.length === 0
@@ -288,6 +296,14 @@ export async function prepareAndRecordTerminalPrompt({
   const learned = context.learnedNotice;
   if (learned !== undefined && context.additionalContext.includes(learned.line))
     await writeLearnedNoticeCursor(root, learned, occurredAt).catch(() => undefined);
+  await recordPromptRuleForms({
+    evidenceRoot: root,
+    provider,
+    providerSessionId,
+    agentId: context.sessionAgentId ?? null,
+    ending: context.everyReply ?? null,
+    occurredAt,
+  }).catch(() => undefined);
   // A turn this prompt replaced without a Stop, or one an earlier worker never settled.
   await launchTerminalTurnSettlements(root, executionRoot ?? root).catch(() => false);
   return context.additionalContext;
@@ -322,5 +338,10 @@ async function endedPromptContext(
     bootstrapNotice === null
       ? prepared.additionalContext
       : `${prepared.additionalContext}\n${bootstrapNotice}`;
-  return { ...prepared, additionalContext: endedWithEveryReplyRules(noticed, await ending) };
+  const everyReply = await ending;
+  return {
+    ...prepared,
+    additionalContext: endedWithEveryReplyRules(noticed, everyReply),
+    ...(everyReply === null ? {} : { everyReply }),
+  };
 }

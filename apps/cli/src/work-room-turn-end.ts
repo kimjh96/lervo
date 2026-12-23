@@ -31,6 +31,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { mentionedAgents } from "./room-mentions.js";
+import { settlePushes } from "./work-pushed-checks.js";
 import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import { landedOf } from "./work-room-records.js";
 import { onMainOf } from "./work-room-landing.js";
@@ -164,6 +165,7 @@ type TurnEndPorts = Pick<
   | "changedFiles"
   | "commitsUnknown"
   | "landed"
+  | "keepPushed"
   | "ledger"
   | "mentioned"
   | "nextNamed"
@@ -328,6 +330,13 @@ export async function saveTurnEnd(
   const onMain = await steps.time("on_main", () => onMainOf(ports, root, shown));
   // A names part keeps no heads: its held part, which ends the turn, reads them. One that could not
   // be read keeps none and is logged; its marker stays for the next end (pli_9fdc9c26).
+  const pushesUnknown = (error: unknown) =>
+    ports.pushesUnknown?.({
+      itemId: turn?.itemId ?? null,
+      agentId: agent.agentId,
+      session: providerSessionDigest,
+      error,
+    });
   const pushes =
     part === "names"
       ? null
@@ -335,12 +344,7 @@ export async function saveTurnEnd(
           "pushed",
           async () =>
             (await ports.pushed?.(sessionId).catch((error: unknown) => {
-              ports.pushesUnknown?.({
-                itemId: turn?.itemId ?? null,
-                agentId: agent.agentId,
-                session: providerSessionDigest,
-                error,
-              });
+              pushesUnknown(error);
               return null;
             })) ?? null,
         );
@@ -368,7 +372,8 @@ export async function saveTurnEnd(
   // What the turn did not take is called after it, as without the hook.
   if (saved.ok && part !== "names") await clearOffers(ports, providerSessionDigest);
   // A marker whose heads were not written stays for the next end.
-  if (saved.ok) await pushes?.release().catch(() => undefined);
+  if (saved.ok && pushes !== null)
+    await settlePushes(pushes, { root, agent }, { ...ports, failed: pushesUnknown });
   const shownNames = mention(ports, sessionId, saved, part, held.earlier);
   if (part !== "held")
     await steps.time("next", () =>

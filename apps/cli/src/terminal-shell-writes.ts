@@ -1,0 +1,133 @@
+// What a session's shell commands wrote, as its next tool calls learn it (ADR-0886). Lervo cannot
+// tell from a command it does not model whether it writes, so such a call holds nothing. The
+// session remembers that it may have written, a later call looks at the checkout, and the rules
+// for the files found then come. A commit looks first, so none is made before they arrive.
+import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
+import type { DeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
+
+import { lookAtCheckout } from "./checkout-changed-files.js";
+import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
+import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
+import { editRulesAwaited } from "./terminal-turn-rules.js";
+
+/**
+ * How long a possible write waits before a tool call looks for what it wrote. A look reads the
+ * whole work tree's state, so a run of quick reads shares one; a commit never waits for it.
+ */
+const LOOK_INTERVAL_MS = 10_000;
+
+/** What selects rules at one step of an answer. */
+export interface ShellWriteStep {
+  call: TerminalKnowledgeCall;
+  /** Selects the step's rules. */
+  rules: KnowledgeDeliveryTrigger;
+  /** Selects the step's memory, or null when it brings none. */
+  memory: KnowledgeDeliveryTrigger | null;
+}
+
+export interface ShellWrites {
+  /** The call's steps in order, with what a commit would take right after its own step. */
+  steps: ShellWriteStep[];
+  /** The files earlier commands wrote, as this look found them, or null when it found none. */
+  written: Extract<KnowledgeDeliveryTrigger, { kind: "written" }> | null;
+  /** Whether the call commits what Lervo could not look at. */
+  uncheckedCommit: boolean;
+  /** The session after the answer: what it still has to look for. */
+  after: (
+    session: TerminalKnowledgeSession,
+    answer: { denied: boolean; writtenRulesLeft: boolean },
+  ) => TerminalKnowledgeSession;
+}
+
+const possibleWrite = (trigger: KnowledgeDeliveryTrigger) =>
+  trigger.kind === "write" && trigger.possible === true;
+
+const commits = (trigger: KnowledgeDeliveryTrigger) =>
+  trigger.kind === "action" && trigger.action === "commit";
+
+/** Whether a call that is no commit looks now for what earlier commands wrote. */
+function looksNow(
+  session: TerminalKnowledgeSession,
+  rules: Pick<DeliverableKnowledgeRules, "rules">,
+  now: Date,
+): boolean {
+  const unproven = session.unprovenWrites;
+  if (unproven === undefined) return false;
+  // What such a command wrote is already committed, so no later commit brings its rules.
+  if (unproven.committed === true && unproven.lookedAt === undefined) return true;
+  if (unproven.committed !== true && !editRulesAwaited(rules.rules, session.delivered))
+    return false;
+  return now.getTime() - Date.parse(unproven.lookedAt ?? unproven.since) >= LOOK_INTERVAL_MS;
+}
+
+/** What a commit would take, as one write that holds it until the session has the rules. */
+function commitStep(changed: readonly string[] | null): ShellWriteStep[] {
+  if (changed !== null && changed.length === 0) return [];
+  const write: Extract<KnowledgeDeliveryTrigger, { kind: "write" }> =
+    changed === null
+      ? { kind: "write", paths: [], possible: true }
+      : { kind: "write", paths: changed };
+  return [{ call: write, rules: write, memory: null }];
+}
+
+/**
+ * Reads what the session's earlier commands wrote, when this call has to know, and turns the
+ * call's triggers into the steps of its answer. A call that may write selects nothing for it,
+ * unless the same command also commits: nothing could look between the two, so the rules for
+ * editing hold it and the next call looks at what it committed.
+ */
+export async function readShellWrites(input: {
+  executionRoot: string;
+  calls: readonly TerminalKnowledgeCall[];
+  triggers: readonly KnowledgeDeliveryTrigger[];
+  /** The session before this answer. */
+  session: TerminalKnowledgeSession;
+  rules: Pick<DeliverableKnowledgeRules, "rules">;
+  now: Date;
+}): Promise<ShellWrites> {
+  const { session, now, triggers } = input;
+  const unproven = session.unprovenWrites;
+  const committing = triggers.some(commits);
+  const looks = committing || looksNow(session, input.rules, now);
+  const { changed, written } = looks
+    ? await lookAtCheckout(
+        input.executionRoot,
+        unproven === undefined ? null : new Date(unproven.since),
+      )
+    : { changed: [], written: [] };
+  const failed = changed === null || written === null;
+  const found = written ?? [];
+  let committed = false;
+  const steps = triggers.flatMap((trigger, index): ShellWriteStep[] => {
+    const own: ShellWriteStep = {
+      call: input.calls[index]!,
+      rules: possibleWrite(trigger) && !committing ? { kind: "read", paths: [] } : trigger,
+      memory: trigger,
+    };
+    if (!commits(trigger) || committed) return [own];
+    committed = true;
+    return [own, ...commitStep(changed)];
+  });
+  return {
+    steps,
+    written: found.length === 0 ? null : { kind: "written", paths: found },
+    uncheckedCommit: committing && changed === null,
+    after: (kept, answer) => {
+      const { unprovenWrites: _looked, ...rest } = kept;
+      // A failed look, and one whose rules are not all given, leave the same writes to look for.
+      const left =
+        unproven === undefined || (looks && !failed && !answer.denied && !answer.writtenRulesLeft)
+          ? undefined
+          : failed
+            ? { ...unproven, lookedAt: now.toISOString() }
+            : unproven;
+      if (answer.denied || !triggers.some(possibleWrite))
+        return left === undefined ? rest : { ...rest, unprovenWrites: left };
+      const next = left ?? { since: now.toISOString() };
+      return {
+        ...rest,
+        unprovenWrites: committing ? { ...next, committed: true } : next,
+      };
+    },
+  };
+}

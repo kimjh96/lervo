@@ -59,6 +59,8 @@ export {
 export {
   MEMORY_DELIVERY_MEASURE_EVENT_SCHEMA_VERSION,
   memoryDeliveryMeasureWritable,
+  RULE_DELIVERY_FORM_EVENT_SCHEMA_VERSION,
+  ruleDeliveryFormWritable,
   TURN_RULES_CHECKED_EVENT_SCHEMA_VERSION,
   turnRulesCheckedWritable,
 } from "./knowledge-store-writability.js";
@@ -455,6 +457,7 @@ export {
 } from "./instruction-capture-stage.js";
 export { ConvergenceOwnership } from "./convergence-owner.js";
 export {
+  convergenceOwnerFenceReading,
   readConvergenceOwnerFence,
   readRepositoryKnowledgeJobAdmission,
   repositoryKnowledgeJobAdmission,
@@ -628,6 +631,7 @@ export {
 } from "./knowledge-effect-guard.js";
 export {
   STALE_GIT_INDEX_LOCK_AGE_MS,
+  observeStaleGitIndexLock,
   staleGitIndexLock,
   staleGitIndexLockInstruction,
   type StaleGitIndexLock,
@@ -703,6 +707,20 @@ export {
 } from "./owner-rule-day-report.js";
 export { readActionCheckRecords } from "./owner-rule-action-check-reads.js";
 export { ownerRuleActionCheckSection } from "./owner-rule-action-check-section.js";
+export {
+  readRuleDeliveries,
+  scanRuleDeliveries,
+  type RuleDelivery,
+} from "./rule-delivery-reads.js";
+export { scanTurnRuleUse, type TurnRuleUse, type TurnRuleUseWindow } from "./turn-rule-use.js";
+export { ruleReachBefore, UNKNOWN_RULE_REACH, type RuleReach } from "./rule-delivery-reach.js";
+export {
+  RULE_DELIVERY_CALLS,
+  ruleDeliveryCounts,
+  type RuleDeliveryCall,
+  type RuleDeliveryCounts,
+} from "./rule-delivery-counts.js";
+export { ruleDeliveryScanStart, ruleDeliverySection } from "./rule-delivery-section.js";
 export { recordedJudgmentAsk } from "./judgment-call-recording.js";
 export { judgmentCostSection } from "./judgment-cost-section.js";
 export { scanSessionUsage } from "./session-usage-reads.js";

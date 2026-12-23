@@ -9,11 +9,27 @@ import type { TranscriptActivityStrategy } from "@lervo/adapter-contract";
  * its own transcript to `<project>/<session>/subagents/`, and the main transcript stays still for
  * as long as the subagent works.
  */
+function subagentDirectory(transcriptPath: string): string | null {
+  if (extname(transcriptPath) !== ".jsonl") return null;
+  const session = basename(transcriptPath, ".jsonl");
+  return session === "" ? null : resolve(dirname(transcriptPath), session, "subagents");
+}
+
+/** One subagent's own transcript, `agent-<id>.jsonl`; null for an ID that is no plain name. */
+export function claudeSubagentTranscript(
+  transcriptPath: string,
+  subagentId: string,
+): string | null {
+  const directory = subagentDirectory(transcriptPath);
+  return directory === null || !/^[\w-]+$/u.test(subagentId)
+    ? null
+    : resolve(directory, `agent-${subagentId}.jsonl`);
+}
+
 export const claudeTranscriptActivityStrategy: TranscriptActivityStrategy = {
   provider: "claude",
   activityDirectories(transcriptPath) {
-    if (extname(transcriptPath) !== ".jsonl") return [];
-    const session = basename(transcriptPath, ".jsonl");
-    return session === "" ? [] : [resolve(dirname(transcriptPath), session, "subagents")];
+    const directory = subagentDirectory(transcriptPath);
+    return directory === null ? [] : [directory];
   },
 };

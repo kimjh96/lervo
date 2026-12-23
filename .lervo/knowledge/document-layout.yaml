@@ -41,6 +41,10 @@ routes:
     path: knowledge/store/call-acts
     priority: 97
     description: "How Lervo reads what a tool call does, the files it reads or writes and the shell statements it runs, and brings the owner rules for those acts before the call runs."
+  - id: knowledge.store.delivery-evidence
+    path: knowledge/store/delivery-evidence
+    priority: 97
+    description: "What the records of a delivery prove about a turn: how an observed turn leads to the owner rules and documents its session was given, saw, and named, and what stays unknown."
   - id: knowledge.store.turn-judgment
     path: knowledge/store/turn-judgment
     priority: 97
@@ -189,6 +193,10 @@ routes:
     path: coordination/remote-control
     priority: 81
     description: "Scope carried from the legacy title terms: hub; remote command; remote commands; remote control; command artifact; role handoff."
+  - id: distribution.host-follower
+    path: distribution/host-follower
+    priority: 71
+    description: "The host follower that installs published releases on its own: what it installs, when it rolls back or holds a rollback, and what it reports."
   - id: distribution
     path: distribution
     priority: 70

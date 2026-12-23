@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-20
 Amends: [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md) (what a call Lervo does not classify selects), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action)
+Amended by: [ADR-0886](0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md) (a possible write holds nothing; the rules come for the files found written, and before the commit; the second stage)
 Related: [ADR-0729](../0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [ADR-0808](../0808-stop-reading-command-text-in-owner-rule-denials.md), [ADR-0823](../0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md)
 
 ## Context

@@ -54,17 +54,20 @@ it("selects the report interval only for an explicitly selected format-4 writer"
     writableEventSchemaVersion: 6,
   });
   expect(selected.reportWriter).toBeDefined();
-  await open({
+  // Opening a current store commits nothing, so its policy is read at its first own commit.
+  const readerOnly = await open({
     path: selected.path,
     checkpointPolicy: "report_batches",
     writableEventSchemaVersion: 6,
   });
-  await open({
+  readerOnly.transact(() => undefined);
+  const reopened = await open({
     path: selected.path,
     checkpointPolicy: "report_batches",
     reportStorage: "existing_sqlite_v1",
     writableEventSchemaVersion: 6,
   });
+  reopened.transact(() => undefined);
   expect(observed).toEqual([1000, 1, 1, 1, 512, 1, 512]);
 });
 

@@ -112,6 +112,7 @@ The first probe is already chosen. On 2026-12-05, Juno found that verdicts and s
 
 - **A committed work** is a work record, not a review, whose first change with a result commit falls in the window. Changes from an older copy of a record are skipped, as the ledger skips them.
 - **Corrected** means a `plan.work.changed` event with `cause` `problem` or `returned` on that record before `until`.
+- **Failed checks** are not corrections here: a lesson from one ([ADR-0896](../../../decisions/knowledge/store/agent-memory/0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md)) counts as a lesson, and the failure itself changes no rate.
 - **A work's paths** are the files its result commits changed, a merge's against its first parent, as Git reports them. A work with any commit this clone does not have is counted in the overall rate and reported as unread, never as a work with or without a lesson.
 - **A lesson** is a memory entry with scope paths whose text reached a session of its own agent before the work's first result, in a delivery event that names that agent. A delivery of the entry to another agent does not count. A work is **with a lesson** when one of its paths matches one of those scope globs.
 - **Before the lesson** counts works by any worker, from any time, on the paths of the lessons held in the window, whose first result came before the lesson was said.
@@ -217,6 +218,14 @@ The latencies follow the whole run's sampled time, which moved with the host's l
 
 The wall times moved with the host's load across runs, so they do not isolate this change; the installed product's p95 decides the target. Reading the agent's role (3 to 10 ms) and opening the project's storage for plan anchors (5 to 7 ms) are the largest warm steps left.
 
+**Path globs of every kept memory (pli_254eda89).** A tool call compares its paths with the scope of every entry the agent keeps, and each comparison compiled a regular expression, so the call slowed with every memory kept. `knowledgeGlobMatch` now compares the text before the first wildcard first and compiles only a glob that can still match; 3,000,000 random glob and path pairs gave the same answers as before. One path against globs made from this repository's files, 120 runs each on 2026-12-23:
+
+| Globs compared | Before, p50 and p95 | After, p50 and p95 |
+| -------------- | ------------------- | ------------------ |
+| 1,000          | 10.2, 42.0 ms       | 0.2, 2.3 ms        |
+| 5,000          | 37.7, 105.6 ms      | 0.8, 1.2 ms        |
+| 20,000         | 273.5, 706.6 ms     | 3.0, 7.6 ms        |
+
 **Lessons kept beside an earlier text.** At the CI rate, 53 of 1,099 lessons were kept beside an earlier text of the same subject, and the agent's next record merged each of them. In every one, the session's work read none of the paths in the earlier text's scope, so no hook gave it that text, while the lesson's subject, named from the work's directory, was the same. The store keeps both rather than replace a text the session never saw (ADR-0726 decision 5), so this is the intended behavior (pli_6e248d61). The test asserts that a session never got the text of a lesson it kept beside, and that its work read none of that text's paths.
 
 The run found three defects, fixed with it:
@@ -281,6 +290,35 @@ Measured on a copy of the owner's store on the owner's Mac on 2026-12-09, with t
 | Kept fold and compile cache (after)      | 3    | 0.58 to 0.61 s |
 
 Wall time in the same runs was 4.0 to 4.8 s before and 1.8 to 3.4 s after, moving with the host's load, so at this load the gate still often runs past its watchdog. The kept fold for this store is 2.9 MB. In a profile of the gate after both changes, folding the events after the kept fold took 9 ms. Loading every event validator is now the largest remaining part, and replacing it is the next change of pli_6867c925.
+
+On 2026-12-23, 251 of the 256 stored unchecked changes were `deadline_exceeded`, 224 of them at the commit (pli_a46381fb). At least 142 of those 224 had no time left when the freshness check began: the gate had spent it. Three causes were in the gate before the check, and each is removed where it arose:
+
+- **A write lock at every open.** Opening the event database took `BEGIN IMMEDIATE` even when nothing had to change, so a gate waited for whatever another process was writing. A current database now opens without it ([event database opening](../../execution/context-quality/recording-storage-reuse.md)).
+- **Every workspace ever made.** Finding the checkout's roots read all 469 conversation workspace records, 454 of them `removed`, which is a final state. The records' directory now keeps the IDs of settled records in `.settled-records.json`, and the lookup of a live workspace skips them. The file is a rebuildable projection: when it is missing or unreadable, every record is read once and the file is written again. A record's new state becomes visible only after its event is written and is never put back, so a listing cannot keep a `removed` state that a failed transition then undid.
+- **The record before the check.** The gate recorded its decision, which waits for the store's writer, and only then checked the documents. It now checks first and records after, also when an earlier gate left records to write and when the gate could not decide.
+
+Measured on 2026-12-23 on a copy of the owner's records on the owner's Mac, before and after the first two changes in alternation, at a load average of 33 to 35 on 10 cores:
+
+| Condition                                                 | Runs of each | Before            | After            |
+| --------------------------------------------------------- | ------------ | ----------------- | ---------------- |
+| One gate at a time, CPU time, median                      | 24           | 515 ms            | 445 ms           |
+| One gate at a time, wall time, median / p90               | 24           | 624 / 754 ms      | 549 / 784 ms     |
+| Eight gates at once, wall time, median / p90              | 48           | 1,546 / 1,711 ms  | 1,082 / 1,539 ms |
+| Another process holds the store's lock for 3 s, wall time | 3            | 3,053 to 3,090 ms | 349 to 816 ms    |
+
+The p90 of one gate at a time did not improve. These runs carried no hook claim, so they wrote no record, and the third change is held by a test, not by this table. The check itself was the fourth cause.
+
+- **The whole relation web for one commit.** The check read every edge, document, and tracked file of the stored relation web, and the whole file of stored suspicions, whatever the commit changed. It now reads only the rows that touch the changed paths and their directories ([the part one commit reads](../../../specs/repository-knowledge-compilation/relation-web.md#the-part-one-commit-reads)), and the stored suspicions only when the commit has a suspicion.
+
+Measured on 2026-12-23 on a copy of the owner's stored web (about 17,200 edges and 2,068 documents) with the paths of real commits, a new process for each check, the two builds in alternation, at a load average of 30 to 32 on 10 cores. Times are of the check alone, under its unchanged 500 ms bound:
+
+| Condition                                | Runs of each | Before             | After             |
+| ---------------------------------------- | ------------ | ------------------ | ----------------- |
+| One check at a time, median / p90 / max  | 24           | 127 / 181 / 427 ms | 56 / 85 / 184 ms  |
+| Eight checks at once, median / p90 / max | 40           | 305 / 539 / 616 ms | 74 / 160 / 199 ms |
+| Eight checks at once, left unchecked     | 40           | 8                  | 0                 |
+
+In the first ten checks of each condition, reading the web took 65 to 94 ms before and 9 to 23 ms after one at a time, and 156 to 216 ms before and 13 to 95 ms after with eight at once. An earlier run of the same comparison, at a load average that rose from 30 to 37, was slower on both sides: with eight checks at once, 35 of 40 were left unchecked before and 4 of 40 after. So a busy enough host can still run a check out of time. Each such miss now names the step that ran out, and the turn's end or the resident check covers it later ([change-time checks](../document-freshness/change-time-checks.md)). The turn-end check's own refresh still reads the whole web.
 
 ## Two live sessions of one agent
 

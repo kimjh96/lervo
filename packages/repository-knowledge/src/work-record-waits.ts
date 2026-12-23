@@ -7,6 +7,7 @@ import {
   type WorkAgent,
   type WorkLedger,
   type WorkLedgerEvent,
+  type WorkRecord,
   type WorkWait,
   type WorkWaitEnd,
 } from "./work-record.js";
@@ -44,6 +45,26 @@ export function heldWait(ledger: WorkLedger, itemId: string): WorkWait | null {
   const record = ledger.records.get(itemId);
   if (wait === undefined || wait.ended !== null || record === undefined) return null;
   return withWorker(record, wait.agent) ? wait : null;
+}
+
+/**
+ * Whether the end of a wait on the record, of any kind, is still to be told: no call at or after it
+ * reached the worker. A later change that calls again, such as a result under the record, moves
+ * `callRevision` past the end and does not tell it (pli_ef4d5cad).
+ */
+export function waitEndUntold(ledger: WorkLedger, record: WorkRecord): boolean {
+  const endedAt = ledger.waits.get(record.itemId)?.endedAt ?? null;
+  return endedAt !== null && endedAt > (ledger.called.get(record.itemId) ?? 0);
+}
+
+/**
+ * Whether the record calls its worker for the end of a wait the worker handed Lervo (ADR-0730),
+ * which the worker has not answered since by making the record wait for another (pli_4dd7024c).
+ */
+export function calledByHandedWaitEnd(ledger: WorkLedger, record: WorkRecord): boolean {
+  const wait = ledger.waits.get(record.itemId);
+  if (wait === undefined || !handed(wait) || wait.answered) return false;
+  return withWorker(record, wait.agent) && waitEndUntold(ledger, record);
 }
 
 /** Ends the wait; `changed` when the end itself just changed the record, which a call then says. */
@@ -238,7 +259,9 @@ export function handWait(
 /**
  * ADR-0737: the worker makes its record wait for another record it is not linked to, such as its
  * merge for the release record. That record joins its `after` list, so the record has the `record`
- * wait, rule 2 does not judge its turn ends, and it is called when that record ends.
+ * wait, rule 2 does not judge its turn ends, and it is called when that record ends. It also answers
+ * the end of a handed wait that still calls the worker, so naming a record it waits for already is
+ * written while that call is pending, and changes nothing otherwise.
  */
 export function waitForRecord(
   ledger: WorkLedger,
@@ -254,9 +277,12 @@ export function waitForRecord(
   if (target.state !== "open") return refuseWork("work_ended", forItemId);
   const circle = forItemId === itemId ? [itemId] : workCircle(ledger, itemId, forItemId);
   if (circle !== null) return refuseWork("work_circle", forItemId, circle);
-  if (record.after.includes(forItemId)) return { ok: true, itemId, events: [] };
+  const named = record.after.includes(forItemId);
+  if (named && !calledByHandedWaitEnd(ledger, record)) return { ok: true, itemId, events: [] };
   const draft = new WorkDraft(ledger, agent);
-  draft.change(itemId, "waits_for", { after: [...record.after, forItemId] });
+  draft.change(itemId, "waits_for", {
+    after: named ? record.after : [...record.after, forItemId],
+  });
   return draft.move(itemId);
 }
 

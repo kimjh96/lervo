@@ -158,26 +158,27 @@ function assertDeclarationMatchesChange(
 
 /**
  * ADR-0716: canonical sources are not current while the turn's change leaves living documents
- * suspect. A check that cannot run here leaves the claim to the turn end.
+ * suspect. A check that cannot run here leaves the claim to the turn end; its notice comes back, so
+ * the declaration never reads as checked.
  */
 async function refuseCurrentSourcesWithOpenDocuments(
   root: string,
   draft: TerminalTurnDeclarationDraft,
   repositoryChanged: boolean,
   turn: { observationId: string; turnStartedAt: string },
-): Promise<void> {
+): Promise<string | null> {
   if (!repositoryChanged || draft.canonicalizationDisposition !== "canonical_sources_current")
-    return;
+    return null;
   const open = await freshnessOpenAtDeclaration({
     workingDirectory: root,
     observationId: turn.observationId,
     turnStartedAt: new Date(turn.turnStartedAt),
     now: new Date(),
   });
-  if (open.documents.length === 0) return;
+  if (open.documents.length === 0) return open.unchecked;
   const listed = open.documents.slice(0, 8).join(", ");
   throw new Error(
-    `canonical_sources_current is refused: this turn leaves ${open.documents.length} living document${open.documents.length === 1 ? "" : "s"} suspect (${listed}${open.documents.length > 8 ? ", ..." : ""}). Update them, or confirm each with lervo knowledge freshness confirm <path>.`,
+    `canonical_sources_current is refused: this turn leaves ${open.documents.length} living document${open.documents.length === 1 ? "" : "s"} suspect (${listed}${open.documents.length > 8 ? ", ..." : ""}). Update them, or confirm each with lervo knowledge freshness confirm <path>.${open.unchecked === null ? "" : `\n${open.unchecked}`}`,
   );
 }
 
@@ -227,7 +228,7 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
     const repository = await captureTerminalRepositorySnapshot(root);
     const repositoryChanged = contextRevision !== repository.revision;
     assertDeclarationMatchesChange(draft, repositoryChanged);
-    await refuseCurrentSourcesWithOpenDocuments(root, draft, repositoryChanged, {
+    const unchecked = await refuseCurrentSourcesWithOpenDocuments(root, draft, repositoryChanged, {
       observationId: parsed.values.observation,
       turnStartedAt: context.occurredAt,
     });
@@ -313,6 +314,7 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
       payload,
     });
     const recorded = storage.events.append(terminalDraft);
+    if (unchecked !== null) io.stderr(`${unchecked}\n`);
     io.stdout(
       parsed.values.json
         ? `${JSON.stringify({ schemaVersion: 1, status: "declared", eventId: recorded.event.eventId, canonicalizationAssessment, knowledgeLifecycleIssues, ...payload }, null, 2)}\n`

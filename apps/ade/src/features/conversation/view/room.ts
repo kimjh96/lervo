@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 
 import type { ApplicationCommands, SessionHost } from "../../../ports";
 import { useAgentStore } from "../../agents";
-import { useHostKnows } from "../../connection";
+import { useAskHostKnows, useHostKnows } from "../../connection";
 import { useWorkspaceStore } from "../../workspaces";
 import { mentionablesOf } from "../model/mentionables";
 import { RoomMembers } from "../model/room-members";
@@ -49,15 +49,16 @@ export function useRoom(input: {
     .join(",");
   const room = useRef<RoomMembers | null>(null);
   const follows = useHostKnows("follows");
+  const pagesNameSequence = useAskHostKnows("pageSequence");
   useEffect(() => {
     if (workspaceId === null || sessionId === null || !coreRooms) return;
-    const created = new RoomMembers(host, leadAgentId, follows);
+    const created = new RoomMembers(host, leadAgentId, follows, pagesNameSequence);
     room.current = created;
     return () => {
       created.close();
       if (room.current === created) room.current = null;
     };
-  }, [host, workspaceId, sessionId, coreRooms, leadAgentId, follows]);
+  }, [host, workspaceId, sessionId, coreRooms, leadAgentId, follows, pagesNameSequence]);
   useEffect(() => {
     for (const pair of memberKey === "" ? [] : memberKey.split(",")) {
       const [agentId = "", memberSession = ""] = pair.split("=");

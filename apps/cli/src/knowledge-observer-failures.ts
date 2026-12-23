@@ -15,8 +15,10 @@ import {
  *   memory it reads; a failure here observed nothing.
  * - `rule_checks`: recording the ended turns' rule checks; the deliveries were still observed.
  * - `session`: observing one session's transcript; the other sessions were still observed.
+ * - `delivery`: a hook leaving its delivery for the observer (ADR-0900); the delivery itself was
+ *   given and recorded, and the next one tries again.
  */
-export const KNOWLEDGE_OBSERVER_STEPS = ["observer", "rule_checks", "session"] as const;
+export const KNOWLEDGE_OBSERVER_STEPS = ["observer", "rule_checks", "session", "delivery"] as const;
 export type KnowledgeObserverStep = (typeof KNOWLEDGE_OBSERVER_STEPS)[number];
 
 export type KnowledgeObserverFailure = DetachedRunFailure<KnowledgeObserverStep>;
@@ -40,5 +42,10 @@ export const keepKnowledgeObserverStep = (
   now: Date,
 ) => failures.keep(root, step, code, now);
 
-/** Clears every kept step, writing only when one was kept or the record did not read. */
-export const clearKnowledgeObserverFailures = (root: string) => failures.clear(root);
+const RUN_STEPS = KNOWLEDGE_OBSERVER_STEPS.filter((step) => step !== "delivery");
+
+/**
+ * Clears the steps of the observer's run, for a run that finds nothing waiting. A delivery that
+ * could not be left waiting is exactly what such a run does not see, so that step stays.
+ */
+export const clearKnowledgeObserverFailures = (root: string) => failures.clear(root, RUN_STEPS);

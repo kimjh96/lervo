@@ -21,7 +21,7 @@ export async function answerEveryReplyHook(
       ? null
       : await everyReplyEndingAt(input.workingDirectory ?? io.cwd, "every_reply", now);
   const answer =
-    reading === null || ending === null ? HOOK_NO_ANSWER : reading.contextAnswer(ending);
+    reading === null || ending === null ? HOOK_NO_ANSWER : reading.contextAnswer(ending.text);
   if (io.answer === undefined) io.stdout(answer);
   else io.answer(answer);
 }

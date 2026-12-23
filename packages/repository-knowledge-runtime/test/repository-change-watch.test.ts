@@ -1,5 +1,6 @@
 import { requestKnowledgeResidentCycle } from "../src/knowledge-resident-request.js";
 import { execFile } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
@@ -40,6 +41,34 @@ vi.mock("node:fs", async (importActual) => {
     return watcher;
   };
   return { ...actual, default: actual, watch: record as unknown as typeof actual.watch };
+});
+
+// Counts how often the watch reads its scope, and lets a test act after the directories are listed
+// but before the watch covers them: no native timing reaches that moment reliably.
+const { scopeReads } = vi.hoisted(() => ({
+  scopeReads: { count: 0, afterListing: undefined as (() => Promise<void>) | undefined },
+}));
+vi.mock("../src/repository-change-git.js", async (importActual) => {
+  const actual = await importActual<typeof import("../src/repository-change-git.js")>();
+  return {
+    ...actual,
+    repositoryChangeGit: (root: string) => {
+      const git = actual.repositoryChangeGit(root);
+      return {
+        ...git,
+        read: async (args: string[]) => {
+          // The references are read last, once both directory lists are complete.
+          if (args[0] === "for-each-ref") {
+            scopeReads.count += 1;
+            const act = scopeReads.afterListing;
+            scopeReads.afterListing = undefined;
+            await act?.();
+          }
+          return git.read(args);
+        },
+      };
+    },
+  };
 });
 
 const { watchRepositoryChanges } = await import("../src/repository-change-watch.js");
@@ -183,7 +212,7 @@ const expectBranchUpdateNotifies = (notify: ReturnType<typeof vi.fn>, main: stri
     { timeout: 10_000 },
   );
 
-const churnRepository = async (options: { watchMode?: "recursive" }) => {
+const churnRepository = async () => {
   const root = await temporaryDirectory("lervo-watch-");
   let stop: (() => void) | undefined;
   try {
@@ -193,9 +222,7 @@ const churnRepository = async (options: { watchMode?: "recursive" }) => {
     await writeFile(join(root, "source/nested/file.ts"), "first");
     const notify = vi.fn();
     resetRecords();
-    stop = await watchRepositoryChanges(root, notify, notify, {
-      ...options,
-    });
+    stop = await watchRepositoryChanges(root, notify, notify);
     await expectNotified(notify, join(root, "source/nested/file.ts"));
     expect(opened).toEqual([{ directory: root, recursive: true }]);
     // Each of these refreshed or reopened per-directory watches before; on macOS every reopen
@@ -246,17 +273,314 @@ it("selects recursive watching only where per-directory handles leak or are unne
   expect(defaultRepositoryChangeWatchMode("linux")).toBe("directories");
 });
 
-it("keeps one recursive handle per repository while directories churn", async () => {
-  await churnRepository({ watchMode: "recursive" });
-}, 30_000);
+// Only hosts whose default is recursive have a native recursive watch. Elsewhere Node emulates it
+// with one watch per directory, and Node 22 ends that watch with `scandir ENOENT` when a directory
+// is removed between its event and its read, so churn there tests a mode the product never selects.
+it.runIf(defaultRepositoryChangeWatchMode(process.platform) === "recursive")(
+  "keeps one recursive handle per repository by default while directories churn",
+  churnRepository,
+  30_000,
+);
 
-it.runIf(process.platform === "darwin" || process.platform === "win32")(
-  "keeps one handle per repository by default on this host",
-  async () => {
-    await churnRepository({});
+// The default where native recursive watching is missing, run on every host. Only a refresh opens a
+// watch on a directory made after startup, so this fails when a change no longer schedules one.
+it("follows directories made, moved, and removed after startup (directories)", async () => {
+  const root = await temporaryDirectory("lervo-watch-");
+  let stop: (() => void) | undefined;
+  try {
+    await execute("git", ["-C", root, "init"]);
+    await writeFile(join(root, "tracked.ts"), "first");
+    const notify = vi.fn();
+    const failed = vi.fn();
+    stop = await watchRepositoryChanges(root, notify, failed, { watchMode: "directories" });
+    await expectNotified(notify, join(root, "tracked.ts"));
+    const expectWatched = (directory: string, expected: boolean) =>
+      vi.waitFor(() => expect(watched.has(directory)).toBe(expected), { timeout: 10_000 });
+
+    await mkdir(join(root, "made/inner"), { recursive: true });
+    await writeFile(join(root, "made/inner/file.ts"), "first");
+    await expectWatched(join(root, "made/inner"), true);
+    notify.mockClear();
+    await expectNotified(notify, join(root, "made/inner/file.ts"));
+
+    await rename(join(root, "made"), join(root, "moved"));
+    await expectWatched(join(root, "moved/inner"), true);
+    await expectWatched(join(root, "made/inner"), false);
+    notify.mockClear();
+    await expectNotified(notify, join(root, "moved/inner/file.ts"));
+
+    await rm(join(root, "moved"), { recursive: true });
+    await expectWatched(join(root, "moved/inner"), false);
+    await mkdir(join(root, "fresh/inner"), { recursive: true });
+    await writeFile(join(root, "fresh/inner/file.ts"), "first");
+    await expectWatched(join(root, "fresh/inner"), true);
+    notify.mockClear();
+    await expectNotified(notify, join(root, "fresh/inner/file.ts"));
+    expect(failed).not.toHaveBeenCalled();
+  } finally {
+    stop?.();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 60_000);
+
+// One write, never repeated: a retry would hide the first file being missed.
+const expectFirstWriteNotified = async (notify: ReturnType<typeof vi.fn>, path: string) => {
+  notify.mockClear();
+  await writeFile(path, "first");
+  await vi.waitFor(() => expect(notify).toHaveBeenCalled(), { timeout: 5_000 });
+};
+
+/** Longer than the watcher's refresh delay and the native events a change raises. */
+const settle = (milliseconds = 800) => new Promise((done) => setTimeout(done, milliseconds));
+
+// Linux never selects recursive watching, which Node emulates there (see the churn test above).
+const nativeModes = (["directories", "recursive"] as const).filter(
+  (mode) =>
+    mode === "directories" || defaultRepositoryChangeWatchMode(process.platform) === "recursive",
+);
+
+it.each(nativeModes)(
+  "notices the first file put into a directory that was empty, and later edits (%s)",
+  async (watchMode) => {
+    const root = await temporaryDirectory("lervo-watch-empty-");
+    let stop: (() => void) | undefined;
+    try {
+      await execute("git", ["-C", root, "init"]);
+      await writeFile(join(root, ".gitignore"), "cache/\n*.log\n");
+      await mkdir(join(root, "source"));
+      await writeFile(join(root, "source/tracked.ts"), "first");
+      await execute("git", ["-C", root, "add", "source/tracked.ts"]);
+      await mkdir(join(root, "before/inner"), { recursive: true });
+      await mkdir(join(root, "logs/cache"), { recursive: true });
+      await writeFile(join(root, "logs/first.log"), "first");
+      const notify = vi.fn();
+      const failed = vi.fn();
+      stop = await watchRepositoryChanges(root, notify, failed, { watchMode });
+      await expectNotified(notify, join(root, "source/tracked.ts"));
+      await settle();
+      await expectFirstWriteNotified(notify, join(root, "before/inner/file.ts"));
+
+      // Beside a tracked file, below an untracked one, and an empty parent of an empty directory.
+      await mkdir(join(root, "source/made"));
+      await mkdir(join(root, "fresh/inner"), { recursive: true });
+      await mkdir(join(root, "fresh/cache"));
+      await mkdir(join(root, "cache/inner"), { recursive: true });
+      await writeFile(join(root, "fresh/file.ts"), "first");
+      await mkdir(join(root, "outer/middle/inner"), { recursive: true });
+      for (const path of [
+        "source/made/file.ts",
+        "fresh/inner/file.ts",
+        "outer/middle/file.ts",
+        "outer/middle/inner/file.ts",
+      ]) {
+        await settle();
+        await expectFirstWriteNotified(notify, join(root, path));
+        await settle();
+        await expectFirstWriteNotified(notify, join(root, path));
+      }
+
+      // Ignored directories, and one that holds only ignored files, stay quiet.
+      await settle(1_500);
+      notify.mockClear();
+      for (const path of ["cache/file", "cache/inner/file", "fresh/cache/file", "logs/second.log"])
+        await writeFile(join(root, path), "ignored");
+      await writeFile(join(root, "logs/cache/file"), "ignored");
+      await settle(1_500);
+      expect(notify).not.toHaveBeenCalled();
+      expect(failed).not.toHaveBeenCalled();
+    } finally {
+      stop?.();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);
+
+it.each(nativeModes)(
+  "notifies again once it covers a new directory, for a file put there before that (%s)",
+  async (watchMode) => {
+    const root = await temporaryDirectory("lervo-watch-gained-");
+    let stop: (() => void) | undefined;
+    try {
+      await execute("git", ["-C", root, "init"]);
+      await writeFile(join(root, "tracked.ts"), "first");
+      // What a caller that reads the checkout on every notification last saw.
+      let seen: string[] = [];
+      const read = () => {
+        seen = existsSync(join(root, "made")) ? readdirSync(join(root, "made")) : [];
+      };
+      const notify = vi.fn(read);
+      stop = await watchRepositoryChanges(root, notify, notify, { watchMode });
+      await expectNotified(notify, join(root, "tracked.ts"));
+      await settle();
+      notify.mockClear();
+      await mkdir(join(root, "made"));
+      await vi.waitFor(() => expect(notify).toHaveBeenCalled(), { interval: 5, timeout: 5_000 });
+      await writeFile(join(root, "made/file.ts"), "first");
+      await vi.waitFor(() => expect(seen).toEqual(["file.ts"]), { timeout: 5_000 });
+    } finally {
+      stop?.();
+      await rm(root, { recursive: true, force: true });
+    }
   },
   30_000,
 );
+
+it.each(nativeModes)(
+  "covers a directory made inside a new one while the watch reads its scope (%s)",
+  async (watchMode) => {
+    const root = await temporaryDirectory("lervo-watch-during-");
+    let stop: (() => void) | undefined;
+    // Its native event ends before the new scope counts, so only another read can find it.
+    const makeWhileReading = (directory: string) => {
+      scopeReads.afterListing = async () => {
+        await mkdir(join(root, directory), { recursive: true });
+        await settle(400);
+      };
+    };
+    try {
+      await execute("git", ["-C", root, "init"]);
+      await mkdir(join(root, "before"));
+      const notify = vi.fn();
+      makeWhileReading("before/inner");
+      stop = await watchRepositoryChanges(root, notify, notify, { watchMode });
+      await settle(1_500);
+      await expectFirstWriteNotified(notify, join(root, "before/inner/file.ts"));
+
+      await settle(1_500);
+      makeWhileReading("made/inner");
+      await mkdir(join(root, "made"));
+      await vi.waitFor(() => expect(existsSync(join(root, "made/inner"))).toBe(true), {
+        timeout: 5_000,
+      });
+      await settle(1_500);
+      await expectFirstWriteNotified(notify, join(root, "made/inner/file.ts"));
+    } finally {
+      scopeReads.afterListing = undefined;
+      stop?.();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
+
+it.each(nativeModes)(
+  "notices a file put into a directory that was removed and made again at once (%s)",
+  async (watchMode) => {
+    const root = await temporaryDirectory("lervo-watch-again-");
+    let stop: (() => void) | undefined;
+    try {
+      await execute("git", ["-C", root, "init"]);
+      await mkdir(join(root, "generated"));
+      await writeFile(join(root, "generated/old.ts"), "first");
+      let seen: string[] = [];
+      const read = () => {
+        seen = existsSync(join(root, "generated")) ? readdirSync(join(root, "generated")) : [];
+      };
+      const notify = vi.fn(read);
+      stop = await watchRepositoryChanges(root, notify, notify, { watchMode });
+      await expectNotified(notify, join(root, "generated/old.ts"));
+      await settle(1_500);
+      await rm(join(root, "generated"), { recursive: true });
+      await mkdir(join(root, "generated"));
+      // Inside the refresh delay: the old watch is closed and the new one is not open yet.
+      await settle(120);
+      await writeFile(join(root, "generated/new.ts"), "first");
+      await vi.waitFor(() => expect(seen).toEqual(["new.ts"]), { timeout: 5_000 });
+    } finally {
+      stop?.();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
+
+it("opens new watches below a directory that was moved away and made again (directories)", async () => {
+  const root = await temporaryDirectory("lervo-watch-swap-");
+  let stop: (() => void) | undefined;
+  try {
+    await execute("git", ["-C", root, "init"]);
+    await mkdir(join(root, "generated/inner"), { recursive: true });
+    await writeFile(join(root, "generated/inner/old.ts"), "first");
+    const notify = vi.fn();
+    stop = await watchRepositoryChanges(root, notify, notify, { watchMode: "directories" });
+    await expectNotified(notify, join(root, "generated/inner/old.ts"));
+    await settle(1_500);
+    resetRecords();
+    await rename(join(root, "generated"), join(root, "previous"));
+    await mkdir(join(root, "generated/inner"), { recursive: true });
+    // On Linux a watch follows the moved directory, so the old one never sees the new directory.
+    await vi.waitFor(
+      () => expect(opened.map((item) => item.directory)).toContain(join(root, "generated/inner")),
+      { timeout: 5_000 },
+    );
+    await settle(1_500);
+    await expectFirstWriteNotified(notify, join(root, "generated/inner/new.ts"));
+  } finally {
+    stop?.();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
+/** Waits until the watch has read nothing for several refresh delays; fails if it never rests. */
+async function readsAtRest(): Promise<number> {
+  await vi.waitFor(
+    async () => {
+      const before = scopeReads.count;
+      await settle(1_000);
+      expect(scopeReads.count).toBe(before);
+    },
+    { timeout: 8_000 },
+  );
+  return scopeReads.count;
+}
+
+it.each(nativeModes)(
+  "stops reading its scope once a read finds nothing new (%s)",
+  async (watchMode) => {
+    const root = await temporaryDirectory("lervo-watch-rest-");
+    let stop: (() => void) | undefined;
+    try {
+      // `.lervo/state` is always in scope and is missing here, so its watch can never open.
+      await execute("git", ["-C", root, "init"]);
+      await writeFile(join(root, "tracked.ts"), "first");
+      const notify = vi.fn();
+      stop = await watchRepositoryChanges(root, notify, notify, { watchMode });
+      const started = await readsAtRest();
+
+      await mkdir(join(root, "made"));
+      await vi.waitFor(() => expect(scopeReads.count).toBeGreaterThan(started), { timeout: 5_000 });
+      await readsAtRest();
+      notify.mockClear();
+      await settle(800);
+      expect(notify).not.toHaveBeenCalled();
+    } finally {
+      stop?.();
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
+
+it("does not look for empty directories inside another repository in the checkout", async () => {
+  // Not resolved: on macOS this root is a symbolic link, as a checkout path can be.
+  const root = await mkdtemp(join(tmpdir(), "lervo-watch-nested-"));
+  let stop: (() => void) | undefined;
+  try {
+    await execute("git", ["-C", root, "init"]);
+    await mkdir(join(root, "nested/empty"), { recursive: true });
+    await execute("git", ["-C", join(root, "nested"), "init"]);
+    await mkdir(join(root, "empty"));
+    await mkdir(join(root, ":(name)/inner"), { recursive: true });
+    stop = await watchRepositoryChanges(root, vi.fn(), vi.fn(), { watchMode: "directories" });
+    expect(watched.has(join(root, "empty"))).toBe(true);
+    expect(watched.has(join(root, ":(name)/inner"))).toBe(true);
+    expect(watchedUnder(join(root, "nested"))).toEqual([]);
+  } finally {
+    stop?.();
+    await rm(root, { recursive: true, force: true });
+  }
+}, 30_000);
 
 it("watches a linked worktree and its outside common Git directory once each", async () => {
   const { main, linked, commonDirectory } = await linkedWorktree();
@@ -298,15 +622,13 @@ it("reopens a missing outside Git directory on refresh without reopening open ha
       { directory: linked, recursive: true },
       { directory: gitDirectory, recursive: true },
     ]);
-    // A rename in the worktree schedules the refresh that retries the missing base.
-    let trigger = 0;
+    // The read after the first retries the missing base. Its earlier changes were not reported, so
+    // the caller is told to read once the watch has begun.
     await vi.waitFor(
-      async () => {
-        await mkdir(join(linked, `trigger-${(trigger += 1)}`));
-        expect(opened).toContainEqual({ directory: commonDirectory, recursive: true });
-      },
+      () => expect(opened).toContainEqual({ directory: commonDirectory, recursive: true }),
       { timeout: 10_000 },
     );
+    await vi.waitFor(() => expect(notify).toHaveBeenCalled(), { timeout: 5_000 });
     notify.mockClear();
     await expectBranchUpdateNotifies(notify, main);
     await mkdir(join(linked, "fresh/inner"), { recursive: true });

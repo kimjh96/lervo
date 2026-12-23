@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { formatTerminalCachedBase } from "../src/terminal-cached-base.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";
+import { deliveries, selectWriter } from "./knowledge-delivery-fixture.js";
 import { FakeForge, git, ruleId, rulePath, storeRepository } from "./knowledge-store-fixture.js";
 
 const roots: string[] = [];
@@ -183,6 +184,26 @@ describe("the endings of every prompt and tool answer (ADR-0728)", () => {
     expect(prompt).not.toContain("Lervo context degraded");
     expect(prompt?.endsWith(ENDING)).toBe(true);
     expect(prompt?.indexOf(EVERY_REPLY_RULES_HEADING)).toBe(prompt!.length - ENDING.length);
+  });
+
+  it("records each prompt and tool answer's ending with its form and what the call does (ADR-0853)", async () => {
+    const root = await checkout(true);
+    await rm(join(root, ".lervo/knowledge/source-lineage/ab"), { recursive: true });
+    await selectWriter(root, 31);
+    await hook(root, [], { hook_event_name: "UserPromptSubmit", prompt: "Go on." });
+    await hook(root, ["--knowledge"], tool("Read", { file_path: "README.md" }));
+    // The same titles again: a record would only repeat the last one.
+    await hook(root, ["--knowledge"], tool("Grep", { pattern: "x" }));
+    // The first prompt also carries the rule set, which has its own record.
+    const recorded = (await deliveries(root)).filter(
+      ({ loadedRuleIds }) => (loadedRuleIds as string[]).length === 0,
+    );
+    expect(
+      recorded.map(({ trigger, ruleForms, callKinds }) => [trigger, ruleForms, callKinds]),
+    ).toEqual([
+      ["prompt", [{ ruleId, form: "full" }], undefined],
+      ["tool_call", [{ ruleId, form: "title" }], ["read"]],
+    ]);
   });
 
   it("ends nothing with a rule that is not placed in every_reply", async () => {

@@ -1,29 +1,39 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { documentFreshnessCheckoutDigest, sha256 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { confirmDocumentFreshnessSuspicion } from "../../../packages/repository-knowledge/src/document-freshness-confirmation.js";
+import { readDocumentFreshnessSuspicionSets } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
+import { readDocumentFreshnessUncheckedStore } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
 import { refreshRelationWeb } from "../../../packages/repository-knowledge/src/relation-web-refresh.js";
+import { RELATION_WEB_STATE_PATH } from "../../../packages/repository-knowledge/src/relation-web-store.js";
 import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
 
+import {
+  freshnessContextBeforeCommit,
+  freshnessNoticeAtCommit,
+} from "../src/knowledge-freshness-gate.js";
 import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
 import {
   terminalEventDraft,
   unmanagedTerminalCoordinates,
 } from "../src/terminal-event-coordinates.js";
+import { freshnessTurnChange } from "../src/terminal-freshness-turn-change.js";
 import {
   freshnessBlockAtStop,
   freshnessConfirmationTurn,
   freshnessOpenAtDeclaration,
-  freshnessTurnChange,
+  freshnessTurnDeltaLines,
   settleFreshnessAtReenteredStop,
 } from "../src/terminal-freshness-turn-end.js";
+import { runTerminalDeclareCommand } from "../src/terminal-declaration-command.js";
+import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
 import { openTerminalTurn } from "../src/terminal-open-turns.js";
 import { prepareTerminalPromptContext } from "../src/terminal-prompt-context.js";
 import {
@@ -44,7 +54,21 @@ async function startTurn(root: string): Promise<{ observationId: string; turnSta
     observationId,
     ...(await captureTerminalRepositorySnapshot(root)),
   });
-  return { observationId, turnStartedAt: new Date() };
+  const turnStartedAt = new Date();
+  await fileTimesReach(root, turnStartedAt);
+  return { observationId, turnStartedAt };
+}
+
+/**
+ * Waits until a file written now is stamped at or after `time`. Linux stamps files with the time of
+ * its last clock tick, a few milliseconds back, so a write right after the start would read as one
+ * before it. A provider's first write comes far later than that.
+ */
+async function fileTimesReach(root: string, time: Date): Promise<void> {
+  const probe = `${root}-clock`;
+  roots.push(probe);
+  do await writeFile(probe, "");
+  while ((await stat(probe)).ctimeMs < time.getTime());
 }
 
 /** Records the prompt of `turn` for a Claude session as the prompt hook does: its event and marker. */
@@ -78,6 +102,12 @@ async function openSessionTurn(
           providerSessionDigest: coordinates.providerSessionDigest,
           providerTurnDigest: null,
           sourceSnapshotId: `ksnap_${"a".repeat(24)}`,
+          repositoryRevision: sha256("before the turn"),
+          workstreamId: null,
+          workstreamRevision: null,
+          workstreamSnapshotHash: null,
+          workstreamScope: null,
+          workstreamDeliveredByteCount: null,
           queryDigest: sha256("query digest"),
           contextHash: sha256("compact prompt"),
           recommendationCount: 0,
@@ -107,6 +137,52 @@ async function freshnessCommand(root: string, args: string[]) {
     stderr: (message: string) => err.push(message),
   });
   return { code, out: out.join(""), err: err.join("") };
+}
+
+/** Declares, as a turn that changed the runtime in `cwd`, that its canonical sources are current. */
+async function declareCurrentSources(cwd: string, observationId: string) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runTerminalDeclareCommand(
+    ["--provider", "claude", "--observation", observationId, "--stdin"],
+    {
+      cwd,
+      stdout: (message) => out.push(message),
+      stderr: (message) => err.push(message),
+      stdin: async () =>
+        JSON.stringify({
+          taskMode: "change",
+          canonicalizationDisposition: "canonical_sources_current",
+          canonicalizationOutcome: {
+            schemaVersion: 1,
+            kind: "no_durable_change",
+            reasonCode: "implementation_only",
+            summary: "The runtime changed.",
+            sourcePaths: ["src/runtime.ts"],
+          },
+          knowledgeDisposition: "pending_background",
+          deliberationDisposition: "not_requested",
+          deliberationId: null,
+        }),
+    },
+  );
+  return { code, out: out.join(""), err: err.join("") };
+}
+
+/** Puts a Git first on the path that runs `action` for arguments matching a shell pattern of `cases`. */
+async function breakGit(root: string, cases: readonly string[], action: string): Promise<void> {
+  const bin = `${root}-bin`;
+  roots.push(bin);
+  await mkdir(bin);
+  const git = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  await writeFile(
+    resolve(bin, "git"),
+    ["#!/bin/sh", `case " $* " in ${cases.join("|")}) ${action};; esac`, `exec ${git} "$@"`].join(
+      "\n",
+    ),
+    { mode: 0o755 },
+  );
+  vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
 }
 
 const roots: string[] = [];
@@ -288,6 +364,415 @@ describe("ADR-0716 turn change at Stop", () => {
   });
 });
 
+describe("a turn that moves to another worktree (pli_c414a75e)", () => {
+  /** A turn begun in the main checkout that makes a worktree and goes on there. */
+  async function movedTurn(existing = false) {
+    const repo = await repository();
+    // The main checkout keeps its event store, so a linked worktree records there.
+    await (await openProjectStorage(repo.root)).close();
+    const moved = `${await realpath(repo.root)}-moved`;
+    roots.push(moved);
+    const add = () => repo.git("worktree", "add", "-q", "-b", "side", moved);
+    if (existing) {
+      add();
+      await writeFile(resolve(moved, "src/runtime.ts"), "export const alive = 1;\n");
+    }
+    const turn = await startTurn(repo.root);
+    if (!existing) add();
+    const stop = { workingDirectory: moved, providerSessionId: "session-1", now: new Date() };
+    return {
+      ...repo,
+      root: await realpath(repo.root),
+      moved,
+      turn,
+      stop,
+      block: () => freshnessBlockAtStop({ ...stop, ...turn }),
+      declare: () =>
+        freshnessOpenAtDeclaration({ workingDirectory: moved, ...turn, now: new Date() }),
+      writeMoved: (path: string, content: string) => writeFile(resolve(moved, path), content),
+      commitMoved: () =>
+        execFileSync("git", ["-C", moved, "commit", "-q", "-am", "change the runtime"]),
+      misses: async () => (await readDocumentFreshnessUncheckedStore(repo.root)).changes,
+      sets: () => readDocumentFreshnessSuspicionSets(repo.root),
+    };
+  }
+
+  it("checks what the turn committed in the worktree it made", async () => {
+    const at = await movedTurn();
+    await at.writeMoved("src/runtime.ts", "export const alive = false;\n");
+    at.commitMoved();
+    const block = await at.block();
+    expect(block).toContain("docs/specs/runtime.md");
+    expect(block).not.toContain("where this turn began");
+    expect(await at.misses()).toEqual([]);
+    const [set] = await at.sets();
+    expect(set?.checkedCommits).toEqual([at.git("rev-parse", "side")]);
+    expect(set?.baseRevision).toBe(at.git("rev-parse", "main"));
+  });
+
+  it("checks both checkouts, names the one the turn left, and settles each in its own", async () => {
+    const at = await movedTurn();
+    await at.write("src/runtime.ts", "export const alive = false;\n");
+    await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
+    expect((await at.declare()).documents).toEqual([
+      `docs/specs/runtime.md --root ${at.root}`,
+      "docs/specs/runtime.md",
+    ]);
+    const block = await at.block();
+    expect(block).toContain(`In ${at.root}, where this turn began`);
+    expect(block?.split("docs/specs/runtime.md:")).toHaveLength(3);
+    // Only the checkout the turn left gets its document updated.
+    await at.write("docs/specs/runtime.md", "# Runtime\n\nSee `src/runtime.ts`, now false.\n");
+    await settleFreshnessAtReenteredStop(at.stop);
+    const settled = Object.fromEntries(
+      (await at.sets()).map((set) => [
+        set.checkoutDigest,
+        set.documents.map((document) => document.settlement?.settlement),
+      ]),
+    );
+    expect(settled).toEqual({
+      [documentFreshnessCheckoutDigest(at.root)]: ["updated"],
+      [documentFreshnessCheckoutDigest(at.moved)]: ["unresolved"],
+    });
+    const delta = (executionRoot: string) =>
+      freshnessTurnDeltaLines({
+        root: at.root,
+        executionRoot,
+        providerSessionId: "session-1",
+        now: new Date(),
+      });
+    expect((await delta(at.moved))[0]).toMatch(/confirm docs\/specs\/runtime\.md\.$/u);
+    expect((await delta(at.root))[0]).toContain(
+      `confirm docs/specs/runtime.md --root ${at.moved}.`,
+    );
+  });
+
+  it("settles the suspicion of the checkout confirm is run for", async () => {
+    const at = await movedTurn();
+    await at.write("src/runtime.ts", "export const alive = false;\n");
+    await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
+    await at.block();
+    const confirmed = async () =>
+      (await at.sets())
+        .filter((set) => set.documents.every((document) => document.settlement !== null))
+        .map((set) => set.checkoutDigest);
+    for (const [root, settled] of [
+      [at.moved, [at.moved]],
+      [at.root, [at.root, at.moved]],
+    ] as const) {
+      await confirmDocumentFreshnessSuspicion({
+        root,
+        stateRoot: at.root,
+        documentPath: "docs/specs/runtime.md",
+        sessionDigest: "sha256:session-1",
+        now: new Date(),
+      });
+      expect((await confirmed()).sort()).toEqual(
+        settled.map(documentFreshnessCheckoutDigest).sort(),
+      );
+    }
+  });
+
+  it("does not count what a worktree already held uncommitted before the turn", async () => {
+    const at = await movedTurn(true);
+    expect(await at.block()).toBeNull();
+    expect(await at.misses()).toEqual([]);
+    expect(await at.sets()).toEqual([]);
+    // Writing the same file again in the turn makes it the turn's.
+    await at.writeMoved("src/runtime.ts", "export const alive = 2;\n");
+    expect(await at.block()).toContain("docs/specs/runtime.md");
+  });
+
+  it("counts a file the turn removed in the worktree it moved to", async () => {
+    const at = await movedTurn(true);
+    await rm(resolve(at.moved, "src/runtime.ts"));
+    expect(await at.block()).toContain("which this turn removes");
+  });
+
+  it("confirms the document of the checkout it is run for", async () => {
+    const at = await movedTurn();
+    await at.write("src/runtime.ts", "export const alive = false;\n");
+    const changeOf = (workingDirectory: string) =>
+      freshnessConfirmationTurn({ workingDirectory, ...at.turn });
+    expect(await changeOf(at.moved)).toBeNull();
+    expect(await changeOf(at.root)).toMatchObject({
+      change: { authoredPaths: ["src/runtime.ts"] },
+      checkoutDigest: documentFreshnessCheckoutDigest(at.root),
+    });
+  });
+
+  it("records the checkout whose start its reflog does not tell, and still checks the other", async () => {
+    const at = await movedTurn();
+    await at.write("src/runtime.ts", "export const alive = false;\n");
+    await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
+    execFileSync("git", ["-C", at.moved, "reflog", "expire", "--expire=now", "--all"]);
+    expect(await at.block()).toContain(`In ${at.root}`);
+    expect(await at.misses()).toMatchObject([
+      { reasonCode: "store_unavailable", failedStep: "turn_change" },
+    ]);
+  });
+
+  /** A moved turn that changed the runtime in both checkouts, and a Git that breaks in `broken`. */
+  async function turnWithBrokenGit(how: "fails" | "hangs", broken: ("left" | "ended")[]) {
+    const at = await movedTurn();
+    await at.write("src/runtime.ts", "export const alive = false;\n");
+    await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
+    const cases = broken.map(
+      (which) => `*" ${which === "left" ? at.root : at.moved} "*"ls-files "*"--others "*`,
+    );
+    await breakGit(at.root, cases, how === "hangs" ? "exec sleep 60" : "exit 128");
+    return { ...at, digestOf: { left: at.root, ended: at.moved } };
+  }
+
+  it.each([
+    ["left", "fails", "turn_change_unavailable"],
+    ["left", "hangs", "deadline_exceeded"],
+    ["ended", "fails", "turn_change_unavailable"],
+    ["ended", "hangs", "deadline_exceeded"],
+  ] as const)(
+    "keeps the other checkout's result when Git in the one it %s %s",
+    async (broken, how, reasonCode) => {
+      const at = await turnWithBrokenGit(how, [broken]);
+      const block = await at.block();
+      expect(block).toContain("docs/specs/runtime.md");
+      expect(block?.includes(`In ${at.root}, where this turn began`)).toBe(broken === "ended");
+      expect(await at.misses()).toMatchObject([
+        {
+          reasonCode,
+          failedStep: "turn_change",
+          checkoutDigest: documentFreshnessCheckoutDigest(at.digestOf[broken]),
+        },
+      ]);
+      const checked = at.digestOf[broken === "left" ? "ended" : "left"];
+      expect((await at.sets()).map((set) => set.checkoutDigest)).toEqual([
+        documentFreshnessCheckoutDigest(checked),
+      ]);
+      vi.unstubAllEnvs();
+      await settleFreshnessAtReenteredStop(at.stop);
+      const lines = await freshnessTurnDeltaLines({
+        root: at.root,
+        executionRoot: at.moved,
+        providerSessionId: "session-1",
+        now: new Date(),
+      });
+      expect(lines[0]).toContain("docs/specs/runtime.md is still suspect");
+    },
+  );
+
+  it("tells a declaration which checkout Git could not read, and names the other's documents", async () => {
+    const left = await turnWithBrokenGit("fails", ["left"]);
+    const atLeft = await left.declare();
+    expect(atLeft.documents).toEqual(["docs/specs/runtime.md"]);
+    expect(atLeft.unchecked).toContain(`In ${left.root}: `);
+    expect(atLeft.unchecked).toContain("(turn_change_unavailable)");
+    vi.unstubAllEnvs();
+    const both = await turnWithBrokenGit("fails", ["left", "ended"]);
+    const atBoth = await both.declare();
+    expect(atBoth.documents).toEqual([]);
+    expect(atBoth.unchecked?.split("\n")).toHaveLength(2);
+    expect(await both.misses()).toEqual([]);
+  });
+
+  it("names the checkout Git could not read in the refusal of a declaration", async () => {
+    const at = await turnWithBrokenGit("fails", ["left"]);
+    await openSessionTurn(at.root, "session-1", at.turn);
+    const run = await declareCurrentSources(at.moved, at.turn.observationId);
+    expect(run.code).toBe(1);
+    expect(run.err).toContain("canonical_sources_current is refused");
+    expect(run.err).toContain("(docs/specs/runtime.md)");
+    expect(run.err).toContain(`In ${at.root}: `);
+    expect(run.err).toContain("(turn_change_unavailable)");
+  });
+
+  it("records a turn whose checkouts Git could not list as Git's failure", async () => {
+    const at = await movedTurn();
+    await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
+    await breakGit(at.root, ['*" worktree list "*'], "exit 128");
+    expect(await at.block()).toBeNull();
+    expect(await at.misses()).toMatchObject([
+      { reasonCode: "turn_change_unavailable", failedStep: "prepared_snapshot" },
+    ]);
+  });
+
+  it("records one miss for each checkout Git could not read", async () => {
+    const at = await turnWithBrokenGit("fails", ["left", "ended"]);
+    expect(await at.block()).toBeNull();
+    expect((await at.misses()).map((miss) => miss.checkoutDigest).sort()).toEqual(
+      [at.root, at.moved].map(documentFreshnessCheckoutDigest).sort(),
+    );
+  });
+
+  it("neither settles nor names the document of a checkout that is gone by another's", async () => {
+    const at = await movedTurn();
+    await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
+    expect(await at.block()).toContain("docs/specs/runtime.md");
+    at.git("worktree", "remove", "--force", at.moved);
+    const lines = () =>
+      freshnessTurnDeltaLines({
+        root: at.root,
+        executionRoot: at.root,
+        providerSessionId: "session-1",
+        now: new Date(),
+      });
+    // The main checkout's document still holds the bytes the turn left, so only its place tells.
+    await settleFreshnessAtReenteredStop({ ...at.stop, workingDirectory: at.root });
+    expect(await lines()).toEqual([]);
+    // Nor does an update of the main checkout's document settle the one that is gone.
+    await at.write("docs/specs/runtime.md", "# Runtime\n\nSee `src/runtime.ts`, now 0.\n");
+    await settleFreshnessAtReenteredStop({ ...at.stop, workingDirectory: at.root });
+    expect((await at.sets())[0]?.documents[0]?.settlement?.settlement).toBe("unresolved");
+  });
+
+  it("records a turn whose snapshot no checkout holds", async () => {
+    const at = await movedTurn();
+    await at.writeMoved("src/runtime.ts", "export const alive = 0;\n");
+    expect(
+      await freshnessBlockAtStop({ ...at.stop, ...at.turn, observationId: "tobs_nowhere0001" }),
+    ).toBeNull();
+    expect(await at.misses()).toMatchObject([
+      { reasonCode: "store_unavailable", failedStep: "prepared_snapshot" },
+    ]);
+  });
+});
+
+describe("the commit gate's misses at Stop (pli_a46381fb)", () => {
+  /** A turn whose commits each miss the gate's check, as a check without time left records it. */
+  async function missingTurn() {
+    const repo = await repository();
+    const turn = await startTurn(repo.root);
+    const commit = async (path: string, content: string, ...more: string[]) => {
+      await repo.write(path, content);
+      repo.git("add", path);
+      await freshnessNoticeAtCommit({
+        workingDirectory: repo.root,
+        now: new Date(),
+        // Git could not list the paths, so the gate checks nothing.
+        listPaths: () => Promise.reject(new Error("no listing")),
+      });
+      repo.git("commit", "-q", "-m", `write ${path}`, ...more);
+      return repo.git("rev-parse", "HEAD");
+    };
+    const stop = async () => {
+      await freshnessBlockAtStop({
+        workingDirectory: repo.root,
+        providerSessionId: "session-1",
+        ...turn,
+        now: new Date(),
+      });
+      const store = await readDocumentFreshnessUncheckedStore(repo.root);
+      return { left: store.changes.map((miss) => miss.baseRevision), covered: store.coveredCount };
+    };
+    return { ...repo, start: repo.git("rev-parse", "HEAD"), commit, stop };
+  }
+
+  it("clears those of the branch it checked, an amended commit's included", async () => {
+    const turn = await missingTurn();
+    await turn.commit("src/runtime.ts", "one\n");
+    await turn.commit("src/other.ts", "two\n", "--amend");
+    await turn.commit("src/more.ts", "three\n");
+    expect(await turn.stop()).toEqual({ left: [], covered: 3 });
+  });
+
+  it("keeps that of a commit left on another branch", async () => {
+    const turn = await missingTurn();
+    await turn.commit("src/runtime.ts", "one\n");
+    turn.git("checkout", "-q", "-b", "side");
+    const fork = turn.git("rev-parse", "HEAD");
+    await turn.commit("src/other.ts", "side\n");
+    turn.git("checkout", "-q", "main");
+    expect(await turn.stop()).toEqual({ left: [fork], covered: 1 });
+  });
+
+  it("keeps both when a commit on each branch started at one commit", async () => {
+    const turn = await missingTurn();
+    turn.git("checkout", "-q", "-b", "side");
+    await turn.commit("src/other.ts", "side\n");
+    turn.git("checkout", "-q", "main");
+    await turn.commit("src/runtime.ts", "one\n");
+    expect(await turn.stop()).toEqual({ left: [turn.start, turn.start], covered: 0 });
+  });
+
+  it("keeps that of another branch when the turn only edited a file after it came back", async () => {
+    const turn = await missingTurn();
+    turn.git("checkout", "-q", "-b", "side");
+    await turn.commit("src/other.ts", "side\n");
+    turn.git("checkout", "-q", "main");
+    await turn.write("notes.txt", "a note\n");
+    expect(await turn.stop()).toEqual({ left: [turn.start], covered: 0 });
+  });
+
+  it("clears that of a resolved merge", async () => {
+    const turn = await missingTurn();
+    turn.git("checkout", "-q", "-b", "side");
+    await turn.write("src/runtime.ts", "side\n");
+    turn.git("commit", "-q", "-am", "side");
+    turn.git("checkout", "-q", "main");
+    await turn.write("src/runtime.ts", "main\n");
+    turn.git("commit", "-q", "-am", "main");
+    expect(() => turn.git("merge", "-q", "side")).toThrow();
+    await turn.commit("src/runtime.ts", "resolved\n");
+    expect(await turn.stop()).toEqual({ left: [], covered: 1 });
+  });
+});
+
+describe("the provider hook's misses at Stop, where no Lervo commit hook runs (pli_35088c87)", () => {
+  /** A turn whose commit commands each miss the check, because the hook finds no relation web. */
+  async function missingTurn() {
+    const repo = await repository();
+    // The side branch has its own tip, so a commit there does not start where HEAD was on main.
+    repo.git("checkout", "-q", "-b", "side");
+    await repo.write("notes.txt", "a note\n");
+    repo.git("add", "notes.txt");
+    repo.git("commit", "-q", "-m", "side note");
+    repo.git("checkout", "-q", "main");
+    const turn = await startTurn(repo.root);
+    const web = resolve(repo.root, RELATION_WEB_STATE_PATH);
+    /** Runs the hook before `git checkout <branch> && git commit`, then the command itself. */
+    const commitOn = async (branch: string, path: string, content: string) => {
+      await repo.write(path, content);
+      const command = `git checkout ${branch} && git add ${path} && git commit -m change`;
+      await rename(web, `${web}.away`);
+      const notice = await freshnessContextBeforeCommit({
+        workingDirectory: repo.root,
+        calls: knowledgeReading("claude")!.toolCalls("Bash", { command }, repo.root),
+        now: new Date(),
+      }).finally(() => rename(`${web}.away`, web));
+      expect(notice).toContain("(relation_web_missing)");
+      repo.git("checkout", "-q", branch);
+      repo.git("add", path);
+      repo.git("commit", "-q", "-m", "change");
+    };
+    const stop = async () => {
+      await freshnessBlockAtStop({
+        workingDirectory: repo.root,
+        providerSessionId: "session-1",
+        ...turn,
+        now: new Date(),
+      });
+      const store = await readDocumentFreshnessUncheckedStore(repo.root);
+      return { left: store.changes.length, covered: store.coveredCount };
+    };
+    return { ...repo, commitOn, stop };
+  }
+
+  it("keeps that of a commit the command made on another branch", async () => {
+    const turn = await missingTurn();
+    await turn.commitOn("side", "src/other.ts", "side\n");
+    turn.git("checkout", "-q", "main");
+    await turn.write("src/runtime.ts", "main\n");
+    turn.git("commit", "-q", "-am", "main");
+    expect(await turn.stop()).toEqual({ left: 1, covered: 0 });
+  });
+
+  it("keeps both when two commands commit the same path on two branches", async () => {
+    const turn = await missingTurn();
+    await turn.commitOn("side", "src/other.ts", "side\n");
+    turn.git("checkout", "-q", "main");
+    await turn.commitOn("main", "src/other.ts", "main\n");
+    expect(await turn.stop()).toEqual({ left: 2, covered: 0 });
+  });
+});
+
 describe("lervo knowledge freshness confirm in an open turn (pli_1cef0c26)", () => {
   /** A turn of `session` that commits a runtime change `docs/specs/runtime.md` names. */
   async function changedTurn(session: string, contextProvider: "claude" | "codex" = "claude") {
@@ -340,6 +825,23 @@ describe("lervo knowledge freshness confirm in an open turn (pli_1cef0c26)", () 
     expect(run.code).toBe(1);
     expect(run.err).toContain("docs/specs/runtime.md has no open freshness suspicion.");
     expect((await declare()).documents).toEqual(["docs/specs/runtime.md"]);
+  });
+
+  it("says a declaration's documents were not checked when the turn's change cannot be read", async () => {
+    const { repo, turn } = await changedTurn("session-cli");
+    await rm(
+      resolve(
+        repo.root,
+        ".lervo/state/terminal-integration/prepared-snapshots",
+        `${turn.observationId}.json`,
+      ),
+    );
+    const run = await declareCurrentSources(repo.root, turn.observationId);
+    expect(run.err).toContain("(store_unavailable)");
+    expect(run).toMatchObject({
+      code: 0,
+      out: expect.stringContaining("Terminal turn disposition declared."),
+    });
   });
 
   it("fails with the reason code first when the turn's change cannot be read", async () => {

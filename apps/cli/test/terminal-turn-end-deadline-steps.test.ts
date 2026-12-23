@@ -16,6 +16,8 @@ const git = vi.hoisted(() => ({
   bound: 0,
   reads: 0,
   readBound: Infinity,
+  /** Whether a read of the turn's own files never answers, as on a disk that stopped. */
+  readsHang: false,
   /** The turn's own files the turn end read after the bound passed. */
   lateReads: [] as string[],
   /** The Git commands the turn end started after the read bound passed. */
@@ -29,17 +31,17 @@ vi.mock("node:fs/promises", async (original) => {
     if (git.on && TURN_FILE.test(String(path))) {
       if (pastBound()) git.lateReads.push(String(path));
       git.reads += 1;
+      if (git.readsHang) return new Promise(() => undefined);
     }
     return (real.lstat as (...forwarded: unknown[]) => unknown)(path, ...rest);
   };
   return { ...real, lstat, default: { ...real, lstat } };
 });
-vi.mock("node:child_process", async (original) => {
-  const real = await original<typeof import("node:child_process")>();
+/** Counts the Git commands a step runs through one of the two owners of `execFile`. */
+const countingGit = vi.hoisted(() => async (real: typeof import("node:child_process").execFile) => {
   const { promisify } = await import("node:util");
-  const run = promisify(real.execFile);
-  const execFile = (...args: unknown[]) =>
-    (real.execFile as (...forwarded: unknown[]) => unknown)(...args);
+  const run = promisify(real);
+  const execFile = (...args: unknown[]) => (real as (...forwarded: unknown[]) => unknown)(...args);
   Object.assign(execFile, {
     [promisify.custom]: (file: string, argv: string[], options: object) => {
       if (!git.on || file !== "git") return run(file, argv, options);
@@ -53,15 +55,25 @@ vi.mock("node:child_process", async (original) => {
       return Object.assign(counted, { child: running.child });
     },
   });
-  return { ...real, execFile };
+  return execFile;
+});
+vi.mock("node:child_process", async (original) => {
+  const real = await original<typeof import("node:child_process")>();
+  return { ...real, execFile: await countingGit(real.execFile) };
+});
+vi.mock("@lervo/bounded-process", async (original) => {
+  const real = await original<typeof import("@lervo/bounded-process")>();
+  return { ...real, execFile: await countingGit(real.execFile) };
 });
 
 const { refreshRelationWeb } =
   await import("../../../packages/repository-knowledge/src/relation-web-refresh.js");
 const { readRelationWebStore, RELATION_WEB_STATE_PATH } =
   await import("../../../packages/repository-knowledge/src/relation-web-store.js");
-const { readDocumentFreshnessSuspicionSets, readDocumentFreshnessUncheckedChanges } =
+const { readDocumentFreshnessSuspicionSets } =
   await import("../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js");
+const { readDocumentFreshnessUncheckedChanges } =
+  await import("../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js");
 const { freshnessBlockAtStop } = await import("../src/terminal-freshness-turn-end.js");
 const { writePreparedRepositorySnapshot } = await import("../src/terminal-prepared-snapshot.js");
 const { captureTerminalRepositorySnapshot } =
@@ -72,6 +84,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   git.bound = 0;
   git.readBound = Infinity;
+  git.readsHang = false;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -140,16 +153,19 @@ async function turnWithChange() {
       step,
     ).toBe(base);
     expect(await readDocumentFreshnessSuspicionSets(root), step).toEqual([]);
+    const missed = await readDocumentFreshnessUncheckedChanges(root);
     expect(
-      (await readDocumentFreshnessUncheckedChanges(root)).map((change) => change.reasonCode),
+      missed.map((change) => change.reasonCode),
       step,
     ).toEqual(["deadline_exceeded"]);
+    return missed[0]?.failedStep;
   };
   return { stop, expectStopped };
 }
 
 it("starts no Git command, web write, or suspicion set once the turn end's bound passes at any step (pli_0112a7d7)", async () => {
   const { stop, expectStopped } = await turnWithChange();
+  const failedSteps = new Set<string | undefined>();
   for (git.bound = 1; ; git.bound += 1) {
     const bound = git.bound;
     const block = await stop();
@@ -161,8 +177,11 @@ it("starts no Git command, web write, or suspicion set once the turn end's bound
     const step = `after Git command ${bound}`;
     expect(git.started, step).toEqual(Array.from({ length: bound }, (_, index) => index));
     expect(git.lateReads, step).toEqual([]);
-    await expectStopped(block, step);
+    failedSteps.add(await expectStopped(block, step));
   }
+  // The record says whether reading the turn, or which step of the check, used the time.
+  expect([...failedSteps].slice(0, 3)).toEqual(["turn_change", "before_check", "relation_web"]);
+  expect(failedSteps).not.toContain(undefined);
   // The turn end reads the turn's change, its authored files, and the core's tracked files and head.
   expect(git.bound).toBeGreaterThan(10);
 }, 60_000);
@@ -189,3 +208,13 @@ it("starts no Git command or further read once the bound passes while it reads t
   // The turn changed `src/runtime.ts` and wrote `notes.txt`; the turn end reads both.
   expect(git.readBound).toBeGreaterThan(2);
 }, 60_000);
+
+it("answers at the hook's own bound when a read never does, and records the change unchecked", async () => {
+  const { stop, expectStopped } = await turnWithChange();
+  git.bound = Infinity;
+  git.readsHang = true;
+  // No step sees a bound pass here: the read that hangs is what the turn end waits for.
+  const block = await stop();
+  expect(git.reads).toBeGreaterThan(0);
+  expect(await expectStopped(block, "a read that hangs")).toBe("hook_bound");
+});

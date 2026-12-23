@@ -11,7 +11,7 @@ import {
   useKeptChanges,
   useWorkspaceStore,
 } from "../../workspaces";
-import styles from "./KeptChangesNotice.module.css";
+import styles from "./RemovalNotice.module.css";
 
 /** Each sentence the notice says; a refusal names the core's code. */
 const sentences: Readonly<Record<KeptSentence, MessageDescriptor>> = {

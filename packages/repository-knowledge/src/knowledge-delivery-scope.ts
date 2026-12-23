@@ -17,6 +17,7 @@ export type KnowledgeConsequentialAction = Exclude<KnowledgeRuleAction, "edit">;
  *   bring its rules.
  * - `read`: a tool call that reads or searches these paths.
  * - `write`: a tool call that writes these paths.
+ * - `written`: files an earlier command already wrote, as the checkout shows them (ADR-0886).
  * - `action`: a commit, push, merge, or claim about to run.
  */
 export type KnowledgeDeliveryTrigger =
@@ -29,6 +30,7 @@ export type KnowledgeDeliveryTrigger =
    * written.
    */
   | { kind: "write"; paths: readonly string[]; possible?: true }
+  | { kind: "written"; paths: readonly string[] }
   | { kind: "action"; action: KnowledgeConsequentialAction };
 
 /** Who is acting, when known. Unknown never excludes a rule: a missed rule costs more. */
@@ -64,8 +66,12 @@ function globExpression(glob: string): RegExp {
 export function knowledgeGlobMatch(glob: string, path: string): number | null {
   // A literal path matches itself and everything below it, as applied instruction scope does.
   const literal = glob.replace(/\/$/u, "");
-  if (!/[*?]/u.test(literal) && (path === literal || path.startsWith(`${literal}/`)))
-    return literal.length;
+  const wildcard = literal.search(/[*?]/u);
+  if (wildcard === -1)
+    return path === literal || path.startsWith(`${literal}/`) ? literal.length : null;
+  // Every tool call asks this for each path of each memory kept, and most name another folder. The
+  // text before the first wildcard settles those, so only a glob that can match is compiled.
+  if (!path.startsWith(literal.slice(0, wildcard))) return null;
   const expression = globExpression(glob.replace(/\/$/u, "/**"));
   const target = path.endsWith("/") ? `${path}${PLACEHOLDER}` : path;
   const matched = expression.test(target) || (path.endsWith("/") && expression.test(path));
@@ -91,6 +97,7 @@ function actorMatches(rule: KnowledgeRuleProfile, actor: KnowledgeDeliveryActor)
  * - A write selects the rules for its paths, and rules for editing without paths. A possible write
  *   selects only the rules for editing, with or without paths: it may write nothing, and a path
  *   rule that names no action comes with the read of its paths (ADR-0860).
+ * - Files an earlier command wrote select what a write of them would have (ADR-0886).
  * - An action selects the rules that name it, with or without paths, since the hook does not
  *   read what a commit stages.
  * - A rule with no narrower scope applies to every action.

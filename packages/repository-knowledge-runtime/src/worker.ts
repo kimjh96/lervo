@@ -176,6 +176,19 @@ async function artifactRetention(
   ).catch((error: unknown) => recordCasRetentionFailure(input.storage, error));
 }
 
+/** The most stages one convergence turn runs when neither the caller nor the delegation says less. */
+const MAXIMUM_STAGES_PER_TURN = 8;
+
+function stagesPerTurn(
+  requested: number | undefined,
+  delegation: Awaited<ReturnType<typeof loadConvergenceDelegation>>,
+): number {
+  return Math.min(
+    requested ?? MAXIMUM_STAGES_PER_TURN,
+    delegation?.delegation.resourceCeilings.maximumStages ?? MAXIMUM_STAGES_PER_TURN,
+  );
+}
+
 async function runKnowledgeWorkerCycle(
   input: KnowledgeWorkerCycleInput,
 ): Promise<KnowledgeWorkerCycleOutcome> {
@@ -326,13 +339,13 @@ async function runKnowledgeWorkerCycle(
           workerId: input.workerId,
           writableEventSchemaVersion: input.storage.writableEventSchemaVersion ?? 1,
           host: (storage) => createConvergenceRuntimeHost(contextFor(storage)),
-          maximumStages: Math.min(
-            input.maximumStages ?? 8,
-            delegation?.delegation.resourceCeilings.maximumStages ?? 8,
-          ),
+          maximumStages: stagesPerTurn(input.maximumStages, delegation),
+          shouldStop: upgradeWaiting,
           ...convergenceStageTurn({
             now: Date.now,
-            admitted: boundaries.at(() => convergenceStageAdmitted(context, input.storage.events)),
+            admitted: boundaries.at((stage) =>
+              convergenceStageAdmitted(context, input.storage.events, stage),
+            ),
             contended: input.shouldYield,
           }),
         }),

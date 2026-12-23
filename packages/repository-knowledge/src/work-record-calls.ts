@@ -15,7 +15,7 @@ import {
   shownWithParent,
   shownWithReviewed,
 } from "./work-record-shown.js";
-import { heldWait } from "./work-record-waits.js";
+import { calledByHandedWaitEnd, heldWait, waitEndUntold } from "./work-record-waits.js";
 
 /** ADR-0700: the turns the records ask for. Reading them changes nothing. */
 export interface WorkCall {
@@ -79,12 +79,6 @@ function answeredByHandedWait(ledger: WorkLedger, record: WorkRecord): boolean {
   return by !== undefined && sameParty(by, wait.agent);
 }
 
-/** Whether the record's pending call is the end of a wait its worker handed Lervo (ADR-0730). */
-function handedWaitCall(ledger: WorkLedger, record: WorkRecord): boolean {
-  const wait = ledger.waits.get(record.itemId);
-  return wait !== undefined && wait.on !== null && wait.endedAt === record.callRevision;
-}
-
 /** Whether the record's pending call is the change that ended a wait on it, of any kind. */
 function waitEndCall(ledger: WorkLedger, record: WorkRecord): boolean {
   return ledger.waits.get(record.itemId)?.endedAt === record.callRevision;
@@ -142,12 +136,20 @@ export function agentCallBlock(ledger: WorkLedger, record: WorkRecord): WorkCall
   }
   if (record.callRevision <= called) return "called";
   if (answeredByHandedWait(ledger, record)) return "answered_by_wait";
-  // Only its worker waits for what is under it; whoever it went up to decides now.
+  // Only its worker waits for what is under it; whoever it went up to decides now. An urgent record
+  // calls although its worker answered a wait's end: the owner's words or a problem may have come
+  // before that end and be untold, and the ledger does not say whether they are (pli_496fcaef).
   if (!sameParty(record.with, record.worker) || record.urgent) return null;
   // The worker asked to be woken when the wait it handed Lervo ended, whatever else is open
   // (pli_d9c61bb4: four ends on 2026-12-07 woke nobody while a step under the record was open).
-  if (handedWaitCall(ledger, record)) return null;
-  return waitingFor(ledger, record).length === 0 ? null : "waiting";
+  if (calledByHandedWaitEnd(ledger, record)) return null;
+  if (waitingFor(ledger, record).length === 0) return null;
+  // Its worker answered that end with `wait --for` (pli_4dd7024c), but another party's result that
+  // rides on the call is news the answer did not know of, as for a handed wait (Bora, #1459).
+  const answered = ledger.waits.get(record.itemId)?.answered === true;
+  return answered && waitEndUntold(ledger, record) && shownResults(ledger, record).length > 0
+    ? null
+    : "waiting";
 }
 
 /**

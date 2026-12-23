@@ -147,6 +147,29 @@ describe("measuring agent memory (ADR-0693)", () => {
     expect(use.bySubject[`${agentId}/apps/layout`]).toMatchObject({ used: 1, shown: 1 });
   });
 
+  it("keeps one observation per delivery named, and says whether it is new (ADR-0900)", async () => {
+    const storage = await project();
+    const observe = (delivery?: string) =>
+      recordKnowledgeDeliveryObservation(
+        storage,
+        {
+          sessionDigest: session("1"),
+          turnDigest: session("9"),
+          version: 1,
+          observedRuleIds: [],
+          unknownRuleIds: [],
+          observedMemoryIds: [],
+          unknownMemoryIds: [],
+        },
+        new Date("2026-12-22T00:00:00.000Z"),
+        delivery,
+      );
+    expect(["a", "a", "b"].map(observe)).toEqual([true, false, true]);
+    expect(
+      storage.events.list({ afterSeq: 0, limit: 10, types: ["knowledge.delivery.observed"] }),
+    ).toHaveLength(2);
+  });
+
   it("records no memory acknowledgement or observation below schema 21", async () => {
     const storage = await project(20);
     await expect(

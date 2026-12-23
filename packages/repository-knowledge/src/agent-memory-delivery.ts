@@ -9,13 +9,13 @@
 import { KNOWLEDGE_EVENT_ITEM_LIMIT } from "@lervo/schemas";
 
 import { type AgentMemoryEntry } from "./agent-memory-entry.js";
+import { isJudgedLesson, judgedFirst } from "./agent-memory-judged.js";
 import { agentMemoryUnmergedLines } from "./agent-memory-unmerged.js";
 import {
   agentMemoryMark,
   heldAgainstCanon,
   type AgentMemoryAnchorView,
 } from "./agent-memory-marks.js";
-import { isSentBackLesson, sentBackFirst } from "./agent-memory-sent-back.js";
 import { anchorKey, type Anchor } from "./anchor-check.js";
 import { knowledgeGlobMatch, type KnowledgeDeliveryTrigger } from "./knowledge-delivery-scope.js";
 
@@ -127,12 +127,12 @@ export function selectAgentMemoryAtStart(input: {
     stored.entry.scope.paths.some((glob) =>
       relevant.some((path) => knowledgeGlobMatch(glob, path) !== null),
     );
-  // A review's lesson is for its files: a start that touches none leaves it for the edit that does.
+  // A lesson from a judgment is for its files: a start that touches none leaves it for the edit that does.
   const awake = input.entries.filter(
     (stored) =>
       !dormant(stored.entry) &&
       !fromWorkRecordFields(stored.entry) &&
-      (!isSentBackLesson(stored.entry) || touches(stored)),
+      (!isJudgedLesson(stored.entry) || touches(stored)),
   );
   if (awake.length === 0) return EMPTY;
   // A commitment that waits on nothing first, a waiting one next, then entries on the files the
@@ -262,7 +262,7 @@ export function selectAgentMemoryForAction(input: {
       input.delivered[stored.itemId] !== stored.contentHash &&
       scopeMatches(stored.entry, input.trigger),
   );
-  return textSelection(sentBackFirst(chosen), input.states, input.characterLimit, input.delivered);
+  return textSelection(judgedFirst(chosen), input.states, input.characterLimit, input.delivered);
 }
 
 /** Whether the prompt names `anchor`: the same pull request, a prefix of its plan item, its tag. */

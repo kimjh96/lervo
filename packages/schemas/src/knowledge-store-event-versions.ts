@@ -163,3 +163,17 @@ export const knowledgeStoreBeforeV29 = {
     propertyNames: { not: { enum: ["failedOpenCause", "lateOutcome", "checkId"] } },
   }),
 } as const;
+
+/**
+ * ADR-0853: a delivery lists the form of every rule its answer carried and the kind of each call it
+ * answered. Nothing below 31 may carry them.
+ */
+export const knowledgeStoreBeforeV31 = {
+  if: {
+    properties: { schemaVersion: { type: "integer", maximum: 30 } },
+    required: ["schemaVersion"],
+  },
+  then: whenType("knowledge.delivery.recorded", {
+    propertyNames: { not: { enum: ["ruleForms", "callKinds", "contextStartedAt"] } },
+  }),
+} as const;

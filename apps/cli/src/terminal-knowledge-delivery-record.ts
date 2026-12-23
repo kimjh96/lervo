@@ -13,17 +13,16 @@ import {
 import {
   knowledgeStoreWritable,
   recordKnowledgeDelivery,
+  ruleDeliveryFormWritable,
   type DeliverableKnowledgeRules,
   type KnowledgeDeliveryRecord,
 } from "@lervo/repository-knowledge-runtime";
 
 import { retainDeliveredRuleTexts } from "./terminal-knowledge-enforcement.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
-import {
-  withPendingObservation,
-  type PendingKnowledgeObservation,
-  type TerminalKnowledgeSession,
-} from "./terminal-knowledge-session.js";
+import { leaveForObservation } from "./terminal-knowledge-observation-wait.js";
+import type { PendingKnowledgeObservation } from "./terminal-knowledge-pending-observations.js";
+import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import type { memoryForTrigger, readSessionMemory } from "./terminal-memory-delivery.js";
 import type { MemorySelectionMeter } from "./terminal-memory-meter.js";
 
@@ -38,6 +37,8 @@ export type TerminalDeliveryRecord = Pick<
   | "outputCharacters"
   | "memory"
   | "memoryCharacters"
+  | "ruleForms"
+  | "callKinds"
 > & {
   session: TerminalKnowledgeSession;
   /** Loaded memory with each entry's content hash, observed in the transcript as rules are. */
@@ -51,80 +52,113 @@ export type TerminalDeliveryRecord = Pick<
   observe?: false;
 };
 
+/** The call a hook answers: its ID, and the transcript that records it, a subagent's its own. */
+export interface ObservedKnowledgeCall {
+  toolUseId: string | null;
+  transcriptPath: string;
+}
+
 /**
- * Records one delivery that selected rules or memory while the hook still answers with it, keeps
- * each loaded rule file's text where a later change can show it, and queues a context delivery to
- * observe. A deny reason is not context the hook
- * adds, so only context deliveries wait to be observed. A recorded delivery carries the memory
+ * Records one delivery that selected rules or memory, or, where the forms can be recorded
+ * (ADR-0853), one that carried the rules for every reply or answers the start of an emptied
+ * context, so the emptying is on record even when nothing was given. Records only while the hook
+ * still answers with it, names when the context was last emptied, keeps
+ * each loaded rule file's text where a later change can show it, and keeps the delivery to observe,
+ * a held call's as well, since the provider gives the model the reason (ADR-0900). It is left to
+ * observe before the event is written, and a failure to leave it holds back neither the event nor
+ * the answer. Text given for this call is looked for where the call is recorded; text an earlier
+ * hook gave is looked for in the session's transcript. A recorded delivery carries the memory
  * selection time the meter holds since the hook's previous recorded delivery (ADR-0726).
  */
 export function knowledgeDeliveryRecorder(
   storage: KnowledgeStoreStorage,
   rules: DeliverableKnowledgeRules,
   input: {
+    evidenceRoot: string;
     provider: TerminalIntegrationProvider;
     providerSessionId: string;
     occasion: string;
     agentId: string | null;
     now: Date;
     transcriptPath?: string;
+    /** Absent when the hook answers no call, or its provider does not tell which call a result is. */
+    observedCall?: ObservedKnowledgeCall;
   },
   /** Whether the hook still answers; a delivery it no longer gives never reaches the model. */
   answering: () => boolean,
   meter?: MemorySelectionMeter,
 ): (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession> {
   const turnDigest = sha256(`${input.providerSessionId}\0${input.occasion}`);
-  const transcriptOffset =
+  // Where the text this hook gives is recorded, and how long that transcript is before it answers.
+  const given: ObservedKnowledgeCall | null =
     input.transcriptPath === undefined
-      ? Promise.resolve(null)
-      : lstat(input.transcriptPath).then(
+      ? null
+      : (input.observedCall ?? { toolUseId: null, transcriptPath: input.transcriptPath });
+  const givenOffset =
+    given === null
+      ? Promise.resolve(0)
+      : lstat(given.transcriptPath).then(
           (stats) => stats.size,
           () => 0,
         );
   return async ({ session, observedMemory = [], transcriptOffset: at, observe, ...delivery }) => {
-    if (
-      !answering() ||
-      (delivery.selectedRuleIds.length === 0 &&
-        (delivery.memory?.selectedMemoryIds.length ?? 0) === 0)
-    )
+    const { contextStartedAt } = session;
+    const selected =
+      delivery.selectedRuleIds.length + (delivery.memory?.selectedMemoryIds.length ?? 0) > 0;
+    const formsAlone =
+      (delivery.ruleForms?.length ?? 0) > 0 || contextStartedAt === input.now.toISOString();
+    if (!answering() || !(selected || (formsAlone && ruleDeliveryFormWritable(storage))))
       return session;
     await retainDeliveredRuleTexts(storage, rules, delivery.loadedRuleIds).catch(() => undefined);
     const memorySelection = meter?.take();
-    if (knowledgeStoreWritable(storage))
-      recordKnowledgeDelivery(
-        storage,
+    if (!knowledgeStoreWritable(storage)) return session;
+    // Only a hook that knows the transcript keeps a delivery to observe, whoever gave the text.
+    if (given !== null && observe !== false) {
+      const { toolUseId, transcriptPath } =
+        at === undefined ? given : { toolUseId: null, transcriptPath: input.transcriptPath! };
+      await leaveForObservation(
+        input.evidenceRoot,
         {
-          ...delivery,
-          ...(memorySelection === undefined ? {} : { memorySelection }),
-          sessionDigest: sha256(input.providerSessionId),
-          agentId: input.agentId,
-          adapter: input.provider,
+          provider: input.provider,
+          providerSessionId: input.providerSessionId,
+          transcriptPath,
+        },
+        {
           turnDigest,
           version: rules.version,
+          deliveredAt: input.now.toISOString(),
+          transcriptOffset: at ?? (await givenOffset),
+          ...(toolUseId === null ? {} : { toolUseId }),
+          rules: rules.rules
+            .filter((rule) => delivery.loadedRuleIds.includes(rule.ruleId))
+            .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
+          ...(observedMemory.length === 0 ? {} : { memory: observedMemory }),
         },
         input.now,
       );
-    // Only a hook that knows the transcript queues an observation, whoever gave the text.
-    const offset = input.transcriptPath === undefined ? null : (at ?? (await transcriptOffset));
-    if (offset === null || delivery.decision !== "context" || observe === false) return session;
-    return withPendingObservation(session, {
-      provider: input.provider,
-      providerSessionId: input.providerSessionId,
-      transcriptPath: input.transcriptPath!,
-      pending: {
+    }
+    recordKnowledgeDelivery(
+      storage,
+      {
+        ...delivery,
+        ...(memorySelection === undefined ? {} : { memorySelection }),
+        ...(contextStartedAt === undefined ? {} : { contextStartedAt }),
+        sessionDigest: sha256(input.providerSessionId),
+        agentId: input.agentId,
+        adapter: input.provider,
         turnDigest,
         version: rules.version,
-        transcriptOffset: offset,
-        rules: rules.rules
-          .filter((rule) => delivery.loadedRuleIds.includes(rule.ruleId))
-          .map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
-        ...(observedMemory.length === 0 ? {} : { memory: observedMemory }),
       },
-    });
+      input.now,
+    );
+    return session;
   };
 }
 
-/** What one call's selection records, or null when it chose no rule and no memory. */
+/**
+ * What one call's selection records, or null when it chose no rule and no memory. A session start
+ * that chose nothing still has one, since it may be where the context was emptied (ADR-0853).
+ */
 export function selectionRecord(
   call: TerminalKnowledgeCall,
   selection: ReturnType<typeof selectKnowledgeDelivery>,
@@ -133,13 +167,15 @@ export function selectionRecord(
   memoryText: string,
 ): Omit<TerminalDeliveryRecord, "session"> | null {
   const memoryChosen = (remembered?.selectedMemoryIds.length ?? 0) > 0;
-  if (selection.selectedRuleIds.length === 0 && !memoryChosen) return null;
+  if (selection.selectedRuleIds.length === 0 && !memoryChosen && call.kind !== "session_start")
+    return null;
   return {
     trigger: call.kind === "session_start" || call.kind === "prompt" ? call.kind : "tool_call",
     decision: selection.decision === "deny" ? "deny" : "context",
     selectedRuleIds: selection.selectedRuleIds,
     loadedRuleIds: selection.loadedRuleIds,
     omittedRules: selection.omittedRules,
+    ruleForms: selection.ruleForms,
     outputCharacters: selection.text.length + memoryText.length,
     observedMemory: observedMemoryOf(remembered, memory),
     ...(remembered === null || !memoryChosen

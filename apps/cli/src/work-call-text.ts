@@ -3,6 +3,7 @@
 // waited never hides that the work has moved on since.
 import {
   approvalsBeside,
+  calledByHandedWaitEnd,
   landedPushOf,
   leavingTakes,
   unapprovedWords,
@@ -62,10 +63,14 @@ function result(
   return reviews.length === 0 ? line : `${line}; ${reviews.join("; ")}`;
 }
 
-/** How the wait for the worker's background work ended, when that is what calls now (pli_cd30d7e1). */
+/**
+ * How a wait on the record ended, when that is what calls now (pli_cd30d7e1), or when the worker
+ * handed it and a later change calls before its end was told (pli_ef4d5cad).
+ */
 function waitEnded(ledger: WorkLedger, record: WorkRecord): WorkWait | null {
   const wait = ledger.waits.get(record.itemId);
-  return wait !== undefined && wait.endedAt === record.revision ? wait : null;
+  if (wait === undefined) return null;
+  return wait.endedAt === record.revision || calledByHandedWaitEnd(ledger, record) ? wait : null;
 }
 
 /** Why the record calls now, in one line for the agent that reads it. */

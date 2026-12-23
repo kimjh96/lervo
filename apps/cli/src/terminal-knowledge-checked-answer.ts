@@ -18,6 +18,7 @@ import {
   LOCAL_KNOWLEDGE_VERSION_VERIFICATION,
   type KnowledgeGateAction,
 } from "./knowledge-action-gate.js";
+import type { ObservedKnowledgeCall } from "./terminal-knowledge-delivery-record.js";
 import { providerCheckId } from "./knowledge-late-check.js";
 import { recordUncheckedActions } from "./terminal-knowledge-enforcement.js";
 import { countUncheckedWrites } from "./terminal-turn-rules-record.js";
@@ -28,6 +29,24 @@ import type { SessionAgent } from "./session-agent.js";
 import { repositoryWideAnswerCharacters } from "./terminal-knowledge-reading.js";
 import type { everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 import { sendBackWithinHook } from "./rule-send-back-delivery.js";
+
+/**
+ * Where the observer finds what this answer gives (ADR-0900). A subagent whose transcript the
+ * provider does not name keeps the session's, where its call never shows, so it ends unknown.
+ */
+function observedCallOf(
+  { toolUseId, subagentId }: ParsedPreToolUseInput,
+  transcriptPath: string,
+  reading: KnowledgeDeliveryReading,
+): ObservedKnowledgeCall {
+  return {
+    toolUseId: reading.answeredCalls === undefined ? null : toolUseId,
+    transcriptPath:
+      (subagentId === undefined
+        ? null
+        : reading.subagentTranscript?.(transcriptPath, subagentId)) ?? transcriptPath,
+  };
+}
 
 /**
  * The part of a call's answer its deadline bounds: what the session's words were sent back for,
@@ -43,7 +62,7 @@ export async function checkedKnowledgeAnswer({
   budgetMs,
   reading,
   ending,
-  call: { calls, namedPaths, home },
+  call: { calls, classified, namedPaths, home },
 }: {
   input: ParsedPreToolUseInput;
   provider: TerminalIntegrationProvider;
@@ -54,9 +73,10 @@ export async function checkedKnowledgeAnswer({
   reading: KnowledgeDeliveryReading;
   /** The rules for every reply that end the answer, read beside the check. */
   ending: ReturnType<typeof everyReplyEndingAt>;
-  /** The call's actions, the paths its fields name (null when unread), and the home they resolve against. */
+  /** The call's actions, whether its reading could tell them, the paths its fields name (null when unread), and the home they resolve against. */
   call: {
     calls: readonly TerminalKnowledgeCall[];
+    classified: boolean;
     namedPaths: readonly string[] | null;
     home: string;
   };
@@ -122,12 +142,14 @@ export async function checkedKnowledgeAnswer({
       // ADR-0728: the endings' room comes out of the answer first, so they are never what a
       // provider's limit cuts.
       repositoryWideCharacterLimit: repositoryWideAnswerCharacters(
-        reading.contextCharacterLimit - ((await ending)?.length ?? 0),
+        reading.contextCharacterLimit - ((await ending)?.text.length ?? 0),
       ),
       // ADR-0823: a denial is this answer whole, ended by the rules for every reply.
       wholeCharacterLimit:
-        reading.contextCharacterLimit - ((await ending)?.length ?? 0) - "\n\n".length,
+        reading.contextCharacterLimit - ((await ending)?.text.length ?? 0) - "\n\n".length,
       answerCharacterLimit: reading.contextCharacterLimit,
+      // ADR-0853: the record of this answer names the rules that end it and what its calls do.
+      toolAnswer: { ending: await ending, classified: classified && calls.length > 0 },
       occasion,
       agentId: lookup.status === "agent" ? lookup.agent.agentId : null,
       // ADR-0726: a tool hook chooses memory alone in its process, so its clocks time only that.
@@ -136,7 +158,10 @@ export async function checkedKnowledgeAnswer({
       now,
       ...(input.transcriptPath === undefined || reading.modelContexts === undefined
         ? {}
-        : { transcriptPath: input.transcriptPath }),
+        : {
+            transcriptPath: input.transcriptPath,
+            observedCall: observedCallOf(input, input.transcriptPath, reading),
+          }),
       session: (current) =>
         current.preToolHookObservedAt === null
           ? { ...current, preToolHookObservedAt: now.toISOString() }

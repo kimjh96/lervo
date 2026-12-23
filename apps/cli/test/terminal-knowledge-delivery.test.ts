@@ -13,6 +13,8 @@ import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js"
 import { knowledgeDeliveryStateDirectory } from "../src/terminal-knowledge-session.js";
 import { promptKnowledge } from "../src/terminal-session-knowledge.js";
 import {
+  afterFixtureCommit,
+  commitFile,
   deliveries,
   io,
   pathRule,
@@ -231,20 +233,58 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect((await edit()).hookSpecificOutput?.permissionDecision).not.toBe("deny");
   });
 
-  it("holds a write through a program Lervo does not model until its rules for editing arrive (ADR-0860)", async () => {
+  it("runs a command that may write at once, and holds the commit of what it wrote until the rules for editing arrive (ADR-0886)", async () => {
     const root = await repository();
     const editRule = `rule_${"9".repeat(24)}`;
     await writeFile(
       resolve(root, `docs/instructions/generated/${editRule}.md`),
-      `---\nlervo:\n  durableInstruction:\n    ruleId: ${editRule}\n    scope:\n      paths: [apps/**]\n      actions: [edit]\n---\n\n# Edit rule\n\nRun the touched tests.\n`,
+      `---\nlervo:\n  durableInstruction:\n    ruleId: ${editRule}\n    scope:\n      actions: [edit]\n---\n\n# Edit rule\n\nRun the touched tests.\n`,
     );
-    const command = () => tool(root, "Bash", { command: `python3 -c "open('apps/a.ts', 'w')"` });
-    const denied = (await command()).hookSpecificOutput;
-    expect(denied?.permissionDecision).toBe("deny");
-    expect(denied?.permissionDecisionReason).toContain("Run the touched tests.");
-    // The path rule that names no action comes with a read of its paths, not with a possible write.
-    expect(denied?.permissionDecisionReason).not.toContain("Split CLI modules by responsibility.");
-    expect((await command()).hookSpecificOutput?.permissionDecision).not.toBe("deny");
+    const ran = (await tool(root, "Bash", { command: "python3 build.py" })).hookSpecificOutput;
+    expect(ran?.permissionDecision).not.toBe("deny");
+    expect(ran?.additionalContext ?? "").not.toContain("Run the touched tests.");
+    await writeFile(resolve(root, "apps/a.ts"), "export const a = 1;\n");
+
+    const reasons: string[] = [];
+    let answer = (await tool(root, "Bash", { command: "git commit -am 'feat: x'" }))
+      .hookSpecificOutput;
+    while (answer?.permissionDecision === "deny" && reasons.length < 5) {
+      reasons.push(answer.permissionDecisionReason ?? "");
+      answer = (await tool(root, "Bash", { command: "git commit -am 'feat: x'" }))
+        .hookSpecificOutput;
+    }
+    expect(answer?.permissionDecision).not.toBe("deny");
+    expect(reasons.join("\n")).toContain("Run the touched tests.");
+    // The changed file's path rule arrives before the commit too.
+    expect(reasons.join("\n")).toContain("Split CLI modules by responsibility.");
+  });
+
+  it("brings the rules for a file one command wrote and committed with the next call (Nari, pli_962feadd)", async () => {
+    const root = await repository(23);
+    await sessionStart(root, "startup");
+    await afterFixtureCommit();
+    const command =
+      "python3 -c \"open('apps/n.ts','w').write('x')\" && git add -A && git commit -qm x";
+    const both = async () => (await tool(root, "Bash", { command })).hookSpecificOutput;
+    expect((await both())?.permissionDecisionReason).toContain("Use Conventional Commits.");
+    expect((await both())?.permissionDecision).not.toBe("deny");
+    await commitFile(root, "apps/n.ts", "x");
+
+    const next = (await tool(root, "Bash", { command: "git status" })).hookSpecificOutput;
+    expect(next?.permissionDecision).not.toBe("deny");
+    expect(next?.additionalContext).toContain("apps/n.ts");
+    expect(next?.additionalContext).toContain("Split CLI modules by responsibility.");
+  });
+
+  it("holds nothing for output kept outside the checkout, and still holds a write inside it (ADR-0886)", async () => {
+    const root = await repository();
+    const outside = (await tool(root, "Bash", { command: "cat README.md > /tmp/lervo-out.txt" }))
+      .hookSpecificOutput;
+    expect(outside?.permissionDecision).not.toBe("deny");
+    const inside = (await tool(root, "Bash", { command: "cat README.md > apps/b.ts" }))
+      .hookSpecificOutput;
+    expect(inside?.permissionDecision).toBe("deny");
+    expect(inside?.permissionDecisionReason).toContain("Split CLI modules by responsibility.");
   });
 
   it("leaves a later call's rules to the repeat once a call of the command is denied (ADR-0823)", async () => {

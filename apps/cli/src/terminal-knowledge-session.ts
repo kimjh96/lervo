@@ -36,11 +36,6 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
   /** Repository-relative paths this turn's tool calls wrote, newest last; emptied at each prompt. */
   writtenPaths?: string[];
   /**
-   * Deliveries whose arrival in the model's context is not yet checked, newest last, and where to
-   * check: the provider transcript, read from the size it had when the delivery was made.
-   */
-  observation?: TerminalKnowledgeObservation;
-  /**
    * How often each delivered item went again because its observation did not find it in the
    * transcript, keyed `<item>@<content hash>`, so one that never shows is not sent forever.
    */
@@ -50,6 +45,31 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    * kept beside. With `delivered`, the base of the session's next write on the item (ADR-0726).
    */
   memoryShown?: Record<string, string>;
+  /**
+   * The digest of the forms the rules for every reply were last recorded to end this session's
+   * tool answers in, so an answer that ends the same way is not recorded again (ADR-0853);
+   * forgotten at each prompt and session start.
+   */
+  everyReplyRecorded?: string;
+  /**
+   * When the provider's context was last emptied, as `emptiedKnowledgeSession` saw it. Every
+   * delivery record names it, so an emptying whose own record was lost is still known (ADR-0853).
+   */
+  contextStartedAt?: string;
+  /**
+   * Set while a command that ran may have written files no look at the checkout accounted for yet
+   * (ADR-0886); ended by the look that does, or with the turn.
+   */
+  unprovenWrites?: UnprovenWrites;
+}
+
+export interface UnprovenWrites {
+  /** When the first such command was about to run; what it wrote was written after it. */
+  since: string;
+  /** When the last look for them failed. */
+  lookedAt?: string;
+  /** Set when such a command also commits, so the next call looks whatever rules are awaited. */
+  committed?: true;
 }
 
 export interface KnowledgeSessionBaseline {
@@ -59,27 +79,6 @@ export interface KnowledgeSessionBaseline {
 
 /** Paths a turn's writes are remembered for; older ones are left out of a change's candidates. */
 export const MAXIMUM_WRITTEN_PATHS = 64;
-
-export interface PendingKnowledgeObservation {
-  turnDigest: string;
-  version: number;
-  /** The transcript size when the hook answered; the delivered context is written after it. */
-  transcriptOffset: number;
-  /** Each loaded rule and the content hash of the text delivered. */
-  rules: { ruleId: string; contentHash: string }[];
-  /** Each loaded memory entry, its content hash, and whether its subject or text went (ADR-0693). */
-  memory?: { itemId: string; contentHash: string; form: "subject" | "text" }[];
-}
-
-export interface TerminalKnowledgeObservation {
-  provider: TerminalIntegrationProvider;
-  providerSessionId: string;
-  transcriptPath: string;
-  pending: PendingKnowledgeObservation[];
-}
-
-/** Deliveries waiting to be observed per session; older ones are left unknown. */
-export const MAXIMUM_PENDING_OBSERVATIONS = 16;
 
 const SEGMENTS = [".lervo", "state", "terminal-integration", "knowledge-delivery"] as const;
 /**
@@ -97,6 +96,19 @@ export const EMPTY_TERMINAL_KNOWLEDGE_SESSION: TerminalKnowledgeSession = {
   ...EMPTY_KNOWLEDGE_DELIVERY_SESSION,
   preToolHookObservedAt: null,
 };
+
+/** The state after the provider emptied its context at `now`: nothing delivered is still held. */
+export function emptiedKnowledgeSession(
+  session: TerminalKnowledgeSession,
+  now: Date,
+): TerminalKnowledgeSession {
+  const { everyReplyRecorded: _forgotten, ...kept } = session;
+  return {
+    ...kept,
+    ...EMPTY_KNOWLEDGE_DELIVERY_SESSION,
+    contextStartedAt: now.toISOString(),
+  };
+}
 
 /** The 32 hex digits that name one provider session's host-private files. */
 export function knowledgeSessionKey(
@@ -159,11 +171,32 @@ function redeliveredField(value: unknown): { redelivered?: Record<string, number
   return entries.length === 0 ? {} : { redelivered: Object.fromEntries(entries) };
 }
 
+const isTime = (value: unknown): value is string =>
+  typeof value === "string" && !Number.isNaN(Date.parse(value));
+
+function unprovenWritesField(value: unknown): { unprovenWrites?: UnprovenWrites } {
+  const unproven = value as Partial<UnprovenWrites> | null | undefined;
+  if (typeof unproven !== "object" || unproven === null || !isTime(unproven.since)) return {};
+  return {
+    unprovenWrites: {
+      since: unproven.since,
+      ...(isTime(unproven.lookedAt) ? { lookedAt: unproven.lookedAt } : {}),
+      ...(unproven.committed === true ? { committed: true as const } : {}),
+    },
+  };
+}
+
 function enforcementFields(
   parsed: Record<string, unknown>,
 ): Pick<
   TerminalKnowledgeSession,
-  "baseline" | "changeToldDigest" | "replayFailureTold" | "writtenPaths"
+  | "baseline"
+  | "changeToldDigest"
+  | "contextStartedAt"
+  | "everyReplyRecorded"
+  | "replayFailureTold"
+  | "unprovenWrites"
+  | "writtenPaths"
 > {
   const baseline = parsed.baseline as Partial<KnowledgeSessionBaseline> | null | undefined;
   const writtenPaths = Array.isArray(parsed.writtenPaths)
@@ -183,74 +216,16 @@ function enforcementFields(
     ...(typeof parsed.changeToldDigest === "string"
       ? { changeToldDigest: parsed.changeToldDigest }
       : {}),
+    ...(isTime(parsed.contextStartedAt) ? { contextStartedAt: parsed.contextStartedAt } : {}),
+    ...(typeof parsed.everyReplyRecorded === "string"
+      ? { everyReplyRecorded: parsed.everyReplyRecorded }
+      : {}),
     ...(typeof parsed.replayFailureTold === "string"
       ? { replayFailureTold: parsed.replayFailureTold }
       : {}),
+    ...unprovenWritesField(parsed.unprovenWrites),
     ...(writtenPaths.length > 0 ? { writtenPaths } : {}),
   };
-}
-
-function observationField(value: unknown): { observation?: TerminalKnowledgeObservation } {
-  const observation = value as Partial<TerminalKnowledgeObservation> | null;
-  if (
-    typeof observation !== "object" ||
-    observation === null ||
-    (observation.provider !== "claude" && observation.provider !== "codex") ||
-    typeof observation.providerSessionId !== "string" ||
-    typeof observation.transcriptPath !== "string" ||
-    !Array.isArray(observation.pending)
-  )
-    return {};
-  const pending = observation.pending.filter(
-    (entry): entry is PendingKnowledgeObservation =>
-      typeof entry?.turnDigest === "string" &&
-      Number.isSafeInteger(entry.version) &&
-      Number.isSafeInteger(entry.transcriptOffset) &&
-      Array.isArray(entry.rules) &&
-      entry.rules.every(
-        (rule) => typeof rule?.ruleId === "string" && typeof rule.contentHash === "string",
-      ) &&
-      (entry.memory === undefined ||
-        (Array.isArray(entry.memory) &&
-          entry.memory.every(
-            (item) =>
-              typeof item?.itemId === "string" &&
-              typeof item.contentHash === "string" &&
-              (item.form === "subject" || item.form === "text"),
-          ))),
-  );
-  return {
-    observation: {
-      provider: observation.provider,
-      providerSessionId: observation.providerSessionId,
-      transcriptPath: observation.transcriptPath,
-      pending: pending.slice(-MAXIMUM_PENDING_OBSERVATIONS),
-    },
-  };
-}
-
-/** Every session with deliveries still to observe, for the observer that runs after a turn. */
-export async function listPendingKnowledgeObservations(
-  root: string,
-): Promise<TerminalKnowledgeObservation[]> {
-  const directory = await knowledgeDeliveryStateDirectory(root, false);
-  if (directory === null) return [];
-  const found: TerminalKnowledgeObservation[] = [];
-  for (const name of await readdir(directory)) {
-    if (!/^[a-f0-9]{32}\.json$/u.test(name)) continue;
-    const stats = await lstat(resolve(directory, name)).catch(() => null);
-    if (stats === null || !stats.isFile() || stats.size > MAXIMUM_BYTES) continue;
-    try {
-      const { observation } = observationField(
-        (JSON.parse(await readFile(resolve(directory, name), "utf8")) as Record<string, unknown>)
-          .observation,
-      );
-      if (observation !== undefined && observation.pending.length > 0) found.push(observation);
-    } catch {
-      continue;
-    }
-  }
-  return found;
 }
 
 /** The session's state; a session never seen, or one whose file is unreadable, received nothing. */
@@ -278,7 +253,6 @@ export async function readTerminalKnowledgeSession(
       preToolHookObservedAt:
         typeof parsed.preToolHookObservedAt === "string" ? parsed.preToolHookObservedAt : null,
       ...enforcementFields(parsed),
-      ...observationField(parsed.observation),
       ...redeliveredField(parsed.redelivered),
       ...memoryShownField(parsed.memoryShown),
     };
@@ -320,43 +294,4 @@ export async function writeTerminalKnowledgeSession(
   const stored = { ...session, deliveredSetRevision: DELIVERED_SET_REVISION };
   await replaceFile(path, `${JSON.stringify(stored)}\n`, { mode: 0o600, syncDirectory: false });
   await prune(directory, path.slice(directory.length + 1));
-}
-
-/** Adds a delivery to observe; one that loaded no rule and no memory has nothing to observe. */
-export function withPendingObservation(
-  session: TerminalKnowledgeSession,
-  input: {
-    provider: TerminalIntegrationProvider;
-    providerSessionId: string;
-    transcriptPath: string;
-    pending: PendingKnowledgeObservation;
-  },
-): TerminalKnowledgeSession {
-  if (input.pending.rules.length === 0 && (input.pending.memory?.length ?? 0) === 0) return session;
-  const earlier =
-    session.observation?.transcriptPath === input.transcriptPath ? session.observation.pending : [];
-  // The calls of one tool call share its turn digest and transcript position: one delivery.
-  const last = earlier.at(-1);
-  const merged =
-    last !== undefined &&
-    last.turnDigest === input.pending.turnDigest &&
-    last.transcriptOffset === input.pending.transcriptOffset
-      ? [
-          ...earlier.slice(0, -1),
-          {
-            ...last,
-            rules: [...last.rules, ...input.pending.rules],
-            memory: [...(last.memory ?? []), ...(input.pending.memory ?? [])],
-          },
-        ]
-      : [...earlier, input.pending];
-  return {
-    ...session,
-    observation: {
-      provider: input.provider,
-      providerSessionId: input.providerSessionId,
-      transcriptPath: input.transcriptPath,
-      pending: merged.slice(-MAXIMUM_PENDING_OBSERVATIONS),
-    },
-  };
 }

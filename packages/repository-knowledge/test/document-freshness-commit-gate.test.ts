@@ -7,7 +7,10 @@ import { checkDocumentFreshnessAtCommit } from "../src/document-freshness-commit
 import { documentFreshnessCommitSuspicions } from "../src/document-freshness-commit-gate.js";
 import { confirmDocumentFreshnessSuspicion } from "../src/document-freshness-confirmation.js";
 import { defaultDocumentFreshnessPolicy } from "../src/document-freshness-contract.js";
-import { documentFreshnessKind } from "../src/document-freshness-kind.js";
+import {
+  documentFreshnessCheckoutDigest,
+  documentFreshnessKind,
+} from "../src/document-freshness-kind.js";
 import { documentFreshnessNotice } from "../src/document-freshness-notice.js";
 import { suspicionSettled } from "../src/document-freshness-queued-findings.js";
 import {
@@ -17,9 +20,9 @@ import {
 } from "../src/document-freshness-suspicion-queue.js";
 import {
   readDocumentFreshnessSuspicionSets,
-  readDocumentFreshnessUncheckedChanges,
   updateDocumentFreshnessSuspicionSets,
 } from "../src/document-freshness-suspicion-store.js";
+import { readDocumentFreshnessUncheckedChanges } from "../src/document-freshness-unchecked-store.js";
 import type { DocumentFreshnessSuspicion } from "../src/document-freshness-suspicion.js";
 import { RELATION_WEB_STATE_PATH, writeRelationWebStore } from "../src/relation-web-store.js";
 import { buildRelationWeb } from "../src/relation-web.js";
@@ -207,6 +210,71 @@ describe("ADR-0716 commit check", () => {
     expect(
       (await readDocumentFreshnessUncheckedChanges(root)).map((item) => item.reasonCode),
     ).toEqual(["relation_web_missing", "deadline_exceeded"]);
+  });
+
+  it("names the step that ran past the bound, and the checkout", async () => {
+    const root = await checkout();
+    await storeWeb(root);
+    // The clock is read once at the start and once after each step.
+    const steps = ["relation_web", "policy", "judgment", "suspicion_sets"];
+    for (const [index] of steps.entries()) {
+      let reads = 0;
+      expect(
+        await checkDocumentFreshnessAtCommit({
+          root,
+          stagedPaths: ["packages/hub/src/server.ts"],
+          startRevision: "a".repeat(40),
+          now: new Date(now.getTime() + index),
+          clock: () => (reads++ > index ? 600 : 0),
+        }),
+      ).toMatchObject({ status: "unchecked", reasonCode: "deadline_exceeded" });
+      // Each step leaves its own record: the same paths from the same start replace the one before.
+      const [missed] = await readDocumentFreshnessUncheckedChanges(root);
+      expect(missed).toMatchObject({
+        failedStep: steps[index],
+        checkoutDigest: documentFreshnessCheckoutDigest(root),
+      });
+    }
+    for (const callerStep of [undefined, "staged_paths"] as const) {
+      await checkDocumentFreshnessAtCommit({
+        root,
+        stagedPaths: null,
+        now,
+        deadlineMs: 0,
+        ...(callerStep === undefined ? {} : { callerStep }),
+      });
+      expect((await readDocumentFreshnessUncheckedChanges(root)).at(-1)?.failedStep).toBe(
+        callerStep ?? "before_check",
+      );
+    }
+    expect(await readDocumentFreshnessSuspicionSets(root)).toEqual([]);
+  });
+
+  it("checks a commit that changes no path without reading a web", async () => {
+    // No web is stored, so a check that read one would report relation_web_missing.
+    const root = await checkout();
+    expect(await checkDocumentFreshnessAtCommit({ root, stagedPaths: [], now })).toEqual({
+      status: "checked",
+      suspicionSetId: null,
+      notice: null,
+    });
+    expect(await readDocumentFreshnessUncheckedChanges(root)).toEqual([]);
+  });
+
+  it("reads no stored set when the commit makes nothing suspect", async () => {
+    const root = await checkout();
+    await storeWeb(root);
+    // Four reads of the clock reach the judgment; the bound passes at the fifth, after the sets.
+    let reads = 0;
+    expect(
+      await checkDocumentFreshnessAtCommit({
+        root,
+        stagedPaths: ["packages/other/src/new.ts"],
+        now,
+        clock: () => (reads++ > 3 ? 600 : 0),
+      }),
+    ).toEqual({ status: "checked", suspicionSetId: null, notice: null });
+    expect(reads).toBe(4);
   });
 
   it("records a caller with no time left as past the bound before reading anything", async () => {

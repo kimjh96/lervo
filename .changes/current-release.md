@@ -1,14 +1,15 @@
-<!-- lervo-release package="@lervo/cli" version="0.105.4" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.105.6" schema="1" -->
 
 ## What's changed
 
-- A failed repository health refresh is logged as itself instead of as failed knowledge convergence
-- A keep of the work ledger fold through a read-only handle no longer opens the fold's rows once more each time.
-- Health and the back-link planner now share one definition of an amendment that is not linked back, so the count reaches zero when every line is written and reads unknown when the relation web cannot refresh.
-- Health keeps Find and the longest stop measured on a busy repository: stage records fold into the stops still open and those that closed in the last eight days, per-turn activity is read back only to that window, and each part is judged complete on its own.
-- Keep the reason a review sent work back as its author's lesson, on the files it is about, and bring it first at the next edit of those files.
-- Keep the worktrees of open conversations when the launch-record file does not read or holds records another version wrote: such records are set aside or kept, never written over.
-- Look at every folder of a conversation before the owner's removal takes the first, say what went when it stops later, and name folders Lervo leaves
-- Refuse to read a repository with a damaged HEAD or ref as one without commits
-- Repository health keeps the recorded convergence measure while the knowledge resident only moves between idle, running and busy, so queued normalization work stays visible while the resident works on it; a stop or a recovery since the projection still reads as unknown.
-- When an agent receives the answer to a question another agent asked, the message now names that question.
+- A commit is checked for the documents it affects without waiting for another process that writes the Lervo store, and finding a checkout no longer rereads every removed conversation workspace.
+- A commit's document check reads only the part of the relation web its paths touch, names the step that ran out of time, and clears a commit's miss once the turn end covers it.
+- A shell command that only reads is no longer held for the rules for editing. Lervo reads from the checkout which files a command wrote, brings the rules for them afterwards, and holds a commit until they have arrived.
+- Answer attention.read with what only a person can solve, so the application can show it
+- Before an automatic rollback, the host follower asks the previous CLI whether it reads every repository; if not, the failed release stays active and the status names the repositories and the next step.
+- Check document freshness for a turn that moves to another worktree, in the checkout it began in and the one it ends in, instead of recording the turn as unchecked.
+- Creating or claiming an assignment waits up to 3 seconds for a workforce lock another writer holds, instead of ending workforce_busy after eight quick tries.
+- Keep an answer Git or another process already gave when Lervo was blocked past that call's time limit, instead of reading it as empty
+- Keep the record of a commit Lervo could not check when one command switches branches and commits, in repositories without Lervo's commit hook.
+- Repository health no longer reports a lasting freshness gap for commit and turn-end document checks missed more than a day ago; it still counts them, keeps the gap for ranges no later check covers, and says when the last resident check could not finish
+- When an agent makes a work record wait for another record after a time or program wait it handed Lervo has ended, Lervo no longer calls the agent for the old end.

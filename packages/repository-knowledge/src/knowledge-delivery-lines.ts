@@ -11,23 +11,45 @@ export function titleLine(rule: KnowledgeRuleProfile): string {
   return `- ${rule.title} (${state}) · ${showCommand(rule.ruleId)}`;
 }
 
-export function omittedLine(ruleIds: readonly string[], room: number): string {
-  if (ruleIds.length === 0) return "";
+/** The line for rules left out for space, and how many of them, from the first, it names by ID. */
+export function omittedLine(
+  ruleIds: readonly string[],
+  room: number,
+): { text: string; named: number } {
+  if (ruleIds.length === 0) return { text: "", named: 0 };
   const head =
     "Also applies, not shown for space; read each with `lervo knowledge rules show <rule-id>`: ";
   let listed = ruleIds.length;
   for (; listed > 0; listed -= 1) {
     const rest = ruleIds.length - listed;
     const line = `${head}${ruleIds.slice(0, listed).join(", ")}${rest > 0 ? `, +${rest} more` : ""}.`;
-    if (line.length <= room) return line;
+    if (line.length <= room) return { text: line, named: listed };
   }
-  return `${head}+${ruleIds.length} more (\`lervo knowledge rules\`).`;
+  return { text: `${head}+${ruleIds.length} more (\`lervo knowledge rules\`).`, named: 0 };
 }
 
 /** Says how many more rules the call selects, without naming them in place of their text. */
 export function actionDeferredLine(count: number): string {
   const rules = count === 1 ? "rule this call selects comes" : "rules this call selects come";
   return `${count} more owner ${rules} in full when you repeat it; the call runs once you hold them all.`;
+}
+
+/** Files a line about earlier writes names; the rest are counted. */
+const NAMED_WRITTEN_PATHS = 3;
+
+/** Says why rules for editing arrive after the files were written, and what to do (ADR-0886). */
+export function writtenFilesLine(paths: readonly string[]): string {
+  if (paths.length === 0)
+    return "Lervo could not see which files your earlier commands wrote. If they edited any, check those files against these rules and correct what breaks one.";
+  const rest = paths.length - NAMED_WRITTEN_PATHS;
+  const named = paths.slice(0, NAMED_WRITTEN_PATHS).join(", ");
+  return `These rules cover files an earlier command wrote (${named}${rest > 0 ? `, +${rest} more` : ""}). Check those files against them and correct what breaks one.`;
+}
+
+/** Says how many more rules for written files are still to come, without holding the call. */
+export function writtenDeferredLine(count: number): string {
+  const rules = count === 1 ? "rule for editing files comes" : "rules for editing files come";
+  return `${count} more owner ${rules} in full with your next tool call.`;
 }
 
 export function deferredLine(count: number): string {

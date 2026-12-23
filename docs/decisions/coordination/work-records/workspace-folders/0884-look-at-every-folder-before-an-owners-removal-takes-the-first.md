@@ -32,7 +32,7 @@ A review of pull request #2014 reproduced both.
 
 - A removal with members takes one more look at each worktree.
 - A folder whose name and branch both changed is not found, so it is not named.
-- The close of a finished conversation returns `leftWorktrees` too, but its report does not list them. The ADE does not show them yet.
+- The close of a finished conversation returns `leftWorktrees` too, but its report does not list them. The ADE names them under the start card after any removal, until the person dismisses them. When it cannot read them, it says that this is unknown.
 - `workspace.left` finds a removed workspace while its launch records are kept. After that it fails with `workspace_not_found`, and what was left is unknown.
 - A conversation whose repository folder is gone or unreadable cannot be removed until Git reads it again.
 - A member's record that left before this change left no mark, so its folder is still not named.

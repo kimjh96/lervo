@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b381745cb1abf3dc1ca0ba10"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A slow Git in one repository's background knowledge check no longer holds up the other repositories the knowledge host serves: the change fence and discovery wait for Git without stopping the process."

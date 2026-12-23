@@ -6,10 +6,12 @@ import type { KnowledgeWorkerCycleInput } from "./worker-cycle-contract.js";
  */
 export function workerCycleBoundaries(input: KnowledgeWorkerCycleInput) {
   const at =
-    (question: () => Promise<boolean>): (() => Promise<boolean>) =>
-    () => {
+    <Asked extends unknown[]>(
+      question: (...asked: Asked) => Promise<boolean>,
+    ): ((...asked: Asked) => Promise<boolean>) =>
+    (...asked) => {
       input.onBoundary?.();
-      return question();
+      return question(...asked);
     };
   return {
     at,

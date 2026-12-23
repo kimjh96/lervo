@@ -145,6 +145,27 @@ describe("agent memory delivery (ADR-0693)", () => {
       expect(again[0]?.itemId).toBe(stored(1).itemId);
     });
 
+    it("comes before a check that failed on the file, which comes before the rest (ADR-0896)", () => {
+      const check = stored(20, {
+        kind: "feedback",
+        subject: "failed-check/0123456789abcdef",
+        text: 'Check "Test" failed.',
+        scope,
+        source,
+        recordedAt: "2026-12-09T10:00:00.000Z",
+      });
+      const select = (path: string) =>
+        selectAgentMemoryForAction({
+          entries: [stored(1, { scope }), check, sentBack(10, "b", 1)],
+          states: none,
+          trigger: { kind: "write", paths: [path] },
+          delivered: {},
+          characterLimit: 2_000,
+        }).loadedMemory.map(({ itemId }) => itemId);
+      expect(select(file)).toEqual([10, 20, 1].map((index) => stored(index).itemId));
+      expect(select("apps/other.ts")).toEqual([]);
+    });
+
     it("is named at a start only when the session's work touches its files", () => {
       const start = (relevantPaths: string[]) =>
         selectAgentMemoryAtStart({

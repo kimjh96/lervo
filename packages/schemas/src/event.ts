@@ -30,6 +30,7 @@ import {
   knowledgeStoreBeforeV23,
   knowledgeStoreBeforeV24,
   knowledgeStoreBeforeV29,
+  knowledgeStoreBeforeV31,
 } from "./knowledge-store-event-versions.js";
 import { agentContextPromotedBeforeV16 } from "./agent-context-event.js";
 import {
@@ -46,6 +47,7 @@ import {
   terminalContextPreparedBeforeV27,
   terminalTurnObservedBeforeV12,
   terminalTurnObservedBeforeV28,
+  terminalTurnObservedBeforeV32,
 } from "./terminal-observation-event.js";
 import {
   executionStagesObservedBeforeV13,
@@ -323,7 +325,18 @@ export const eventTypesV29 = eventTypesV28;
  * origin, so the version gates the writers, not the envelopes.
  */
 export const eventTypesV30 = eventTypesV29;
-export const eventTypes = eventTypesV30;
+/**
+ * ADR-0853 `knowledge.delivery.recorded` names the form of every rule its answer carried, the
+ * kinds of calls it answered, and when the session's context was last emptied
+ * (`knowledgeStoreBeforeV31`); no new event type.
+ */
+export const eventTypesV31 = eventTypesV30;
+/**
+ * `terminal.turn.observed` names the knowledge store session its turn ran in and where that store
+ * stood at its prompt (`terminalTurnObservedBeforeV32`); no new event type.
+ */
+export const eventTypesV32 = eventTypesV31;
+export const eventTypes = eventTypesV32;
 
 const eventEnvelopeProperties = {
   eventId: eventIdSchema,
@@ -397,6 +410,7 @@ const eventEnvelopeInvariants = [
   terminalContextPreparedBeforeV15,
   terminalContextPreparedBeforeV27,
   terminalTurnObservedBeforeV28,
+  terminalTurnObservedBeforeV32,
   agentContextPromotedBeforeV16,
   terminalTurnObservedBeforeV17,
   knowledgeStoreBeforeV20,
@@ -405,6 +419,7 @@ const eventEnvelopeInvariants = [
   knowledgeStoreBeforeV23,
   knowledgeStoreBeforeV24,
   knowledgeStoreBeforeV29,
+  knowledgeStoreBeforeV31,
   roomMentionFailedBeforeV21,
 ] as const;
 
@@ -506,6 +521,8 @@ export const eventEnvelopeSchema = {
     { properties: { type: { enum: eventTypesV28 }, schemaVersion: { const: 28 } } },
     { properties: { type: { enum: eventTypesV29 }, schemaVersion: { const: 29 } } },
     { properties: { type: { enum: eventTypesV30 }, schemaVersion: { const: 30 } } },
+    { properties: { type: { enum: eventTypesV31 }, schemaVersion: { const: 31 } } },
+    { properties: { type: { enum: eventTypesV32 }, schemaVersion: { const: 32 } } },
   ],
 } as const;
 
@@ -623,7 +640,15 @@ export type EventEnvelopeV30 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> &
   schemaVersion: 30;
   type: (typeof eventTypesV30)[number];
 };
-export type EventEnvelope = Omit<EventEnvelopeV30, "schemaVersion"> & {
+export type EventEnvelopeV31 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 31;
+  type: (typeof eventTypesV31)[number];
+};
+export type EventEnvelopeV32 = Omit<EventEnvelopeV2, "schemaVersion" | "type"> & {
+  schemaVersion: 32;
+  type: (typeof eventTypesV32)[number];
+};
+export type EventEnvelope = Omit<EventEnvelopeV32, "schemaVersion"> & {
   schemaVersion:
     | EventEnvelopeV1["schemaVersion"]
     | EventEnvelopeV2["schemaVersion"]
@@ -654,7 +679,9 @@ export type EventEnvelope = Omit<EventEnvelopeV30, "schemaVersion"> & {
     | 27
     | 28
     | 29
-    | 30;
+    | 30
+    | 31
+    | 32;
 };
 /**
  * `T` with its `events` typed as non-empty `EventEnvelope`s, keeping every other property and any
@@ -666,4 +693,4 @@ export type WithEnvelopeEvents<T> = {
 };
 export type EventTypeV1 = (typeof eventTypesV1)[number];
 export type EventTypeV2 = (typeof eventTypesV2)[number];
-export type EventType = (typeof eventTypesV30)[number];
+export type EventType = (typeof eventTypesV32)[number];

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   EMPTY_KNOWLEDGE_DELIVERY_SESSION,
@@ -95,6 +95,35 @@ describe("delivery scope", () => {
     expect(knowledgeGlobMatch("apps/cli", "apps/cli-two/a.ts")).toBeNull();
   });
 
+  it("compiles a glob only when the text before its first wildcard can match", () => {
+    // Each tool call compares every kept memory's paths, so a compile for each one that names
+    // another folder made the call slower with every memory kept.
+    const compiled: string[] = [];
+    vi.stubGlobal(
+      "RegExp",
+      new Proxy(RegExp, {
+        construct(target, args: [string, string]) {
+          compiled.push(args[0]);
+          return new target(...args);
+        },
+      }),
+    );
+    try {
+      const path = "apps/cli/src/a.ts";
+      for (let index = 0; index < 100; index += 1) {
+        expect(knowledgeGlobMatch(`packages/kept-${index}/**`, path)).toBeNull();
+        expect(knowledgeGlobMatch(`packages/kept-${index}/a.ts`, path)).toBeNull();
+        expect(knowledgeGlobMatch(`docs/kept-${index}/`, path)).toBeNull();
+      }
+      expect(compiled).toEqual([]);
+      expect(knowledgeGlobMatch("apps/*/src/**", path)).not.toBeNull();
+      expect(knowledgeGlobMatch("**/a.ts", path)).not.toBeNull();
+      expect(compiled).toHaveLength(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("brings a rule narrowed to edit at prompts and writes, never at reads, the start, or other actions", () => {
     // The scope derivation's instructions say this of `edit`; a rule that also governs another act
     // lists that act too. A read, or a call Lervo does not classify, is not an edit (ADR-0856).
@@ -161,6 +190,22 @@ describe("delivery scope", () => {
     const wide = select([everywhere, here], possible);
     expect(wide).toMatchObject({ decision: "context", loadedRuleIds: [everywhere.ruleId] });
     expect(wide.session.deniedScopes).toEqual([]);
+  });
+
+  it("brings files already written the rules a write of them would, says why, and denies nothing (ADR-0886)", () => {
+    const written = { kind: "written", paths: ["apps/x.ts", "a", "b", "c", "d"] } as const;
+    const edit = rule("e1", "scope:\n  actions: [edit]", "E".repeat(900));
+    const here = rule("p1", "scope:\n  paths: [apps/**]", "P".repeat(900));
+    const elsewhere = rule("p2", "scope:\n  paths: [docs/**]");
+    const first = select([edit, here, elsewhere], written);
+    expect(first).toMatchObject({ decision: "context", loadedRuleIds: [here.ruleId] });
+    expect(first.text).toContain("an earlier command wrote (apps/x.ts, a, b, +2 more)");
+    expect(first.text).toContain("1 more owner rule for editing files comes in full");
+    expect(first.deferredRuleIds).toEqual([edit.ruleId]);
+    expect(first.session.deniedScopes).toEqual([]);
+    const next = select([edit, here, elsewhere], written, first.session);
+    expect(next).toMatchObject({ decision: "context", loadedRuleIds: [edit.ruleId] });
+    expect(select([edit, here, elsewhere], written, next.session).decision).toBe("none");
   });
 
   it("selects by trigger: session start takes every rule that applies to every action", () => {
@@ -491,5 +536,20 @@ describe("knowledge delivery selection", () => {
     expect(read.loadedRuleIds).toEqual(
       select(ade, { kind: "read", paths: ["apps/ade/src/app.tsx"] }).loadedRuleIds,
     );
+  });
+});
+
+describe("the form each rule of an answer arrived in (ADR-0853)", () => {
+  const long = (id: string) =>
+    rule(id, "scope:\n  paths: [apps/**]", `${"Long words. ".repeat(80)}End of ${id}.`);
+  const rules = [long("a1"), long("b1"), long("c1")];
+  const forms = (trigger: KnowledgeDeliveryTrigger) =>
+    select(rules, trigger, EMPTY_KNOWLEDGE_DELIVERY_SESSION, 1500).ruleForms.map(
+      ({ form }) => form,
+    );
+
+  it("is id for a rule a read names for space, and counted for one a write only counts", () => {
+    expect(forms({ kind: "read", paths: ["apps/a.ts"] })).toEqual(["full", "id", "id"]);
+    expect(forms({ kind: "write", paths: ["apps/a.ts"] })).toEqual(["full", "counted", "counted"]);
   });
 });

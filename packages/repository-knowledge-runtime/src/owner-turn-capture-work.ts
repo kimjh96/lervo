@@ -17,6 +17,8 @@ import {
   type KnowledgeRuleScopeCycleResult,
 } from "./knowledge-rule-scope-cycle.js";
 import { judgmentCostSection } from "./judgment-cost-section.js";
+import { scanRuleDeliveries } from "./rule-delivery-reads.js";
+import { ruleDeliverySection } from "./rule-delivery-section.js";
 import { readActionCheckRecords } from "./owner-rule-action-check-reads.js";
 import { ghOwnerRuleCiForge, recordOwnerRuleCiResults } from "./owner-rule-ci-results.js";
 import {
@@ -154,6 +156,12 @@ export async function runOwnerTurnCaptureWork(input: {
           entries,
           earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
           scan: async (window) => scanSessionUsage(input.storage, window),
+        }),
+      ruleDeliveries: (day) =>
+        ruleDeliverySection({
+          day,
+          earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
+          scan: async (window) => scanRuleDeliveries(input.storage, window),
         }),
     });
   }).catch((): OwnerTurnCaptureWorkResult["ruleReport"] => ({ status: "unavailable" }));

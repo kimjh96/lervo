@@ -96,7 +96,7 @@ it(
         .list({ limit: 1_000, types: ["repository.knowledge.stage.recorded"] })
         .filter((event) => event.payload.state !== "queued").length;
     // The upgrade starts waiting once the first convergence stage has run; until then no
-    // boundary sees it. A waiting upgrade is also a contending waiter.
+    // boundary sees it. No repository waits, so only the upgrade can end the stages.
     let upgradeWaiting = false;
     const waiting = async () => (upgradeWaiting ||= stages() > 0);
     let boundariesBeforeConvergence = 0;
@@ -106,7 +106,6 @@ it(
       provider: "claude",
       executable: f.executable,
       admissionDirectory: f.admissionDirectory,
-      shouldYield: waiting,
       yieldToUpgrade: async () => {
         if (stages() === 0) boundariesBeforeConvergence += 1;
         return waiting();
@@ -115,6 +114,35 @@ it(
     expect(boundariesBeforeConvergence).toBeGreaterThan(0);
     expect(stages()).toBe(1);
     expect(result).toEqual({ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" });
+  },
+);
+
+it(
+  "gives way before it repeats a stage when another repository waits (ADR-0901)",
+  { timeout: 120_000 },
+  async () => {
+    // No upgrade waits: only the full-cycle waiter can end the stages before their budget does.
+    // The first assessment settles the lifecycle plan and queues a second one, a new round.
+    const stagesOfOneTurn = async (repositoryWaits: boolean) => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      const stages = () =>
+        f.events
+          .list({ limit: 1_000, types: ["repository.knowledge.stage.recorded"] })
+          .filter((event) => event.payload.state !== "queued").length;
+      const result = await runAutonomousKnowledgeWorker({
+        storage: f.storage,
+        workerId: "resident",
+        provider: "claude",
+        executable: f.executable,
+        admissionDirectory: f.admissionDirectory,
+        shouldYield: async () => repositoryWaits && stages() > 0,
+      });
+      expect(result.status).toBe("processed");
+      return stages();
+    };
+    expect(await stagesOfOneTurn(false)).toBeGreaterThan(1);
+    expect(await stagesOfOneTurn(true)).toBe(1);
   },
 );
 

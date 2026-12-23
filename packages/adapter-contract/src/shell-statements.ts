@@ -287,6 +287,23 @@ function withoutRedirections(statement: readonly string[]): string[] {
   return words;
 }
 
+/**
+ * The files a statement's output redirections write, as its words name them. A descriptor, as in
+ * `2>&1` or `>&-`, is no file, and neither is a device such as `/dev/null`.
+ */
+export function shellOutputFiles(statement: readonly string[]): string[] {
+  const files: string[] = [];
+  for (let at = 0; at < statement.length; at += 1) {
+    const redirect = /^\d*(&>>|&>|>>|>\||>&|>)(.*)$/u.exec(statement[at]!);
+    if (redirect === null) continue;
+    const file = redirect[2] === "" ? statement[(at += 1)] : redirect[2];
+    if (file === undefined || file.startsWith("/dev/")) continue;
+    if (redirect[1] === ">&" && /^(?:\d+-?|-)$/u.test(file)) continue;
+    files.push(file);
+  }
+  return files;
+}
+
 /** How many of `words` are leading variable assignments. */
 function assignmentsAhead(words: readonly string[]): number {
   let first = 0;
