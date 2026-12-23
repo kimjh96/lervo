@@ -1,6 +1,7 @@
 // Moving this host's old records into work records (ADR-0700, "Moving old records"). It runs when
 // the core starts, before anything is delivered, and again at every start: what has moved is not
-// moved twice, and nothing waits while a repository that moved before is only looked at again. What could not move is said, with the reason, and the next start tries again.
+// moved twice, and nothing waits while a repository that moved before is only looked at again. What
+// could not move is said, with the reason, and the next start tries again.
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   moveOldRecords,
