@@ -26,6 +26,7 @@ We read every work record change in the `lervo` project's event store on 2026-12
 
 - Sending back takes the result off the record. A result on it was therefore given since, and no text needs to be compared.
 - The bound is `SEND_BACKS_WITHOUT_A_COMMIT` in `packages/repository-knowledge/src/work-record-answers.ts`. Lervo cannot tell whether a new finding is better than the last, so the bound is what ends a loop.
+- A problem the worker reports with a reason (`lervo work done --problem`) is also a result without a commit. It comes back up to three times too, and counts toward the same bound.
 - A new commit starts the count again, as it already did.
 
 **Everything else in rule 2 stays.** A second send-back goes up at once when no result was given since the first, or when the result names a commit that is not new. A sender whose send-back went up to the owner is still refused with `work_with_owner`.
@@ -47,4 +48,14 @@ The count is kept in `sentBack.by`, which now names a sender once for each send-
 
 - `packages/repository-knowledge/test/work-record.test.ts`: three new results go back and the fourth goes up; the same commit goes up at the second; a new commit starts the count again; each sender is counted alone.
 - `apps/cli/test/work-command.test.ts`: the same through `lervo work done` and `lervo work return`.
-- The effect in the installed product is not measured yet.
+- Installed CLI 0.105.8, on 2026-12-23: `lervo work` run as two hired agents in a scratch repository, one record for each row.
+
+  | Before each send-back, the worker gave    | Went back to the worker | Went up to the owner |
+  | ----------------------------------------- | ----------------------- | -------------------- |
+  | A new result without a commit             | first three             | fourth               |
+  | A problem with a reason, without a commit | first three             | fourth               |
+  | A result with the same commit             | first                   | second               |
+
+  After each record went up, the sender's next send-back was refused with `work_with_owner`.
+
+- Not measured: how many send-backs still go up in real work on the installed product. The trial had no live conversations, and each record had one sender with only the owner above it.
