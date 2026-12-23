@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { resolveCoordinateDataValidation } from "./repository-runtime-validation.mjs";
 import { runtimeValidatorExtension, runtimeValidatorModule } from "./runtime-validator-loading.mjs";
 
 const MEMBERS = "lervo-terminal-runtime-validator-members";
@@ -27,7 +28,8 @@ export async function terminalRuntimeValidatorMembers(repositoryRoot, outputDire
 /**
  * Replaces the complete validator map in the terminal runtime with one that requires each
  * member on first use, bound to the members' hashes. Only the schemas package's validation
- * facade is redirected; nothing else may import the generated map.
+ * facade is redirected; nothing else may import the generated map. The coordinate's branches are
+ * inside the runtime, so its own hash covers them.
  */
 export function terminalRuntimeValidationPlugin(repositoryRoot, members) {
   const validator = resolve(repositoryRoot, "packages/schemas/dist/validate.js");
@@ -44,6 +46,7 @@ export function terminalRuntimeValidationPlugin(repositoryRoot, members) {
   return {
     name: "terminal-runtime-validation-loading",
     setup(builder) {
+      resolveCoordinateDataValidation(builder, repositoryRoot);
       builder.onResolve({ filter: /^#compiled-validators$/ }, (args) =>
         args.importer === validator ? { path: map } : undefined,
       );

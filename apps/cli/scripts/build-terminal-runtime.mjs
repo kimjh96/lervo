@@ -38,6 +38,8 @@ async function escapeRegularExpressionText(path) {
 
 /** The generated map of every schema's validator, which the runtime loads per schema instead. */
 const COMPLETE_VALIDATOR_MAP = /packages\/schemas\/dist\/generated\/validators\.js$/u;
+/** The coordinate check against every version, whose cost grows with each one (ADR-0503). */
+const EVERY_VERSION_COORDINATE_CHECK = /packages\/schemas\/dist\/coordinate-data-validation\.js$/u;
 
 /**
  * Produces stable launcher bytes and a host bundle whose identity also binds native assets and
@@ -99,12 +101,16 @@ export async function buildTerminalRuntime({ repositoryRoot, cliRoot, outputDire
   });
 
   // ADR-0857: the runtime loads each schema's validator from its member, never the complete map.
-  const completeMap = Object.values(hookResult.metafile.outputs).some((output) =>
-    Object.entries(output.inputs).some(
-      ([path, input]) => input.bytesInOutput > 0 && COMPLETE_VALIDATOR_MAP.test(path),
-    ),
-  );
-  if (completeMap) throw new Error("The complete schema validator map entered the hook bundle.");
+  const bundled = (pattern) =>
+    Object.values(hookResult.metafile.outputs).some((output) =>
+      Object.entries(output.inputs).some(
+        ([path, input]) => input.bytesInOutput > 0 && pattern.test(path),
+      ),
+    );
+  if (bundled(COMPLETE_VALIDATOR_MAP))
+    throw new Error("The complete schema validator map entered the hook bundle.");
+  if (bundled(EVERY_VERSION_COORDINATE_CHECK))
+    throw new Error("The coordinate check against every version entered the hook bundle.");
 
   // ADR-0542: transcript parsing belongs to the resident, never to the hook runtime.
   const residentSkillInputs = Object.values(hookResult.metafile.outputs).flatMap((output) =>

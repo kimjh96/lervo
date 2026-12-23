@@ -32,7 +32,7 @@ The launcher is unchanged. It still hashes the runtime and its native assets on 
 
 ### The bound returns to 8 MiB
 
-`terminalHookRuntimeMaximumBytes` in `@lervo/runtime-security`, which the runtime store, the CLI build, and the release manifest all read, is 8 MiB again. The runtime is 2,443,980 bytes after this change.
+`terminalHookRuntimeMaximumBytes` in `@lervo/runtime-security`, which the runtime store, the CLI build, and the release manifest all read, is 8 MiB again. The runtime is 2,443,980 bytes after this change. Since 2026-12-23 it also holds the event writer coordinate's branches ([ADR-0503](0503-compile-schema-validators-at-build-time.md#owned-coordinate-json-parsing)) and is 3,034,932 bytes; a coordinate read loads no member.
 
 ### Alternatives not taken
 
