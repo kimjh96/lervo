@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 
 import { governingDocumentsFor, type GoverningIndex } from "@lervo/repository-knowledge";
 
+import type { CheckoutChange } from "./terminal-turn-changes.js";
 import type { TurnQueryRuns } from "./knowledge-query-answered.js";
 import type { TurnFileSteps } from "./terminal-turn-reads.js";
 
@@ -33,21 +34,22 @@ export interface TurnGovernanceVerdict {
 
 export function turnGovernanceVerdict(input: {
   index: GoverningIndex;
-  changedPaths: readonly string[];
+  /** The paths the turn wrote in each checkout whose changes are told. */
+  told: readonly CheckoutChange[];
   /** Sources the turn's queries or prepared context selected, repository-relative. */
   selectedPaths: readonly string[];
   steps: TurnFileSteps;
   query: TurnQueryRuns;
-  /** The checkout the turn's paths resolve against. */
-  checkout: string;
+  /** Every checkout the turn worked in; a source read in any of them was read. */
+  checkouts: readonly string[];
 }): TurnGovernanceVerdict {
-  const changed = new Set(input.changedPaths);
+  const changed = new Set(input.told.flatMap((change) => change.paths));
   const selected = new Set(input.selectedPaths);
   const namedChanges: string[] = [];
   const governedChanges: string[] = [];
   // Each governed change with the selected sources that name it.
   const governedBy = new Map<string, string[]>();
-  for (const path of input.changedPaths) {
+  for (const path of changed) {
     if (/\.mdx?$/iu.test(path)) continue;
     const documents = governingDocumentsFor(input.index, path);
     if (documents.length === 0) continue;
@@ -65,7 +67,7 @@ export function turnGovernanceVerdict(input: {
     missed:
       input.steps.status === "unknown"
         ? null
-        : missedSources(governedBy, changed, input.steps, input.checkout),
+        : missedSources(governedBy, input.told, changed, input.steps, input.checkouts),
     query: input.query,
   };
 }
@@ -78,9 +80,10 @@ export function turnGovernanceVerdict(input: {
  */
 function missedSources(
   governedBy: ReadonlyMap<string, readonly string[]>,
+  told: readonly CheckoutChange[],
   changed: ReadonlySet<string>,
   observed: Extract<TurnFileSteps, { status: "observed" }>,
-  checkout: string,
+  checkouts: readonly string[],
 ): string[] | null {
   const { steps } = observed;
   const unjudged = new Set(observed.unjudged.map((path) => resolve(path)));
@@ -108,21 +111,34 @@ function missedSources(
   const missed = new Set<string>();
   let unknown = false;
   for (const [path, sources] of governedBy) {
-    const edited = firstWrite.get(resolve(checkout, path)) ?? steps.length;
+    // The same path written in two checkouts is one change, made when the first was written.
+    const written = told
+      .filter((change) => change.paths.includes(path))
+      .map((change) => resolve(change.checkout, path));
+    const edited = firstOf(firstWrite, written) ?? steps.length;
     const mayHaveEdited = Math.min(
       edited,
       firstUnbounded,
-      firstMayWrite.get(resolve(checkout, path)) ?? edited,
+      firstOf(firstMayWrite, written) ?? edited,
     );
     for (const source of sources) {
       if (changed.has(source)) continue;
-      const absolute = resolve(checkout, source);
-      const read = firstRead.get(absolute);
+      const copies = checkouts.map((checkout) => resolve(checkout, source));
+      const read = firstOf(firstRead, copies);
       if (read !== undefined && read < mayHaveEdited) continue;
-      const mayRead = Math.min(read ?? edited, firstMayRead.get(absolute) ?? edited);
-      if (unjudged.has(absolute) || mayRead < edited) unknown = true;
+      const mayRead = Math.min(read ?? edited, firstOf(firstMayRead, copies) ?? edited);
+      if (copies.some((copy) => unjudged.has(copy)) || mayRead < edited) unknown = true;
       else missed.add(source);
     }
   }
   return missed.size === 0 && unknown ? null : [...missed].sort();
+}
+
+/** The first position any of `paths` has in `positions`. */
+function firstOf(
+  positions: ReadonlyMap<string, number>,
+  paths: readonly string[],
+): number | undefined {
+  const found = paths.flatMap((path) => positions.get(path) ?? []);
+  return found.length === 0 ? undefined : Math.min(...found);
 }

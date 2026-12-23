@@ -10,8 +10,8 @@ import { afterEach, expect, it } from "vitest";
 import { rememberLifecycleRepositorySnapshot } from "../src/terminal-lifecycle-snapshot.js";
 import { writePreparedRepositorySnapshot } from "../src/terminal-prepared-snapshot.js";
 import {
-  changedTerminalPaths,
   plannedTerminalRepositoryChange,
+  stoppedTurnPaths,
   turnChangedPaths,
 } from "../src/terminal-repository-change.js";
 import type { TerminalLifecycleInspection } from "../src/terminal-hook-contract.js";
@@ -55,6 +55,7 @@ it("plans one background knowledge job for a changed terminal turn with a v3 wri
   const { root, lifecycle } = await changedTurn();
   const planned = await plannedTerminalRepositoryChange({
     root,
+    endedIn: root,
     storage: storage(3),
     contextPayload: { observationId },
     lifecycle,
@@ -73,6 +74,7 @@ it("plans nothing without a v3 writer, a matching prepared snapshot, or a change
   const { root, lifecycle } = await changedTurn();
   const base = {
     root,
+    endedIn: root,
     contextPayload: { observationId },
     turnEventId: "evt_0123456789abcdef0123456789abcdef",
     occurredAt: "2026-09-25T09:00:00.000Z",
@@ -106,6 +108,7 @@ it("records the change from the snapshot lifecycle inspection captured, without 
   await writeFile(resolve(root, "src/c.ts"), "export const c = 1;\n");
   const planned = await plannedTerminalRepositoryChange({
     root,
+    endedIn: root,
     storage: storage(3),
     contextPayload: { observationId },
     lifecycle,
@@ -119,6 +122,7 @@ it("records the change from the snapshot lifecycle inspection captured, without 
   expect(
     await plannedTerminalRepositoryChange({
       root,
+      endedIn: root,
       storage: storage(3),
       contextPayload: { observationId },
       lifecycle: other,
@@ -158,7 +162,8 @@ async function gitTurn() {
   await new Promise((done) => setTimeout(done, 1100));
   const turnStartedAt = new Date();
   const before = await captureRepositorySnapshot(root);
-  await writePreparedRepositorySnapshot(root, { schemaVersion: 1, observationId, ...before });
+  const prepared = { schemaVersion: 1 as const, observationId, ...before };
+  await writePreparedRepositorySnapshot(root, prepared);
   const end = async () => {
     const after = await captureRepositorySnapshot(root);
     const lifecycle = {
@@ -169,7 +174,7 @@ async function gitTurn() {
       },
     } as TerminalLifecycleInspection;
     rememberLifecycleRepositorySnapshot(lifecycle, root, after);
-    return changedTerminalPaths(root, { observationId }, lifecycle, turnStartedAt);
+    return stoppedTurnPaths(root, prepared, lifecycle, turnStartedAt);
   };
   /** Ends the turn now and returns how a later reader judges it. */
   const endForLater = async () => {

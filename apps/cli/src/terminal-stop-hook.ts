@@ -307,28 +307,29 @@ async function recordStopObservation({
       root,
       session: coordinates.providerSessionDigest,
       turnKey: expectation.contextEventId,
-      changedPaths: observation.changedPaths,
+      changes: observation.changes,
       selectedPaths: observation.consultedPaths,
       steps: observation.steps,
       query: observation.query,
-      checkout: executionRoot,
       at: occurredAt,
     }).catch(() => undefined),
   );
-  await timing.measure("context_outcomes", () =>
-    // Outcomes read the changed files, so they observe the checkout. A linked worktree's own store
-    // selects no writer, so its outcomes stay unobserved until they can record into `root`.
-    observeHostContextOutcomes({
-      repositoryRoot: executionRoot,
-      origin: "terminal",
-      effects: "read_only",
-      coordinates,
-      task: hostOutcomeTask(
-        "Inspect observed terminal outputs; original task acceptance is unavailable.",
-        observation.changedPaths,
-      ),
-      artifacts: observation.changedPaths.map((path) => ({ kind: "repository" as const, path })),
-    }),
-  );
+  await timing.measure("context_outcomes", async () => {
+    // Outcomes read the changed files, so they observe each checkout that told them. A linked
+    // worktree's own store selects no writer, so its outcomes stay unobserved until they can record
+    // into `root`.
+    for (const { checkout, paths } of observation.changes.told)
+      await observeHostContextOutcomes({
+        repositoryRoot: checkout,
+        origin: "terminal",
+        effects: "read_only",
+        coordinates,
+        task: hostOutcomeTask(
+          "Inspect observed terminal outputs; original task acceptance is unavailable.",
+          [...paths],
+        ),
+        artifacts: paths.map((path) => ({ kind: "repository" as const, path })),
+      });
+  });
   return observation;
 }

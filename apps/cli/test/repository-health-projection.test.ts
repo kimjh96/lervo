@@ -545,6 +545,11 @@ describe("health projection from recorded sources", () => {
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).not.toContain(
       "canon-named",
     );
+    // A turn with a checkout Lervo could not read shows even when no named path changed.
+    const untold = { ...input, governance: { ...input.governance, untoldTurnCount: 2 } };
+    expect(formatRepositoryHealth(projectRepositoryHealth(untold), healthNow)).toContain(
+      "; 2 turns with changes Lervo could not read",
+    );
     // ADR-0862: the named share shows only when a recorded turn counted code paths.
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).not.toContain(
       "changed code paths named by canon",
@@ -578,6 +583,7 @@ describe("health projection from recorded sources", () => {
       governedTurnCount: 4,
       missedTurnCount: 3,
       missedUnknownTurnCount: 1,
+      untoldTurnCount: 2,
     };
     const projection = projectRepositoryHealth(input);
     expect(validHealthProjection(projection)).toBe(true);

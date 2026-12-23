@@ -16,6 +16,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
+import { UNTOLD_CHECKOUT_REASONS, type UntoldCheckout } from "./terminal-turn-changes.js";
 
 const MAXIMUM_REQUESTS = 128;
 const MAXIMUM_AGE_MS = 6 * 60 * 60 * 1000;
@@ -37,8 +38,10 @@ export interface TerminalTurnSettlementRequest {
   providerSessionDigest: string;
   contextEventId: string;
   ending: TerminalTurnSettlementEnding;
-  /** The checkout the turn worked in; a linked worktree differs from the repository. */
+  /** The checkout the settling hook ran in; a linked worktree differs from the repository. */
   executionRoot: string;
+  /** The checkout the turn began in, when it is another one: the turn moved. */
+  beganInDigest?: string;
   /** The prepared snapshot of the prompt that settles the turn; null captures one at settlement. */
   afterObservationId: string | null;
   transcriptStart: TranscriptPosition | null;
@@ -58,6 +61,10 @@ export interface TerminalTurnSettlementRequest {
 export interface OwedTurnCheck {
   /** The turn's own changed paths, as it ended. */
   changedPaths: readonly string[];
+  /** The checkout they are in, when it is not the request's: the turn moved. */
+  checkout?: string;
+  /** The turn's checkouts whose changes could not be told. */
+  untold?: readonly UntoldCheckout[];
 }
 
 /** The event that records a settled turn: one per turn, so two settlements record once. */
@@ -94,8 +101,25 @@ export async function terminalTurnSettlementDirectory(
 
 function isOwedCheck(value: unknown): value is OwedTurnCheck {
   if (value === null || typeof value !== "object") return false;
-  const { changedPaths } = value as { changedPaths?: unknown };
-  return Array.isArray(changedPaths) && changedPaths.every((path) => typeof path === "string");
+  const { changedPaths, checkout, untold } = value as Record<string, unknown>;
+  return (
+    Array.isArray(changedPaths) &&
+    changedPaths.every((path) => typeof path === "string") &&
+    (checkout === undefined || isCheckout(checkout)) &&
+    (untold === undefined || (Array.isArray(untold) && untold.every(isUntoldCheckout)))
+  );
+}
+
+function isCheckout(value: unknown): value is string {
+  return (
+    typeof value === "string" && isAbsolute(value) && value.length <= 4096 && !value.includes("\0")
+  );
+}
+
+function isUntoldCheckout(value: unknown): value is UntoldCheckout {
+  if (value === null || typeof value !== "object") return false;
+  const { checkout, reason } = value as Record<string, unknown>;
+  return isCheckout(checkout) && UNTOLD_CHECKOUT_REASONS.some((known) => known === reason);
 }
 
 function isRequest(value: unknown): value is TerminalTurnSettlementRequest {
@@ -108,10 +132,8 @@ function isRequest(value: unknown): value is TerminalTurnSettlementRequest {
     HASH.test(item.providerSessionDigest) &&
     EVENT.test(item.contextEventId) &&
     (item.ending === "next_prompt" || item.ending === "session_start") &&
-    typeof item.executionRoot === "string" &&
-    isAbsolute(item.executionRoot) &&
-    item.executionRoot.length <= 4096 &&
-    !item.executionRoot.includes("\0") &&
+    isCheckout(item.executionRoot) &&
+    (item.beganInDigest === undefined || HASH.test(item.beganInDigest)) &&
     (item.afterObservationId === null || OBSERVATION.test(item.afterObservationId)) &&
     position(item.transcriptStart) &&
     position(item.transcriptEnd) &&
@@ -229,7 +251,7 @@ export async function removeTerminalTurnSettlement(
 }
 
 /**
- * Whether a hook of `provider` in `executionRoot` may settle the open turn `marker` names: the
+ * Whether the open turn `marker` names began where a hook of `provider` in `executionRoot` runs: the
  * same provider, and the same checkout, or any checkout for a marker from before checkouts were
  * recorded. The caller already matched the session.
  */
@@ -247,9 +269,9 @@ export function openTurnSettlesHere(
 
 /**
  * Requests the settlement of the same session's turn that is still open, when a new prompt or a
- * session start replaces it. Only a marker of this session in this checkout counts; a marker from
- * before checkouts were recorded counts for any checkout. Cheap by design: whether the turn was
- * already observed is the worker's question, not the hook's.
+ * session start replaces it. A turn that began in another checkout is asked for with that
+ * checkout's digest. Cheap by design: whether the turn was already observed, and which checkout the
+ * digest names, are the worker's questions, not the hook's.
  */
 export async function requestOpenTerminalTurnSettlement(input: {
   root: string;
@@ -262,8 +284,7 @@ export async function requestOpenTerminalTurnSettlement(input: {
   now: Date;
 }): Promise<boolean> {
   const marker = await sessionOpenTerminalTurn(input.root, input.providerSessionDigest, input.now);
-  if (marker === null || !openTurnSettlesHere(marker, input.provider, input.executionRoot))
-    return false;
+  if (marker === null || marker.provider !== input.provider) return false;
   return writeTerminalTurnSettlement(input.root, {
     schemaVersion: 1,
     provider: input.provider,
@@ -271,6 +292,9 @@ export async function requestOpenTerminalTurnSettlement(input: {
     contextEventId: marker.contextEventId,
     ending: input.ending,
     executionRoot: resolve(input.executionRoot),
+    ...(openTurnSettlesHere(marker, input.provider, input.executionRoot)
+      ? {}
+      : { beganInDigest: marker.executionRootDigest! }),
     afterObservationId: input.afterObservationId,
     transcriptStart: marker.transcript ?? null,
     transcriptEnd: input.transcriptEnd,

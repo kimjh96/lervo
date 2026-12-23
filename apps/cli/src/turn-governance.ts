@@ -14,6 +14,7 @@ import {
   readPrivateStateJson,
   writePrivateStateJson,
 } from "./private-state-file.js";
+import type { CheckoutChange, TurnChanges, UntoldCheckout } from "./terminal-turn-changes.js";
 import type { TurnFileSteps } from "./terminal-turn-reads.js";
 import type { TurnQueryRuns } from "./knowledge-query-answered.js";
 import { turnGovernanceVerdict } from "./turn-governance-verdict.js";
@@ -46,6 +47,8 @@ export interface TurnGovernanceRecord {
   /** ADR-0862: changed code paths, and those a canonical document names; absent before it. */
   codePathCount?: number;
   namedPathCount?: number;
+  /** Why the turn's changes in some of its checkouts are in none of these counts. */
+  untold?: UntoldCheckout["reason"][];
 }
 
 /** A provider session's newest check, until one of that session's later owner turns shows it. */
@@ -132,46 +135,69 @@ function unnamedCodePaths(
 }
 
 /**
+ * ADR-0862: the changed code paths canon could name. A path the knowledge intake policy of its
+ * checkout treats as generated, such as a release intent, carries no rule of its own, so no canon is
+ * asked to name it. Null when a policy cannot be read, or no checkout told its changes: the turn's
+ * code counts are then unknown rather than every path or none.
+ */
+async function reviewableCodePaths(told: readonly CheckoutChange[]): Promise<string[] | null> {
+  if (told.length === 0) return null;
+  const paths = new Set<string>();
+  for (const change of told) {
+    const intake = await loadKnowledgeIntakePolicy(change.checkout).catch(() => null);
+    if (intake === null) return null;
+    for (const path of change.paths)
+      if (!/\.mdx?$/iu.test(path) && knowledgeIntakeDisposition(path, intake) === "reviewable")
+        paths.add(path);
+  }
+  return [...paths];
+}
+
+/**
  * As a turn ends, at its Stop or when it is settled without one, the turn's check over the canon it
  * selected (ADR-0852, section 5; ADR-0552 before it).
  * ADR-0862: changed code paths no canonical document names are counted and shown with it. A missing
- * index records nothing, so absence never reads as zero.
+ * index records nothing, so absence never reads as zero. A turn counts once over all its checkouts,
+ * a path changed in two of them once; a checkout whose changes cannot be told leaves its reason.
  */
 export async function recordTurnGovernance(input: {
   root: string;
   /** The digest of the turn's provider session; only that session is shown the check. */
   session: string;
   turnKey: string;
-  changedPaths: readonly string[];
+  changes: TurnChanges;
   selectedPaths: readonly string[];
   steps: TurnFileSteps;
   query: TurnQueryRuns;
-  checkout: string;
   at: string;
 }): Promise<void> {
-  if (input.changedPaths.length === 0) return;
+  const { told, untold } = input.changes;
+  const changedPaths = [...new Set(told.flatMap((change) => change.paths))];
+  if (changedPaths.length === 0 && untold.length === 0) return;
   const index = await readGoverningIndex(input.root);
   if (index === null) return;
-  const verdict = turnGovernanceVerdict({ ...input, index });
+  const verdict = turnGovernanceVerdict({
+    ...input,
+    index,
+    told,
+    checkouts: [...told, ...untold].map((entry) => entry.checkout),
+  });
   const missed = verdict.missed ?? [];
   const noQuery = verdict.query === "none" && verdict.namedChanges.length > 0;
-  // ADR-0862: a path the knowledge intake policy treats as generated, such as a release intent,
-  // carries no rule of its own, so no canon is asked to name it. A policy that cannot be read
-  // leaves the turn's code counts unknown rather than counting every path.
-  const intake = await loadKnowledgeIntakePolicy(input.checkout).catch(() => null);
-  const codePaths =
-    intake === null
-      ? []
-      : [...new Set(input.changedPaths)].filter(
-          (path) =>
-            !/\.mdx?$/iu.test(path) && knowledgeIntakeDisposition(path, intake) === "reviewable",
-        );
-  const namedByEdits = (paths: readonly string[]) =>
-    codePathsNamedByEditedCanon({
-      checkoutRoot: input.checkout,
-      changedPaths: input.changedPaths,
-      codePaths: paths,
-    });
+  const reviewable = await reviewableCodePaths(told);
+  const codePaths = reviewable ?? [];
+  const namedByEdits = async (paths: readonly string[]) => {
+    const named = await Promise.all(
+      told.map((change) =>
+        codePathsNamedByEditedCanon({
+          checkoutRoot: change.checkout,
+          changedPaths: change.paths,
+          codePaths: paths,
+        }),
+      ),
+    );
+    return new Set(named.flatMap((each) => [...each]));
+  };
   const namedInTurn = await namedByEdits(codePaths);
   const { unnamed, nameIn } = unnamedCodePaths(index, codePaths, input.selectedPaths, namedInTurn);
   await updateTurnGovernance(input.root, async (previous) => {
@@ -183,14 +209,15 @@ export async function recordTurnGovernance(input: {
       {
         turnKey: input.turnKey,
         at: input.at,
-        changedCount: new Set(input.changedPaths).size,
+        changedCount: changedPaths.length,
         namedCount: verdict.namedChanges.length,
         governingCount: verdict.governing.length,
         missedCount: verdict.missed === null ? null : verdict.missed.length,
         query: verdict.query,
-        ...(intake === null
+        ...(reviewable === null
           ? {}
           : { codePathCount: codePaths.length, namedPathCount: codePaths.length - unnamed.length }),
+        ...(untold.length === 0 ? {} : { untold: untold.map((entry) => entry.reason) }),
       },
     ].slice(-MAXIMUM_TURNS);
     // A session's newer turn replaces its own check, even when it missed nothing; other sessions'
@@ -323,6 +350,8 @@ export interface TurnGovernanceSummary {
    */
   codePathCount?: number;
   namedPathCount?: number;
+  /** Turns with a checkout whose changes could not be told; absent when there is none. */
+  untoldTurnCount?: number;
 }
 
 /** Counts only turns this check recorded; the ADR-0552 check's records count nothing. */
@@ -339,6 +368,7 @@ export function turnGovernanceSummary(
   const counted = turns.filter(
     (turn) => turn.codePathCount !== undefined && turn.namedPathCount !== undefined,
   );
+  const untold = turns.filter((turn) => (turn.untold ?? []).length > 0);
   const governed = named.filter((turn) => turn.governingCount > 0);
   const observed = governed.filter((turn) => turn.missedCount !== null);
   return {
@@ -354,5 +384,6 @@ export function turnGovernanceSummary(
           codePathCount: counted.reduce((sum, turn) => sum + turn.codePathCount!, 0),
           namedPathCount: counted.reduce((sum, turn) => sum + turn.namedPathCount!, 0),
         }),
+    ...(untold.length === 0 ? {} : { untoldTurnCount: untold.length }),
   };
 }

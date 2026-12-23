@@ -691,11 +691,11 @@ describe("the governance check of a turn that ended without a Stop (ADR-0862)", 
 
   // A session start leaves the turn open, so the next prompt asks to settle it again.
   it.each([
-    { source: "resume", stops: false },
-    { source: "compact", stops: true },
+    { then: "the next prompt", stops: false },
+    { then: "a late Stop and the next prompt", stops: true },
   ])(
-    "owes nothing when a turn settled at a $source is asked for again",
-    async ({ source, stops }) => {
+    "owes nothing when a turn settled at a session start is asked for again by $then",
+    async ({ stops }) => {
       const root = await repository(12);
       await nameNothing(root);
       await prompt(root, "turn-1");
@@ -704,7 +704,7 @@ describe("the governance check of a turn that ended without a Stop (ADR-0862)", 
       await hook(root, {
         hook_event_name: "SessionStart",
         session_id: "settle-session",
-        source,
+        source: "resume",
       });
       await nameNothing(root);
       expect(await settleTerminalTurns(root)).toBe(1);

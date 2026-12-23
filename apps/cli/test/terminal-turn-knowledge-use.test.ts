@@ -414,5 +414,8 @@ it("Stop in the main checkout counts the turn's edit, not the files a branch swi
     occurredAt: new Date().toISOString(),
     environment: {},
   });
-  expect(observation.changedPaths).toEqual(["src/own.ts"]);
+  expect(observation.changes).toEqual({
+    told: [{ checkout: root, paths: ["src/own.ts"] }],
+    untold: [],
+  });
 });

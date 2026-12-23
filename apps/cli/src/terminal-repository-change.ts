@@ -16,15 +16,23 @@ import type {
   UnmanagedTerminalCoordinates,
 } from "./terminal-hook-contract.js";
 import { lifecycleRepositorySnapshot } from "./terminal-lifecycle-snapshot.js";
-import { readPreparedRepositorySnapshot } from "./terminal-prepared-snapshot.js";
+import {
+  readPreparedRepositorySnapshot,
+  type PreparedRepositorySnapshot,
+} from "./terminal-prepared-snapshot.js";
 import { turnAuthoredFiles, type TurnEnd } from "./terminal-turn-authored-files.js";
 
 /**
  * The durable background-knowledge source for a changed terminal turn (ADR-0433). It needs the
- * snapshot prepared at prompt submission and a v3 event writer; otherwise the turn records none.
+ * snapshot `root` prepared at prompt submission and a v3 event writer; otherwise the turn records
+ * none. `root` is the repository's own checkout: a turn that began there and ended in a linked
+ * worktree still records what `root` holds now, and one that only worked in a linked worktree has no
+ * snapshot here, since branch changes are not the repository's (ADR-0633).
  */
 export async function plannedTerminalRepositoryChange(input: {
   root: string;
+  /** The checkout the turn ended in, which `lifecycle` inspected. */
+  endedIn: string;
   storage: Pick<ProjectStorage, "writableEventSchemaVersion" | "artifacts"> &
     Partial<Pick<ProjectStorage, "manifest">>;
   contextPayload: Record<string, unknown>;
@@ -32,8 +40,10 @@ export async function plannedTerminalRepositoryChange(input: {
   turnEventId: string;
   occurredAt: string;
 }): Promise<PlannedRepositoryChange | null> {
+  // The inspection compared the checkout the turn ended in, so it only answers for that one.
+  const inspected = input.endedIn === input.root;
   if (
-    !input.lifecycle.repositoryChange.changed ||
+    (inspected && !input.lifecycle.repositoryChange.changed) ||
     (input.storage.writableEventSchemaVersion ?? 1) < 3
   )
     return null;
@@ -49,7 +59,8 @@ export async function plannedTerminalRepositoryChange(input: {
   const after =
     lifecycleRepositorySnapshot(input.lifecycle, input.root) ??
     (await captureTerminalRepositorySnapshot(input.root));
-  if (after.revision !== input.lifecycle.repositoryChange.afterRevision) return null;
+  if (inspected && after.revision !== input.lifecycle.repositoryChange.afterRevision) return null;
+  if (after.revision === before.revision) return null;
   const planned = await planRepositoryChangeInRepository({
     repositoryRoot: input.root,
     ...(input.storage.manifest === undefined
@@ -95,19 +106,16 @@ export async function turnChangedPaths(input: {
 }
 
 /**
- * The paths the turn ending now changed since the snapshot prepared at its prompt
- * (`turnChangedPaths`). Empty when nothing changed or the prepared snapshot is gone.
+ * The paths the turn ending now changed in `root` since `before`, the snapshot its prompt prepared
+ * there (`turnChangedPaths`). Empty when the lifecycle inspection found nothing changed.
  */
-export async function changedTerminalPaths(
+export async function stoppedTurnPaths(
   root: string,
-  contextPayload: Record<string, unknown>,
+  before: PreparedRepositorySnapshot,
   lifecycle: TerminalLifecycleInspection,
   turnStartedAt: Date,
 ): Promise<string[]> {
-  if (!lifecycle.repositoryChange.changed || typeof contextPayload.observationId !== "string")
-    return [];
-  const before = await readPreparedRepositorySnapshot(root, contextPayload.observationId);
-  if (before === null) return [];
+  if (!lifecycle.repositoryChange.changed) return [];
   // The bytes lifecycle inspection captured; reading again after a served Stop answered could count
   // the next turn's edits.
   const after =

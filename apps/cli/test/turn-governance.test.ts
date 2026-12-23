@@ -127,13 +127,17 @@ function stop(input: {
   query?: Parameters<typeof recordTurnGovernance>[0]["query"];
   checkout?: string;
 }) {
+  const {
+    changedPaths = ["apps/cli/src/upgrade.ts"],
+    checkout: changedIn = checkout,
+    ...turn
+  } = input;
   return recordTurnGovernance({
-    changedPaths: ["apps/cli/src/upgrade.ts"],
+    changes: { told: [{ checkout: changedIn, paths: changedPaths }], untold: [] },
     selectedPaths: UPGRADE_CANON,
     steps: { status: "observed", steps: [], unjudged: [] },
     query: "ran",
-    checkout,
-    ...input,
+    ...turn,
   });
 }
 
