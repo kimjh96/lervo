@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d732dd56647ca44676d94233"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Unchecked freshness changes that Lervo cannot read are reported as unknown and as a gap, never as zero"
