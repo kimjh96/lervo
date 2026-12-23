@@ -6,7 +6,11 @@ const shell = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: shell.invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: shell.listen }));
 
-type Take = { readonly connection: number; readonly answer: (messages: unknown[]) => void };
+type Take = {
+  readonly connection: number;
+  readonly received: number;
+  readonly answer: (messages: unknown[]) => void;
+};
 
 /** The shell: each `host_take` waits in `takes` until the test answers it. */
 function fakeShell() {
@@ -18,13 +22,15 @@ function fakeShell() {
     signal = run;
     return Promise.resolve(() => undefined);
   });
-  shell.invoke.mockImplementation((command: string, args?: { connection: number }) => {
-    if (command === "host_connect") return Promise.resolve((connections += 1));
-    return new Promise((answer, refuse) => {
-      takes.push({ connection: args?.connection ?? 0, answer });
-      refusals.push(refuse);
-    });
-  });
+  shell.invoke.mockImplementation(
+    (command: string, args?: { connection: number; received: number }) => {
+      if (command === "host_connect") return Promise.resolve((connections += 1));
+      return new Promise((answer, refuse) => {
+        takes.push({ connection: args?.connection ?? 0, received: args?.received ?? -1, answer });
+        refusals.push(refuse);
+      });
+    },
+  );
   return { takes, refusals, signal: () => signal() };
 }
 
@@ -64,6 +70,34 @@ describe("the shell's messages reach the page as data it takes (pli_2e6bc861)", 
     takes[1]?.answer([resync("b")]);
     await flush();
     expect(received).toEqual([resync("a"), resync("b")]);
+    expect(takes).toHaveLength(2);
+  });
+
+  it("tells the shell how many messages it received, so the shell can let those go", async () => {
+    const { takes, signal } = fakeShell();
+    const transport = tauriTransport();
+    await transport.connect(() => undefined);
+    takes[0]?.answer([resync("a"), resync("b")]);
+    await flush();
+    signal();
+    takes[1]?.answer([resync("c")]);
+    await flush();
+    signal();
+    expect(takes.map((take) => take.received)).toEqual([0, 2, 3]);
+    await transport.connect(() => undefined);
+    expect(takes[3]).toMatchObject({ connection: 2, received: 0 });
+  });
+
+  it("listens again on the next connection after listening failed", async () => {
+    const { takes, signal } = fakeShell();
+    shell.listen.mockImplementationOnce(() => Promise.reject(new Error("no listener")));
+    const transport = tauriTransport();
+    await expect(transport.connect(() => undefined)).rejects.toThrow("no listener");
+    await transport.connect(() => undefined);
+    expect(shell.listen).toHaveBeenCalledTimes(2);
+    takes[0]?.answer([]);
+    await flush();
+    signal();
     expect(takes).toHaveLength(2);
   });
 

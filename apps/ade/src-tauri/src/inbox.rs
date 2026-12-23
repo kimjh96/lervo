@@ -1,11 +1,16 @@
-//! What the session host sent and the interface has not taken yet.
+//! What the session host sent and the interface has not confirmed yet.
 //!
 //! The interface takes messages itself; the shell only signals that some wait. A Tauri channel
 //! runs each message as a script of its own, and WebKit keeps the text of the scripts it ran, so
 //! the window's memory grew with every message (pli_2e6bc861). The signal is the same script each
 //! time, and a taken message is data. The signal also wakes a covered window, whose own waiting
 //! request WebKit would suspend.
+//!
+//! An answer can be lost on its way, and Tauri then asks the same take again without telling the
+//! interface. So a take only reads: the next one says how many messages arrived, and only those
+//! are let go.
 
+use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::Value;
@@ -19,7 +24,11 @@ pub struct Inbox {
 #[derive(Default)]
 struct Held {
     connection: u64,
-    messages: Vec<Value>,
+    /// How many messages of the connection the interface confirmed; `messages` starts after them.
+    confirmed: usize,
+    messages: VecDeque<Value>,
+    /// Whether a signal went out that no take followed yet.
+    signalled: bool,
 }
 
 impl Inbox {
@@ -27,7 +36,7 @@ impl Inbox {
     pub fn open(&self, connection: u64) {
         *self.held() = Held {
             connection,
-            messages: Vec::new(),
+            ..Held::default()
         };
     }
 
@@ -38,21 +47,29 @@ impl Inbox {
         if held.connection != connection {
             return false;
         }
-        held.messages.push(message);
-        held.messages.len() == 1
+        held.messages.push_back(message);
+        !std::mem::replace(&mut held.signalled, true)
     }
 
-    /// Everything that waits for connection `connection`; nothing for a replaced one.
-    pub fn take(&self, connection: u64) -> Vec<Value> {
+    /// Every message of connection `connection` after the first `received`, which the interface
+    /// has and which are let go; nothing for a replaced connection. The same take asked again
+    /// answers the same messages, and those that came since.
+    pub fn take(&self, connection: u64, received: usize) -> Vec<Value> {
         let mut held = self.held();
         if held.connection != connection {
             return Vec::new();
         }
-        std::mem::take(&mut held.messages)
+        let arrived = received
+            .saturating_sub(held.confirmed)
+            .min(held.messages.len());
+        held.messages.drain(..arrived);
+        held.confirmed += arrived;
+        held.signalled = false;
+        held.messages.iter().cloned().collect()
     }
 
     fn held(&self) -> MutexGuard<'_, Held> {
-        // Each change is one assignment or push, so a panic elsewhere leaves nothing half done.
+        // Nothing between two changes of one call can panic, so a poisoned lock holds whole state.
         self.held.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -67,13 +84,31 @@ mod tests {
     fn signals_once_for_the_messages_one_take_brings_in_order() {
         let inbox = Inbox::default();
         inbox.open(1);
-        assert!(inbox.put(1, json!(1)));
-        assert!(!inbox.put(1, json!(2)));
-        assert_eq!(inbox.take(1), [json!(1), json!(2)]);
-        assert!(inbox.take(1).is_empty());
+        assert!(inbox.put(1, json!("a")));
+        assert!(!inbox.put(1, json!("b")));
+        assert_eq!(inbox.take(1, 0), [json!("a"), json!("b")]);
         assert!(
-            inbox.put(1, json!(3)),
-            "a message after a take signals again"
+            inbox.put(1, json!("c")),
+            "a message after a take signals again, even while the taken ones are unconfirmed"
+        );
+        assert_eq!(inbox.take(1, 2), [json!("c")]);
+        assert!(inbox.take(1, 3).is_empty());
+    }
+
+    #[test]
+    fn a_take_asked_again_loses_nothing() {
+        let inbox = Inbox::default();
+        inbox.open(1);
+        inbox.put(1, json!("a"));
+        inbox.put(1, json!("b"));
+        assert_eq!(inbox.take(1, 0), [json!("a"), json!("b")]);
+        inbox.put(1, json!("c"));
+        assert_eq!(inbox.take(1, 0), [json!("a"), json!("b"), json!("c")]);
+        assert_eq!(inbox.take(1, 1), [json!("b"), json!("c")]);
+        assert_eq!(
+            inbox.take(1, 0),
+            [json!("b"), json!("c")],
+            "a confirmed message is let go"
         );
     }
 
@@ -82,10 +117,11 @@ mod tests {
         let inbox = Inbox::default();
         inbox.open(1);
         assert!(inbox.put(1, json!("old")));
+        inbox.take(1, 1);
         inbox.open(2);
         assert!(!inbox.put(1, json!("late")));
         assert!(inbox.put(2, json!("new")));
-        assert!(inbox.take(1).is_empty());
-        assert_eq!(inbox.take(2), [json!("new")]);
+        assert!(inbox.take(1, 0).is_empty());
+        assert_eq!(inbox.take(2, 0), [json!("new")]);
     }
 }

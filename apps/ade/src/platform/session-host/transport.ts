@@ -34,19 +34,24 @@ const HOST_WAITING = "host-waiting";
 
 /**
  * Takes one connection's messages each time the shell signals. One take runs at a time, so they
- * stay in order, and a signal during it leads to one more. A take that fails lost what it carried,
- * so it ends the connection, and the next one attaches the conversations again.
+ * stay in order, and a signal during it leads to one more. Each take says how many messages
+ * arrived, and the shell keeps the rest: when an answer is lost, Tauri asks the same take again
+ * unseen, and it answers the same messages. A take that still fails ends the connection, and the
+ * next one attaches the conversations again.
  */
 function takeInTurn(
-  take: () => Promise<readonly ShellMessage[]>,
+  take: (received: number) => Promise<readonly ShellMessage[]>,
   onControl: (message: ShellMessage) => void,
 ): () => Promise<void> {
+  let received = 0;
   let taking = false;
   let signalled = false;
   let ended = false;
   const waiting = async (): Promise<readonly ShellMessage[]> => {
     try {
-      return await take();
+      const messages = await take(received);
+      received += messages.length;
+      return messages;
     } catch (failure) {
       console.error("lervo: host_take failed", failure);
       ended = true;
@@ -84,7 +89,10 @@ export function tauriTransport(): HostTransport {
   return {
     async connect(onControl) {
       const [connection] = await Promise.all([invoke<number>("host_connect"), listenOnce()]);
-      const take = takeInTurn(() => invoke("host_take", { connection }), onControl);
+      const take = takeInTurn(
+        (received) => invoke("host_take", { connection, received }),
+        onControl,
+      );
       onWaiting = () => void take();
       // What came before this window listened or knew the connection had its signal already.
       onWaiting();

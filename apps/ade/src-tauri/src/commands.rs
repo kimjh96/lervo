@@ -112,11 +112,11 @@ pub async fn host_connect(app: AppHandle, relay: State<'_, Relay>) -> Result<u64
     Ok(connection)
 }
 
-/// The messages of connection `connection` that came since the last take, in order. It runs off
-/// the main thread, which draws the window.
+/// The messages of connection `connection` after the first `received`, in order; the interface has
+/// those, so the shell lets them go. It runs off the main thread, which draws the window.
 #[tauri::command(async)]
-pub fn host_take(relay: State<'_, Relay>, connection: u64) -> Vec<Value> {
-    relay.inbox.take(connection)
+pub fn host_take(relay: State<'_, Relay>, connection: u64, received: usize) -> Vec<Value> {
+    relay.inbox.take(connection, received)
 }
 
 /// Ends the session host the live connection reached, with its sessions, so that the next
