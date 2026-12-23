@@ -364,7 +364,7 @@ describe("lervo work (ADR-0700)", () => {
       requester: party(at.orin),
     });
     expect((await unrelated("#998 conflicts with main")).parentId).toBeNull();
-    const done = await at.run(at.orin, "done");
+    const done = await at.run(at.orin, "done", "--learned", "none");
     expect(done, done.text).toMatchObject({
       code: 0,
       record: { itemId: merge.itemId, with: party(at.juno) },
@@ -1626,6 +1626,24 @@ describe("lervo work (ADR-0700)", () => {
     });
   });
 
+  it("closes nothing for a done that names neither its work nor what came of it (pli_2de677af)", async () => {
+    const at = await setup();
+    const record = await given(at);
+    const read = () => at.store((storage) => readWorkLedger(storage).records.get(record.itemId)!);
+    const before = await read();
+    for (const bare of [[], ["--next", "none"], ["--branch", "main"]])
+      expect(await at.run(at.orin, "done", ...bare)).toMatchObject({
+        code: 1,
+        error: { code: "work_usage", message: expect.stringContaining("nothing was closed") },
+      });
+    expect(await read()).toEqual(before);
+    // Naming what came of it is enough: the turn's own work ends without its ID.
+    expect(await at.run(at.orin, "done", "--learned", "none")).toMatchObject({
+      code: 0,
+      record: { itemId: record.itemId },
+    });
+  });
+
   it("starts nothing for a stopped agent, and says what to do when the stopped one is gone", async () => {
     const at = await setup();
     const record = await given(at);
@@ -1633,7 +1651,7 @@ describe("lervo work (ADR-0700)", () => {
     await at.store((storage) =>
       moveWork(storage, (ledger) => ownerStopped(ledger, party(at.orin)), { now }),
     );
-    expect(await at.run(at.orin, "done")).toMatchObject({
+    expect(await at.run(at.orin, "done", "--learned", "none")).toMatchObject({
       code: 1,
       error: { code: "work_you_are_stopped" },
     });
@@ -1673,7 +1691,7 @@ describe("lervo work (ADR-0700)", () => {
         "",
       ].join("\n"),
     );
-    await at.run(at.orin, "done");
+    await at.run(at.orin, "done", "--learned", "none");
     expect(await list(at.juno)).toContain(
       `- ${record.itemId} "Write the parser": a result to take or send back`,
     );
@@ -1745,7 +1763,8 @@ describe("lervo work (ADR-0700)", () => {
     [["ask", "--to", "juno"], "--to is"],
     [["ask"], "--question <text>"],
     [["done", "--question", "A or B?"], "done takes no --question"],
-    [["done"], "This turn is for no work"],
+    [["done"], "nothing was closed"],
+    [["done", "--learned", "none"], "This turn is for no work"],
   ])("refuses %j with a usage line", async (args, message) => {
     const at = await setup();
     const answer = await at.run(at.juno, ...(args as string[]));

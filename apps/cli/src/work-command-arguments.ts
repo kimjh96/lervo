@@ -22,7 +22,7 @@ export const workUsage = [
   "  lervo work next <item-id>... | none [--root <path>] [--json]",
   "  lervo work installed [<item-id>] --check <check-id> [--root <path>] -- <lervo argument>...",
   "  lervo work tested [<item-id>] --check <check-id> [--root <path>] -- <program> [<argument>...]",
-  "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for.",
+  "    The caller is the session's agent, never a flag. Without <item-id>, done and ask mean the work this turn is for; such a done says what came of it with --commit, --approve, --problem, or --learned.",
   "    New work goes under --parent, or under your record that --reviews or --after names; otherwise it is work of its own.",
   "    ask --to owner on your own work makes a question record; work assigned --after it starts when the owner answers.",
   "    next names the records that bring you back for each next step your last message states: work you hold, or work you gave out whose result comes back. Every move takes the same as --next <item-id>|none, and an assign with --title takes --next new for the work it creates; a turn that names none is held once at its end.",
@@ -215,6 +215,7 @@ export function checkWorkArguments(
     );
   checkLearned(action, values);
   if (action === "ask") askedWordsOf(values);
+  if (action === "done") checkDoneNames(positionals[1], values);
   if (values.problem !== undefined) problemReasonOf(values.problem);
   if (values.answer !== undefined) answerTextOf(values.answer);
   if (values.reason !== undefined) returnReasonOf(values.reason);
@@ -283,6 +284,20 @@ export function askedWordsOf(values: WorkValues): AskedWords {
       "Say what you ask with --question <text>, or with --to owner --title <text>; nothing was asked.",
     );
   return { title, question };
+}
+
+/** The options that say what came of the work a `done` ends. */
+const OUTCOMES: readonly Option[] = ["commit", "approve", "problem", "learned"];
+
+/**
+ * A `done` names its work or says what came of it, checked before anything changes: typing the
+ * command to read its usage never closes the turn's own work (pli_2de677af).
+ */
+function checkDoneNames(item: string | undefined, values: WorkValues): void {
+  if (item === undefined && OUTCOMES.every((name) => values[name] === undefined))
+    throw new WorkUsageError(
+      "Name the work that is done with <item-id>, or say what came of it with --commit, --approve, --problem, or --learned <text>|none; nothing was closed.",
+    );
 }
 
 /**
