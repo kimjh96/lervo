@@ -25,6 +25,9 @@ export interface WaitingRow {
  * top first gets it there and then, as it is. At the live end a page lands at once: the view holds
  * the end, and the list paces the measuring itself (`useMeasuredAbove`).
  *
+ * A row's height holds for the width it was measured at. A page measured before the window was
+ * resized landed with the heights of the old width, and each was corrected as the reader came to it.
+ *
  * While it waits, the list starts from the row it started from before, and `behind` counts the
  * page's items with those the window keeps only as context.
  */
@@ -47,8 +50,8 @@ export function usePageLanding(
   holds: (at: number) => boolean;
   /** Told of each item the list measures itself. */
   taken: (itemId: string | undefined) => void;
-  /** Told after each commit whether the scroll rests, where it is, and how tall the view is. */
-  committed: (rests: boolean, offset: number, height: number) => void;
+  /** Told after each commit whether the scroll rests, where it is, and the view's size. */
+  committed: (rests: boolean, offset: number, view: { height: number; width: number }) => void;
 } {
   const { items } = window;
   const whole = useMemo(() => firstWholeTurn(window), [window]);
@@ -62,6 +65,8 @@ export function usePageLanding(
 
   const [mounts, setMounts] = useState<ReadonlySet<string>>(NO_ROWS);
   const ahead = useRef(new Map<string, { height: number; shows: string }>());
+  /** The view's width that the heights in `ahead` hold for. */
+  const wide = useRef(0);
   const frame = useRef<number | null>(null);
   useEffect(
     () => () => {
@@ -96,7 +101,9 @@ export function usePageLanding(
     taken: (itemId) => {
       if (itemId !== undefined) ahead.current.delete(itemId);
     },
-    committed: (rests, offset, height) => {
+    committed: (rests, offset, { height, width }) => {
+      if (wide.current !== width) ahead.current.clear();
+      wide.current = width;
       if (!waits) return;
       const next = new Set<string>();
       for (let at = behind - 1; at >= whole && next.size < ROWS_A_FRAME; at -= 1) {

@@ -20,32 +20,56 @@ const FRAMES_TO_ARRIVE = 2;
  *   those of the old place, and the view stayed without rows for about 80 ms. So a place told from
  *   before the write is read with the distance still to come.
  *
+ * The element stands nowhere past its ends, so both places are taken inside them. A jump from the top
+ * of a window read back 1,200 items lets go of half of them, and the browser holds the view at the
+ * new end, less than half of what was written. Taken for the place from before, that got the
+ * distance a second time, and the next write sent the view back to the top.
+ *
+ * A second write can come before the thread has the first, as when a message is sent just after a
+ * page landed. A place is then read with the distance of each write it does not have yet.
+ *
  * Only a write farther than the view is read so: the rows of a nearer one are mounted either way,
  * and a wheel can come as far by itself.
  */
 export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeElementOffset"> {
-  let written: { from: number; distance: number } | null = null;
+  /** The writes the thread may not have yet, oldest first, each from where those before it end. */
+  let writes: readonly { from: number; distance: number }[] = [];
   /** Where the element stands once it has what was written to it. */
-  const placeOf = (told: number) => {
-    if (written === null) return told;
-    const arrived = Math.abs(told - written.from) > Math.abs(written.distance) / 2;
-    return arrived ? told : told + written.distance;
+  const placeOf = (told: number, element: HTMLElement) => {
+    const end = element.scrollHeight - element.clientHeight;
+    const inside = (place: number) => Math.max(0, Math.min(place, end));
+    const last = writes.at(-1);
+    if (last === undefined) return told;
+    let nearest = Math.abs(told - inside(last.from + last.distance));
+    let place = told;
+    let toCome = 0;
+    for (const { from, distance } of writes.toReversed()) {
+      toCome += distance;
+      const away = Math.abs(told - inside(from));
+      if (away >= nearest) continue;
+      nearest = away;
+      place = inside(told + toCome);
+    }
+    return place;
   };
   return {
     scrollToFn: (offset, { adjustments = 0, behavior = "auto" }, { scrollElement }) => {
       if (scrollElement === null) return;
-      const from = scrollElement.scrollTop;
-      const distance = offset + adjustments - placeOf(from);
+      const from = placeOf(scrollElement.scrollTop, scrollElement);
+      const distance = offset + adjustments - from;
       scrollElement.scrollBy({ top: distance, behavior });
       if (behavior === "smooth" || Math.abs(distance) <= scrollElement.clientHeight) return;
       const write = { from, distance };
-      written = write;
+      writes = [...writes, write];
       afterFrames(FRAMES_TO_ARRIVE, () => {
-        if (written === write) written = null;
+        writes = writes.filter((each) => each !== write);
       });
     },
     observeElementOffset: (list, told) =>
-      observeElementOffset(list, (offset, isScrolling) => told(placeOf(offset), isScrolling)),
+      observeElementOffset(list, (offset, isScrolling) => {
+        const element = list.scrollElement;
+        told(element === null ? offset : placeOf(offset, element), isScrolling);
+      }),
   };
 }
 

@@ -6,6 +6,8 @@ import { distanceScroll } from "../src/features/conversation/view/distance-scrol
 type List = Virtualizer<HTMLDivElement, Element>;
 
 const VIEW = 900;
+/** How far the element scrolls, until a test makes it shorter. */
+const END = 200_000;
 let frames: FrameRequestCallback[] = [];
 const nextFrame = () => {
   const due = frames;
@@ -24,6 +26,7 @@ function scrolledList(told: number, at = told) {
   const element = Object.assign(new EventTarget(), {
     scrollTop: told,
     clientHeight: VIEW,
+    scrollHeight: END + VIEW,
     scrollTo: ({ top }: { top: number }) => (place = top),
     scrollBy: ({ top }: { top: number }) => (place += top),
   });
@@ -42,6 +45,7 @@ function scrolledList(told: number, at = told) {
       element.scrollTop = offset;
       element.dispatchEvent(new Event("scroll"));
     },
+    shorten: (end: number) => (element.scrollHeight = end + VIEW),
     place: () => place,
     heard,
     stop: () => stop?.(),
@@ -73,6 +77,39 @@ it("writes again from the place the element comes to, not from the one told befo
   list.tell(130);
   list.write(6_802);
   expect(list.place()).toBe(6_791);
+  list.stop();
+});
+
+it("reads a place told from before two writes with both distances still to come", () => {
+  const list = scrolledList(119);
+  list.write(6_691);
+  list.write(20_000);
+  list.tell(130);
+  list.tell(6_702);
+  list.tell(20_011);
+  expect(list.heard).toEqual([20_011, 20_011, 20_011]);
+  list.stop();
+});
+
+it("writes a third time from where the writes before it end", () => {
+  const list = scrolledList(119);
+  list.write(6_691);
+  list.tell(130);
+  list.write(20_000);
+  list.tell(130);
+  list.write(20_500);
+  expect(list.place()).toBe(20_489);
+  list.stop();
+});
+
+it("takes the end of a list that became shorter than the write as told", () => {
+  const list = scrolledList(0);
+  list.write(166_000);
+  list.shorten(82_262);
+  list.tell(82_262);
+  expect(list.heard).toEqual([82_262]);
+  list.write(82_352);
+  expect(list.place()).toBe(166_090);
   list.stop();
 });
 

@@ -166,11 +166,10 @@ export function useConversationList<W extends ShownWindow>(input: {
   useLayoutEffect(() => {
     const element = scroller.current;
     if (element === null) return;
-    landing.committed(
-      !virtualizer.isScrolling,
-      virtualizer.scrollOffset ?? 0,
-      element.clientHeight,
-    );
+    landing.committed(!virtualizer.isScrolling, virtualizer.scrollOffset ?? 0, {
+      height: element.clientHeight,
+      width: element.clientWidth,
+    });
   });
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
   useEdges(scroller, virtualizer, input, window, settled && !landing.waits);
