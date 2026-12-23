@@ -9,7 +9,7 @@ From schema 32, a closing turn's record leads to the owner rules its session rec
 - `sessionDigest`: the SHA-256 of the provider session ID, as the knowledge store's delivery events keep it. It differs from the record's `providerSessionDigest`.
 - `startSeq`: the knowledge store's newest sequence when the turn's own prompt read it, an integer of 0 or more. When the prompt read both rules and memory, it is the lower of the two. It is null when the closing turn's own prompt recorded none.
 
-Every ending of a turn writes the link when the repository's writer selects schema 32 or later. Below that, the turn is written as before, and schemas 1 through 31 reject the field. The prompt keeps both values in the turn's open marker, and a settlement request copies them, so a turn that ended without its `Stop` has the same link. One whose marker or request predates that has none. The link holds no rule ID, prompt, text, or path.
+Every ending of a turn writes the link when the repository's writer selects schema 32 or later. Below that, the turn is written as before, and schemas 1 through 31 reject the field. The prompt keeps both values in the turn's open marker, and a settlement request copies them, so a turn that ended without its `Stop` has the same link. One whose marker or request predates that has none. The link holds no rule ID, prompt, text, or path. `apps/cli/src/terminal-turn-knowledge-link.ts` owns what the prompt keeps, how an ending reads it, and the schema boundary.
 
 ## Which records belong to a turn
 
