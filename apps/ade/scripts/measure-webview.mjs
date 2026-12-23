@@ -104,7 +104,8 @@ async function measure(scenario) {
         LERVO_ADE_MEASURE: scenario,
         LERVO_ADE_MEASURE_OUT: report,
       }),
-      stdio: "ignore",
+      // What the shell could not set up for the measurement stands on its error stream.
+      stdio: ["ignore", "ignore", "inherit"],
     });
     const memory =
       scenario === "busy-conversation"

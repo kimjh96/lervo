@@ -2228,6 +2228,7 @@ dependencies = [
  "fd-lock",
  "lervo-session-protocol",
  "lervo-session-transport",
+ "lervo-webview-occlusion",
  "nix",
  "objc2",
  "objc2-app-kit",
@@ -2338,6 +2339,14 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "lervo-webview-occlusion"
+version = "0.27.14"
+dependencies = [
+ "objc2",
+ "objc2-app-kit",
 ]
 
 [[package]]

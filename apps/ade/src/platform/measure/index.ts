@@ -6,7 +6,7 @@
 import { busyConversation } from "./busy";
 import { captureScenes } from "./capture";
 import { chunkRestart } from "./chunk-restart";
-import { watchCovered } from "./covered";
+import { watchHidden } from "./hidden";
 import { longConversation } from "./layout";
 import { openFailure } from "./open-failure";
 import {
@@ -304,20 +304,20 @@ const scenarios: Record<string, (host: HostMessages) => Promise<Report>> = {
 
 /**
  * Runs `scenario` and hands its report to the shell, which writes it where the harness reads. A
- * scenario whose window is covered stops with `measure_window_covered`, since nothing it reads
- * then is what a person sees.
+ * scenario whose window is hidden stops with `measure_window_hidden`, since WebKit draws nothing
+ * there to read.
  */
 export async function runMeasurement(scenario: string, host: HostMessages): Promise<void> {
   const { invoke } = await import("@tauri-apps/api/core");
   const run = scenarios[scenario];
   const startup = watchStartup(host);
-  const watch = watchCovered(scenario);
+  const watch = watchHidden(scenario);
   let report: Report;
   try {
     report =
       run === undefined
         ? { error: "scenario_unknown" }
-        : await Promise.race([run(host), ...(watch === null ? [] : [watch.covered])]);
+        : await Promise.race([run(host), ...(watch === null ? [] : [watch.hidden])]);
   } catch (error) {
     report = { error: error instanceof Error ? error.message : "measure_failed" };
   } finally {
