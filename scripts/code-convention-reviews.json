@@ -144,9 +144,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:7ef5b8f196a92691d71874713887ba5734e387df4b87c24dab7afe3308e49630",
+      "contentHash": "sha256:0f9109d931b88f7d1d487e988b299d1a2c39cd092de9c07dcc547a5d4d2f494c",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, and protected Markdown fragments are separate modules. The compiler applies the shared coverage guard before provider calls; ADR-0604 treats a same-snapshot lifecycle mismatch as stale, ADR-0653 asks the split layout about oversized documents, and ADR-0752 marks a failed shard's one-document split as a retry; its split rule is a module.",
+      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split rule (ADR-0752), and bridge record rebinding (ADR-0912) are separate modules. The compiler applies the shared coverage guard before provider calls; ADR-0604 treats a same-snapshot mismatch as stale, and ADR-0653 asks the split layout about oversized documents.",
       "disposition": "cohesive"
     },
     {
@@ -179,9 +179,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:bf8482a6c252c89df7dea4dc63eec60dc8628f67aa4d4b03b3761e01197fbfc3",
+      "contentHash": "sha256:6813a7ad57a8ef2f03a14448a8120dc1608414f0bf6bf3eec8a6d3c03c0e95a2",
       "responsibility": "Provider instruction bridge lifecycle",
-      "rationale": "Profile resolution, registry binding, structural refresh, plan creation, its wait on migration (ADR-0872), and exact-approved apply share one instruction-bridge lifecycle; target construction and classification are extracted. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module reads no concept, so a held one binds only its digest part. No independent policy, provider, or persistence concern is added.",
+      "rationale": "Registry binding, structural refresh, plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713). No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
     },
     {

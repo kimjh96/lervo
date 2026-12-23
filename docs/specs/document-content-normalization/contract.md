@@ -43,7 +43,7 @@ Normalization debt is background work, not a user or reviewer queue (amended 202
 
 A sandboxed provider turn cannot start a nested provider process. Codex repository-work turns run under `codex exec` with no network and a restricted home, so candidate generation inside them stops at the Codex model-input capability probe (amended 2026-09-26). The Node generates candidates in the background, outside the provider sandbox, using the conversation's configured provider. A repository-work turn receives a stored candidate to review with `--candidate <id> --json` and apply with `--candidate <id> --apply <planId>` and its exact approvals; it never runs `--provider`. A turn starting before any candidate exists receives no normalization assignment; a later turn receives the candidate. Applying always requires `--candidate`, including after a terminal `--provider` run.
 
-Apply never reruns the provider. It writes candidates and sharded lifecycle records through the journal, then emits `knowledge.materialization.applied` with `operation=normalize_documents`.
+Apply never reruns the provider. When a candidate rewrites an instruction bridge entrypoint (`AGENTS.md` or `CLAUDE.md`), the plan also carries the bridge record rebound to the new bytes, and no stale binding is tolerated ([ADR-0912](../../decisions/knowledge/repository/entrypoints/0912-rebind-the-instruction-bridge-in-the-change-that-rewrites-its-entrypoint.md)). It writes candidates and sharded lifecycle records through the journal, then emits `knowledge.materialization.applied` with `operation=normalize_documents`.
 
 ## Planned autonomous continuation
 

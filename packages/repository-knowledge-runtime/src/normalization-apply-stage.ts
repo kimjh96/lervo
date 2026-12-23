@@ -161,11 +161,6 @@ export async function applyNormalizationBatch(
                   )
                   .map((operation) => operation.path),
               ),
-              expectedTransitionCodes: new Set(
-                paths.includes("AGENTS.md") || paths.includes("CLAUDE.md")
-                  ? ["instruction_bridge_binding_stale"]
-                  : [],
-              ),
             });
             verification = await verifyConvergenceEffect(
               context,

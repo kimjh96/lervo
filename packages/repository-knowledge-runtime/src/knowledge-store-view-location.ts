@@ -26,6 +26,12 @@ export interface KnowledgeStoreViewRegistration {
    * view did not start from.
    */
   baseProposals: Record<string, string>;
+  /**
+   * Bridge records the base rebound (ADR-0912). The view equals its base there, so harvest reads
+   * them besides the changed paths; otherwise the store would lack the record's proposal or keep
+   * a wrong one.
+   */
+  reboundRecords: string[];
 }
 
 export interface KnowledgeStoreViewLocation {
@@ -54,7 +60,11 @@ export async function readKnowledgeStoreViewRegistration(
     return value.schemaVersion === 1 &&
       value.checkoutRoot === location.checkoutRoot &&
       value.viewRoot === location.viewRoot
-      ? { ...value, baseProposals: value.baseProposals ?? {} }
+      ? {
+          ...value,
+          baseProposals: value.baseProposals ?? {},
+          reboundRecords: value.reboundRecords ?? [],
+        }
       : null;
   } catch {
     return null;

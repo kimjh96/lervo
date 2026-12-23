@@ -46,6 +46,7 @@ import {
 } from "./document-normalization-workset.js";
 import { declaredContinuationSource } from "./continuation-source-declaration.js";
 import { scanUnitsBySource } from "./scan-unit-index.js";
+import { planInstructionBridgeRebindings } from "./instruction-bridge-record.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { repositoryPathMatchesPatterns } from "./knowledge-intake-policy.js";
 import {
@@ -2300,6 +2301,42 @@ export async function loadDocumentNormalizationCandidate(input: {
   return candidate;
 }
 
+/** Deletes the records of earlier rewrites that this candidate's sources replace. */
+async function obsoleteRecordDeletions(
+  root: string,
+  candidate: DocumentNormalizationCandidate,
+): Promise<DurableKnowledgeDeleteOperation[]> {
+  const desiredRecordPaths = new Set(
+    candidate.items.map((item) => normalizationRecord({ candidate, item }).path),
+  );
+  const replacedSources = new Set(candidate.items.map((item) => item.sourcePath));
+  const obsoleteRecords: DurableKnowledgeDeleteOperation[] = [];
+  for (const path of await listKnowledgeArtifactPaths({
+    root,
+    directory: ".lervo/knowledge/document-normalizations",
+    extension: "yaml",
+    maximumFiles: 20_000,
+  })) {
+    if (desiredRecordPaths.has(path)) continue;
+    try {
+      const record = parse(
+        await readFile(resolve(root, path), "utf8"),
+      ) as Partial<DocumentNormalizationRecord>;
+      const contentHash = await hashAt(resolve(root, path));
+      if (
+        typeof record.sourcePath === "string" &&
+        replacedSources.has(record.sourcePath) &&
+        contentHash !== null
+      ) {
+        obsoleteRecords.push({ path, action: "delete", expectedCurrentHash: contentHash });
+      }
+    } catch {
+      /* invalid records remain visible to lint and are never silently deleted */
+    }
+  }
+  return obsoleteRecords;
+}
+
 export async function createDocumentNormalizationPlan(input: {
   repositoryRoot: string;
   candidate: DocumentNormalizationCandidate;
@@ -2342,36 +2379,7 @@ export async function createDocumentNormalizationPlan(input: {
     }
   }
   void input.now;
-  const desiredRecordPaths = new Set(
-    input.candidate.items.map(
-      (item) => normalizationRecord({ candidate: input.candidate, item }).path,
-    ),
-  );
-  const replacedSources = new Set(input.candidate.items.map((item) => item.sourcePath));
-  const obsoleteRecords: DurableKnowledgeDeleteOperation[] = [];
-  for (const path of await listKnowledgeArtifactPaths({
-    root,
-    directory: ".lervo/knowledge/document-normalizations",
-    extension: "yaml",
-    maximumFiles: 20_000,
-  })) {
-    if (desiredRecordPaths.has(path)) continue;
-    try {
-      const record = parse(
-        await readFile(resolve(root, path), "utf8"),
-      ) as Partial<DocumentNormalizationRecord>;
-      const contentHash = await hashAt(resolve(root, path));
-      if (
-        typeof record.sourcePath === "string" &&
-        replacedSources.has(record.sourcePath) &&
-        contentHash !== null
-      ) {
-        obsoleteRecords.push({ path, action: "delete", expectedCurrentHash: contentHash });
-      }
-    } catch {
-      /* invalid records remain visible to lint and are never silently deleted */
-    }
-  }
+  const obsoleteRecords = await obsoleteRecordDeletions(root, input.candidate);
   const operations: Array<
     DurableKnowledgeUserFileOperation | DurableKnowledgeDeleteOperation | KnowledgeFileOperation
   > = input.candidate.items.flatMap((item) => {
@@ -2403,6 +2411,15 @@ export async function createDocumentNormalizationPlan(input: {
   });
   operations.push(...skillManifestOperations);
   operations.push(...obsoleteRecords);
+  const instructionBridgeOperations = await planInstructionBridgeRebindings(
+    root,
+    new Map(
+      input.candidate.items.flatMap((item) =>
+        item.outputs.map((output) => [output.path, output.contentHash]),
+      ),
+    ),
+  );
+  operations.push(...instructionBridgeOperations);
   const materials = {
     projectId: scan.projectId,
     sourceSnapshotId: scan.snapshotId,
@@ -2416,6 +2433,11 @@ export async function createDocumentNormalizationPlan(input: {
       expectedCurrentHash: operation.expectedCurrentHash,
     })),
     skillManifestUpdates: skillManifestOperations.map((operation) => ({
+      path: operation.path,
+      expectedCurrentHash: operation.expectedCurrentHash,
+      desiredHash: operation.desiredHash,
+    })),
+    instructionBridgeUpdates: instructionBridgeOperations.map((operation) => ({
       path: operation.path,
       expectedCurrentHash: operation.expectedCurrentHash,
       desiredHash: operation.desiredHash,
