@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fd92b7cae0aab9c249e736bb"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The window lets go of a conversation's view once it has left the screen, so changing conversations no longer adds to its memory for as long as the window stays open."
