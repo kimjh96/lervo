@@ -35,8 +35,8 @@ export interface KnowledgeStoreViewBase {
   entries: Map<string, Uint8Array | null>;
   /** The proposal items applied, with the content hash read, by item ID. */
   proposals: Map<string, string>;
-  /** Paths whose applied proposal the base corrected, so harvest settles the stored one. */
-  corrected: string[];
+  /** Bridge records the base rebound: no change of the view shows them, so harvest is told. */
+  reboundRecords: string[];
   /** Names the base's content, so an unchanged store and HEAD rebuild nothing. */
   digest: string;
 }
@@ -116,17 +116,13 @@ export async function knowledgeStoreViewBase(
     ...new Set([...proposals.map((proposal) => proposal.path), KNOWLEDGE_POLICY_PATH]),
   ]);
   const applied = new Map<string, string>();
-  const proposed = new Set<string>();
   for (const proposal of proposals) {
     const bytes = committed.get(proposal.path);
     if (!documentProposalPending(proposal, bytes === undefined ? null : sha256(bytes))) continue;
     entries.set(proposal.path, await readDocumentProposalContent(storage, proposal));
     applied.set(proposal.itemId, proposal.itemContentHash);
-    proposed.add(proposal.path);
   }
-  const corrected = (await rebindInstructionBridges(checkoutRoot, head, entries)).filter((path) =>
-    proposed.has(path),
-  );
+  const reboundRecords = await rebindInstructionBridges(checkoutRoot, head, entries);
   // A file under a moved root that the store does not hold, such as one left before the cleanup
   // merges or one whose item was removed since, is not in the base, as under repository authority.
   for (const path of await committedPaths(checkoutRoot, head, [
@@ -152,7 +148,7 @@ export async function knowledgeStoreViewBase(
       proposals: [...applied].sort(([left], [right]) => (left < right ? -1 : 1)),
     }),
   );
-  return { head, entries, proposals: applied, corrected, digest };
+  return { head, entries, proposals: applied, reboundRecords, digest };
 }
 
 /** Writes the base as a commit on `head`; the same base is the same commit. */

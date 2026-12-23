@@ -11,11 +11,17 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   assertNoKnowledgeMaterializationTransaction,
   canonicalJson,
+  planInstructionBridgeRebindings,
   sha256,
 } from "@lervo/repository-knowledge";
 
 import { listFreshnessCandidates } from "./freshness-state-store.js";
-import { checkoutDigest, readDocumentProposals } from "./knowledge-store-document-proposal.js";
+import {
+  checkoutDigest,
+  documentProposalDeclined,
+  documentProposalItemId,
+  readDocumentProposals,
+} from "./knowledge-store-document-proposal.js";
 import { readKnowledgeAliases } from "./knowledge-store-migration-aliases.js";
 import { readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
 import {
@@ -95,8 +101,35 @@ function batches(plans: readonly Planned[]): Planned[] {
 }
 
 /**
- * Reads what convergence changed in the view since its base, and what the base itself corrected in
- * a stored proposal, and plans the store changes.
+ * Adds to `changed` each bridge record bound to the entrypoints this harvest proposes (ADR-0912).
+ * Freshness and other writers change an entrypoint alone, and either proposal applied without the
+ * other leaves a stale binding. A declined entrypoint is not proposed, so its record binds the
+ * committed bytes.
+ */
+async function joinReboundRecords(input: {
+  viewRoot: string;
+  storage: KnowledgeStoreStorage;
+  changed: Map<string, Uint8Array | null>;
+  committed: ReadonlyMap<string, Uint8Array>;
+}): Promise<void> {
+  const written = new Map<string, string>();
+  for (const [path, bytes] of input.changed) {
+    if (bytes === null) continue;
+    const base = input.committed.get(path);
+    const baseHash = base === undefined ? null : sha256(base);
+    const contentHash = sha256(bytes);
+    const itemId = documentProposalItemId(path, baseHash);
+    if (!documentProposalDeclined(input.storage, itemId, contentHash))
+      written.set(path, contentHash);
+    else if (baseHash !== null) written.set(path, baseHash);
+  }
+  for (const record of await planInstructionBridgeRebindings(input.viewRoot, written))
+    input.changed.set(record.path, new TextEncoder().encode(record.content));
+}
+
+/**
+ * Reads what convergence changed in the view since its base, and the bridge records the base itself
+ * rebound, and plans the store changes.
  */
 export async function planKnowledgeStoreViewHarvest(input: {
   location: KnowledgeStoreViewLocation;
@@ -121,7 +154,7 @@ export async function planKnowledgeStoreViewHarvest(input: {
   }
   const paths = new Set([
     ...(await viewChangedPaths(location.viewRoot, registration.baseCommit)),
-    ...registration.correctedProposals,
+    ...registration.reboundRecords,
   ]);
   if (paths.size === 0) return none("unchanged");
   if ((storage.writableEventSchemaVersion ?? 1) < KNOWLEDGE_STORE_VIEW_WRITER_SCHEMA)
@@ -138,6 +171,15 @@ export async function planKnowledgeStoreViewHarvest(input: {
       skipped.push({ path, contentHash: null, reason: "knowledge_store_view_path_unsupported" });
     else changed.set(path, bytes);
   }
+  // A proposal's base is the checkout's committed bytes the view's base was built on.
+  const committed = (names: Iterable<string>) =>
+    committedFiles(location.checkoutRoot, `${registration.baseCommit}^`, [...names]);
+  await joinReboundRecords({
+    viewRoot: location.viewRoot,
+    storage,
+    changed,
+    committed: await committed(changed.keys()),
+  });
   const ledger = readKnowledgeStore(storage);
   const existing = new Map(
     (await readDocumentProposals(storage, ledger)).map((proposal) => [proposal.itemId, proposal]),
@@ -145,10 +187,7 @@ export async function planKnowledgeStoreViewHarvest(input: {
   const registry = await loadDocumentRegistry(location.checkoutRoot).catch(() => null);
   const context = {
     changed,
-    // A proposal's base is the checkout's committed bytes the view's base was built on.
-    committed: await committedFiles(location.checkoutRoot, `${registration.baseCommit}^`, [
-      ...changed.keys(),
-    ]),
+    committed: await committed(changed.keys()),
     ownership: new Map(
       Object.values(registry?.documents ?? {}).map((record) => [
         record.path,

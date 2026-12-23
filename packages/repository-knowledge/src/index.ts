@@ -142,6 +142,7 @@ export {
   INSTRUCTION_BRIDGE_DIRECTORY,
   instructionBridgeEntrypoints,
   isInstructionBridgeRecordPath,
+  planInstructionBridgeRebindings,
   rebindInstructionBridgeRecord,
   type InstructionBridgeProfile,
   type InstructionBridgeProvider,
