@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -17,10 +17,18 @@ const old = (...args: string[]) =>
   execute("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args], {
     env: { ...process.env, GIT_COMMITTER_DATE: new Date(Date.now() - 3_600_000).toISOString() },
   });
-/** A time after everything done so far; Git dates a commit by its whole second. */
+/**
+ * A time after everything done so far, returned once a file written now is stamped at or after it.
+ * Git dates a commit by its whole second. Linux stamps a file with its last clock tick, a few
+ * milliseconds back, so a write right after the time was read would count as one before it.
+ */
 const later = async () => {
   await new Promise((done) => setTimeout(done, 1_000 - (Date.now() % 1_000) + 20));
-  return new Date();
+  const since = new Date();
+  const probe = resolve(root, ".git/clock-probe");
+  do await writeFile(probe, "");
+  while ((await stat(probe)).mtimeMs < since.getTime());
+  return since;
 };
 const changedNow = async () => (await lookAtCheckout(root, null)).changed;
 const writtenSince = async (since: Date) => (await lookAtCheckout(root, since)).written;
