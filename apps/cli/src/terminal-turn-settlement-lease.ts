@@ -2,6 +2,7 @@
 // drops without a record (event schema 12; context, reference, and turn evidence, "Turns that end
 // without a Stop hook"). One worker runs at a time, so a request that keeps failing never stacks
 // workers, and every drop is counted by reason.
+import { terminalIntegrationDirectory } from "./terminal-integration-directory.js";
 import { constants } from "node:fs";
 import { open, readFile, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -13,7 +14,6 @@ import {
   MAXIMUM_SETTLEMENT_ATTEMPTS,
   removeTerminalTurnSettlement,
   rewriteTerminalTurnSettlement,
-  terminalTurnSettlementDirectory,
   type TerminalTurnSettlementRequest,
 } from "./terminal-turn-settlement.js";
 
@@ -114,7 +114,9 @@ function leaseHeld(found: NonNullable<Awaited<ReturnType<typeof readLease>>>, no
  */
 async function liveSettlementLease(root: string, now: Date): Promise<boolean> {
   try {
-    const found = await readLease(await terminalTurnSettlementDirectory(root, false));
+    const found = await readLease(
+      await terminalIntegrationDirectory(root, "turn-settlements", false),
+    );
     return found !== null && leaseHeld(found, now);
   } catch {
     return false;
@@ -134,7 +136,7 @@ export async function acquireTerminalTurnSettlementLease(
   root: string,
   now = new Date(),
 ): Promise<(() => Promise<void>) | null> {
-  const directory = await terminalTurnSettlementDirectory(root, true);
+  const directory = await terminalIntegrationDirectory(root, "turn-settlements", true);
   const path = resolve(directory, LEASE);
   const found = await readLease(directory);
   if (found !== null) {
@@ -190,7 +192,10 @@ export async function readTerminalTurnSettlementDrops(
   const empty = { writer_below_schema_12: 0, attempts_exhausted: 0 };
   try {
     const value = JSON.parse(
-      await readFile(resolve(await terminalTurnSettlementDirectory(root, false), DROPS), "utf8"),
+      await readFile(
+        resolve(await terminalIntegrationDirectory(root, "turn-settlements", false), DROPS),
+        "utf8",
+      ),
     ) as Partial<Record<TerminalTurnSettlementDrop, unknown>>;
     return {
       writer_below_schema_12: Number.isSafeInteger(value.writer_below_schema_12)
@@ -214,7 +219,7 @@ export async function countTerminalTurnSettlementDrops(
   if (count <= 0) return;
   let temporary: string | undefined;
   try {
-    const directory = await terminalTurnSettlementDirectory(root, true);
+    const directory = await terminalIntegrationDirectory(root, "turn-settlements", true);
     const drops = await readTerminalTurnSettlementDrops(root);
     drops[reason] += count;
     temporary = resolve(directory, `.drops-${randomUUID()}.tmp`);

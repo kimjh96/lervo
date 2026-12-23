@@ -169,14 +169,15 @@ async function refuseCurrentSourcesWithOpenDocuments(
   root: string,
   draft: TerminalTurnDeclarationDraft,
   repositoryChanged: boolean,
-  turn: { observationId: string; turnStartedAt: string },
+  context: NonNullable<ReturnType<typeof latestTerminalEventOfType>>,
 ): Promise<string | null> {
   if (!repositoryChanged || draft.canonicalizationDisposition !== "canonical_sources_current")
     return null;
   const open = await freshnessOpenAtDeclaration({
     workingDirectory: root,
-    observationId: turn.observationId,
-    turnStartedAt: new Date(turn.turnStartedAt),
+    terminalSessionDigest: String(context.payload.providerSessionDigest),
+    observationId: String(context.payload.observationId),
+    turnStartedAt: new Date(context.occurredAt),
     now: new Date(),
   });
   if (open.documents.length === 0) return open.unchecked;
@@ -186,35 +187,52 @@ async function refuseCurrentSourcesWithOpenDocuments(
   );
 }
 
+/** The command's own arguments, refused when they name no supported provider or prepared turn. */
+function declarationOptions(args: string[]): {
+  provider: TerminalIntegrationProvider;
+  observation: string;
+  stdin: boolean;
+  root: string | undefined;
+  json: boolean;
+} {
+  const { values } = parseArgs({
+    args,
+    strict: true,
+    allowPositionals: false,
+    options: {
+      provider: { type: "string" },
+      observation: { type: "string" },
+      stdin: { type: "boolean" },
+      root: { type: "string" },
+      json: { type: "boolean" },
+    },
+  });
+  if (values.provider !== "codex" && values.provider !== "claude")
+    throw new Error("--provider must be codex or claude.");
+  if (
+    typeof values.observation !== "string" ||
+    !/^tobs_[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/u.test(values.observation)
+  )
+    throw new Error("--observation is invalid.");
+  return {
+    provider: values.provider,
+    observation: values.observation,
+    stdin: values.stdin === true,
+    root: values.root,
+    json: values.json === true,
+  };
+}
+
 export async function runTerminalDeclareCommand(args: string[], io: CliIo): Promise<number> {
   let storage: ProjectStorage | undefined;
   try {
-    const parsed = parseArgs({
-      args,
-      strict: true,
-      allowPositionals: false,
-      options: {
-        provider: { type: "string" },
-        observation: { type: "string" },
-        stdin: { type: "boolean" },
-        root: { type: "string" },
-        json: { type: "boolean" },
-      },
-    });
-    if (parsed.values.provider !== "codex" && parsed.values.provider !== "claude")
-      throw new Error("--provider must be codex or claude.");
-    const provider: TerminalIntegrationProvider = parsed.values.provider;
-    if (
-      typeof parsed.values.observation !== "string" ||
-      !/^tobs_[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/u.test(parsed.values.observation)
-    )
-      throw new Error("--observation is invalid.");
-    if (!parsed.values.stdin || io.stdin === undefined)
+    const options = declarationOptions(args);
+    if (!options.stdin || io.stdin === undefined)
       throw new Error("The declaration must be supplied through --stdin.");
     const draft = parseTurnDeclarationDraft(await io.stdin());
     // The declaration binds the checkout's bytes and records into the repository's store, where a
     // linked worktree's prepared turn lives.
-    const roots = await resolveTerminalRoots(resolve(io.cwd, parsed.values.root ?? "."));
+    const roots = await resolveTerminalRoots(resolve(io.cwd, options.root ?? "."));
     const root = roots.executionRoot;
     storage = await openProjectStorage(roots.evidenceRoot);
     const context = latestTerminalEventOfType(
@@ -222,8 +240,8 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
       "terminal.context.prepared",
       (event) =>
         event.actor.kind === "provider" &&
-        event.actor.provider === parsed.values.provider &&
-        event.payload.observationId === parsed.values.observation,
+        event.actor.provider === options.provider &&
+        event.payload.observationId === options.observation,
     );
     if (context === undefined) throw new Error("No matching prepared terminal observation exists.");
     const contextRevision = context.payload.repositoryRevision;
@@ -232,14 +250,16 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
     const repository = await captureTerminalRepositorySnapshot(root);
     const repositoryChanged = contextRevision !== repository.revision;
     assertDeclarationMatchesChange(draft, repositoryChanged);
-    const unchecked = await refuseCurrentSourcesWithOpenDocuments(root, draft, repositoryChanged, {
-      observationId: parsed.values.observation,
-      turnStartedAt: context.occurredAt,
-    });
-    const preparedSnapshot = await readPreparedRepositorySnapshot(root, parsed.values.observation);
+    const unchecked = await refuseCurrentSourcesWithOpenDocuments(
+      root,
+      draft,
+      repositoryChanged,
+      context,
+    );
+    const preparedSnapshot = await readPreparedRepositorySnapshot(root, options.observation);
     const unassessed =
       repositoryChanged && preparedSnapshot === null
-        ? await unassessedReason(root, parsed.values.observation)
+        ? await unassessedReason(root, options.observation)
         : null;
     const supplementalSources = repositoryChanged ? await collectLocalKnowledgeSources(root) : [];
     const canonicalizationAssessment =
@@ -315,7 +335,7 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
         providerSessionDigest,
         providerTurnDigest,
       },
-      provider,
+      provider: options.provider,
       actorKind: "agent",
       type: "terminal.turn.declared",
       occurredAt,
@@ -324,9 +344,9 @@ export async function runTerminalDeclareCommand(args: string[], io: CliIo): Prom
     const recorded = storage.events.append(terminalDraft);
     if (unchecked !== null) io.stderr(`${unchecked}\n`);
     io.stdout(
-      parsed.values.json
+      options.json
         ? `${JSON.stringify({ schemaVersion: 1, status: "declared", eventId: recorded.event.eventId, canonicalizationAssessment, ...(unassessed === null ? {} : { canonicalizationUnassessed: unassessed }), knowledgeLifecycleIssues, ...payload }, null, 2)}\n`
-        : `Terminal turn disposition declared.\nobservation: ${parsed.values.observation}\nrepositoryRevision: ${repository.revision}\ncanonicalization: ${canonicalizationAssessment?.status ?? (unassessed === null ? "not_applicable" : `not_assessed (${unassessed})`)}\n`,
+        : `Terminal turn disposition declared.\nobservation: ${options.observation}\nrepositoryRevision: ${repository.revision}\ncanonicalization: ${canonicalizationAssessment?.status ?? (unassessed === null ? "not_applicable" : `not_assessed (${unassessed})`)}\n`,
     );
     return 0;
   } catch (error) {

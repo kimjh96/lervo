@@ -136,5 +136,21 @@ export async function terminalEvents(root: string, types: string[]) {
 }
 
 /** Runs one Claude terminal hook in `cwd` with `input`, through the CLI. */
-export const terminalHook = (cwd: string, input: Record<string, unknown>) =>
-  cli(cwd, ["terminal", "hook", "--provider", "claude", "--contract", "2"], JSON.stringify(input));
+export const terminalHook = (
+  cwd: string,
+  input: Record<string, unknown>,
+  handler?: "--knowledge",
+) =>
+  cli(
+    cwd,
+    [
+      "terminal",
+      "hook",
+      "--provider",
+      "claude",
+      "--contract",
+      "2",
+      ...(handler === undefined ? [] : [handler]),
+    ],
+    JSON.stringify(input),
+  );

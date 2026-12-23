@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2a0ad3342e8c29ddf67368b9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge queries no longer add English words from a fixed Korean word table; a query searches only the words, identifiers and paths it was given."

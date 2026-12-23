@@ -20,6 +20,7 @@ import {
   foundCheckouts,
   type TurnCheckout,
   type UntoldChange,
+  workedCheckouts,
 } from "./terminal-freshness-turn-change.js";
 import { TerminalHookFailure, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
@@ -40,6 +41,8 @@ interface TurnCheckInput {
   workingDirectory: string;
   /** The prepared turn whose snapshot says which bytes were there before the turn. */
   observationId: string;
+  /** The session as terminal events keep it, by which the checkouts its calls reached are found. */
+  terminalSessionDigest: string;
   /** Recorded on the turn-end set; the declaration check records nothing and passes none. */
   sessionDigest: string;
   turnStartedAt: Date;
@@ -49,7 +52,7 @@ interface TurnCheckInput {
 
 interface CheckedCheckout {
   /** The checkout to name in a notice; null for the one the turn ends in. */
-  left: string | null;
+  elsewhere: { root: string; role: "began" | "reached" } | null;
   result: DocumentFreshnessTurnEnd;
 }
 
@@ -88,13 +91,13 @@ async function checkTurn(input: TurnCheckInput): Promise<CheckedCheckout[]> {
     ? { core: startedAt + TURN_END_CORE_MS, hook: startedAt + TURN_END_FRESHNESS_MS }
     : {};
   const roots = await resolveTerminalRoots(input.workingDirectory).catch(() => null);
-  if (roots === null) return [{ left: null, result: uncheckedTurn("store_unavailable") }];
+  if (roots === null) return [{ elsewhere: null, result: uncheckedTurn("store_unavailable") }];
   const missed = async (...miss: [UntoldChange, "prepared_snapshot" | "hook_bound"]) => [
-    { left: null, result: await unchecked(roots, input, ...miss, null) },
+    { elsewhere: null, result: await unchecked(roots, input, ...miss, null) },
   ];
   const checkouts = await withinHookBound(
     bounds.hook,
-    () => foundCheckouts(roots.executionRoot, input.observationId, bounds.core),
+    () => workedCheckouts({ ...roots, ...input }, bounds.core),
     () => Promise.resolve(null),
   );
   if (checkouts === null) return missed("deadline_exceeded", "hook_bound");
@@ -107,7 +110,10 @@ async function checkTurn(input: TurnCheckInput): Promise<CheckedCheckout[]> {
         // The core stops recording at its own bound, so a late result writes nothing.
         () => unchecked(roots, input, "deadline_exceeded", "hook_bound", checkout),
       );
-      return result === null ? [] : [{ left: checkout.left ? checkout.root : null, result }];
+      const { root, role } = checkout;
+      return result === null
+        ? []
+        : [{ elsewhere: role === "began" || role === "reached" ? { root, role } : null, result }];
     }),
   );
   return checked.flat();
@@ -152,7 +158,7 @@ async function unchecked(
   input: { observationId: string; now: Date; record: boolean },
   reasonCode: UntoldChange,
   failedStep: "prepared_snapshot" | "turn_change" | "hook_bound",
-  /** The checkout it could not check, so the two of a moved turn stay apart; null for the turn. */
+  /** The checkout it could not check, so those of one turn stay apart; null for the turn. */
   checkout: TurnCheckout | null,
 ): Promise<DocumentFreshnessTurnEnd> {
   if (input.record)
@@ -177,6 +183,7 @@ async function unchecked(
 export async function freshnessBlockAtStop(input: {
   workingDirectory: string;
   providerSessionId: string;
+  terminalSessionDigest: string;
   observationId: string;
   turnStartedAt: Date;
   now: Date;
@@ -186,11 +193,14 @@ export async function freshnessBlockAtStop(input: {
     sessionDigest: sha256(input.providerSessionId),
     record: true,
   });
-  const blocks = checked.flatMap(({ left, result }) => {
+  const blocks = checked.flatMap(({ elsewhere, result }) => {
     if (result.status === "unchecked" || result.blockReason === null) return [];
-    return left === null
-      ? [result.blockReason]
-      : [`In ${left}, where this turn began (confirm there with --root):\n${result.blockReason}`];
+    if (elsewhere === null) return [result.blockReason];
+    const { root, role } = elsewhere;
+    const did = role === "began" ? "began" : "also worked";
+    return [
+      `In ${root}, where this turn ${did} (confirm there with --root):\n${result.blockReason}`,
+    ];
   });
   return blocks.length === 0 ? null : blocks.join("\n");
 }
@@ -234,22 +244,29 @@ export async function settleFreshnessAtReenteredStop(input: {
  */
 export async function freshnessOpenAtDeclaration(input: {
   workingDirectory: string;
+  terminalSessionDigest: string;
   observationId: string;
   turnStartedAt: Date;
   now: Date;
 }): Promise<{ documents: string[]; unchecked: string | null }> {
   const documents: string[] = [];
   const unchecked: string[] = [];
-  for (const { left, result } of await checkTurn({ ...input, sessionDigest: "", record: false }))
+  for (const { elsewhere, result } of await checkTurn({
+    ...input,
+    sessionDigest: "",
+    record: false,
+  }))
     if (result.status === "unchecked")
-      unchecked.push(left === null ? result.notice : `In ${left}: ${result.notice}`);
+      unchecked.push(elsewhere === null ? result.notice : `In ${elsewhere.root}: ${result.notice}`);
     else
       documents.push(
         ...result.suspicions
           .filter(documentFreshnessSuspicionActionable)
           // As `confirm` takes it from the checkout the turn is in now.
           .map((item) =>
-            left === null ? item.documentPath : `${item.documentPath} --root ${left}`,
+            elsewhere === null
+              ? item.documentPath
+              : `${item.documentPath} --root ${elsewhere.root}`,
           ),
       );
   return { documents, unchecked: unchecked.length === 0 ? null : unchecked.join("\n") };

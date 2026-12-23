@@ -26,6 +26,7 @@ import {
   TurnStartUnknownError,
   unpreparedCheckout,
 } from "./terminal-turn-checkouts.js";
+import { reachedCheckouts } from "./terminal-turn-reached-checkouts.js";
 
 const nulList = (output: string) => output.split("\0").filter((path) => path !== "");
 
@@ -139,13 +140,24 @@ export async function freshnessTurnChange(
   };
 }
 
-/** One checkout the turn worked in, with its snapshot or, for one it moved to, null. */
-export interface TurnCheckout {
-  root: string;
-  prepared: PreparedRepositorySnapshot | null;
-  /** Set when the turn began here and ended elsewhere, so a notice has to name the checkout. */
-  left: boolean;
-}
+/**
+ * One checkout the turn worked in: the one it ended in, the one it began in when that is another,
+ * or one its calls only reached. The snapshot is null where the turn's prompt prepared none.
+ * `unread` stands for the checkouts it may have reached when the notes of them cannot be read, at
+ * the root the turn ended in.
+ */
+export type TurnCheckout =
+  | { role: "ended" | "began"; root: string; prepared: PreparedRepositorySnapshot | null }
+  | { role: "unread"; root: string; prepared: null }
+  | {
+      role: "reached";
+      root: string;
+      prepared: null;
+      /** When the turn first got there; what changed before is not the turn's. */
+      since: Date;
+      /** The paths its editing tools named there, the only ones known to be the turn's. */
+      written: ReadonlySet<string>;
+    };
 
 /**
  * The checkouts whose changes are the turn's: the one it ends in and, when that one holds no
@@ -158,18 +170,23 @@ async function turnCheckouts(
   deadlineAt: number | undefined,
 ): Promise<TurnCheckout[] | null> {
   const here = await readPreparedRepositorySnapshot(executionRoot, observationId).catch(() => null);
-  if (here !== null) return [{ root: executionRoot, prepared: here, left: false }];
+  if (here !== null) return [{ role: "ended", root: executionRoot, prepared: here }];
   const began = await preparingCheckout(executionRoot, observationId, deadlineAt);
   if (began === null) return null;
   // The checkout it began in first: it is often unchanged, which leaves its time to the other.
   return [
-    { ...began, left: true },
-    { root: executionRoot, prepared: null, left: false },
+    { role: "began", ...began },
+    { role: "ended", root: executionRoot, prepared: null },
   ];
 }
 
-/** Why a turn's change cannot be told: no known start, a Git that failed, or no time left. */
-export type UntoldChange = "store_unavailable" | "turn_change_unavailable" | "deadline_exceeded";
+/**
+ * Why a turn's change cannot be told: no known start, a Git that failed, no time left, or a
+ * checkout the turn reached that holds a change none of its editing tools named, which another
+ * session working there may have made.
+ */
+export type UntoldChange =
+  "store_unavailable" | "turn_change_unavailable" | "deadline_exceeded" | "turn_authorship_unknown";
 
 /** The turn's change in one checkout, null when it changed nothing, or why it cannot be told. */
 export async function changeIn(
@@ -177,19 +194,36 @@ export async function changeIn(
   turnStartedAt: Date,
   deadlineAt: number | undefined,
 ): Promise<DocumentFreshnessTurnChange | null | UntoldChange> {
+  if (checkout.role === "unread") return "store_unavailable";
   try {
     const { root, prepared } = checkout;
-    const change = await freshnessTurnChange(root, turnStartedAt, prepared, deadlineAt);
-    const empty =
-      change === null || (change.authoredPaths.length === 0 && change.createdCommits.length === 0);
-    return empty ? null : change;
+    const reached = checkout.role === "reached" ? checkout : null;
+    const change = await freshnessTurnChange(
+      root,
+      reached?.since ?? turnStartedAt,
+      prepared,
+      deadlineAt,
+    );
+    if (
+      change === null ||
+      (change.authoredPaths.length === 0 && change.createdCommits.length === 0)
+    )
+      return null;
+    const own =
+      reached === null ||
+      (change.authoredPaths.length > 0 &&
+        change.authoredPaths.every((path) => reached.written.has(path)));
+    return own ? change : "turn_authorship_unknown";
   } catch (error) {
     if (error instanceof WorkDeadlineExceededError) return "deadline_exceeded";
     return error instanceof TurnStartUnknownError ? "store_unavailable" : "turn_change_unavailable";
   }
 }
 
-/** Finds the turn's checkouts; a deadline, or a Git that cannot list them, comes back as its reason. */
+/**
+ * Finds the checkouts the turn began and ended in; a deadline, or a Git that cannot list them,
+ * comes back as its reason.
+ */
 export async function foundCheckouts(
   executionRoot: string,
   observationId: string,
@@ -202,4 +236,39 @@ export async function foundCheckouts(
       ? "deadline_exceeded"
       : "turn_change_unavailable";
   }
+}
+
+/** The turn a Stop or a declaration asks about, as its hooks know it. */
+export interface WorkedTurn {
+  /** The checkout the turn is in now. */
+  executionRoot: string;
+  evidenceRoot: string;
+  /** The session as terminal events keep it (`terminalProviderSessionDigest`). */
+  terminalSessionDigest: string;
+  observationId: string;
+  turnStartedAt: Date;
+}
+
+/**
+ * Every checkout the turn worked in: those it began and ended in, then the others its calls
+ * reached (`terminal-turn-reached-checkouts.ts`).
+ */
+export async function workedCheckouts(
+  turn: WorkedTurn,
+  deadlineAt: number | undefined,
+): Promise<TurnCheckout[] | UntoldChange> {
+  const found = await foundCheckouts(turn.executionRoot, turn.observationId, deadlineAt);
+  if (typeof found === "string") return found;
+  const reached = await reachedCheckouts({
+    evidenceRoot: turn.evidenceRoot,
+    providerSessionDigest: turn.terminalSessionDigest,
+    turnStartedAt: turn.turnStartedAt,
+    except: found.map(({ root }) => root),
+  }).catch(() => null);
+  if (reached === null)
+    return [...found, { role: "unread", root: turn.executionRoot, prepared: null }];
+  return [
+    ...found,
+    ...reached.map((checkout) => ({ role: "reached" as const, prepared: null, ...checkout })),
+  ];
 }

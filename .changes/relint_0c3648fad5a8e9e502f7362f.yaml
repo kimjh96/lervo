@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0c3648fad5a8e9e502f7362f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Count what a turn that moves to another worktree changed in both checkouts, or keep why not, and stop a compaction from ending a running turn's record early."

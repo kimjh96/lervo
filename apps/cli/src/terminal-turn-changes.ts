@@ -1,17 +1,19 @@
 // The paths a turn wrote in each checkout it worked in, for the checks that follow its end: canon
 // governance, context outcomes, and the settlement of a turn no Stop closed. A turn may begin in
-// one checkout and end in another, so each checkout answers on its own: its paths, or why they
-// cannot be told. The document freshness check asks the same question with its own bounds.
+// one checkout and end in another, or work in one and come back, so each checkout answers on its
+// own: its paths, or why they cannot be told. The document freshness check asks the same question
+// with its own bounds.
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 import {
   changeIn,
-  foundCheckouts,
   type TurnCheckout,
   type UntoldChange,
+  type WorkedTurn,
+  workedCheckouts,
 } from "./terminal-freshness-turn-change.js";
 import { stoppedTurnPaths } from "./terminal-repository-change.js";
 
-/** The bound on finding a moved turn's checkouts and reading its changes there with Git. */
+/** The bound on finding the turn's checkouts and reading its changes there with Git. */
 const MOVED_TURN_CHANGES_MS = 2_500;
 
 export interface CheckoutChange {
@@ -21,13 +23,14 @@ export interface CheckoutChange {
 }
 
 /**
- * Why a checkout's changes cannot be told. `next_turn_started` is a checkout the next turn already
- * works in, without a snapshot of how the ended turn found it.
+ * Why a checkout's changes cannot be told. `next_turn_started` is a checkout read only
+ * after the next turn started, without a snapshot of how the ended turn left it.
  */
 export const UNTOLD_CHECKOUT_REASONS = [
   "store_unavailable",
   "turn_change_unavailable",
   "deadline_exceeded",
+  "turn_authorship_unknown",
   "next_turn_started",
 ] as const satisfies readonly (UntoldChange | "next_turn_started")[];
 
@@ -48,12 +51,13 @@ export interface StoppedTurnCheckouts {
   deadlineAt: number;
 }
 
-export async function stoppedTurnCheckouts(
-  endedIn: string,
-  observationId: string,
-): Promise<StoppedTurnCheckouts> {
+export async function stoppedTurnCheckouts(turn: WorkedTurn): Promise<StoppedTurnCheckouts> {
   const deadlineAt = performance.now() + MOVED_TURN_CHANGES_MS;
-  return { endedIn, found: await foundCheckouts(endedIn, observationId, deadlineAt), deadlineAt };
+  return {
+    endedIn: turn.executionRoot,
+    found: await workedCheckouts(turn, deadlineAt),
+    deadlineAt,
+  };
 }
 
 /** Every checkout the turn is known to have worked in, the one it ends in included. */
@@ -62,9 +66,10 @@ export function checkoutRoots({ endedIn, found }: StoppedTurnCheckouts): string[
 }
 
 /**
- * What the turn ending now wrote in each of its checkouts. The one holding its snapshot is read as
- * the lifecycle inspection captured it; a moved turn's are read with Git, side by side, so one that
- * fails takes nothing from the other.
+ * What the turn ending now wrote in each of its checkouts. The one it ends in is read as the
+ * lifecycle inspection captured it when it holds the turn's snapshot; every other one is read with
+ * Git, side by side, so one that fails takes nothing from the rest. One the turn only reached and
+ * left unchanged is not named.
  */
 export async function stoppedTurnChanges(
   turn: StoppedTurnCheckouts,
@@ -74,20 +79,20 @@ export async function stoppedTurnChanges(
   const { endedIn, found, deadlineAt } = turn;
   if (typeof found === "string")
     return { told: [], untold: [{ checkout: endedIn, reason: found }] };
-  const [only] = found;
-  if (found.length === 1 && only!.prepared !== null) {
-    const paths = await stoppedTurnPaths(only!.root, only!.prepared, lifecycle, turnStartedAt);
-    return { told: [{ checkout: only!.root, paths }], untold: [] };
-  }
   const told: CheckoutChange[] = [];
   const untold: UntoldCheckout[] = [];
   const changes = await Promise.all(
-    found.map((checkout) => changeIn(checkout, turnStartedAt, deadlineAt)),
+    found.map(async (checkout) => {
+      if (checkout.role === "ended" && checkout.prepared !== null)
+        return stoppedTurnPaths(checkout.root, checkout.prepared, lifecycle, turnStartedAt);
+      const change = await changeIn(checkout, turnStartedAt, deadlineAt);
+      return typeof change === "string" ? change : (change?.authoredPaths ?? null);
+    }),
   );
   changes.forEach((change, position) => {
-    const checkout = found[position]!.root;
+    const { root: checkout, role } = found[position]!;
     if (typeof change === "string") untold.push({ checkout, reason: change });
-    else told.push({ checkout, paths: change?.authoredPaths ?? [] });
+    else if (change !== null || role !== "reached") told.push({ checkout, paths: change ?? [] });
   });
   return { told, untold };
 }

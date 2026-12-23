@@ -6,6 +6,7 @@
 // (ADR-0700). Every block asks for actions only, never the shown message again (ADR-0770).
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
+import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { reconcileAtStop } from "./conversation-turn-reconciliation.js";
 import { recordCachedBaseTurnAtStop } from "./terminal-cached-base-turn-record.js";
 import {
@@ -132,6 +133,7 @@ export async function stopBlockReason(
       : await freshnessBlockAtStop({
           workingDirectory: io.cwd,
           providerSessionId: input.providerSessionId,
+          terminalSessionDigest: terminalProviderSessionDigest(provider, input.providerSessionId),
           observationId: expectation.observationId,
           turnStartedAt: new Date(expectation.preparedAt),
           now: new Date(),
