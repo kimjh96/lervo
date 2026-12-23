@@ -3,41 +3,67 @@
 // scroll or take typing, since nothing opened the real app before it was installed. The check
 // passes only when both long-conversation scenarios ran in the release shell and found no miss.
 
-/** The scenarios the gate runs, over the scripted core's 100,000-item conversation. */
-export const GATE_SCENARIOS = ["long-conversation-light", "long-conversation-dark"];
-
-/** The measurement's verdicts the gate reads, by the name `measure-verdicts.mjs` gives them. */
-const GATE_MEASURES = [
-  "Long conversation out of place, light (misses)",
-  "Long conversation out of place, dark (misses)",
+/** Each scenario the gate runs, over the scripted core's 100,000-item conversation, with the
+ * verdict it reads for it, by the name `measure-verdicts.mjs` gives it. */
+const GATE = [
+  {
+    scenario: "long-conversation-light",
+    measure: "Long conversation out of place, light (misses)",
+  },
+  {
+    scenario: "long-conversation-dark",
+    measure: "Long conversation out of place, dark (misses)",
+  },
 ];
 
+/** The scenarios the gate runs. */
+export const GATE_SCENARIOS = GATE.map(({ scenario }) => scenario);
+
 /**
- * Whether `report`, the JSON `measure-webview.mjs` prints, lets the ADE be installed, with one line
- * per verdict. A verdict that is missing or has no value fails, so a scenario that did not run
- * never passes the gate; each scenario's problems are named.
+ * What the check exits with. `covered` says the screen let nothing be measured, which tells
+ * nothing about the app; the installer refuses both, each under its own code.
+ */
+export const GATE_EXIT = { passed: 0, failed: 1, covered: 3 };
+
+/** The code a scenario reports when its window was covered (`src/platform/measure/covered.ts`). */
+const COVERED = "measure_window_covered";
+
+/** What to do about a covered screen, for the check's last lines. */
+export const COVERED_HELP =
+  "The check's window could not be seen: another window fills the screen, or the display is asleep or locked. " +
+  "This says nothing about the app. Leave part of the screen free and run it again.";
+
+/** Reads one scenario: `passed`, `covered`, or `failed`, with a line for its verdict and its error. */
+function judgeScenario({ scenario, measure }, results, verdicts) {
+  const verdict = verdicts.find((item) => item?.measure === measure);
+  const result = results.find((item) => item?.scenario === scenario);
+  const value = verdict?.value ?? null;
+  const error = typeof result?.error === "string" ? result.error : "";
+  // Each scenario names its misses in one string, such as "log stays at 0 px".
+  const problems = typeof result?.problems === "string" ? result.problems : "";
+  const lines = [
+    value === null
+      ? `${measure}: not measured`
+      : `${measure}: ${value} (at most ${verdict.budget})`,
+    ...[error, problems].filter((text) => text !== "").map((text) => `${scenario}: ${text}`),
+  ];
+  if (value === null && problems === "" && error.split(":")[0] === COVERED)
+    return { outcome: "covered", lines };
+  const passed = value !== null && verdict.within === true && error === "" && problems === "";
+  return { outcome: passed ? "passed" : "failed", lines };
+}
+
+/**
+ * Whether `report`, the JSON `measure-webview.mjs` prints, lets the ADE be installed: `outcome`,
+ * a key of `GATE_EXIT`, with the lines that say why. A verdict that is missing or has no value
+ * never passes, so neither does a scenario that did not run. The outcome is `covered` only when a
+ * covered window is all that kept the check from passing.
  */
 export function judgeRealApp(report) {
   const verdicts = Array.isArray(report?.verdicts) ? report.verdicts : [];
   const results = Array.isArray(report?.results) ? report.results : [];
-  const lines = GATE_MEASURES.map((measure) => {
-    const verdict = verdicts.find((item) => item?.measure === measure);
-    if (verdict === undefined || verdict.value === null)
-      return { measure, passed: false, line: `${measure}: not measured` };
-    return {
-      measure,
-      passed: verdict.within === true,
-      line: `${measure}: ${verdict.value} (at most ${verdict.budget})`,
-    };
-  });
-  // Each scenario names its misses in one string, such as "log stays at 0 px".
-  const problems = results.flatMap((result) =>
-    typeof result?.problems === "string" && result.problems !== ""
-      ? [`${result.scenario}: ${result.problems}`]
-      : [],
-  );
-  return {
-    passed: lines.every((line) => line.passed) && problems.length === 0,
-    lines: [...lines.map((line) => line.line), ...problems],
-  };
+  const judged = GATE.map((entry) => judgeScenario(entry, results, verdicts));
+  const outcome =
+    ["failed", "covered"].find((found) => judged.some((one) => one.outcome === found)) ?? "passed";
+  return { outcome, lines: judged.flatMap((one) => one.lines) };
 }
