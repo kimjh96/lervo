@@ -179,15 +179,6 @@ function writeAdopted(
   });
 }
 
-/**
- * Whether a move of this project was ever written. From then on its old records decide nothing and
- * no release that writes work records adds to them, so a later start only looks for what an old
- * process may still have written, and nothing needs to wait for that.
- */
-export function oldRecordsMovedBefore(storage: ProjectStorage): boolean {
-  return storage.events.list({ types: ["plan.work.adopted"], limit: 1 }).length > 0;
-}
-
 /** The digests of every source that moved. */
 function movedSources(storage: ProjectStorage): ReadonlySet<string> {
   return new Set(
@@ -195,6 +186,20 @@ function movedSources(storage: ProjectStorage): ReadonlySet<string> {
       .list({ types: ["plan.work.adopted"], limit: 500 })
       .flatMap(({ payload }) => (payload as { sources?: readonly string[] }).sources ?? []),
   );
+}
+
+/**
+ * Whether this project moved, and each source of `known` with it as it is. A move is also written
+ * when one source could not be read, so that a move was written does not say that all of it moved.
+ * Once this holds, a later start only looks for what an old process may still have written, and
+ * nothing needs to wait for that.
+ */
+export function oldRecordsMovedBefore(
+  storage: ProjectStorage,
+  known: readonly OldSource[],
+): boolean {
+  const moved = movedSources(storage);
+  return moved.size > 0 && known.every(({ digest }) => moved.has(digest));
 }
 
 const ATTEMPTS = 3;

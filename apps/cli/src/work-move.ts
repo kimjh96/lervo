@@ -144,12 +144,19 @@ async function moveRepository(
   }
 }
 
-/** Whether a repository moved before; one that cannot be read did not, so its move says why. */
-async function movedBefore(ports: WorkMovePorts, repositoryRoot: string): Promise<boolean> {
+/**
+ * Whether a repository moved before, with what `known` holds of it; one that cannot be read did
+ * not, so its move says why.
+ */
+async function movedBefore(
+  ports: WorkMovePorts,
+  repositoryRoot: string,
+  known: readonly OldSource[],
+): Promise<boolean> {
   let storage: ProjectStorage | undefined;
   try {
     storage = await ports.open(repositoryRoot);
-    return oldRecordsMovedBefore(storage);
+    return oldRecordsMovedBefore(storage, known);
   } catch {
     return false;
   } finally {
@@ -159,8 +166,9 @@ async function movedBefore(ports: WorkMovePorts, repositoryRoot: string): Promis
 
 /**
  * Moves what each repository of this host has; one that fails stops no other. Repositories that
- * never moved come first, and `firstMoved` is called once they are done: only they have old records
- * that must be work records before anything is delivered. The others are then looked at again.
+ * never moved come first, with those whose old answers a start could not read and this one can, and
+ * `firstMoved` is called once they are done: only they are known to have old records that must be
+ * work records before anything is delivered. The others are then looked at again.
  */
 export async function moveHostRecords(
   ports: WorkMovePorts,
@@ -196,9 +204,12 @@ export async function moveHostRecords(
     unmoved.push(...outcome.unmoved);
   };
   const again: WorkMoveRepository[] = [];
-  for (const repository of repositories)
-    if (await movedBefore(ports, repository.repositoryRoot)) again.push(repository);
+  for (const repository of repositories) {
+    const answers = room === null ? [] : [roomSource(room, launches, repository.projectId)];
+    const known = answers.filter((source) => size(source) > 0);
+    if (await movedBefore(ports, repository.repositoryRoot, known)) again.push(repository);
     else await move(repository);
+  }
   firstMoved();
   for (const repository of again) await move(repository);
   return { moved, unmoved };
