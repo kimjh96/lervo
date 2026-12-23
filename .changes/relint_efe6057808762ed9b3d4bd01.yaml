@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_efe6057808762ed9b3d4bd01"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Carry the session host contract in which a conversation page names the newest change it holds; no command behaves differently"

@@ -32,8 +32,10 @@ export interface TurnRuleUse {
   observedRuleIds: string[];
   /** Rules the agent said it applied. */
   appliedRuleIds: string[];
-  /** Deliveries that carried a rule in full and that no observation has settled. */
+  /** Deliveries that carried a rule in full, can be observed, and that no observation settled. */
   unsettledDeliveries: number;
+  /** Deliveries that carried a rule in full where no observer can look for it (ADR-0900). */
+  unobservableDeliveries: number;
 }
 
 type Payload = Record<string, unknown>;
@@ -51,16 +53,26 @@ function fullRules(payload: Payload): string[] {
   ];
 }
 
-/** Adds a delivery; one hook answer can record several, and the observer settles them together. */
-function deliver(delivered: Map<string, string[]>, key: string, rules: string[]): void {
-  delivered.set(key, [...(delivered.get(key) ?? []), ...rules]);
+/** The rules one hook answer carried, and whether its provider's transcript can show them. */
+interface DeliveredAnswer {
+  rules: string[];
+  observable: boolean;
+}
+
+/** Adds a delivery; one hook answer can record several, which share its observation. */
+function deliver(
+  delivered: Map<string, DeliveredAnswer>,
+  key: string,
+  { rules, observable }: DeliveredAnswer,
+): void {
+  delivered.set(key, { rules: [...(delivered.get(key)?.rules ?? []), ...rules], observable });
 }
 
 interface TurnRecords {
   window: TurnRuleUseWindow;
-  delivered: Map<string, string[]>;
+  delivered: Map<string, DeliveredAnswer>;
   /** Session starts after the `Stop`: the turn's own only if the session then worked on. */
-  restarts: [key: string, rules: string[]][];
+  restarts: [key: string, answer: DeliveredAnswer][];
   applied: Set<string>;
 }
 
@@ -71,6 +83,8 @@ interface TurnRecords {
 export function scanTurnRuleUse(
   storage: Pick<KnowledgeStoreStorage, "events">,
   windows: readonly TurnRuleUseWindow[],
+  /** Whether a provider's transcript shows what its hooks gave the model. */
+  observable: (adapter: string) => boolean,
 ): Map<string, TurnRuleUse> {
   const turns = windows.map((window): TurnRecords => ({
     window,
@@ -102,10 +116,11 @@ export function scanTurnRuleUse(
         if (!(at >= Date.parse(window.from))) continue;
         if (window.before !== null && at >= Date.parse(window.before)) continue;
         const rules = fullRules(payload);
+        const answer = { rules, observable: observable(text(payload.adapter) ?? "") };
         const key = `${session}\0${text(payload.turnDigest)}`;
         if (payload.trigger === SESSION_START && at >= Date.parse(window.stoppedAt)) {
           // A compaction or clear between turns answers the next prompt, not this turn's.
-          if (rules.length > 0) restarts.push([key, rules]);
+          if (rules.length > 0) restarts.push([key, answer]);
           continue;
         }
         for (const [restart, carried] of restarts.splice(0)) deliver(delivered, restart, carried);
@@ -113,7 +128,7 @@ export function scanTurnRuleUse(
           for (const id of ids(payload.appliedRuleIds)) applied.add(id);
           continue;
         }
-        if (rules.length > 0) deliver(delivered, key, rules);
+        if (rules.length > 0) deliver(delivered, key, answer);
       }
     }
     more = page.length === PAGE;
@@ -122,13 +137,15 @@ export function scanTurnRuleUse(
   return new Map(
     turns.map(({ window, delivered, applied }) => {
       const answers = [...delivered.keys()];
+      const unobserved = [...delivered].filter(([key]) => !observed.has(key));
       return [
         window.contextEventId,
         {
-          deliveredRuleIds: sorted([...delivered.values()].flat()),
+          deliveredRuleIds: sorted([...delivered.values()].flatMap(({ rules }) => rules)),
           observedRuleIds: sorted(answers.flatMap((key) => observed.get(key) ?? [])),
           appliedRuleIds: sorted(applied),
-          unsettledDeliveries: answers.filter((key) => !observed.has(key)).length,
+          unsettledDeliveries: unobserved.filter(([, answer]) => answer.observable).length,
+          unobservableDeliveries: unobserved.filter(([, answer]) => !answer.observable).length,
         },
       ];
     }),

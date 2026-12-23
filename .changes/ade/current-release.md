@@ -1,12 +1,11 @@
-<!-- lervo-release package="@lervo/ade" version="0.27.12" schema="1" -->
+<!-- lervo-release package="@lervo/ade" version="0.27.13" schema="1" -->
 
 Needs the Lervo CLI 0.105.2 or later.
 
 ## What's changed
 
-- A reader resting at the top of the loaded conversation stays on their line when the agent adds a reply, instead of moving back by the reply's height.
-- Reading up a long conversation no longer jumps as rows and earlier pages load: the list keeps the row being read in place, and a tool line, a failed command, or a notice opens its details under it.
-- Removing a workspace now says when it may hold the only copy of something, such as another repository in an ignored folder, and removes nothing then.
-- The conversation list is built anew as a virtual list laid out from its top.
-- The conversation list keeps the reader's place the way the reference chat list does, with the virtualizer's own size adjustments and none of the list's earlier correction logic.
-- The shell's tests write their stand-in programs from a child process, so starting one on Linux no longer fails with Text file busy; the app itself is unchanged.
+- After removing a workspace, the ADE names each folder Lervo left on disk, or says it could not check. A finished sub-conversation closing by itself keeps the offer to restore your changes.
+- Keep the conversation still at its end when a message, a tool line, or a growing reply arrives. Rows no longer rise too far and drop back.
+- Say when removing a workspace took some of its folders and could not remove the rest
+- Show what only a person can solve in the sidebar footer, with its code and the next step
+- When Lervo cannot remove a workspace, the reason opens under the trash button and reads whole, so the header's title and buttons stay where they are in a narrow window.

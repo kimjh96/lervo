@@ -407,6 +407,7 @@ export * from "./work-record-landed.js";
 export * from "./plan-item-capture-contract.js";
 export * from "./practice-privacy.js";
 export * from "./document-governing-index.js";
+export { taskCanonOf, type TaskCanon } from "./task-canon.js";
 export * from "./relation-web-model.js";
 export { extractRelationDocument } from "./relation-web-extraction.js";
 export {

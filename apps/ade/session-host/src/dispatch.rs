@@ -225,6 +225,7 @@ impl<C: Core> Host<C> {
                     anchor: anchor.clone(),
                     direction,
                     limit: range.limit.get(),
+                    with_sequence: range.with_sequence == Some(true),
                     reply: Reply::new(output),
                 });
                 // A session that does not run answers from the index it left.

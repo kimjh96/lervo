@@ -8,6 +8,7 @@ import type { ArtifactStore } from "@lervo/storage-contract";
 
 import { SQLiteEventStore } from "../../event-store-sqlite/src/index.js";
 import { canonicalJson, sha256 } from "../src/integrity.js";
+import { discoverKnowledgeConvergenceObligation } from "../src/knowledge-convergence-discovery.js";
 import { processKnowledgeConvergence } from "../src/knowledge-convergence-owner.js";
 import {
   KNOWLEDGE_CONVERGENCE_DESTINATION,
@@ -495,6 +496,95 @@ it("runs the newest obligation's stage in one yielding turn behind settled deliv
     expect(f.calls).toEqual(["assessment"]);
     // Only the next stage of the newest obligation is left.
     expect(f.events.outstandingCount(KNOWLEDGE_CONVERGENCE_DESTINATION)).toBe(1);
+  } finally {
+    f.events.close();
+  }
+});
+
+/** One cycle of at most eight stages under the given turn conditions. */
+function turnOf(
+  f: Awaited<ReturnType<typeof fixture>>,
+  conditions: Pick<
+    Parameters<typeof processKnowledgeConvergence>[0],
+    "shouldStop" | "shouldYield" | "stageAdmitted"
+  >,
+) {
+  return processKnowledgeConvergence({
+    events: f.events,
+    artifacts: f.artifacts,
+    host: f.host,
+    workerId: "worker",
+    writableEventSchemaVersion: 4,
+    maximumStages: 8,
+    ...conditions,
+  });
+}
+
+it("finishes its round of stages while another repository waits, and gives way before the next (ADR-0901)", async () => {
+  const f = await fixture();
+  try {
+    // One more batch is left after the first is applied, so a second round would follow.
+    const runStage = f.host.runStage;
+    let batches = 2;
+    f.host.runStage = async (stage, input, assertLease) => {
+      const result = await runStage(stage, input, assertLease);
+      return stage === "normalization_apply" && --batches > 0
+        ? { ...result, nextStage: "normalization_generation" }
+        : result;
+    };
+    const round = knowledgeConvergenceStages.slice(0, 6);
+    expect(await turnOf(f, { shouldYield: () => true })).toMatchObject({
+      activeStage: "normalization_generation",
+      state: "queued",
+    });
+    expect(f.calls).toEqual(round);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("gives way before a second stage while two obligations are queued (ADR-0901)", async () => {
+  const f = await fixture();
+  // Two processes that each read the history before the other wrote leave both obligations open.
+  const openUnseen = (at: string) =>
+    discoverKnowledgeConvergenceObligation(f, new Date(at), () => []);
+  try {
+    await openUnseen("2026-01-01T00:00:00.000Z");
+    f.drift();
+    await openUnseen("2026-01-01T00:00:01.000Z");
+    f.revert();
+    expect(f.events.outstandingCount(KNOWLEDGE_CONVERGENCE_DESTINATION)).toBe(2);
+    await turnOf(f, { shouldYield: () => true });
+    expect(f.calls).toEqual(["assessment"]);
+    // Both still have a stage queued, so the next one was unknown rather than absent.
+    expect(f.events.outstandingCount(KNOWLEDGE_CONVERGENCE_DESTINATION)).toBe(2);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("stops between any two stages for an upgrade, inside a round too (ADR-0901)", async () => {
+  const f = await fixture();
+  try {
+    await turnOf(f, { shouldStop: () => f.calls.length > 1 });
+    expect(f.calls).toEqual(["assessment", "canonical_review"]);
+  } finally {
+    f.events.close();
+  }
+});
+
+it("tells the turn which stage it asks to admit (ADR-0901)", async () => {
+  const f = await fixture();
+  try {
+    const asked: (string | null)[] = [];
+    await turnOf(f, {
+      stageAdmitted: (stage) => {
+        asked.push(stage);
+        return stage !== "normalization_review";
+      },
+    });
+    expect(asked).toEqual(knowledgeConvergenceStages.slice(0, 5));
+    expect(f.calls).toEqual(knowledgeConvergenceStages.slice(0, 4));
   } finally {
     f.events.close();
   }

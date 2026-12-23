@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-23
 Amends: [ADR-0493](../0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md) (when the 30 seconds of deterministic work start), [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md) (what counts as a stage between two yield checks)
+Amended by: [ADR-0901](0901-give-way-before-a-convergence-turn-repeats-a-stage.md) (a turn gives way before it repeats a stage)
 Related: [ADR-0881](0881-give-owner-turn-work-its-own-provider-call.md), [ADR-0847](../../semantics/canonical-review/0847-carry-canonical-review-progress-to-the-obligation-that-supersedes-it.md), [convergence budgets](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/budgets.md), `pli_1d310a0f`
 
 ## Context

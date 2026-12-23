@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_48d88ade0a0f057e73e2ce44"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Creating or claiming an assignment waits up to 3 seconds for a workforce lock another writer holds, instead of ending workforce_busy after eight quick tries."

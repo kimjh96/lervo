@@ -19,6 +19,7 @@ import { runTerminalDeclareCommand } from "./terminal-declaration-command.js";
 import { runTerminalCheckpointCommand } from "./terminal-checkpoint-command.js";
 import { runTerminalHookCommand } from "./terminal-hook-command.js";
 import { runTerminalHookTimesCommand } from "./terminal-hook-times-command.js";
+import { knowledgeObservable } from "./terminal-knowledge-reading.js";
 import { inspectTerminalLifecycle } from "./terminal-lifecycle-inspection.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { resolveTerminalRepositoryRoot } from "./terminal-repository-root.js";
@@ -68,7 +69,8 @@ async function runCoverage(args: string[], io: CliIo): Promise<number> {
       events: storage.events,
       ...(parsed.values.provider === undefined ? {} : { provider: parsed.values.provider }),
       limit,
-      ruleUse: (windows) => (rules === null ? null : scanTurnRuleUse(rules, windows)),
+      ruleUse: (windows) =>
+        rules === null ? null : scanTurnRuleUse(rules, windows, knowledgeObservable),
     });
     if (parsed.values.json) {
       io.stdout(`${JSON.stringify(report, null, 2)}\n`);

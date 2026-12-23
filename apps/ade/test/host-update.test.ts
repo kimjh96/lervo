@@ -94,6 +94,8 @@ describe("the session host update", () => {
     expect(hostKnows({ ...restartedApp, hostVersion: "0.6.9" }, "images")).toBe(false);
     expect(hostKnows({ ...restartedApp, hostVersion: "0.9.0" }, "answers")).toBe(false);
     expect(hostKnows({ ...restartedApp, hostVersion: "0.4.0" }, "interrupt")).toBe(false);
+    expect(hostKnows({ ...restartedApp, hostVersion: "0.27.13" }, "pageSequence")).toBe(false);
+    expect(hostKnows({ ...restartedApp, hostVersion: "0.27.14" }, "pageSequence")).toBe(true);
     expect(hostKnows(null, "images")).toBe(false);
   });
 
