@@ -2605,8 +2605,6 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/repository-change-adapter-boundaries.md
 # sha256:c0965835fc37f7163965d6f2fc28a228ec6396b9ea85879e6aa71ce3961c99ea
 /docs/specifications/execution/repository-change-adapter-boundaries/managed-runs.md
-# sha256:72bcb4bdfe3b11da049062e1b5309a84f2fcf6298a2feb8a59f4a83a8431ff06
-/docs/specifications/execution/repository-change-adapter-boundaries/terminal-turns.md
 # sha256:3b4d45e80cc963be02056dd8c9986aae2722579d68fc5d6d72ad95c0eb723484
 /docs/specifications/execution/resource-and-performance-budgets.md
 # sha256:a6526de9bfa9985a9df6037cc2ba796aaa97568b4d000264b56dc7adffd1f7e3
