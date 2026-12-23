@@ -37,6 +37,25 @@ export function itemsOf(count: number): ConversationItem[] {
   );
 }
 
+/** Lines of code in each reply of a history. */
+const CODE_LINES = 16;
+
+/**
+ * A history of `count` items as agents write it: a message, tool lines, and a reply that shows code.
+ * Lines of code are drawn closer together than the lines of prose a height estimate counts, so a page
+ * of them is shorter than the room it is first given.
+ */
+export function historyOf(count: number): ConversationItem[] {
+  const code = Array.from({ length: CODE_LINES }, (_, line) => `const step${line} = await run();`);
+  const shown = ["```ts", ...code, "```"].join("\n");
+  return Array.from({ length: count }, (_, index): ConversationItem => {
+    const base = { itemId: `past_${index}`, createdAtMs: index, state: "complete" } as const;
+    if (index % 5 === 0) return { ...base, kind: "user_message", text: words(index) };
+    if (index % 5 !== 4) return { ...base, kind: "tool_activity", tool: read(index) };
+    return { ...base, kind: "agent_message", text: `${words(index)}\n\n${shown}` };
+  });
+}
+
 /**
  * What can end a conversation: tool lines, a reply after them (pli_ddb19275), a reply and the mark
  * where its turn ended, which shows nothing, and a notice that is over (Orin on #1394): the line

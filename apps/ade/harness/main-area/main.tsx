@@ -54,6 +54,7 @@ import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 
 import { type Ending, endingOf, itemsOf, read, words } from "./conversation-items";
+import { loadEarlier, readBack, readWhole } from "./read-back";
 
 /** The words the harness shows; a harness has no catalog of its own. */
 const TITLE = "Fix the flaky test";
@@ -131,7 +132,7 @@ function Workspace(props: { working: boolean }) {
       <div className={pane.pane}>
         <ToolLinesProvider conversation={CONVERSATION}>
           <Conversation
-            onLoadEarlier={nothing}
+            onLoadEarlier={loadEarlier}
             onRetryEarlier={nothing}
             onLoadLater={nothing}
             onLiveEnd={standsAtLiveEnd}
@@ -349,5 +350,18 @@ function hold(messages: number, hasLater: boolean): void {
 
 const asked = () => earlierAsked;
 
-const page = { show, open, asked, deliver, deliverPage, arrive, send, grow, join, hold };
+const page = {
+  readBack,
+  readWhole,
+  show,
+  open,
+  asked,
+  deliver,
+  deliverPage,
+  arrive,
+  send,
+  grow,
+  join,
+  hold,
+};
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;
