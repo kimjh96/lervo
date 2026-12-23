@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_29e490e912430b1b045a00d4"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The record of a conversation view that moved by itself no longer waits without end for another Lervo app that stopped while writing it, and a line cut short no longer spoils the next one."

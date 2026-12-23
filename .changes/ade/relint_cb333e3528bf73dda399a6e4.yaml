@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cb333e3528bf73dda399a6e4"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The app keeps a bounded local record of conversation view moves that no reader made, with numbers only and no conversation text"
