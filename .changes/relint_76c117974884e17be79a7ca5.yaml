@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_76c117974884e17be79a7ca5"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The knowledge resident reads the repository once each time its watch arms, so a change made while the watch was down or before it first started is no longer left until the next edit."

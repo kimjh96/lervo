@@ -164,7 +164,7 @@ export async function watchRepositoryChanges(
       began = missing.map(openDirectory).includes(true);
     }
     if (stopped || !began) return;
-    // The caller reads the repository itself once the first refresh has armed the watch.
+    // Every caller reads the repository itself once this function has returned an armed watch.
     if (known.size > 0) notify();
     scheduleRefresh();
   };
