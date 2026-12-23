@@ -20,6 +20,7 @@ use crate::messages;
 use crate::rooms::Room;
 use crate::session::{Command, Fanout, linger, undelivered};
 use deliveries::Outage;
+use lervo_session_core::content::ToolStatus;
 use lervo_session_core::ports::{Decoded, SentImage, StreamDecoder};
 
 mod brake;
@@ -27,6 +28,7 @@ mod deliveries;
 mod ending;
 mod first_input;
 mod first_turn;
+mod known;
 mod owner_message;
 mod prepare;
 mod range;
@@ -38,8 +40,9 @@ pub(crate) use first_input::FirstInput;
 pub(crate) use first_turn::Outcome;
 pub(crate) use prepare::{IndexPlace, StartError, prepare};
 
-use ending::{EXIT_GRACE, Ending, Known};
+use ending::{EXIT_GRACE, Ending};
 use first_turn::FirstTurn;
+use known::Known;
 use owner_message::HeldMessage;
 use rest::{Holds, Rest};
 
@@ -80,7 +83,7 @@ struct Native<D> {
     outage: Outage,
     /// Whether the run's provider finished a turn yet, which tells a start failure.
     first_turn: FirstTurn,
-    /// What the provider started, as it was when its last turn finished.
+    /// What the provider started, and what its finished commands left.
     known: Known,
 }
 
@@ -143,7 +146,7 @@ impl<D: StreamDecoder> Native<D> {
                 command = commands.recv(), if listening => match command {
                     Some(Command::Stop) => {
                         stopped = true;
-                        ending.ask(&mut process, kill.as_mut()).await;
+                        ending.ask(&mut process, &self.known, kill.as_mut()).await;
                     }
                     Some(Command::Send { request, text, images, message_id, arrived, reply }) => {
                         if text.is_empty() && images.is_empty() {
@@ -178,7 +181,7 @@ impl<D: StreamDecoder> Native<D> {
                     Some(command) => self.command(command),
                     None => {
                         listening = false;
-                        ending.ask(&mut process, kill.as_mut()).await;
+                        ending.ask(&mut process, &self.known, kill.as_mut()).await;
                     }
                 },
                 // Not its output either: what it started and the session host spares may hold it.
@@ -191,7 +194,7 @@ impl<D: StreamDecoder> Native<D> {
                     // The provider ends as a stop ends it; the conversation and its index stay.
                     stopped = true;
                     idled = true;
-                    ending.ask(&mut process, kill.as_mut()).await;
+                    ending.ask(&mut process, &self.known, kill.as_mut()).await;
                 }
             }
         }
@@ -314,14 +317,18 @@ impl<D: StreamDecoder> Native<D> {
                         SessionEvent::TurnFinished => {
                             self.set_turn(false);
                             self.outage.over();
-                            // Work it keeps across turns is known before its tie may be lost.
-                            self.known.remember();
+                            self.known.turn_ended();
                         }
                         _ => {}
                     }
                     self.fanout.change(event);
                 }
-                Decoded::Conversation(input) => pending.extend(self.transcript.apply(input)),
+                Decoded::Conversation(input) => {
+                    if ends_a_command(&input) {
+                        self.known.command_ended();
+                    }
+                    pending.extend(self.transcript.apply(input));
+                }
                 Decoded::Delivery(mut delivery) => {
                     delivery
                         .source_session_id
@@ -334,6 +341,8 @@ impl<D: StreamDecoder> Native<D> {
                     self.fanout.signal(|signals| signals.activity(activity))
                 }
                 Decoded::Background(tasks) => {
+                    // One of them may have ended.
+                    self.known.command_ended();
                     self.fanout.signal(|signals| signals.background(tasks))
                 }
                 Decoded::Reset { lost } => self.fanout.signal(|signals| signals.reopened(lost)),
@@ -376,6 +385,14 @@ impl<D: StreamDecoder> Native<D> {
         };
         self.fanout.broadcast(&message);
     }
+}
+
+/// Whether a tool of the provider finished, which may have been a command.
+fn ends_a_command(input: &Input) -> bool {
+    let Input::Item { content, .. } = input else {
+        return false;
+    };
+    matches!(content, Content::ToolActivity { status, .. } if *status != ToolStatus::Running)
 }
 
 fn now_ms() -> u64 {

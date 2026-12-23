@@ -1,16 +1,17 @@
 //! Ending a native session's provider together with what it started (core link, "Turns the core
 //! starts"): asked first with SIGTERM, and killed with SIGKILL once that takes too long. Every end
-//! of a session takes this way, whatever ended it; the end of a turn ends nothing, since a provider
-//! may keep work running in the background across turns. Stop's own ending of a turn that runs on
-//! goes by the brake instead.
+//! of a session takes this way, whatever ended it; the end of a turn or of a command ends only what
+//! a finished command left (`known`), since a provider may keep work running in the background
+//! across turns. Stop's own ending of a turn that runs on goes by the brake instead.
 
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use lervo_session_stream::StreamProcess;
 use lervo_session_stream::family::{Ended, Family};
 use tokio::time::Sleep;
+
+use super::known::Known;
 
 /// How long a provider asked to end with SIGTERM may take to run its own shutdown, such as its
 /// session-end hook, before the session host kills it and what it started. It stays below the
@@ -19,43 +20,6 @@ use tokio::time::Sleep;
 const STOP_GRACE: Duration = Duration::from_secs(8);
 /// How long a provider that closed its output by itself, and what it started, may take to end.
 pub(super) const EXIT_GRACE: Duration = Duration::from_secs(5);
-
-/// What the provider started, as a look found it when its last turn finished. A process that leads
-/// a group of its own loses every tie to a provider that ended by itself, and only this still
-/// knows it then.
-#[derive(Clone)]
-pub(super) struct Known {
-    provider: Option<u32>,
-    family: Arc<Mutex<Option<Family>>>,
-}
-
-impl Known {
-    pub(super) fn new(provider: Option<u32>) -> Self {
-        Self {
-            provider,
-            family: Arc::default(),
-        }
-    }
-
-    /// Looks at what the provider started now, off the async workers.
-    pub(super) fn remember(&self) {
-        let Some(provider) = self.provider else {
-            return;
-        };
-        let family = Arc::clone(&self.family);
-        tokio::task::spawn_blocking(move || {
-            let found = Family::find(provider);
-            *family.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
-        });
-    }
-
-    fn take(&self) -> Option<Family> {
-        self.family
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-    }
-}
 
 /// The end of a session's provider, from when it is asked until what became of it is known.
 #[derive(Default)]
@@ -73,15 +37,19 @@ pub(super) struct Ending {
 impl Ending {
     /// Asks the provider and what it started to end, and arms the kill that follows `STOP_GRACE`
     /// later. A provider asked once is not asked again.
-    pub(super) async fn ask(&mut self, process: &mut StreamProcess, kill: Pin<&mut Sleep>) {
+    pub(super) async fn ask(
+        &mut self,
+        process: &mut StreamProcess,
+        known: &Known,
+        kill: Pin<&mut Sleep>,
+    ) {
         if self.until.is_some() || self.ended.is_some() {
             return;
         }
-        let Some(pid) = process.id() else {
+        if process.id().is_none() {
             return;
-        };
-        let asked = tokio::task::spawn_blocking(move || Family::ask(pid)).await;
-        let Ok(family) = asked else {
+        }
+        let Some(family) = ask(known).await else {
             let _ = process.kill().await;
             return;
         };
@@ -114,11 +82,8 @@ impl Ending {
         let (family, until) = match (self.family.take(), self.until) {
             (Some(family), Some(until)) => (Some(family), until),
             _ => {
-                let pid = process.id()?;
-                let earlier = known.take();
-                let asked =
-                    tokio::task::spawn_blocking(move || Family::ask_after(pid, earlier)).await;
-                let ended = end(asked.ok(), process, Instant::now() + EXIT_GRACE).await;
+                process.id()?;
+                let ended = end(ask(known).await, process, Instant::now() + EXIT_GRACE).await;
                 self.ended = ended.map(|ended| Ended {
                     left: ended.left || mid_turn,
                     ..ended
@@ -131,12 +96,19 @@ impl Ending {
     }
 }
 
+/// Asks what is `known` to end, off the async workers.
+async fn ask(known: &Known) -> Option<Family> {
+    let known = known.clone();
+    let asked = tokio::task::spawn_blocking(move || known.ask()).await;
+    asked.ok().flatten()
+}
+
 /// Ends `family`, or the provider with what it started when it was not found before, off the async
 /// workers.
 async fn end(family: Option<Family>, process: &mut StreamProcess, until: Instant) -> Option<Ended> {
-    let pid = process.id();
+    let root = process.root();
     let ended = tokio::task::spawn_blocking(move || {
-        let family = family.or_else(|| pid.map(Family::find))?;
+        let family = family.or_else(|| root.as_ref().map(Family::find))?;
         Some(family.end(until))
     })
     .await;

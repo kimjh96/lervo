@@ -5,8 +5,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use lervo_session_core::content::ToolStatus;
 use lervo_session_core::ports::{ConversationMode, Decoded, Launch, StreamDecoder};
 use lervo_session_core::status::SessionEvent;
+use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::Identifier;
 use tokio::sync::{Notify, mpsc};
 
@@ -20,7 +22,8 @@ use crate::turns::Turns;
 /// How long a step of the provider may take to show in the session.
 const STEP: Duration = Duration::from_secs(5);
 
-/// Decodes the provider's lines `started` and `finished` as its turn's start and finish.
+/// Decodes the provider's lines `started` and `finished` as its turn's start and finish, and
+/// `ran` as the end of a command.
 #[derive(Default)]
 struct Lines {
     partial: Vec<u8>,
@@ -36,6 +39,20 @@ impl StreamDecoder for Lines {
         let mut decoded = Vec::new();
         while let Some(end) = self.partial.iter().position(|byte| *byte == b'\n') {
             let line: Vec<u8> = self.partial.drain(..=end).collect();
+            if line.trim_ascii() == b"ran" {
+                let content = Content::ToolActivity {
+                    name: "shell".to_owned(),
+                    status: ToolStatus::Succeeded,
+                    calls: 1,
+                    detail: None,
+                };
+                let input = Input::Item {
+                    content,
+                    created_at_ms: 0,
+                };
+                decoded.push(Decoded::Conversation(input));
+                continue;
+            }
             let event = match line.trim_ascii() {
                 b"started" => SessionEvent::TurnStarted,
                 b"finished" => SessionEvent::TurnFinished,
@@ -146,10 +163,29 @@ fn started<D: StreamDecoder>(
     turns: &Arc<Turns>,
     first: FirstInput,
 ) -> SessionHandle {
+    recorded(
+        directory,
+        launch,
+        decoder,
+        turns,
+        first,
+        Diagnostics::disabled(),
+    )
+}
+
+/// Starts the session as `started` does, and keeps its diagnostics.
+fn recorded<D: StreamDecoder>(
+    directory: &Path,
+    launch: &Launch,
+    decoder: D,
+    turns: &Arc<Turns>,
+    first: FirstInput,
+    diagnostics: Diagnostics,
+) -> SessionHandle {
     let place = IndexPlace {
         root: directory.join("indexes"),
         in_use: Vec::new(),
-        diagnostics: Diagnostics::disabled(),
+        diagnostics,
     };
     let session = Identifier::try_from("ses_1").unwrap();
     let prepared = prepare(launch, session, 1, decoder, &place, None).unwrap();
@@ -278,4 +314,87 @@ async fn writes_no_first_instruction_stopped_while_the_session_was_prepared() {
         std::fs::read_to_string(&kept).is_ok_and(|text| text == "next words\n")
     })
     .await;
+}
+
+/// A provider in the middle of a turn: one command left a program and ended, another program made
+/// itself a daemon, and a third command still runs in the background. It writes their numbers to
+/// `$0` and tells that the first command ended.
+const COMMANDS: &str = r#"exec python3 -c '
+import subprocess, sys
+def shell(command):
+    return subprocess.Popen(["/bin/sh", "-c", command], start_new_session=True)
+wait = "import time; time.sleep(60)"
+daemon = "import os, time; os.setsid(); time.sleep(60)"
+path = sys.argv[1]
+for program in (wait, daemon):
+    text = "python3 -c \"" + program + "\" >/dev/null 2>&1 & echo $! >>" + path
+    shell(text).wait()
+running = shell("python3 -c \"" + wait + "\" >/dev/null 2>&1 & echo $! >>" + path + "; wait")
+print("started", flush=True)
+sys.stdin.readline()
+print("ran", flush=True)
+sys.stdin.read()
+' "$0""#;
+
+#[cfg(unix)]
+fn runs(pid: u32) -> bool {
+    kill("-0", pid)
+}
+
+/// Sends `signal` to `pid`, and answers whether it was there.
+#[cfg(unix)]
+fn kill(signal: &str, pid: u32) -> bool {
+    let mut kill = std::process::Command::new("/bin/kill");
+    kill.args([signal, &pid.to_string()]);
+    kill.output().unwrap().status.success()
+}
+
+/// What a finished command left ends while the turn runs on, and what still runs in the
+/// background or made itself a daemon stays; the diagnostics log says so (session-host protocol,
+/// "The diagnostics log").
+#[cfg(unix)]
+#[tokio::test]
+async fn ends_what_a_finished_command_left_while_the_turn_runs_on() {
+    let directory = tempfile::tempdir().unwrap();
+    let kept = directory.path().join("programs");
+    let log = directory.path().join("diagnostics.jsonl");
+    let turns = Arc::new(Turns::open(directory.path().join("turns.json")).0);
+    let handle = recorded(
+        directory.path(),
+        &running(COMMANDS, &kept),
+        Lines::default(),
+        &turns,
+        FirstInput::Other,
+        Diagnostics::open(log.clone(), 65536),
+    );
+    let programs = || -> Vec<u32> {
+        let text = std::fs::read_to_string(&kept).unwrap_or_default();
+        text.lines().filter_map(|line| line.parse().ok()).collect()
+    };
+    until("the commands ran", || programs().len() == 3).await;
+    until("the session is in its turn", || handle.is_occupied()).await;
+    // Each program is itself by now, and nothing ends one before a command ended.
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let programs = programs();
+    assert!(programs.iter().all(|pid| runs(*pid)));
+    let sent = answer(says(&handle, "go on", turns.arrived()).await).await;
+    assert!(sent.contains("session.sent"), "{sent}");
+    let deadline = tokio::time::Instant::now() + STEP;
+    while runs(programs[0]) && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let still: Vec<bool> = programs.iter().map(|pid| runs(*pid)).collect();
+    let occupied = handle.is_occupied();
+    handle.send(Command::Stop).await;
+    let ended = handle.ended_within(STEP).await;
+    let background = runs(programs[2]);
+    kill("-9", programs[1]);
+    assert_eq!(still, [false, true, true]);
+    assert!(occupied, "the turn runs on");
+    assert!(ended, "the session ends");
+    assert!(!background, "background work ends with its session");
+    let log = std::fs::read_to_string(&log).unwrap();
+    assert!(log.contains("session.programs_ended"), "{log}");
+    assert!(log.contains("\"reason\":\"daemon\""), "{log}");
 }

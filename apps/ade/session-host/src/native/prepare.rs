@@ -3,6 +3,7 @@
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use lervo_session_core::ports::{ConversationMode, Launch, SentImage, StreamDecoder};
 use lervo_session_core::retention::INDEX_CAP_BYTES;
@@ -54,6 +55,7 @@ pub(crate) struct Prepared<D> {
     index: Index,
     process: StreamProcess,
     decoder: D,
+    diagnostics: Diagnostics,
 }
 
 /// Opens the index in `<root>/<session>`, applying the cap on all indexes, and starts `launch`
@@ -104,6 +106,7 @@ pub(crate) fn prepare<D: StreamDecoder>(
         Box::new(move || index_damage::found(&damaged, &found_in, &diagnostics)),
     )?;
     let process = StreamProcess::spawn(&StreamCommand {
+        run: run_of(&session),
         program: launch.program.clone(),
         arguments: launch.arguments.clone(),
         environment: launch.environment.clone(),
@@ -120,7 +123,15 @@ pub(crate) fn prepare<D: StreamDecoder>(
         index,
         process,
         decoder,
+        diagnostics: indexes.diagnostics.clone(),
     })
+}
+
+/// The name of one run of the session's provider, which no other run of it has.
+fn run_of(session: &Identifier) -> String {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    let started = since.map_or(0, |since| since.as_nanos());
+    format!("{}:{started}", session.as_str())
 }
 
 impl<D: StreamDecoder> Prepared<D> {
@@ -134,7 +145,8 @@ impl<D: StreamDecoder> Prepared<D> {
         first_input: FirstInput,
     ) -> SessionHandle {
         let (handle, commands, ended) = SessionHandle::new(ConversationMode::Native, self.channel);
-        let brake = Brake::new(&self.process);
+        let known = Known::new(self.process.root(), self.session.clone(), self.diagnostics);
+        let brake = Brake::new(&self.process, known.clone());
         let handle = handle.with_brake(brake.clone());
         let actor = Native {
             fanout: Fanout::new(self.session, ended, watchers),
@@ -153,7 +165,7 @@ impl<D: StreamDecoder> Prepared<D> {
             held: VecDeque::new(),
             outage: Outage::default(),
             first_turn: FirstTurn::default(),
-            known: Known::new(self.process.id()),
+            known,
         };
         tokio::spawn(actor.run(self.process, commands));
         handle

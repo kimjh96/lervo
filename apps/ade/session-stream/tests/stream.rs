@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use lervo_session_stream::family::Family;
 use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 
 fn shell(script: &str) -> StreamCommand {
@@ -15,6 +16,7 @@ fn shell(script: &str) -> StreamCommand {
         environment: vec![("LERVO_STREAM_TEST".to_owned(), "set".to_owned())],
         environment_remove: Vec::new(),
         working_directory: std::env::temp_dir(),
+        run: "ses_stream:1".to_owned(),
     }
 }
 
@@ -77,4 +79,98 @@ async fn refuses_a_working_directory_that_is_not_a_directory() {
         Err(StreamError::WorkingDirectoryUnavailable(path)) if path == file.join("worktree")
     ));
     std::fs::remove_file(&file).unwrap();
+}
+
+/// Starts programs behind a provider that runs on: each argument is run by a shell of its own
+/// kernel session, as a provider runs a command, and prints the number of what it leaves.
+const PROVIDER: &str = r#"
+import os, subprocess, sys
+for command in sys.argv[1:]:
+    subprocess.run(["/bin/sh", "-c", command], start_new_session=True)
+print("ready", flush=True)
+sys.stdin.read()
+"#;
+
+/// A program that writes over its title and its first variables, as Node does.
+const RETITLED: &str = "node -e 'process.title = \"worker\"; setInterval(() => {}, 1000)'";
+
+/// Runs `commands` one after the other behind a provider and answers it with what they printed.
+async fn provider_of(commands: &[String], run: &str) -> (StreamProcess, Vec<u32>) {
+    let mut command = shell("");
+    command.program = "python3".to_owned();
+    command.arguments = vec!["-c".to_owned(), PROVIDER.to_owned()];
+    command.arguments.extend_from_slice(commands);
+    command.run = run.to_owned();
+    let mut process = StreamProcess::spawn(&command).unwrap();
+    let mut output = String::new();
+    while !output.contains("ready") {
+        let chunk = tokio::time::timeout(Duration::from_secs(20), process.output()).await;
+        output.push_str(&String::from_utf8(chunk.unwrap().unwrap().unwrap()).unwrap());
+    }
+    let left = output.lines().filter_map(|line| line.parse().ok());
+    let left = left.collect();
+    // A program writes over its title only once it runs.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    (process, left)
+}
+
+fn runs(pid: u32) -> bool {
+    let pid = nix::unistd::Pid::from_raw(i32::try_from(pid).unwrap());
+    nix::sys::signal::kill(pid, None).is_ok()
+}
+
+fn kill(pid: u32) {
+    let pid = nix::unistd::Pid::from_raw(i32::try_from(pid).unwrap());
+    let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
+}
+
+/// Looks until nothing more is due, as the session host does.
+async fn after_command(process: &StreamProcess) -> (Family, usize, Vec<u32>, Vec<u32>) {
+    let root = process.root().unwrap();
+    let (mut family, mut ended) = (None, 0);
+    let (mut outlived, mut daemons) = (Vec::new(), Vec::new());
+    loop {
+        let (found, answer) = Family::after_command(&root, family);
+        let (left, again) = answer.unwrap();
+        ended += left.ended;
+        outlived.extend(left.outlived);
+        daemons.extend(left.daemons);
+        family = Some(found);
+        if !again {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+    (family.unwrap(), ended, outlived, daemons)
+}
+
+#[tokio::test]
+async fn ends_what_a_command_left_and_keeps_what_was_meant_to_stay() {
+    let quiet = ">/dev/null 2>&1 & echo $!";
+    let commands = [
+        format!("{RETITLED} {quiet}"),
+        format!("python3 -c 'import time; time.sleep(60)' {quiet}"),
+        format!("nohup python3 -c 'import time; time.sleep(60)' {quiet}"),
+        format!("python3 -c 'import os, time; os.setsid(); time.sleep(60)' {quiet}"),
+        format!("LERVO_BACKGROUND=1 python3 -c 'import time; time.sleep(60)' {quiet}"),
+    ];
+    let (mut process, left) = provider_of(&commands, "ses_left:1").await;
+    let (mut other, theirs) = provider_of(&commands[..2], "ses_left:2").await;
+    assert_eq!((left.len(), theirs.len()), (5, 2));
+    let (family, ended, outlived, daemons) = after_command(&process).await;
+    let kept: Vec<bool> = left.iter().map(|pid| runs(*pid)).collect();
+    let others: Vec<bool> = theirs.iter().map(|pid| runs(*pid)).collect();
+    drop(family);
+    let provider = runs(process.id().unwrap());
+    for pid in left.iter().chain(&theirs) {
+        kill(*pid);
+    }
+    process.kill().await.unwrap();
+    other.kill().await.unwrap();
+    // The worker that hid behind a new title and the plain program are gone.
+    assert_eq!(kept, [false, false, true, true, true]);
+    assert_eq!(others, [true, true], "another session's programs run on");
+    assert!(provider, "the provider runs on");
+    assert_eq!((ended, outlived), (2, vec![left[2]]));
+    assert_eq!(daemons, vec![left[3]]);
 }
