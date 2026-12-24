@@ -11,25 +11,13 @@ import {
   type ApplicationCommands,
   type SessionHost,
 } from "../src/ports";
+import { emptyPage } from "./empty-page";
 
 afterEach(() => {
   vi.unstubAllGlobals();
   useWorkspaceStore.setState(useWorkspaceStore.getInitialState());
   useRoomStore.setState(useRoomStore.getInitialState());
 });
-
-/** What React needs of a page to run a component that draws nothing. */
-function emptyPage() {
-  vi.stubGlobal("window", { event: undefined, HTMLIFrameElement: class {} });
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const document = { nodeType: 9, addEventListener: () => undefined };
-  return {
-    nodeType: 1,
-    tagName: "DIV",
-    ownerDocument: document,
-    addEventListener: () => undefined,
-  } as unknown as HTMLElement;
-}
 
 // The list can name the lead after the joined agents: the room made again for it followed no one.
 it("follows the joined agents again in a room created again", async () => {
