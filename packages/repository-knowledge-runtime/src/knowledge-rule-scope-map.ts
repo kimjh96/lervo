@@ -7,7 +7,7 @@ import { open, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import type { KnowledgeRuleScopeMap } from "@lervo/repository-knowledge";
+import type { KnowledgeRuleScopeArea, KnowledgeRuleScopeMap } from "@lervo/repository-knowledge";
 
 import {
   knowledgeRuleScopeAreaFiles,
@@ -27,9 +27,9 @@ const MAXIMUM_DOCUMENTS = 700;
 const MAXIMUM_AREAS = 200;
 const TITLE_BYTES = 2048;
 /**
- * The characters the areas' file lists may take together. Package manifests rarely describe their
- * package, so file names are what tells the derivation where a mechanism lives; the budget keeps the
- * map, and so each call, bounded in a larger repository.
+ * The characters the areas' file lists may take together, once for tests and once for every other
+ * file. Package manifests rarely describe their package, so file names are what tells the derivation
+ * where a mechanism lives; the budget keeps the map, and so each call, bounded in a larger repository.
  */
 export const KNOWLEDGE_RULE_SCOPE_FILE_CHARACTERS = 120_000;
 
@@ -130,10 +130,9 @@ async function readAtHead(root: string, head: string): Promise<KnowledgeRuleScop
   const documented = new Set(documents.map((document) => document.path));
   return {
     map: {
-      areas: knowledgeRuleScopeAreaFiles(
+      areas: areasWithTests(
         headings,
-        trackedPaths.filter((path) => !documented.has(path) && !testPath(path)),
-        KNOWLEDGE_RULE_SCOPE_FILE_CHARACTERS,
+        trackedPaths.filter((path) => !documented.has(path)),
       ),
       documents,
     },
@@ -142,7 +141,30 @@ async function readAtHead(root: string, head: string): Promise<KnowledgeRuleScop
   };
 }
 
-/** A test or its fixture: its area's glob covers it with the source, so the map leaves it out. */
+/**
+ * Tests share a budget of their own (ADR-0946): counted with the rest, a repository's many tests
+ * would make its other files' names coarser, and those names are what places a mechanism.
+ */
+function areasWithTests(
+  headings: readonly KnowledgeRuleScopeAreaHeading[],
+  paths: readonly string[],
+): KnowledgeRuleScopeArea[] {
+  const listed = (held: readonly string[]) =>
+    knowledgeRuleScopeAreaFiles(headings, held, KNOWLEDGE_RULE_SCOPE_FILE_CHARACTERS);
+  const tests = listed(paths.filter(testPath));
+  return listed(paths.filter((path) => !testPath(path))).map((area, index) => {
+    const own = tests[index];
+    if (own === undefined) return area;
+    return {
+      ...area,
+      // Both lists can name the same group, such as `**` for a whole area.
+      files: [...new Set([...area.files, ...own.files])],
+      filesGrouped: area.filesGrouped || own.filesGrouped,
+    };
+  });
+}
+
+/** A test or its fixture, which a rule may govern as it governs any other file. */
 function testPath(path: string): boolean {
   const segments = path.split("/");
   const name = segments.at(-1) ?? "";

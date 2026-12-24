@@ -46,7 +46,7 @@ const heading = (path: string) => ({ path, name: null, description: null });
 describe("the map a rule scope derivation reads (rule lifecycle, Deriving scope)", () => {
   // The cause behind 9 owner rules left unsure on 0.88.0: no manifest described its package, so
   // the map showed only directory names and every path for a rule about a mechanism was a guess.
-  it("names the files each area holds, without tests or the documents it lists by title", async () => {
+  it("names the files each area holds, tests included, without the documents it lists by title", async () => {
     const root = await repositoryWith({
       "package.json": "{}",
       "apps/cli/package.json": JSON.stringify({ name: "@lervo/cli" }),
@@ -65,14 +65,53 @@ describe("the map a rule scope derivation reads (rule lifecycle, Deriving scope)
       path: "apps/cli/",
       name: "@lervo/cli",
       description: null,
-      files: ["package.json", "src/knowledge-git-hooks.ts", "src/terminal-context-session.ts"],
+      files: [
+        "package.json",
+        "src/knowledge-git-hooks.ts",
+        "src/terminal-context-session.ts",
+        "src/bin.spec.ts",
+        "test/knowledge-git-hooks.test.ts",
+      ],
       filesGrouped: false,
     });
     // A file of a package is named under the package, never again under `apps/`.
     expect(area("apps/")?.files).toEqual([]);
-    expect(area("scripts/")?.files).toEqual(["release/check.mjs"]);
+    expect(area("scripts/")?.files).toEqual(["release/check.mjs", "fixtures/sample.json"]);
     expect(area("docs/")?.files).toEqual(["decisions/0001-hooks.md"]);
     expect(map.documents).toEqual([{ path: "docs/specifications/hooks.md", title: "Hooks" }]);
+  });
+
+  // ADR-0946: scopes left out governed tests the map never showed. Their number must not cost the
+  // other files their names, which are what places a mechanism.
+  it("groups many tests without grouping the files beside them, each still matching an entry", async () => {
+    const name = (index: number) => `topic-${index}-${"x".repeat(100)}.test.ts`;
+    const tests = Array.from({ length: 1_200 }, (_, index) => `apps/cli/test/${name(index)}`);
+    const root = await repositoryWith({
+      "apps/cli/package.json": "{}",
+      "apps/cli/src/terminal-one.ts": "",
+      "apps/cli/src/terminal-two.ts": "",
+      ...Object.fromEntries(tests.map((path) => [path, ""])),
+    });
+    const { map } = await readKnowledgeRuleScopeRepository(root);
+    const area = map.areas.find((candidate) => candidate.path === "apps/cli/");
+    expect(area?.files).toEqual([
+      "package.json",
+      "src/terminal-one.ts",
+      "src/terminal-two.ts",
+      "test/topic-*",
+    ]);
+    expect(area?.filesGrouped).toBe(true);
+  });
+
+  it("names a group once when tests and other files fall in the same one", async () => {
+    const long = "x".repeat(100);
+    const files = Array.from({ length: 1_200 }, (_, index) => [
+      `data/d${index}-${long}/one.ts`,
+      `data/d${index}-${long}/one.test.ts`,
+    ]).flat();
+    const root = await repositoryWith(Object.fromEntries(files.map((path) => [path, ""])));
+    const { map } = await readKnowledgeRuleScopeRepository(root);
+    expect(map.areas).toEqual([{ ...heading("data/"), files: ["**"], filesGrouped: true }]);
   });
 
   it("groups names when the lists do not fit, so every file still matches an entry (Orin's review of #1290)", () => {
