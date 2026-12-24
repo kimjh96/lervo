@@ -22,9 +22,9 @@ pub struct Wheel {
 #[derive(Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Frame {
-    /// When the display asked for the frame, since the scroll began.
+    /// When the frame was due, since the scroll began.
     pub at_ms: f64,
-    /// How long after that the app's main thread came to it.
+    /// How long after that the app's main thread came to it; 0 or less is in time.
     pub late_ms: f64,
     /// Where the scrolled page stood, in points.
     pub top: f64,

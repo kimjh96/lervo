@@ -126,10 +126,10 @@ impl Recorder {
         turning.page_cpu = page;
         turning.scroll.refresh_ms = link.duration() * 1e3;
         if let Some(top) = turning.scrollers.top() {
-            let asked = link.timestamp() * 1e3;
+            let due = link.targetTimestamp() * 1e3;
             turning.scroll.frame(Frame {
-                at_ms: asked - turning.began,
-                late_ms: now - asked,
+                at_ms: due - turning.began,
+                late_ms: now - due,
                 top,
                 app_cpu_ms: app_used.ran,
                 app_wait_ms: app_used.waited,

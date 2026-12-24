@@ -332,7 +332,7 @@ Wheel events made by a program arrive late by themselves, so they cannot show wh
 | every event    | `appVersion`, `startedAtMs`, `uncounted`              | The app's version, the time of day of the first wheel event, and the frames and wheel events past the 2048 kept.     |
 | `scroll.shown` | `refreshMs`                                           | The time from one refresh of the display to the next.                                                                |
 |                | `wheels`: `atMs`, `ageMs`, `delta`, `momentum`        | When the app took a wheel event, its age, its distance, and whether the system made it after the fingers had left.   |
-|                | `frames`: `atMs`, `lateMs`, `top`                     | When a refresh was due, how late the main thread came to it, and the place shown.                                    |
+|                | `frames`: `atMs`, `lateMs`, `top`                     | When a refresh was due, how late the main thread came to it (0 or less is in time), and the place shown.             |
 |                | `appCpuMs`, `appWaitMs`, `pageCpuMs`, `pageWaitMs`    | CPU time of the app and of the page's process since the last refresh, and time their threads were ready without one. |
 | `scroll.page`  | `wheels`: `atMs`, `ageMs`, `delta`                    | When the page took a wheel event, its age, and its distance.                                                         |
 |                | `frames`: `atMs`, `paintMs`, `top`, `written`, `list` | When a frame had painted, the time from its first script, the place, the part the list wrote, and the list's height. |
