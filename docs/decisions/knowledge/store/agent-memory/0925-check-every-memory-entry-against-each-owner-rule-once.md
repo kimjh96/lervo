@@ -52,7 +52,7 @@ Twelve against one, so they are held. Contradictions the check missed were not c
 ## Consequences
 
 - Every entry is checked again once after the upgrade, since the earlier record names no rules. Until then more lines carry the mark, now on `result` and `commitment` entries too.
-- An earlier build never looks at `result` entries, so after a rollback it does not release one this build held.
+- An earlier build never looks at `result` or `commitment` entries, so after a rollback it does not release one this build held.
 - A rule change costs one call for each entry, not one for each entry and part, and keeps every other verdict.
 - **The check does not catch up.** It runs after the judgment of turns and yields to the owner's work, so it made at most 51 calls a day, enough for 17 entries at three calls each. In lervo, 446 entries were last written on 2026-12-23. Most entries therefore stay marked as not checked. The mark is true; the pace is not solved here.
 
