@@ -56,17 +56,14 @@ export const GATE_WORK_UNTIL_MS = GATE_SECONDS * 1_000 - 500;
  */
 const RULE_CHECK_EXTRA_MS = GATE_SECONDS * 1_000 - GATE_WORK_UNTIL_MS;
 
-/**
- * `until` bounds the freshness check on the `performance.now()` clock; the CLI passes
- * `GATE_WORK_UNTIL_MS`. Without it the check keeps only its own bound from when it starts.
- */
-export async function runKnowledgeGate(
-  args: string[],
-  io: CliIo,
-  environment: NodeJS.ProcessEnv = process.env,
-  now: Date = new Date(),
-  until?: number,
-): Promise<number> {
+interface GateArguments {
+  readonly action: KnowledgeGateAction;
+  readonly claim?: string | undefined;
+  readonly root?: string | undefined;
+}
+
+/** What the hook asked for, or null once the misuse is on stderr. */
+function gateArguments(args: string[], io: CliIo): GateArguments | null {
   let parsed;
   try {
     parsed = parseArgs({
@@ -81,15 +78,31 @@ export async function runKnowledgeGate(
     });
   } catch (error) {
     io.stderr(`${(error as Error).message}\n${knowledgeGateUsage}\n`);
-    return 1;
+    return null;
   }
   const action = parsed.values.action as KnowledgeGateAction | undefined;
   if (action === undefined || !ACTIONS.has(action)) {
     io.stderr(`--action is commit or push.\n${knowledgeGateUsage}\n`);
-    return 1;
+    return null;
   }
-  const claimPath =
-    parsed.values.claim === undefined ? undefined : resolve(io.cwd, parsed.values.claim);
+  return { action, claim: parsed.values.claim, root: parsed.values.root };
+}
+
+/**
+ * `until` bounds the freshness check on the `performance.now()` clock; the CLI passes
+ * `GATE_WORK_UNTIL_MS`. Without it the check keeps only its own bound from when it starts.
+ */
+export async function runKnowledgeGate(
+  args: string[],
+  io: CliIo,
+  environment: NodeJS.ProcessEnv = process.env,
+  now: Date = new Date(),
+  until?: number,
+): Promise<number> {
+  const called = gateArguments(args, io);
+  if (called === null) return 1;
+  const { action } = called;
+  const claimPath = called.claim === undefined ? undefined : resolve(io.cwd, called.claim);
   // A held reason is written before the claim names `held`, so the hook that reads it can show it.
   const claim =
     claimPath === undefined
@@ -99,7 +112,7 @@ export async function runKnowledgeGate(
     io.stderr(`--claim names a file whose name is a check ID.\n${knowledgeGateUsage}\n`);
     return 1;
   }
-  const workingDirectory = resolve(io.cwd, parsed.values.root ?? ".");
+  const workingDirectory = resolve(io.cwd, called.root ?? ".");
   if (claimPath !== undefined)
     await removeStaleCheckClaims(dirname(claimPath), now).catch((error: unknown) =>
       io.stderr(
