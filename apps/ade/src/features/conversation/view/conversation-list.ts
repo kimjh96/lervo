@@ -195,7 +195,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     landing.committed(!virtualizer.isScrolling, first?.index ?? 0);
   });
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
-  useEdges(scroller, virtualizer, input, window, settled && !landing.waits);
+  useEdges(scroller, virtualizer, input, window, settled && !landing.waits, live);
   const rows = [...landing.rows, ...mounted];
   const measure = useCallback(
     (node: HTMLDivElement | null) => measureMounted(virtualizer, node),

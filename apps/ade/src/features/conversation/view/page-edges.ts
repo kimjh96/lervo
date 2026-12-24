@@ -12,10 +12,15 @@ interface PagedWindow {
 }
 
 /**
- * How many viewports from either edge the next page loads: far enough that an earlier page is read
- * and measured, and the wheel has rested, before the reader is near the top.
+ * How many viewports from the first row an earlier page loads. Away from the live end, far enough
+ * that the page is read and all its rows are measured, four a frame, before a reader who wheels on
+ * is near the top: asked for at 3 viewports it was half measured there, and landed in two parts,
+ * each with a stop of the scroll (pli_00f45035). At the live end nobody reads toward it yet, and the
+ * rows a conversation opens with can be shorter than that reach, so each opening loaded pages.
  */
-const PREFETCH_VIEWPORTS = 3;
+const EARLIER_VIEWPORTS = { live: 1.5, away: 8 };
+/** How many viewports from the last row a later page loads; it lands below the reader. */
+const LATER_VIEWPORTS = 3;
 /** Both edges of the window. */
 const BOTH_EDGES: { readonly earlier: boolean; readonly later: boolean } = {
   earlier: true,
@@ -37,7 +42,8 @@ const NO_ITEMS: readonly ConversationItem[] = [];
  *
  * It asks only while `ready`: once a page that waits to land has landed (`usePageLanding`), and once
  * the list has settled at its end. Until then its offset is the top it starts at,
- * and each opening loaded an earlier page that nobody had scrolled to.
+ * and each opening loaded an earlier page that nobody had scrolled to. How far it reaches for an
+ * earlier page depends on whether the view stands at the `live` end.
  */
 export function useEdges(
   scroller: RefObject<HTMLDivElement | null>,
@@ -45,16 +51,19 @@ export function useEdges(
   loaders: { onLoadEarlier: () => void; onLoadLater: () => void },
   window: PagedWindow,
   ready: boolean,
+  live: boolean,
 ): void {
   const load = useEffectEvent((element: HTMLElement, edges = BOTH_EDGES) => {
     if (!ready) return;
-    const reach = element.clientHeight * PREFETCH_VIEWPORTS;
+    const reaches = (distance: number, viewports: number) =>
+      distance < element.clientHeight * viewports;
     // The place in the list's layout: the element itself lags it while the virtualizer holds a
     // landed page's correction, so read from the element one page would ask for the next.
     const toStart = virtualizer.scrollOffset ?? 0;
     const toEnd = virtualizer.getDistanceFromEnd();
-    if (edges.earlier && window.hasEarlier && toStart < reach) loaders.onLoadEarlier();
-    if (edges.later && window.hasLater && toEnd < reach) loaders.onLoadLater();
+    const earlier = live ? EARLIER_VIEWPORTS.live : EARLIER_VIEWPORTS.away;
+    if (edges.earlier && window.hasEarlier && reaches(toStart, earlier)) loaders.onLoadEarlier();
+    if (edges.later && window.hasLater && reaches(toEnd, LATER_VIEWPORTS)) loaders.onLoadLater();
   });
   useEffect(() => {
     const element = scroller.current;
