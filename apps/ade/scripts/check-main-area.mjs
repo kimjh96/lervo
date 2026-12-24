@@ -28,6 +28,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { latePlaceChecks } from "./late-place-checks.mjs";
 import { leftViewChecks } from "./left-view-checks.mjs";
 import { listLayerChecks } from "./list-layer-checks.mjs";
 import { liveEndChecks } from "./live-end-checks.mjs";
@@ -310,6 +311,7 @@ const checks = Object.fromEntries([
     ...openingChecks(theme, ENDED),
     ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, ENDED, (page) => show(page, ENDED, theme)),
+    ...latePlaceChecks(theme, (page) => show(page, ENDED, theme)),
     ...viewMoveChecks(theme, (page) => show(page, ENDED, theme)),
     ...leftViewChecks(theme, (page, messages) => show(page, messages, theme, "tools")),
     [

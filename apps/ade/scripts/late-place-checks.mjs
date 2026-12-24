@@ -1,0 +1,108 @@
+// The live end while the page tells a place late. The app's WebKit scrolls on a thread of its own,
+// which can tell once more the place the list just moved the view from. Playwright's WebKit does not
+// scroll so, so these checks tell the page that place themselves, a frame after each of the list's
+// writes. Taken for a reader's scroll up, it ended the following for good (pli_e70f1bdd).
+/* global document, Element, requestAnimationFrame -- handed to the page */
+import assert from "node:assert/strict";
+
+/** How far above its end the view may stand and still follow it, as `END_PX` of the list. */
+const END_PX = 4;
+/** What happens at the live end, every few frames, and for how many frames the old place is told. */
+const CHANGES = {
+  "a reply that grows": { first: "growing", then: "grow", told: 1 },
+  "tool lines that arrive": { first: "tool", then: "tool", told: 2 },
+};
+/** How far up the reader scrolls on each frame, in px, and on how many. */
+const SCROLLED_UP = { step: 1, frames: 40 };
+
+/**
+ * Lets `change` happen at the live end while each place the list moves the view from is told again
+ * a frame later. `up` is how the reader scrolls meanwhile, or null when they do not. Answers how
+ * often an old place was told, how far above its end the view stands after it, and whether the list
+ * still follows its end.
+ */
+const changeWhileToldLate = (page, change, up) =>
+  page.evaluate(
+    async ([{ first, then, told }, reader]) => {
+      const EACH = 11;
+      const TIMES = 9;
+      const log = document.querySelector('[role="log"]');
+      const { arrive, grow } = globalThis.__mainArea;
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const { get, set } = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+      const stands = () => get.call(log);
+      let old = null;
+      let tellings = 0;
+      Object.defineProperty(log, "scrollTop", {
+        configurable: true,
+        get: () => old ?? stands(),
+        set: (top) => {
+          set.call(log, top);
+        },
+      });
+      const tell = async (place, moved) => {
+        await frame();
+        // The view moved on, so its own scroll tells where it stands.
+        if (stands() !== moved) return;
+        old = place;
+        tellings += 1;
+        log.dispatchEvent(new Event("scroll"));
+        for (let frames = 0; frames < told; frames += 1) await frame();
+        if (old !== place) return;
+        old = null;
+        log.dispatchEvent(new Event("scroll"));
+      };
+      log.scrollBy = (by) => {
+        const before = log.scrollTop;
+        Element.prototype.scrollBy.call(log, by);
+        old = null;
+        if (stands() - before >= 1) void tell(before, stands());
+      };
+      let next = 50_000;
+      arrive(first, next);
+      for (let frames = 1; frames <= EACH * TIMES; frames += 1) {
+        await frame();
+        // The reader starts once the list follows what happens.
+        if (reader !== null && frames > EACH * 2 && frames <= EACH * 2 + reader.frames)
+          set.call(log, stands() - reader.step);
+        if (frames % EACH !== 0) continue;
+        if (then === "grow") grow(next);
+        else arrive(then, (next += 1));
+      }
+      for (let frames = 0; frames < 30; frames += 1) await frame();
+      return {
+        tellings,
+        above: log.scrollHeight - log.clientHeight - stands(),
+        follows: log.dataset.live !== undefined,
+      };
+    },
+    [change, up],
+  );
+
+/** Each check by its name; `open` shows a conversation at rest at its end. */
+export const latePlaceChecks = (theme, open) =>
+  Object.entries(CHANGES).flatMap(([what, change]) => [
+    [
+      `the view keeps its live end under ${what} while the page tells old places, in ${theme}`,
+      async (page) => {
+        await open(page);
+        const { tellings, above, follows } = await changeWhileToldLate(page, change, null);
+        assert.ok(tellings > 0, `${theme}: no old place was told`);
+        assert.ok(
+          follows && above <= END_PX,
+          `${theme}: the view stands ${above} px above its end after ${tellings} old places`,
+        );
+      },
+    ],
+    [
+      `a reader who scrolls up slowly leaves ${what} while the page tells old places, in ${theme}`,
+      async (page) => {
+        await open(page);
+        const { above, follows } = await changeWhileToldLate(page, change, SCROLLED_UP);
+        assert.ok(
+          !follows && above >= SCROLLED_UP.step * SCROLLED_UP.frames - END_PX,
+          `${theme}: the reader was kept ${above} px above the end`,
+        );
+      },
+    ],
+  ]);

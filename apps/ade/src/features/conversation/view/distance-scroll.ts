@@ -1,12 +1,8 @@
 import { observeElementOffset, type Virtualizer } from "@tanstack/react-virtual";
 
+import { afterFrames, FRAMES_TO_ARRIVE, REST_PX } from "./scroll-thread";
+
 type List = Virtualizer<HTMLDivElement, Element>;
-
-/** How many frames a write can take to reach the thread that scrolls. */
-const FRAMES_TO_ARRIVE = 2;
-
-/** The element rests on whole pixels, so once it has a write it stands nearer than this to its end. */
-const REST_PX = 1;
 
 /**
  * How the list writes its scroll and reads it back, as two of the virtualizer's options.
@@ -131,9 +127,4 @@ export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeE
 /** The place nearest to `place` that the element can stand at. */
 function insideEnds(place: number, element: HTMLElement): number {
   return Math.max(0, Math.min(place, element.scrollHeight - element.clientHeight));
-}
-
-/** Runs `then` in the frame that many frames from now, after that frame's scroll events. */
-function afterFrames(frames: number, then: () => void): void {
-  requestAnimationFrame(() => (frames > 1 ? afterFrames(frames - 1, then) : then()));
 }
