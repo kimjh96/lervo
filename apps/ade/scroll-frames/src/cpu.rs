@@ -1,7 +1,7 @@
 use std::mem::MaybeUninit;
 
 /// CPU time of a process since it began, in milliseconds.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub(crate) struct Cpu {
     /// Time its threads ran.
     pub ran: f64,
@@ -9,37 +9,54 @@ pub(crate) struct Cpu {
     pub waited: f64,
 }
 
-impl Cpu {
-    pub(crate) fn since(self, before: Self) -> Self {
+/// What one process uses from one reading to the next.
+pub(crate) struct Meter {
+    pid: Option<i32>,
+    last: Option<Cpu>,
+}
+
+impl Meter {
+    pub(crate) fn of(pid: Option<i32>, tick_ms: Option<f64>) -> Self {
         Self {
-            ran: self.ran - before.ran,
-            waited: self.waited - before.waited,
+            pid,
+            last: read(pid, tick_ms),
         }
+    }
+
+    /// CPU time since the last reading, or none when either reading could not be made.
+    pub(crate) fn spent(&mut self, tick_ms: Option<f64>) -> Option<Cpu> {
+        let now = read(self.pid, tick_ms);
+        let before = std::mem::replace(&mut self.last, now);
+        now.zip(before).map(|(now, before)| Cpu {
+            ran: now.ran - before.ran,
+            waited: now.waited - before.waited,
+        })
     }
 }
 
-/// Milliseconds in one tick of the kernel's clock, which its counters are kept in.
+/// Milliseconds in one tick of the kernel's clock, which its counters are kept in, if it tells.
 #[allow(
     deprecated,
     reason = "libc points to a crate this one call does not need"
 )]
-pub(crate) fn tick_ms() -> f64 {
+pub(crate) fn tick_ms() -> Option<f64> {
     let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
     #[allow(unsafe_code, reason = "the kernel's clock has no safe binding")]
     // SAFETY: the call fills the structure it is given and keeps no reference to it.
     let answered = unsafe { libc::mach_timebase_info(&raw mut base) };
     if answered != 0 || base.denom == 0 {
-        return 0.0;
+        return None;
     }
-    f64::from(base.numer) / f64::from(base.denom) / 1e6
+    Some(f64::from(base.numer) / f64::from(base.denom) / 1e6)
 }
 
-/// Reads what process `pid` has used, or none once it is gone.
+/// Reads what process `pid` has used, or none when it is unknown or gone.
 #[allow(
     clippy::cast_precision_loss,
     reason = "a process would run for decades before a tick is lost"
 )]
-pub(crate) fn read(pid: i32, tick_ms: f64) -> Option<Cpu> {
+fn read(pid: Option<i32>, tick_ms: Option<f64>) -> Option<Cpu> {
+    let (pid, tick_ms) = pid.zip(tick_ms)?;
     let mut usage = MaybeUninit::<libc::rusage_info_v4>::zeroed();
     #[allow(unsafe_code, reason = "the kernel's counters have no safe binding")]
     // SAFETY: the kernel writes a `rusage_info_v4`, the flavor named, into a buffer of that type,
@@ -59,20 +76,26 @@ pub(crate) fn read(pid: i32, tick_ms: f64) -> Option<Cpu> {
 
 #[cfg(test)]
 mod tests {
-    use super::{read, tick_ms};
+    use super::{Meter, tick_ms};
+
+    fn this_process() -> Option<i32> {
+        i32::try_from(std::process::id()).ok()
+    }
 
     #[test]
-    fn counts_the_time_this_process_ran() {
-        let pid = i32::try_from(std::process::id()).unwrap_or_default();
-        let before = read(pid, tick_ms()).map(|cpu| cpu.ran);
+    fn counts_the_time_this_process_ran_since_the_last_reading() {
+        let mut meter = Meter::of(this_process(), tick_ms());
         let until = std::time::Instant::now() + std::time::Duration::from_millis(30);
         while std::time::Instant::now() < until {}
-        let after = read(pid, tick_ms()).map(|cpu| cpu.ran);
-        assert!(
-            before
-                .zip(after)
-                .is_some_and(|(before, after)| after > before)
-        );
-        assert!(read(-1, tick_ms()).is_none());
+        assert!(meter.spent(tick_ms()).is_some_and(|cpu| cpu.ran > 0.0));
+    }
+
+    #[test]
+    fn a_reading_that_could_not_be_made_is_unknown_and_not_zero() {
+        assert!(Meter::of(None, tick_ms()).spent(tick_ms()).is_none());
+        assert!(Meter::of(Some(-1), tick_ms()).spent(tick_ms()).is_none());
+        let mut meter = Meter::of(this_process(), None);
+        assert!(meter.spent(tick_ms()).is_none());
+        assert!(meter.spent(tick_ms()).is_some());
     }
 }

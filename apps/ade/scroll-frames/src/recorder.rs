@@ -12,20 +12,20 @@ use objc2_foundation::{
 };
 use objc2_quartz_core::CADisplayLink;
 
-use crate::cpu::{self, Cpu};
+use crate::cpu::{self, Meter};
 use crate::layers::Scrollers;
-use crate::scroll::{Frame, REST_MS, Scroll, Wheel};
+use crate::scroll::{Frame, REST_MS, Refreshes, Scroll, Wheel};
 
 /// A scroll under way.
 struct Turning {
     scroll: Scroll,
     scrollers: Scrollers,
+    refreshes: Refreshes,
     /// On the system's uptime clock, which events and frames are stamped by.
     began: f64,
     last_wheel: f64,
-    page: i32,
-    app_cpu: Cpu,
-    page_cpu: Cpu,
+    app: Meter,
+    page: Meter,
 }
 
 struct Watch {
@@ -33,8 +33,7 @@ struct Watch {
     keep: Box<dyn Fn(Scroll)>,
     link: OnceCell<Retained<CADisplayLink>>,
     turning: RefCell<Option<Turning>>,
-    app: i32,
-    tick_ms: f64,
+    tick_ms: Option<f64>,
 }
 
 define_class!(
@@ -89,16 +88,15 @@ impl Recorder {
         let now = uptime_ms();
         let mut turning = watch.turning.borrow_mut();
         let turning = turning.get_or_insert_with(|| {
-            let page = page_process(&watch.web_view).unwrap_or(-1);
             link.setPaused(false);
             Turning {
                 scroll: Scroll::begin(time_of_day_ms()),
                 scrollers: Scrollers::of(&watch.web_view),
+                refreshes: Refreshes::default(),
                 began: now,
                 last_wheel: now,
-                page,
-                app_cpu: cpu::read(watch.app, watch.tick_ms).unwrap_or_default(),
-                page_cpu: cpu::read(page, watch.tick_ms).unwrap_or_default(),
+                app: Meter::of(i32::try_from(std::process::id()).ok(), watch.tick_ms),
+                page: Meter::of(page_process(&watch.web_view), watch.tick_ms),
             }
         });
         turning.last_wheel = now;
@@ -118,23 +116,20 @@ impl Recorder {
             link.setPaused(true);
             return;
         };
-        let app = cpu::read(watch.app, watch.tick_ms).unwrap_or(turning.app_cpu);
-        let page = cpu::read(turning.page, watch.tick_ms).unwrap_or(turning.page_cpu);
-        let app_used = app.since(turning.app_cpu);
-        let page_used = page.since(turning.page_cpu);
-        turning.app_cpu = app;
-        turning.page_cpu = page;
+        let app = turning.app.spent(watch.tick_ms);
+        let page = turning.page.spent(watch.tick_ms);
+        let due = link.targetTimestamp() * 1e3;
+        let late_ms = turning.refreshes.reach(now, link.timestamp() * 1e3, due);
         turning.scroll.refresh_ms = link.duration() * 1e3;
         if let Some(top) = turning.scrollers.top() {
-            let due = link.targetTimestamp() * 1e3;
             turning.scroll.frame(Frame {
                 at_ms: due - turning.began,
-                late_ms: now - due,
+                late_ms,
                 top,
-                app_cpu_ms: app_used.ran,
-                app_wait_ms: app_used.waited,
-                page_cpu_ms: page_used.ran,
-                page_wait_ms: page_used.waited,
+                app_cpu_ms: app.map(|cpu| cpu.ran),
+                app_wait_ms: app.map(|cpu| cpu.waited),
+                page_cpu_ms: page.map(|cpu| cpu.ran),
+                page_wait_ms: page.map(|cpu| cpu.waited),
             });
         }
         if now - turning.last_wheel < REST_MS {
@@ -161,7 +156,6 @@ pub fn record_scrolls(web_view: Retained<NSView>, keep: impl Fn(Scroll) + 'stati
         keep: Box::new(keep),
         link: OnceCell::new(),
         turning: RefCell::new(None),
-        app: i32::try_from(std::process::id()).unwrap_or(-1),
         tick_ms: cpu::tick_ms(),
     });
     #[allow(

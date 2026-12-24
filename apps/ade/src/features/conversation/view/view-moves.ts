@@ -4,6 +4,7 @@ import { type RefObject, useLayoutEffect, useState } from "react";
 
 import {
   type LastInput,
+  type PageScroll,
   type PageScrollLog,
   usePageScrollLog,
   useViewMoveLog,
@@ -191,7 +192,7 @@ class ViewWatch {
       resized.disconnect();
       painted.port1.close();
       this.keep(this.moves.end());
-      this.keepScroll();
+      this.keepScroll(this.scroll.end());
       this.place.clear();
     };
   }
@@ -232,7 +233,7 @@ class ViewWatch {
         }),
       );
     }
-    this.scroll.frame({
+    const scroll = this.scroll.frame({
       at: now,
       paintMs: now - this.frameAt,
       top: place.top,
@@ -242,16 +243,15 @@ class ViewWatch {
       rowsAfter: this.rowsAfter,
       mounted: place.rows.filter((row) => !before.rows.includes(row)).length,
     });
+    this.keepScroll(scroll);
     before.clear();
     this.readAt = now;
     this.written = this.rowsBefore = this.rowsAfter = 0;
-    this.reading = now - this.movedAt <= STILL_MS || this.moves.waits;
-    if (!this.reading) this.keepScroll();
+    this.reading = now - this.movedAt <= STILL_MS || this.moves.waits || this.scroll.turning;
     return this.reading;
   }
 
-  private keepScroll(): void {
-    const scroll = this.scroll.rest();
+  private keepScroll(scroll: PageScroll | null): void {
     if (scroll !== null) this.scrolls.record(scroll);
   }
 

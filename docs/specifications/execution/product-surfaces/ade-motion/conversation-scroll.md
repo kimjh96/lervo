@@ -323,22 +323,22 @@ A jump that shows only now and then cannot be found from test scenes alone, so t
 
 Wheel events made by a program arrive late by themselves, so they cannot show whether a flick on a trackpad glides. The app therefore records the owner's own scrolls as they happen, whatever else the Mac is doing (pli_b0ee672f). It records and corrects nothing.
 
-- **What the display showed.** The shell reads it in its own process (`apps/ade/scroll-frames`). On macOS WebKit keeps the page's layers in the app, and the layer named `scroll container` stands where the page is scrolled. From the first wheel event until 400 ms after the last, each refresh of the display reads that place, when the refresh was due and how late the app's main thread came to it, and the CPU time the app and the page's process used and waited for since the refresh before. Each wheel event is kept with its age: from when the system made it until the app took it.
-- **What the page did.** `ViewWatch` (`apps/ade/src/features/conversation/view/view-moves.ts`) already reads each painted frame of a scroll. `PageScrollRun` (`apps/ade/src/features/conversation/model/page-scroll.ts`) gathers those frames and the wheel events the page took until the view rests.
+- **What the display showed.** The shell reads it in its own process (`apps/ade/scroll-frames`). On macOS WebKit keeps the page's layers in the app, and the layer named `scroll container` stands where the page is scrolled. From the first wheel event until 400 ms after the last, each frame reads that place, when the frame was due, how long the app's main thread left the display waiting for it, and the CPU time the app and the page's process used and waited for since the frame before. Each wheel event is kept with its age: from when the system made it until the app took it.
+- **What the page did.** `ViewWatch` (`apps/ade/src/features/conversation/view/view-moves.ts`) already reads each painted frame of a scroll. `PageScrollRun` (`apps/ade/src/features/conversation/model/page-scroll.ts`) gathers those frames and the wheel events the page took, also until 400 ms after the last one, so a reply that grows meanwhile neither holds a scroll open nor joins two.
 - **Where it is kept.** The shell appends one JSON line for each to `scrolls.log` in the [host state directory](../ade-session-host-protocol.md#host-state-directory) (`apps/ade/src-tauri/src/scroll_record.rs`), off the main thread, under `scrolls.lock`. The two lines of one scroll are matched by the time of day.
 
-| Event          | Fields                                                | Meaning                                                                                                              |
-| -------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| every event    | `appVersion`, `startedAtMs`, `uncounted`              | The app's version, the time of day of the first wheel event, and the frames and wheel events past the 2048 kept.     |
-| `scroll.shown` | `refreshMs`                                           | The time from one refresh of the display to the next.                                                                |
-|                | `wheels`: `atMs`, `ageMs`, `delta`, `momentum`        | When the app took a wheel event, its age, its distance, and whether the system made it after the fingers had left.   |
-|                | `frames`: `atMs`, `lateMs`, `top`                     | When a refresh was due, how late the main thread came to it (0 or less is in time), and the place shown.             |
-|                | `appCpuMs`, `appWaitMs`, `pageCpuMs`, `pageWaitMs`    | CPU time of the app and of the page's process since the last refresh, and time their threads were ready without one. |
-| `scroll.page`  | `wheels`: `atMs`, `ageMs`, `delta`                    | When the page took a wheel event, its age, and its distance.                                                         |
-|                | `frames`: `atMs`, `paintMs`, `top`, `written`, `list` | When a frame had painted, the time from its first script, the place, the part the list wrote, and the list's height. |
-|                | `rowsBefore`, `rowsAfter`, `mounted`                  | Rows that joined the window at either end, and rows the frame mounted.                                               |
+| Event          | Fields                                                | Meaning                                                                                                                                              |
+| -------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| every event    | `appVersion`, `startedAtMs`, `uncounted`              | The app's version, the time of day of the first wheel event, and the frames and wheel events past the 2048 kept.                                     |
+| `scroll.shown` | `refreshMs`                                           | The time from one refresh of the display to the next.                                                                                                |
+|                | `wheels`: `atMs`, `ageMs`, `delta`, `momentum`        | When the app took a wheel event, its age, its distance, and whether the system made it after the fingers had left.                                   |
+|                | `frames`: `atMs`, `lateMs`, `top`                     | When a frame was due, the time from when the frame before was due until the main thread came to it, and the place shown.                             |
+|                | `appCpuMs`, `appWaitMs`, `pageCpuMs`, `pageWaitMs`    | CPU time of the app and of the page's process since the last frame, and time their threads were ready without one; `null` when it could not be read. |
+| `scroll.page`  | `wheels`: `atMs`, `ageMs`, `delta`                    | When the page took a wheel event, its age, and its distance.                                                                                         |
+|                | `frames`: `atMs`, `paintMs`, `top`, `written`, `list` | When a frame had painted, the time from its first script, the place, the part the list wrote, and the list's height.                                 |
+|                | `rowsBefore`, `rowsAfter`, `mounted`                  | Rows that joined the window at either end, and rows the frame mounted.                                                                               |
 
-**What it tells apart.** A frame that stands still between two that move is a hitch. The input was late when no wheel event came or its age is high; the app when `lateMs`, `paintMs`, or CPU time is high; the Mac when threads waited for a CPU. A hitch that none of them explains is unknown.
+**What it tells apart.** A frame that stands still between two that move is a hitch. The input was late when no wheel event came or its age is high; the app when `lateMs`, `paintMs`, or CPU time is high; the Mac when threads waited for a CPU. A frame in time has a `lateMs` near 0, and one after refreshes the thread missed has all the time it missed: the display link itself drops them and names only the newest. A `null` rules nothing out. A hitch that none of them explains is unknown.
 
 **Privacy.** Every field is a number, or the one flag `momentum`. The shell refuses any other field from the page, so no conversation text or identifier can reach the file. Nothing sends the file anywhere.
 
@@ -351,6 +351,7 @@ Wheel events made by a program arrive late by themselves, so they cannot show wh
 3. CPU time is of a whole process, so it names no function. The page's frames say which work ran.
 4. The layer's name is WebKit's own. A WebKit that names it otherwise leaves no `scroll.shown`, and other platforms leave only `scroll.page`.
 5. A scroll of another list in the window leaves a `scroll.shown` without a `scroll.page`.
+6. A display that lowers its own refresh rate leaves a longer time between two frames, which reads as `lateMs` though the thread was in time.
 
 ## Checks
 
