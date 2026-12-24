@@ -14,12 +14,19 @@ import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js"
 import { testNow } from "./utc-day-clock.js";
 
 // The route and the view sync are the store's own contracts, tested with the store; here they
-// only decide which branch of the step runs and which storage it writes. `store` without a `view`
-// is the store authority whose view this writer could not sync.
-const route = vi.hoisted(() => ({ store: false, view: null as ProjectStorage | null }));
+// only decide which branch of the step runs and which storage it writes. The fixture repository is
+// itself a view; `store` without a `view` is a store authority whose view this writer could not
+// sync, and `null` is a store that did not read.
+const route = vi.hoisted(() => ({
+  route: "view" as "view" | "store" | "repository" | null,
+  view: null as ProjectStorage | null,
+}));
 vi.mock("../src/knowledge-write-route.js", async (original) => ({
   ...(await original<typeof import("../src/knowledge-write-route.js")>()),
-  readKnowledgeOwnerWriteRoute: async () => ({ route: route.store ? "store" : "repository" }),
+  readKnowledgeOwnerWriteRoute: async () => {
+    if (route.route === null) throw new Error("the store does not read");
+    return { route: route.route };
+  },
 }));
 vi.mock("../src/knowledge-store-view-convergence.js", async (original) => ({
   ...(await original<typeof import("../src/knowledge-store-view-convergence.js")>()),
@@ -50,7 +57,7 @@ vi.mock("../src/back-link-step.js", async (original) => {
 
 const fixtures: FreshnessFixture[] = [];
 beforeEach(() => {
-  route.store = false;
+  route.route = "view";
   route.view = null;
   faults.webRebuild = false;
   faults.step = false;
@@ -108,20 +115,17 @@ async function storeView(f: FreshnessFixture): Promise<string> {
     resolve(checkout, CONVERGENCE_DELEGATION_PATH),
     resolve(view, CONVERGENCE_DELEGATION_PATH),
   );
-  route.store = true;
+  route.route = "store";
   route.view = { ...f.storage, paths: resolveProjectPaths(view) };
   return view;
 }
 
 describe("the back-link step (ADR-0852 section 7)", () => {
   it(
-    "builds the relation web itself and, under repository authority, writes only while parked",
+    "builds the relation web itself and, in a view, writes the line once",
     { timeout: 120_000 },
     async () => {
       const { f, step } = await setup();
-      // A commit moves HEAD, so a queued stage keeps the freshness gate here.
-      expect(await step("queued")).toEqual({ status: "yielded" });
-      expect(await f.read(BASE)).toBe(BASE_CONTENT);
       // No freshness observation stored a web: the step rebuilds it and writes the line.
       expect(await step("current")).toEqual({
         status: "completed",
@@ -129,9 +133,6 @@ describe("the back-link step (ADR-0852 section 7)", () => {
         remaining: false,
       });
       expect(await f.read(BASE)).toContain(LINE);
-      expect(git(f.root, ["log", "-1", "--format=%s"])).toBe(
-        "docs: add reverse header lines to ADR-0001",
-      );
       // The web is behind only the step's own commit; it is rebuilt and nothing is proposed again.
       expect(await step("current")).toEqual({
         status: "completed",
@@ -166,11 +167,32 @@ describe("the back-link step (ADR-0852 section 7)", () => {
   );
 
   it(
+    "writes nothing in a repository that has not moved, or whose store does not read (ADR-0708)",
+    { timeout: 120_000 },
+    async () => {
+      const { f, step } = await setup();
+      const head = git(f.root, ["rev-parse", "HEAD"]);
+      route.route = "repository";
+      expect(await step("current")).toEqual({
+        status: "unavailable",
+        code: "knowledge_store_migration_pending",
+      });
+      route.route = null;
+      expect(await step("current")).toEqual({
+        status: "unavailable",
+        code: "knowledge_store_unreadable",
+      });
+      expect(await f.read(BASE)).toBe(BASE_CONTENT);
+      expect(git(f.root, ["rev-parse", "HEAD"])).toBe(head);
+    },
+  );
+
+  it(
     "under store authority without a synced view yields and leaves the checkout unchanged",
     { timeout: 120_000 },
     async () => {
       const { f, step } = await setup();
-      route.store = true;
+      route.route = "store";
       const head = git(f.root, ["rev-parse", "HEAD"]);
       // Only the view carries a store proposal; the owner's checkout is never the fallback.
       expect(await step("queued")).toEqual({ status: "yielded" });

@@ -103,6 +103,7 @@ export {
   type KnowledgeActionCheckFailureCause,
 } from "./knowledge-action-check.js";
 export {
+  KNOWLEDGE_STORE_MIGRATION_PENDING,
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
   knowledgeOwnerWriteRoute,
   type KnowledgeOwnerWriteRoute,

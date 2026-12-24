@@ -174,7 +174,26 @@ it("shows a local base that cannot follow its remote copy, with what to do (ADR-
   }
 });
 
-it("says what a replay conflict does today: Lervo still commits there (ADR-0708 step 2 pending)", () => {
+it("names the waiting background knowledge work of a repository that has not moved (ADR-0708)", () => {
+  const [item, ...rest] = knowledgeConvergenceAttentionItems({
+    owner: null,
+    storeMovePending: true,
+  });
+  expect(rest).toEqual([]);
+  expect(item).toMatchObject({
+    kind: "knowledge_convergence_continuity",
+    findingCode: "knowledge_store_migration_pending",
+    state: "lervo_debt",
+    // When the wait began is not recorded, so it stays unknown.
+    observedAt: null,
+    requiresUserAction: false,
+    blocking: false,
+  });
+  expect(item!.instruction).toContain("lervo upgrade --apply --knowledge-store");
+  expect(knowledgeConvergenceAttentionItems({ owner: null, storeMovePending: false })).toEqual([]);
+});
+
+it("says what a replay conflict leaves and how to drop it", () => {
   const [item] = knowledgeConvergenceAttentionItems({
     owner: null,
     localBase: {
@@ -186,7 +205,7 @@ it("says what a replay conflict does today: Lervo still commits there (ADR-0708 
     },
   });
   expect((item as { instruction: string }).instruction).toBe(
-    "One of Lervo's own commits on the base branch no longer applies on its remote copy, so Lervo left the branch where it is, and its later commits land there too. git reset --keep to the remote copy drops Lervo's commits; git reflog keeps them.",
+    "One of Lervo's own commits on the base branch no longer applies on its remote copy, so Lervo left the branch where it is. git reset --keep to the remote copy drops Lervo's commits; git reflog keeps them.",
   );
 });
 
