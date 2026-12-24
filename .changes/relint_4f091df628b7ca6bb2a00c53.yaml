@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4f091df628b7ca6bb2a00c53"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Write a missing back link again when the knowledge store view that held it was removed before its harvest, finish a line an interrupted step left, and report a refused event instead of hiding it."
