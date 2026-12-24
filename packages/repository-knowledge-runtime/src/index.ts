@@ -444,11 +444,17 @@ export {
   type OwnerWordsReading,
 } from "./instruction-capture-owner-turn.js";
 export {
+  findCorrectedRule,
+  type CorrectedRule,
+  type RuleCorrectionRefusal,
+} from "./instruction-capture-correction.js";
+export {
   citingRuleSources,
   forgetRuleSource,
   LATER_WORDS_CONFLICT,
   newestSaidAt,
   readRuleSource,
+  recordCorrectedRuleSource,
   recordRuleSource,
   rulePathsSaidAfter,
   rulesSaidLater,

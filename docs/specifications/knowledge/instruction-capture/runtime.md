@@ -92,6 +92,7 @@ The record settles in the ordinary capture cycle:
 - The assessed rule is planned as a replacement of the restated rule's path, which the planner counts as named (`restates`).
 - The cross-check request carries `restates: {path, text}` beside `untrustedCitedSections`; the restated path is left out of `replaces`.
 - The turns are the rule source's messages at their original times.
+- The candidate carries `restates`, the restated rule's path, so the apply plans the same replacement even when the title changed ([ADR-0936](../../../decisions/knowledge/documents/capture/0936-correct-an-owner-rule-from-the-words-kept-beside-it.md)).
 - The candidate's rule source keeps the owner's words and the sections at their current hashes.
 
 | Outcome                                              | Effect                                                                             |

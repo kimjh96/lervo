@@ -76,6 +76,7 @@ export async function applyDurableInstructionByRoute(input: {
     resolverResultDigest: candidate.resolverResultDigest,
     instruction: candidate.instruction,
     ...storePlanReaders(store),
+    ...(candidate.restates === undefined ? {} : { restates: candidate.restates }),
   });
   const rule = plan.operations[0];
   if (

@@ -217,6 +217,7 @@ async function materializeInstruction(input: {
     turns,
     sections,
     quotes: restates?.source?.ownerWords ?? [],
+    ...(restates === null ? {} : { restates: restates.path }),
   });
 }
 

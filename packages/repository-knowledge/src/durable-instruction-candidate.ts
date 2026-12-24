@@ -51,6 +51,11 @@ export interface DurableInstructionCandidate {
    * in the rule's profile, in the statement's version.
    */
   checkedKept?: KnowledgeRuleHeldKept[];
+  /**
+   * The generated rule this one states again from the same owner words (ADR-0809, ADR-0936). Its
+   * text need not name that rule, so the apply reads here what it replaces, as planning did.
+   */
+  restates?: string;
 }
 
 export interface DurableInstructionCandidateInspection extends DurableInstructionCandidate {
@@ -63,6 +68,7 @@ export const maximumDurableInstructionCandidateBytes = 16 * 1024;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 const SNAPSHOT_ID = /^ksnap_[a-f0-9]{24}$/u;
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
+const GENERATED_RULE_PATH = /^docs\/instructions\/generated\/rule_[a-f0-9]{24}\.md$/u;
 const PLAN_ID = /^kinstructionplan_[a-f0-9]{24}$/u;
 const REASON_ID = /^[a-z][a-z0-9]*(?:[._/-][a-z0-9]+)*$/u;
 
@@ -74,6 +80,7 @@ const optionalCandidateKeys = [
   "captureId",
   "checkedSupersedes",
   "checkedKept",
+  "restates",
 ] as const;
 
 function exactKeys(
@@ -125,8 +132,21 @@ function validCheckedKept(candidate: DurableInstructionCandidate): boolean {
   );
 }
 
+/** The restated rule is another generated rule, and one the instruction lists as replaced. */
+function validRestates(candidate: DurableInstructionCandidate): boolean {
+  const { restates } = candidate;
+  return (
+    restates === undefined ||
+    (typeof restates === "string" &&
+      GENERATED_RULE_PATH.test(restates) &&
+      restates !== candidate.targetPath &&
+      candidate.instruction?.replaces?.includes(restates) === true)
+  );
+}
+
 function validOptionalCandidateFields(candidate: DurableInstructionCandidate): boolean {
   return (
+    validRestates(candidate) &&
     validCheckedSupersedes(candidate) &&
     validCheckedKept(candidate) &&
     (candidate.instructionCatalogDigest === undefined ||
@@ -293,6 +313,7 @@ export function createDurableInstructionCandidate(input: {
   capture?: { source: "terminal_prompt" | "conversation"; captureId: string };
   checkedSupersedes?: readonly DurableInstructionCheckedSupersede[];
   checkedKept?: readonly KnowledgeRuleHeldKept[];
+  restates?: string;
 }): DurableInstructionCandidate {
   const operation = input.plan.operations[0];
   if (
@@ -344,5 +365,6 @@ export function createDurableInstructionCandidate(input: {
     ...(input.checkedKept === undefined || input.checkedKept.length === 0
       ? {}
       : { checkedKept: input.checkedKept.map((entry) => ({ ...entry })) }),
+    ...(input.restates === undefined ? {} : { restates: input.restates }),
   };
 }

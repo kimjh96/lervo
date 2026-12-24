@@ -1965,6 +1965,28 @@ describe("restating an owner rule whose cited section diverged (ADR-0809)", () =
     ]);
   });
 
+  it("replaces the old rule when the restated rule has another title (ADR-0936)", async () => {
+    const { f, oldRuleId } = await citedRule();
+    await f.plan([
+      {
+        ownerTurn: OWNER,
+        crossCheck: "agree",
+        response: rule("Give each change two reviews", "Every change gets two reviews."),
+      },
+    ]);
+    await f.cycle();
+    const [restated] = await listDurableInstructionCandidates(f.root);
+    const applied = await applyDurableInstructionCandidate({
+      repositoryRoot: f.root,
+      candidateId: restated!.candidateId,
+      now: new Date(),
+    });
+    expect(applied.replacedPaths).toEqual([ruleAt(oldRuleId)]);
+    const read = generatedRuleReader(f.root);
+    expect(await read(ruleAt(oldRuleId))).toBeNull();
+    expect(await read(ruleAt(restated!.ruleId))).toContain("Every change gets two reviews.");
+  });
+
   it("holds the restatement with a reason after two disagreements and never retires the old rule", async () => {
     const { f, oldRuleId } = await citedRule();
     await f.plan([

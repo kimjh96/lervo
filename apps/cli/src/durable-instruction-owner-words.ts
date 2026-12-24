@@ -3,9 +3,11 @@
 // wrote. Only a person at an interactive terminal states a rule without quoting one.
 import { ownerWordsExcerpt } from "@lervo/repository-knowledge";
 import {
+  findCorrectedRule,
   findOwnerTurns,
   ownerQuoteRefusal,
-  type OwnerQuoteRefusal,
+  type CorrectedRule,
+  type RuleCorrectionRefusal,
   type RuleSourceTurn,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -22,9 +24,11 @@ export interface OwnerRuleWords {
   excerpt: string | null;
   /** Each message of the owner's the words came from, for the rule's source. */
   turns: readonly RuleSourceTurn[];
+  /** ADR-0936: the rule in force these words are kept beside, when they correct it. */
+  corrects?: CorrectedRule;
 }
 
-export type OwnerWordsRefusal = "owner_words_missing" | OwnerQuoteRefusal;
+export type OwnerWordsRefusal = "owner_words_missing" | RuleCorrectionRefusal;
 
 export type OwnerRuleSource =
   { status: "owner"; words: OwnerRuleWords } | { status: "refused"; reasonId: OwnerWordsRefusal };
@@ -52,13 +56,51 @@ export function parseOwnerWords(value: unknown): string[] {
   return value as string[];
 }
 
+const RULE_ID = /^rule_[a-f0-9]{24}$/u;
+
+/** The `corrects` of an intake request: the ID of the rule in force to state again, or none. */
+export function parseCorrects(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (typeof value !== "string" || !RULE_ID.test(value))
+    throw new Error("Instruction intake corrects is one rule ID, such as rule_<24 hex digits>.");
+  return value;
+}
+
+/** All the words kept beside a rule, said when they were, once the quotes are found in them. */
+async function keptRuleWords(
+  repositoryRoot: string,
+  ruleId: string,
+  quotes: readonly string[],
+): Promise<OwnerRuleSource> {
+  if (quotes.length === 0) return { status: "refused", reasonId: "owner_words_missing" };
+  const found = await findCorrectedRule(repositoryRoot, ruleId, quotes);
+  if (found.status === "refused") return found;
+  const { ownerWords, messages } = found.rule.source;
+  const text = ownerWords.join("\n\n");
+  return {
+    status: "owner",
+    words: {
+      text,
+      precedingAgentTurn: null,
+      quotes: ownerWords,
+      excerpt: null,
+      turns: messages.map((message) => ({ ...message, turn: text, precedingAgentTurn: null })),
+      corrects: found.rule,
+    },
+  };
+}
+
 export async function resolveOwnerRuleSource(input: {
   repositoryRoot: string;
   request: string;
   ownerWords: readonly string[];
+  /** ADR-0936: the rule in force to state again from the words kept beside it. */
+  corrects?: string | null;
   now: Date;
   confirm: TerminalConfirmation;
 }): Promise<OwnerRuleSource> {
+  if (input.corrects != null)
+    return keptRuleWords(input.repositoryRoot, input.corrects, input.ownerWords);
   if (input.ownerWords.length > 0) {
     const turns = await findOwnerTurns(input.repositoryRoot, input.ownerWords, input.now);
     if (turns === null)

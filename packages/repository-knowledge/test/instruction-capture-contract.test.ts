@@ -529,4 +529,43 @@ describe("practice field isolation (ADR-0543)", () => {
       parseInstructionCaptureAssessment({ ...response, practice: null, unexpected: 1 }),
     ).toThrow(TypeError);
   });
+
+  it("names the rule a candidate restates, which its instruction lists as replaced (ADR-0936)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-restating-candidate-"));
+    roots.push(root);
+    const path = (digit: string) => `docs/instructions/generated/rule_${digit.repeat(24)}.md`;
+    const instruction = {
+      ...rule,
+      operation: "replace",
+      replaces: [path("7"), "docs/instructions/owner.md"],
+    } as GroundedDurableInstruction;
+    const plan = await createDurableInstructionPlan({
+      repositoryRoot: root,
+      projectId: "prj_capturefixture",
+      requestDigest: `sha256:${"1".repeat(64)}`,
+      resolverResultDigest: `sha256:${"2".repeat(64)}`,
+      instruction,
+    });
+    const candidate = createDurableInstructionCandidate({
+      plan,
+      provider: "claude",
+      sourceSnapshotId: `ksnap_${"3".repeat(24)}`,
+      instruction,
+      now: new Date("2026-12-24T00:00:00.000Z"),
+      restates: path("7"),
+    });
+    expect(validateDurableInstructionCandidate(candidate).restates).toBe(path("7"));
+    for (const invalid of [path("6"), "docs/instructions/owner.md", 7])
+      expect(() =>
+        validateDurableInstructionCandidate({ ...candidate, restates: invalid }),
+      ).toThrow("The durable-instruction candidate record is invalid.");
+    // A rule cannot restate itself, even when its instruction lists it.
+    expect(() =>
+      validateDurableInstructionCandidate({
+        ...candidate,
+        instruction: { ...instruction, replaces: [candidate.targetPath] },
+        restates: candidate.targetPath,
+      }),
+    ).toThrow("The durable-instruction candidate record is invalid.");
+  });
 });

@@ -1,0 +1,66 @@
+# ADR-0936: Correct an owner rule from the words kept beside it
+
+Status: `proposed`
+Decision date: 2026-12-24
+Amends: [ADR-0809](0809-take-an-owner-rules-content-from-cited-canonical-document-sections.md) (a restated rule's candidate names the rule it restates), [ADR-0707](0707-store-an-owner-amendment-of-one-clause-backed-by-the-rule-it-amends.md) (a correction may replace a rule its text does not name)
+Related: [durable-instruction intake](../../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md#correcting-a-rule-from-its-kept-words), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md#restating-a-diverged-rule)
+
+## Context
+
+A model writes an owner rule's text from the owner's words, and an independent check compares the two before the rule is stored. The check can miss an error. On 2026-12-24 two readings of the 52 rules on this Mac that still had their words beside them agreed that five misstate those words: two are narrower and three are wider. Five more divided the readers, and four could not be judged. In one, the owner said that the agent makes every decision, and the stored rule covers product decisions only.
+
+Lervo could not correct such a rule. Intake takes quotes only from the messages of the last seven days (`findOwnerTurns`), so older words were refused with `owner_words_not_found`. The words were still on the Mac: each rule's private source, `rule-sources/<rule-id>.json`, keeps them for as long as the rule lives. The owner would have had to say the same thing again.
+
+Finding the words was not enough. A rule replaces another only when its text names that rule or keeps its title (issue #830, ADR-0707). A corrected title does neither, so the misstated rule would have stayed in force beside the corrected one. The restatement of ADR-0809 had the same defect: it was planned as a replacement, but its candidate did not record that, so an apply that planned again kept the old rule whenever the title changed.
+
+## Decision
+
+1. **A request names the rule it corrects.** The intake request takes `corrects`, one rule ID. The quotes in `ownerWords` are then looked up in the words kept beside that rule, whatever their age, and nowhere else. Matching is the same: whole sentences, word for word. The words of one rule therefore never support a correction of another. Without `corrects`, intake looks only at the kept turns of the last seven days, as before.
+
+2. **Every kept word is used, not only the quoted one.** Grounding and the check receive all the words kept beside the rule. A quote selects the rule; it cannot narrow what the owner said. The check is told that the words may be less than the whole message (`ownerTextOmitted`), because a source can hold quotes only.
+
+3. **Grounding is told what is wrong.** Its request is the owner's words. Two notes stand beside them as prior turns: the rule's present text, and the agent's `request`. An ordinary intake never gives the agent's request to grounding, because an agent's report of the owner's words was once taken for the words (pli_63203b82). Here the same words already produced the wrong text once, so without the notes the same answer is likely. The note says that it is an agent's claim and adds nothing to the rule. The check does not receive the claim, so the claim cannot support a clause.
+
+4. **The check judges the correction against the words.** It receives the present rule as `corrects`, not in `replaces`: the owner's words need not mean to end a rule that came from them. When the two rules share a clause, `amends` lists the clauses that change (ADR-0707). The check disagrees with `correction_unbacked` when a change states, drops, softens, or strengthens something the words do not support. It disagrees with `correction_drops_earlier_words` when the present rule had itself replaced an earlier one, and the correction loses a clause that may rest on the earlier rule's words.
+
+5. **The words keep their time.** The correction is dated by the messages in the source, so a rule the owner stated later still wins. A correction that conflicts with one is held with `later_owner_words_kept`, and the rule stays as it is.
+
+6. **Only the named rule is replaced.** Whatever rules the classifier lists are ignored. The candidate carries `restates`, the path of the replaced rule, and the apply reads it there. The restatement of ADR-0809 now records the same field, which removes its defect. A candidate is valid only when `restates` is a generated rule, is not its own target, and is listed in the instruction's `replaces`.
+
+7. **A correction that would not replace the rule is refused.** The rule it names stays in force in each case:
+   - `corrected_rule_not_in_force` (`not_stored`): the named rule is not in force.
+   - `restatement_unchanged` (`not_stored`): the words gave the same rule again.
+   - `restates_another_rule` (`held`): the words gave a rule that is already in force under another ID.
+   - `restated_rule_not_replaced` (`held`): the present rule would stay beside the new one, such as when the scope differs.
+   - `correction_not_queued` (`not_stored`): grounding or the check could not run. The background queue keeps words, not the rule they correct, so the agent submits it again.
+
+8. **The new rule keeps the old rule's source.** Its words, messages, and times are copied unchanged. A sentence that both texts contain keeps its label. A new sentence is the owner's only when it is in the kept words. Cited sections are kept as well, unless the request names others.
+
+## Options left out
+
+- **Keep every owner message longer.** The seven days bound how much of the owner's private conversation stays on the Mac. The words behind a rule are already kept for the rule's life, and they are enough.
+- **Search every rule's words for a quote.** A quote from one rule could then replace another. The request names its rule instead.
+- **Let an agent edit the text.** The text would no longer come from the owner's words under an independent check.
+- **Correct rules without a request.** A second reading is not proof: the two readings divided on five rules. A resident that rewrites rules on its own reading could make a right one wrong.
+
+## States, privacy, and failure meaning
+
+- New request field `corrects`, new candidate field `restates` (a generated-rule path), and new check-request field `corrects` (`path`, `text`). The new reasons are those listed above. There is no new event.
+- The owner's words stay in the private source and in the transient provider requests, as at intake. The candidate, events, and exports carry only a rule path.
+- A refusal changes nothing. A source that is missing, or cannot be read, has no words a quote can be found in, and is refused with `owner_words_not_found`.
+
+## Consequences
+
+- A rule that misstates the owner can be corrected at any age, without asking the owner to repeat it.
+- A rule with no kept words still needs new words from the owner. On this Mac that was 16 of 68 rules.
+- The check remains one model's judgment. This decision makes an error correctable; it does not make the check miss fewer.
+
+## Verification
+
+- `knowledge-durable-instruction-correction.test.ts`: a correction from month-old words in a repository and in the knowledge store, the words refused for any other rule, a hold for later words, the reasons for each stop, and no background queue.
+- `durable-instruction-amendment.test.ts`: the check's request carries the corrected rule and the clauses that change against it.
+- `instruction-capture-contract.test.ts`: a candidate refuses a `restates` that is no generated rule, is its own target, or is not listed as replaced.
+- `instruction-capture-stage.test.ts`: a restatement with another title replaces the old rule.
+- `instruction-candidate-owner-apply.test.ts`: when the commit of such a replacement fails, the next apply commits the old rule's deletion and does not restore the rule.
+
+In the installed product, the measure is whether a rule whose words are older than seven days is corrected through intake.
