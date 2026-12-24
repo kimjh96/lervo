@@ -249,6 +249,12 @@ export {
   type ReverseHeaderDeclaration,
   type ReverseHeaderPlan,
 } from "./document-reverse-headers.js";
+export * from "./decision-comparison-contract.js";
+export * from "./decision-comparison-notice.js";
+export * from "./decision-comparison-older-records.js";
+export * from "./decision-comparison-report.js";
+export * from "./decision-comparison-store.js";
+export * from "./decision-record-text.js";
 export {
   reverseHeaderCandidate,
   reverseHeaderFindingDigest,
@@ -284,7 +290,7 @@ export { repositoryScanPriority } from "./scan-priority.js";
 export * from "./document-link-web.js";
 export { missingAmendmentBacklinks } from "./document-reverse-headers.js";
 export { repositorySourceKindForPath } from "./repository-source-classification.js";
-export { archiveScopes } from "./historical-documents.js";
+export { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
 export * from "./repository-change-source.js";
 export * from "./repository-knowledge-worker.js";
 export * from "./repository-knowledge-job-admission.js";
@@ -435,8 +441,13 @@ export * from "./practice-privacy.js";
 export * from "./document-governing-index.js";
 export { taskCanonOf, type TaskCanon } from "./task-canon.js";
 export * from "./relation-web-model.js";
-export { extractRelationDocument } from "./relation-web-extraction.js";
 export {
+  documentAdr,
+  extractRelationDocument,
+  relationContentHash,
+} from "./relation-web-extraction.js";
+export {
+  assembleRelationWeb,
   buildRelationWeb,
   type RelationWeb,
   type RelationWebBuild,

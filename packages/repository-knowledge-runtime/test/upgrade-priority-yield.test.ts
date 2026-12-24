@@ -8,7 +8,7 @@ import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.j
 import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
 import { readMaintenanceObservation } from "../src/maintenance-observation.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
-import { fixture } from "./fixture.js";
+import { fixture, NO_REQUESTED_COMPARISON } from "./fixture.js";
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
@@ -113,7 +113,11 @@ it(
     });
     expect(boundariesBeforeConvergence).toBeGreaterThan(0);
     expect(stages()).toBe(1);
-    expect(result).toEqual({ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" });
+    expect(result).toEqual({
+      status: "busy",
+      reason: "knowledge_cycle_yielded_to_upgrade",
+      comparedRequests: NO_REQUESTED_COMPARISON,
+    });
   },
 );
 

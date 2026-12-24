@@ -80,7 +80,7 @@ function governedAsk(
         runPrefix: stage === "derive" ? "ruleenforce" : "ruleenforcecheck",
         turnEventPrefix: "kren",
         stage: KNOWLEDGE_RULE_ENFORCEMENT_STAGE,
-        ...(placement === true ? { placement: true } : {}),
+        ...(placement === true ? { purpose: "owner_rule_placement" } : {}),
       },
       systemPrompt,
       catalogEntries: [],

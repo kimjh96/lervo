@@ -2726,6 +2726,18 @@
       "value": "Tested the provider for knowledge upkeep"
     }
   ],
+  "lervo.command.knowledge.decisions": [
+    {
+      "type": 0,
+      "value": "Checked decision differences"
+    }
+  ],
+  "lervo.command.knowledge.decisions.keep": [
+    {
+      "type": 0,
+      "value": "Kept two decisions as they are"
+    }
+  ],
   "lervo.command.knowledge.freshness.acknowledge": [
     {
       "type": 0,

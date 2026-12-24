@@ -13,6 +13,7 @@ import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
+import { requestDecisionComparisons } from "./decision-comparison-checkout.js";
 import { freshnessNoticeAtCommit } from "./knowledge-freshness-gate.js";
 import { gateMarkerReplayNotice } from "./knowledge-gate-marker-replay.js";
 import { keptCheckNotice } from "./knowledge-unrecorded-check.js";
@@ -100,6 +101,14 @@ export async function runKnowledgeGate(
     documentsChecked = true;
     const notice = await freshnessNoticeAtCommit({ workingDirectory, now, until });
     if (notice !== null) io.stderr(`${notice}\n`);
+    // ADR-0930: the commit's decision records are compared with older ones by the resident.
+    const unasked = await requestDecisionComparisons({
+      workingDirectory,
+      scope: "staged",
+      now,
+      until,
+    });
+    if (unasked !== null) io.stderr(`${unasked}\n`);
   };
   try {
     if (action === "commit") {

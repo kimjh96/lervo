@@ -77,7 +77,7 @@ function governedAsk(
         runPrefix: stage === "derive" ? "rulescope" : "rulescopecheck",
         turnEventPrefix: "krsc",
         stage: KNOWLEDGE_RULE_SCOPE_STAGE,
-        ...(placement === true ? { placement: true } : {}),
+        ...(placement === true ? { purpose: "owner_rule_placement" } : {}),
       },
       systemPrompt,
       catalogEntries: [],

@@ -77,7 +77,7 @@ export async function crossCheckCapturedInstruction(input: {
       turnEventPrefix: "kchk",
       stage: INSTRUCTION_CROSS_CHECK_STAGE,
       // ADR-0755: the rule settles in the cycle that assessed it, not a share later.
-      crossCheck: true,
+      purpose: "owner_rule_cross_check",
     },
     systemPrompt: durableInstructionCrossCheckInstruction,
     catalogEntries: input.catalogEntries,

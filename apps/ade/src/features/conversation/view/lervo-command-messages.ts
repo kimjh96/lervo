@@ -75,6 +75,8 @@ export const lervoCommandMessages: Readonly<Record<LervoCommandId, MessageDescri
   "knowledge convergence provider-probe": {
     id: "lervo.command.knowledge.convergence.provider_probe",
   },
+  "knowledge decisions": { id: "lervo.command.knowledge.decisions" },
+  "knowledge decisions keep": { id: "lervo.command.knowledge.decisions.keep" },
   "knowledge freshness acknowledge": { id: "lervo.command.knowledge.freshness.acknowledge" },
   "knowledge freshness confirm": { id: "lervo.command.knowledge.freshness.confirm" },
   "knowledge freshness revert": { id: "lervo.command.knowledge.freshness.revert" },
