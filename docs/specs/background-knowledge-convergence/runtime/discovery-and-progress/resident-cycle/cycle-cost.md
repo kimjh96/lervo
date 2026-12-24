@@ -19,6 +19,19 @@ The cost covers the fence observation and the full cycle. Publication and health
 
 An absent `freshnessPreparation` does not say that the cycle had no preparation to do. Either it was not this cycle's turn, or the cycle ended before preparation finished, for example because an upgrade abandoned its scan. When a later stage fails, the cycle returns no `result`: the log holds that failure only, and a preparation that recorded an outcome is found in its `document.freshness.cycle.completed` event.
 
+`ownerTurns.deferredCalls` counts the governed provider calls that the owner-turn steps asked for and had put off, by call stage and then by reason, such as `{ "owner_rule_scope": { "knowledge_foreground_yield": 1 } }`. The reasons are fixed codes:
+
+- `knowledge_turn_quantum_spent`: an earlier step already spent the cycle's owner-turn call.
+- `knowledge_capacity_unavailable`: the host had no free call slot.
+- `knowledge_foreground_yield`: a foreground turn was running and the share was not open to this call.
+- `knowledge_provider_paused`: the provider is paused on this host.
+- `provider_not_admitted`: the repository's background work has no admitted provider.
+- `knowledge_authority_unavailable`: the call's ceiling or admission could not be read.
+
+`{}` means no call was put off. A stage that is absent asked for no call that was put off; it does not say that the stage had nothing due, because a step can stop before it asks. The counts carry no rule, turn or repository text. A line written by a build without this field has no `deferredCalls`, and its reasons are unknown.
+
+`packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts` reports each put-off call where every governed owner-turn call passes, and `packages/repository-knowledge-runtime/src/owner-turn-capture-work.ts` counts them for the cycle. The tests are `packages/repository-knowledge-runtime/test/governed-placement-call.test.ts`, `packages/repository-knowledge-runtime/test/owner-turn-capture-work.test.ts`, and, for a cited rule's judgment that meets a spent call, `packages/repository-knowledge-runtime/test/instruction-capture-cited-review.test.ts`.
+
 ## Scopes
 
 Scope names are fixed labels in code, joined by `/` and nested at most four deep:

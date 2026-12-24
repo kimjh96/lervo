@@ -5,6 +5,7 @@ import {
   runInstructionCaptureCycle,
   type InstructionCaptureCycleResult,
 } from "./instruction-capture-stage.js";
+import type { GovernedCallDeferral } from "./instruction-capture-assessment.js";
 import type { AgentMemoryCycleResult, runAgentMemoryCycle } from "./agent-memory-cycle.js";
 import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
 import {
@@ -64,7 +65,14 @@ export interface OwnerTurnCaptureWorkResult {
   ruleRepeats: OwnerRuleRepeatCycleResult | { status: "unavailable" | "not_rule_writer" };
   /** ADR-0761: what settled agent turns did that a denial in force should have refused. */
   denialEffects: OwnerRuleDenialEffectCycleResult | { status: "unavailable" };
+  /**
+   * The provider calls this cycle's steps asked for and had put off, counted by stage and reason;
+   * empty when none was. A stage that made no call and is absent here asked for none.
+   */
+  deferredCalls: DeferredCalls;
 }
+
+type DeferredCalls = Record<string, Partial<Record<GovernedCallDeferral, number>>>;
 
 /**
  * Runs one step in its own process cost scope under `owner_turns`, so a host log names the step
@@ -98,6 +106,7 @@ export async function runOwnerTurnCaptureWork(input: {
    */
   applyOwnerStatedInstructions?: (() => Promise<unknown>) | undefined;
 }): Promise<OwnerTurnCaptureWorkResult> {
+  const deferredCalls: DeferredCalls = {};
   const context = {
     storage: input.storage,
     provider: input.provider,
@@ -108,6 +117,10 @@ export async function runOwnerTurnCaptureWork(input: {
     signal: input.signal,
     liveWorkPending: input.liveWorkPending,
     ...(input.providerQuantum === undefined ? {} : { providerQuantum: input.providerQuantum }),
+    noteDeferredCall(stage: string, reason: GovernedCallDeferral) {
+      const reasons = (deferredCalls[stage] ??= {});
+      reasons[reason] = (reasons[reason] ?? 0) + 1;
+    },
     now: () => new Date(),
   };
   const instructionCapture = await step("instruction_capture", () =>
@@ -194,6 +207,7 @@ export async function runOwnerTurnCaptureWork(input: {
     ruleReport,
     ruleRepeats,
     denialEffects,
+    deferredCalls,
   };
 }
 

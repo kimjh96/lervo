@@ -78,7 +78,7 @@ describe("judging a rule whose cited section changed (ADR-0809)", () => {
         signal: new AbortController().signal,
         liveWorkPending: async () => false,
         now: () => now,
-        // The cycle's share is spent, so the call is deferred before admission.
+        // The cycle's call is spent, so this one is deferred before admission.
         providerQuantum: { remaining: 0 },
       },
       emptyInstructionCaptureState(),
@@ -88,7 +88,7 @@ describe("judging a rule whose cited section changed (ADR-0809)", () => {
         throw new Error("the catalog is read only for an admitted call");
       },
     );
-    expect(result).toEqual({ deferred: "knowledge_capacity_unavailable", judgedCount: 0 });
+    expect(result).toEqual({ deferred: "knowledge_turn_quantum_spent", judgedCount: 0 });
     expect(catalogReads).toBe(0);
   });
 });
