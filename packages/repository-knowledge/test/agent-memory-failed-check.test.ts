@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   AGENT_MEMORY_TEXT_LIMIT,
   agentMemorySubjectIsKey,
+  checksSettled,
   failedCheckLessons,
   failedChecks,
   type CheckRun,
@@ -85,6 +86,25 @@ describe("a check that only reports other runs (ADR-0896)", () => {
     expect(failedChecks([report("3", 2), report("2", 1), passed]).map(({ id }) => id)).toEqual([
       "3",
     ]);
+  });
+});
+
+describe("when the checks of a commit are settled (ADR-0896)", () => {
+  const open = { outcome: null, completedAt: null } as const;
+  const report = run("hold", { ...open, check: "app/Summary", name: "Summary", report: true });
+  it.each([
+    ["every run ended", [run("1", { outcome: "passed" })], true],
+    ["a run failed and only a report is open", [run("1"), report], true],
+    ["nothing failed and a report is open", [run("1", { outcome: "passed" }), report], false],
+    ["only a report failed and another is open", [run("1", { report: true }), report], false],
+    ["a run failed and another still runs", [run("1"), run("2", { ...open, name: "Lint" })], false],
+    [
+      "a failure passed on a rerun and a report is open",
+      [run("1"), run("2", { startedAt: minute(6), outcome: "passed" }), report],
+      false,
+    ],
+  ] as const)("when %s", (_what, runs, settled) => {
+    expect(checksSettled(runs)).toBe(settled);
   });
 });
 

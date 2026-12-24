@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_b23025741c7447af86ebc751"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep a failed check as a lesson as soon as a job failed, instead of up to a day later while a posted result stays open."
