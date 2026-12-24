@@ -5,6 +5,7 @@ import type { NoCapabilityJsonInvocationStrategy } from "@lervo/adapter-contract
 import { claudeHostedModels } from "./hosted-models.js";
 import {
   assertClaudeAdmissionResponse,
+  claudeNoCapabilityModelIds,
   claudeNoCapabilityUsage,
   parseClaudeNoCapabilityOutput,
 } from "./no-capability-json-output.js";
@@ -75,7 +76,11 @@ export const claudeNoCapabilityJsonInvocationStrategy: NoCapabilityJsonInvocatio
   }),
   parseRun: (stdout) => {
     const result = parseClaudeNoCapabilityOutput(stdout);
-    return { result, usage: claudeNoCapabilityUsage(stdout) };
+    return {
+      result,
+      usage: claudeNoCapabilityUsage(stdout),
+      observedModelIds: claudeNoCapabilityModelIds(stdout),
+    };
   },
   isNativeFailureEvent: (event) => event.type === "result" && event.is_error === true,
 };

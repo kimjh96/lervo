@@ -56,6 +56,8 @@ export interface NoCapabilityJsonInvocation {
 export interface NoCapabilityJsonRunOutput {
   result: Record<string, unknown>;
   usage: NoCapabilityJsonUsage | null;
+  /** The model IDs the run's own output names, sorted; empty when the provider names none. */
+  observedModelIds: string[];
 }
 
 export interface NoCapabilityProcessRequest {

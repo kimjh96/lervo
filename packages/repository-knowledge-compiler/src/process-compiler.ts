@@ -33,10 +33,12 @@ import type {
   CreateProcessProviderOptions,
   NoCapabilityProviderJsonRunner,
   NoCapabilityTelemetry,
+  ProviderJsonAnswerSource,
 } from "./process-provider-contract.js";
 export type {
   CreateProcessProviderOptions,
   NoCapabilityProviderJsonRunner,
+  ProviderJsonAnswerSource,
   ProviderJsonRequest,
   ProviderJsonUsage,
 } from "./process-provider-contract.js";
@@ -68,7 +70,7 @@ export async function createNoCapabilityProviderJsonRunner(
   ) {
     throw compileFailure("The provider JSON runner system prompt is invalid.");
   }
-  const { executable, timeoutMs } = await prepareNoCapabilityInvocation(options);
+  const { executable, timeoutMs, version } = await prepareNoCapabilityInvocation(options);
   const resolveObserved = async (input: unknown, signal?: AbortSignal) => {
     const directory = await mkdtemp(resolve(tmpdir(), `lervo-${options.strategy.provider}-json-`));
     try {
@@ -119,11 +121,16 @@ export async function createNoCapabilityProviderJsonRunner(
           { processStatus: result.status },
         );
       }
-      const { observed, usage } = parseNoCapabilityRun<
+      const { observed, usage, observedModelIds } = parseNoCapabilityRun<
         Record<string, unknown> & { telemetry: NoCapabilityTelemetry }
       >(options.strategy, result.stdout);
       const { telemetry: _telemetry, ...value } = observed;
-      return { value, usage };
+      const source: ProviderJsonAnswerSource = {
+        provider: options.strategy.provider,
+        models: observedModelIds,
+        cliVersion: version,
+      };
+      return { value, usage, source };
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

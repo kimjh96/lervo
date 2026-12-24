@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3007eedfe5dbb8c4158c23ca"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Record which provider, models, and CLI version proposed and checked each new owner rule scope, and show them in lervo knowledge rules show."

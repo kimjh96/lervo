@@ -35,6 +35,15 @@ export interface CreateProcessProviderOptions {
   timeoutMs?: number;
 }
 
+/** Who answered one call, as far as its run told; what it did not tell is empty or null. */
+export interface ProviderJsonAnswerSource {
+  provider: NoCapabilityJsonProvider;
+  /** The model IDs the run's output names; empty when it names none. */
+  models: string[];
+  /** What the provider CLI answered to `--version` before the call. */
+  cliVersion: string | null;
+}
+
 export interface NoCapabilityProviderJsonRunner {
   provider: NoCapabilityJsonProvider;
   resolve(input: ProviderJsonRequest, signal?: AbortSignal): Promise<unknown>;
@@ -44,6 +53,8 @@ export interface NoCapabilityProviderJsonRunner {
   ): Promise<{
     value: unknown;
     usage: ProviderJsonUsage | null;
+    /** Absent from a runner that does not observe who answered. */
+    source?: ProviderJsonAnswerSource;
   }>;
 }
 
