@@ -8,6 +8,7 @@
 mod carried;
 mod commands;
 mod leftovers;
+mod provider;
 mod table;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +18,7 @@ pub use carried::CarriedFamily;
 use commands::Commands;
 pub use leftovers::{Left, Program, Why};
 use leftovers::{Told, is_daemon};
+use provider::Provider;
 pub(crate) use table::RUN;
 use table::{Mark, Process, Table, table};
 
@@ -113,10 +115,13 @@ pub struct Family {
     told: BTreeMap<u32, Told>,
     /// What stays after its command, and was reported.
     stays: BTreeMap<u32, String>,
-    /// What something that still runs may have started, and was reported.
-    unsure: BTreeMap<u32, String>,
+    /// What a child that still runs started, or may have, and was reported.
+    held: BTreeMap<u32, String>,
     /// Which child of the provider each kernel session came from.
     commands: Commands,
+    /// The processes the provider is, as the last look found them: `provider` first.
+    provider_is: BTreeSet<u32>,
+    looked_for: Provider,
 }
 
 impl Family {
@@ -132,8 +137,10 @@ impl Family {
             first: None,
             told: BTreeMap::new(),
             stays: BTreeMap::new(),
-            unsure: BTreeMap::new(),
+            held: BTreeMap::new(),
             commands: Commands::default(),
+            provider_is: BTreeSet::from([root.pid]),
+            looked_for: Provider::default(),
         }
     }
 }

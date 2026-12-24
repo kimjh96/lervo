@@ -31,7 +31,9 @@ pub struct CarriedFamily {
     #[serde(default)]
     reasons: BTreeMap<u32, Reason>,
     stays: Programs,
-    unsure: Programs,
+    /// Held back while a child of the provider runs, and reported.
+    #[serde(rename = "unsure")]
+    held: Programs,
     commands: Commands,
 }
 
@@ -51,7 +53,7 @@ impl Family {
                 .collect(),
             reasons: told().map(|(pid, told)| (*pid, reason(told))).collect(),
             stays: self.stays.clone(),
-            unsure: self.unsure.clone(),
+            held: self.held.clone(),
             commands: self.commands.clone(),
         })
     }
@@ -82,7 +84,7 @@ impl Family {
             members,
             told,
             stays: carried.stays,
-            unsure: carried.unsure,
+            held: carried.held,
             commands: carried.commands,
             ..Self::unseen(root)
         }

@@ -193,15 +193,20 @@ impl Known {
             fields.extend(command.map(|pid| ("command", Field::Number(u64::from(pid)))));
             self.record("session.program_ended", &fields);
         }
-        let outlived = left.outlived.iter().map(|one| (one, "hangup_outlived"));
-        let daemons = left.daemons.iter().map(|one| (one, "daemon"));
-        let unsure = left.unsure.iter().map(|one| (one, "command_unknown"));
-        for (program, reason) in outlived.chain(daemons).chain(unsure) {
-            let fields = [
+        let outlived = left.outlived.iter();
+        let outlived = outlived.map(|one| (one, "hangup_outlived", None));
+        let daemons = left.daemons.iter().map(|one| (one, "daemon", None));
+        let held = left.held.iter().map(|(one, child)| match child {
+            Some(child) => (one, "starter_runs", Some(*child)),
+            None => (one, "command_unknown", None),
+        });
+        for (program, reason, child) in outlived.chain(daemons).chain(held) {
+            let mut fields = vec![
                 ("pid", Field::Number(u64::from(program.pid))),
                 ("program", Field::Program(&program.name)),
                 ("reason", Field::Code(reason)),
             ];
+            fields.extend(child.map(|pid| ("command", Field::Number(u64::from(pid)))));
             self.record("session.program_stayed", &fields);
         }
     }

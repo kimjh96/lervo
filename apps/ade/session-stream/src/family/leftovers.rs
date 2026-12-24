@@ -49,9 +49,9 @@ pub struct Left {
     pub outlived: Vec<Program>,
     /// Daemons: programs in a kernel session that something else leads. They were not told.
     pub daemons: Vec<Program>,
-    /// Programs that something which still runs under the provider may have started. They are told
-    /// once nothing such runs.
-    pub unsure: Vec<Program>,
+    /// Programs that a child of the provider which still runs started, with that child, or that one
+    /// may have started, without. They are told once no such child runs.
+    pub held: Vec<(Program, Option<u32>)>,
 }
 
 /// A program that was told that its command ended.
@@ -68,7 +68,7 @@ pub(super) struct Told {
 struct Found {
     left: BTreeMap<u32, Why>,
     daemons: BTreeSet<u32>,
-    unsure: BTreeSet<u32>,
+    held: BTreeMap<u32, Option<u32>>,
 }
 
 /// What the kernel session of a process says about it.
@@ -108,6 +108,7 @@ pub(super) fn is_daemon(table: &Table, provider: u32, pid: u32) -> bool {
 fn leftovers(
     table: &Table,
     root: &Root,
+    provider: &BTreeSet<u32>,
     seen: &BTreeMap<u32, String>,
     commands: &Commands,
     own: u32,
@@ -122,7 +123,7 @@ fn leftovers(
         .map(|(pid, process)| (*pid, process))
         .collect();
     let mut found = Found::default();
-    let (mut left, mut unsure) = (BTreeSet::new(), BTreeSet::new());
+    let (mut left, mut held) = (BTreeSet::new(), BTreeMap::new());
     for (pid, process) in &untied {
         let unread = process.mark == Mark::Unreadable;
         let known = unread && seen.get(pid) == Some(&process.started);
@@ -130,7 +131,7 @@ fn leftovers(
             continue;
         }
         match led(table, root.pid, process) {
-            Led::Ended => match commands.whose(table, root.pid, process.session) {
+            Led::Ended => match commands.whose(table, provider, process.session) {
                 Whose::Finished(command) => {
                     found.left.insert(*pid, Why::Command(command));
                     left.extend(process.session);
@@ -139,10 +140,13 @@ fn leftovers(
                     found.left.insert(*pid, Why::Alone);
                     left.extend(process.session);
                 }
-                Whose::Running => {}
+                Whose::Running(child) => {
+                    found.held.insert(*pid, Some(child));
+                    held.extend(process.session.map(|id| (id, Some(child))));
+                }
                 Whose::Unknown => {
-                    found.unsure.insert(*pid);
-                    unsure.extend(process.session);
+                    found.held.insert(*pid, None);
+                    held.extend(process.session.map(|id| (id, None)));
                 }
             },
             Led::Command => {}
@@ -155,16 +159,14 @@ fn leftovers(
     let own_session = table.get(&root.pid).and_then(|provider| provider.session);
     for (pid, process) in untied {
         let of_a_command = own_session.is_some() && process.session != own_session;
-        let shares = |ids: &BTreeSet<u32>| {
-            of_a_command && process.session.is_some_and(|id| ids.contains(&id))
-        };
+        let session = process.session.filter(|_| of_a_command);
         if process.mark != Mark::Unreadable || found.left.contains_key(&pid) {
             continue;
         }
-        if shares(&left) {
+        if session.is_some_and(|id| left.contains(&id)) {
             found.left.insert(pid, Why::Shared);
-        } else if shares(&unsure) {
-            found.unsure.insert(pid);
+        } else if let Some(child) = session.and_then(|id| held.get(&id)) {
+            found.held.insert(pid, *child);
         }
     }
     found
@@ -178,7 +180,8 @@ impl super::Family {
     pub fn during_command(root: &Root, earlier: Option<Self>) -> Self {
         let mut family = Self::of(root, earlier);
         if let Some(table) = super::table::processes() {
-            family.commands.note(&table, root.pid);
+            family.find_provider(&table);
+            family.commands.note(&table, &family.provider_is);
         }
         family
     }
@@ -194,6 +197,7 @@ impl super::Family {
             // What was known stays known.
             return (family, None);
         };
+        family.find_provider(&table);
         let (left, tell) = family.sort_left(&table, Instant::now(), std::process::id());
         super::signal(&tell, nix::sys::signal::Signal::SIGHUP);
         let again = !family.told.is_empty();
@@ -202,6 +206,13 @@ impl super::Family {
 }
 
 impl super::Family {
+    /// Finds which processes in `table` the provider is.
+    fn find_provider(&mut self, table: &Table) {
+        self.provider_is =
+            self.looked_for
+                .processes(table, self.provider.pid, super::provider::inputs);
+    }
+
     /// Sorts what is left in `table`: what to report, and whom to tell.
     pub(super) fn sort_left(&mut self, table: &Table, now: Instant, own: u32) -> (Left, Vec<u32>) {
         let root = self.provider.clone();
@@ -212,11 +223,18 @@ impl super::Family {
         self.seen.retain(runs);
         self.members = self.seen.keys().copied().collect();
         self.members.insert(root.pid);
-        self.commands.note(table, root.pid);
-        let sorted = leftovers(table, &root, &self.seen, &self.commands, own);
+        self.commands.note(table, &self.provider_is);
+        let sorted = leftovers(
+            table,
+            &root,
+            &self.provider_is,
+            &self.seen,
+            &self.commands,
+            own,
+        );
         self.look(table);
         self.stays.retain(runs);
-        self.unsure.retain(runs);
+        self.held.retain(runs);
         let named = |pid: u32| Program {
             pid,
             name: table[&pid].program.clone(),
@@ -253,10 +271,10 @@ impl super::Family {
                 found.daemons.push(named(pid));
             }
         }
-        for pid in sorted.unsure {
+        for (pid, child) in sorted.held {
             let started = table[&pid].started.clone();
-            if self.unsure.insert(pid, started).is_none() {
-                found.unsure.push(named(pid));
+            if self.held.insert(pid, started).is_none() {
+                found.held.push((named(pid), child));
             }
         }
         self.told.retain(|pid, told| {

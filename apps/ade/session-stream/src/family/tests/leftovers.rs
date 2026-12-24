@@ -1,11 +1,16 @@
 //! What the provider's finished commands left: what is told to end, held back, and reported.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use super::super::table::Table;
-use super::super::{Family, Left, Program, Why};
+use super::super::{Family, Left, Program, Root, Why};
 use super::{before, commands, looked, pids, root, seen, table};
+
+fn held(found: &Left) -> Vec<(u32, Option<u32>)> {
+    let held = found.held.iter();
+    held.map(|(program, child)| (program.pid, *child)).collect()
+}
 
 #[test]
 fn tells_only_what_a_finished_command_left_and_only_once() {
@@ -79,7 +84,7 @@ fn holds_what_may_be_a_running_commands_until_that_ends() {
     // No look saw the kernel session 50 under a command, and the command 21 still runs.
     // Nobody can read 52 and 53, which share that session.
     assert!(tell.is_empty());
-    assert_eq!(pids(&found.unsure), vec![51, 52, 53, 54]);
+    assert_eq!(held(&found), [51, 52, 53, 54].map(|pid| (pid, None)));
     let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
     assert_eq!((found, tell), (Left::default(), vec![]));
     let mut later = commands();
@@ -94,9 +99,14 @@ fn leaves_a_running_commands_server_whose_launcher_ended() {
     let mut during = before();
     during.get_mut(&50).unwrap().parent = 22;
     let mut family = Family::of(&root(), None);
-    family.commands.note(&during, 20);
+    family.commands.note(&during, &BTreeSet::from([20]));
     let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
-    assert_eq!((found.unsure, tell), (vec![], vec![]));
+    assert!(tell.is_empty());
+    assert_eq!(
+        held(&found)[0],
+        (51, Some(21)),
+        "the log says what it waits for"
+    );
     let mut later = commands();
     later.remove(&21);
     let (_, tell) = family.sort_left(&later, Instant::now(), 10);
@@ -120,10 +130,10 @@ fn leaves_what_a_running_tool_server_started_through_a_launcher() {
     let mut during = beside_a_server(before());
     during.get_mut(&50).unwrap().parent = 90;
     let mut family = Family::of(&root(), None);
-    family.commands.note(&during, 20);
+    family.commands.note(&during, &BTreeSet::from([20]));
     let later = beside_a_server(commands());
     let (found, tell) = family.sort_left(&later, Instant::now(), 10);
-    assert!(!tell.contains(&51) && !pids(&found.unsure).contains(&51));
+    assert!(!tell.contains(&51) && held(&found).contains(&(51, Some(90))));
     // The server ends, and what it started has nothing left to serve.
     let mut ended = later.clone();
     ended.remove(&90);
@@ -136,15 +146,53 @@ fn holds_what_a_running_tool_server_may_have_started_unseen() {
     let mut family = Family::of(&root(), None);
     let (found, tell) = family.sort_left(&beside_a_server(commands()), Instant::now(), 10);
     assert!(tell.is_empty());
-    assert_eq!(pids(&found.unsure), vec![23, 51, 52, 53, 54]);
+    assert_eq!(held(&found), [23, 51, 52, 53, 54].map(|pid| (pid, None)));
 }
 
 #[test]
 fn ends_what_a_command_left_while_a_tool_server_runs() {
     let mut family = Family::of(&root(), None);
-    family.commands.note(&beside_a_server(before()), 20);
+    family
+        .commands
+        .note(&beside_a_server(before()), &BTreeSet::from([20]));
     let (_, tell) = family.sort_left(&beside_a_server(commands()), Instant::now(), 10);
     assert_eq!(tell, vec![51, 52, 53, 54]);
+}
+
+/// `table` with 19, a wrapper that only runs the provider 20 and stays.
+fn behind_a_wrapper(mut table: Table) -> (Table, Root) {
+    let wrapper = table[&20].clone();
+    table.insert(19, wrapper);
+    table.get_mut(&20).unwrap().parent = 19;
+    (table, Root { pid: 19, ..root() })
+}
+
+#[test]
+fn tells_what_a_command_left_behind_a_wrapper_and_keeps_a_servers() {
+    // A launcher of the server 90 leads the kernel session 60, as the command's shell leads 50.
+    let mut during = beside_a_server(before());
+    during.get_mut(&60).unwrap().parent = 90;
+    let (during, root) = behind_a_wrapper(during);
+    let mut later = beside_a_server(commands());
+    later.get_mut(&61).unwrap().parent = 1;
+    later.remove(&60);
+    let (later, _) = behind_a_wrapper(later);
+    let mut family = Family::of(&root, None);
+    family.provider_is = BTreeSet::from([19, 20]);
+    family.commands.note(&during, &family.provider_is);
+    let (found, tell) = family.sort_left(&later, Instant::now(), 10);
+    assert_eq!(tell, vec![51, 52, 53, 54]);
+    assert!(held(&found).contains(&(61, Some(90))));
+    // When nobody can tell the wrapper from the provider, the log says what everything waits for.
+    let mut untold = Family::of(&root, None);
+    untold.commands.note(&during, &untold.provider_is);
+    let (found, tell) = untold.sort_left(&later, Instant::now(), 10);
+    assert!(tell.is_empty() && held(&found).contains(&(51, Some(20))));
+    // What that look noted does not hold a program once a later look can tell and saw its command.
+    untold.provider_is = BTreeSet::from([19, 20]);
+    untold.commands.note(&during, &untold.provider_is);
+    let (_, tell) = untold.sort_left(&later, Instant::now(), 10);
+    assert!(tell.contains(&51));
 }
 
 /// Two providers in the kernel session of a session host whose leader ended: 20, which left 92,
@@ -181,5 +229,5 @@ fn leaves_another_sessions_program_in_the_kernel_session_all_providers_share() {
     busy.insert(21, command);
     let mut family = Family::of(&root(), None);
     let (found, tell) = family.sort_left(&busy, Instant::now(), 10);
-    assert_eq!((pids(&found.unsure), tell), (vec![92], vec![]));
+    assert_eq!((held(&found), tell), (vec![(92, None)], vec![]));
 }

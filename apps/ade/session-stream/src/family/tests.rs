@@ -118,7 +118,7 @@ fn before() -> Table {
 /// The provider's family after a look during the command of the kernel session 50.
 fn looked() -> Family {
     let mut family = Family::of(&root(), None);
-    family.commands.note(&before(), 20);
+    family.commands.note(&before(), &BTreeSet::from([20]));
     family
 }
 

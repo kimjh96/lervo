@@ -110,10 +110,31 @@ async fn keeps_what_a_running_tool_server_started() {
     let seen = after_a_command("server", SERVER).await;
     assert_eq!(seen.still, [true, true, false], "{}", seen.log);
     assert_eq!(seen.kept_on, [false; 3], "they end with their session");
-    // The log names the one that ended with its command, and the one whose launcher no look saw.
+    names_what_became_of_them(&seen);
+}
+
+/// The same behind a wrapper that stays, as a version manager's does: the wrapper is not taken for a
+/// command that runs, nor the provider for a tool server.
+#[cfg(unix)]
+#[tokio::test]
+async fn keeps_and_ends_the_same_behind_a_wrapper_that_stays() {
+    let wrapped = SERVER.replace("exec python3", "python3") + "; exit $?";
+    let seen = after_a_command("wrapped", &wrapped).await;
+    assert_eq!(seen.still, [true, true, false], "{}", seen.log);
+    assert_eq!(seen.kept_on, [false; 3], "they end with their session");
+    names_what_became_of_them(&seen);
+}
+
+#[cfg(unix)]
+fn names_what_became_of_them(seen: &Seen) {
+    // The log names the one that ended with its command, the one whose server runs, and the one
+    // whose launcher no look saw.
     let ended = seen.entry("session.program_ended", 2);
     assert_eq!(ended["reason"], "command_ended");
     assert!(ended["command"].is_u64() && ended["program"].is_string());
+    let served = seen.entry("session.program_stayed", 0);
+    assert_eq!(served["reason"], "starter_runs");
+    assert!(served["command"].is_u64());
     let stayed = seen.entry("session.program_stayed", 1);
     assert_eq!(stayed["reason"], "command_unknown");
     assert_eq!(stayed["program"], ended["program"]);
