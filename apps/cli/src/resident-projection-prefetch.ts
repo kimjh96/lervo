@@ -13,13 +13,18 @@ import {
 const prefetched = new Map<string, string>();
 /** One scan at a time per process: a scan is about 10 seconds of one shared thread. */
 let scanning = false;
-/** Per checkout: when its knowledge lifecycle was last inspected here, whether or not it kept. */
-const lifecycleAttempts = new Map<string, number>();
+/** Per checkout: when its knowledge lifecycle was last inspected here, and the wait after it. */
+const lifecycleAttempts = new Map<string, { at: number; wait: number }>();
 /**
  * ADR-0923: the least time between two lifecycle inspections of one checkout. An inspection reads
  * the whole repository, and a busy one changes many times an hour.
  */
 const LIFECYCLE_RECORD_INTERVAL_MILLISECONDS = 60 * 60_000;
+/**
+ * ADR-0923: the wait after an inspection whose result was discarded because the files changed
+ * while it ran. It bounds a repository that changes during every inspection to six an hour.
+ */
+const LIFECYCLE_DISCARDED_RETRY_MILLISECONDS = 10 * 60_000;
 
 /**
  * What a commit, checkout or reset moves: HEAD, the ref it names, and packed refs. The index is
@@ -88,12 +93,21 @@ async function prefetchKnowledgeSnapshot(
     });
 }
 
+/** Whether `wait` passed since `at`. A time in the future tells no age, so it never holds back. */
+function waited(at: number, wait: number, now: number): boolean {
+  return at > now || now - at >= wait;
+}
+
 /** Whether the recorded lifecycle describes an earlier state and may be inspected again now. */
 async function lifecycleRecordDue(root: string, revision: string, now: number): Promise<boolean> {
   const recorded = await readRecordedKnowledgeLifecycle({ root, repositoryRevision: revision });
   if (recorded?.current === true) return false;
-  const last = Math.max(recorded?.recordedAt.getTime() ?? 0, lifecycleAttempts.get(root) ?? 0);
-  return now - last >= LIFECYCLE_RECORD_INTERVAL_MILLISECONDS;
+  const attempt = lifecycleAttempts.get(root);
+  if (attempt !== undefined && !waited(attempt.at, attempt.wait, now)) return false;
+  return (
+    recorded === null ||
+    waited(recorded.recordedAt.getTime(), LIFECYCLE_RECORD_INTERVAL_MILLISECONDS, now)
+  );
 }
 
 async function recordChangedLifecycle(root: string, revision: string): Promise<void> {
@@ -101,8 +115,12 @@ async function recordChangedLifecycle(root: string, revision: string): Promise<v
   const now = Date.now();
   if (!(await lifecycleRecordDue(root, revision, now)) || scanning) return;
   scanning = true;
-  lifecycleAttempts.set(root, now);
+  lifecycleAttempts.set(root, { at: now, wait: LIFECYCLE_RECORD_INTERVAL_MILLISECONDS });
   void recordRepositoryKnowledgeLifecycle(root, revision)
+    .then((outcome) => {
+      if (outcome === "repository_changed")
+        lifecycleAttempts.set(root, { at: now, wait: LIFECYCLE_DISCARDED_RETRY_MILLISECONDS });
+    })
     // Attention keeps showing the earlier record with its time; the next interval tries again.
     .catch(() => undefined)
     .finally(() => {

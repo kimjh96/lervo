@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3561749869b05c395bf520db"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Record the background knowledge status again ten minutes after a file change discarded it, instead of an hour later, and replace a record whose time lies in the future."
