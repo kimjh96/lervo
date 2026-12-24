@@ -103,6 +103,21 @@ describe("the map a rule scope derivation reads (rule lifecycle, Deriving scope)
     expect(area?.filesGrouped).toBe(true);
   });
 
+  it("marks an area grouped when only its other files are, and names its tests", async () => {
+    const files = Array.from(
+      { length: 1_200 },
+      (_, index) => `web/src/topic-${index}-${"x".repeat(100)}.ts`,
+    );
+    const root = await repositoryWith({
+      ...Object.fromEntries(files.map((path) => [path, ""])),
+      "web/test/topic.test.ts": "",
+    });
+    const { map } = await readKnowledgeRuleScopeRepository(root);
+    expect(map.areas).toEqual([
+      { ...heading("web/"), files: ["src/topic-*", "test/topic.test.ts"], filesGrouped: true },
+    ]);
+  });
+
   it("names a group once when tests and other files fall in the same one", async () => {
     const long = "x".repeat(100);
     const files = Array.from({ length: 1_200 }, (_, index) => [

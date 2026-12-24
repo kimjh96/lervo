@@ -8,9 +8,11 @@ Amends: [ADR-0739](../0739-show-scope-derivation-where-each-areas-work-lives.md)
 
 A derived scope can miss a file its rule governs, and an agent then changes that file without the rule. ADR-0739 left tests out of the map, because an area's glob covers them with the source. The instructions said so too: each area listed its files "leaving out tests".
 
-On 2026-12-24 seven owner rules were derived 12 times each with the map as it was, and 12 times with tests listed as well. The bar was written before the runs: miss less, with a Holm-corrected p below 0.05, and add no more ungoverned places. Two readers marked independently which places each rule governs. The governed test files a scope left out fell from 12.3% to 7.7% (p = 0.0044). The ungoverned places it reached went from 108.5 to 107.0 on average.
+On 2026-12-24 seven owner rules were derived 12 times each with the map as it was, and 12 times with tests listed as well. The bar was written before the runs: the share missed falls by at least a third, with a Holm-corrected p below 0.05. Ungoverned places reached were to be reported, not tested. Two readers marked independently which places each rule governs. The governed test files a scope left out fell from 12.3% to 7.7%, by 37% (p = 0.0044), which met the bar.
 
-In lervo, where the narrow rules missed tests, no scope named a test directly, before or after. What changed is which packages a scope takes in, and a package brings its tests with it.
+Not adding ungoverned places was a condition set after the results, when the product owner chose what to change. Over the seven rules they went from 108.5 to 107.0 on average. On the two lervo rules, where the whole gain is, they rose from 4.0 to 7.2 of 136.
+
+In lervo, where the narrow rules missed tests, no scope named a test directly, before or after. Most of the gain is under `scripts/`. Counting each governed test once per run, scopes left out 83 of 84 there before and 36 of 60 after. Under `packages/` and `apps/` they left out 49 of 276 before and 26 of 188 after, 18% against 14%. More scopes took in `scripts/quality/**` or all of `scripts/`, and such a glob brings its tests with it.
 
 ## Decision
 
@@ -23,7 +25,7 @@ No rule, repository, or directory is named in code beyond the test patterns the 
 
 ## Rejected alternatives
 
-- **Show the start of each file.** Its miss rate was lower on the seven rules, 11.4% against 17.5%, and higher in a repository with another layout, 24.9% against 9.7%.
+- **Show the start of each file.** It met the same bar on the seven rules: 11.4% missed against 17.5%, 35% less (p = 0.0004). It was left out after the results, because in argo, laid out another way, it missed more: 24.9% against 9.7%.
 - **List every document folder, or check each scope twice.** Neither met the bar.
 - **Derive every stored scope again.** Nothing measured says which stored scopes miss tests for this cause, and three stored scopes were narrower than all 12 fresh derivations for a reason not known yet.
 
@@ -47,7 +49,7 @@ The same rules and commits, before and after. "Missed" is the share of governed 
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/knowledge-rule-scope-map.test.ts`: the map of `packages/repository-knowledge-runtime/src/knowledge-rule-scope-map.ts` names tests, many tests leave the names beside them whole, and a group both lists hold is named once.
+- `packages/repository-knowledge-runtime/test/knowledge-rule-scope-map.test.ts`: the map of `packages/repository-knowledge-runtime/src/knowledge-rule-scope-map.ts` names tests, many tests leave the names beside them whole, tests keep their names beside grouped files in an area still marked grouped, and a group both lists hold is named once.
 - `packages/repository-knowledge/test/knowledge-rule-scope-derivation.test.ts`: both instructions in `packages/repository-knowledge/src/knowledge-rule-scope-contract.ts` leave out documents only.
 - The counts come from derivations replayed with the experiment's map, writing no scope. The map this code builds equals that map byte for byte at the 7 commits used: 2 of lervo, 4 of axli, 1 of argo.
 - Not yet done: scopes derived by an installed CLI, and the tokens they take.
