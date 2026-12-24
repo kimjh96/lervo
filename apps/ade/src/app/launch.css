@@ -1,10 +1,14 @@
 /* The launch view (ADE motion, "Launch"): the Lervo mark on the window material from the window's
    first frame until the first screen is ready. `index.html` links this stylesheet, so it applies
-   before any script runs. */
+   before any script runs. The view is only as large as its mark: WebKit holds what fades as a
+   picture of its own size, and a view as large as a 1920x983 window took about 60 MB more at every
+   launch (pli_91cc0ccc). Its sides are measured from the window's own, so they follow the
+   window: placed with automatic margins, the mark stood at the top of a real window, which takes its
+   size after the first layout. */
 .launch {
   position: fixed;
   z-index: var(--stack-launch);
-  inset: 0;
+  inset: calc(50% - var(--size-logo-launch) / 2);
   display: grid;
   place-items: center;
   pointer-events: none;

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f2951264efc662a4b2b69887"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Repository health reads document freshness from the knowledge store view the freshness stage writes, and an unknown measure shows its reason."

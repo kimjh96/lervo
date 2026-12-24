@@ -55,7 +55,9 @@ function Launch(props: { launched: boolean }) {
     const view = document.createElement("div");
     view.id = "launch";
     view.className = "launch";
-    view.textContent = "Lervo";
+    const mark = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    mark.setAttribute("class", "launch-mark");
+    view.append(mark);
     document.body.append(view);
   }, []);
   useLaunchViewLeaves(props.launched);

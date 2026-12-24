@@ -3,6 +3,7 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { withKnowledgeFrozenList } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { writeOwnerKnowledgeRule } from "../src/knowledge-owner-writes.js";
@@ -208,9 +209,9 @@ describe("knowledge store restore, interrupted", { timeout: 60_000 }, () => {
     mergePull(setup, knowledgeCleanupBranch(planId, 0));
     const read = (path: string) => readFile(join(setup.checkout, path), "utf8");
     const guide = (await read("docs/guide.md")).replace("See ", "Please see ");
-    const ignored = await read(".prettierignore");
     await commitToMain(setup, {
-      ".prettierignore": ignored.replace(/# sha256:[^\n]+\n\/docs\/reviewed\.md\n/u, ""),
+      // A cleanup written before the move left this file alone holds a frozen list.
+      ".prettierignore": withKnowledgeFrozenList(before!, ["docs/reviewed.md"]),
       "docs/reviewed.md": "# Reviewed\n\nEdited since.\n",
       "docs/guide.md": guide,
     });

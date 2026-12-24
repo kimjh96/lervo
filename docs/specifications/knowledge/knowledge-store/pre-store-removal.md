@@ -70,7 +70,7 @@ A commit a workspace start makes on the agent's own new branch is the agent's wo
 
 ## What stays
 
-- **The move:** `lervo upgrade --apply --knowledge-store` and `lervo knowledge store plan|apply|verify|status|export|import`. This covers the inventory and its decisions, history import, the alias table, verify's four checks, and the cleanup pull request with the frozen list.
+- **The move:** `lervo upgrade --apply --knowledge-store` and `lervo knowledge store plan|apply|verify|status|export|import`. This covers the inventory and its decisions, history import, the alias table, verify's four checks, and the cleanup pull request.
 - **Reading a pre-store repository:** the plan reads `docs/instructions/generated/` and the other moved roots from the base tree. It parses each rule with `knowledgeRuleProfile` and lists queued owner-rule candidates with `listDurableInstructionCandidates`. The path constant `GENERATED_DURABLE_INSTRUCTION_DIRECTORY` stays as the alias path and the former path of each moved rule.
 - **Open publication pull requests at plan time:** the migration's own forge (`knowledge-store-migration-forge.ts`) still lists `lervo/knowledge-outputs` pull requests, imports what their heads hold, and closes them at apply. Before publication is deleted, `ghRunner` and `Runner` move into the neutral `github-cli-runner.ts`. The branch name becomes a migration constant for the old branch it reads. No pull request is reopened.
 - **Shared code outside publication:** `knowledge-effect-guard.ts`, `knowledge-effect-commit.ts`, and `checkout-base-branch.ts` serve the migration's local cleanup commit. They stay. Knowledge supersession (`knowledge-supersession*.ts`) also serves the repository replica. It leaves with the Hub removal, not here.

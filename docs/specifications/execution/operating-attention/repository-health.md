@@ -114,6 +114,12 @@ There is no event, history directory or append-only collection.
   changed-HEAD or stale evaluation preserves a valid cycle summary, and vice
   versa. The aggregate is partial when one portion is unknown and wholly unknown
   only when both are unknown. A cycle never supplies an evaluated denominator.
+  Under store authority the stage runs in the knowledge store view, so health reads
+  both there, names the view's files as sources, and judges the evaluation by the
+  view's HEAD (`apps/cli/src/repository-health-freshness-source.ts`). When the
+  checkout's HEAD moved after the view's last sync, the evaluation is of an older
+  revision and is unknown with `freshness_view_behind_head`; the cycle's own counts
+  stay, with their time.
   Since [ADR-0887](../../../decisions/knowledge/documents/freshness/0887-compare-trees-in-the-resident-check.md),
   `stale` is the cycle's findings, equal to `cycleStale`; `verificationDue` counts the
   documents, records included, whose last verification no longer covers HEAD.
@@ -212,7 +218,7 @@ classification. Credential notices sort first. Exact review commands and
 
 Healthy output is empty. Each gap is one `Lervo health:` line naming its actor or
 recovery condition. Unknown and partial measures share one collapsed unknown
-line. The first line carries projection age. Raw event counter dumps stay in
+line that names each reason once; too little room leaves only the measure names. The first line carries projection age. Raw event counter dumps stay in
 JSON. Lervo debt is one line with its count, oldest age, most frequent reason, and
 the three oldest sources; details stay in `lervo application attention --json`.
 A missing credential adds one notice line naming the first recommendation and

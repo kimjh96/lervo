@@ -12,7 +12,9 @@
 // animations, and the reorder scene fails with "the reorder replayed". A working row's marks sit in
 // the middle of their ring: each face fills its place's height, so the ring keeps an even gap above
 // and below it. Each place held its face in a line box of the row's text, which set the face lower
-// in a taller place, with a wider gap above it than below (owner, pli_27f0f3ef).
+// in a taller place, with a wider gap above it than below (owner, pli_27f0f3ef). The launch view is
+// only as large as its mark, in the middle of the window at any size: as large as the window, it
+// made WebKit hold pictures of that size at every launch (pli_91cc0ccc).
 /* global document, getComputedStyle -- handed to the page */
 import assert from "node:assert/strict";
 
@@ -135,6 +137,31 @@ export const marksChecks = {
             `and ${face.below} px above its bottom`,
         );
     }
+  },
+
+  "the launch view is as large as its mark, in the middle of the window": async (page) => {
+    await page.evaluate(() => globalThis.__layout.marks());
+    const { width, height } = page.viewportSize();
+    for (const size of [
+      { width, height },
+      { width, height: height / 2 },
+    ]) {
+      await page.setViewportSize(size);
+      const { view, mark } = await page.evaluate(() => {
+        const box = (selector) => {
+          const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+          return { x, y, width, height };
+        };
+        return { view: box("#launch"), mark: box("#launch .launch-mark") };
+      });
+      assert.deepEqual(view, mark, "the launch view is not as large as its mark");
+      const off = [2 * mark.x + mark.width - size.width, 2 * mark.y + mark.height - size.height];
+      assert.ok(
+        off.every((by) => Math.abs(by) < 2 * EVEN_PX),
+        `the mark is off the middle of ${JSON.stringify(size)} by ${off.join(" and ")} px`,
+      );
+    }
+    await page.setViewportSize({ width, height });
   },
 
   "the launch view leaves on its own fade, then goes": (page) =>

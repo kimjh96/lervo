@@ -22,8 +22,7 @@ After verification passes, the cleanup lands as one Lervo commit on the checkout
 The commit changes only bytes Lervo manages:
 
 - it deletes the moved files;
-- it sets `knowledge.authority: store` in `.lervo/knowledge/policy.yaml`;
-- it writes the Lervo block of `.prettierignore`.
+- it sets `knowledge.authority: store` in `.lervo/knowledge/policy.yaml`.
 
 The commit needs two conditions:
 
