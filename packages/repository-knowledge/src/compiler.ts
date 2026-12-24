@@ -48,6 +48,7 @@ import { summarizeIncrementalReconciliation } from "./incremental-reconciliation
 import { loadDocumentLayoutContract } from "./document-layout-contract.js";
 import { publicationIgnoreOutput } from "./projection-ignore.js";
 import { scanUnitsBySource } from "./scan-unit-index.js";
+import { scanWithoutEvidence } from "./scan-without-evidence.js";
 import {
   isRebuildableStructuralProjectionPath,
   legacyStructuralBundleDirectory,
@@ -982,6 +983,22 @@ export async function createKnowledgeMigrationPlan(input: {
   });
 }
 
+/** Deletes the generated files and manifests of an earlier plan that this one no longer writes. */
+async function staleGeneratedOperations(
+  root: string,
+  previous: Awaited<ReturnType<typeof previousGenerated>>,
+  desiredPaths: ReadonlySet<string>,
+): Promise<KnowledgeFileOperation[]> {
+  const stale = [
+    ...[...previous.structuralPaths].filter((path) => !desiredPaths.has(path)),
+    ...[...previous.structuralManifestPaths].filter((path) => path !== structuralManifestPath),
+  ];
+  const operations = await Promise.all(
+    stale.map((path) => inspectDeleteOperation({ root, path, previousHashes: previous.hashes })),
+  );
+  return operations.filter((operation) => operation !== null);
+}
+
 async function buildKnowledgeMigrationPlan(input: {
   root: string;
   manifest: Awaited<ReturnType<typeof loadProjectManifest>>;
@@ -994,7 +1011,8 @@ async function buildKnowledgeMigrationPlan(input: {
   /** ADR-0713: held registry files this plan neither reads, writes, deletes, nor re-records. */
   heldOutputPaths?: ReadonlySet<string>;
 }): Promise<KnowledgeMigrationPlan> {
-  const { root, manifest, policy, scan, previous } = input;
+  const { root, manifest, policy, previous } = input;
+  const scan = scanWithoutEvidence(input.scan);
   const held = input.heldOutputPaths ?? new Set<string>();
   assertCompleteRepositoryKnowledgeScan(root, scan);
   const layout = await loadDocumentLayoutContract(root);
@@ -1059,20 +1077,7 @@ async function buildKnowledgeMigrationPlan(input: {
     },
   ];
   const desiredPaths = new Set([...generationOutputs.map((output) => output.path), ...held]);
-  const staleOperations = (
-    await Promise.all(
-      [...previous.structuralPaths]
-        .filter((path) => !desiredPaths.has(path))
-        .map((path) => inspectDeleteOperation({ root, path, previousHashes: previous.hashes })),
-    )
-  ).filter((operation): operation is KnowledgeFileOperation => operation !== null);
-  const staleManifestOperations = (
-    await Promise.all(
-      [...previous.structuralManifestPaths]
-        .filter((path) => path !== structuralManifestPath)
-        .map((path) => inspectDeleteOperation({ root, path, previousHashes: previous.hashes })),
-    )
-  ).filter((operation): operation is KnowledgeFileOperation => operation !== null);
+  const staleOperations = await staleGeneratedOperations(root, previous, desiredPaths);
   const derivedStateOperations = await legacyKnowledgeProjectionDeleteOperations(root);
   const blockers = layout.blockers;
   const operations = [
@@ -1088,7 +1093,6 @@ async function buildKnowledgeMigrationPlan(input: {
       ),
     )),
     ...staleOperations,
-    ...staleManifestOperations,
     ...derivedStateOperations,
   ];
   operations.sort((left, right) => left.path.localeCompare(right.path));
