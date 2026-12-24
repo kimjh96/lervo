@@ -29,20 +29,22 @@ async function writeRecord(folder: string, path: string): Promise<void> {
   }
 }
 
-/** The path the record names, or null when there is no record that names one inside the folder. */
+/**
+ * The path the record names, or null when no record that names one inside the folder can be read,
+ * whatever the reason. The caller then names every file, so one record that Lervo cannot open does
+ * not hide the saves of its own folder or of the others.
+ */
 async function recordedPath(folder: string): Promise<string | null> {
+  const text = await readFile(resolve(folder, RECORD_NAME), "utf8").catch(() => null);
+  if (text === null) return null;
   try {
-    const record = JSON.parse(await readFile(resolve(folder, RECORD_NAME), "utf8")) as {
-      schemaVersion?: unknown;
-      path?: unknown;
-    } | null;
+    const record = JSON.parse(text) as { schemaVersion?: unknown; path?: unknown } | null;
     if (record?.schemaVersion !== 1 || typeof record.path !== "string") return null;
     const inside = relative(folder, resolve(folder, record.path));
     const isInside = inside !== "" && inside.split(sep)[0] !== ".." && !isAbsolute(inside);
     return isInside ? inside : null;
   } catch (error) {
-    if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT")
-      return null;
+    if (error instanceof SyntaxError) return null;
     throw error;
   }
 }

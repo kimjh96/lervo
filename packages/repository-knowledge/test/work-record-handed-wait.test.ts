@@ -274,8 +274,9 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     const root = room.owner(yuna);
     const work = room.given(yuna, haru, root);
     const before = room.given(yuna, haru, root);
-    const under = room.given(haru, juno, work);
+    // Taken before the step is given, so no call is left to deliver but the one of Haru's own move.
     room.calls();
+    const under = room.given(haru, juno, work);
     room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
     room.apply(
       handWait(room.ledger, {
@@ -287,6 +288,7 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
       }),
     );
     room.done(juno, under, "a".repeat(40), null, under);
+    expect(room.calls()).not.toContain(`haru:${work}`);
     room.done(haru, before, null, null, before);
     expect(room.calls()).toContain(`haru:${work}`);
   });

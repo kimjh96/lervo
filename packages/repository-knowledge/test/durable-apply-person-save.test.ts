@@ -249,6 +249,23 @@ describe("a person's save after the write is recorded", () => {
       expect(await listKeptSaves(root)).toMatchObject(saved);
     }
   });
+
+  it("names the saves of every folder when one folder's record cannot be opened", async () => {
+    const state = ".lervo/state/knowledge";
+    const folders = ["kept-save-a", "kept-save-b", "kept-save-c"];
+    for (const folder of folders) {
+      await mkdir(resolve(root, state, folder, "docs"), { recursive: true });
+      await writeFile(resolve(root, state, folder, "docs/guide.md"), SAVED);
+    }
+    // One record is a folder, one may not be read, and the last is whole.
+    const record = (folder: string) => resolve(root, state, folder, ".lervo-kept-save.json");
+    await mkdir(record("kept-save-a"));
+    await writeFile(record("kept-save-b"), "{}", { mode: 0o000 });
+    await writeFile(record("kept-save-c"), '{"schemaVersion":1,"path":"docs/guide.md"}');
+    expect((await listKeptSaves(root)).map(({ keptAt }) => keptAt)).toEqual(
+      folders.map((folder) => `${state}/${folder}/docs/guide.md`),
+    );
+  });
 });
 
 it("keeps the original and the save when a document moved with new links is saved", async () => {
