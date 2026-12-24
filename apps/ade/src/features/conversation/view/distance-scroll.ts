@@ -32,9 +32,14 @@ const REST_PX = 1;
  * end, and the page still tells the old place, past it. A distance is counted from inside the ends
  * then too. Counted from the place told, it took off once more what the browser had: 127 px up as a
  * reader wheeled up from the end of a window just widened (pli_6fff4077). The list is still told the
- * place past the end, since the virtualizer holds its writes there. So the place it writes can be that
- * one with a row's change of height beside it, and is taken inside the ends as well: with only the
- * start inside, such a write came out 127 px too far down (pli_5924fcb1).
+ * place past the end, since the virtualizer holds its writes there. So the place it keeps is past the
+ * end by as much until it is told another, and a write of that place comes out as much too far down
+ * unless it is taken off (pli_5924fcb1). A second write before that is counted from where the first
+ * one ends, as the place told is still the old one.
+ *
+ * Only what the page told past the end is taken off. The list also keeps a place past the end when a
+ * row above grew and the element is not yet as tall. That part is the reader's: cut off at the end, a
+ * row measured next left the view 15 px above it.
  *
  * A place that is where the last write ends has that write, whatever the places before it are. The
  * element rests on whole pixels, so a write to a part of a pixel is told a little off, and in a list
@@ -56,6 +61,8 @@ const REST_PX = 1;
 export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeElementOffset"> {
   /** The writes the thread may not have yet, oldest first, each from where those before it end. */
   let writes: readonly { from: number; distance: number }[] = [];
+  /** Until the next place is told: how far past the end the last one was, and where the element is. */
+  let pastEnd: { by: number; stands: number } | null = null;
   /** Tells the element's place again, while the last one told had a distance still to come. */
   let tellAgain: (() => void) | null = null;
   /** Where the element stands once it has what was written to it. */
@@ -77,13 +84,23 @@ export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeE
     return place;
   };
   return {
-    scrollToFn: (offset, { adjustments = 0, behavior = "auto" }, { scrollElement }) => {
+    scrollToFn: (
+      offset,
+      { adjustments = 0, behavior = "auto" },
+      { scrollElement, scrollOffset },
+    ) => {
       if (scrollElement === null) return;
-      const from = insideEnds(placeOf(scrollElement.scrollTop, scrollElement), scrollElement);
-      const distance = insideEnds(offset, scrollElement) + adjustments - from;
+      const inside = (place: number) => insideEnds(place, scrollElement);
+      const told = scrollElement.scrollTop;
+      const stands = inside(pastEnd?.stands ?? placeOf(told, scrollElement));
+      if (told > inside(told)) pastEnd ??= { by: told - inside(told), stands };
+      // Any place but the one the list keeps is one it goes to, counted from the element's own end.
+      const keptPastEnd = offset === scrollOffset ? (pastEnd?.by ?? 0) : 0;
+      const distance = offset - keptPastEnd + adjustments - stands;
       scrollElement.scrollBy({ top: distance, behavior });
+      if (pastEnd !== null) pastEnd = { ...pastEnd, stands: inside(stands + distance) };
       if (behavior === "smooth" || Math.abs(distance) <= scrollElement.clientHeight) return;
-      const write = { from, distance };
+      const write = { from: stands, distance };
       writes = [...writes, write];
       afterFrames(FRAMES_TO_ARRIVE, () => {
         writes = writes.filter((each) => each !== write);
@@ -98,11 +115,13 @@ export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeE
           element === null || place === offset
             ? null
             : () => tell(element.scrollTop, list.isScrolling);
+        pastEnd = null;
         told(place, isScrolling);
       };
       const stop = observeElementOffset(list, tell);
       return () => {
         tellAgain = null;
+        pastEnd = null;
         stop?.();
       };
     },

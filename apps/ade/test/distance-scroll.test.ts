@@ -33,19 +33,31 @@ function scrolledList(told: number, at = told) {
   let place = at;
   const list = {
     scrollElement: element,
+    scrollOffset: told,
     targetWindow: globalThis,
     options: { isScrollingResetDelay: 150, horizontal: false, useScrollendEvent: false },
   } as unknown as List;
   const scroll = distanceScroll();
   const heard: number[] = [];
-  const stop = scroll.observeElementOffset(list, (offset) => heard.push(offset));
+  const stop = scroll.observeElementOffset(list, (offset) => {
+    list.scrollOffset = offset;
+    heard.push(offset);
+  });
   return {
+    /** As the list writes a row's change of height: from the place it keeps, which it then moves. */
+    adjust: (by: number) => {
+      const kept = list.scrollOffset ?? 0;
+      scroll.scrollToFn(kept, { adjustments: by }, list);
+      list.scrollOffset = kept + by;
+    },
     write: (offset: number, adjustments = 0) => scroll.scrollToFn(offset, { adjustments }, list),
     tell: (offset: number) => {
       element.scrollTop = offset;
       element.dispatchEvent(new Event("scroll"));
     },
     shorten: (end: number) => (element.scrollHeight = end + VIEW),
+    /** The browser holds the element at its end, short of what was written. */
+    holdAt: (end: number) => (place = end),
     place: () => place,
     heard,
     stop: () => stop?.(),
@@ -144,6 +156,24 @@ it.each([
     list.stop();
   },
 );
+
+it("takes what was told past the end off every write of the place the list keeps", () => {
+  const list = grownAtTheEnd();
+  list.adjust(-200);
+  list.adjust(-10);
+  expect(list.place()).toBe(43_229);
+  list.stop();
+});
+
+it("keeps a row's growth the element is not tall enough for yet", () => {
+  const list = scrolledList(14_810);
+  list.shorten(14_810);
+  list.adjust(40);
+  list.holdAt(14_810);
+  list.adjust(-15);
+  expect(list.place()).toBe(14_835);
+  list.stop();
+});
 
 it("tells the list the place past the end as it is", () => {
   const list = grownAtTheEnd();
