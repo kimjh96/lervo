@@ -113,6 +113,17 @@ it("takes the end of a list that became shorter than the write as told", () => {
   list.stop();
 });
 
+it("writes from the new end when the page still tells a place past it", () => {
+  // The view grew at the end: the browser holds it at 43,473, and a wheel has taken it up 34.
+  const list = scrolledList(43_600, 43_439);
+  list.shorten(43_473);
+  list.write(43_473);
+  expect(list.place()).toBe(43_439);
+  list.tell(43_600);
+  expect(list.heard).toEqual([43_600]);
+  list.stop();
+});
+
 it("takes the old place as told once the write has had its frames", () => {
   const list = scrolledList(119);
   list.write(6_691);

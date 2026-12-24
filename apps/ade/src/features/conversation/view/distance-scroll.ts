@@ -25,6 +25,12 @@ const FRAMES_TO_ARRIVE = 2;
  * new end, less than half of what was written. Taken for the place from before, that got the
  * distance a second time, and the next write sent the view back to the top.
  *
+ * A view that grows at the end does the same with nothing written: the browser holds it at the new
+ * end, and the page still tells the old place, past it. A distance is counted from inside the ends
+ * then too. Counted from the place told, it took off once more what the browser had: 127 px up as a
+ * reader wheeled up from the end of a window just widened (pli_6fff4077). The list is still told the
+ * place past the end, since the virtualizer holds its writes there.
+ *
  * A second write can come before the thread has the first, as when a message is sent just after a
  * page landed. A place is then read with the distance of each write it does not have yet.
  *
@@ -44,8 +50,7 @@ export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeE
   let tellAgain: (() => void) | null = null;
   /** Where the element stands once it has what was written to it. */
   const placeOf = (told: number, element: HTMLElement) => {
-    const end = element.scrollHeight - element.clientHeight;
-    const inside = (place: number) => Math.max(0, Math.min(place, end));
+    const inside = (place: number) => insideEnds(place, element);
     const last = writes.at(-1);
     if (last === undefined) return told;
     let nearest = Math.abs(told - inside(last.from + last.distance));
@@ -63,7 +68,7 @@ export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeE
   return {
     scrollToFn: (offset, { adjustments = 0, behavior = "auto" }, { scrollElement }) => {
       if (scrollElement === null) return;
-      const from = placeOf(scrollElement.scrollTop, scrollElement);
+      const from = insideEnds(placeOf(scrollElement.scrollTop, scrollElement), scrollElement);
       const distance = offset + adjustments - from;
       scrollElement.scrollBy({ top: distance, behavior });
       if (behavior === "smooth" || Math.abs(distance) <= scrollElement.clientHeight) return;
@@ -91,6 +96,11 @@ export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeE
       };
     },
   };
+}
+
+/** The place nearest to `place` that the element can stand at. */
+function insideEnds(place: number, element: HTMLElement): number {
+  return Math.max(0, Math.min(place, element.scrollHeight - element.clientHeight));
 }
 
 /** Runs `then` in the frame that many frames from now, after that frame's scroll events. */
