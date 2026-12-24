@@ -565,6 +565,7 @@ export {
   writeConvergenceContinuityPolicy,
   type ConvergenceContinuityPolicyReading,
 } from "./continuity-policy-store.js";
+export { adoptDefaultContinuityPolicy } from "./default-continuity-policy.js";
 export {
   readConvergenceContinuityState,
   type ContinuityPeerSummary,

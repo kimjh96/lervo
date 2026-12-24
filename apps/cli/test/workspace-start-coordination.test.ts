@@ -35,6 +35,7 @@ import {
 import { startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
 import { openWorkspace } from "../src/workspace-open-service.js";
 import { openRanWorkspace } from "./provider-ran-fixture.js";
+import { turnOffHostUpkeep } from "./host-upkeep-fixture.js";
 
 /** A claim failure the next coordination stage meets, after its assignment was created. */
 const claimFailure = vi.hoisted(() => ({ next: null as Error | null }));
@@ -97,6 +98,7 @@ async function fixture(
   vi.stubEnv("LERVO_COORDINATION", options.gate === false ? "0" : "1");
   vi.stubEnv("CLAUDE_CONFIG_DIR", resolve(root, "claude"));
   vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
+  await turnOffHostUpkeep();
   await git(repository, "init", "--initial-branch", "main");
   await git(repository, "config", "user.email", "lervo-test@example.invalid");
   await git(repository, "config", "user.name", "Lervo Test");
