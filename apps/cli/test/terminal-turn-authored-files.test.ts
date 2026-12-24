@@ -104,7 +104,7 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
   });
 
   /** Another worktree commits e.ts on `other` during the turn; `published` puts it on a remote. */
-  async function workElsewhere(repo: Awaited<ReturnType<typeof repository>>, published: boolean) {
+  async function madeElsewhere(repo: Awaited<ReturnType<typeof repository>>, published: boolean) {
     const elsewhere = `${repo.root}-elsewhere`;
     roots.push(elsewhere);
     await git(repo.root, ["worktree", "add", "-q", elsewhere, "other"]);
@@ -113,6 +113,10 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
     await git(elsewhere, ["commit", "-q", "-m", "work elsewhere, during the turn"]);
     if (published)
       await git(repo.root, ["update-ref", "refs/remotes/origin/other", "refs/heads/other"]);
+  }
+
+  async function workElsewhere(repo: Awaited<ReturnType<typeof repository>>, published: boolean) {
+    await madeElsewhere(repo, published);
     await git(repo.root, ["merge", "-q", "--no-edit", "other"]);
     await writeFile(join(repo.root, "a.md"), "# A, revised\n");
     await git(repo.root, ["commit", "-q", "-am", "the turn's change"]);
@@ -131,6 +135,20 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
     await workElsewhere(repo, false);
     expect(await authored(repo, repo.preparedHead)).toEqual(["a.md", "e.ts"]);
   });
+
+  it.each([
+    ["published", true, ["a.md"]],
+    ["unpublished", false, ["a.md", "e.ts"]],
+  ])(
+    "judges %s work the same while its merge waits for its commit (pli_c670f2c3)",
+    async (_name, published, expected) => {
+      const repo = await repository();
+      await madeElsewhere(repo, published);
+      await git(repo.root, ["merge", "-q", "--no-commit", "--no-ff", "other"]);
+      await writeFile(join(repo.root, "a.md"), "# A, revised\n");
+      expect(await authored(repo, repo.preparedHead)).toEqual(expected);
+    },
+  );
 
   it.each([
     "fix: allow a fast-forward merge",
