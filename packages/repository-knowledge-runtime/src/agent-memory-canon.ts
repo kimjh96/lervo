@@ -12,10 +12,9 @@ import {
 
 import {
   agentMemoryCanonDue,
-  nextAgentMemoryCanonBatch,
   noteAgentMemoryCanonFailure,
   type AgentMemoryCanonDue,
-} from "./agent-memory-canon-batch.js";
+} from "./agent-memory-canon-due.js";
 import {
   AgentMemoryError,
   readAgentMemory,
@@ -40,14 +39,15 @@ import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
 
 /**
  * ADR-0693 decision 3, "Against canon", in the knowledge resident. Every entry, whatever its kind,
- * is judged once against each owner rule in force, several entries to a call; a rule change asks
- * only about the changed rule. A contradicted entry gets a new version that holds it back from
+ * is judged alone, once against each owner rule in force; a rule change asks only about the
+ * changed rule. A contradicted entry gets a new version that holds it back from
  * delivery, naming the rules; one a rule change made consistent is released the same way. A check
  * that could not finish is never passed: it is recorded, retried after a growing wait so it cannot
  * starve the other entries, and the entry is delivered marked unchecked until a check settles it.
  */
 export const AGENT_MEMORY_CANON_STAGE = "agent_memory_canon_check";
-const CALLS_PER_CYCLE = 4;
+/** Two entries against a rule set of four parts, the longest one measured (ADR-0925). */
+const CALLS_PER_CYCLE = 8;
 export interface AgentMemoryCanonResult {
   /** Entries this cycle settled against every rule in force. */
   checked: number;
@@ -111,16 +111,14 @@ interface CanonCycle {
   result: AgentMemoryCanonResult;
 }
 
-/** One verdict for each entry of the batch, `null` for one the call did not judge. */
-async function judgeBatch(
+/** One entry against one part of the rules; `null` when the call gave no verdict to read. */
+async function judgeEntry(
   cycle: CanonCycle,
-  batch: { entries: readonly AgentMemoryCanonDue[]; rules: readonly AgentMemoryCanonRule[] },
-): Promise<(AgentMemoryCanonVerdict | null)[] | "deferred"> {
+  { key, stored: { entry } }: AgentMemoryCanonDue,
+  rules: readonly AgentMemoryCanonRule[],
+): Promise<AgentMemoryCanonVerdict | "deferred" | null> {
   // The same question keeps its identity, so a deferred call is asked again as itself.
-  const identity = JSON.stringify([
-    batch.entries.map((item) => item.key),
-    batch.rules.map(agentMemoryCanonRuleKey),
-  ]);
+  const identity = JSON.stringify([key, rules.map(agentMemoryCanonRuleKey)]);
   const call = await runGovernedCaptureCall({
     context: cycle.context,
     call: {
@@ -134,25 +132,16 @@ async function judgeBatch(
     sourceRevision: cycle.digest,
     request: async () =>
       agentMemoryCanonRequest({
-        entries: batch.entries.map(({ stored: { entry } }) => ({
-          kind: entry.kind,
-          subject: entry.subject,
-          text: entry.text,
-        })),
-        rules: batch.rules,
+        entry: { kind: entry.kind, subject: entry.subject, text: entry.text },
+        rules,
       }),
   });
   if (call.status === "deferred") return "deferred";
-  const unjudged = batch.entries.map(() => null);
-  if (call.status !== "assessed") return unjudged;
+  if (call.status !== "assessed") return null;
   try {
-    return parseAgentMemoryCanonResponse(
-      call.value,
-      batch.entries.length,
-      new Set(batch.rules.map((rule) => rule.ruleId)),
-    );
+    return parseAgentMemoryCanonResponse(call.value, new Set(rules.map((rule) => rule.ruleId)));
   } catch {
-    return unjudged;
+    return null;
   }
 }
 
@@ -239,19 +228,19 @@ export async function checkAgentMemoryAgainstCanon(
   // The rule that held it is gone and every other rule agrees: released without a call.
   if (cycle.whole)
     for (const item of all) if (item.missing.length === 0) await settle(cycle, item, null);
-  let due = all.filter((item) => item.missing.length > 0);
+  const due = all.filter((item) => item.missing.length > 0);
   for (let calls = 0; calls < CALLS_PER_CYCLE && due.length > 0; calls += 1) {
-    const batch = nextAgentMemoryCanonBatch(state, due, rules);
-    const verdicts = await judgeBatch(cycle, batch);
-    if (verdicts === "deferred") {
+    const item = due[0]!;
+    const missing = new Set(item.missing);
+    const [part = []] = agentMemoryCanonRuleParts(
+      [...rules].filter(([key]) => missing.has(key)).map(([, rule]) => rule),
+    );
+    const verdict = await judgeEntry(cycle, item, part);
+    if (verdict === "deferred") {
       result.deferred = true;
       break;
     }
-    const asked = batch.rules.map(agentMemoryCanonRuleKey);
-    const done = new Set<AgentMemoryCanonDue>();
-    for (const [index, item] of batch.entries.entries())
-      if (!(await takeVerdict(cycle, item, asked, verdicts[index] ?? null))) done.add(item);
-    due = due.filter((item) => !done.has(item));
+    if (!(await takeVerdict(cycle, item, part.map(agentMemoryCanonRuleKey), verdict))) due.shift();
   }
   // While a rule cannot be read, nothing is pruned: what was judged stays known.
   await writeAgentMemoryCanonState(

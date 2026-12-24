@@ -94,10 +94,7 @@ describe("a hold the store refuses (ADR-0693)", () => {
     vi.mocked(runGovernedCaptureCall).mockResolvedValue({
       status: "assessed",
       provider: "claude",
-      value: {
-        schemaVersion: 2,
-        verdicts: [{ entry: 1, verdict: "contradicts", ruleIds: [ruleId] }],
-      },
+      value: { schemaVersion: 1, verdict: "contradicts", ruleIds: [ruleId] },
       usage: null,
     } as never);
     expect(

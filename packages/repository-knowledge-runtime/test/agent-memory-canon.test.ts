@@ -12,7 +12,6 @@ import {
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
-  AGENT_MEMORY_CANON_ENTRIES,
   parseAgentMemoryCanonResponse,
   selectAgentMemoryAtStart,
   selectAgentMemoryForAction,
@@ -95,14 +94,10 @@ function context(storage: ProjectStorage) {
   };
 }
 
-/** A response that gives the call's first entry this verdict. */
-const one = (verdict: string, ruleIds: string[]) => ({
-  schemaVersion: 2,
-  verdicts: [{ entry: 1, verdict, ruleIds }],
-});
+const one = (verdict: string, ruleIds: string[]) => ({ schemaVersion: 1, verdict, ruleIds });
 
 interface Sent {
-  untrustedEntries: { entry: number; kind: string; subject: string }[];
+  untrustedEntry: { kind: string; subject: string };
   rules: { ruleId: string; text: string }[];
 }
 /** What call `index` asked. */
@@ -112,21 +107,15 @@ async function sent(index: number): Promise<Sent> {
   return (await input.request()) as unknown as Sent;
 }
 
-/** Answers every call by judging each entry it carries; `null` leaves that entry unanswered. */
-function judge(verdictOf: (subject: string) => string[] | null) {
+const subject = async (index: number) => (await sent(index)).untrustedEntry.subject;
+
+/** Answers every call by its entry's subject, with the rules it breaks. */
+function judge(ruleIdsOf: (subject: string) => string[]) {
   governed.mockImplementation(async (input) => {
-    const { untrustedEntries } = (await input.request()) as unknown as Sent;
-    const verdicts = untrustedEntries.flatMap(({ entry, subject }) => {
-      const ruleIds = verdictOf(subject);
-      if (ruleIds === null) return [];
-      return [{ entry, verdict: ruleIds.length === 0 ? "consistent" : "contradicts", ruleIds }];
-    });
-    return {
-      status: "assessed",
-      provider: "claude",
-      value: { schemaVersion: 2, verdicts },
-      usage: null,
-    };
+    const { untrustedEntry } = (await input.request()) as unknown as Sent;
+    const ruleIds = ruleIdsOf(untrustedEntry.subject);
+    const value = one(ruleIds.length === 0 ? "consistent" : "contradicts", ruleIds);
+    return { status: "assessed", provider: "claude", value, usage: null };
   });
 }
 
@@ -198,37 +187,21 @@ describe("agent memory against canon (ADR-0693)", () => {
     expect((await readAgentMemory(storage, agentId)).entries[0]?.version).toBe(1);
   });
 
-  it("reads a verdict for each entry, and leaves one it did not judge unjudged", () => {
+  it("reads only a verdict that names the rules it was given", () => {
     const given = new Set([ruleId]);
-    const read = (verdicts: unknown[], count = 1) =>
-      parseAgentMemoryCanonResponse({ schemaVersion: 2, verdicts }, count, given);
-    const agrees = { entry: 1, verdict: "consistent", ruleIds: [] };
-    const breaks = { entry: 2, verdict: "contradicts", ruleIds: [ruleId] };
-    expect(read([breaks, agrees], 3)).toEqual([
-      { verdict: "consistent" },
-      { verdict: "contradicts", ruleIds: [ruleId] },
-      null,
-    ]);
-    // Two answers for one entry settle nothing, even when they agree.
-    expect(read([agrees, agrees])).toEqual([null]);
+    expect(
+      parseAgentMemoryCanonResponse(
+        { schemaVersion: 1, verdict: "consistent", ruleIds: [] },
+        given,
+      ),
+    ).toEqual({ verdict: "consistent" });
     for (const invalid of [
-      { entry: 1, verdict: "contradicts", ruleIds: [] },
-      { entry: 1, verdict: "contradicts", ruleIds: [`rule_${"2".repeat(24)}`] },
-      { entry: 1, verdict: "contradicts", ruleIds: [ruleId, ruleId] },
-      { entry: 1, verdict: "consistent", ruleIds: [ruleId] },
-      { entry: 1, verdict: "unsure", ruleIds: [] },
+      { schemaVersion: 1, verdict: "contradicts", ruleIds: [] },
+      { schemaVersion: 1, verdict: "contradicts", ruleIds: [`rule_${"2".repeat(24)}`] },
+      { schemaVersion: 1, verdict: "consistent", ruleIds: [ruleId] },
+      { schemaVersion: 1, verdict: "unsure", ruleIds: [] },
     ])
-      expect(read([invalid, breaks], 2)).toEqual([
-        null,
-        { verdict: "contradicts", ruleIds: [ruleId] },
-      ]);
-    // A response for entries that were not given judges nothing at all.
-    for (const entry of [0, 2, 1.5, "1"])
-      expect(() => read([{ ...agrees, entry }])).toThrow(TypeError);
-    expect(() => read([null])).toThrow(TypeError);
-    expect(() =>
-      parseAgentMemoryCanonResponse({ schemaVersion: 1, verdicts: [agrees] }, 1, given),
-    ).toThrow(TypeError);
+      expect(() => parseAgentMemoryCanonResponse(invalid, given)).toThrow(TypeError);
   });
 });
 
@@ -258,6 +231,7 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
       checked: 0,
       failed: 2,
     });
+    expect(governed).toHaveBeenCalledTimes(2);
     expect([...(await unsettled(storage)).values()]).toEqual(["check_failed", "check_failed"]);
     // The two that failed wait their retry; a third is checked now instead of starving.
     await record("merge/c");
@@ -266,8 +240,8 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
       checked: 1,
       failed: 0,
     });
-    expect((await sent(1)).untrustedEntries.map((entry) => entry.subject)).toEqual(["merge/c"]);
-    expect(governed).toHaveBeenCalledTimes(2);
+    expect(await subject(2)).toBe("merge/c");
+    expect(governed).toHaveBeenCalledTimes(3);
   });
 
   it("never writes a hold over a version the agent recorded during the check", async () => {
@@ -518,8 +492,6 @@ describe("what the check against canon asks (ADR-0693)", () => {
     );
   const record = (storage: ProjectStorage, entry: Partial<AgentMemoryEntry>) =>
     recordAgentMemory(storage, { entry: { ...decision, ...entry }, checkEvidence: verified });
-  const subjects = async (index: number) =>
-    (await sent(index)).untrustedEntries.map((entry) => entry.subject);
 
   it("checks an entry of every kind, and marks each until it is checked", async () => {
     const storage = await project();
@@ -537,31 +509,13 @@ describe("what the check against canon asks (ADR-0693)", () => {
       checked: 3,
       held: 1,
     });
-    expect(governed).toHaveBeenCalledTimes(1);
+    // Each entry is asked about alone.
+    expect(governed).toHaveBeenCalledTimes(3);
     const held = (await readAgentMemory(storage, agentId)).entries.filter(
       (stored) => (stored.entry.heldAgainstCanon ?? null) !== null,
     );
     expect(held.map((stored) => stored.entry.kind)).toEqual(["result"]);
     expect([...(await unsettled(storage)).values()]).toEqual([]);
-  });
-
-  it("settles the entries a response judged, and fails only the one it left out", async () => {
-    const storage = await project();
-    for (const subject of ["merge/a", "merge/b", "merge/c"]) await record(storage, { subject });
-    judge((subject) => (subject === "merge/b" ? null : []));
-    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
-      checked: 2,
-      failed: 1,
-    });
-    const left = await unsettled(storage);
-    const entries = (await readAgentMemory(storage, null)).entries;
-    expect(entries.map((stored) => [stored.entry.subject, left.get(stored.itemId)]).sort()).toEqual(
-      [
-        ["merge/a", undefined],
-        ["merge/b", "check_failed"],
-        ["merge/c", undefined],
-      ],
-    );
   });
 
   it("asks only about the rule that changed", async () => {
@@ -605,36 +559,47 @@ describe("what the check against canon asks (ADR-0693)", () => {
     ).toBeNull();
   });
 
-  it("asks a failed batch again in halves, so one entry cannot hold the others back", async () => {
+  it("asks the newest entry first, and a dormant one last", async () => {
     const storage = await project();
-    const total = AGENT_MEMORY_CANON_ENTRIES;
-    for (let index = 0; index < total; index += 1)
-      await record(storage, { subject: `merge/s${index}` });
-    governed.mockResolvedValue({ status: "failed" } as never);
-    await checkAgentMemoryAgainstCanon(context(storage), storage);
-    expect(await subjects(0)).toHaveLength(total);
-    judge(() => []);
-    const later = { ...context(storage), now: () => new Date("2026-12-01T12:10:00.000Z") };
-    expect(await checkAgentMemoryAgainstCanon(later, storage)).toMatchObject({ checked: total });
-    expect(await subjects(1)).toHaveLength(total / 2);
-    expect(await subjects(2)).toHaveLength(total / 2);
-    expect(governed).toHaveBeenCalledTimes(3);
-  });
-
-  it("asks about a dormant entry after the ones that reach an agent", async () => {
-    const storage = await project();
-    const total = AGENT_MEMORY_CANON_ENTRIES;
+    const at = (hour: number) => `2026-12-01T0${hour}:00:00.000Z`;
     await record(storage, {
       subject: "merge/asleep",
-      recordedAt: "2026-12-01T11:00:00.000Z",
-      dormant: { reason: "unused", sessions: 5, at: "2026-12-01T11:00:00.000Z" },
+      recordedAt: at(9),
+      dormant: { reason: "unused", sessions: 5, at: at(9) },
     });
-    for (let index = 0; index < total; index += 1)
-      await record(storage, { subject: `merge/s${index}` });
+    await record(storage, { subject: "merge/older", recordedAt: at(7) });
+    await record(storage, { subject: "merge/newer", recordedAt: at(8) });
     judge(() => []);
     await checkAgentMemoryAgainstCanon(context(storage), storage);
-    expect(await subjects(0)).not.toContain("merge/asleep");
-    expect(await subjects(1)).toEqual(["merge/asleep"]);
+    expect(await Promise.all([0, 1, 2].map(subject))).toEqual([
+      "merge/newer",
+      "merge/older",
+      "merge/asleep",
+    ]);
+  });
+
+  it("asks a bounded number of times a cycle, and goes on in the next", async () => {
+    const storage = await project();
+    for (let index = 0; index < 9; index += 1)
+      await record(storage, { subject: `merge/s${index}` });
+    judge(() => []);
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 8,
+    });
+    expect((await unsettled(storage)).size).toBe(1);
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      checked: 1,
+    });
+    expect((await unsettled(storage)).size).toBe(0);
+  });
+
+  it("marks nothing unchecked when no owner rule is in force", async () => {
+    const storage = await project();
+    await rm(resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${ruleId}.md`));
+    await record(storage, {});
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    expect(governed).not.toHaveBeenCalled();
+    expect((await unsettled(storage)).size).toBe(0);
   });
 });
 

@@ -53,7 +53,7 @@ export interface AgentMemoryCanonState {
   /** By `agentMemoryCanonKey`. */
   judged: Record<string, AgentMemoryCanonJudged>;
   failed: Record<string, { attempts: number; retryAt: string }>;
-  /** Sets of rule keys, by ID. Entries judged together share one, so the state stays small. */
+  /** Sets of rule keys, by ID. Entries judged against the same rules share one, so the state stays small. */
   sets: Record<string, string[]>;
   /** The rules in force at the last check: the digest delivery compares, and their keys. */
   rules: { digest: string; keys: string[]; gap: AgentMemoryCanonGap | null } | null;
@@ -184,7 +184,7 @@ export async function agentMemoryCanonUnchecked(
   const state = await readAgentMemoryCanonState(root);
   const rules = state.rules?.digest === ruleSetDigest ? state.rules : null;
   const inForce = new Set(rules?.keys ?? []);
-  // Entries judged together share a set, so each set is compared with the rules once.
+  // Entries judged against the same rules share a set, so each set is compared once.
   const covers = new Map<string, boolean>();
   const covered = (id: string): boolean => {
     const known = covers.get(id);
@@ -196,6 +196,8 @@ export async function agentMemoryCanonUnchecked(
   };
   const why = (key: string): AgentMemoryCanonUnchecked | null => {
     if (state.unreadable === true) return "state_unreadable";
+    // With no rule in force there is nothing to be judged against.
+    if (rules !== null && inForce.size === 0) return rules.gap;
     const judged = state.judged[key];
     if (rules !== null && judged !== undefined) {
       if (judged.against?.some((rule) => inForce.has(rule)) === true) return null;

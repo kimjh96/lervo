@@ -1,18 +1,11 @@
 import {
-  AGENT_MEMORY_CANON_ENTRIES,
-  agentMemoryCanonRuleParts,
-  type AgentMemoryCanonRule,
-} from "@lervo/repository-knowledge";
-
-import {
   agentMemoryCanonKey,
   agentMemoryCanonMissing,
-  agentMemoryCanonRuleKey,
   type AgentMemoryCanonState,
 } from "./agent-memory-canon-state.js";
 import type { StoredAgentMemory } from "./agent-memory-store.js";
 
-/** Which entries the check against canon asks about next, and with which rules. Reads nothing. */
+/** Which entries the check against canon is due for, and when one that failed is. Reads nothing. */
 const RETRY_FIRST_MS = 10 * 60_000;
 const RETRY_LONGEST_MS = 24 * 3_600_000;
 
@@ -59,36 +52,4 @@ export function agentMemoryCanonDue(
       dormant(left) - dormant(right) ||
       Date.parse(right.stored.entry.recordedAt) - Date.parse(left.stored.entry.recordedAt),
   );
-}
-
-/** Entries that failed go in smaller calls, so one that breaks a call stops holding others back. */
-function largestBatch(state: AgentMemoryCanonState, key: string): number {
-  const attempts = state.failed[key]?.attempts ?? 0;
-  return Math.max(1, Math.floor(AGENT_MEMORY_CANON_ENTRIES / 2 ** attempts));
-}
-
-/**
- * The next call: the rules the first entry due still misses, as many as one call carries, and the
- * other entries due that miss any of them, up to the smallest size one of them allows.
- */
-export function nextAgentMemoryCanonBatch(
-  state: AgentMemoryCanonState,
-  due: readonly AgentMemoryCanonDue[],
-  rules: ReadonlyMap<string, AgentMemoryCanonRule>,
-): { entries: AgentMemoryCanonDue[]; rules: AgentMemoryCanonRule[] } {
-  const missing = new Set(due[0]?.missing);
-  const [part = []] = agentMemoryCanonRuleParts(
-    [...rules].filter(([key]) => missing.has(key)).map(([, rule]) => rule),
-  );
-  const asked = new Set(part.map(agentMemoryCanonRuleKey));
-  const entries: AgentMemoryCanonDue[] = [];
-  let size = AGENT_MEMORY_CANON_ENTRIES;
-  for (const item of due) {
-    if (!item.missing.some((rule) => asked.has(rule))) continue;
-    const allowed = Math.min(size, largestBatch(state, item.key));
-    if (entries.length >= allowed) continue;
-    size = allowed;
-    entries.push(item);
-  }
-  return { entries, rules: part };
 }
