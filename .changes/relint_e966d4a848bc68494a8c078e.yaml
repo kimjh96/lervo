@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e966d4a848bc68494a8c078e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "After its comparison state was started again, Lervo says so even when the first step is a commit, still shows known decision differences in a checkout Git cannot compare with the default branch, and no longer loses a request when two processes replace the unusable state at once."

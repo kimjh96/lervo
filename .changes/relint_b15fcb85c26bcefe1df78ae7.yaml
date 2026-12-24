@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b15fcb85c26bcefe1df78ae7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Compare each new decision record with the older ones, tell the agent that wrote it about undeclared differences, and name merged ones in the older record."
