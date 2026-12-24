@@ -1203,6 +1203,10 @@
     "defaultMessage": "Withdrew an owner rule candidate",
     "description": "What Lervo did when the agent ran `lervo knowledge instruction withdraw`, as a quiet line in the conversation."
   },
+  "lervo.command.knowledge.lessonComparison": {
+    "defaultMessage": "Worked on the lesson comparison trial",
+    "description": "What Lervo did when the agent ran `lervo knowledge lesson-comparison`, which starts, stops, or reports a trial that has agents compare a step with their lessons first, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.lint": {
     "defaultMessage": "Checked the repository's knowledge",
     "description": "What Lervo did when the agent ran `lervo knowledge lint`, as a quiet line in the conversation."

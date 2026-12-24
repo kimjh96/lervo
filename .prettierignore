@@ -2208,8 +2208,6 @@ apps/ade/src/i18n/generated/
 # sha256:418732392faa4eca4e1bd3019d5c73e48eebef633463857e077f748dbafa4f4c
 /docs/specifications/execution/operations-and-recovery.md
 # sha256:e98e93695576e7b9f3a94fef3a8c168e1a72e1f7da64206c132895580c07ba65
-/docs/specifications/execution/operations-and-recovery/durable-apply-and-recovery.md
-# sha256:1935ca9ce48d5f18c9489df3f96ad190e2b2d33c46e75f1e0e52f4d14c68edae
 /docs/specifications/execution/operations-and-recovery/events-and-privacy.md
 # sha256:cabb8d1646926f90e267be65712c5154150ecb2f90e1b3d22b89b7ed0310fb1b
 /docs/specifications/execution/operations-and-recovery/failure-categories.md
@@ -2765,8 +2763,6 @@ apps/ade/src/i18n/generated/
 # sha256:2bd79ce2e405c485320700a8ed4df86b5685f5ac74af342fb46f2ee0a264dc4e
 /docs/specs/repository-knowledge-compilation/structural-publication/compilation-and-publication/inventory-and-currency.md
 # sha256:8a83fbd174a99e5c5d245cb64d066ffdca0547b5dc9b0361a8f530b31f6ca83c
-/docs/specs/repository-knowledge-compilation/structural-publication/compilation-and-publication/publication-lifecycle.md
-# sha256:e9ce250369f52f2ac552cdb4a4192f82f656565d65d7fa8f5e057f539203e18d
 /docs/specs/repository-knowledge-compilation/structural-publication/compilation-and-publication/structural-compilation.md
 # sha256:b2e424ec98b12de6ff6d3ef628146871b4da06de6155c38c22c509425358a49e
 /docs/specs/repository-knowledge-compilation/structural-publication/policy.md

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2853ff9cda2b24e43b1f9c9d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Refuse a push to another conversation's branch when it is written as heads/<name>, the short form Git sends to that branch"
