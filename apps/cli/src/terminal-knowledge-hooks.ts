@@ -16,6 +16,7 @@ import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
 import { checkedKnowledgeAnswer } from "./terminal-knowledge-checked-answer.js";
 import { noteReachedCheckouts } from "./terminal-turn-reached-checkouts.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import { decisionContextBeforeAction } from "./decision-comparison-checkout.js";
 import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
 import {
@@ -170,7 +171,10 @@ async function knowledgeHookAnswer(
     calls: classified ? calls : "unclassified",
     now,
   });
-  const freshness = await freshnessContextBeforeCommit({ workingDirectory, calls, now });
+  const [freshness, decisions] = await Promise.all([
+    freshnessContextBeforeCommit({ workingDirectory, calls, now }),
+    decisionContextBeforeAction({ workingDirectory, calls, now }),
+  ]);
   const present = (texts: readonly (string | null | undefined)[]) =>
     texts.filter((text): text is string => typeof text === "string" && text !== "");
   const knowledge = answer?.decision === "context" ? answer.text : null;
@@ -180,11 +184,11 @@ async function knowledgeHookAnswer(
   const room = contextRoom(
     reading.contextCharacterLimit,
     rewrite,
-    present([knowledge, proposals.text, freshness]),
+    present([knowledge, proposals.text, freshness, decisions]),
     endingText,
   );
   const work = await workChangeWithin(session, provider, input, now, room);
-  const context = present([knowledge, proposals.text, work?.text, freshness]);
+  const context = present([knowledge, proposals.text, work?.text, freshness, decisions]);
   const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, endingText);
   return context.length === 0
     ? only(answerText)

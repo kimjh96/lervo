@@ -9,7 +9,7 @@ import { runTerminalSkillObservationCycle } from "../src/terminal-skill-stage.js
 import { enqueueTerminalSkillTurn, queuedTerminalSkillTurns } from "../src/terminal-skill-queue.js";
 import { isUpgradePreemption } from "../src/upgrade-preemption.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
-import { fixture } from "./fixture.js";
+import { fixture, NO_REQUESTED_COMPARISON } from "./fixture.js";
 
 /**
  * ADR-0832: a 0.101.1 resident cycle of the lervo repository spent 5,231,665 ms in freshness
@@ -197,7 +197,11 @@ describe("freshness preparation for a waiting upgrade (ADR-0832)", () => {
         // Convergence gives way before it repeats its first stage; the test is about the stage after it.
         shouldYield: async () => true,
       });
-      expect(result).toEqual({ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" });
+      expect(result).toEqual({
+        status: "busy",
+        reason: "knowledge_cycle_yielded_to_upgrade",
+        comparedRequests: NO_REQUESTED_COMPARISON,
+      });
       expect(stage.freshnessScans).toBeGreaterThan(0);
       expect(stage.freshnessScans).toBeLessThan(200);
     },

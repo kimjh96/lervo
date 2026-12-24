@@ -1,0 +1,234 @@
+// ADR-0930: the decision records the default branch holds. The resident reads the main checkout,
+// and an agent may work on a branch there or leave a file half edited, so every merged record is
+// read from the default branch's commit and never from the working tree.
+import { execFile } from "@lervo/bounded-process";
+import { promisify } from "node:util";
+
+import {
+  archiveScopes,
+  assembleRelationWeb,
+  decisionTextHash,
+  documentAdr,
+  extractRelationDocument,
+  historicalDocumentMarker,
+  relationContentHash,
+  relationWebReadsDocument,
+  relationWebTaxonomy,
+  repositoryScanPriority,
+  type DecisionComparisonStore,
+  type MergedDocumentText,
+  type RelationDocument,
+  type RelationWeb,
+} from "@lervo/repository-knowledge";
+
+import { repositoryBaseBranch } from "./checkout-base-branch.js";
+import { readRevisionFiles } from "./knowledge-output-format-scope.js";
+import { documentProposalBaseRef } from "./document-proposal-base.js";
+
+const execute = promisify(execFile);
+const GIT_TIMEOUT_MS = 20_000;
+const MAXIMUM_OUTPUT_BYTES = 64 * 1024 * 1024;
+
+async function git(root: string, args: string[], timeout = GIT_TIMEOUT_MS): Promise<string> {
+  const { stdout } = await execute("git", args, {
+    cwd: root,
+    timeout,
+    maxBuffer: MAXIMUM_OUTPUT_BYTES,
+  });
+  return stdout;
+}
+
+/**
+ * The branch a decision counts as merged on. It is a remote's copy whenever there is one: a commit
+ * on a local default branch has not been pushed, and the push is where its author is told. The
+ * remote is `origin`, else the one the local branch follows, else the only one that has the branch.
+ * A repository without a remote and without a branch of a usual name has only its own history.
+ */
+async function defaultBranchRef(root: string): Promise<string> {
+  const base = await repositoryBaseBranch(root);
+  if (base === null) return documentProposalBaseRef(root);
+  const local = `refs/heads/${base}`;
+  const listed = await git(root, [
+    "for-each-ref",
+    "--format=%(refname)%09%(upstream)%09%(upstream:track,nobracket)",
+    local,
+    `refs/remotes/*/${base}`,
+  ]);
+  const refs = listed
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => line.split("\t"));
+  const copies = refs.map(([ref]) => ref!).filter((ref) => ref !== local);
+  const origin = `refs/remotes/origin/${base}`;
+  if (copies.includes(origin)) return origin;
+  const [, upstream = "", track = ""] = refs.find(([ref]) => ref === local) ?? [];
+  if (upstream.startsWith("refs/remotes/") && track !== "gone") return upstream;
+  return copies.length === 1 ? copies[0]! : local;
+}
+
+async function defaultBranchCommit(root: string): Promise<string> {
+  const ref = await defaultBranchRef(root);
+  return (await git(root, ["rev-parse", "--verify", `${ref}^{commit}`])).trim();
+}
+
+/** The blob of every document in `revision` the relation web reads; links are not documents. */
+async function documentBlobs(root: string, revision: string): Promise<Map<string, string>> {
+  const blobs = new Map<string, string>();
+  for (const entry of (await git(root, ["ls-tree", "-r", "-z", revision])).split("\0")) {
+    const [, blob, path] = /^100(?:644|755) blob ([0-9a-f]+)\t(.+)$/su.exec(entry) ?? [];
+    if (blob !== undefined && path !== undefined && relationWebReadsDocument(path))
+      blobs.set(path, blob);
+  }
+  return blobs;
+}
+
+/**
+ * Brings the stored hash of every merged document up to `blobs`, reading only the ones whose bytes
+ * changed, and returns the hashes with the texts it read.
+ */
+async function refreshMergedTexts(
+  root: string,
+  revision: string,
+  blobs: ReadonlyMap<string, string>,
+  store: DecisionComparisonStore,
+): Promise<{ texts: Map<string, MergedDocumentText>; contents: Map<string, string> }> {
+  const texts = store.mergedTexts();
+  const changedPaths = [...blobs].flatMap(([path, blob]) =>
+    texts.get(path)?.blob === blob ? [] : [path],
+  );
+  const contents = await readRevisionFiles(root, revision, changedPaths);
+  const changed = [...contents].map(([path, content]): MergedDocumentText => {
+    const adr = documentAdr(path, content);
+    return {
+      path,
+      blob: blobs.get(path)!,
+      contentHash: relationContentHash(content),
+      decisionHash: adr === null ? null : decisionTextHash(content, adr),
+    };
+  });
+  const gone = [...texts.keys()].filter((path) => !blobs.has(path));
+  if (changed.length > 0 || gone.length > 0) store.replaceMergedTexts(changed, gone);
+  for (const path of gone) texts.delete(path);
+  for (const text of changed) texts.set(text.path, text);
+  return { texts, contents };
+}
+
+export interface MergedDecisionRecords {
+  /** The default branch's commit everything here was read from. */
+  revision: string;
+  /** The merged decision records and the relations their headers state. */
+  web: RelationWeb;
+  /** `decisionTextHash` of each merged record, by path. */
+  hashes: ReadonlyMap<string, string>;
+  /** The merged text of a document; null when the default branch does not hold it. */
+  read(path: string): Promise<string | null>;
+}
+
+/**
+ * Reads the merged records. A Git that cannot answer throws, so the step fails with that reason
+ * instead of taking a draft for merged. `checkoutWeb` saves reading a record's relations again
+ * where its bytes are the same.
+ */
+export async function mergedDecisionRecords(
+  root: string,
+  checkoutWeb: RelationWeb,
+  store: DecisionComparisonStore,
+): Promise<MergedDecisionRecords> {
+  const revision = await defaultBranchCommit(root);
+  const blobs = await documentBlobs(root, revision);
+  const { texts, contents } = await refreshMergedTexts(root, revision, blobs, store);
+  const hashes = new Map<string, string>();
+  for (const { path, decisionHash } of texts.values())
+    if (decisionHash !== null) hashes.set(path, decisionHash);
+  const reused = (path: string): RelationDocument | null => {
+    const document = checkoutWeb.documents.get(path);
+    return document?.contentHash === texts.get(path)!.contentHash ? document : null;
+  };
+  const unread = [...hashes.keys()].filter((path) => reused(path) === null && !contents.has(path));
+  for (const [path, content] of await readRevisionFiles(root, revision, unread))
+    contents.set(path, content);
+  const taxonomy = await relationWebTaxonomy(root);
+  const scopes = archiveScopes(taxonomy);
+  const documents = [...hashes.keys()].map((path): RelationDocument => {
+    const document = reused(path);
+    if (document !== null) return document;
+    const content = contents.get(path);
+    if (content === undefined) throw new Error(`Git returned no text for ${revision}:${path}`);
+    return {
+      ...extractRelationDocument({ path, content, observedRevision: revision }),
+      role: repositoryScanPriority(path, taxonomy),
+      historical: historicalDocumentMarker({ path, content, archiveScopes: scopes }) !== null,
+    };
+  });
+  return {
+    revision,
+    hashes,
+    web: assembleRelationWeb({
+      documents,
+      trackedFiles: [],
+      packages: [],
+      commands: [],
+      lineage: [],
+      observedRevision: revision,
+    }),
+    async read(path) {
+      if (!blobs.has(path)) return null;
+      const known = contents.get(path);
+      if (known !== undefined) return known;
+      const content = (await readRevisionFiles(root, revision, [path])).get(path) ?? null;
+      if (content !== null) contents.set(path, content);
+      return content;
+    },
+  };
+}
+
+/**
+ * The paths that joined the default branch after `since`. Null when Git answers that it cannot
+ * compare them, as when a rewritten branch lost that commit.
+ */
+export async function documentsMergedSince(
+  root: string,
+  since: string,
+  revision: string,
+): Promise<ReadonlySet<string> | null> {
+  if (since === revision) return new Set();
+  try {
+    const args = ["diff", "--name-only", "--diff-filter=A", "-M", "-z", since, revision, "--"];
+    return new Set((await git(root, args)).split("\0").filter((path) => path !== ""));
+  } catch (error) {
+    if (typeof (error as { code?: unknown }).code === "number") return null;
+    throw error;
+  }
+}
+
+/** The text the default branch holds of each path; one it does not hold is left out. */
+export async function readDefaultBranchFiles(
+  root: string,
+  paths: readonly string[],
+): Promise<Map<string, string>> {
+  if (paths.length === 0) return new Map();
+  return readRevisionFiles(root, await defaultBranchCommit(root), paths);
+}
+
+/**
+ * The documents a checkout's index holds that the default branch did not have when they parted,
+ * with the blob of each: what its commits and its staged changes added or changed.
+ */
+export async function checkoutChangedDocuments(
+  checkout: string,
+  timeoutMs = GIT_TIMEOUT_MS,
+): Promise<{ path: string; blob: string }[]> {
+  const deadline = performance.now() + timeoutMs;
+  const base = await defaultBranchCommit(checkout);
+  const left = Math.max(1, Math.floor(deadline - performance.now()));
+  const args = ["diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "-z", "--merge-base"];
+  const fields = (await git(checkout, [...args, base, "--"], left)).split("\0");
+  const documents: { path: string; blob: string }[] = [];
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const [, , , blob, status] = fields[index]!.split(" ");
+    const path = fields[index + 1]!;
+    if ((status === "A" || status === "M") && relationWebReadsDocument(path))
+      documents.push({ path, blob: blob! });
+  }
+  return documents;
+}

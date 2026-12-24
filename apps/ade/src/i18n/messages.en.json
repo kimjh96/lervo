@@ -1147,6 +1147,14 @@
     "defaultMessage": "Tested the provider for knowledge upkeep",
     "description": "What Lervo did when the agent ran `lervo knowledge convergence provider-probe`, as a quiet line in the conversation."
   },
+  "lervo.command.knowledge.decisions": {
+    "defaultMessage": "Checked decision differences",
+    "description": "What Lervo did when the agent ran `lervo knowledge decisions`, as a quiet line in the conversation."
+  },
+  "lervo.command.knowledge.decisions.keep": {
+    "defaultMessage": "Kept two decisions as they are",
+    "description": "What Lervo did when the agent ran `lervo knowledge decisions keep`, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.freshness.acknowledge": {
     "defaultMessage": "Acknowledged a freshness review",
     "description": "What Lervo did when the agent ran `lervo knowledge freshness acknowledge`, as a quiet line in the conversation."

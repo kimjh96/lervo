@@ -1,0 +1,339 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, resolve } from "node:path";
+
+import { applyInitPlan, createInitPlan } from "@lervo/project";
+import {
+  decisionTextHash,
+  openDecisionComparisonStore,
+  type DecisionComparisonStore,
+  type DecisionPair,
+} from "@lervo/repository-knowledge";
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it, onTestFinished } from "vitest";
+
+import {
+  decisionContextBeforeAction,
+  decisionDifferencesAtStop,
+  requestDecisionComparisons,
+} from "../src/decision-comparison-checkout.js";
+import { runKnowledgeCommand } from "../src/knowledge-command.js";
+import { runKnowledgeGate } from "../src/knowledge-gate-command.js";
+import { knowledgeGitHookScript } from "../src/knowledge-git-hooks.js";
+import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
+
+const OLDER = "docs/decisions/0001-wait.md";
+const NEWER = "docs/decisions/0002-limit.md";
+const older =
+  "# ADR-0001: Wait\n\nStatus: `accepted`\n\n## Decision\n\nA caller waits ten minutes.\n";
+const newer =
+  "# ADR-0002: Limit\n\nStatus: `proposed`\n\n## Decision\n\nA caller waits one minute.\n";
+const now = new Date("2026-12-24T00:00:00.000Z");
+const environment = { PATH: process.env.PATH, HOME: process.env.HOME };
+
+/** A repository with one merged decision, and a second one written but not committed. */
+async function checkout() {
+  const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-decision-checkout-")));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+  const write = async (path: string, content: string) => {
+    await mkdir(dirname(resolve(root, path)), { recursive: true });
+    await writeFile(resolve(root, path), content);
+  };
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Someone");
+  git("config", "user.email", "someone@example.com");
+  await applyInitPlan(await createInitPlan({ root, projectId: "prj_decisioncheckout" }));
+  await write(OLDER, older);
+  git("add", "-A");
+  git("commit", "-q", "-m", "docs: start");
+  await write(NEWER, newer);
+  return { root, git, write };
+}
+
+function inStore<T>(root: string, use: (store: DecisionComparisonStore) => T): T {
+  const store = openDecisionComparisonStore(root, "create", { now })!;
+  try {
+    return use(store);
+  } finally {
+    store.close();
+  }
+}
+
+/** What the resident writes once both of its answers say the two records differ, or as given. */
+function answerDiffers(
+  root: string,
+  answer: { reason?: string; leftOut?: number; pair?: Partial<DecisionPair> } = {},
+): void {
+  const record = decisionTextHash(newer, "0002");
+  const at = now.toISOString();
+  inStore(root, (store) =>
+    store.save(
+      {
+        record,
+        path: NEWER,
+        pickedAt: at,
+        leftOut: answer.leftOut ?? 0,
+        calls: 3,
+        tokens: 900,
+        unmeasuredCalls: 0,
+        failures: 0,
+        reason: answer.reason ?? null,
+        retryAt: null,
+        updatedAt: at,
+        toldAt: null,
+        pickedBase: null,
+      },
+      [
+        {
+          record,
+          older: OLDER,
+          olderHash: decisionTextHash(older, "0001"),
+          state: "differs",
+          olderQuote: "A caller waits ten minutes.",
+          newQuote: "A caller waits one minute.",
+          why: "Two lengths for one wait.",
+          toldAt: null,
+          ...answer.pair,
+        },
+      ],
+    ),
+  );
+}
+
+const requests = (root: string) => inStore(root, (store) => store.requests());
+const before = (root: string, command: string) =>
+  decisionContextBeforeAction({
+    workingDirectory: root,
+    calls: knowledgeReading("claude")!.toolCalls("Bash", { command }, root),
+    now,
+  });
+
+async function command(root: string, ...args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runKnowledgeCommand(["decisions", ...args], {
+    cwd: root,
+    stdout: (message: string) => out.push(message),
+    stderr: (message: string) => err.push(message),
+  });
+  return { code, out: out.join(""), err: err.join("") };
+}
+
+describe("asking for a comparison at a commit (ADR-0930)", () => {
+  it("names the staged bytes of each decision record at the Git hook", async () => {
+    const { root, git, write } = await checkout();
+    await write("docs/notes.md", "# Notes\n");
+    git("add", "-A");
+    // The file changes after it was staged; the commit holds the staged bytes.
+    await write(NEWER, `${newer}\nLater.\n`);
+    const err: string[] = [];
+    const io = { cwd: root, stdout: () => {}, stderr: (message: string) => err.push(message) };
+    expect(await runKnowledgeGate(["--action", "commit"], io, environment)).toBe(0);
+    expect(requests(root)).toMatchObject([
+      { checkout: root, path: NEWER, blob: git("rev-parse", `:${NEWER}`) },
+    ]);
+    expect(err.join("")).not.toContain("decision_comparison");
+  });
+
+  it("asks before the command only where Lervo's own hook does not", async () => {
+    const { root, git } = await checkout();
+    expect(await before(root, "git add -A && git commit -m x")).toBeNull();
+    const [asked] = requests(root);
+    // Nothing was staged, and the object the commit will hold is already readable.
+    expect(git("cat-file", "blob", asked!.blob)).toBe(newer.trim());
+
+    const hooked = await checkout();
+    await writeFile(
+      resolve(hooked.root, ".git/hooks/pre-commit"),
+      knowledgeGitHookScript("pre-commit"),
+    );
+    expect(await before(hooked.root, "git commit -am x")).toBeNull();
+    expect(openDecisionComparisonStore(hooked.root, "existing", { now })).toBeNull();
+  });
+
+  it("leaves no store behind for a commit without a decision record", async () => {
+    const { root, git, write } = await checkout();
+    await rm(resolve(root, NEWER));
+    await write("docs/notes.md", "# Notes\n");
+    git("add", "-A");
+    expect(
+      await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now }),
+    ).toBeNull();
+    expect(openDecisionComparisonStore(root, "existing", { now })).toBeNull();
+  });
+
+  it("says so when it could not ask, and does not hold the commit", async () => {
+    const { root, git, write } = await checkout();
+    git("add", "-A");
+    await write(".lervo/state/decision-comparisons.sqlite/blocked", "");
+    expect(
+      await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now }),
+    ).toContain("[decision_comparison_not_requested]");
+  });
+});
+
+describe("telling the agent that wrote the decision (ADR-0930)", () => {
+  it("shows a difference at one Stop, and again before every push and merge", async () => {
+    const { root, git } = await checkout();
+    const stop = () => decisionDifferencesAtStop({ workingDirectory: root, now });
+    expect(await stop()).toBeNull();
+    git("add", "-A");
+    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now });
+    // Not compared yet: no Stop waits for it, and a push says that it is not known.
+    expect(await stop()).toBeNull();
+    expect(await before(root, "git push origin main")).toContain(
+      `Not compared with older decision records yet: ${NEWER}`,
+    );
+    answerDiffers(root);
+    expect(await stop()).toContain(`${NEWER} decides differently from ${OLDER}`);
+    expect(await stop()).toBeNull();
+    for (const action of ["git push origin main", "gh pr merge 1 --merge"])
+      expect(await before(root, action)).toContain(`${NEWER} decides differently from ${OLDER}`);
+    expect(await before(root, "git status")).toBeNull();
+  });
+
+  it.each([
+    ["the record was too long", { reason: "record_too_long" }],
+    ["older records were left out", { leftOut: 1 }],
+    ["a pair got no usable answer", { pair: { state: "unknown", why: "no quote" } }],
+  ] as const)("says at Stop, push, and merge that it is unknown when %s", async (_, answer) => {
+    const { root, git } = await checkout();
+    git("add", "-A");
+    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now });
+    answerDiffers(root, { pair: { state: "same" }, ...answer });
+    const stop = () => decisionDifferencesAtStop({ workingDirectory: root, now });
+    expect(await stop()).toContain("[decision_comparison_unknown]");
+    expect(await stop()).toBeNull();
+    for (const action of ["git push origin main", "gh pr merge 1 --merge"])
+      expect(await before(root, action)).toContain("[decision_comparison_unknown]");
+    expect((await command(root)).out).toContain("0 undeclared differences, 1 unknown");
+  });
+
+  it("waits for a store another process holds no longer than its own limit", async () => {
+    const { root, git } = await checkout();
+    git("add", "-A");
+    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now });
+    answerDiffers(root);
+    const holder = new DatabaseSync(resolve(root, ".lervo/state/decision-comparisons.sqlite"));
+    onTestFinished(() => holder.close());
+    holder.exec("BEGIN EXCLUSIVE");
+    const timed = async (use: () => Promise<string | null>) => {
+      const started = performance.now();
+      const text = await use();
+      return { text, waited: performance.now() - started };
+    };
+    const stop = await timed(() => decisionDifferencesAtStop({ workingDirectory: root, now }));
+    const push = await timed(() => before(root, "git push origin main"));
+    const commit = await timed(() =>
+      requestDecisionComparisons({ workingDirectory: root, scope: "staged", now }),
+    );
+    expect(push.text).toContain("[decision_comparison_unreadable]");
+    expect(commit.text).toContain("[decision_comparison_not_requested]");
+    // The store's own limit is five seconds; the rest of each step is Git on a busy machine.
+    for (const { waited } of [stop, push, commit]) expect(waited).toBeLessThan(4_000);
+    holder.exec("ROLLBACK");
+    // Nothing was marked told while the store could not be written.
+    expect(await decisionDifferencesAtStop({ workingDirectory: root, now })).toContain(NEWER);
+  });
+
+  it("says that the state is unknown when the store cannot be read", async () => {
+    const { root, write } = await checkout();
+    await write(".lervo/state/decision-comparisons.sqlite/blocked", "");
+    expect(await before(root, "git push origin main")).toContain(
+      "[decision_comparison_unreadable]",
+    );
+    expect(await decisionDifferencesAtStop({ workingDirectory: root, now })).toBeNull();
+  });
+});
+
+describe("after the store was started again (ADR-0930)", () => {
+  const RESTARTED = "[decision_comparison_restarted]";
+  const WAITING = `Not compared with older decision records yet: ${NEWER}`;
+  const breakStore = (root: string) =>
+    writeFile(
+      resolve(root, ".lervo/state/decision-comparisons.sqlite"),
+      "not a database ".repeat(200),
+    );
+  const stop = (root: string) => decisionDifferencesAtStop({ workingDirectory: root, now });
+
+  /** A branch whose decision was compared and found different, committed or only staged. */
+  async function lost(state: "committed" | "staged") {
+    const made = await checkout();
+    made.git("switch", "-q", "-c", "limit");
+    made.git("add", "-A");
+    await requestDecisionComparisons({ workingDirectory: made.root, scope: "staged", now });
+    if (state === "committed") made.git("commit", "-q", "-m", "docs: limit");
+    answerDiffers(made.root);
+    expect(await stop(made.root)).toContain("decides differently");
+    await breakStore(made.root);
+    return made;
+  }
+
+  it.each(["committed", "staged"] as const)(
+    "says at Stop, push, merge, and in the command that a %s record is not known to be compared",
+    async (state) => {
+      const { root } = await lost(state);
+      for (const action of ["git push origin limit", "gh pr merge 1 --merge", "git push"]) {
+        const said = await before(root, action);
+        expect(said).toContain(WAITING);
+        expect(said).toContain(RESTARTED);
+      }
+      const stopped = await stop(root);
+      expect(stopped).toContain(WAITING);
+      expect(stopped).toContain(RESTARTED);
+      expect(await stop(root)).toBeNull();
+      expect((await command(root)).out).toContain(NEWER);
+      expect(requests(root)).toMatchObject([{ checkout: root, path: NEWER }]);
+      // The answer returns, and the restart no longer explains a silence.
+      answerDiffers(root, { pair: { state: "same" } });
+      expect(await before(root, "git push origin limit")).toBeNull();
+    },
+  );
+
+  it("says it at the first Stop too, before any push", async () => {
+    const { root } = await lost("committed");
+    expect(await stop(root)).toContain(RESTARTED);
+  });
+
+  it("stays quiet in a checkout that has no decision record of its own", async () => {
+    const { root, git } = await lost("committed");
+    git("switch", "-q", "main");
+    expect(await stop(root)).toBeNull();
+    expect(await before(root, "git push origin main")).toBeNull();
+  });
+});
+
+describe("lervo knowledge decisions (ADR-0930)", () => {
+  it("lists a difference until it is kept with a reason", async () => {
+    const { root, git } = await checkout();
+    expect((await command(root)).out).toContain("has compared no decision record");
+    git("add", "-A");
+    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now });
+    answerDiffers(root);
+    const listed = await command(root);
+    expect(listed.out).toContain("This checkout's new decisions: 1 undeclared differences");
+    expect(listed.out).toContain('older: "A caller waits ten minutes."');
+    expect((await command(root, "keep", NEWER, OLDER)).code).toBe(1);
+    expect(await command(root, "keep", NEWER, OLDER, "--reason", "two callers")).toMatchObject({
+      code: 0,
+      err: "",
+    });
+    expect(JSON.parse((await command(root, "--json")).out)).toMatchObject({
+      status: "compared",
+      kept: 1,
+      checkout: { differences: [], waiting: [] },
+    });
+    expect(await before(root, "git push origin main")).toBeNull();
+  });
+
+  it("refuses to keep a pair it never found different", async () => {
+    const { root } = await checkout();
+    inStore(root, () => undefined);
+    const refused = await command(root, "keep", NEWER, OLDER, "--reason", "both hold");
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("decision_difference_missing");
+  });
+});

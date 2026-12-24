@@ -1,8 +1,10 @@
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import {
+  comparedReverseHeaders,
   documentFreshnessOwnershipResolver,
   filesystemDocumentFreshnessOracle,
   readRelationWebStore,
@@ -10,6 +12,7 @@ import {
   reverseHeaderDeclarations,
   sha256,
   RELATION_WEB_STATE_PATH,
+  type DecisionComparisonStore,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessHold,
   type DocumentFreshnessPolicy,
@@ -94,6 +97,41 @@ function proposedLines(
   return keys;
 }
 
+/**
+ * Lines the decision comparison found (ADR-0930), without any an earlier candidate wrote. A line
+ * someone reverted is an answer to a judgment, so unlike a declared one it never comes back.
+ */
+function comparedLines(
+  root: string,
+  comparisons: DecisionComparisonStore | null | undefined,
+  web: NonNullable<ReturnType<typeof readRelationWebStore>>,
+  candidates: readonly DocumentFreshnessCandidateV1[],
+): Map<string, ReverseHeaderDeclaration[]> {
+  if (comparisons == null) return new Map();
+  const written = new Set(
+    candidates.flatMap((candidate) =>
+      (candidate.mechanical?.declarations ?? []).map((declaration) =>
+        declarationKey(candidate.documentPath, declaration),
+      ),
+    ),
+  );
+  const read = (path: string) => {
+    try {
+      return readFileSync(resolve(root, path), "utf8");
+    } catch {
+      // An unreadable record gets no line now; the pair stays listed as differing.
+      return null;
+    }
+  };
+  const found = comparedReverseHeaders({ store: comparisons, web, read });
+  return new Map(
+    [...found].map(([path, declarations]) => [
+      path,
+      declarations.filter((declaration) => !written.has(declarationKey(path, declaration))),
+    ]),
+  );
+}
+
 /** The committed bytes of a path, only when nobody holds an uncommitted edit of it. */
 async function settledBytes(root: string, path: string): Promise<Buffer | null> {
   const [working, committed] = await Promise.all([
@@ -124,6 +162,8 @@ export async function applyReverseHeaderEdits(input: {
   /** Preparation inside a convergence batch cannot commit, so it writes nothing. */
   effects?: "prepare" | "apply" | undefined;
   maximumDocuments?: number;
+  /** The comparison store, when the repository has one (ADR-0930). */
+  comparisons?: DecisionComparisonStore | null;
 }): Promise<{ appliedCount: number; remaining: boolean }> {
   const none = { appliedCount: 0, remaining: false };
   if (input.effects === "prepare") return none;
@@ -141,11 +181,9 @@ export async function applyReverseHeaderEdits(input: {
   const roots = delegation?.delegation.canonicalRoots ?? [];
   if (delegation === null || delegation.delegation.state !== "active" || roots.length === 0)
     return none;
-  const proposed = proposedLines(
-    await listFreshnessCandidates(root),
-    await listFreshnessHolds(root),
-    input.context.now(),
-  );
+  const candidates = await listFreshnessCandidates(root);
+  const compared = comparedLines(root, input.comparisons, web, candidates);
+  const proposed = proposedLines(candidates, await listFreshnessHolds(root), input.context.now());
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
   const oracle = filesystemDocumentFreshnessOracle(root);
   const limit = input.maximumDocuments ?? MAXIMUM_REVERSE_HEADER_DOCUMENTS_PER_CYCLE;
@@ -155,9 +193,11 @@ export async function applyReverseHeaderEdits(input: {
     left.path.localeCompare(right.path),
   )) {
     if (!pathWithinConvergenceRoots(document.path, roots)) continue;
-    const declarations = reverseHeaderDeclarations(web, document).filter(
+    const declared = reverseHeaderDeclarations(web, document).filter(
       (declaration) => !proposed.has(declarationKey(document.path, declaration)),
     );
+    const found = compared.get(document.path) ?? [];
+    const declarations = [...declared, ...found];
     if (declarations.length === 0) continue;
     if (attempts >= limit) return { appliedCount, remaining: true };
     // Uncommitted edits belong to whoever is editing; the record waits until they settle.
@@ -176,6 +216,7 @@ export async function applyReverseHeaderEdits(input: {
       source: new Uint8Array(source),
       declarations,
       declaringHashes,
+      compared: found.map((declaration) => declaration.by),
       documentOwnership: ownershipOf(document.path),
       policy: input.policy,
       oracle,

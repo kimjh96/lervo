@@ -55,7 +55,7 @@ export async function checkCapturedHeldReplacements(input: {
         runPrefix: "ruleconflict",
         turnEventPrefix: "kcfl",
         stage: KNOWLEDGE_RULE_CONFLICT_STAGE,
-        crossCheck: true,
+        purpose: "owner_rule_cross_check",
       },
       systemPrompt,
       catalogEntries: [],

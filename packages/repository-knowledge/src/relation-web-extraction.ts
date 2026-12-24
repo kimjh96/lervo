@@ -24,7 +24,7 @@ export function relationContentHash(content: string): string {
 }
 
 /** The ADR number of a document: its `# ADR-NNNN` title, or a `NNNN-` decision file name. */
-function documentAdr(path: string, content: string): string | null {
+export function documentAdr(path: string, content: string): string | null {
   const title = content
     .replace(/^\uFEFF/u, "")
     .split(/\r?\n/u, 80)
