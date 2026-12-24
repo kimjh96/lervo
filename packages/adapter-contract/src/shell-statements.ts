@@ -24,6 +24,14 @@ export type Words = {
    * expansion, as `$x` or a backtick not after `\`.
    */
   readonly expandedBodies?: readonly boolean[];
+  /** How many subshells the statement opens before its command; absent for none. */
+  readonly opened?: number;
+  /**
+   * For each subshell that closes in the statement, how many of its words come before the `)`:
+   * `(ls) > a` closes one after its first word. Absent for none. A `)` alone on its line belongs
+   * to the statement before it.
+   */
+  readonly closed?: readonly number[];
 };
 
 /** A statement as it is read, with whether each word holds a quote or a `\`. */
@@ -145,6 +153,16 @@ function startsExpansion(command: string, at: number): boolean {
 const LEADS_COMMAND = /^(?:!|time|-p|if|then|else|elif|do|while|until|\{|\(+)$/u;
 
 /**
+ * A statement's words from its command on, without the reserved words and the subshell `(`s before
+ * it: `(cd` and `then cd` both start with `cd`.
+ */
+export function shellWordsFromCommand(words: readonly string[]): string[] {
+  const first = words.findIndex((word) => !LEADS_COMMAND.test(word));
+  if (first === -1) return [];
+  return [words[first]!.replace(/^\(+/u, ""), ...words.slice(first + 1)];
+}
+
+/**
  * Whether a `(` after `words`, and after `word` when one has started, opens a subshell: in a
  * command's place, after nothing or only words that keep it, and with no word started but `(`s.
  * Anywhere else zsh reads it as a glob's group, whose `|` is a choice, not a pipe.
@@ -175,7 +193,8 @@ function opensArithmetic(command: string, at: number): boolean {
  * subshell open stays in its word, so a `case` branch's `rm)` names no command; inside a subshell
  * the reader cannot tell a branch's `)` from the subshell's. Inside double
  * quotes, `\\` keeps `$`, a backtick, `"`, or `\\` as written, and drops a line end, as the shell
- * does. Each statement records which words and bodies the shell may make other than written.
+ * does. Each statement records which words and bodies the shell may make other than written, and
+ * the subshells it opens and closes.
  */
 export function shellStatements(command: string): Words[] {
   const all: Scanned[] = [];
@@ -192,6 +211,9 @@ export function shellStatements(command: string): Words[] {
   let started = false;
   // The subshells opened and not yet closed: only their `)` ends a word.
   let subshells = 0;
+  // Those the current statement opens, and the word count at each it closes.
+  let opened = 0;
+  let closed: number[] = [];
   const endWord = () => {
     if (started) {
       words.push(word);
@@ -206,7 +228,22 @@ export function shellStatements(command: string): Words[] {
   };
   const endStatement = () => {
     endWord();
-    if (words.length > 0) all.push({ words, expanded, quoted });
+    const last = all.at(-1);
+    if (words.length > 0)
+      all.push({
+        words,
+        expanded,
+        quoted,
+        ...(opened === 0 ? {} : { opened }),
+        ...(closed.length === 0 ? {} : { closed }),
+      });
+    else if (closed.length > 0 && last !== undefined)
+      all[all.length - 1] = {
+        ...last,
+        closed: [...(last.closed ?? []), ...closed.map(() => last.words.length)],
+      };
+    opened = 0;
+    closed = [];
     words = [];
     expanded = [];
     quoted = [];
@@ -255,12 +292,13 @@ export function shellStatements(command: string): Words[] {
     else if (char === ")" && subshells > 0) {
       endWord();
       subshells -= 1;
+      closed.push(words.length);
     } else if (char === "\n") {
       endStatement();
-      const opened = hereDocuments(all.slice(lineStart));
-      if (opened.length > 0) {
-        const { bodies, next } = hereDocumentBodies(command, at, opened);
-        opened.forEach(({ statement, expands: bodyMayExpand }, index) => {
+      const documents = hereDocuments(all.slice(lineStart));
+      if (documents.length > 0) {
+        const { bodies, next } = hereDocumentBodies(command, at, documents);
+        documents.forEach(({ statement, expands: bodyMayExpand }, index) => {
           const opener = all[lineStart + statement]!;
           all[lineStart + statement] = {
             ...opener,
@@ -289,7 +327,10 @@ export function shellStatements(command: string): Words[] {
       if (char === "=" && !started && /^[^\s;&|<>=]$/u.test(following)) expands = true;
       word += char;
       // A `(` here is a subshell's, in a command's place, never a glob's group.
-      if (char === "(") subshells += 1;
+      if (char === "(") {
+        subshells += 1;
+        opened += 1;
+      }
       bare += char === "(" ? "_" : char;
       started = true;
     }

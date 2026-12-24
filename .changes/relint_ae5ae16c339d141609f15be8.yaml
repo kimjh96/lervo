@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ae5ae16c339d141609f15be8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "After a cd Lervo cannot read, and inside a subshell's own cd, a relative path is no longer taken for the working directory's file and refused as another agent's"

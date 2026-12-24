@@ -1,7 +1,7 @@
 // What a branch claim tells the agent (Lervo ADE coordination, "Branch claims"): a refusal names
 // the branch, the conversation that holds it with its title and ID, its agent and that agent's
 // session, then what to do next. A notice says that a check did not finish, or what Lervo found when it checked afterwards.
-import { MAX_CLAIM_REASON_CHARACTERS } from "@lervo/adapter-contract";
+import { type HostedBranchTarget, MAX_CLAIM_REASON_CHARACTERS } from "@lervo/adapter-contract";
 
 import type { ClaimHolder } from "./claim-contract.js";
 import { holderLabel } from "./claim-message.js";
@@ -148,13 +148,24 @@ export function droppedCommitsMessage(input: {
   );
 }
 
-/** The refusal of a push whose branch Lervo cannot read from the command. */
-export function unresolvedBranchMessage(operand: string): string {
+/** The refusal of a push or a detach whose branch Lervo cannot read from the command. */
+export function unresolvedBranchMessage(
+  operation: HostedBranchTarget["operation"],
+  operand: string,
+): string {
+  if (operation === "detach")
+    return bounded(
+      `Lervo stopped this command because it cannot tell which branch \`${operand}\` names ` +
+        `without running it: the shell expands it. Nothing was checked out. Run it again with the ` +
+        `start point written out, such as \`git switch --detach origin/<branch>\` or a commit, so ` +
+        `Lervo can check that no other conversation holds it.`,
+    );
   return bounded(
     `Lervo stopped this command because it cannot tell which branch \`${operand}\` writes ` +
-      `without running it: a shell expansion, a pattern, or every branch at once. Nothing was ` +
-      `pushed. Run it again with each branch written out, such as ` +
-      `\`git push origin HEAD:<branch>\`, so Lervo can check that no other conversation holds it.`,
+      `without running it: a shell expansion, a directory it cannot read, a pattern, or every ` +
+      `branch at once. Nothing was pushed. Run it again with each branch written out, such as ` +
+      `\`git push origin HEAD:<branch>\`, and any other directory as \`git -C /path push\`, so ` +
+      `Lervo can check that no other conversation holds it.`,
   );
 }
 
