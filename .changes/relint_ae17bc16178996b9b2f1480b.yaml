@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ae17bc16178996b9b2f1480b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep settled document suspicions settled when the store drops old sets, and count the open ones it loses"
