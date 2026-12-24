@@ -230,6 +230,23 @@ describe("what holds nothing", () => {
     expect(reason).toContain("git push origin HEAD:<branch>");
     expect(entriesOf(app.second.sessionId).at(-1)).toMatchObject({ code: "branch_unresolved" });
   });
+
+  it("refuses a push from a folder it cannot read, but not a detach, which writes no branch", async () => {
+    const commit = await git(app.second.worktree, "rev-parse", "HEAD");
+    const reason = denial(await bash(app.second, `cd ~/other && git push origin HEAD:mine`));
+    expect(reason).toContain("git -C /path push");
+    for (const start of [commit, "main", `origin/${logFormat}`])
+      expect(
+        denial(await bash(app.second, `cd ~/other && git checkout -q --detach ${start}`)),
+        start,
+      ).toBeNull();
+  });
+
+  it("asks for the start point of a detach it cannot read, never for a push", async () => {
+    const reason = denial(await bash(app.second, 'git switch --detach "$START"'));
+    expect(reason).toContain("git switch --detach origin/<branch>");
+    expect(reason).not.toContain("push");
+  });
 });
 
 describe("a push that would drop commits", () => {

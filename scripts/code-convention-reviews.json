@@ -179,9 +179,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/instruction-bridge.ts",
-      "contentHash": "sha256:6813a7ad57a8ef2f03a14448a8120dc1608414f0bf6bf3eec8a6d3c03c0e95a2",
+      "contentHash": "sha256:5a50a5aad6a1e31f24d8b6ae59722d65e1e0383a1439988a0fd41c8e3b19bfc0",
       "responsibility": "Provider instruction bridge lifecycle",
-      "rationale": "Registry binding, structural refresh, plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713). No independent policy, provider, or persistence concern is added.",
+      "rationale": "Plan creation, its wait on migration (ADR-0872), and exact-approved apply share one bridge lifecycle. The parts every plan is made of, the plan for a target Git ignores (ADR-0922), the profile, record shape, and rebinding (ADR-0912), target construction, and classification are separate modules. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713). No independent policy, provider, or persistence concern is added.",
       "disposition": "cohesive"
     },
     {

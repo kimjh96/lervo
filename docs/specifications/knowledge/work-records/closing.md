@@ -70,9 +70,9 @@ A worktree of Lervo's that nothing says whose it was stays, and so does one no l
 
 What tools can make again is bounded while conversations go on ([ADR-0888](../../../decisions/coordination/work-records/workspace-folders/0888-bound-what-tools-can-make-again-in-resting-places.md)). In all resting places of the host together, directories a tool marked as its own take at most 10 GiB. The mark is the one a closing looks for: a valid cache directory tag, or a `node_modules` its installer marked, with no other repository inside. Everything else Git ignores stays.
 
-A place is a worktree Lervo made, with the registered worktrees inside it. It rests when no process works in it and nothing used it for 6 hours. After a session ends, at most once in 6 hours, the resident core starts one pass as a low-priority process. Past the bound, the pass clears the place at rest longest first, and asks again right before whether it is in use. The owner's own checkouts are never looked at.
+A place is a worktree Lervo made, with the registered worktrees inside it. It rests when no process works in it and nothing used it for 6 hours. When a session ends, and when a place that was used too recently at the last pass can have rested, the resident core starts one pass as a low-priority process, at most once an hour. Past the bound, the pass clears the place at rest longest first, and asks again right before whether it is in use. The owner's own checkouts are never looked at.
 
-The core's log line `resting_output` holds the outcome: `before` and `after` in bytes, `cleared` and `failed` directories, places `inUse` and `recent`, and `unread` places and projects. `resting_output_failed` says a pass did not finish.
+The core's log line `resting_output` holds the outcome: `before` and `after` in bytes, `cleared` and `failed` directories, places `inUse` and `recent`, `unread` places and projects, and `restsAt`, the time the first `recent` place can have rested. `resting_output_failed` says a pass did not finish; the next starts an hour after that one began. `apps/cli/src/resting-output-passes.ts` owns when a pass starts, and `apps/cli/src/resting-output.ts` what it clears.
 
 ## Where work goes
 

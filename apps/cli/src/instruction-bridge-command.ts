@@ -22,6 +22,10 @@ import type { CrossCheckPlan } from "./plan-cross-check.js";
 import type { CliIo } from "./types.js";
 
 function formatBridgePlan(plan: KnowledgeInstructionBridgePlan): string {
+  if (plan.target.classification === "git_ignored")
+    return plan.status === "current"
+      ? `Git ignores ${plan.target.path}, so this repository keeps no Claude instruction bridge. Nothing was written.\n`
+      : `Git ignores ${plan.target.path}, so its Claude instruction bridge record cannot hold for another checkout. A plan to remove the record was created; ${plan.target.path} stays as it is.\nplan: ${plan.planId}\nrecord: ${plan.bridgeRecordPath}\nUse --apply ${plan.planId} to apply.\n`;
   if (plan.status === "current")
     return `The Claude instruction bridge matches the current profile.\nprofile: ${plan.profile.profileId}\ncanonical: ${plan.canonical.path} · ${plan.canonical.contentHash}\ntarget: ${plan.target.path} · ${plan.target.afterHash}\n`;
   if (plan.status === "ready")
@@ -127,6 +131,7 @@ export async function runInstructionBridge(input: {
               resultArtifactHash: null,
               createdCount: plan.operations.filter((item) => item.action === "create").length,
               updatedCount: plan.operations.filter((item) => item.action === "update").length,
+              deletedCount: plan.operations.filter((item) => item.action === "delete").length,
               unchangedCount: plan.operations.filter((item) => item.action === "unchanged").length,
               beforeRegistryDigest: plan.registryDigest,
               afterRegistryDigest: plan.afterRegistryDigest,
@@ -161,7 +166,10 @@ export async function runInstructionBridge(input: {
                 notice: {
                   effect: "instruction_bridge",
                   planId: plan.planId,
-                  reason: "refreshed the Claude instruction bridge binding",
+                  reason:
+                    plan.target.classification === "git_ignored"
+                      ? `removed the Claude instruction bridge record, because Git ignores ${plan.target.path}`
+                      : "refreshed the Claude instruction bridge binding",
                 },
                 apply,
               })
@@ -171,7 +179,7 @@ export async function runInstructionBridge(input: {
     io.stdout(
       input.json
         ? `${JSON.stringify(report === null ? receipt : { ...receipt, notice: report }, null, 2)}\n`
-        : `Applied the Claude instruction bridge and updated knowledge navigation.\nplan: ${receipt.planId}\nprofile: ${receipt.profileId}\ncanonical digest: ${receipt.canonicalPathDigest}\ntarget digest: ${receipt.targetPathDigest}\n${report === null ? "" : `${crossCheckedEffectLines(report).join("\n")}\n`}`,
+        : `${plan.target.classification === "git_ignored" ? "Removed the Claude instruction bridge record" : "Applied the Claude instruction bridge"} and updated knowledge navigation.\nplan: ${receipt.planId}\nprofile: ${receipt.profileId}\ncanonical digest: ${receipt.canonicalPathDigest}\ntarget digest: ${receipt.targetPathDigest}\n${report === null ? "" : `${crossCheckedEffectLines(report).join("\n")}\n`}`,
     );
   } finally {
     await storage.close();

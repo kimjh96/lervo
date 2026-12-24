@@ -45,12 +45,19 @@ interface GitCall {
   readonly subcommand: string;
   readonly arguments_: readonly string[];
   readonly directory: string;
-  /** False when a global option or a shell expansion hides which repository Git reads. */
+  /** False when an unread directory or a global option hides which repository Git reads. */
   readonly known: boolean;
 }
 
-/** The statement's subcommand after Git's global options, with `-C` applied to `directory`. */
-function gitCall(words: readonly string[], directory: string): GitCall | null {
+/**
+ * The statement's subcommand after Git's global options, with `-C` applied to `directory`. When
+ * the directory cannot be read, the call is not `known` and names `workingDirectory` instead.
+ */
+function gitCall(
+  words: readonly string[],
+  directory: string | null,
+  workingDirectory: string,
+): GitCall | null {
   let at = 1;
   let known = true;
   let current = directory;
@@ -59,8 +66,9 @@ function gitCall(words: readonly string[], directory: string): GitCall | null {
     if (word === "-C") {
       const value = words[at + 1];
       if (value === undefined) return null;
-      if (expands(value)) known = false;
-      else current = isAbsolute(value) ? resolve(value) : resolve(current, value);
+      if (expands(value)) current = null;
+      else if (isAbsolute(value)) current = resolve(value);
+      else if (current !== null) current = resolve(current, value);
       at += 2;
       continue;
     }
@@ -71,7 +79,12 @@ function gitCall(words: readonly string[], directory: string): GitCall | null {
   }
   const subcommand = words[at];
   if (subcommand === undefined) return null;
-  return { subcommand, arguments_: words.slice(at + 1), directory: current, known };
+  return {
+    subcommand,
+    arguments_: words.slice(at + 1),
+    directory: current ?? workingDirectory,
+    known: known && current !== null,
+  };
 }
 
 /** A push's options and positional words, or null when it pushes tags alone. */
@@ -154,8 +167,13 @@ function pushTargets(call: GitCall): HostedBranchTarget[] {
   });
 }
 
-/** The start point a detached switch or checkout moves to, or none for any other form. */
+/**
+ * The start point a detached switch or checkout moves to, or none for any other form. In a
+ * repository Lervo cannot tell it names none either: a detach writes no branch, and a push made
+ * from it is read as its own statement.
+ */
 function detachTargets(call: GitCall): HostedBranchTarget[] {
+  if (!call.known) return [];
   const positional: string[] = [];
   let detach = call.subcommand === "checkout";
   for (let at = 0; at < call.arguments_.length; at += 1) {
@@ -176,7 +194,7 @@ function detachTargets(call: GitCall): HostedBranchTarget[] {
       remote: null,
       source: start,
       destination: null,
-      resolvable: call.known && !expands(start),
+      resolvable: !expands(start),
       operand: start,
     },
   ];
@@ -185,14 +203,16 @@ function detachTargets(call: GitCall): HostedBranchTarget[] {
 /**
  * The branches a statement whose command is `git` pushes to or detaches onto: every `git push`
  * form, and `git switch --detach <start>` or `git checkout [--detach] <start>`. A checkout with
- * paths, or one that creates a branch, names none.
+ * paths, or one that creates a branch, names none. `directory` is where the statement runs, or null
+ * when an earlier `cd` left it unknown; a push there is not resolvable, and a detach names none.
  */
 export function gitBranchTargets(
   words: readonly string[],
-  directory: string,
+  directory: string | null,
+  workingDirectory: string,
 ): HostedBranchTarget[] {
   if (words[0] !== "git") return [];
-  const call = gitCall(words, directory);
+  const call = gitCall(words, directory, workingDirectory);
   if (call === null) return [];
   if (call.subcommand === "push") return pushTargets(call);
   if (call.subcommand === "switch" || call.subcommand === "checkout") return detachTargets(call);
