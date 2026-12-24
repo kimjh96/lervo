@@ -2,7 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-24
-Amends: [ADR-0809](0809-take-an-owner-rules-content-from-cited-canonical-document-sections.md) (a restated rule's candidate names the rule it restates), [ADR-0707](0707-store-an-owner-amendment-of-one-clause-backed-by-the-rule-it-amends.md) (a correction may replace a rule its text does not name), [ADR-0376](../../semantics/0376-install-reviewed-durable-instruction-intake.md) (the intake request may also name the rule it corrects), [ADR-0467](../0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (words kept beside a rule may support a correction of it after the queue has dropped them)
+Amends: [ADR-0809](0809-take-an-owner-rules-content-from-cited-canonical-document-sections.md) (a restated rule's candidate names the rule it restates), [ADR-0707](0707-store-an-owner-amendment-of-one-clause-backed-by-the-rule-it-amends.md) (a correction may replace a rule its text does not name), [ADR-0376](../../semantics/0376-install-reviewed-durable-instruction-intake.md) (the intake request may also name the rule it corrects), [ADR-0467](../0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (words kept beside a rule may support a correction of it after the queue has dropped them), [ADR-0545](0545-apply-owner-stated-rules-without-a-review-command.md) (a waiting correction whose rule is no longer in force is settled without a rule commit)
 Related: [durable-instruction intake](../../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md#correcting-a-rule-from-its-kept-words), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md#restating-a-diverged-rule)
 
 ## Context
