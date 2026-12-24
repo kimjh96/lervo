@@ -26,7 +26,7 @@ Revoking the policy was also a weak way back. It stopped renewal and seeding, bu
 5. **The scope is the documents Lervo already keeps.** `docs`, `README.md`, `AGENTS.md`, and `CLAUDE.md`, by the built-in `developer` role, with the repository's own verification suite or Lervo's default one. The provider a conversation starts with comes first, and the other one stays allowed.
 6. **Onboarding installs the host resident service where it is missing.** It uses the stage `lervo upgrade --apply` uses. A stopped, outdated, or conflicting service is reported and left to `lervo upgrade`, so another CLI build's `lervo init` never replaces a running service. A service manager has one domain per account, so a run with another home or another Lervo state directory installs nothing and reports `host_service_not_account_state`.
 7. **Revoking the policy stops upkeep on the host.** The policy is the host's consent, so without it the host resident serves no project, whatever its delegation says. The resident watches the policy file and stops at that change. `lervo upgrade` then treats normalization debt as having no automatic owner, and the doctor does not ask for a resident. Installing a policy starts upkeep again.
-8. **The start is told.** The run that adopts the policy prints how to stop it and records an effect notice, `start_knowledge_upkeep`, with the same command as its undo.
+8. **The start is told.** The run that adopts the policy prints how to stop it and records an effect notice, `start_knowledge_upkeep`, with the same command as its undo. A run can be cut between the policy write and that notice, so adoption first writes a private record beside the policy, `knowledge-continuity-start.<policy-id>.json`, and removes it once the start is told. While that policy is active and its record is there, the next onboarding or `lervo upgrade --apply` tells the start and its undo once, in the checkout whose command started it, or in its own when that one is gone. The policy file itself appears whole or not at all.
 9. **A failure is a finding.** Onboarding never fails the command around it. Each failure keeps its code in the result.
 
 `lervo project add` makes a new project's first commit after onboarding, so the commit holds the default verification suite that seeding writes.
@@ -36,7 +36,9 @@ Revoking the policy was also a weak way back. It stopped renewal and seeding, bu
 `lervo upgrade --apply` gives such a host the same default policy, in a `knowledge_upkeep` stage that runs before `host_service`.
 
 - It applies only when there is no policy file, at least one project is registered, and no registered checkout has a delegation in force. A delegation in force keeps decision 2: the next onboarding or reconciliation derives the policy from it. An expired delegation chooses nothing any more, so it does not hold the default back.
-- Every other case leaves the policy as it is, and the plan names the reason: `continuity_policy_active`, `continuity_policy_revoked`, `continuity_policy_invalid`, `continuity_policy_path_unavailable`, `delegation_supplies_policy`, `no_registered_project`, `no_project_to_start`, or `host_registry_unreadable`. None of them blocks the upgrade, because the other stages do not need the policy.
+- Every other case leaves the policy as it is, and the plan names the reason: `continuity_policy_active`, `continuity_policy_revoked`, `continuity_policy_invalid`, `continuity_policy_path_unavailable`, `delegation_supplies_policy`, `no_registered_project`, `registered_projects_unresolved`, `no_project_to_start`, or `host_registry_unreadable`. None of them blocks the upgrade, because the other stages do not need the policy.
+- A registered project whose folder is away cannot be looked into, so whether it holds a delegation is unknown. It does not hold the default back, because one deleted folder would then keep upkeep off for good. The plan names each such folder under the stage. When every registered folder is away, nothing starts and the reason is `registered_projects_unresolved`.
+- A policy in force whose start was never told is `safe_apply` with the reason `continuity_start_untold`. Apply then only tells the start and its undo; the policy stays as it is.
 - Apply looks again right before it writes, and never replaces a file that appeared since the plan. It then inspects the host service again, because the policy enrolls projects the plan did not count.
 - The receipt and the effect notice say that upkeep started and name the command that stops it.
 - The policy belongs to the host, so a repository on hold does not prevent the stage.
@@ -52,6 +54,7 @@ ADR-0709 says that a new project starts with no agents. It removed a developer t
 - An older host with registered projects and no policy gets one at its next `lervo upgrade --apply`, or when its next project is added.
 - A host whose only delegations are revoked or unreadable gets no policy from an upgrade: someone stopped upkeep there, or nobody can tell. Adding a project still brings it.
 - A delegation in force whose parent agent is gone supplies no policy either. Such a host waits until that delegation expires, and the next upgrade then adopts the default.
+- A project that was away during the adoption and holds a delegation keeps that delegation, but the host policy is then the default one and not one derived from it.
 - The notice of an upgrade's adoption is kept in the checkout the upgrade ran in, not in every registered project.
 - A clone that tracks a delegation whose parent agent is not on this host is not seeded again. It keeps the finding it had.
 
@@ -63,8 +66,8 @@ ADR-0709 says that a new project starts with no agents. It removed a developer t
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/default-continuity-policy.test.ts`: the default's limits, and a revoked or unreadable file that stays as it is.
+- `packages/repository-knowledge-runtime/test/default-continuity-policy.test.ts`: the default's limits, and a revoked or unreadable file that stays as it is, the start left to be told, and runs that race to adopt.
 - `apps/cli/test/knowledge-continuity-onboarding.test.ts`: a first project, the next one, a checkout with its own delegation, a revoked or invalid policy, a project the host cannot register, and a failing service.
-- `apps/cli/test/upgrade-knowledge-upkeep-stage.test.ts`: an upgrade that adopts the policy and then installs the service, also from a repository on hold; a revoked or invalid policy, a delegation in force, an expired or unreadable one, no project, and an unreadable registry.
+- `apps/cli/test/upgrade-knowledge-upkeep-stage.test.ts`: an upgrade that adopts the policy and then installs the service, also from a repository on hold; a revoked or invalid policy, a delegation in force, an expired or unreadable one, no project, and an unreadable registry; a start an earlier run was cut before telling, and a project whose folder is away.
 - `apps/cli/test/knowledge-host-service-onboarding.test.ts`: installs once, only reports a stopped service, and stays out of another home's or state's service manager.
 - In the installed product: a first project on a Mac account that never ran Lervo gets its first upkeep cycle without a command. This is not measured yet.

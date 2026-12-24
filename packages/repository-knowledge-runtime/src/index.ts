@@ -573,6 +573,7 @@ export {
   type ConvergenceContinuityPolicyReading,
 } from "./continuity-policy-store.js";
 export { adoptDefaultContinuityPolicy } from "./default-continuity-policy.js";
+export { readUntoldContinuityStart, settleContinuityStart } from "./continuity-policy-start.js";
 export {
   readConvergenceContinuityState,
   type ContinuityPeerSummary,

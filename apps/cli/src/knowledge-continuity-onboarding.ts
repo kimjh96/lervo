@@ -9,7 +9,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { errorCode } from "./command-error-output.js";
-import { adoptDefaultHostPolicy } from "./default-host-policy-adoption.js";
+import { adoptDefaultHostPolicy, tellHostUpkeepStart } from "./default-host-policy-adoption.js";
 import { activateLocalEventWriter } from "./event-writer-activation-stage.js";
 import { createKnowledgeConvergenceContinuity } from "./knowledge-convergence-ownership.js";
 import {
@@ -40,15 +40,19 @@ const policyState = (reading: Reading): "active" | "absent" | "revoked" | "inval
 /**
  * ADR-0939: a host without a policy file adopts the default one for its first project. A checkout
  * that already has a delegation keeps ADR-0469's path, which adopts that delegation's own scope.
+ * A start that an earlier run was cut before telling counts as adopted here, so this run tells it.
  */
 async function hostPolicy(
   root: string,
   path: string,
   current: Reading,
 ): Promise<KnowledgeContinuityOnboarding["policy"]> {
-  if (current.status !== "absent" || (await loadConvergenceDelegation(root)) !== null)
-    return policyState(current);
-  const { adopted, reading } = await adoptDefaultHostPolicy({ path, noticeRoot: root });
+  if (current.status !== "absent")
+    return (await tellHostUpkeepStart({ path, reading: current, commandRoot: root }))
+      ? "adopted"
+      : policyState(current);
+  if ((await loadConvergenceDelegation(root)) !== null) return "absent";
+  const { adopted, reading } = await adoptDefaultHostPolicy({ path, commandRoot: root });
   return adopted ? "adopted" : policyState(reading);
 }
 

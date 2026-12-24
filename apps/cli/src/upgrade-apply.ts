@@ -128,7 +128,10 @@ async function applyStoreStages(
   clock.lap("work_ledger_fold");
 }
 
-/** ADR-0939: adopts the default continuity policy on a host with projects and no policy file. */
+/**
+ * ADR-0939: adopts the default continuity policy on a host with projects and no policy file, or
+ * tells the start of one that an earlier run adopted and was cut before telling.
+ */
 async function applyKnowledgeUpkeep(
   approved: RepositoryUpgradePlan,
   confirmExclusion: (nextStage: UpgradeStageName) => Promise<void>,
@@ -144,7 +147,9 @@ async function applyKnowledgeUpkeep(
   receipt.notices.push({
     stage: "knowledge_upkeep",
     summary:
-      "Started background knowledge upkeep for every project on this host, which had projects and no knowledge policy.",
+      reason === "continuity_start_untold"
+        ? "An earlier run started background knowledge upkeep for every project on this host and stopped before it said so."
+        : "Started background knowledge upkeep for every project on this host, which had projects and no knowledge policy.",
     undo: `${UNDO_KNOWLEDGE_UPKEEP}.`,
   });
 }
