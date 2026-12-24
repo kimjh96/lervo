@@ -1,6 +1,6 @@
-// What the cleanup pull request writes (migration.md "Cleanup pull request" and "Prettier"): the
-// store authority in the repository policy for readers without a store, and the frozen list of
-// paths Prettier skips today. Pure text in and out; the Git adapter applies it.
+// The repository text the move and its readers share (migration.md "Cleanup pull request" and
+// "Prettier"): the store authority in the repository policy for readers without a store, and the
+// frozen list an earlier cleanup left in `.prettierignore`. Pure text in and out.
 import { posix } from "node:path";
 
 import { parse } from "yaml";
@@ -15,6 +15,8 @@ export const KNOWLEDGE_FROZEN_LIST_BEGIN = "# lervo:begin knowledge-format-froze
 const FROZEN_LIST_BEGIN_SCHEMA_1 = "# lervo:begin knowledge-format-frozen schema=1";
 export const KNOWLEDGE_FROZEN_LIST_END = "# lervo:end knowledge-format-frozen";
 const FROZEN_LIST_HASH = /^# (sha256:[a-f0-9]{64})$/u;
+/** What `.prettierignore` reads as a pattern inside a path, such as the `[lang]` of a route. */
+const IGNORE_PATTERN_CHARACTER = /[*?[\]\\]/gu;
 
 /** One listed path, with the content hash schema 2 recorded for it, or `null`. */
 export interface KnowledgeFrozenListEntry {
@@ -33,26 +35,6 @@ function repositoryPath(path: unknown): path is string {
 }
 
 /**
- * The paths Prettier skips today, as `lervoLifecycleOwnedFormatPaths` derives them: every document
- * the ownership registry does not mark `user`, and every output of a normalization record. Once
- * the records leave the repository, this list is what keeps those bytes untouched.
- */
-export function knowledgeFormatFrozenPaths(input: {
-  documentRecords: readonly { path: string; ownership: { mode: string } }[];
-  normalizationRecords: readonly string[];
-}): string[] {
-  const paths = new Set<string>();
-  for (const record of input.documentRecords)
-    if (record.ownership.mode !== "user" && repositoryPath(record.path)) paths.add(record.path);
-  for (const text of input.normalizationRecords) {
-    const record = parse(text) as { outputs?: { path?: unknown }[] } | null;
-    for (const output of record?.outputs ?? [])
-      if (repositoryPath(output?.path)) paths.add(output.path);
-  }
-  return [...paths].sort();
-}
-
-/**
  * The repository paths one normalization record names: its source and its outputs. Unparsable
  * text names none, so its record stands alone.
  */
@@ -66,6 +48,16 @@ export function normalizationRecordPaths(text: string): string[] {
   return [record?.sourcePath, ...(record?.outputs ?? []).map((output) => output?.path)].filter(
     repositoryPath,
   );
+}
+
+/** The ignore line that names exactly this path from the root. */
+function ignoreLineOf(path: string): string {
+  return `/${path.replace(IGNORE_PATTERN_CHARACTER, "\\$&")}`;
+}
+
+/** The path an ignore line names; a line written before paths were escaped reads as it is. */
+function pathOfIgnoreLine(line: string): string {
+  return line.replace(/^\//u, "").replace(/\\(.)/gu, "$1");
 }
 
 function blockBounds(lines: readonly string[]): { begin: number; end: number } | null {
@@ -89,7 +81,7 @@ export function knowledgeFrozenListEntries(
     const recorded = FROZEN_LIST_HASH.exec(line);
     if (recorded !== null) hash = recorded[1]!;
     else if (line !== "" && !line.startsWith("#")) {
-      entries.push({ path: line.replace(/^\//u, ""), contentHash: hash });
+      entries.push({ path: pathOfIgnoreLine(line), contentHash: hash });
       hash = null;
     } else hash = null;
   }
@@ -115,7 +107,7 @@ export function withKnowledgeFrozenList(
     ...entries.flatMap((entry) => {
       const { path, contentHash } =
         typeof entry === "string" ? { path: entry, contentHash: null } : entry;
-      return contentHash === null ? [`/${path}`] : [`# ${contentHash}`, `/${path}`];
+      return contentHash === null ? [ignoreLineOf(path)] : [`# ${contentHash}`, ignoreLineOf(path)];
     }),
     KNOWLEDGE_FROZEN_LIST_END,
   ];

@@ -18,7 +18,7 @@ const COMMANDS: Record<string, string> = {
   knowledge_store_view_stays_effect:
     "review the change in the repository: convergence changed a Lervo-managed file that stays in the repository and is no layout or bridge record",
   knowledge_store_view_path_unknown:
-    "report it to the Lervo maintainers: convergence wrote a .lervo path the migration inventory does not name, so harvest left it out",
+    "report it to the Lervo maintainers: convergence wrote a .lervo/knowledge path the migration inventory does not name, so harvest left it out",
   knowledge_store_view_item_too_large:
     "split the source document: the knowledge item convergence derived from it is over the store's 64 KiB bound",
   knowledge_store_view_path_unsupported:

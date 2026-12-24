@@ -1,9 +1,8 @@
 // pli_b0304b57: a plan read from the checkout's own base branch, which holds commits its remote
 // lacks, lands without a push. Its cleanup is a local commit of Lervo's, and so is its restore.
-// The commit changes only Lervo-managed bytes: the moved files, `policy.yaml`, and the Lervo block
-// of `.prettierignore`. A user-owned document that links to a moved file keeps its bytes; the
-// rewritten links wait in one proposal per document, which the owner applies or declines
-// (invariant 5).
+// The commit changes only Lervo-managed bytes: the moved files and `policy.yaml`. A user-owned
+// document that links to a moved file keeps its bytes; the rewritten links wait in one proposal per
+// document, which the owner applies or declines (invariant 5).
 import { execFile } from "node:child_process";
 import { chmod, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";

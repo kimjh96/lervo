@@ -8,8 +8,11 @@ export const FROZEN_LIST_BEGIN = "# lervo:begin knowledge-format-frozen schema=2
 const frozenBegins = [FROZEN_LIST_BEGIN, "# lervo:begin knowledge-format-frozen schema=1"];
 const frozenEnd = "# lervo:end knowledge-format-frozen";
 const frozenHash = /^# (sha256:[a-f0-9]{64})$/u;
-/** An ignore line that names one path from the root, not a pattern that can match others. */
-const literalLine = /^\/[^*?[\]!\\]*[^*?[\]!\\/\s]$/u;
+/**
+ * An ignore line that names one path from the root, not a pattern that can match others. A pattern
+ * character after a backslash stands for itself, as in the `\[lang\]` of a route's path.
+ */
+const literalLine = /^\/(?:[^*?[\]!\\]|\\.)*(?:[^*?[\]!\\/\s]|\\.)$/u;
 
 function blockOf(text) {
   const lines = text.split("\n");
@@ -35,7 +38,7 @@ function frozenLinesIn(text) {
   return listed;
 }
 
-const pathOf = (line) => line.replace(/^\//u, "");
+const pathOf = (line) => line.replace(/^\//u, "").replace(/\\(.)/gu, "$1");
 
 /**
  * The entries a `.prettierignore` text's frozen-list block lists, `{ path, contentHash }` with the
