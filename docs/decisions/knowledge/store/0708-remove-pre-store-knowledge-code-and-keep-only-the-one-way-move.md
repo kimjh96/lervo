@@ -28,8 +28,6 @@ The host knowledge worker serves only lervo, argo, and axli ([ADR-0706](../repos
 - Every reader and writer of owner rules has two branches, one for files and one for the store. Each change to delivery, intake, or the gates is made and tested twice.
 - `lervo knowledge store restore` puts a repository back under `repository` authority and writes owner-rule bytes into it. That contradicts ADR-0687's rule that owner rules live only in the store.
 
-We mapped each pre-store path, its callers, and whether the migration uses it. The map is below.
-
 ## Decision
 
 Remove the knowledge code that predates the store. Keep `lervo upgrade`'s move of a pre-store repository into the store, and make that move one-way. Lervo commits nothing to a repository on its own: what it would have committed becomes a store proposal.
@@ -58,9 +56,9 @@ flemo, shiflo, and plen move to the store before step 4. Their plans import no o
 
 - Delivery, session start, and `lervo knowledge rules` deliver no owner rules from its files. They say: "This repository's Lervo knowledge has not moved to the Lervo store yet. `lervo upgrade --apply --knowledge-store` moves it." Attention reports `knowledge_store_migration_pending`.
 - The capture queue works as it does today. An owner turn captured there gets one visible attention item per session: the turn is not kept as a rule until the repository moves. Nothing is written to the repository or the store.
-- Convergence runs no stage that writes knowledge there. Canonicalization, normalization, freshness, and back links wait, and their status names `knowledge_store_migration_pending`. Nothing is lost: each result is derived again after the move.
+- Convergence runs no stage that writes knowledge there. Each result is derived again after the move.
 
-Step 2 ships the attention item and the waiting stages, because they stop Lervo's commits there. The attention item shows where the repository delegated background knowledge work. The delivery notice and the capture rule wait for step 4, since rule files are read and written until then.
+Step 2 ships the attention item and the waiting stages; step 4 the rest.
 
 ### Reversibility
 
@@ -88,8 +86,8 @@ Each step is its own pull request with CLI release intent and Bora's review. The
 
 1. #1053 lands first. It keeps local `main` at `origin/main` and holds Lervo's effects on a base with commits of other origin.
 2. Lervo stops committing to the repository on its own (item 4). Background effects become store proposals, the tracked launcher becomes a contract-stable stub, and a hook refresh leaves any change in the working tree.
-   - **No commit and no proposal for the delegation** (2026-12-24). The resident no longer untracks `.lervo/knowledge/convergence-delegation.json`, and no proposal replaces that commit. `lervo init` already ignores the file, so only plen and axli-lab-1 still track it. A tracked delegation works as an ignored one does, and anyone may run `git rm --cached` on it. A proposal would ask people to act on a file that harms nothing. The loader still restores the file where an older Lervo's untracking commit is pulled.
-3. Publication removed, with `restoreOwnerRulesChangedWithoutWords` and its notices; #1053's local-base alignment moves to the resident cycle. It landed before step 2 at the owner's priority (2026-12-04); the last publications and what they carried are in [the removal map](../../../specifications/knowledge/knowledge-store/pre-store-removal.md). Meanwhile, Sena moves flemo, shiflo, and plen (#1089 lets their plans run).
+   - **The convergence delegation gets no commit and no proposal** (2026-12-24). It works tracked or ignored, so there is nothing to do.
+3. Publication removed, with `restoreOwnerRulesChangedWithoutWords` and its notices; #1053's local-base alignment moves to the resident cycle. It landed before step 2 at the owner's priority (2026-12-04); the removal map lists the last publications. Meanwhile, Sena moves flemo, shiflo, and plen (#1089 lets their plans run).
 4. Rule-file reading, the file writers, and the gates removed, and the pre-store notice added, once flemo, shiflo, and plen are at `store` authority.
 5. `lervo knowledge store restore` removed, after the backup check and the undo test on a copy have landed (#1088).
 
