@@ -13,6 +13,7 @@ import {
   inspectConfiguredDocumentNormalization,
   scanConfiguredRepositoryKnowledge,
   serializableTerminalIntegrationPlan,
+  type KnowledgeMaterializationReceipt,
 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
 import { lifecycleChangedPaths } from "@lervo/repository-knowledge-runtime";
@@ -54,6 +55,17 @@ import {
   structuralKnowledgeLintCodes,
   validateKnowledgeStage,
 } from "./knowledge-stage-lint.js";
+
+/** What an applied materialization reports, its undo included, as text or JSON. */
+function materializedOutput(
+  applied: Awaited<ReturnType<typeof applyGeneratedEffect<KnowledgeMaterializationReceipt>>>,
+  json: boolean,
+): string {
+  const { receipt, effect, undo } = applied;
+  return json
+    ? `${JSON.stringify({ ...receipt, notice: { effect, undo } }, null, 2)}\n`
+    : `Repository knowledge materialized. Created ${receipt.created.length}, updated ${receipt.updated.length}, unchanged ${receipt.unchanged.length}\nsource snapshot: ${receipt.sourceSnapshotId}\n${generatedEffectLine(applied)}\n`;
+}
 
 export async function runKnowledgeMigration(input: {
   args: string[];
@@ -366,12 +378,7 @@ export async function runKnowledgeMigration(input: {
     } finally {
       await storage.close();
     }
-    const { receipt, effect, undo } = applied;
-    io.stdout(
-      values.json
-        ? `${JSON.stringify({ ...receipt, notice: { effect, undo } }, null, 2)}\n`
-        : `Repository knowledge materialized. Created ${receipt.created.length}, updated ${receipt.updated.length}, unchanged ${receipt.unchanged.length}\nsource snapshot: ${receipt.sourceSnapshotId}\n${generatedEffectLine(applied)}\n`,
-    );
+    io.stdout(materializedOutput(applied, values.json === true));
     return 0;
   } catch (error) {
     writeCommandError(io, error, { json: values.json === true });

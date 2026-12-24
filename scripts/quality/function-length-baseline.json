@@ -10,7 +10,7 @@
     "apps/cli/src/deliberation-rounds.ts:executeDeliberationRounds": 192,
     "apps/cli/src/document-normalization-command.ts:runDocumentNormalizationCommand": 238,
     "apps/cli/src/knowledge-host-residents.ts:startHostKnowledgeResidents": 232,
-    "apps/cli/src/knowledge-migration-command.ts:runKnowledgeMigration": 322,
+    "apps/cli/src/knowledge-migration-command.ts:runKnowledgeMigration": 318,
     "apps/cli/src/managed-deliberation-resume.ts:resumeManagedDeliberationWithStorage": 224,
     "apps/cli/src/managed-deliberation-resume.ts:resumeManagedDeliberationWithStorage.work": 206,
     "apps/cli/src/managed-deliberation-runner.ts:ManagedDeliberationRunner.execute": 164,

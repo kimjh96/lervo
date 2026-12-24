@@ -33,6 +33,53 @@ function formatBridgePlan(plan: KnowledgeInstructionBridgePlan): string {
   return `Claude instruction bridge plan created.\nplan: ${plan.planId}\nprofile: ${plan.profile.profileId}\ncanonical: ${plan.canonical.path} · ${plan.canonical.contentHash}\ntarget: ${plan.target.action} ${plan.target.path} · ${plan.target.beforeHash ?? "absent"} → ${plan.target.afterHash}\nInstructions, bridge records, concepts, and navigation have not been changed. Apply with --apply ${plan.planId}; an independent cross-check reviews it first.\n`;
 }
 
+/** Applies the plan as the effect its status calls for, with the notice either kind ends in. */
+async function applyBridgeEffect<T>(input: {
+  repositoryRoot: string;
+  provider?: "codex" | "claude";
+  crossCheckPlan: CrossCheckPlan;
+  plan: KnowledgeInstructionBridgePlan;
+  apply(): Promise<T>;
+}): Promise<{ receipt: T; lines: string[]; notice: object }> {
+  const { repositoryRoot, plan, apply } = input;
+  const paths = lifecycleChangedPaths(plan);
+  if (plan.status === "review_required") {
+    const { receipt, report } = await applyCrossCheckedEffect({
+      crossCheckPlan: input.crossCheckPlan,
+      repositoryRoot,
+      ...(input.provider === undefined ? {} : { provider: input.provider }),
+      plan,
+      paths,
+      notice: {
+        effect: "instruction_bridge",
+        planId: plan.planId,
+        reason: "reconciled the Claude instruction bridge with AGENTS.md",
+      },
+      apply,
+    });
+    return { receipt, lines: crossCheckedEffectLines(report), notice: report };
+  }
+  // ADR-0708: a generated-only bridge refresh stays in the working tree as well.
+  const generated = await applyGeneratedEffect({
+    repositoryRoot,
+    paths,
+    notice: {
+      effect: "instruction_bridge",
+      planId: plan.planId,
+      reason:
+        plan.target.classification === "git_ignored"
+          ? `removed the Claude instruction bridge record, because Git ignores ${plan.target.path}`
+          : "refreshed the Claude instruction bridge binding",
+    },
+    apply,
+  });
+  return {
+    receipt: generated.receipt,
+    lines: [generatedEffectLine(generated)],
+    notice: { effect: generated.effect, undo: generated.undo },
+  };
+}
+
 /**
  * The Claude instruction bridge (ADR-0561). A plan that changes the user-visible bridge target is
  * cross-checked independently, applied, and committed as the undo point; a derived-only plan
@@ -142,44 +189,7 @@ export async function runInstructionBridge(input: {
           });
         },
       });
-    const paths = lifecycleChangedPaths(plan);
-    const { receipt, lines, notice } =
-      plan.status === "review_required"
-        ? await applyCrossCheckedEffect({
-            crossCheckPlan: input.crossCheckPlan,
-            repositoryRoot,
-            ...(input.provider === undefined ? {} : { provider: input.provider }),
-            plan,
-            paths,
-            notice: {
-              effect: "instruction_bridge",
-              planId: plan.planId,
-              reason: "reconciled the Claude instruction bridge with AGENTS.md",
-            },
-            apply,
-          }).then(({ receipt, report }) => ({
-            receipt,
-            lines: crossCheckedEffectLines(report),
-            notice: report,
-          }))
-        : // ADR-0708: a generated-only bridge refresh stays in the working tree as well.
-          await applyGeneratedEffect({
-            repositoryRoot,
-            paths,
-            notice: {
-              effect: "instruction_bridge",
-              planId: plan.planId,
-              reason:
-                plan.target.classification === "git_ignored"
-                  ? `removed the Claude instruction bridge record, because Git ignores ${plan.target.path}`
-                  : "refreshed the Claude instruction bridge binding",
-            },
-            apply,
-          }).then((generated) => ({
-            receipt: generated.receipt,
-            lines: [generatedEffectLine(generated)],
-            notice: { effect: generated.effect, undo: generated.undo },
-          }));
+    const { receipt, lines, notice } = await applyBridgeEffect({ ...input, plan, apply });
     io.stdout(
       input.json
         ? `${JSON.stringify({ ...receipt, notice }, null, 2)}\n`
