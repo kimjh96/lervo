@@ -23,17 +23,9 @@ describe("document freshness convergence gate (ADR-0463 with ADR-0465)", () => {
       expect(documentFreshnessMayRun({ state }), state).toBe(false);
   });
 
-  it("lands a store view write beside waiting work, and a commit only while parked", () => {
+  it("lands a store view write beside waiting work, never beside a stage in flight", () => {
     const states = ["idle", ...knowledgeConvergenceStates] as const;
-    const landing = (authority: "repository" | "store") =>
-      states.filter((state) => documentWriteMayLand(authority, { state }));
-    expect(landing("repository").toSorted()).toEqual([
-      "attention_required",
-      "current",
-      "idle",
-      "waiting_authority",
-    ]);
-    expect(landing("store")).toEqual(
+    expect(states.filter((state) => documentWriteMayLand({ state }))).toEqual(
       states.filter((state) => state !== "running" && state !== "recovery_required"),
     );
   });
