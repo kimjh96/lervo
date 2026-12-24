@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { chmod, lstat, mkdtemp, open, readFile, rename, rm } from "node:fs/promises";
+import { chmod, lstat, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 import { validateDocumentLayoutPermit, type DocumentLayoutPermit } from "@lervo/documents";
@@ -27,7 +27,7 @@ import {
 } from "./materialization-originals.js";
 import { materializationOwnerAlive } from "./materialization-owner.js";
 import { ensureSafeParent, pruneEmptyParents } from "./safe-parent-directories.js";
-import { disposeTransaction } from "./transaction-disposal.js";
+import { createPreparingFolder, disposeTransaction } from "./transaction-disposal.js";
 import type { KnowledgeFileOperation } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -370,7 +370,7 @@ async function applyOperationsUnderGate<T>(input: DurableApplyInput<T>): Promise
   await ensureSafeParent(root, transaction);
   let preparing: string | undefined;
   try {
-    preparing = await mkdtemp(resolve(transactionParent, ".materialization-preparing-"));
+    preparing = await createPreparingFolder(transactionParent);
     await chmod(preparing, 0o700);
     await replaceJournal(preparing, journal);
     for (let index = 0; index < changed.length; index += 1) {

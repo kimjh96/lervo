@@ -1,7 +1,6 @@
 import { readRepositoryHold } from "@lervo/repository-registry";
 import { fullCycleRetentionSlice } from "./full-cycle-retention-slice.js";
 import { checkoutBaseHold } from "./checkout-base-branch.js";
-import { keepConvergenceDelegationHostLocal } from "./delegation-tracking.js";
 import { runDecisionComparisonStep } from "./decision-comparison-step.js";
 import { runDocumentUpkeep } from "./document-upkeep.js";
 import { runPracticeLearningCycle } from "./practice-stage.js";
@@ -132,8 +131,8 @@ function observeTerminalSkillsUnlessUpgradeWaits(input: KnowledgeWorkerCycleInpu
 }
 
 /**
- * Every third cycle's freshness step before the other stages. Where an apply is a commit it only
- * observes and drafts, because a convergence batch may be open; in the store view it also applies.
+ * Every third cycle's freshness step before the other stages. It applies in the store view what it
+ * verified, unless a convergence stage is in flight.
  * `null`: this cycle's turn does not prepare.
  */
 async function prepareDocumentFreshness(
@@ -244,8 +243,6 @@ async function runKnowledgeWorkerCycle(
   const offBase = await checkoutBaseHold(root);
   if (offBase !== null)
     return { status: "busy", reason: `repository_${offBase}`, ownerTurns: await ownerTurnWork() };
-  // ADR-0610: an older repository still tracks its host-local delegation; untrack it once.
-  await keepConvergenceDelegationHostLocal(root).catch(() => undefined);
   // ADR-0660: under this host's retention turn, so the host-wide pace holds in full cycles too.
   await fullCycleRetentionSlice(input, liveWorkPending, signal, boundaries.at);
   const owner = input.owner === undefined ? null : await input.owner();

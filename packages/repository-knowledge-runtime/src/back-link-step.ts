@@ -14,28 +14,39 @@ import { FRESHNESS_EVENT_SCHEMA_VERSION } from "./freshness-events.js";
 import { documentWriteMayLand } from "./freshness-convergence-gate.js";
 import { applyReverseHeaderEdits } from "./freshness-reverse-headers.js";
 import { syncedKnowledgeStoreView } from "./knowledge-store-view-convergence.js";
-import { readKnowledgeOwnerWriteRoute } from "./knowledge-write-route.js";
+import {
+  KNOWLEDGE_STORE_MIGRATION_PENDING,
+  KNOWLEDGE_STORE_UNREADABLE,
+  readKnowledgeOwnerWriteRoute,
+} from "./knowledge-write-route.js";
 import { relationWebAtHead } from "./relation-web-at-head.js";
 
 /**
  * - `disabled`: the repository's freshness policy is off, and back links write through its apply path.
  * - `yielded`: a convergence stage is in flight, or the store view is not available to this writer.
- * - `unavailable`: this writer cannot record the candidate events, or the relation web could not
- *   be rebuilt (`relation_web_stale`).
+ * - `unavailable`: this writer cannot record the candidate events, the relation web could not be
+ *   rebuilt (`relation_web_stale`), the repository's knowledge has not moved to the store
+ *   (`knowledge_store_migration_pending`), or the store could not be read.
  * - `failed`: the step threw; `message` names why, and the next cycle tries again.
  */
 export type BackLinkStepResult =
   | { status: "disabled" | "yielded" }
-  | { status: "unavailable"; code: "event_schema_below_freshness" | "relation_web_stale" }
+  | {
+      status: "unavailable";
+      code:
+        | "event_schema_below_freshness"
+        | "relation_web_stale"
+        | typeof KNOWLEDGE_STORE_MIGRATION_PENDING
+        | typeof KNOWLEDGE_STORE_UNREADABLE;
+    }
   | { status: "failed"; message: string }
   | { status: "completed"; appliedCount: number; remaining: boolean };
 
 /**
- * Runs when the relation web equals `HEAD` and convergence is not running a stage. Under `store`
- * authority the lines apply in the knowledge store view without a commit, and harvest carries them
- * as proposals, so a queued or waiting stage does not keep them back. Under repository authority
- * each record is a commit that moves `HEAD`, so there the step keeps the freshness gate: it never
- * lands between an ADR-0465 batch-boundary commit and the stage that commit queued.
+ * Runs when the relation web equals `HEAD` and convergence is not running a stage. The lines apply
+ * in the knowledge store view without a commit, and harvest carries them as proposals, so a queued
+ * or waiting stage does not keep them back. A repository whose knowledge has not moved to the store
+ * gets none, because there each record would be a commit of Lervo's own (ADR-0708).
  */
 export async function runBackLinkStep(input: {
   storage: ProjectStorage;
@@ -47,9 +58,11 @@ export async function runBackLinkStep(input: {
     return { status: "unavailable", code: "event_schema_below_freshness" };
   const route = await readKnowledgeOwnerWriteRoute(storage.paths.repositoryRoot).catch(() => null);
   let target = storage;
-  const authority = route?.route === "store" ? "store" : "repository";
-  if (!documentWriteMayLand(authority, input.convergence)) return { status: "yielded" };
-  if (authority === "store") {
+  if (route === null) return { status: "unavailable", code: KNOWLEDGE_STORE_UNREADABLE };
+  if (route.route === "repository")
+    return { status: "unavailable", code: KNOWLEDGE_STORE_MIGRATION_PENDING };
+  if (!documentWriteMayLand(input.convergence)) return { status: "yielded" };
+  if (route.route !== "view") {
     const view = await syncedKnowledgeStoreView(storage, input.now);
     if (view === null) return { status: "yielded" };
     target = view.storage;

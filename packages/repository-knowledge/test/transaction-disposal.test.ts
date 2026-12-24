@@ -112,3 +112,16 @@ it("lets recovery and the next write go on after a clean-up cut at any step", as
   await write(`${steps + 1}\n`, "last\n");
   expect(await readdir(state())).toEqual([]);
 });
+
+it("removes the folder of a write killed while preparing with the next write", async () => {
+  for (const before of [2, 3, 4]) {
+    Object.assign(cut, { before, steps: 0, active: true });
+    await expect(write("0\n", "1\n")).rejects.toThrow();
+  }
+  Object.assign(cut, { before: Infinity, active: false });
+  const left = await readdir(state());
+  expect(left).toHaveLength(3);
+  expect(left.every((name) => name.startsWith(".materialization-preparing-"))).toBe(true);
+  await write("0\n", "1\n");
+  expect(await readdir(state())).toEqual([]);
+});

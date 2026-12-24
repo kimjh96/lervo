@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2f6548a43dc10cc15ea5e0ab"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A quote that is only part of a sentence the owner said is refused with owner_words_partial and the way to fix it, instead of being reported as never said."

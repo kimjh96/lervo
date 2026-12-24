@@ -150,8 +150,8 @@ export async function verifyConvergenceLifecycle(
           approval?.reviewerAgentId === authority.agent.agentId
         )
           throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
-        // ADR-0561 and ADR-0610: every effect applies only when it can land as its own commit on
-        // the base branch over clean user files.
+        // ADR-0561 and ADR-0708: in a convergence view an effect applies without a commit, unless
+        // the owner holds the repository; anywhere else the base-branch rule of ADR-0610 holds it.
         const hold = await knowledgeEffectPreflight(root, paths, { generated: approval === null });
         if (hold !== null)
           return waitForLifecycleEffect({ context, state, planId: plan.planId, hold });

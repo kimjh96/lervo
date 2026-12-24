@@ -9,7 +9,11 @@ import { join, relative } from "node:path";
 
 import { interfaceFiles } from "./interface-sources.mjs";
 import { interfaceModules, openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
-import { mainThreadOpacityViolations, opacityParts } from "./motion-registered-opacity.mjs";
+import {
+  mainThreadOpacityViolations,
+  opacityParts,
+  unlayeredBreathViolations,
+} from "./motion-registered-opacity.mjs";
 import {
   SHARED_MOTION,
   sharedKeyframeCopies,
@@ -357,6 +361,7 @@ export async function checkMotion(root) {
     violations.push(
       ...motionViolations(source, relative(root, path), parts),
       ...mainThreadOpacityViolations(source, relative(root, path), parts),
+      ...unlayeredBreathViolations(source, relative(root, path)),
       ...sharedKeyframeCopies(source, relative(root, path), shared),
     );
   const { sources, sourceOf } = await interfaceModules(root);

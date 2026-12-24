@@ -1934,7 +1934,7 @@ describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout 
     }
   });
 
-  it("waits on a store-authority checkout whose writer cannot store convergence results", async () => {
+  it("runs no convergence before the move, nor under a writer that cannot store its results", async () => {
     const root = await clone();
     const storage = await openProjectStorage(root);
     try {
@@ -1943,16 +1943,22 @@ describe("derived writers routed by knowledgeOwnerWriteRoute (ADR-0687, rollout 
         runs += 1;
         return { state: "idle" } as never;
       };
+      // ADR-0708: a repository that has not moved gets no stage, so Lervo commits nothing there.
       await runConvergenceByWriteRoute(storage, run);
-      expect(runs).toBe(1);
+      expect(runs).toBe(0);
       // Writer 20 can write the store but not convergence results, which take schema 21.
       await migrate(root);
       await runConvergenceByWriteRoute(storage, run);
-      expect(runs).toBe(1);
+      expect(runs).toBe(0);
     } finally {
       await storage.close();
     }
     const outstanding = { state: "retry_scheduled", reason: "x", outstanding: 2 } as never;
+    expect(convergenceWaitingStatus(outstanding, { route: "repository" })).toMatchObject({
+      state: "waiting_authority",
+      reason: "knowledge_store_migration_pending",
+      outstanding: 2,
+    });
     expect(convergenceWaitingStatus(outstanding, { route: "store" })).toMatchObject({
       state: "waiting_authority",
       reason: "knowledge_writer_upgrade_pending",

@@ -5,7 +5,12 @@ import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { listAgents } from "@lervo/agent-workforce";
-import { MAXIMUM_CAPTURED_AGENT_TURN_BYTES, ownerSaid, sha256 } from "@lervo/repository-knowledge";
+import {
+  MAXIMUM_CAPTURED_AGENT_TURN_BYTES,
+  ownerSaid,
+  ownerSaidOnlyPart,
+  sha256,
+} from "@lervo/repository-knowledge";
 
 import { countLongOwnerTurn } from "./instruction-capture-long-turns.js";
 
@@ -148,6 +153,36 @@ export async function findOwnerTurns(
     if (wanted.size === 0) return found;
   }
   return null;
+}
+
+export type OwnerQuoteRefusal = "owner_words_partial" | "owner_words_not_found";
+
+/**
+ * Why `findOwnerTurns` found no turns for these quotes: `owner_words_partial` when each quote it
+ * misses is only part of a sentence of a kept turn, so quoting the whole sentence is enough;
+ * `owner_words_not_found` when any of them is in no kept turn at all.
+ */
+export async function ownerQuoteRefusal(
+  root: string,
+  quotes: readonly string[],
+  now: Date,
+): Promise<OwnerQuoteRefusal> {
+  const missing = new Set(quotes);
+  if (missing.size === 0) return "owner_words_not_found";
+  const addressees = await teamAgentNames(root);
+  for (const name of (await names(root)).reverse()) {
+    if (expired(name, now)) break;
+    const turn = await readOwnerTurn(root, name);
+    if (turn === null) continue;
+    for (const quote of missing)
+      if (
+        ownerSaid(turn.turn, quote, addressees) ||
+        ownerSaidOnlyPart(turn.turn, quote, addressees)
+      )
+        missing.delete(quote);
+    if (missing.size === 0) return "owner_words_partial";
+  }
+  return "owner_words_not_found";
 }
 
 /**

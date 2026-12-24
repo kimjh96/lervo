@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_61f266b9a562878a8a5ff97b"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo's background knowledge work writes nothing in a repository whose knowledge has not moved to the Lervo store, and says that the move is pending, instead of committing to the checkout's branch"
