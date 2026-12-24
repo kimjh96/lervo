@@ -12,8 +12,18 @@ import { providerCliIdentityHash } from "./provider-cli-identity.js";
 import { providerCliExposedTools, providerCliRejectionReasons } from "@lervo/schemas";
 import { resolve } from "node:path";
 import type { ProviderCliProbeResult } from "@lervo/repository-knowledge-compiler";
-import type { BackgroundProvider, ProviderCliIdentity } from "./provider-cli-detection.js";
+import {
+  defaultProviderCliDetectionPorts,
+  executableRealPath,
+  type BackgroundProvider,
+  type ProviderCliIdentity,
+} from "./provider-cli-detection.js";
 import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.js";
+
+/** The host's provider CLI cache for one home; the owner's home when none is named. */
+export function providerCliCacheDirectory(home = defaultProviderCliDetectionPorts().home): string {
+  return resolve(home, ".lervo/state/provider-clis");
+}
 
 export interface ProviderCliCache {
   schemaVersion: 3;
@@ -132,6 +142,29 @@ export function retainedProviderCliCache(
 
 export function writeProviderCliCache(directory: string, cache: ProviderCliCache): Promise<void> {
   return writePrivateJsonFile(resolve(directory, "current.json"), cache);
+}
+
+/**
+ * Whether this host's admission has proved a CLI of `provider` that is still installed. It only
+ * reads what admission recorded, so asking starts no shell, no probe, and no provider call.
+ */
+export async function providerCliAdmittedHere(
+  provider: BackgroundProvider,
+  directory: string,
+): Promise<boolean> {
+  const cache = await readProviderCliCache(directory);
+  if (cache === null) return false;
+  const admitted = new Set(
+    cache.entries.filter((entry) => entry.result.admitted).map((entry) => entry.identityHash),
+  );
+  for (const identity of cache.identities)
+    if (
+      identity.provider === provider &&
+      admitted.has(identity.identityHash) &&
+      (await executableRealPath(identity.executable)) !== null
+    )
+      return true;
+  return false;
 }
 
 /** Optional owner override. No provider is installed or copied by Lervo. */
