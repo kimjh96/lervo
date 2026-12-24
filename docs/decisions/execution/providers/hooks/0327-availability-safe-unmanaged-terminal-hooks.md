@@ -3,7 +3,7 @@
 - Status: accepted
 - Decision date: 2026-09-01
 
-Amended by: [ADR-0531](0531-bound-terminal-hooks-and-retain-degraded-context.md)
+Amended by: [ADR-0531](0531-bound-terminal-hooks-and-retain-degraded-context.md), [ADR-0525](../../../knowledge/maintenance/0525-bootstrap-knowledge-in-a-fresh-clone.md) (the build of an unbuilt checkout)
 
 ## Context
 
