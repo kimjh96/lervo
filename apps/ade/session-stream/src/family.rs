@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 pub use carried::CarriedFamily;
 use commands::Commands;
-pub use leftovers::Left;
-use leftovers::is_daemon;
+pub use leftovers::{Left, Program, Why};
+use leftovers::{Told, is_daemon};
 pub(crate) use table::RUN;
 use table::{Mark, Process, Table, table};
 
@@ -109,13 +109,13 @@ pub struct Family {
     blind: bool,
     /// The table it was found in, which the first look of its end reuses.
     first: Option<Table>,
-    /// What finished commands left, and was told that its command ended, with when it was.
-    told: BTreeMap<u32, (String, Instant)>,
+    /// What finished commands left, and was told that its command ended.
+    told: BTreeMap<u32, Told>,
     /// What stays after its command, and was reported.
     stays: BTreeMap<u32, String>,
-    /// What may be a running command's, and was reported.
+    /// What something that still runs may have started, and was reported.
     unsure: BTreeMap<u32, String>,
-    /// Which command each kernel session came from.
+    /// Which child of the provider each kernel session came from.
     commands: Commands,
 }
 

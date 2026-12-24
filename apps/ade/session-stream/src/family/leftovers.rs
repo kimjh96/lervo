@@ -2,11 +2,14 @@
 //! like the end of the terminal it ran in: what is left is told with SIGHUP, which ends a program
 //! that did not choose to outlive it. A command runs in a kernel session that its shell leads, so
 //! what it left is what the provider's run started, what no parent ties to the provider any more,
-//! and what has no leader in its kernel session, unless that session is or may be a running
-//! command's. No program is told by its name.
+//! and what has no leader in its kernel session, unless something that still runs under the
+//! provider started that session, or may have. No program is told by its name; its name is only
+//! reported.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
 
 use super::commands::{Commands, Whose, reaches};
 use super::table::{Mark, Process, Table};
@@ -15,23 +18,55 @@ use super::{Root, background};
 /// How long a program that was told has to end before it is reported as staying.
 const PATIENCE: Duration = Duration::from_secs(5);
 
+/// Why a program was taken for what a finished command left.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Why {
+    /// A look saw its kernel session under this process of the provider's, which ended.
+    Command(u32),
+    /// No look saw where its kernel session came from, and nothing ran under the provider.
+    Alone,
+    /// Nobody can read it, and it shares its kernel session with one that counts.
+    Shared,
+    /// It was told by a program that kept no reason.
+    #[default]
+    Unrecorded,
+}
+
+/// A program by its process number, with the file name the system keeps of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Program {
+    pub pid: u32,
+    pub name: String,
+}
+
 /// What one look found that was not reported before.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Left {
-    /// How many programs ended after they were told.
-    pub ended: usize,
+    /// Programs that ended after they were told, each with why it was.
+    pub ended: Vec<(Program, Why)>,
     /// Programs that run on although they were told.
-    pub outlived: Vec<u32>,
+    pub outlived: Vec<Program>,
     /// Daemons: programs in a kernel session that something else leads. They were not told.
-    pub daemons: Vec<u32>,
-    /// Programs that may be a running command's. They are told once no such command runs.
-    pub unsure: Vec<u32>,
+    pub daemons: Vec<Program>,
+    /// Programs that something which still runs under the provider may have started. They are told
+    /// once nothing such runs.
+    pub unsure: Vec<Program>,
+}
+
+/// A program that was told that its command ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Told {
+    pub(super) started: String,
+    pub(super) at: Instant,
+    pub(super) name: String,
+    pub(super) why: Why,
 }
 
 /// What `leftovers` found in one table.
 #[derive(Default)]
 struct Found {
-    left: BTreeSet<u32>,
+    left: BTreeMap<u32, Why>,
     daemons: BTreeSet<u32>,
     unsure: BTreeSet<u32>,
 }
@@ -65,10 +100,11 @@ pub(super) fn is_daemon(table: &Table, provider: u32, pid: u32) -> bool {
     table.get(&pid).is_none_or(elsewhere) && !reaches(table, provider, pid)
 }
 
-/// What finished commands of `root` left, the daemons they started, and what may be a running
-/// command's. One nobody can read is theirs when an earlier look `seen` it, or when it shares its
-/// kernel session with one of them, and then it is sorted as that one is. The kernel session of the
-/// provider itself says nothing: the session host and the providers of its other sessions share it.
+/// What finished commands of `root` left, the daemons they started, and what something that still
+/// runs under it may have started. One nobody can read is theirs when an earlier look `seen` it, or
+/// when it shares its kernel session with one of them, and then it is sorted as that one is. The
+/// kernel session of the provider itself says nothing: the session host and the providers of its
+/// other sessions share it.
 fn leftovers(
     table: &Table,
     root: &Root,
@@ -95,8 +131,12 @@ fn leftovers(
         }
         match led(table, root.pid, process) {
             Led::Ended => match commands.whose(table, root.pid, process.session) {
-                Whose::Finished => {
-                    found.left.insert(*pid);
+                Whose::Finished(command) => {
+                    found.left.insert(*pid, Why::Command(command));
+                    left.extend(process.session);
+                }
+                Whose::Alone => {
+                    found.left.insert(*pid, Why::Alone);
                     left.extend(process.session);
                 }
                 Whose::Running => {}
@@ -118,11 +158,11 @@ fn leftovers(
         let shares = |ids: &BTreeSet<u32>| {
             of_a_command && process.session.is_some_and(|id| ids.contains(&id))
         };
-        if process.mark != Mark::Unreadable {
+        if process.mark != Mark::Unreadable || found.left.contains_key(&pid) {
             continue;
         }
         if shares(&left) {
-            found.left.insert(pid);
+            found.left.insert(pid, Why::Shared);
         } else if shares(&unsure) {
             found.unsure.insert(pid);
         }
@@ -132,8 +172,8 @@ fn leftovers(
 
 #[cfg(unix)]
 impl super::Family {
-    /// Notes which command of the running provider `root` each kernel session came from, while
-    /// those commands run. It tells and finds nothing, so what the session's end ends stays the
+    /// Notes which child of the running provider `root` each kernel session came from, while
+    /// those children run. It tells and finds nothing, so what the session's end ends stays the
     /// same. A blocking call.
     pub fn during_command(root: &Root, earlier: Option<Self>) -> Self {
         let mut family = Self::of(root, earlier);
@@ -177,40 +217,53 @@ impl super::Family {
         self.look(table);
         self.stays.retain(runs);
         self.unsure.retain(runs);
-        let told = self.told.len();
-        self.told.retain(|pid, (started, _)| runs(pid, started));
-        let mut found = Left {
-            ended: told - self.told.len(),
-            ..Left::default()
+        let named = |pid: u32| Program {
+            pid,
+            name: table[&pid].program.clone(),
         };
+        let mut found = Left::default();
+        self.told.retain(|pid, told| {
+            let still = runs(pid, &mut told.started);
+            if !still {
+                let name = std::mem::take(&mut told.name);
+                found.ended.push((Program { pid: *pid, name }, told.why));
+            }
+            still
+        });
         let mut tell = Vec::new();
-        for pid in sorted.left {
+        for (pid, why) in sorted.left {
             let started = &table[&pid].started;
             // The end of the session still knows one that only its kernel session gave away.
             self.members.insert(pid);
             self.seen.insert(pid, started.clone());
             if !self.told.contains_key(&pid) && !self.stays.contains_key(&pid) {
-                self.told.insert(pid, (started.clone(), now));
+                let told = Told {
+                    started: started.clone(),
+                    at: now,
+                    name: table[&pid].program.clone(),
+                    why,
+                };
+                self.told.insert(pid, told);
                 tell.push(pid);
             }
         }
         for pid in sorted.daemons {
             let started = table[&pid].started.clone();
             if self.stays.insert(pid, started).is_none() {
-                found.daemons.push(pid);
+                found.daemons.push(named(pid));
             }
         }
         for pid in sorted.unsure {
             let started = table[&pid].started.clone();
             if self.unsure.insert(pid, started).is_none() {
-                found.unsure.push(pid);
+                found.unsure.push(named(pid));
             }
         }
-        self.told.retain(|pid, (started, at)| {
-            let waits = now.duration_since(*at) < PATIENCE;
+        self.told.retain(|pid, told| {
+            let waits = now.duration_since(told.at) < PATIENCE;
             if !waits {
-                found.outlived.push(*pid);
-                self.stays.insert(*pid, started.clone());
+                found.outlived.push(named(*pid));
+                self.stays.insert(*pid, told.started.clone());
             }
             waits
         });

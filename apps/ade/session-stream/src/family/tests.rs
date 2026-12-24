@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use super::table::{Table, parse, read_environment};
-use super::{Family, Left, Root, alive, family};
+use super::{Family, Left, Program, Root, Why, alive, family};
 
 const TABLE: &str = "\
   10 1 10 Ss Wed Dec  2 20:00:00 2026
@@ -120,6 +120,10 @@ fn looked() -> Family {
     family
 }
 
+fn pids(programs: &[Program]) -> Vec<u32> {
+    programs.iter().map(|program| program.pid).collect()
+}
+
 fn root() -> Root {
     Root {
         pid: 20,
@@ -212,8 +216,8 @@ fn tells_only_what_a_finished_command_left_and_only_once() {
     // 53, which nobody can read, shares the kernel session of 51. A running command, even its
     // process without a parent, a daemon, Lervo's own, and another run's are not told.
     assert_eq!(tell, vec![51, 52, 53, 54]);
-    assert_eq!((found.ended, found.outlived), (0, vec![]));
-    assert_eq!(found.daemons, vec![60, 61]);
+    assert_eq!((found.ended, found.outlived), (vec![], vec![]));
+    assert_eq!(pids(&found.daemons), vec![60, 61]);
     let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
     assert_eq!((found, tell), (Left::default(), vec![]));
     // The running command's shell ends, and 23 stays behind it.
@@ -227,15 +231,28 @@ fn tells_only_what_a_finished_command_left_and_only_once() {
 fn reports_what_ended_and_what_outlived_its_command_once() {
     let mut family = looked();
     let told = Instant::now();
-    family.sort_left(&commands(), told, 10);
+    let mut named = commands();
+    named.get_mut(&51).unwrap().program = "node".to_owned();
+    family.sort_left(&named, told, 10);
     let mut later = commands();
     for pid in [51, 52, 53] {
         later.remove(&pid);
     }
     let (found, _) = family.sort_left(&later, told + Duration::from_secs(1), 10);
-    assert_eq!((found.ended, found.outlived), (3, vec![]));
+    // Each with its name, and with why it was told: nobody can read 52 and 53, which share its kernel session.
+    let ended = |pid, name: &str, why| {
+        let name = name.to_owned();
+        (Program { pid, name }, why)
+    };
+    let of_50 = Why::Command(50);
+    let all = [
+        ended(51, "node", of_50),
+        ended(52, "", Why::Shared),
+        ended(53, "", Why::Shared),
+    ];
+    assert_eq!((found.ended, found.outlived), (all.to_vec(), vec![]));
     let (found, tell) = family.sort_left(&later, told + Duration::from_secs(6), 10);
-    assert_eq!((found.ended, found.outlived), (0, vec![54]));
+    assert_eq!((found.ended, pids(&found.outlived)), (vec![], vec![54]));
     assert!(tell.is_empty());
     let (found, tell) = family.sort_left(&later, told + Duration::from_secs(7), 10);
     assert_eq!((found, tell), (Left::default(), vec![]));
@@ -264,7 +281,7 @@ fn holds_what_may_be_a_running_commands_until_that_ends() {
     // No look saw the kernel session 50 under a command, and the command 21 still runs.
     // Nobody can read 52 and 53, which share that session.
     assert!(tell.is_empty());
-    assert_eq!(found.unsure, vec![51, 52, 53, 54]);
+    assert_eq!(pids(&found.unsure), vec![51, 52, 53, 54]);
     let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
     assert_eq!((found, tell), (Left::default(), vec![]));
     let mut later = commands();
@@ -288,12 +305,56 @@ fn leaves_a_running_commands_server_whose_launcher_ended() {
     assert!(tell.contains(&51));
 }
 
+/// `table` with 90, a tool server of the provider's in the provider's own kernel session.
+fn beside_a_server(mut table: Table) -> Table {
+    let mut server = table[&20].clone();
+    server.parent = 20;
+    table.insert(90, server);
+    for command in [21, 22] {
+        table.remove(&command);
+    }
+    table
+}
+
+#[test]
+fn leaves_what_a_running_tool_server_started_through_a_launcher() {
+    // 50 is a launcher the server 90 started in a kernel session of its own.
+    let mut during = beside_a_server(before());
+    during.get_mut(&50).unwrap().parent = 90;
+    let mut family = Family::of(&root(), None);
+    family.commands.note(&during, 20);
+    let later = beside_a_server(commands());
+    let (found, tell) = family.sort_left(&later, Instant::now(), 10);
+    assert!(!tell.contains(&51) && !pids(&found.unsure).contains(&51));
+    // The server ends, and what it started has nothing left to serve.
+    let mut ended = later.clone();
+    ended.remove(&90);
+    let (_, tell) = family.sort_left(&ended, Instant::now(), 10);
+    assert!(tell.contains(&51));
+}
+
+#[test]
+fn holds_what_a_running_tool_server_may_have_started_unseen() {
+    let mut family = Family::of(&root(), None);
+    let (found, tell) = family.sort_left(&beside_a_server(commands()), Instant::now(), 10);
+    assert!(tell.is_empty());
+    assert_eq!(pids(&found.unsure), vec![23, 51, 52, 53, 54]);
+}
+
+#[test]
+fn ends_what_a_command_left_while_a_tool_server_runs() {
+    let mut family = Family::of(&root(), None);
+    family.commands.note(&beside_a_server(before()), 20);
+    let (_, tell) = family.sort_left(&beside_a_server(commands()), Instant::now(), 10);
+    assert_eq!(tell, vec![51, 52, 53, 54]);
+}
+
 #[test]
 fn ends_with_its_session_a_daemon_a_look_saw_under_the_provider() {
     let mut family = seen(&[(20, "20:01:00"), (60, "20:04:00")]);
     let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
     assert!(!tell.contains(&60), "a daemon is not told");
-    assert!(found.daemons.contains(&60));
+    assert!(pids(&found.daemons).contains(&60));
     assert!(alive(&commands(), &family.seen).contains(&60));
     let mut never = Family::of(&root(), None);
     never.sort_left(&commands(), Instant::now(), 10);
@@ -311,8 +372,25 @@ fn the_next_program_goes_on_from_what_the_last_one_found() {
     let (found, tell) = next.sort_left(&commands(), took_over, 10);
     assert_eq!((found, tell), (Left::default(), vec![]));
     let (found, _) = next.sort_left(&commands(), took_over + Duration::from_secs(6), 10);
-    assert_eq!(found.outlived, vec![51, 52, 53, 54]);
+    assert_eq!(pids(&found.outlived), vec![51, 52, 53, 54]);
     assert!(alive(&commands(), &next.seen).contains(&53));
+}
+
+#[test]
+fn the_next_program_goes_on_from_a_record_without_reasons() {
+    let mut last = looked();
+    last.sort_left(&commands(), Instant::now(), 10);
+    let mut record = serde_json::to_value(last.carry().unwrap()).unwrap();
+    record.as_object_mut().unwrap().remove("reasons").unwrap();
+    let mut next = Family::carried(&root(), serde_json::from_value(record).unwrap());
+    let mut later = commands();
+    later.remove(&51);
+    let (found, _) = next.sort_left(&later, Instant::now(), 10);
+    let nameless = Program {
+        pid: 51,
+        name: String::new(),
+    };
+    assert_eq!(found.ended, vec![(nameless, Why::Unrecorded)]);
 }
 
 #[test]
@@ -356,5 +434,5 @@ fn leaves_another_sessions_program_in_the_kernel_session_all_providers_share() {
     busy.insert(21, command);
     let mut family = Family::of(&root(), None);
     let (found, tell) = family.sort_left(&busy, Instant::now(), 10);
-    assert_eq!((found.unsure, tell), (vec![92], vec![]));
+    assert_eq!((pids(&found.unsure), tell), (vec![92], vec![]));
 }

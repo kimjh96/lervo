@@ -144,7 +144,7 @@ async fn frees_the_session_once_its_turn_finished() {
     assert!(!handle.is_gone(), "the provider still runs");
 }
 
-/// Starts the session `ses_1` of `launch`, whose first instruction is from `first`.
+/// Starts the session of `launch`, whose first instruction is from `first`.
 fn started<D: StreamDecoder>(
     directory: &Path,
     launch: &Launch,
@@ -176,7 +176,7 @@ fn recorded<D: StreamDecoder>(
         in_use: Vec::new(),
         diagnostics,
     };
-    let session = Identifier::try_from("ses_1").unwrap();
+    let session = Identifier::try_from(launch.session_id.as_str()).unwrap();
     let prepared = prepare(launch, session, 1, decoder, &place, None).unwrap();
     let (work, _delivered) = mpsc::unbounded_channel();
     let room = Room {

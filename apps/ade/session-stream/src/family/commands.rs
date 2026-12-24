@@ -1,7 +1,7 @@
-//! Which command of a provider each kernel session came from, as the looks saw it. A command's
-//! shell leads a kernel session, and a program the command started may lead another. Once the
-//! leader is gone, the process table no longer says whose the session was; only an earlier look
-//! does.
+//! Which child of a provider each kernel session came from, as the looks saw it: a command's shell,
+//! which leads one, or another program of the provider's, such as a tool server, which need not.
+//! What either started may lead one more. Once the leader is gone, the process table no longer
+//! says whose the session was; only an earlier look does.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -12,15 +12,18 @@ use super::table::{Process, Table};
 /// Whose a kernel session is that has no leader any more.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Whose {
-    /// Every command it could have come from ended.
-    Finished,
-    /// A command that still runs.
+    /// The children it was seen under ended; this is one of them.
+    Finished(u32),
+    /// No look saw where it came from, and no child of the provider runs.
+    Alone,
+    /// A child that still runs.
     Running,
-    /// No look saw where it came from, and a command runs that it may belong to.
+    /// No look saw where it came from, and a child runs that it may be of.
     Unknown,
 }
 
-/// The commands each kernel session was seen under, each known by its number and its start time.
+/// The provider's children each kernel session was seen under, each known by its number and its
+/// start time.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub(super) struct Commands {
@@ -46,27 +49,29 @@ fn line(table: &Table, provider: u32, pid: u32) -> Option<Vec<u32>> {
     None
 }
 
-/// The command of `provider` that `pid` runs in: of its line, the one nearest to the provider that
-/// leads a kernel session.
-fn command(table: &Table, provider: u32, pid: u32) -> Option<u32> {
-    let leads = |pid: &u32| table.get(pid).and_then(|process| process.session) == Some(*pid);
-    line(table, provider, pid)?.into_iter().rev().find(leads)
+/// The child of `provider` that `pid` came from: a command's shell, or another program of the
+/// provider's, such as a tool server.
+fn child(table: &Table, provider: u32, pid: u32) -> Option<u32> {
+    line(table, provider, pid)?.pop()
 }
 
 impl Commands {
-    /// Notes the command of each kernel session in `table`, and forgets the sessions that are over.
+    /// Notes the child each kernel session in `table` came from, and forgets the sessions that are
+    /// over. The provider's own says nothing: the session host and its other providers share it.
     pub(super) fn note(&mut self, table: &Table, provider: u32) {
         let running = || table.iter().filter(|(_, process)| !process.ended);
         let sessions: BTreeSet<u32> = running()
             .filter_map(|(_, process)| process.session)
             .collect();
         self.of.retain(|session, _| sessions.contains(session));
+        let own = table.get(&provider).and_then(|process| process.session);
         for (pid, process) in running() {
             if let Some(session) = process.session
-                && let Some(command) = command(table, provider, *pid)
+                && process.session != own
+                && let Some(child) = child(table, provider, *pid)
             {
-                let started = table[&command].started.clone();
-                self.of.entry(session).or_default().insert(command, started);
+                let started = table[&child].started.clone();
+                self.of.entry(session).or_default().insert(child, started);
             }
         }
     }
@@ -75,13 +80,11 @@ impl Commands {
     pub(super) fn whose(&self, table: &Table, provider: u32, session: Option<u32>) -> Whose {
         let runs = |process: &Process| !process.ended;
         let Some(seen) = session.and_then(|session| self.of.get(&session)) else {
-            let one_runs = table.iter().any(|(pid, process)| {
-                runs(process) && command(table, provider, *pid) == Some(*pid)
-            });
-            return if one_runs {
+            let mut children = table.values().filter(|process| process.parent == provider);
+            return if children.any(runs) {
                 Whose::Unknown
             } else {
-                Whose::Finished
+                Whose::Alone
             };
         };
         let same = |(pid, started): (&u32, &String)| {
@@ -90,9 +93,10 @@ impl Commands {
                 .is_some_and(|process| runs(process) && process.started == *started)
         };
         if seen.iter().any(same) {
-            Whose::Running
-        } else {
-            Whose::Finished
+            return Whose::Running;
         }
+        seen.keys()
+            .next()
+            .map_or(Whose::Alone, |child| Whose::Finished(*child))
     }
 }
