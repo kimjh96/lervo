@@ -1,5 +1,7 @@
 # Layout and Routing
 
+<!-- Probe for pli_692576103b97d3bb1e172864. Never merged. -->
+
 `.lervo/knowledge/document-layout.yaml` declares decision roots, leaf bounds, and semantic routes. Each route has an `id`, a `path`, a `priority`, and a prose `description` of its scope. [ADR-0476](../../../../decisions/knowledge/documents/0476-route-legacy-documents-semantically-and-never-migrate-application-content.md) defines how documents reach a route. Lervo never matches keywords or title terms against a document's name or heading to decide anything.
 
 ## Candidates
