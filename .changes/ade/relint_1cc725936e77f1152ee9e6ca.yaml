@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1cc725936e77f1152ee9e6ca"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Show a notice when Lervo kept an older save of a file, with the place it is kept"

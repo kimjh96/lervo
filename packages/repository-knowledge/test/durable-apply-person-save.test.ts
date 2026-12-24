@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   applyDurableKnowledgeOperations,
   authorizeCurrentRepositoryDocumentLayout,
+  listKeptSaves,
   recoverKnowledgeMaterialization,
   sha256,
   type KnowledgeMaterializationCheckpoint,
@@ -220,8 +221,17 @@ describe("a person's save after the write is recorded", () => {
     );
     expect(failure?.code).toBe("knowledge_finalization_failed");
     expect(await at(PAGE)).toBe("the newer save\n");
-    expect(await at(/at (\S+)\.$/u.exec(failure!.message)![1]!)).toBe(SAVED);
+    const keptAt = /at (\S+)\.$/u.exec(failure!.message)![1]!;
+    expect(await at(keptAt)).toBe(SAVED);
     await expectNoTransaction();
+    // The list still names it after another recovery and another write, when no error does.
+    await expect(apply([create(LAST)], "event_recorded", undefined, "interrupt")).rejects.toThrow();
+    await recover(true);
+    expect(await listKeptSaves(root)).toEqual([
+      { path: PAGE, keptAt, since: expect.any(String) as string },
+    ]);
+    await rm(resolve(root, keptAt));
+    expect(await listKeptSaves(root)).toEqual([]);
   });
 });
 

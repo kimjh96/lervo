@@ -70,7 +70,8 @@ export function taskCanonOf(
 }
 
 /**
- * Up to five documents that name a target come first: more targets first, then ranked order, then
+ * The documents the request names come first, in its order, all of them (ADR-0929). Documents that
+ * name a target fill up to five first places with them: more targets first, then ranked order, then
  * path. Every other document keeps its search rank, less the share its nearby weight takes off: a
  * directory that narrows by a fifth passes at most a fifth of the better matches, and the
  * narrowest passes them all. `hitOf` gives a document the search did not rank, or undefined when
@@ -81,21 +82,25 @@ export function rankWithTaskCanon(
   canon: TaskCanon,
   hitOf: (path: string) => KnowledgeQueryHit | undefined,
   limit: number,
+  requested: readonly string[] = [],
 ): KnowledgeQueryHit[] {
   const rankOf = new Map(ranked.map((hit, index) => [hit.path, index + 1] as const));
   const hits = new Map(ranked.map((hit) => [hit.path, hit] as const));
-  for (const { path } of [...canon.named, ...canon.nearby]) {
+  const canonPaths = [...canon.named, ...canon.nearby].map(({ path }) => path);
+  for (const path of [...requested, ...canonPaths]) {
     const hit = hits.get(path) ?? hitOf(path);
     if (hit !== undefined) hits.set(path, hit);
   }
   const searchRank = (path: string): number => rankOf.get(path) ?? ranked.length + 1;
   const bySearch = (left: string, right: string): number =>
     searchRank(left) - searchRank(right) || (left < right ? -1 : left > right ? 1 : 0);
-  const first = canon.named
-    .filter((document) => document.weight > 0 && hits.has(document.path))
+  const requestedFirst = requested.filter((path) => hits.has(path));
+  const governingFirst = canon.named
+    .filter(({ path, weight }) => weight > 0 && hits.has(path) && !requestedFirst.includes(path))
     .sort((left, right) => right.weight - left.weight || bySearch(left.path, right.path))
-    .slice(0, MAXIMUM_NAMED_FIRST)
+    .slice(0, Math.max(0, MAXIMUM_NAMED_FIRST - requestedFirst.length))
     .map((document) => document.path);
+  const first = [...requestedFirst, ...governingFirst];
   const nearbyWeight = new Map(canon.nearby.map(({ path, weight }) => [path, weight] as const));
   const position = (path: string): number => searchRank(path) * (1 - (nearbyWeight.get(path) ?? 0));
   const rest = [...hits.keys()]

@@ -16,6 +16,7 @@ export function ownerStep(
     {
       kind:
         | "git_index_lock_stale"
+        | "knowledge_save_kept"
         | "agent_memory_unattributed"
         | "workspace_worktree_foreign"
         | "cli_resident_stale"
@@ -38,6 +39,15 @@ export function ownerStep(
       consequence: "owner_host_file",
       waitingSince: null,
       recommendation: `Restore ${item.path} as a worktree of the repository, or move it away`,
+      inspectCommand: ATTENTION,
+    };
+  if (item.kind === "knowledge_save_kept")
+    return {
+      // Only the person knows which of their two texts they need.
+      actor: "owner",
+      consequence: "owner_repository_file",
+      waitingSince: item.since,
+      recommendation: `Compare ${item.path} with ${item.savedPath}, keep what you need, then delete the kept file`,
       inspectCommand: ATTENTION,
     };
   // ADR-0693: a hook cannot repair the host's launch records; only the owner can look at them.

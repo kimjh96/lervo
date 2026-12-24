@@ -102,12 +102,24 @@ function omittedEvidenceLines(omissions: readonly EvidenceOmission[]): string[] 
   });
 }
 
+const OMITTED_WORDS_SHOWN = 10;
+
+/** The words of the request the bounded search did not take: its code, how many, and which. */
+function omittedWordsLines(words: readonly string[]): string[] {
+  if (words.length === 0) return [];
+  const more = words.length - OMITTED_WORDS_SHOWN;
+  return [
+    `query_over_search_bound: ${words.length} ${words.length === 1 ? "word" : "words"} of this query ${words.length === 1 ? "was" : "were"} not searched, because one search is bounded: ${words.slice(0, OMITTED_WORDS_SHOWN).join(" ")}${more > 0 ? `, and ${more} more` : ""}. A current document that one file name in the query identifies is still listed first; ask about the rest in a shorter query.`,
+  ];
+}
+
 /** The lines a query that prepared its recommendations starts with: count, coverage, and hits. */
 export function knowledgeQueryResultLines(
   result: KnowledgeQueryResult,
   knowledgeBuild: "built" | "not_built",
   evidence: InteractiveKnowledgeEvidence,
   omittedPassages: readonly EvidenceOmission[],
+  omittedWords: readonly string[],
 ): string[] {
   return [
     knowledgeQueryHeadline(result.hits.length),
@@ -118,6 +130,7 @@ export function knowledgeQueryResultLines(
       : [
           `Find gap (repository scanner): ${result.retention.observedOnly.count} observed-only sources, ${result.retention.observedOnly.bytes} bytes (${result.retention.observedOnly.classes.join(", ")}) are hashed and change-tracked but not searched by symbol or section.`,
         ]),
+    ...omittedWordsLines(omittedWords),
     ...result.unsearchedDocuments.map(unsearchedDocumentsLine),
     ...result.unstoredPreparationCaches.map(unstoredPreparationCacheLine),
     ...omittedEvidenceLines(omittedPassages),

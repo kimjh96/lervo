@@ -362,6 +362,22 @@ export interface GitIndexLockStaleAttentionItemV1 extends OperatingAttentionItem
 }
 
 /**
+ * A person's save that Lervo kept beside a newer one: the file was saved twice while Lervo was
+ * writing it. Only the person knows which text they need, so the item stays until they delete the
+ * kept file. One item per kept file.
+ */
+export interface KnowledgeSaveKeptAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "knowledge_save_kept";
+  state: "action_required";
+  /** The kept file, relative to the repository root. */
+  path: string;
+  /** The file it was saved to, relative to the repository root. */
+  savedPath: string;
+  /** When Lervo kept it. */
+  since: string;
+}
+
+/**
  * A directory that stands where a hosted conversation's worktree was made, and that the
  * repository does not list as a worktree (Lervo ADE rooms, "A session's worktree"). Turns and
  * joins that need the worktree fail with `workspace_worktree_foreign` while it stands, and Lervo
@@ -501,6 +517,7 @@ export type OperatingAttentionItemV1 =
   | OwnerWordsDroppedAttentionItemV1
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
+  | KnowledgeSaveKeptAttentionItemV1
   | KnowledgeProposalAgedAttentionItemV1
   | KnowledgeProposalUncheckedAttentionItemV1
   | KnowledgeLinksProposedAttentionItemV1

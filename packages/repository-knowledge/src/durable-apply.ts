@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { chmod, lstat, mkdtemp, open, readFile, rename, rm } from "node:fs/promises";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 import { validateDocumentLayoutPermit, type DocumentLayoutPermit } from "@lervo/documents";
 import { syncDirectory } from "@lervo/filesystem-durability";
@@ -27,6 +27,7 @@ import {
 } from "./materialization-originals.js";
 import { materializationOwnerAlive } from "./materialization-owner.js";
 import { ensureSafeParent, pruneEmptyParents } from "./safe-parent-directories.js";
+import { disposeTransaction } from "./transaction-disposal.js";
 import type { KnowledgeFileOperation } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -154,12 +155,6 @@ async function assertBindings(
   }
 }
 
-async function cleanupTransaction(transaction: string): Promise<void> {
-  const parent = dirname(transaction);
-  await rm(transaction, { recursive: true });
-  await syncDirectory(parent);
-}
-
 /** Ends the transaction, and names every save that had no free place to go back to. */
 async function finishTransaction(
   root: string,
@@ -169,12 +164,12 @@ async function finishTransaction(
 ): Promise<void> {
   const settle = result === "committed" ? returnLateSaves : undoOperations;
   const kept = await settle(root, transaction, journal);
-  await cleanupTransaction(transaction);
+  await disposeTransaction(transaction);
   if (kept.length === 0) return;
   throw new RepositoryKnowledgeError(
     result === "committed" ? "knowledge_finalization_failed" : "knowledge_rollback_failed",
     `Two saves reached one file while Lervo was writing it. The file holds the newer one, and the other is kept: ${kept
-      .map(({ path, keptAt }) => `${path} at ${relative(root, keptAt)}`)
+      .map(({ path, keptAt }) => `${path} at ${keptAt}`)
       .join(", ")}.`,
   );
 }

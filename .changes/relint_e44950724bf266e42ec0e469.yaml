@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e44950724bf266e42ec0e469"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge queries list every document their text names first, however long the query is, and report the words one search leaves out."

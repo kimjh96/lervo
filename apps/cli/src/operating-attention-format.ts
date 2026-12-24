@@ -55,6 +55,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.reasonCode} · ${item.count} unfinished · since ${item.since}`,
   git_index_lock_stale: (item) =>
     `${item.path} · empty · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
+  knowledge_save_kept: (item) =>
+    `${item.savedPath} · older save at ${item.path} · since ${item.since}`,
   agent_memory_unattributed: (item) =>
     `${item.reason} · ${item.captures} not captured · ${item.deliveries} not delivered · from ${item.firstAt} · ${item.recoveredAt === null ? `latest ${item.since}` : `recovered ${item.recoveredAt}`}`,
   agent_memory_step_failed: (item) =>

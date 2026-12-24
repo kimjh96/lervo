@@ -65,6 +65,7 @@ const monospace = (chunks: ReactNode) => (
 /** Each problem's next step, by its code; a code this version lacks names the command that tells. */
 const steps: Readonly<Record<string, { id: string }>> = {
   git_index_lock_stale: { id: "connection.notice.attention.git_index_lock_stale.detail" },
+  knowledge_save_kept: { id: "connection.notice.attention.knowledge_save_kept.detail" },
   agent_memory_unattributed: { id: "connection.notice.attention.agent_memory_unattributed.detail" },
   launch_records_set_aside: { id: "connection.notice.attention.launch_records_set_aside.detail" },
   workspace_worktree_foreign: {
