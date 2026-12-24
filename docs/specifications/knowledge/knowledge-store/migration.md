@@ -75,7 +75,7 @@ A plan read from the checkout's own base branch, which its remote lacks, pushes 
 
 ## Running it
 
-The move has two halves ([ADR-0933](../../../decisions/knowledge/store/0933-keep-a-projects-knowledge-in-the-store-from-its-start.md)).
+The move has two halves ([ADR-0933](../../../decisions/knowledge/store/move/0933-keep-a-projects-knowledge-in-the-store-from-its-start.md)).
 
 - **The host half** is the plan, the backup, the import, `store` authority, and verify. It writes only this host's store. Lervo runs it by itself at `lervo init` with onboarding, when `lervo project add` adopts a folder that already has Lervo, and in the `knowledge_store` stage of a routine `lervo upgrade --apply`, which a host follower also runs. The stage comes after the event writer stage, because the store writes schema 20.
 - **The cleanup half** closes the publication pull requests and commits or proposes the removal of the moved files. Only `lervo upgrade --apply --knowledge-store` runs it, together with whatever is left of the host half. It refuses when the plan it showed is no longer the plan. Until it runs, the routine stage is `current` with `knowledge_store_cleanup_pending`; with the flag, an open cleanup pull request reads `knowledge_store_cleanup_proposed`.

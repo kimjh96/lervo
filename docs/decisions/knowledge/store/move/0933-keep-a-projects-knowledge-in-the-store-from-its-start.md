@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-24
-Amends: [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (who runs the move), [ADR-0708](0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) (a repository that has not moved, and when the way back is removed)
-Applies: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (cross-check, reversible effect, notice)
+Amends: [ADR-0687](../0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (who runs the move), [ADR-0708](../0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) (a repository that has not moved, and when the way back is removed)
+Applies: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (cross-check, reversible effect, notice)
 
 ## Context
 
