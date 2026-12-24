@@ -19,7 +19,6 @@ import { planDecisionTaxonomyRefresh } from "./decision-taxonomy-refresh.js";
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import type { DocumentRouteResolutionContext } from "./document-route-resolution.js";
 import { sha256 } from "./integrity.js";
-import { planPublicationIgnore } from "./projection-ignore.js";
 import { accountRepositoryLayoutCandidates } from "./repository-layout-accounting.js";
 import { assembleRepositoryLayoutPlan } from "./repository-layout-plan-assembly.js";
 import {
@@ -244,10 +243,6 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     referenceChanges,
     documentMoveCount: moves.length,
   });
-  const publicationIgnoreOperation = await planPublicationIgnore({
-    root,
-    publicationRoot: policy.publicationRoot,
-  });
   const {
     normalizationOwnershipOperations,
     normalizationOwnershipHeld,
@@ -284,7 +279,6 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     ...taxonomyUpgradeOperation,
     ...normalizationOwnershipOperations,
     ...structuralOperations,
-    ...(publicationIgnoreOperation === null ? [] : [publicationIgnoreOperation]),
     ...(managedAgentRouteOperation === null ? [] : [managedAgentRouteOperation]),
     ...referenceOperations,
     ...bridgeOperations,
@@ -315,7 +309,6 @@ export async function createRepositoryLayoutMigrationPlan(input: {
     managedAgentRouteOperation,
     taxonomyUpgradeOperation,
     normalizationOwnershipOperations,
-    publicationIgnoreOperation,
     heldRegistryItems: [
       ...heldConcepts.map(heldConceptPlanItem),
       ...machine.held,

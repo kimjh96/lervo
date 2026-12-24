@@ -130,7 +130,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:c8cf2224f4e0192ef6b36a682dcbb4c2115603874b406ae8448ba225ddd3a6b9",
+      "contentHash": "sha256:35718f90d3caee7c028674e0d6a77f683a80ec6cde209516a8fd731256e2c36d",
       "responsibility": "Deterministic structural knowledge compiler",
       "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers and document concept identity live in their own modules. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader stays partial-capable; private diagnostics live in scan-coverage.ts.",
       "disposition": "cohesive"

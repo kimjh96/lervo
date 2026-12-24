@@ -67,7 +67,7 @@ The migration makes merge damage recoverable for legacy layouts and removes new 
 - Generated agent guidance routes durable outcomes without a natural-language keyword table.
 - Repository layout, normalization, and document moves leave `.prettierignore` unchanged while the repository formatter wrapper consumes neutral ownership records.
 - Two independently refreshed branches merge without tracked projection conflicts; integration-head and clean-clone rebuilds lint current.
-- Upgrade preserves existing `.gitignore` bytes and writes the publication ignore rule inside the publication root (ADR-0927).
+- Upgrade preserves existing `.gitignore` bytes; each generation writes the publication ignore rule beside its pages (ADR-0927).
 - Typed canonicalization tests cover current, candidate, pending, promoted, rejected, and stale without request keyword maps.
 
 ## References

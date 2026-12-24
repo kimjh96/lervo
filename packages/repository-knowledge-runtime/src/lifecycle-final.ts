@@ -1,6 +1,7 @@
 import { scanCompleteConfiguredRepositoryKnowledge } from "@lervo/repository-knowledge";
 import { resolveConvergenceCandidates } from "./candidate-resolution.js";
-import { convergenceManagedKnowledgePath } from "./managed-knowledge-scope.js";
+import { lifecycleWriteScope } from "./convergence-write-scope.js";
+import { missingConvergencePaths } from "./lifecycle-plan-scope.js";
 import { convergenceOperationEffects } from "./effect-source-fence.js";
 import {
   classifyConvergenceAssets,
@@ -39,7 +40,6 @@ import { reviewLifecyclePlan } from "./lifecycle-plan-review.js";
 import { completeConvergenceStage, waitingConvergenceStage } from "./stage-receipt.js";
 import { recordConvergenceMaterialization } from "./materialization-event.js";
 import { verifyConvergenceEffect } from "./stage-verification.js";
-import { pathWithinConvergenceRoots } from "./delegation.js";
 import {
   applyLifecycleEffect,
   parkedForUserOwnedContent,
@@ -130,6 +130,7 @@ export async function verifyConvergenceLifecycle(
           })
         : null;
     if (parkedUserOwned !== null) return parkedUserOwned;
+    const writeScope = await lifecycleWriteScope({ repositoryRoot: root, plan, paths, reviewed });
     return withConvergenceAssignment({
       storage: context.storage,
       provider: context.provider,
@@ -137,19 +138,15 @@ export async function verifyConvergenceLifecycle(
       role: "writer",
       state,
       paths,
-      writeScope: reviewed ? "reviewed_plan" : "delegation_roots",
+      writeScope,
       assertLease,
       run: async (authority) => {
         if (
-          (!reviewed &&
-            paths.some(
-              (path) =>
-                !convergenceManagedKnowledgePath(path) &&
-                !pathWithinConvergenceRoots(path, [
-                  ...authority.delegation.canonicalRoots,
-                  ...authority.delegation.normalizationRoots,
-                ]),
-            )) ||
+          (writeScope === "delegation_roots" &&
+            missingConvergencePaths(paths, [
+              ...authority.delegation.canonicalRoots,
+              ...authority.delegation.normalizationRoots,
+            ]).length > 0) ||
           approval?.reviewerAgentId === authority.agent.agentId
         )
           throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");

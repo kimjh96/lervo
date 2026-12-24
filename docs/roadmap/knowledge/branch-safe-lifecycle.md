@@ -39,7 +39,7 @@ Make repository knowledge converge through ordinary branch and merge-queue workf
 ## Completion evidence
 
 - Structural compiler schema 2 stores bundles, concepts, inventory, source-unit summaries, impact, and the current manifest under `.lervo/state/knowledge/current/`; reviewed claims, relations, concepts, and semantic manifests remain in `.lervo/knowledge/`.
-- Initialization creates the rebuildable-publication ignore block only when `.gitignore` is absent. Migration and upgrade never change an existing file; they write the rule inside the publication root when nothing covers it yet (ADR-0927).
+- Initialization creates the rebuildable-publication ignore block only when `.gitignore` is absent. Migration and upgrade never change an existing file; each generation writes the rule beside its pages, in the publication root (ADR-0927).
 - `--integration-head` reports the prior inventory binding and changed, reused, and removed source counts. Upgrade uses the same strategy and an exact re-plan on apply.
 - A Git fixture independently refreshes two branches, merges both source commits without generated conflicts, rebuilds the integration head, and repeats from a clean clone without local state or publications.
 - Terminal preparation stores only bounded path/hash snapshots in ignored state. New declarations bind every changed noncanonical source exactly once to changed canonical bytes, a reviewable rationale, or proposed Markdown. Candidate bodies remain local state; events and attention projections receive no summary or draft body, prompt text, phrases, or keyword authority.

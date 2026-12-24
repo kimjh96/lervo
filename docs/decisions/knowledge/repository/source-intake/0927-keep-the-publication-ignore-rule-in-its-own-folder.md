@@ -13,34 +13,46 @@ Such a change is outside what background maintenance may write, so the lifecycle
 
 Git reads an ignore file in every folder. The rule does not need a file that belongs to the owner.
 
+The folder is the policy's `publicationRoot`. The owner may name any folder there, including one that also holds their own documents, such as `docs`. The last lifecycle stage accepted an unreviewed plan only inside the literal `docs/knowledge` and the delegated folders, so with any other folder it stopped with `knowledge_authority_unavailable`.
+
 ## Decision
 
-- The rule lives in `<publication root>/.gitignore`, inside the folder that holds only what Lervo generates (ADR-0524). It ignores everything in the folder except itself, so a commit carries it to every clone.
-- The layout plan creates the file only when Git would keep a new generated page there. It asks with `git check-ignore --no-index`, which answers for the rule alone. A page that an earlier version committed therefore does not hide a rule that is present.
-- When a rule of the repository's own already covers the pages, nothing is written. This holds for the block an earlier version put in the root `.gitignore`, which stays as it is.
-- An ignore file that is already in the folder is kept, whoever wrote it.
-- The file is Lervo's own output. A plan that only creates it is `ready`, needs no review, and becomes a commit that can be undone (ADR-0610).
-- Lervo no longer plans any change to an existing root `.gitignore`. Initialization still creates one with the block when the repository has none.
-- The scan leaves the file out of the knowledge sources, and lint does not report it as an unmanaged file.
+- `<publicationRoot>/.gitignore` is one more output of the structural compiler, written with the pages (`packages/repository-knowledge/src/projection-ignore.ts`). Its first line is `# lervo:generated publication-ignore-v1`. The other lines are the exact paths of this generation: itself and each page.
+- The file ignores itself, so Git never carries it. Each checkout builds it with the pages, as it already builds them (ADR-0525). There is no commit for it, so there is none to undo and none that a stopped process can leave out.
+- It lists paths, never a pattern for the whole folder. A document a person puts in the same folder stays visible to Git.
+- A file in that place whose first line is not Lervo's, or that is not a regular file, belongs to a person and is kept. The same first-line test as for a page decides this (`packages/repository-knowledge/src/structural-publication-ownership.ts`).
+- When the publication root is the repository root, no file is written, because that `.gitignore` is the repository's own.
+- Lervo no longer plans any change to an existing root `.gitignore`. Initialization still creates one with the block when the repository has none, and a block written earlier stays as it is.
+- An unreviewed lifecycle plan is allowed by whose files it writes. When every changed file is Lervo's own generated one, in the managed roots or under the publication root, the writer may apply exactly that plan (`packages/repository-knowledge-runtime/src/lifecycle-plan-scope.ts`, `packages/repository-knowledge-runtime/src/convergence-write-scope.ts`, used by `packages/repository-knowledge-runtime/src/lifecycle-final.ts` and `packages/repository-knowledge-runtime/src/workforce.ts`). The folder itself is granted to no agent.
+- The policy loader gives the publication root one spelling: `./docs/knowledge/` is read as `docs/knowledge` (`packages/repository-knowledge/src/policy.ts`). Claims and scopes compare paths as text, so two spellings of one folder made a writer's own page look outside its scope. Paths that an earlier generation recorded are read the same way.
 
 ### Alternatives
 
 - Let background maintenance add its block to the root `.gitignore`. Rejected: Lervo does not change a file the owner wrote without being asked.
 - Stop reporting the parked change. Rejected: the change would stay undone, and the generated pages would keep entering commits.
-- Write the rule to `.git/info/exclude`. Rejected: a clone would not have it.
+- Commit a `.gitignore` with `*` in the folder. Rejected after review: it hides a person's documents in a shared folder, returns after the owner removes it, and stays uncommitted when the process stops between the write and the commit.
+- Add the publication root to the managed roots. Rejected: with `docs` this would give background work authority over a person's documents.
+- Write the rule to `.git/info/exclude`. Rejected: that file belongs to the checkout's owner too, and linked worktrees share it.
 
 ## Failure and privacy
 
-No event or failure code is added. The plan reason `exclude_rebuildable_publications` is removed. If Git does not answer within its limit, planning fails and nothing is written. Outside a Git work tree, or when Git refuses the question, no file is planned.
+No event or failure code is added. The plan reason `exclude_rebuildable_publications` is removed. A plan that changes any file outside the rule above still stops with `knowledge_authority_unavailable`. If the ignore file cannot be read, planning fails and nothing is written.
 
 ## Consequences
 
+- Each repository gets one new generation, because the compiler has one more output.
 - A generated page that is already tracked stays tracked, and Lervo keeps committing its refreshes. Ignoring a path does not untrack it, and removing it from Git is a separate decision.
-- A repository that keeps its rule elsewhere pays one more `git check-ignore` for each layout plan. One with the new file pays one `lstat`.
+- An owner who wants Git to carry the pages adds them with `git add -f`, or keeps an ignore file of their own in the folder.
+- The file returns with the next build after someone deletes it, as a deleted page does. Neither becomes a commit.
+- Where a person's ignore file is kept, new pages stay visible to Git unless that file or another rule covers them.
+- A tracked page with uncommitted edits under a publication root other than `docs/knowledge` still counts as a person's change, so the effect waits for it.
 - A malformed Lervo block in the root `.gitignore` no longer fails planning, because Lervo does not read that file here.
 
 ## Verification
 
-- `packages/repository-knowledge/test/publication-ignore.test.ts`: an owner's file without the rule, a page committed earlier, a rule that is already there, an ignore file already in the folder, and a folder outside Git.
-- `packages/repository-knowledge-runtime/test/lifecycle-publication-ignore.test.ts`: lifecycle verification commits the file and does not park.
+- `packages/repository-knowledge/test/publication-ignore.test.ts`: four publication roots, a person's documents in the same folder, a page committed earlier, a person's ignore file, a link in its place, the repository root, and pages recorded under another spelling.
+- `packages/repository-knowledge-runtime/test/generated-publication-scope.test.ts`: which plans the last stage may apply without a review.
+- `packages/repository-knowledge-runtime/test/lifecycle-publication-ignore.test.ts`: the last stage with each root, after the owner removes the file, and after a pass that stopped between the write and the end.
+- `packages/repository-knowledge-runtime/test/lifecycle-publication-root.test.ts`: the whole worker, with its real assignment and claims, for a root outside the delegation.
+- `apps/cli/test/upgrade-command.test.ts`: the example of a user-owned change is now a document move that rewrites the README.
 - Installed result: unknown until a build with this change runs there. Then read whether that repository leaves `knowledge_sources_parked`.

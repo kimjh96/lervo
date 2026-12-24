@@ -42,7 +42,6 @@ export function assembleRepositoryLayoutPlan(input: {
   managedAgentRouteOperation: KnowledgeFileOperation | null;
   taxonomyUpgradeOperation: KnowledgeFileOperation[];
   normalizationOwnershipOperations: KnowledgeFileOperation[];
-  publicationIgnoreOperation: KnowledgeFileOperation | null;
   heldRegistryItems: RepositoryLayoutHeldRegistryItem[];
   blockers: RepositoryLayoutMigrationPlan["blockers"];
   operations: RepositoryLayoutMigrationPlan["operations"];
@@ -62,8 +61,7 @@ export function assembleRepositoryLayoutPlan(input: {
         : machineMoves.length > 0 ||
             input.managedAgentRouteOperation !== null ||
             input.taxonomyUpgradeOperation.length > 0 ||
-            input.normalizationOwnershipOperations.length > 0 ||
-            input.publicationIgnoreOperation !== null
+            input.normalizationOwnershipOperations.length > 0
           ? "ready"
           : "current";
   const materials = {

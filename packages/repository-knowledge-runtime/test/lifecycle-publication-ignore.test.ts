@@ -1,17 +1,17 @@
 import { execFile } from "node:child_process";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import {
-  applyRepositoryLayoutMigrationPlan,
-  createRepositoryLayoutMigrationPlan,
-} from "@lervo/repository-knowledge";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { discoverConvergenceBaseline } from "../src/baseline.js";
+import { convergenceDelegationPlanHash, type ConvergenceDelegation } from "../src/delegation.js";
+import { verifyConvergenceLifecycle } from "../src/lifecycle-final.js";
+import { nextLifecyclePlan } from "../src/lifecycle-next-plan.js";
 import { prepareConvergenceLifecycle } from "../src/lifecycle-prefix.js";
 import { fixture } from "./fixture.js";
+import { settleReviewedPlans } from "./settled-repository-fixture.js";
 import { obligationInput, seamContext, workforceSeam } from "./stage-seam-fixture.js";
 
 vi.mock(
@@ -19,8 +19,10 @@ vi.mock(
   async () => (await import("./stage-seam-fixture.js")).workforceSeam.module,
 );
 
+type Fixture = Awaited<ReturnType<typeof fixture>>;
+const OWNER_RULES = "node_modules/\n";
 const execute = promisify(execFile);
-const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
+const fixtures: Fixture[] = [];
 afterEach(async () => {
   workforceSeam.reset();
   for (const f of fixtures.splice(0)) {
@@ -34,43 +36,111 @@ async function git(root: string, ...args: string[]): Promise<string> {
   return (await execute("git", ["-C", root, ...identity, ...args])).stdout;
 }
 
-// ADR-0927: the owner's .gitignore says nothing about the generated pages.
-it("commits its own ignore file instead of parking a change to the owner's", async () => {
+/** A repository whose routes and bridge are settled, so that only the pages are left to write. */
+async function repository(publicationRoot: string, delegated?: string): Promise<Fixture> {
   const f = await fixture(true);
   fixtures.push(f);
-  workforceSeam.delegation = f.delegation;
-  // Settle the routes first, so that the ignore rule is all that is left to plan.
-  const routes = await createRepositoryLayoutMigrationPlan({ repositoryRoot: f.root });
-  await applyRepositoryLayoutMigrationPlan({
-    plan: routes,
-    itemBindings: routes.userUpdates.map(({ operationId, approvalHash }) => ({
-      operationId,
-      approvalHash,
-    })),
-    now: new Date(),
-    recordApplied: () => undefined,
-  });
-  const ownRules = "node_modules/\n";
-  await writeFile(resolve(f.root, ".gitignore"), ownRules);
+  const policyPath = resolve(f.root, ".lervo/knowledge/policy.yaml");
+  const policy = JSON.parse(await readFile(policyPath, "utf8")) as object;
+  await writeFile(policyPath, JSON.stringify({ ...policy, publicationRoot }));
+  let delegation = f.delegation!;
+  if (delegated !== undefined) {
+    const { review, ...plan } = delegation;
+    const roots = [delegated, "AGENTS.md", "CLAUDE.md"];
+    const next: Omit<ConvergenceDelegation, "review"> = {
+      ...plan,
+      canonicalRoots: roots,
+      normalizationRoots: roots,
+    };
+    delegation = { ...next, review: { ...review, planHash: convergenceDelegationPlanHash(next) } };
+    await writeFile(
+      resolve(f.root, ".lervo/knowledge/convergence-delegation.json"),
+      JSON.stringify(delegation),
+    );
+  }
+  workforceSeam.delegation = delegation;
+  await settleReviewedPlans(f.root, publicationRoot);
+  await writeFile(resolve(f.root, ".gitignore"), OWNER_RULES);
   await git(f.root, "add", "-A");
-  await git(f.root, "commit", "-m", "keep the owner's own rules only");
+  await git(f.root, "commit", "-m", "settle everything but the pages");
+  return f;
+}
 
-  const state = obligationInput(
-    "kconv_publication_ignore",
-    await discoverConvergenceBaseline(f.root, f.events, f.artifacts),
-  );
-  expect(
-    await prepareConvergenceLifecycle(seamContext(f.storage), state, () => undefined),
-  ).toMatchObject({ failureCode: null });
+let passes = 0;
+/** One whole pass: the first stage, then the last stage until it has nothing left to write. */
+async function pass(f: Fixture): Promise<void> {
+  const context = seamContext(f.storage);
+  passes += 1;
+  const state = async () =>
+    obligationInput(
+      `kconv_publication_ignore_${passes}`,
+      await discoverConvergenceBaseline(f.root, f.events, f.artifacts),
+    );
+  const prefix = await prepareConvergenceLifecycle(context, await state(), () => undefined);
+  if (prefix !== null) expect(prefix).toMatchObject({ failureCode: null });
+  while ((await nextLifecyclePlan(context, await state())) !== null)
+    expect(await verifyConvergenceLifecycle(context, await state(), () => undefined)).toMatchObject(
+      {
+        failureCode: null,
+        nextStage: "lifecycle_verification",
+      },
+    );
+}
 
-  expect(await readFile(resolve(f.root, ".gitignore"), "utf8")).toBe(ownRules);
-  expect(
-    (await git(f.root, "log", "--format=%s", "--", "docs/knowledge/.gitignore")).trim(),
-  ).not.toBe("");
-  expect(
-    (await git(f.root, "log", "--format=%H", "--", ".gitignore")).trim().split("\n"),
-  ).toHaveLength(2);
-  expect(await git(f.root, "log", "--format=%B")).toContain(
-    "refreshed the files of the document layout that Lervo owns",
+const committedUnder = async (root: string, folder: string) =>
+  (await git(root, "log", "--author=Lervo Knowledge", "--name-only", "--format=", "--", folder))
+    .split("\n")
+    .filter((path) => path.length > 0);
+
+// ADR-0927: the policy may put the pages anywhere, also among the owner's documents.
+it.each([
+  ["docs/knowledge", undefined],
+  ["./docs/knowledge/", undefined],
+  ["generated/kb", undefined],
+  ["docs", undefined],
+  ["docs", "docs"],
+])("writes the pages of %s (delegated: %s) without committing them", async (folder, delegated) => {
+  const f = await repository(folder, delegated);
+  await pass(f);
+
+  expect(await readFile(resolve(f.root, folder, "index.md"), "utf8")).toContain("lervo:generated");
+  expect(await readFile(resolve(f.root, ".gitignore"), "utf8")).toBe(OWNER_RULES);
+  expect(await committedUnder(f.root, folder)).toEqual([]);
+  expect(await git(f.root, "status", "--porcelain", "-uall", "--", folder)).toBe("");
+
+  await writeFile(resolve(f.root, folder, "owner-note.md"), "# A person's note\n");
+  expect(await git(f.root, "status", "--porcelain", "-uall")).toContain("owner-note.md");
+});
+
+it("commits nothing again after the owner removes the ignore file", async () => {
+  const f = await repository("docs/knowledge");
+  await pass(f);
+  const head = await git(f.root, "rev-parse", "HEAD");
+  await rm(resolve(f.root, "docs/knowledge/.gitignore"));
+
+  await pass(f);
+  expect(await git(f.root, "rev-parse", "HEAD")).toBe(head);
+  expect(await git(f.root, "status", "--porcelain", "-uall")).toBe("");
+});
+
+it("finishes a pass that was killed after it wrote the ignore file", async () => {
+  const f = await repository("docs/knowledge");
+  const plan = await nextLifecyclePlan(
+    seamContext(f.storage),
+    obligationInput(
+      "kconv_publication_ignore_killed",
+      await discoverConvergenceBaseline(f.root, f.events, f.artifacts),
+    ),
   );
+  // Files are put in place in path order, so the ignore file is there before any page is.
+  const written = plan!.operations.find(({ path }) => path === "docs/knowledge/.gitignore")!;
+  await mkdir(resolve(f.root, "docs/knowledge"), { recursive: true });
+  await writeFile(resolve(f.root, written.path), written.content!);
+  expect(await git(f.root, "status", "--porcelain", "-uall")).toBe("");
+
+  await pass(f);
+  expect(await readFile(resolve(f.root, "docs/knowledge/index.md"), "utf8")).toContain(
+    "lervo:generated",
+  );
+  expect(await git(f.root, "status", "--porcelain", "-uall")).toBe("");
 });

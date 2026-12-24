@@ -1,7 +1,6 @@
 import { lstat, readdir } from "node:fs/promises";
 import { posix, resolve } from "node:path";
 
-import { publicationIgnorePath } from "./projection-ignore.js";
 import type { KnowledgeLintIssue } from "./types.js";
 
 const MAXIMUM_REPORTED_FILES = 32;
@@ -10,8 +9,7 @@ const MAXIMUM_VISITED_ENTRIES = 20_000;
 /**
  * Reports files under the Git-ignored publication root that no recorded generation produced.
  * Such a file is outside version control and outside every generator's replacement rule, so it
- * survives refreshes but disappears from any other clone and from a rebuild. The root's own ignore
- * file is the one Git keeps there (ADR-0927).
+ * survives refreshes but disappears from any other clone and from a rebuild.
  */
 export async function lintPublicationRootResidents(input: {
   root: string;
@@ -20,7 +18,6 @@ export async function lintPublicationRootResidents(input: {
   issues: KnowledgeLintIssue[];
 }): Promise<void> {
   const publicationRoot = input.publicationRoot.replace(/^\.\//u, "").replace(/\/+$/u, "");
-  const ignoreFile = publicationIgnorePath(publicationRoot);
   const pending = [publicationRoot];
   let visited = 0;
   let reported = 0;
@@ -48,7 +45,7 @@ export async function lintPublicationRootResidents(input: {
         pending.push(path);
         continue;
       }
-      if (input.generatedPaths.has(path) || path === ignoreFile) continue;
+      if (input.generatedPaths.has(path)) continue;
       const stats = await lstat(resolve(input.root, path)).catch(() => null);
       if (stats === null || stats.isDirectory()) continue;
       if (reported === MAXIMUM_REPORTED_FILES) return;
