@@ -8,7 +8,7 @@ Related: [ADR-0643](../../../../execution/orchestration/0643-record-which-agents
 
 ## Context
 
-ADR-0646 made a team's Product Owner lead its conversations, and kept one exception: "Onboarding still hires a developer as a project's first agent; the knowledge stages use it." Every new project therefore started with a developer the owner never asked for, and the README told the owner to hire a Product Owner first. Orin found the mismatch on 2026-12-04, and Yuna decided to remove the hire (`pli_c23e0791`).
+ADR-0646 made a team's Product Owner lead its conversations, and kept one exception: "Onboarding still hires a developer as a project's first agent; the knowledge stages use it." Every new project therefore started with a developer the owner never asked for, while the README told the owner to hire a Product Owner first. Orin found the mismatch on 2026-12-04, and Yuna decided to remove the hire (`pli_c23e0791`).
 
 The reason given for the exception no longer holds. `lervo init --onboard` registers the developer, then packages repository skills and runs the knowledge stages. Neither reads the agent: the knowledge migration takes the repository root, and the result only printed the agent's ID as `initial agent:`.
 
