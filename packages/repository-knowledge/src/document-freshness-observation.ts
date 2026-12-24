@@ -32,6 +32,7 @@ import { neverTrackedReferenceTargets } from "./document-freshness-reference-his
 import { recordDocumentLifecycle } from "./document-lifecycle-observation.js";
 import {
   documentFreshnessReferences,
+  freshnessReferenceHistoryTargets,
   freshnessReferenceMayBeNeverTracked,
   freshnessReferenceMissing,
   markNeverTrackedReferences,
@@ -303,7 +304,7 @@ export async function observeDocumentFreshnessFindings(input: {
     targets: documents.flatMap((document) =>
       document.references
         .filter(freshnessReferenceMayBeNeverTracked)
-        .map((reference) => reference.target),
+        .flatMap(freshnessReferenceHistoryTargets),
     ),
   });
   const findings: DocumentFreshnessFindingV1[] = [];

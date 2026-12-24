@@ -79,8 +79,11 @@ export async function freshnessDependenciesCurrent(
     const found = await freshnessObjects(root, "HEAD", documentFreshnessDependencyPaths(witness));
     for (const object of witness.objects)
       if ((found.get(object.path)?.id ?? null) !== (object.objectName ?? null)) return false;
-    for (const path of witness.directories ?? [])
+    for (const path of witness.directories ?? []) {
       if (found.get(path)?.kind !== "tree") return false;
+      // A new file below it changes the status, so only its presence in the working tree counts.
+      if (!(await lstat(resolve(root, path))).isDirectory()) return false;
+    }
     if (
       witness.objects.length > 0 &&
       (await freshnessGit(root, [

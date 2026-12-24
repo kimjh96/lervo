@@ -60,6 +60,18 @@ export function freshnessReferenceMayBeNeverTracked(
 }
 
 /**
+ * What history is asked about one reference. A link that leads outside keeps what is written after
+ * a colon in its last segment, such as the line in `/old/state.py:133`; the file may have been
+ * tracked without it, so history is asked about both.
+ */
+export function freshnessReferenceHistoryTargets(
+  reference: Pick<DocumentFreshnessReference, "target" | "outside">,
+): string[] {
+  if (reference.outside !== true) return [reference.target];
+  return [...new Set([reference.target, reference.target.replace(/:[^/]*$/u, "")])];
+}
+
+/**
  * ADR-0558: a reference is stale evidence only when its target is absent now and is not one that
  * the repository never tracked. Every freshness gate asks this one question.
  */
@@ -77,7 +89,8 @@ export function markNeverTrackedReferences(
   return references.map((reference) => ({
     ...reference,
     neverTracked:
-      freshnessReferenceMayBeNeverTracked(reference) && neverTracked.has(reference.target),
+      freshnessReferenceMayBeNeverTracked(reference) &&
+      freshnessReferenceHistoryTargets(reference).every((target) => neverTracked.has(target)),
   }));
 }
 

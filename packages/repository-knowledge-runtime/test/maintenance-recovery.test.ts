@@ -1,6 +1,7 @@
 import { rm, symlink } from "node:fs/promises";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  lintRepositoryKnowledge,
   observeDocumentFreshnessFindings,
   readDocumentFreshnessAssessments,
   sha256,
@@ -307,8 +308,45 @@ it("keeps a witness current when a directory the document only links gains a fil
   expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(true);
 
   await f.remove("docs/decisions");
+  expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(false);
   await f.commit("remove the decisions");
   expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(false);
+});
+
+it("settles the staleness report of a document that links a directory until it is no directory", async () => {
+  const f = await setup(5);
+  const path = "docs/specs/runtime.md";
+  await f.write("assets/one.txt", "1\n");
+  await f.write("src/runtime.ts", "export const alive = true;\n");
+  await f.write(
+    path,
+    "# Runtime\n\nThe runtime of `src/runtime.ts` stays alive.\n\nSee [assets](../../assets/).\n",
+  );
+  await f.commit("document the runtime");
+  await f.write("src/runtime.ts", "export const alive = true;\nexport const count = 2;\n");
+  await f.commit("add a counter");
+  const stale = async () =>
+    (await lintRepositoryKnowledge(f.root, { documentStaleness: "evaluate" })).issues.some(
+      (issue) => issue.path === path && issue.code === "document_stale",
+    );
+  expect(await stale()).toBe(true);
+  await f.queueSuspicion(path, "src/runtime.ts");
+  await f.plan({ [path]: { operation: "no_change_needed" } });
+  await f.cycle();
+  await f.cycle();
+  const [record] = await readDocumentFreshnessAssessments(f.root);
+  expect(record?.assessment.dependency.directories).toEqual(["assets"]);
+  expect(await stale()).toBe(false);
+
+  await f.write("assets/two.txt", "2\n");
+  await f.commit("add an asset");
+  expect(await stale()).toBe(false);
+
+  await f.remove("assets");
+  await f.write("assets", "a file now\n");
+  await f.commit("replace the directory with a file");
+  expect(await stale()).toBe(true);
+  expect(await freshnessDependenciesCurrent(f.root, record!.assessment.dependency)).toBe(false);
 });
 
 it("keeps the content of a directory that is itself a changed path in the witness", async () => {

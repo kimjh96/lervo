@@ -182,7 +182,13 @@ describe("never-tracked reference targets (ADR-0558)", () => {
     const outside = "Users/someone/orca/argo/collector/data/state.py:133";
     const oracle = { ...absentOracle, topLevel: (segment: string) => segment === "docs" };
     // History answers for every target but the removed one, so only the written form tells them apart.
-    const neverTracked = new Set([outside, "docs/typo.md", "missing.md", "elsewhere/state.py"]);
+    const neverTracked = new Set([
+      outside,
+      outside.replace(":133", ""),
+      "docs/typo.md",
+      "missing.md",
+      "elsewhere/state.py",
+    ]);
     const input = { path: "docs/review.md", content, oracle, neverTracked };
     expect(
       documentFreshnessReferences(input)
@@ -216,17 +222,21 @@ describe("never-tracked reference targets (ADR-0558)", () => {
       "docs/review.md",
       "# Review\n\nSee [state](/Users/someone/argo/data/state.py:133).\n",
     );
-    await put(root, "docs/broken.md", "# Broken\n\nSee [run](/tools/old/run.sh).\n");
+    // The whole `tools` directory was removed, so only history tells these links from the outside one.
+    const removed = ["run.sh", "run.sh:1", "run.sh:1:4", "run.sh:1-4", "run.sh#L1"];
+    for (const [index, name] of removed.entries())
+      await put(root, `docs/broken-${index}.md`, `# Broken\n\nSee [run](/tools/old/${name}).\n`);
     git(root, "add", "-A");
     git(root, "commit", "-q", "-m", "review notes");
     const observed = await observeDocumentFreshnessFindings({
       repositoryRoot: root,
       now: new Date("2026-11-02T00:00:00.000Z"),
     });
-    expect(observed.findings.map((finding) => finding.documentPath)).toContain("docs/broken.md");
-    expect(observed.findings.map((finding) => finding.documentPath)).not.toContain(
-      "docs/review.md",
+    const found = observed.findings.map((finding) => finding.documentPath);
+    expect(found.filter((path) => path.startsWith("docs/broken-")).sort()).toEqual(
+      removed.map((_, index) => `docs/broken-${index}.md`),
     );
+    expect(found).not.toContain("docs/review.md");
   });
 
   it("raises no stale reason for a never-tracked mention but keeps it for a removed one", () => {

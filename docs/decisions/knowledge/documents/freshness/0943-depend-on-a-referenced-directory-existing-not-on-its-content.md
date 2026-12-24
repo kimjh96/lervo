@@ -20,11 +20,12 @@ Of 34 stored witnesses in this repository 30 name at least one path without a fi
 
 ## Decision
 
-1. A reference to a directory says that the directory exists. When the document only refers to it, the witness lists it in `directories`, and the witness holds while the path is still a directory at the compared revision.
+1. A reference to a directory says that the directory exists. When the document only refers to it, the witness lists it in `directories`, and the witness holds while the path is still a directory at the compared revision. A file in its place does not hold. Before a draft is applied, the path must be a directory in the working tree too.
 2. A path the judgment read stays bound to its exact object, a directory too: each connected path change, its new name after a rename, and each evidence file.
 3. A referenced file stays bound to its bytes, because the document can state what the file says.
 4. `directories` is left out when it is empty, so other witnesses keep their digest. The bound of 256 paths covers objects and directories together.
-5. `document-freshness-assessment.ts` owns the comparison, and the lifecycle and staleness readers use it.
+5. `document-freshness-assessment.ts` owns the comparison at a revision, and the lifecycle and staleness readers use it. It looks a directory up as `<revision>:<path>/`, which Git answers only for a directory. `freshness-dependencies.ts` compares the working tree as well, before a draft is applied.
+6. A no-change assessment covers a path the document connects to when the witness binds it either way, so it also settles the staleness report of a document that links a directory.
 
 ## Alternatives
 
@@ -40,6 +41,6 @@ Of 34 stored witnesses in this repository 30 name at least one path without a fi
 
 ## Verification
 
-`packages/repository-knowledge-runtime/test/maintenance-recovery.test.ts` shows that a witness survives a new file in a linked directory, committed or not, falls when the directory is removed, and keeps the content of a directory that is itself a changed path. `packages/repository-knowledge/test/document-lifecycle-evaluation.test.ts` shows that an assessment settles a document only while the directory exists.
+`packages/repository-knowledge-runtime/test/maintenance-recovery.test.ts` shows that a witness survives a new file in a linked directory, committed or not, falls when the directory is removed, committed or not, and keeps the content of a directory that is itself a changed path. It also shows that a no-change assessment settles the staleness report of a document that links a directory, still after a new file there, and no longer after a file replaced the directory. `packages/repository-knowledge/test/document-lifecycle-evaluation.test.ts` shows that an assessment settles a document only while the path is a directory.
 
 Not yet measured: applied, deferred, and newly stale documents over one day on an installed release.

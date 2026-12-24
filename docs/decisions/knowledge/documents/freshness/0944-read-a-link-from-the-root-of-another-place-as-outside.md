@@ -14,7 +14,7 @@ No history exists for such a target, so the model has no evidence and answers th
 ## Decision
 
 1. An unresolved link leads **outside** the repository when it is written from the root, has more than one segment, and its first segment does not exist at the repository root. The reference then carries `outside: true`.
-2. An outside link whose target no commit ever contained is `neverTracked`, like a path mention under ADR-0558. It is not stale evidence.
+2. An outside link whose target no commit ever contained is `neverTracked`, like a path mention under ADR-0558. It is not stale evidence. The link may carry a position after a colon in its last segment, such as `state.py:133`, so history is asked about the target with and without it, and one tracked answer keeps the link missing.
 3. Every other missing link stays missing: a relative link, a link such as `/docs/typo.md` whose first segment exists, a lone segment such as `/guide.md`, and a target that some commit contained.
 4. A target linked both from the root and relative to the document is a repository link.
 5. The output check exempts only the outside links that the source finding already recorded, so an edit cannot add one.
@@ -35,6 +35,6 @@ Lint still reports these links as unresolved, because it describes the current t
 
 ## Verification
 
-`packages/repository-knowledge/test/document-freshness-reference-history.test.ts` covers each case of the decision, the output check, and an observation in a real repository.
+`packages/repository-knowledge/test/document-freshness-reference-history.test.ts` covers each case of the decision, the output check, and an observation in a real repository, where links to a file of a wholly removed directory stay missing with and without a position.
 
 Not yet measured: argo's cycle on an installed release.

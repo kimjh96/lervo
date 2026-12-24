@@ -218,7 +218,7 @@ describe("document lifecycle evaluation (ADR-0562)", () => {
     });
   });
 
-  it("settles by an assessment only while a directory it refers to exists", async () => {
+  it("settles by an assessment only while a directory it refers to is a directory", async () => {
     const contents = documents(0);
     const assessment = {
       documentPath: "docs/guide.md",
@@ -242,7 +242,9 @@ describe("document lifecycle evaluation (ADR-0562)", () => {
           [assessment],
         )
       ).entries.get("docs/guide.md")?.state;
-    expect(await state({ [`${HEAD}:docs/decisions`]: "b".repeat(40) })).toBe("refreshed");
+    expect(await state({ [`${HEAD}:docs/decisions/`]: "b".repeat(40) })).toBe("refreshed");
+    // Git finds a file only without the closing slash.
+    expect(await state({ [`${HEAD}:docs/decisions`]: "b".repeat(40) })).toBe("suspect");
     expect(await state({})).toBe("suspect");
   });
 
