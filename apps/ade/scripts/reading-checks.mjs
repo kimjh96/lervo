@@ -17,10 +17,9 @@ import {
   readsPastArrival,
   ROWS,
   SHOWN_FIRST,
+  STALLED_MS,
   standsAtStart,
-  WHEEL_GAP_MS,
-  WHEEL_PX,
-  WHEELS_MOST,
+  wheelsUntil,
 } from "./history-reader.mjs";
 
 /** The app's own font, and one whose lines break elsewhere, so no estimate fits both. */
@@ -55,8 +54,6 @@ const FAST_READING = [6, 60, 1.5, "Done."];
 const FAST_PX = 2400;
 /** The most of the view's top that shows no row there, in px: the room over the first row, 86. */
 const ROOM_MOST = 100;
-/** How long that reader may stand at the top with no page asked for or landing, in ms. */
-const STALLED_MS = 1500;
 /** How long the view is followed as it goes there from the history's first row, in ms. */
 const JUMP_MS = 1000;
 
@@ -198,13 +195,8 @@ const goesFar = (settle) => [
     await settle(page);
     await page.evaluate((history) => globalThis.__mainArea.readBack(...history), [FAR_PAGES, 0, 1]);
     await page.locator('[role="log"]').hover();
-    let reached = false;
-    for (let wheels = 0; wheels < WHEELS_MOST && !reached; wheels += 1) {
-      await page.mouse.wheel(0, -FAR_WHEEL_PX);
-      await page.waitForTimeout(WHEEL_GAP_MS);
-      reached = await standsAtStart(page);
-    }
-    assert.ok(reached, "the reader is not at the start of the history");
+    const { reached, wheels } = await wheelsUntil(page, () => standsAtStart(page), FAR_WHEEL_PX);
+    assert.ok(reached, `the reader stopped before the start of the history after ${wheels} wheels`);
     await settle(page);
     const frames = await followView(page, JUMP_MS);
     const empty = frames.filter(({ rows }) => rows === 0).length;
@@ -238,16 +230,9 @@ export function readingChecks(settle) {
           await measured(page);
           await followRows(page);
           await countMounted(page);
-          let wheels = 0;
-          let reached = false;
-          while (wheels < WHEELS_MOST && !reached) {
-            await page.mouse.wheel(0, -WHEEL_PX);
-            await page.waitForTimeout(WHEEL_GAP_MS);
-            wheels += 1;
-            reached = await standsAtStart(page);
-          }
+          const { reached, wheels } = await wheelsUntil(page, () => standsAtStart(page));
           await page.waitForTimeout(FOLLOWED_MS);
-          assert.ok(reached, `the reader is not at the start after ${wheels} wheels`);
+          assert.ok(reached, `the reader stopped before the start after ${wheels} wheels`);
           const { back, frames, lengths } = await page.evaluate(() => globalThis.__readSeen);
           const far = back.filter((px) => px > BACK_TOLERANCE);
           assert.equal(

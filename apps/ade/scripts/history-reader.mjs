@@ -9,10 +9,11 @@ export const ROWS = '[role="log"] [data-index]:not([data-aside])';
 export const LATE_MS = 400;
 /** The messages of the conversation the history replaces. */
 export const SHOWN_FIRST = 100;
-/** One wheel event, about one a frame, and the most of them the history can take. */
+/** One wheel event, about one a frame. */
 export const WHEEL_PX = 240;
 export const WHEEL_GAP_MS = 12;
-export const WHEELS_MOST = 1000;
+/** How long a reader may wheel on and come no farther from the live end, in ms. */
+export const STALLED_MS = 1500;
 /** How long rows are followed after the last wheel event, in ms: past the virtualizer's wait. */
 export const FOLLOWED_MS = 500;
 /** A gentle scroll, in px a frame. */
@@ -91,6 +92,31 @@ export const standsAtStart = (page) =>
     () =>
       globalThis.__mainArea.readWhole() && document.querySelector('[role="log"]').scrollTop === 0,
   );
+
+/**
+ * Wheels up by `px` at a time until `arrived` answers so, and tells whether it did and after how
+ * many wheels. It gives up on a reader who stands still, not after a number of wheels: a page lands
+ * over a number of frames, and CI drew too few of them in 1000 wheels for a reader who never stopped.
+ */
+export async function wheelsUntil(page, arrived, px = WHEEL_PX) {
+  let wheels = 0;
+  let farthest = 0;
+  let since = performance.now();
+  while (!(await arrived())) {
+    await page.mouse.wheel(0, -px);
+    await page.waitForTimeout(WHEEL_GAP_MS);
+    wheels += 1;
+    const fromEnd = await page.evaluate(() => {
+      const view = document.querySelector('[role="log"]');
+      return view.scrollHeight - view.scrollTop;
+    });
+    if (fromEnd > farthest) {
+      farthest = fromEnd;
+      since = performance.now();
+    } else if (performance.now() - since > STALLED_MS) return { reached: await arrived(), wheels };
+  }
+  return { reached: true, wheels };
+}
 
 /** The index in the list of the first row in view, which a page that lands above it moves up. */
 export const indexInView = (page) =>
