@@ -498,7 +498,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       cwd: root,
     });
     expect(prompt.hookSpecificOutput?.additionalContext).toContain(
-      "commitment review/888: Ask Orin to review the schema pull request.",
+      "commitment review/888 (unchecked against owner rules: not_checked_yet): Ask Orin to review the schema pull request.",
     );
     // The turn's marker keeps where the store stood before the prompt's own delivery (pli_0411f564).
     const marker = await sessionOpenTerminalTurn(root, sha256(`claude\0${hookSession}`));
@@ -648,7 +648,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
       });
     expect(await recall("Did anyone review the schema?")).toBeNull();
     expect(await recall("Where is PR #888 now?")).toContain(
-      "commitment review/888: Ask Orin to review the schema pull request.",
+      "commitment review/888 (unchecked against owner rules: not_checked_yet): Ask Orin to review the schema pull request.",
     );
     expect(await recall("And PR #888 again?")).toBeNull();
     expect(
