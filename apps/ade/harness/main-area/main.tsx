@@ -40,6 +40,8 @@ import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import type { ViewMove } from "../../src/ports/view-moves";
 
+import { loadEarlier, showAgentsWork, standsAtLiveEnd } from "./agents-work";
+
 /** The words the harness shows; a harness has no catalog of its own. */
 const TITLE = "Fix the flaky test";
 const ASK = "What should Lervo do?";
@@ -189,10 +191,10 @@ function Workspace(props: { working: boolean }) {
       <div className={pane.pane}>
         <ToolLinesProvider conversation={CONVERSATION}>
           <Conversation
-            onLoadEarlier={nothing}
+            onLoadEarlier={loadEarlier}
             onRetryEarlier={nothing}
             onLoadLater={nothing}
-            onLiveEnd={nothing}
+            onLiveEnd={standsAtLiveEnd}
             onJumpToLatest={() => Promise.resolve(true)}
             dock={() => (
               <>
@@ -315,5 +317,5 @@ function grow(at: number): void {
 /** The moves recorded since the last call. */
 const takeMoves = (): ViewMove[] => moves.splice(0);
 
-const page = { show, deliver, arrive, grow, takeMoves };
+const page = { show, showAgentsWork, deliver, arrive, grow, takeMoves };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;
