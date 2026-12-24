@@ -1,0 +1,71 @@
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { readStagedChanges } from "../src/knowledge-staged-changes.js";
+
+const roots: string[] = [];
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+/** A repository with `kept.md`, `docs/gone.md`, and `docs/moved.md` committed. */
+async function repository() {
+  const root = await mkdtemp(join(tmpdir(), "lervo-staged-changes-"));
+  roots.push(root);
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args]);
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Someone");
+  git("config", "user.email", "someone@example.com");
+  await mkdir(join(root, "docs"));
+  await writeFile(join(root, "kept.md"), "kept\n");
+  await writeFile(join(root, "docs/gone.md"), "gone\n");
+  await writeFile(join(root, "docs/moved.md"), "moved\n");
+  git("add", "-A");
+  git("commit", "-q", "-m", "chore: start");
+  return { root, git };
+}
+
+describe("what a commit has staged (pli_a46381fb)", () => {
+  it("names each change with its status, a move as a deletion and an addition", async () => {
+    const { root, git } = await repository();
+    await writeFile(join(root, "kept.md"), "changed\n");
+    await writeFile(join(root, "새 문서\n두 줄.md"), "new\n");
+    git("rm", "-q", "docs/gone.md");
+    git("mv", "docs/moved.md", "moved.md");
+    git("add", "-A");
+    await writeFile(join(root, "not-staged.md"), "later\n");
+    const changes = await readStagedChanges(root, process.env);
+    expect(changes).toHaveLength(5);
+    expect(changes).toEqual(
+      expect.arrayContaining([
+        { status: "M", path: "kept.md" },
+        { status: "A", path: "새 문서\n두 줄.md" },
+        { status: "D", path: "docs/gone.md" },
+        { status: "D", path: "docs/moved.md" },
+        { status: "A", path: "moved.md" },
+      ]),
+    );
+  });
+
+  it("names every change from a folder, also where Git shows a folder only its own", async () => {
+    const { root, git } = await repository();
+    git("config", "diff.relative", "true");
+    await writeFile(join(root, "kept.md"), "changed\n");
+    git("rm", "-q", "docs/gone.md");
+    git("add", "kept.md");
+    expect(await readStagedChanges(join(root, "docs"), process.env)).toEqual([
+      { status: "D", path: "docs/gone.md" },
+      { status: "M", path: "kept.md" },
+    ]);
+  });
+
+  it("names nothing where nothing is staged, and throws where Git cannot say", async () => {
+    const { root } = await repository();
+    expect(await readStagedChanges(root, process.env)).toEqual([]);
+    await expect(readStagedChanges(join(root, "missing"), process.env)).rejects.toThrow();
+  });
+});

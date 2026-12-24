@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readlinkSync } from "node:fs";
-import { mkdir, mkdtemp, readlink, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 
@@ -282,6 +282,34 @@ describe("ADR-0716 commit gate in the CLI", () => {
     const starts = async (checkout: string) =>
       (await readDocumentFreshnessUncheckedChanges(checkout)).map((item) => item.baseRevision);
     expect([await starts(root), await starts(linked)]).toEqual([[second], [first]]);
+  });
+
+  it("lists what is staged once for the rule check and the freshness check (pli_a46381fb)", async () => {
+    const root = await stagedCodeChange();
+    const shim = await mkdtemp(resolve(tmpdir(), "lervo-gate-git-"));
+    roots.push(shim);
+    const calls = resolve(shim, "calls");
+    const git = execFileSync("/usr/bin/which", ["git"], { encoding: "utf8" }).trim();
+    await writeFile(
+      resolve(shim, "git"),
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${calls}'\nexec '${git}' "$@"\n`,
+      { mode: 0o755 },
+    );
+    const path = `${shim}:${process.env.PATH}`;
+    vi.stubEnv("PATH", path);
+    const run = io(root);
+    try {
+      // An AI's session, so the owner-rule check reads what is staged as well.
+      const session = { ...environment, PATH: path, CLAUDE_CODE_SESSION_ID: "session-1" };
+      expect(await runKnowledgeGate(["--action", "commit"], run.io, session)).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(run.err()).toContain("docs/architecture/system.md:3");
+    const listings = (await readFile(calls, "utf8"))
+      .split("\n")
+      .filter((call) => / diff /u.test(call));
+    expect(listings).toHaveLength(1);
   });
 
   it("lists the staged paths when less than a second is left", async () => {

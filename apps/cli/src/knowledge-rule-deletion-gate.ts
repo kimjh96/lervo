@@ -8,10 +8,13 @@ import { promisify } from "node:util";
 
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "@lervo/repository-knowledge";
 
+import { readStagedChanges, type StagedChange } from "./knowledge-staged-changes.js";
 import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 
 const execute = promisify(execFile);
 const RULE_FILE = /^docs\/instructions\/generated\/(rule_[a-f0-9]{24})\.md$/u;
+/** Staged as added, changed, or deleted. */
+const RULE_CHANGE = /^[ADM]$/u;
 
 /** Whether the command runs in an AI's session: an agent's, or any provider's. */
 function aiSession(environment: NodeJS.ProcessEnv): boolean {
@@ -23,27 +26,21 @@ function aiSession(environment: NodeJS.ProcessEnv): boolean {
 
 /**
  * The reason to hold a commit that adds, changes, or deletes owner rules without the owner's
- * words, or null to let it run. A rule moved out of its folder counts as deleted.
+ * words, or null to let it run. A rule moved out of its folder counts as deleted. `staged` is what
+ * the commit holds when the caller already reads it.
  */
 export async function heldOwnerRuleDeletion(
   workingDirectory: string,
   environment: NodeJS.ProcessEnv,
+  staged?: Promise<readonly StagedChange[]>,
 ): Promise<string | null> {
   if (!aiSession(environment)) return null;
-  const inside = async (directory: string, args: string[]) =>
-    (await execute("git", ["-C", directory, ...args], { env: environment })).stdout;
-  const top = (await inside(workingDirectory, ["rev-parse", "--show-toplevel"])).trim();
-  const git = (args: string[]) => inside(top, args);
-  const staged = await git([
-    "diff",
-    "--cached",
-    "--name-only",
-    "--diff-filter=ADM",
-    "--no-renames",
-    "--",
-    GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
-  ]);
-  const changed = staged.split("\n").flatMap((path) => RULE_FILE.exec(path.trim())?.[1] ?? []);
+  const git = async (args: string[]) =>
+    (await execute("git", ["-C", workingDirectory, ...args], { env: environment })).stdout;
+  const changes = await (staged ?? readStagedChanges(workingDirectory, environment));
+  const changed = changes.flatMap(({ status, path }) =>
+    RULE_CHANGE.test(status) ? (RULE_FILE.exec(path)?.[1] ?? []) : [],
+  );
   const touched = await notFromMerge(git, changed);
   if (touched.length === 0) return null;
   const paths = touched.map((ruleId) => `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/${ruleId}.md`);

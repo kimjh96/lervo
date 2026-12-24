@@ -10,6 +10,7 @@
 // before it acted, so a notice printed after the deadline, such as the documents a commit makes
 // suspect, reaches Git only when it is in time; the store keeps those documents' suspicion set.
 import { dirname, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
@@ -25,6 +26,8 @@ import {
   type CheckDecision,
 } from "./knowledge-late-check.js";
 import { heldOwnerRuleDeletion } from "./knowledge-rule-deletion-gate.js";
+import { readStagedChanges, type StagedChange } from "./knowledge-staged-changes.js";
+import { resolveTerminalRoots, type TerminalRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
 /** The exit status that holds the action; every other status lets it run. */
@@ -92,22 +95,39 @@ export async function runKnowledgeGate(
         `Lervo could not remove old check claims (knowledge_check_claims_unremoved, ${(error as Error).name}); the next gate tries again.\n`,
       ),
     );
+  // Both commit checks read what is staged, so Git lists it once, beside the first work that waits
+  // on Git. A list nobody awaits, such as one a person's commit fails to read, fails no check.
+  const staged = action === "commit" ? readStagedChanges(workingDirectory, environment) : undefined;
+  staged?.catch(() => undefined);
+  let roots: TerminalRoots | undefined;
   // ADR-0716: every commit that runs is checked once for the documents it makes suspect, also one
   // whose decision came late: past the hook's wait the check records its own miss.
   let documentsChecked = false;
   const checkDocuments = async (): Promise<void> => {
     if (action !== "commit" || documentsChecked) return;
     documentsChecked = true;
-    const notice = await freshnessNoticeAtCommit({ workingDirectory, now, until });
+    const notice = await freshnessNoticeAtCommit({
+      workingDirectory,
+      now,
+      until,
+      roots,
+      listPaths: async (_root, _scope, timeoutMs) => stagedPathsWithin(staged!, timeoutMs),
+    });
     if (notice !== null) io.stderr(`${notice}\n`);
   };
   try {
+    // Started beside the rule check and awaited after it: a rule change is held also where the
+    // roots cannot be resolved.
+    const resolving = resolveTerminalRoots(workingDirectory);
+    resolving.catch(() => undefined);
     if (action === "commit") {
-      const deletion = await heldOwnerRuleDeletion(workingDirectory, environment);
+      const deletion = await heldOwnerRuleDeletion(workingDirectory, environment, staged);
       if (deletion !== null) return await holdOrRecordLate(deletion, claim);
     }
+    roots = await resolving;
     const checked = await checkKnowledgeAction({
       workingDirectory,
+      roots,
       action,
       enforcementPoint: "git_hook",
       environment,
@@ -162,6 +182,24 @@ export async function runKnowledgeGate(
       lateOutcome: "held",
     });
     return 0;
+  }
+}
+
+/** The staged paths, or a failure once `timeoutMs` passes, so the check records why it stopped. */
+async function stagedPathsWithin(
+  staged: Promise<readonly StagedChange[]>,
+  timeoutMs: number,
+): Promise<string[]> {
+  const settled = new AbortController();
+  try {
+    const changes = await Promise.race([
+      staged,
+      delay(timeoutMs, null, { signal: settled.signal }).catch(() => null),
+    ]);
+    if (changes === null) throw new Error("Git did not list the staged paths in time.");
+    return changes.map(({ path }) => path);
+  } finally {
+    settled.abort();
   }
 }
 
