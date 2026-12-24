@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e5b940eb2ec967fa40caf993"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Deciding where an owner rule applies now also sees the repository's test files, so rules that govern tests are left out of fewer of them."

@@ -310,6 +310,14 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
     );
   });
 
+  it("tells both sessions the map leaves out documents only, now that it lists tests (ADR-0946)", () => {
+    for (const instruction of [knowledgeRuleScopeInstruction, knowledgeRuleScopeCheckInstruction]) {
+      expect(instruction).toContain(
+        "leaving out the documents repositoryMap.documents lists with their titles",
+      );
+    }
+  });
+
   it("has both sessions keep an area in doubt, and leave out only what the rule excludes", () => {
     // Told to settle doubt by leaving the area out, both agreed on scopes without the CLI for rules
     // about the whole interface (ADR-0891).
