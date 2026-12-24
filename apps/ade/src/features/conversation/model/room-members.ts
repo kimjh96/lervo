@@ -3,6 +3,7 @@ import type { HostMessage } from "@lervo/session-host-contract";
 
 import { failureCode, RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, useWorkspaceStore, withoutArrivals } from "../../workspaces/model";
+import { withFailedRead } from "./failed-read";
 import { showsNothing, stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
 import type { MemberLane } from "./room";
@@ -34,8 +35,11 @@ function running(sessionId: string): boolean {
 export class RoomMembers {
   private readonly unsubscribe: (() => void)[] = [];
   private readonly members = new Map<string, RoomMember>();
-  /** The sessions whose live items the lanes receive, attached while they ran. */
-  private readonly live = new Set<string>();
+  /**
+   * The sessions whose live items the lanes receive, attached while they ran, and whether a page
+   * was read since the attach.
+   */
+  private readonly attached = new Map<string, "unread" | "read">();
   /**
    * The sessions whose lane showed what it opened with. Until then an item is part of what opens,
    * such as the growing reply an attach repeats, and shows with the page instead of arriving.
@@ -43,6 +47,8 @@ export class RoomMembers {
   private readonly shown = new Set<string>();
   /** The sessions being attached or read now. */
   private readonly loading = new Set<string>();
+  /** The sessions among them whose attach ended meanwhile, so each is attached once more after. */
+  private readonly again = new Set<string>();
   private readonly pages: PageReader;
   private closed = false;
 
@@ -63,9 +69,8 @@ export class RoomMembers {
     this.unsubscribe.push(
       this.client.onMessage((message) => this.receive(message)),
       this.client.onState((state) => {
-        this.live.clear();
-        if (state === "connected")
-          for (const member of this.members.values()) void this.load(member);
+        this.attached.clear();
+        if (state === "connected") for (const member of this.members.values()) this.attach(member);
       }),
       useWorkspaceStore.subscribe(() => this.started()),
       // An open that failed over rows shows them at once, and they stay shown once it recovers.
@@ -91,7 +96,7 @@ export class RoomMembers {
       }));
     for (const member of joined) {
       this.track(member);
-      void this.load(member);
+      this.attach(member);
     }
   }
 
@@ -123,7 +128,7 @@ export class RoomMembers {
     );
     for (const known of stale) {
       this.members.delete(known.sessionId);
-      this.live.delete(known.sessionId);
+      this.attached.delete(known.sessionId);
       this.shown.delete(known.sessionId);
       this.waitOnlyFor((sessionId) => sessionId !== known.sessionId);
       void this.client
@@ -156,45 +161,84 @@ export class RoomMembers {
   /** Attaches every followed session that runs now and whose items the lane does not receive. */
   private started(): void {
     for (const member of this.members.values()) {
-      if (!running(member.sessionId)) this.live.delete(member.sessionId);
-      else if (!this.live.has(member.sessionId)) void this.load(member);
+      if (!running(member.sessionId)) this.attached.delete(member.sessionId);
+      else if (this.attached.get(member.sessionId) !== "read") void this.load(member);
     }
   }
 
   /**
-   * Shows the member's newest page: live from a session that runs, or what the index kept of one
-   * that does not. A failure shows as a room line, never silently. Without a connection nothing is
-   * asked: the next one loads every member. Until the page is read, a new item is not known to
-   * follow the lane's last one, so it shows with the page (`applyAttaching`).
+   * Attaches the member's session anew and reads it, since it has no attach or the one it had
+   * ended. During a read it does so once that read ends: the attach that read made may be the one
+   * that ended, and the lane then heard nothing more, with no line that said so (Orin,
+   * pli_038b0fa3).
+   */
+  private attach(member: RoomMember): void {
+    this.attached.delete(member.sessionId);
+    if (this.loading.has(member.sessionId)) this.again.add(member.sessionId);
+    else void this.load(member);
+  }
+
+  /** The member to attach once more after a read, when its attach ended during that read. */
+  private due(sessionId: string): RoomMember | undefined {
+    if (!this.again.delete(sessionId) || this.closed || this.client.connection !== "connected")
+      return undefined;
+    this.attached.delete(sessionId);
+    return this.members.get(sessionId);
+  }
+
+  /**
+   * Reads the member's session, one read at a time. Without a connection nothing is asked: the next
+   * one loads every member.
    */
   private async load(member: RoomMember): Promise<void> {
     const { sessionId } = member;
     if (this.closed || this.loading.has(sessionId) || this.client.connection !== "connected")
       return;
     this.loading.add(sessionId);
-    if (useRoomStore.getState().members[sessionId] !== undefined)
+    let next: RoomMember | undefined = member;
+    while (next !== undefined) {
+      await this.read(next);
+      next = this.due(sessionId);
+    }
+    this.loading.delete(sessionId);
+    this.shown.add(sessionId);
+    this.waitOnlyFor((other) => other !== sessionId);
+  }
+
+  /**
+   * Shows the member's newest page: live from a session that runs, or what the index kept of one
+   * that does not. A failure shows as a room line, never silently, unless the session is attached
+   * once more right after, which answers for the same gap. Until the page is read after an attach,
+   * a new item is not known to follow the lane's last one, so it shows with the page
+   * (`applyAttaching`). A lane that heard its items since a read that failed is only read again.
+   */
+  private async read(member: RoomMember): Promise<void> {
+    const { sessionId } = member;
+    const unbroken = this.attached.has(sessionId);
+    if (!unbroken && useRoomStore.getState().members[sessionId] !== undefined)
       this.lane(member, (lane) => ({ ...lane, window: applyAttaching(lane.window) }));
     try {
       // A running session attaches at once, even before its status report arrives.
-      const attached = await this.attach(member);
+      if (!unbroken && (await this.receives(member))) this.attached.set(sessionId, "unread");
       const page = await this.pages.read(sessionId, "latest");
       // A stored page comes from the index of a session that does not run.
-      if (attached && page.stored !== true) this.live.add(sessionId);
+      if (page.stored === true) this.attached.delete(sessionId);
+      else if (this.attached.has(sessionId)) this.attached.set(sessionId, "read");
       this.lane(member, (lane) => ({ ...lane, window: applyPage(emptyWindow, page, "latest") }));
     } catch (failure) {
       const code = failureCode(failure);
       // A session that never ran left no index, so nothing it said is missing.
       if (code === "session_not_found") this.lane(member, (lane) => lane);
-      else this.failed(member, code);
-    } finally {
-      this.loading.delete(sessionId);
-      this.shown.add(sessionId);
-      this.waitOnlyFor((other) => other !== sessionId);
+      else if (!this.again.has(sessionId))
+        this.lane(member, (lane) => ({
+          ...lane,
+          window: withFailedRead(lane.window, { code, atMs: Date.now(), unbroken }),
+        }));
     }
   }
 
-  /** Attaches to the member's session; false when the session host has none running. */
-  private async attach(member: RoomMember): Promise<boolean> {
+  /** Asks for the session's live items; false when the session host has none running. */
+  private async receives(member: RoomMember): Promise<boolean> {
     try {
       await this.client.post(() => ({
         kind: "session.attach",
@@ -209,30 +253,13 @@ export class RoomMembers {
     }
   }
 
-  /** Shows in the member's lane that its conversation could not be read, with the failure's code. */
-  private failed(member: RoomMember, code: string): void {
-    this.lane(member, ({ window: { attaching: _ended, ...window }, ...lane }) => ({
-      ...lane,
-      window: applyAppended(window, [
-        {
-          kind: "lervo_notice",
-          itemId: "rejoin-failed",
-          createdAtMs: Date.now(),
-          state: "complete",
-          code: "room_rejoin_failed",
-          parameters: { code },
-        },
-      ]),
-    }));
-  }
-
   private receive(message: HostMessage): void {
     if (!("sessionId" in message)) return;
     const member = this.members.get(message.sessionId);
     if (member === undefined) return;
     if (message.kind === "conversation.delta" || message.kind === "conversation.appended")
       this.pages.hear(message);
-    if (message.kind === "session.resync_required") void this.load(member);
+    if (message.kind === "session.resync_required") this.attach(member);
     else if (message.kind === "conversation.delta")
       this.lane(member, (lane) => ({
         ...lane,

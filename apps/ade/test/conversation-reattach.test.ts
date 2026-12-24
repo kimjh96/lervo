@@ -7,6 +7,7 @@ import { RoomMembers } from "../src/features/conversation/model/room-members";
 import { stillOpens } from "../src/features/conversation/model/opening";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
 import { useConversationStore } from "../src/features/conversation/model/store";
+import { useWorkspaceStore } from "../src/features/workspaces";
 import { type ConnectionState, RequestFailure, type SessionHost } from "../src/ports";
 
 const item = (
@@ -33,7 +34,10 @@ const settle = async () => {
 function sessionHost() {
   const heard = new Set<(message: HostMessage) => void>();
   const states = new Set<(state: ConnectionState) => void>();
+  const attached = new Set<string>();
+  /** Sends an item to a client attached to the session, as the session host does. */
   const says = (sessionId: string, position: number, state?: "streaming") => {
+    if (!attached.has(sessionId)) return;
     for (const listener of heard)
       listener({
         kind: "conversation.appended",
@@ -50,16 +54,20 @@ function sessionHost() {
     refuses: null as string | null,
     connection: "connected" as ConnectionState,
     asked: [] as string[],
+    /** Settles once the pages asked for meanwhile may be answered. */
+    held: Promise.resolve(),
     async post(built: { sessionId: string } | (() => { sessionId: string })) {
       const { sessionId } = typeof built === "function" ? built() : built;
       fake.asked.push(sessionId);
+      attached.add(sessionId);
       if (fake.grows) says(sessionId, fake.to, "streaming");
     },
     async request(built: unknown) {
       const { sessionId } = (typeof built === "function" ? built() : built) as {
         sessionId: string;
       };
-      await Promise.resolve();
+      const { held } = fake;
+      await held;
       if (fake.refuses !== null) throw new RequestFailure(fake.refuses);
       return {
         kind: "conversation.page",
@@ -82,9 +90,24 @@ function sessionHost() {
   };
   const connection = (state: ConnectionState) => {
     fake.connection = state;
+    attached.clear();
     for (const listener of states) listener(state);
   };
-  return { fake, client: fake as unknown as SessionHost, says, connection };
+  /** Ends the attach of a client that fell behind, which hears nothing until it attaches again. */
+  const resync = (sessionId: string) => {
+    attached.delete(sessionId);
+    for (const listener of heard) listener({ kind: "session.resync_required", sessionId });
+  };
+  /** Holds every page asked for from now on until the returned function runs. */
+  const holds = () => {
+    let free = () => {};
+    fake.held = new Promise<void>((resolve) => (free = resolve));
+    return () => {
+      fake.held = Promise.resolve();
+      free();
+    };
+  };
+  return { fake, client: fake as unknown as SessionHost, says, connection, resync, holds };
 }
 
 const lead = (client: SessionHost, recent = new RecentWindows()) =>
@@ -114,6 +137,7 @@ const opened = <T extends { close: () => void }>(value: T): T => {
 beforeEach(() => {
   useRoomStore.setState(useRoomStore.getInitialState());
   useConversationStore.setState(useConversationStore.getInitialState());
+  useWorkspaceStore.setState({ statuses: {} });
 });
 afterEach(() => {
   for (const value of closing) value.close();
@@ -259,10 +283,91 @@ describe("a joined agent's lane across connections", () => {
     Object.assign(fake, { to: 9, grows: true, refuses: "request_timeout" });
     connection("connected");
     await settle();
-    expect(ids(lane())).toEqual(["i1", "i2", "rejoin-failed"]);
+    expect(ids(lane())).toEqual(["i1", "i2", "rejoin-failed-i2"]);
     fake.refuses = null;
     connection("connected");
     await settle();
     expect(ids(lane())).toEqual(ids(range(1, 9)));
+  });
+
+  // The resync was dropped while a page was read, so the lane heard nothing more and said nothing.
+  it("attaches once more after a read during which the session host ended its attach", async () => {
+    const { fake, client, says, resync, holds } = sessionHost();
+    const free = holds();
+    opened(follow(client));
+    await settle();
+    resync("ses_arin");
+    resync("ses_arin");
+    free();
+    await settle();
+    expect(fake.asked).toEqual(["ses_arin", "ses_arin"]);
+    says("ses_arin", 3);
+    expect(ids(lane())).toEqual(["i1", "i2", "i3"]);
+  });
+
+  it("shows no failure for a read that is followed by another at once", async () => {
+    const { fake, client, resync, holds } = sessionHost();
+    opened(follow(client));
+    await settle();
+    const lines: string[] = [];
+    const stop = useRoomStore.subscribe(({ members }) =>
+      lines.push(...ids(members.ses_arin?.window.items).filter((id) => id.startsWith("rejoin"))),
+    );
+    const free = holds();
+    resync("ses_arin");
+    await settle();
+    resync("ses_arin");
+    fake.refuses = "request_timeout";
+    const post = fake.post.bind(fake);
+    fake.post = async (built) => {
+      fake.refuses = null;
+      await post(built);
+    };
+    free();
+    await settle();
+    stop();
+    expect(lines).toEqual([]);
+    expect(ids(lane())).toEqual(["i1", "i2"]);
+  });
+
+  // One line stood for every failure, so a second gap had none where its items were missing.
+  it("says at each gap that the items there could not be read", async () => {
+    const { fake, client, says, connection } = sessionHost();
+    opened(follow(client));
+    await settle();
+    fake.refuses = "request_timeout";
+    connection("connected");
+    await settle();
+    says("ses_arin", 5);
+    connection("connected");
+    await settle();
+    says("ses_arin", 8);
+    expect(ids(lane())).toEqual(["i1", "i2", "rejoin-failed-i2", "i5", "rejoin-failed-i5", "i8"]);
+  });
+
+  it("keeps one line for a gap whose read fails again, with its last code", async () => {
+    const { fake, client, says, connection } = sessionHost();
+    opened(follow(client));
+    await settle();
+    fake.refuses = "request_timeout";
+    connection("connected");
+    await settle();
+    says("ses_arin", 5);
+    fake.refuses = "index_unreadable";
+    // The lane still hears its items, so a status only has it read again.
+    useWorkspaceStore.setState({ statuses: { ses_arin: "working" } });
+    await settle();
+    expect(fake.asked).toHaveLength(2);
+    expect(ids(lane())).toEqual(["i1", "i2", "rejoin-failed-i2", "i5"]);
+    expect(lane()?.[2]).toMatchObject({ parameters: { code: "index_unreadable" } });
+  });
+
+  it("says before what a lane first hears that the items before it could not be read", async () => {
+    const { fake, client } = sessionHost();
+    Object.assign(fake, { to: 9, grows: true, refuses: "request_timeout" });
+    opened(follow(client));
+    await settle();
+    expect(ids(lane())).toEqual(["rejoin-failed", "i9"]);
+    expect(lane()?.[0]?.createdAtMs).toBe(9);
   });
 });
