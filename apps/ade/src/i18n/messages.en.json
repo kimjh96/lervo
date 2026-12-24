@@ -2608,7 +2608,7 @@
     "description": "Sidebar footer notice, with a caret: a problem only a person can solve that this version of the application has no sentence for. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
   },
   "connection.notice.attention.git_index_lock_stale.detail": {
-    "defaultMessage": "Lervo sees no Git command running, but another program may use the lock. Close every editor, container, and computer that uses this repository, then delete <mono>{path}</mono> ({code}).",
+    "defaultMessage": "Lervo sees no program using the lock, but one it cannot see may. Close every editor, container, and computer that uses this repository, then delete <mono>{path}</mono> ({code}).",
     "description": "The opened detail of a sidebar footer notice: the next step. path is the lock file. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.knowledge_save_kept.detail": {
