@@ -11,9 +11,9 @@ const BUSY_MS = 45_000;
 /** A message each half second; the scripted provider answers each with itself, so two rows. */
 const SEND_INTERVAL_MS = 500;
 
-/** What the newest mounted row says. */
+/** What the newest row that shows something says; a turn's end is a row that draws nothing. */
 function newestText(log: HTMLElement): string {
-  return [...log.querySelectorAll("[data-index]")].at(-1)?.textContent ?? "";
+  return [...log.querySelectorAll("[data-index]:not([data-silent])")].at(-1)?.textContent ?? "";
 }
 
 /** The failure of a last message that never showed, with what the window held in its place. */
