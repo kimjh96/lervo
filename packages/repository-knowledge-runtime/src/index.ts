@@ -625,6 +625,7 @@ export {
 } from "./lifecycle-plan-review-input.js";
 export { readWorkerProviderSelection } from "./provider-cli-selection.js";
 export { lifecycleChangedPaths } from "./lifecycle-plan-scope.js";
+export { rebuildableKnowledgePath } from "./managed-knowledge-scope.js";
 export {
   checkoutOnBaseBranch,
   gitVisiblePaths,

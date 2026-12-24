@@ -16,7 +16,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
 import { lifecycleChangedPaths } from "@lervo/repository-knowledge-runtime";
-import { applyGeneratedEffect } from "./generated-effect.js";
+import { applyGeneratedEffect, generatedEffectLine } from "./generated-effect.js";
 import { assertNoOwnerHold } from "./working-tree-effect.js";
 import { planKnowledgeMigrationRouting } from "./knowledge-migration-routing.js";
 import { migrationDeferralOutput } from "./knowledge-migration-deferrals.js";
@@ -332,10 +332,10 @@ export async function runKnowledgeMigration(input: {
       supplementalSources,
     });
     const storage = await openProjectStorage(plan.repositoryRoot);
-    let receipt;
+    let applied;
     try {
       // ADR-0708: generated knowledge outputs stay in the working tree for whoever ran the command.
-      ({ receipt } = await applyGeneratedEffect({
+      applied = await applyGeneratedEffect({
         repositoryRoot: plan.repositoryRoot,
         paths: lifecycleChangedPaths(plan),
         notice: {
@@ -362,14 +362,15 @@ export async function runKnowledgeMigration(input: {
             },
             { supplementalSources },
           ),
-      }));
+      });
     } finally {
       await storage.close();
     }
+    const { receipt, effect, undo } = applied;
     io.stdout(
       values.json
-        ? `${JSON.stringify(receipt, null, 2)}\n`
-        : `Repository knowledge materialized. Created ${receipt.created.length}, updated ${receipt.updated.length}, unchanged ${receipt.unchanged.length}\nsource snapshot: ${receipt.sourceSnapshotId}\n`,
+        ? `${JSON.stringify({ ...receipt, notice: { effect, undo } }, null, 2)}\n`
+        : `Repository knowledge materialized. Created ${receipt.created.length}, updated ${receipt.updated.length}, unchanged ${receipt.unchanged.length}\nsource snapshot: ${receipt.sourceSnapshotId}\n${generatedEffectLine(applied)}\n`,
     );
     return 0;
   } catch (error) {

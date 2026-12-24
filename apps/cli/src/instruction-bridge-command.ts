@@ -12,7 +12,7 @@ import { lifecycleChangedPaths } from "@lervo/repository-knowledge-runtime";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { applyCrossCheckedEffect, crossCheckedEffectLines } from "./cross-checked-effect.js";
-import { applyGeneratedEffect } from "./generated-effect.js";
+import { applyGeneratedEffect, generatedEffectLine } from "./generated-effect.js";
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
 import {
   instructionBridgeKnowledgeLintCodes,
@@ -142,44 +142,48 @@ export async function runInstructionBridge(input: {
           });
         },
       });
-    const { receipt, report } =
+    const paths = lifecycleChangedPaths(plan);
+    const { receipt, lines, notice } =
       plan.status === "review_required"
         ? await applyCrossCheckedEffect({
             crossCheckPlan: input.crossCheckPlan,
             repositoryRoot,
             ...(input.provider === undefined ? {} : { provider: input.provider }),
             plan,
-            paths: lifecycleChangedPaths(plan),
+            paths,
             notice: {
               effect: "instruction_bridge",
               planId: plan.planId,
               reason: "reconciled the Claude instruction bridge with AGENTS.md",
             },
             apply,
-          })
-        : {
-            // ADR-0708: a generated-only bridge refresh stays in the working tree as well.
-            receipt: (
-              await applyGeneratedEffect({
-                repositoryRoot,
-                paths: lifecycleChangedPaths(plan),
-                notice: {
-                  effect: "instruction_bridge",
-                  planId: plan.planId,
-                  reason:
-                    plan.target.classification === "git_ignored"
-                      ? `removed the Claude instruction bridge record, because Git ignores ${plan.target.path}`
-                      : "refreshed the Claude instruction bridge binding",
-                },
-                apply,
-              })
-            ).receipt,
-            report: null,
-          };
+          }).then(({ receipt, report }) => ({
+            receipt,
+            lines: crossCheckedEffectLines(report),
+            notice: report,
+          }))
+        : // ADR-0708: a generated-only bridge refresh stays in the working tree as well.
+          await applyGeneratedEffect({
+            repositoryRoot,
+            paths,
+            notice: {
+              effect: "instruction_bridge",
+              planId: plan.planId,
+              reason:
+                plan.target.classification === "git_ignored"
+                  ? `removed the Claude instruction bridge record, because Git ignores ${plan.target.path}`
+                  : "refreshed the Claude instruction bridge binding",
+            },
+            apply,
+          }).then((generated) => ({
+            receipt: generated.receipt,
+            lines: [generatedEffectLine(generated)],
+            notice: { effect: generated.effect, undo: generated.undo },
+          }));
     io.stdout(
       input.json
-        ? `${JSON.stringify(report === null ? receipt : { ...receipt, notice: report }, null, 2)}\n`
-        : `${plan.target.classification === "git_ignored" ? "Removed the Claude instruction bridge record" : "Applied the Claude instruction bridge"} and updated knowledge navigation.\nplan: ${receipt.planId}\nprofile: ${receipt.profileId}\ncanonical digest: ${receipt.canonicalPathDigest}\ntarget digest: ${receipt.targetPathDigest}\n${report === null ? "" : `${crossCheckedEffectLines(report).join("\n")}\n`}`,
+        ? `${JSON.stringify({ ...receipt, notice }, null, 2)}\n`
+        : `${plan.target.classification === "git_ignored" ? "Removed the Claude instruction bridge record" : "Applied the Claude instruction bridge"} and updated knowledge navigation.\nplan: ${receipt.planId}\nprofile: ${receipt.profileId}\ncanonical digest: ${receipt.canonicalPathDigest}\ntarget digest: ${receipt.targetPathDigest}\n${lines.join("\n")}\n`,
     );
   } finally {
     await storage.close();
