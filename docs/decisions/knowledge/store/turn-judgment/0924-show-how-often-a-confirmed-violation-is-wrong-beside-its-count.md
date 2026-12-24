@@ -11,6 +11,8 @@ A turn judgment and its independent check are both answers of a model, and Lervo
 
 Of 64 confirmations of four rules, two from each of two projects, read again with their whole turn, 16 were no violation and 3 could not be told. Two changes of the judgment's text were then measured on the same turns, against a bar fixed first. Neither met it.
 
+A second sample then covered every rule in force: 42 of 65 confirmations, under 20 rules, were no violation and 1 could not be told. Its numbers replaced the first sample's in what Lervo shows.
+
 Cause: the counts state a model's answer without the error that was measured for it. Why the model answers wrongly is not known.
 
 ## Decision
@@ -26,12 +28,13 @@ Cause: the counts state a model's answer without the error that was measured for
 - **Giving both calls what the turn was asked.** Wrong confirmations fell from 10.5 to 7.0 of 65, and true ones caught fell from 37.5 to 33.0 of 56, for 58% more characters.
 - **Naming that a language rule does not cover an action.** Wrong confirmations stayed at 10.5.
 - **Rewording the text until this sample passes.** The sample would then measure how well the text fits it.
+- **Another model for the check, or two of three answers.** On 240 suspected breaks `sonnet` cut wrong confirmations from 51.4 to 14.6 and `opus` to 6.0, but neither was shown to miss no more true breaks (23.6 missed now, 25.2 and 28.8 then). Two of three `haiku` answers cut them only to 47.3.
 - **A list of the cases judged wrongly.** Each new case would need another entry, and the next rule would have none.
 - **A figure per rule.** The figures would belong to two projects' rules, on 5 to 20 turns each, and rule IDs of one owner would stand in the code.
 
 ## Consequences
 
-- About one confirmation in four in the sample was wrong, and such a break is still held or sent back once. The agent now reads that the count can be wrong; whether that changes what it does is unknown.
+- About one confirmation in four in the first sample and two in three in the second were wrong, and such a break is still held or sent back once. The agent now reads that the count can be wrong; whether that changes what it does is unknown.
 - A prompt that carries repeats grows by one sentence for each repeated rule.
 - The numbers age with the judge's model and text. They carry their date, and nothing updates them by itself.
 
