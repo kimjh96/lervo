@@ -11,6 +11,7 @@ const subjectId = `memory_${"c".repeat(24)}`;
 describe("observing delivered memory (ADR-0693)", () => {
   it("observes an entry's text or subject line as delivered, and leaves a changed one unknown", () => {
     const [settled] = settleKnowledgeObservations({
+      prompts: [],
       pending: [
         {
           turnDigest: hash("1"),
