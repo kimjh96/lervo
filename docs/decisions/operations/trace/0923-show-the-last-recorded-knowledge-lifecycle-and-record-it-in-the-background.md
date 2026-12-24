@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0776](0776-read-attentions-knowledge-lifecycle-as-recorded-for-its-revision.md) (what attention does when no entry matches its revision)
-Related: [ADR-0356](0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md), [ADR-0601](../../knowledge/maintenance/0601-read-queues-health-inputs-and-retention-roots-once-per-change.md), `pli_c7097b9f`, `pli_1f913751`
+Related: [ADR-0356](0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md), [ADR-0601](../../knowledge/maintenance/0601-read-queues-health-inputs-and-retention-roots-once-per-change.md), `pli_c7097b9f`, `pli_1f913751`, `pli_acaa8509`
 
 ## Context
 
@@ -35,19 +35,31 @@ One recording costs about 17 s of CPU in this repository. A repository that chan
 - An unreadable or invalid entry counts as none recorded.
 - Coordinates that cannot be read match no entry, so the entry is shown as `earlier`.
 - A failed background recording keeps the earlier entry and its time on display. The resident tries again after an hour.
+- A recording during which the repository changed describes no single state, so it is discarded and the earlier entry stays. The resident tries again at the first refresh at least ten minutes later. A repository that changes during every recording therefore costs at most six recordings an hour, about 100 s of CPU in this repository.
+- A recorded time in the future tells no age, so the entry counts as due. The attempt limits above still apply.
 - A materialization transaction in progress still makes the lifecycle `unavailable`.
 
 ## Consequences
 
 - After a commit, attention costs about what it costs without one. The knowledge lifecycle no longer adds a repository scan to a command.
-- Lifecycle items can describe a state up to about an hour old while a resident runs, and older when none does. The report says so.
+- While a resident runs, an entry that no longer matches is replaced at the first refresh after it is an hour old. An unchanged repository is refreshed every 15 minutes (ADR-0595), so the usual limit is about an hour and a quarter. A held repository is refreshed once an hour (ADR-0561), so its limit is about two hours.
+- There is no fixed upper limit. Each discarded recording adds 10 to 25 minutes, a failed one adds an hour, and without a resident nothing replaces the entry. The report always gives the time it was recorded.
 
 ## Verification
 
 - `apps/cli/test/operating-attention-lifecycle-evidence.test.ts`: a file change after the first read gives `earlier` and collects no sources, and a linked worktree with its own change shows the repository's entry without inspecting.
 - `apps/cli/test/terminal-knowledge-lifecycle-cache.test.ts`: a report gets the entry with its time and whether it is current, and the exact read still refuses it.
-- `apps/cli/test/resident-projection-prefetch.test.ts`: the hour, one attempt an hour after a failure, and one scan at a time.
+- `apps/cli/test/resident-projection-prefetch.test.ts`: the hour, one attempt an hour after a failure, ten minutes after a discarded recording, a recorded time in the future, and one scan at a time.
+- `apps/cli/test/terminal-knowledge-lifecycle-recording.test.ts`: a recording whose revision the files moved past keeps nothing and says so, and one that matches is kept.
 - `apps/cli/test/operating-attention-projection.test.ts` and `apps/cli/test/repository-health-lervo-debt.test.ts`: `earlier` is neither current nor complete.
 - Source bundles of both versions, alternated on `~/Lervo/lervo` on 2026-12-24 with an entry for another revision (load 9 to 12): before, 36.9 s and 27.7 s (34.2 s and 28.7 s of CPU). After, 6.5 s and 4.7 s (6.4 s and 5.5 s of CPU). Both reported 84 items. These times include folding the whole work ledger, because the bundles have no kept fold of their own; the installed command has one.
 - The installed 0.105.11 on the same day, measured without this change: 16.8 s with no matching entry, and 0.75 s and 0.77 s with one. The installed time after this change is measured once it is released.
-- One background recording took 19.3 s and 16.5 s of CPU, with at most 0.38 s of event-loop delay. It found the same issue code and the same number of advisories (7) as an inspection that read the 73,172 execution-event sources. The process peaked at 0.94 GB of memory; what the recording adds to a running resident is not measured.
+- One background recording took 19.3 s and 16.5 s of CPU, with at most 0.38 s of event-loop delay. It found the same issue code and the same number of advisories (7) as an inspection that read the 73,172 execution-event sources. The process peaked at 0.94 GB of memory.
+- What a recording adds to the installed resident's memory (0.105.14, one process serving nine repositories, 2026-12-24 KST). Two recordings of this repository were seen:
+
+  | Recording written                               | Sampled every | RSS before | Highest RSS sample | RSS after            |
+  | ----------------------------------------------- | ------------- | ---------- | ------------------ | -------------------- |
+  | 13:24:37, an hour after the last one            | 10 s          | 743 MB     | 1,020 MB           | 768 MB, 38 s later   |
+  | 12:23:42, 13 minutes after the resident started | 15 s          | 1,225 MB   | 1,852 MB           | 1,026 MB, 44 s later |
+
+  The first is within what the resident does without a recording: 97 to 1,536 MB in the 57 minutes before it. The second rose by more, but other repositories were recorded and maintained in the same minutes after the start, so how much of it the recording caused is unknown. The recording stays in the resident on this evidence.
