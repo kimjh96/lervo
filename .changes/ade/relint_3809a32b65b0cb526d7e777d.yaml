@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3809a32b65b0cb526d7e777d"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Say in the Git lock notice that no program is seen using the lock, instead of that no Git command runs."
