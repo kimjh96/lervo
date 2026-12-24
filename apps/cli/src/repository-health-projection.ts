@@ -22,6 +22,7 @@ import {
 import { projectHealthLervoDebt, type HealthNodeDebt } from "./repository-health-lervo-debt.js";
 import { residentStateStopped, unknownHealthMeasure } from "./repository-health-measure.js";
 import type { LinkWebSummary } from "./link-web-projection.js";
+import type { HealthFreshnessSource } from "./repository-health-freshness-source.js";
 import { convergenceRecovery } from "./repository-health-recovery.js";
 import type { TurnGovernanceSummary } from "./turn-governance.js";
 
@@ -32,6 +33,11 @@ const EVENTS = ".lervo/data/events.sqlite";
 export interface HealthProjectionSources {
   now: Date;
   repositoryRevision: string;
+  /**
+   * Where the freshness state was read. Absent means the checkout, which has no view to be behind.
+   */
+  freshnessSource?: Pick<HealthFreshnessSource, "directory" | "viewBehind">;
+  /** HEAD of the root the freshness state was read from. */
   headRevision: string | null;
   resident: Awaited<ReturnType<typeof inspectKnowledgeResidentHealth>> | null;
   /** `scannedAt` is when a full cycle last looked at the repository; absent means `observedAt`. */

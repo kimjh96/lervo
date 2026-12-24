@@ -12,21 +12,29 @@ function singleLine(value: string): string {
 /**
  * Whole lines survive the cap; no recommendation or inspect command is cut in half. Only what a
  * failed command printed is shortened to the room left, because its start still tells the cause.
+ * A line with a brief form uses it when the whole line does not fit.
  */
-function capped(lines: string[], excerpts: ReadonlySet<string>, age: string): string {
+function capped(
+  whole: string[],
+  excerpts: ReadonlySet<string>,
+  brief: ReadonlyMap<string, string>,
+  age: string,
+): string {
   const kept: string[] = [];
-  for (const line of lines) {
-    const remaining = lines.length - kept.length - 1;
+  for (const candidate of whole) {
+    const remaining = whole.length - kept.length - 1;
     const tail =
       remaining > 0
         ? `\nLervo health: omitted ${remaining}; lervo application attention --json.`
         : "";
     const room = MAXIMUM_HEALTH_SECTION_BYTES - Buffer.byteLength([...kept, ""].join("\n") + tail);
+    const line =
+      Buffer.byteLength(candidate) <= room ? candidate : (brief.get(candidate) ?? candidate);
     const fits = Buffer.byteLength(line) <= room;
     if (!fits && !(excerpts.has(line) && room >= MINIMUM_SHORTENED_LINE_BYTES)) break;
     kept.push(fits ? line : cutDiagnosticText(line, room));
   }
-  const omitted = lines.length - kept.length;
+  const omitted = whole.length - kept.length;
   if (omitted > 0)
     kept.push(
       `Lervo health: omitted ${omitted}; lervo application attention --json.${kept.length === 0 ? ` [projection age ${age}]` : ""}`,
@@ -140,6 +148,28 @@ function governanceGap(v: FindValue): string {
 }
 
 /**
+ * The unknown and partial measures on one line, grouped by why they are unknown, and the same line
+ * without the reasons for a section with too little room; null when every measure is known.
+ */
+function unknownLines(
+  measures: RepositoryHealthProjectionV1["measures"],
+): { whole: string; brief: string } | null {
+  const names = new Map<string, string[]>();
+  for (const [name, measure] of Object.entries(measures)) {
+    if (measure.status !== "unknown" && measure.coverage !== "partial") continue;
+    const reason = measure.reason ?? "no reason recorded";
+    names.set(reason, [...(names.get(reason) ?? []), name]);
+  }
+  if (names.size === 0) return null;
+  const line = (list: string) =>
+    `Lervo health: unknown: ${list} (lervo application attention --json).`;
+  return {
+    whole: line([...names].map(([reason, list]) => `${list.join(", ")}: ${reason}`).join("; ")),
+    brief: line([...names.values()].flat().join(", ")),
+  };
+}
+
+/**
  * Rendering is pure. A healthy repository costs no bytes. Each gap is one line naming the actor
  * that handles it; nothing is owner work (ADR-0561): held changes collapse into one Lervo debt
  * line, and only missing credentials add a notice. Unknown measures collapse into one line, and
@@ -246,13 +276,14 @@ export function formatRepositoryHealth(
       `Lervo health: Find unproven in 7d (${terminal}${injected}; ${v.referencedCount} managed references${missed}${named}${replay}); context preparer.`,
     );
   }
-  const unknown = Object.entries(m)
-    .filter(([, measure]) => measure.status === "unknown" || measure.coverage === "partial")
-    .map(([name]) => name);
-  if (unknown.length > 0)
-    lines.push(
-      `Lervo health: unknown: ${unknown.join(", ")} (lervo application attention --json).`,
-    );
-  if (lines[0] !== undefined) lines[0] += ` [age ${age}]`;
-  return capped(lines.map(singleLine), new Set(failureLines.map(singleLine)), age);
+  const unknown = unknownLines(m);
+  if (unknown !== null) lines.push(unknown.whole);
+  const tag = ` [age ${age}]`;
+  const brief = new Map<string, string>();
+  if (unknown !== null) {
+    const suffix = lines.length === 1 ? tag : "";
+    brief.set(singleLine(unknown.whole + suffix), singleLine(unknown.brief + suffix));
+  }
+  if (lines[0] !== undefined) lines[0] += tag;
+  return capped(lines.map(singleLine), new Set(failureLines.map(singleLine)), brief, age);
 }

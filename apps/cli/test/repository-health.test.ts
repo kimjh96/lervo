@@ -6,6 +6,7 @@ import {
   formatRepositoryHealth,
   MAXIMUM_HEALTH_SECTION_BYTES,
 } from "../src/repository-health-format.js";
+import { unknownHealthMeasure } from "../src/repository-health-measure.js";
 import {
   beginRepositoryHealthProjection,
   publishRepositoryHealth,
@@ -288,4 +289,26 @@ it("expires freshness evaluation and cycle independently between background upda
     coverage: "partial",
     value: { stale: null, verificationDue: 0, safety: null, cycleObservedAt: null },
   });
+});
+
+it("says why each measure is unknown, once per reason", () => {
+  const p = healthyProjection();
+  p.measures.freshness = unknownHealthMeasure("freshness_view_behind_head");
+  p.measures.deferred = unknownHealthMeasure("source_stale");
+  p.measures.find = unknownHealthMeasure("source_stale");
+  const text = formatRepositoryHealth(p, healthNow);
+  expect(text).toBe(
+    "Lervo health: unknown: freshness: freshness_view_behind_head; deferred, find: source_stale (lervo application attention --json). [age 0m]",
+  );
+});
+
+it("names the unknown measures without reasons rather than dropping them for room", () => {
+  const p = healthyProjection();
+  const measures = ["freshness", "deferred", "find"] as const;
+  for (const [index, name] of measures.entries())
+    p.measures[name] = unknownHealthMeasure(`${"r".repeat(200)}_${index}`);
+  const text = formatRepositoryHealth(p, healthNow);
+  expect(text).toBe(
+    "Lervo health: unknown: freshness, deferred, find (lervo application attention --json). [age 0m]",
+  );
 });
