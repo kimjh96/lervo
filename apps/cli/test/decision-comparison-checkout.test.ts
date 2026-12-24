@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -320,6 +320,26 @@ describe("after the store was started again (ADR-0930)", () => {
       expect(await stop(root)).toBeNull();
     },
   );
+
+  it("fails the push that meets a damaged table, and says the restart at the next one", async () => {
+    const { root } = await lost("committed");
+    // Restarted by this push; then every page behind the list of tables is damaged.
+    await before(root, "git push origin limit");
+    const path = resolve(root, ".lervo/state/decision-comparisons.sqlite");
+    const database = new DatabaseSync(path);
+    database.exec("DELETE FROM restart");
+    const { page_size: pageSize } = database.prepare("PRAGMA page_size").get() as {
+      page_size: number;
+    };
+    database.close();
+    await writeFile(path, (await readFile(path)).fill(0x5a, pageSize));
+    const met = await before(root, "git push origin limit");
+    expect(met).toContain("[decision_comparison_unreadable]");
+    expect(met).not.toContain(RESTARTED);
+    const next = await before(root, "git push origin limit");
+    expect(next).toContain(WAITING);
+    expect(next).toContain(RESTARTED);
+  });
 
   it("does not say it about a record first asked about after the break", async () => {
     const { root, git } = await lost("committed");

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_8fd0d569b2b259ac3568c0e0"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Start the decision comparison state again when its pages are damaged behind an intact header, and say so."
