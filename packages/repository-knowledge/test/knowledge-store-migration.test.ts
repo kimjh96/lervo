@@ -1,3 +1,4 @@
+import { PROJECT_ASSETS_DIRECTORY, PROJECT_PROFILE_PATH } from "@lervo/project";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -65,7 +66,7 @@ function body(
 }
 
 describe("knowledge store migration inventory", () => {
-  it("gives every listed root its decision and fails an unlisted .lervo root", () => {
+  it("gives every listed root its decision and fails an unlisted knowledge root", () => {
     expect(knowledgeStoreMigrationDecision(`docs/instructions/generated/${ruleId}.md`)).toEqual({
       decision: "moves",
       root: "docs/instructions/generated/",
@@ -104,8 +105,17 @@ describe("knowledge store migration inventory", () => {
       ".lervo/capabilities.lock",
       ".lervo/knowledge/convergence-asset-dispositions.json",
       ".lervo/knowledge/convergence-delegation.json",
+      ".lervo/knowledge/layout-reverts.json",
     ])
       expect(knowledgeStoreMigrationDecision(path)).toMatchObject({ decision: "stays" });
+    // Only `.lervo/knowledge/` holds knowledge, so any other file Lervo keeps in a repository stays,
+    // one a later release adds included.
+    for (const path of [
+      PROJECT_PROFILE_PATH,
+      `${PROJECT_ASSETS_DIRECTORY}/mark.png`,
+      ".lervo/a-later-release.json",
+    ])
+      expect(knowledgeStoreMigrationDecision(path)).toEqual({ decision: "stays", root: ".lervo/" });
     expect(knowledgeStoreMigrationDecision(".lervo/knowledge/bundles/c.json")).toEqual({
       decision: "unlisted",
       root: ".lervo/knowledge/bundles/",

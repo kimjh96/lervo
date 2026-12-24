@@ -66,7 +66,21 @@ describe("knowledge store migration", () => {
     expect(ledger.authorities.get(storage.manifest.projectId)).toBeUndefined();
   });
 
-  it("fails a tracked .lervo root the inventory does not name instead of guessing", async () => {
+  it("plans a repository that tracks its project profile, which stays in the repository", async () => {
+    const { context, checkout } = await fixture();
+    await write(checkout, ".lervo/project-profile.json", "{}\n");
+    git(checkout, "add", "-A");
+    git(checkout, "commit", "--quiet", "-m", "chore: name the project");
+    git(checkout, "push", "--quiet", "origin", "main");
+    const planned = await planKnowledgeStoreMigration(context, { record: true });
+    expect(planned.blockers).toEqual([]);
+    expect(planned.recorded).toBe(true);
+    expect(planned.plan.items.map((item) => item.path)).not.toContain(
+      ".lervo/project-profile.json",
+    );
+  });
+
+  it("fails a tracked knowledge root the inventory does not name instead of guessing", async () => {
     const { context, checkout, storage } = await fixture();
     await write(checkout, ".lervo/knowledge/bundles/c.json", "{}\n");
     git(checkout, "add", "-A");

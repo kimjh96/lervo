@@ -1,6 +1,7 @@
 // What each tracked Lervo root does when a repository moves its knowledge to the store (ADR-0687,
-// migration.md "Inventory"). The table is closed: a tracked `.lervo/**` root it does not name makes
-// the plan fail instead of guessing whether its files move.
+// migration.md "Inventory"). The table is closed for `.lervo/knowledge/`, where Lervo keeps
+// knowledge: a tracked root there that it does not name makes the plan fail instead of guessing
+// whether its files move. Every other `.lervo/**` file is repository state or a definition and stays.
 import { sha256 } from "./integrity.js";
 import { knowledgeSkillItemId, type KnowledgeItemKind } from "./knowledge-store-ledger.js";
 
@@ -10,7 +11,7 @@ export type KnowledgeStoreMigrationDecision =
   /** A file moves only where Lervo's own record says Lervo generated it; any other file stays. */
   | { decision: "moves_where_generated"; root: string; kind: KnowledgeItemKind }
   | { decision: "stays"; root: string }
-  /** A tracked `.lervo/**` root the inventory does not name; planning fails on it. */
+  /** A tracked `.lervo/knowledge/**` root the inventory does not name; planning fails on it. */
   | { decision: "unlisted"; root: string };
 
 interface InventoryRow {
@@ -42,23 +43,15 @@ const INVENTORY: readonly InventoryRow[] = [
   { root: ".lervo/knowledge/policy.yaml", decision: "stays" },
   { root: ".lervo/knowledge/document-layout.yaml", decision: "stays" },
   { root: ".lervo/knowledge/instruction-bridges/", decision: "stays" },
-  { root: ".lervo/generated/terminal-hooks/", decision: "stays" },
-  { root: ".lervo/project.yaml", decision: "stays" },
-  { root: ".lervo/.gitignore", decision: "stays" },
-  { root: ".lervo/roles/", decision: "stays" },
-  { root: ".lervo/verifications/", decision: "stays" },
-  { root: ".lervo/environment-sources/", decision: "stays" },
-  { root: ".lervo/environment-targets/", decision: "stays" },
-  { root: ".lervo/search-retrieval-plan-bundles/", decision: "stays" },
-  { root: ".lervo/deliberations/", decision: "stays" },
-  { root: ".lervo/research/", decision: "stays" },
-  { root: ".lervo/documents/", decision: "stays" },
+  { root: ".lervo/knowledge/layout-reverts.json", decision: "stays" },
   // Tracked in flemo, shiflo, or plen's working branch on 2026-12-04 (ADR-0708).
-  { root: ".lervo/capabilities/", decision: "stays" },
-  { root: ".lervo/capabilities.lock", decision: "stays" },
   { root: ".lervo/knowledge/convergence-asset-dispositions.json", decision: "stays" },
   { root: ".lervo/knowledge/convergence-delegation.json", decision: "stays" },
 ];
+
+/** Where Lervo keeps its own files in a repository, and the one folder there that holds knowledge. */
+const LERVO_ROOT = ".lervo/";
+const KNOWLEDGE_ROOT = `${LERVO_ROOT}knowledge/`;
 
 /** The roots whose every file moves; CI in store mode fails when a file appears under one. */
 export const KNOWLEDGE_MOVED_ROOTS: readonly string[] = INVENTORY.filter(
@@ -70,8 +63,8 @@ function within(path: string, root: string): boolean {
 }
 
 /**
- * The root a tracked path that no row names is reported under: its first two segments below
- * `.lervo/`, such as `.lervo/knowledge/bundles/`, so one unknown folder is one finding.
+ * The root a tracked knowledge path that no row names is reported under: its first two segments
+ * below `.lervo/`, such as `.lervo/knowledge/bundles/`, so one unknown folder is one finding.
  */
 function unlistedRoot(path: string): string {
   const segments = path.split("/");
@@ -87,7 +80,8 @@ export function knowledgeStoreMigrationDecision(
     if (row.decision === "stays") return { decision: "stays", root: row.root };
     return { decision: row.decision, root: row.root, kind: row.kind! };
   }
-  return path.startsWith(".lervo/") ? { decision: "unlisted", root: unlistedRoot(path) } : null;
+  if (path.startsWith(KNOWLEDGE_ROOT)) return { decision: "unlisted", root: unlistedRoot(path) };
+  return path.startsWith(LERVO_ROOT) ? { decision: "stays", root: LERVO_ROOT } : null;
 }
 
 const RULE_FILE = /^docs\/instructions\/generated\/(rule_[a-f0-9]{24})\.md$/u;
