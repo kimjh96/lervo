@@ -869,6 +869,7 @@ async function inspectOperation(input: {
         action: "update",
         ownership: "lervo_generated",
         expectedCurrentHash: currentHash,
+        replacesLervoBytes: true,
       };
     }
     if (
@@ -947,6 +948,7 @@ async function inspectDeleteOperation(input: {
             : "application/json",
       expectedCurrentHash: currentHash,
       desiredHash: sha256("lervo:absent\n"),
+      replacesLervoBytes: true,
       reason: "no_longer_generated",
     };
   } catch (error) {
