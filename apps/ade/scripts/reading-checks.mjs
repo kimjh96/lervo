@@ -54,12 +54,13 @@ const FAST_READING = [6, 60, 1.5, "Done."];
 const FAST_PX = 2400;
 /**
  * A reader who scrolls on at a hard flick's pace, through pages there as soon as the list asks: the
- * history's pages, and how many the list opens with. A page lands once with what the reader meets
- * measured, once with the rest, and once more where they catch up with the measuring.
+ * history's pages, and how many the list opens with. The list asks from far enough that every row of
+ * a page is measured before the reader meets it, so it lands once. Counted in frames on both sides,
+ * so a slow machine measures as many rows on the way as a fast one.
  */
 const STEADY_READING = [6, 0, 1.5];
 const STEADY_PX = 120;
-const LANDINGS_A_PAGE = 3;
+const LANDINGS_A_PAGE = 1;
 /** The most of the view's top that shows no row there, in px: the room over the first row, 86. */
 const ROOM_MOST = 100;
 /** The pages of the full window the end is reached from by key, and the agents that join it. */
@@ -175,10 +176,11 @@ const readsToStart = (settle) => [
 /**
  * Each landing lays the view out anew, which takes the app's window two frames, and holds a reader who
  * scrolls on at the top until it is there. Landed eight rows at a time, 5 pages did so 243 times here,
- * and 10 times landed whole (pli_10ab89d2).
+ * and 10 times landed whole (pli_10ab89d2): twice a page, since the list asked from 3 views away and
+ * the reader met each page half measured (pli_00f45035).
  */
 const landsWhole = (settle) => [
-  "a page lands in few parts for a reader who scrolls on at the top",
+  "a page lands once for a reader who scrolls on at the top",
   async (page) => {
     await page.evaluate((shown) => globalThis.__mainArea.show(shown, "light"), SHOWN_FIRST);
     await settle(page);
@@ -190,7 +192,7 @@ const landsWhole = (settle) => [
     assert.ok(whole, `the reader stopped at the top after ${come} pages`);
     assert.ok(
       landings <= come * LANDINGS_A_PAGE,
-      `${come} pages landed in ${landings} parts, more than ${LANDINGS_A_PAGE} each`,
+      `${come} pages landed in ${landings} parts, not ${LANDINGS_A_PAGE} each`,
     );
   },
 ];
