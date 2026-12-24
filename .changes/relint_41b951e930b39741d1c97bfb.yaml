@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_41b951e930b39741d1c97bfb"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Record in the knowledge host's cycle line why each owner-turn provider call was put off, and tell a spent cycle call apart from a full host."

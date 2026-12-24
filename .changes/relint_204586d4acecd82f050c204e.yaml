@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_204586d4acecd82f050c204e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Read a cd, write, or git push behind a bracket or a word such as then, and judge a push after a switch by the branch it moved to"
