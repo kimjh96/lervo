@@ -1,13 +1,13 @@
 # Knowledge store migration
 
 Status: `active`
-As of: 2026-12-01
+As of: 2026-12-24
 
 This page defines how each registered repository moves to [the knowledge store](../knowledge-store.md) under [ADR-0687](../../../decisions/knowledge/store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), and how the move is undone.
 
 ## Inventory
 
-Every tracked `.lervo/**` root found in lervo, axli, and argo on 2026-11-30, and in flemo, shiflo, and plen on 2026-12-04 (plen's on its working branch `fix/home-data-freshness`; its `origin/main` tracks none of the three), plus `docs/knowledge/`, has one decision. The plan phase fails on a tracked root missing from this table instead of guessing.
+Every tracked root under `.lervo/knowledge/` and `docs/knowledge/`, and every learned skill, has one decision below, from what lervo, axli, and argo tracked on 2026-11-30 and flemo, shiflo, and plen on 2026-12-04. The plan phase fails on a tracked `.lervo/knowledge/**` root missing from this table instead of guessing. Any other `.lervo/**` file stays: Lervo keeps no knowledge outside `.lervo/knowledge/`, so a file a later release adds there never blocks a move.
 
 | Root                                                                    | Decision                            | Reason                                                                                                                                                                                      |
 | ----------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -30,8 +30,11 @@ Every tracked `.lervo/**` root found in lervo, axli, and argo on 2026-11-30, and
 | `.lervo/search-retrieval-plan-bundles/`                                 | Stays                               | Reviewed search plans an operator activates                                                                                                                                                 |
 | `.lervo/deliberations/`, `.lervo/research/`                             | Stays                               | Reviewed deliberation and research policy                                                                                                                                                   |
 | `.lervo/documents/`                                                     | Stays where present                 | The ownership registry of repository bytes (`user`, `managed_blocks`, `lervo_generated`) that invariant 5 and `format-ownership.mjs` depend on; untracked in lervo today                    |
+| `.lervo/project-profile.json`, `.lervo/assets/`                         | Stays                               | The project's display name and marks ([projects](../../execution/product-surfaces/ade-projects.md))                                                                                         |
+| Any other `.lervo/**` file                                              | Stays                               | Repository state or a definition, such as `.lervo/agent-defaults.json` and `.lervo/hooks/`                                                                                                  |
 | `.lervo/capabilities/`, `.lervo/capabilities.lock`                      | Stays                               | Capability packages and their lock, skill definitions kept in the repository under invariant 4                                                                                              |
 | `.lervo/knowledge/convergence-asset-dispositions.json`                  | Stays                               | The reviewed asset disposition sidecar whose exact bytes a convergence delegation binds by hash                                                                                             |
+| `.lervo/knowledge/layout-reverts.json`                                  | Stays                               | The owner's reverted layout moves, read by path                                                                                                                                             |
 | `.lervo/knowledge/convergence-delegation.json`                          | Stays                               | The convergence delegation, host-local by design (ADR-0478); it stays tracked only where a branch already tracks it                                                                         |
 
 ### Learned skills
