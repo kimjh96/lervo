@@ -70,7 +70,7 @@ describe("an owner rule changed without the owner's words (pli_96f6034c)", () =>
       (_, index) => `100644 ${blob}\tlarge/${String(index)}/${"x".repeat(1_000)}\n`,
     );
     execFileSync("git", ["-C", root, "update-index", "--index-info"], { input: entries.join("") });
-    await expect(readStagedChanges(root, process.env)).rejects.toThrow(/maxBuffer/u);
+    await expect(readStagedChanges(root, process.env, 30_000)).rejects.toThrow(/maxBuffer/u);
     const session = { CLAUDE_CODE_SESSION_ID: "session-1" };
     expect((await gate(root, session)).code).toBe(GATE_HELD_EXIT);
     await mkdir(resolve(root, "docs/other"), { recursive: true });

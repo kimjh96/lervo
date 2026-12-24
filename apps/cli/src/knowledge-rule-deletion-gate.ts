@@ -3,12 +3,12 @@
 // generated file and committing does the same without them, so the commit gate holds an AI
 // session's commit that does. Lervo's own rule commits skip the hook, and its other commits clear
 // the AI session's variables; a person committing in a plain terminal acts as the owner.
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "@lervo/repository-knowledge";
 
-import { readStagedChanges } from "./knowledge-staged-changes.js";
+import { millisecondsUntil, readStagedChanges } from "./knowledge-staged-changes.js";
 import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 
 const execute = promisify(execFile);
@@ -28,18 +28,26 @@ function aiSession(environment: NodeJS.ProcessEnv): boolean {
  * The reason to hold a commit that adds, changes, or deletes owner rules without the owner's
  * words, or null to let it run. A rule moved out of its folder counts as deleted. Only the rules'
  * folder is listed, so nothing else a commit stages, however much, keeps a rule change from being
- * seen.
+ * seen. Throws when Git does not answer by `until`, an instant on the `performance.now()` clock,
+ * so a Git that hangs is ended and never keeps the gate running.
  */
 export async function heldOwnerRuleDeletion(
   workingDirectory: string,
   environment: NodeJS.ProcessEnv,
+  until: number,
 ): Promise<string | null> {
   if (!aiSession(environment)) return null;
   const git = async (args: string[]) =>
-    (await execute("git", ["-C", workingDirectory, ...args], { env: environment })).stdout;
+    (
+      await execute("git", ["-C", workingDirectory, ...args], {
+        env: environment,
+        timeout: millisecondsUntil(until),
+      })
+    ).stdout;
   const changes = await readStagedChanges(
     workingDirectory,
     environment,
+    millisecondsUntil(until),
     GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
   );
   const changed = changes.flatMap(({ status, path }) =>
@@ -68,7 +76,11 @@ async function notFromMerge(
   const blob = (spec: string) =>
     git(["rev-parse", "-q", "--verify", spec]).then(
       (out) => out.trim(),
-      () => "",
+      (error: { killed?: boolean }) => {
+        // Git that ran out of time did not say the object is missing.
+        if (error.killed === true) throw error;
+        return "";
+      },
     );
   const sides: string[] = [];
   for (const side of ["MERGE_HEAD", "CHERRY_PICK_HEAD"])

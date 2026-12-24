@@ -27,7 +27,11 @@ import {
   type CheckDecision,
 } from "./knowledge-late-check.js";
 import { heldOwnerRuleDeletion } from "./knowledge-rule-deletion-gate.js";
-import { readStagedChanges, type StagedChange } from "./knowledge-staged-changes.js";
+import {
+  millisecondsUntil,
+  readStagedChanges,
+  type StagedChange,
+} from "./knowledge-staged-changes.js";
 import { resolveTerminalRoots, type TerminalRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -45,6 +49,12 @@ const ACTIONS = new Set<KnowledgeGateAction>(["commit", "push"]);
  * the hook's start, so a slow start leaves the check less time, never the watchdog.
  */
 export const GATE_WORK_UNTIL_MS = GATE_SECONDS * 1_000 - 500;
+
+/**
+ * How much longer than the document check's list the rule check may wait for Git: to the end of the
+ * hook's wait, since a rule change found by then is still held.
+ */
+const RULE_CHECK_EXTRA_MS = GATE_SECONDS * 1_000 - GATE_WORK_UNTIL_MS;
 
 /**
  * `until` bounds the freshness check on the `performance.now()` clock; the CLI passes
@@ -97,8 +107,13 @@ export async function runKnowledgeGate(
       ),
     );
   // The document check's list, started beside the first work that waits on Git. A list nobody
-  // awaits, such as that of a commit the rule check holds, fails no check.
-  const staged = action === "commit" ? readStagedChanges(workingDirectory, environment) : undefined;
+  // awaits, such as that of a commit the rule check holds, fails no check. Git ends with the gate's
+  // own limit, so a list that hangs never keeps the gate running after the hook let the commit go.
+  const gitUntil = until ?? performance.now() + GATE_WORK_UNTIL_MS;
+  const staged =
+    action === "commit"
+      ? readStagedChanges(workingDirectory, environment, millisecondsUntil(gitUntil))
+      : undefined;
   staged?.catch(() => undefined);
   let roots: TerminalRoots | undefined;
   // ADR-0716: every commit that runs is checked once for the documents it makes suspect, also one
@@ -134,7 +149,11 @@ export async function runKnowledgeGate(
     const resolving = resolveTerminalRoots(workingDirectory);
     resolving.catch(() => undefined);
     if (action === "commit") {
-      const deletion = await heldOwnerRuleDeletion(workingDirectory, environment);
+      const deletion = await heldOwnerRuleDeletion(
+        workingDirectory,
+        environment,
+        gitUntil + RULE_CHECK_EXTRA_MS,
+      );
       if (deletion !== null) return await holdOrRecordLate(deletion, claim);
     }
     roots = await resolving;

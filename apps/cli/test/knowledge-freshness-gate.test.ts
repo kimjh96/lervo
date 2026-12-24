@@ -330,6 +330,33 @@ describe("ADR-0716 commit gate in the CLI", () => {
     ]);
   });
 
+  it.each([
+    ["the whole list", `*instructions/generated*) ;; *" diff --cached "*)`],
+    ["the rules' folder list", `*instructions/generated*)`],
+    ["a read of one rule's bytes", `*" rev-parse -q --verify MERGE_HEAD"*)`],
+  ])("ends a Git that hangs in %s at the gate's own limit (pli_a46381fb)", async (_name, hangs) => {
+    const root = await stagedCodeChange();
+    await mkdir(resolve(root, "docs/instructions/generated"), { recursive: true });
+    await writeFile(
+      resolve(root, `docs/instructions/generated/rule_${"a".repeat(24)}.md`),
+      "# Use Korean.\n",
+    );
+    execFileSync("git", ["-C", root, "add", "docs"]);
+    if (hangs.includes("diff --cached"))
+      execFileSync("git", ["-C", root, "rm", "-rq", "--cached", "docs/instructions"]);
+    const { folder } = await gateWithGit(
+      root,
+      (at) => `case "$*" in ${hangs} echo $$ > '${at}/pid'; exec sleep 60 ;; esac`,
+    );
+    const pid = Number(await readFile(resolve(folder, "pid"), "utf8"));
+    expect(pid).toBeGreaterThan(0);
+    // Well before the sleep would end by itself.
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(/ESRCH/u), {
+      timeout: 10_000,
+      interval: 50,
+    });
+  });
+
   it("lists the staged paths when less than a second is left", async () => {
     const root = await stagedCodeChange();
     // A gate whose acknowledgement took more than half a second leaves less than the listing's

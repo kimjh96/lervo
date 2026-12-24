@@ -27,13 +27,23 @@ export interface StagedChange {
 }
 
 /**
+ * What is left before `until` on the `performance.now()` clock, as a limit `execFile` takes: a whole
+ * number, and at least one, since zero would be no limit.
+ */
+export function millisecondsUntil(until: number): number {
+  return Math.max(1, Math.floor(until - performance.now()));
+}
+
+/**
  * Every staged change, or those in `folder` of the repository, a rename as its deletion and
- * addition. Throws when Git cannot list them or the list is larger than the bound, so a check that
- * must hold whatever else a commit stages lists its own folder.
+ * addition. Throws when Git cannot list them, the list is larger than the bound, or `timeoutMs`
+ * passes, which also ends Git: a check that must hold whatever else a commit stages lists its own
+ * folder.
  */
 export async function readStagedChanges(
   workingDirectory: string,
   environment: NodeJS.ProcessEnv,
+  timeoutMs: number,
   folder?: string,
 ): Promise<StagedChange[]> {
   const ownPathspecs = { ...environment };
@@ -46,7 +56,7 @@ export async function readStagedChanges(
       "--no-relative",
       ...(folder === undefined ? [] : ["--", `:(top,literal)${folder}`]),
     ],
-    { env: ownPathspecs, maxBuffer: STAGED_CHANGES_MAX_BUFFER },
+    { env: ownPathspecs, timeout: timeoutMs, maxBuffer: STAGED_CHANGES_MAX_BUFFER },
   );
   const fields = stdout.split("\0");
   const changes: StagedChange[] = [];

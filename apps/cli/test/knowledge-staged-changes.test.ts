@@ -7,6 +7,9 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { readStagedChanges } from "../src/knowledge-staged-changes.js";
 
+/** More than any list here takes. */
+const LIMIT_MS = 30_000;
+
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -38,7 +41,7 @@ describe("what a commit has staged (pli_a46381fb)", () => {
     git("mv", "docs/moved.md", "moved.md");
     git("add", "-A");
     await writeFile(join(root, "not-staged.md"), "later\n");
-    const changes = await readStagedChanges(root, process.env);
+    const changes = await readStagedChanges(root, process.env, LIMIT_MS);
     expect(changes).toHaveLength(5);
     expect(changes).toEqual(
       expect.arrayContaining([
@@ -57,7 +60,7 @@ describe("what a commit has staged (pli_a46381fb)", () => {
     await writeFile(join(root, "kept.md"), "changed\n");
     git("rm", "-q", "docs/gone.md");
     git("add", "kept.md");
-    expect(await readStagedChanges(join(root, "docs"), process.env)).toEqual([
+    expect(await readStagedChanges(join(root, "docs"), process.env, LIMIT_MS)).toEqual([
       { status: "D", path: "docs/gone.md" },
       { status: "M", path: "kept.md" },
     ]);
@@ -72,7 +75,7 @@ describe("what a commit has staged (pli_a46381fb)", () => {
       git("rm", "-q", "docs/gone.md");
       git("add", "-A");
       const environment = { ...process.env, [`GIT_${mode}_PATHSPECS`]: "1" };
-      expect(await readStagedChanges(root, environment, "docs")).toEqual([
+      expect(await readStagedChanges(root, environment, LIMIT_MS, "docs")).toEqual([
         { status: "D", path: "docs/gone.md" },
       ]);
     },
@@ -80,7 +83,7 @@ describe("what a commit has staged (pli_a46381fb)", () => {
 
   it("names nothing where nothing is staged, and throws where Git cannot say", async () => {
     const { root } = await repository();
-    expect(await readStagedChanges(root, process.env)).toEqual([]);
-    await expect(readStagedChanges(join(root, "missing"), process.env)).rejects.toThrow();
+    expect(await readStagedChanges(root, process.env, LIMIT_MS)).toEqual([]);
+    await expect(readStagedChanges(join(root, "missing"), process.env, LIMIT_MS)).rejects.toThrow();
   });
 });
