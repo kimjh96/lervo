@@ -158,6 +158,37 @@ const checkoutOnly: [string, (made: Fixture) => Promise<string>][] = [
       return extraPath;
     },
   ],
+  [
+    "a new rule Git ignores",
+    async ({ checkout }) => {
+      await write(checkout, ".git/info/exclude", "docs/instructions/\n");
+      await write(checkout, extraPath, ruleText.replaceAll(ruleId, extra));
+      return extraPath;
+    },
+  ],
+  [
+    "a rule the base branch dropped and ignores",
+    async ({ checkout }) => {
+      git(checkout, "rm", "-r", "--quiet", "--cached", "docs/instructions");
+      await write(checkout, ".gitignore", "docs/instructions/\n");
+      git(checkout, "add", "-A");
+      git(checkout, "commit", "--quiet", "-m", "chore: ignore the rules");
+      git(checkout, "push", "--quiet", "origin", "main");
+      return rulePath;
+    },
+  ],
+  [
+    "an ignored rule and no commit",
+    async ({ checkout }) => {
+      git(checkout, "update-ref", "-d", "refs/heads/main");
+      git(checkout, "rm", "-r", "--quiet", "--cached", ".");
+      git(checkout, "remote", "remove", "origin");
+      for (const path of ["document-normalizations", "source-lineage", "history-acceptance.json"])
+        await rm(join(checkout, ".lervo/knowledge", path), { recursive: true });
+      await write(checkout, ".gitignore", "docs/instructions/\n");
+      return rulePath;
+    },
+  ],
 ];
 
 it.each(checkoutOnly)("moves nothing while the checkout holds %s", async (_name, change) => {

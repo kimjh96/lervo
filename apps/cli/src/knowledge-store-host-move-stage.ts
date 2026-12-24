@@ -32,6 +32,14 @@ function failureCode(error: unknown, fallback: string): string {
   return typeof code === "string" && /^[a-z][a-z0-9_]*$/u.test(code) ? code : fallback;
 }
 
+/** The stage's reason and blocker when the plan itself could not be made. */
+export function knowledgePlanFailure(
+  error: unknown,
+): Pick<KnowledgeStoreStage, "reason" | "blockers"> {
+  const message = error instanceof Error ? error.message : String(error);
+  return { reason: PLAN_FAILED, blockers: [{ code: failureCode(error, PLAN_FAILED), message }] };
+}
+
 /**
  * Whether Lervo would move a repository whose knowledge is still in its files. An open condition
  * defers it to the run that meets it. A restored repository, one whose policy names a store this
@@ -61,13 +69,7 @@ export async function inspectKnowledgeHostMove(
       blockers: blockers.map(({ code, path }) => ({ code, path })),
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return {
-      ...idle,
-      disposition: "lervo_debt",
-      reason: PLAN_FAILED,
-      blockers: [{ code: failureCode(error, PLAN_FAILED), message }],
-    };
+    return { ...idle, disposition: "lervo_debt", ...knowledgePlanFailure(error) };
   }
 }
 

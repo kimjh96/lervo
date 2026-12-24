@@ -5,7 +5,7 @@ import type { KnowledgeConvergenceContinuityAttentionItemV1 } from "@lervo/appli
 import { loadRepositoryKnowledgeAuthority } from "@lervo/repository-knowledge";
 import { KNOWLEDGE_STORE_MIGRATION_PENDING } from "@lervo/repository-knowledge-runtime";
 
-import { storeRecordedAuthority } from "./knowledge-host-authority.js";
+import { storeRecordedAuthority, storeRecordsMove } from "./knowledge-host-authority.js";
 import { KNOWLEDGE_CLEANUP_COMMAND } from "./knowledge-store-host-move-stage.js";
 
 /** Shows what still holds the move back; `--apply` runs it. */
@@ -13,14 +13,16 @@ const MOVE_PLAN_COMMAND = "lervo upgrade";
 const MOVE_COMMAND = "lervo upgrade --apply";
 
 /**
- * Whether owner rules and background knowledge work wait for this repository's move: neither its
- * store nor its policy says the knowledge moved. A policy that says `store` over a
- * store that recorded no move is an empty host, which `knowledge_store_empty_host` reports.
+ * Whether owner rules and background knowledge work wait for this repository's move: its store does
+ * not hold the authority. A policy that says `store` changes that only over a store that recorded no
+ * move, an empty host, which `knowledge_store_empty_host` reports; over a restored one the policy is
+ * out of date, and the knowledge still waits.
  */
 export async function knowledgeStoreMovePending(root: string): Promise<boolean> {
+  if ((await storeRecordedAuthority(root)) === "store") return false;
   return (
-    (await storeRecordedAuthority(root)) === "repository" &&
-    (await loadRepositoryKnowledgeAuthority(root)) === "repository"
+    (await loadRepositoryKnowledgeAuthority(root)) === "repository" ||
+    (await storeRecordsMove(root))
   );
 }
 

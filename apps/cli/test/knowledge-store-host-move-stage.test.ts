@@ -149,6 +149,29 @@ describe("the knowledge move of a routine upgrade", () => {
     expect(stage.blockers).toHaveLength(1);
   });
 
+  it("names the plan or the forge, never the store, when an asked-for step cannot read them", async () => {
+    const root = await storeRepository(roots);
+    const url = git(root, "remote", "get-url", "origin").trim();
+    git(root, "remote", "set-url", "origin", join(root, "missing.git"));
+    expect(await inspectKnowledgeStoreStage(root, true)).toMatchObject({
+      disposition: "blocked",
+      authority: "repository",
+      reason: "knowledge_store_migration_plan_failed",
+    });
+    git(root, "remote", "set-url", "origin", url);
+    await step(root, await inspectKnowledgeStoreStage(root, false));
+    const forge = new FakeForge();
+    forge.pullRequest = async () => {
+      throw new Error("gh is not signed in");
+    };
+    expect(await inspectKnowledgeStoreStage(root, true, { forge })).toMatchObject({
+      disposition: "blocked",
+      authority: "store",
+      reason: "knowledge_store_forge_unreadable",
+      blockers: [{ code: "knowledge_store_forge_unreadable", message: "gh is not signed in" }],
+    });
+  });
+
   it("leaves a repository its owner restored where it is until somebody asks", async () => {
     const root = await storeRepository(roots);
     await step(root, await inspectKnowledgeStoreStage(root, false));

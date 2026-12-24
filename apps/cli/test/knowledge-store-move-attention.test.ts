@@ -20,6 +20,7 @@ vi.mock("@lervo/repository-knowledge", async (original) => ({
 }));
 vi.mock("../src/knowledge-host-authority.js", () => ({
   storeRecordedAuthority: async () => reading.store,
+  storeRecordsMove: async () => false,
 }));
 
 beforeEach(() => Object.assign(reading, { store: "repository", policy: "repository" }));

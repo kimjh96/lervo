@@ -17,6 +17,7 @@ import {
   applyKnowledgeHostMove,
   inspectKnowledgeHostMove,
   knowledgeHostMoveNotice,
+  knowledgePlanFailure,
   knowledgeRestoreCommand,
 } from "./knowledge-store-host-move-stage.js";
 import type { UpgradeReceipt } from "./upgrade-format.js";
@@ -29,11 +30,15 @@ import type { RepositoryUpgradePlan } from "./upgrade-plan.js";
 
 export type { KnowledgeStoreStage, KnowledgeStoreStageOptions };
 
+/** The forge did not say whether the cleanup pull request exists. */
+const FORGE_UNREADABLE = "knowledge_store_forge_unreadable";
+
 /**
  * Where the moved files' removal stands: `none` is left, it waits for a request (`pending`), its
- * pull request waits to merge (`proposed`), or this run was asked to make it (`wanted`).
+ * pull request waits to merge (`proposed`), this run was asked to make it (`wanted`), or the forge
+ * did not answer (`forgeFailure`).
  */
-type KnowledgeCleanup = "none" | "pending" | "proposed" | "wanted";
+type KnowledgeCleanup = "none" | "pending" | "proposed" | "wanted" | { forgeFailure: string };
 
 async function knowledgeCleanup(
   context: KnowledgeStoreMigrationContext,
@@ -42,7 +47,11 @@ async function knowledgeCleanup(
   if (!(await knowledgeCleanupPending(context.storage, context.repositoryRoot))) return "none";
   // Only a request asks the forge, so a routine upgrade needs no sign-in.
   if (!requested) return "pending";
-  return (await knowledgeCleanupProposed(context)) ? "proposed" : "wanted";
+  // The store's plan was read just above, so what fails here is the forge.
+  return knowledgeCleanupProposed(context).then(
+    (proposed) => (proposed ? "proposed" : "wanted"),
+    (error: unknown) => ({ forgeFailure: error instanceof Error ? error.message : String(error) }),
+  );
 }
 
 /**
@@ -76,6 +85,13 @@ function movedStage(
       disposition: "lervo_debt",
       reason: "knowledge_store_verification_failed",
       blockers: failed.map((check) => ({ code: `knowledge_store_check_${check.checkId}_failed` })),
+    };
+  if (typeof cleanup === "object")
+    return {
+      ...base,
+      disposition: "blocked",
+      reason: FORGE_UNREADABLE,
+      blockers: [{ code: FORGE_UNREADABLE, message: cleanup.forgeFailure }],
     };
   if (cleanup === "wanted")
     return {
@@ -112,7 +128,10 @@ export async function inspectKnowledgeStoreStage(
       const idle = { requested, authority: "repository" as const, planId: null, blockers: [] };
       const gate = knowledgeStoreMigrationGate(context.storage, context);
       if (gate !== null) return { ...idle, disposition: "lervo_debt", reason: gate.code };
-      const planned = await planKnowledgeStoreMigration(context, { record: false });
+      const planned = await planKnowledgeStoreMigration(context, { record: false }).catch(
+        (error: unknown) => ({ failure: knowledgePlanFailure(error) }),
+      );
+      if ("failure" in planned) return { ...idle, disposition: "blocked", ...planned.failure };
       if (planned.blockers.length > 0)
         return {
           ...idle,

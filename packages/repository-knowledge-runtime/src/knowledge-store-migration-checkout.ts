@@ -32,7 +32,8 @@ async function paths(root: string, args: string[]): Promise<string[]> {
 
 /** Knowledge files the working tree or the checked-out branch changed over the base. */
 async function changedInCheckout(root: string, baseRevision: string): Promise<Set<string>> {
-  const untracked = await paths(root, ["ls-files", "-z", "--others", "--exclude-standard"]);
+  // Files Git ignores count too: delivery reads them from the folder, and no base branch holds them.
+  const untracked = await paths(root, ["ls-files", "-z", "--others"]);
   if (!(await repositoryCommittable(root)))
     return new Set([...untracked, ...(await paths(root, ["ls-files", "-z"]))]);
   const names = ["diff", "--name-only", "-z", "--no-renames"];

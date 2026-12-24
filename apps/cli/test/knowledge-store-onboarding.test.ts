@@ -5,10 +5,13 @@ import { join, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { loadRepositoryKnowledgeAuthority } from "@lervo/repository-knowledge";
+import { restoreKnowledgeStoreMigration } from "@lervo/repository-knowledge-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { storeRecordedAuthority } from "../src/knowledge-host-authority.js";
+import { knowledgeStoreMovePending } from "../src/knowledge-store-move-attention.js";
 import { onboardKnowledgeStore } from "../src/knowledge-store-onboarding.js";
+import { withKnowledgeStoreContext } from "../src/upgrade-knowledge-store-context.js";
 import { git, rulePath, ruleText, write } from "./knowledge-store-fixture.js";
 
 const roots: string[] = [];
@@ -49,6 +52,43 @@ describe("a project's knowledge at its start", () => {
       status: "store",
       code: "store_authority",
     });
+  });
+
+  it.each(["never", "before the start", "after the start"])(
+    "comes back from the store with a policy that agrees, committed %s",
+    async (committed) => {
+      const root = await project();
+      const commit = () => {
+        git(root, "add", "-A");
+        git(root, "commit", "--quiet", "-m", "chore: seed");
+      };
+      if (committed === "before the start") commit();
+      const before = await policy(root);
+      const { planId } = await onboardKnowledgeStore(root, { policyCreated: true });
+      if (committed === "after the start") commit();
+      const restore = () =>
+        withKnowledgeStoreContext(root, {}, (context) =>
+          restoreKnowledgeStoreMigration(context, { planId: planId! }),
+        );
+      expect(await restore()).toMatchObject({ state: "restored", returnedPolicy: true });
+      expect(await storeRecordedAuthority(root)).toBe("repository");
+      expect(await loadRepositoryKnowledgeAuthority(root)).toBe("repository");
+      expect((await policy(root)).startsWith(before)).toBe(true);
+      expect(await knowledgeStoreMovePending(root)).toBe(true);
+      expect(await restore()).toMatchObject({ state: "restored", returnedPolicy: false });
+    },
+  );
+
+  it("still waits for the move where a restored project's policy names the store", async () => {
+    const root = await project();
+    const { planId } = await onboardKnowledgeStore(root, { policyCreated: true });
+    const named = await policy(root);
+    await withKnowledgeStoreContext(root, {}, (context) =>
+      restoreKnowledgeStoreMigration(context, { planId: planId! }),
+    );
+    await write(root, ".lervo/knowledge/policy.yaml", named);
+    expect(await loadRepositoryKnowledgeAuthority(root)).toBe("store");
+    expect(await knowledgeStoreMovePending(root)).toBe(true);
   });
 
   it("moves knowledge a project already has and leaves its files alone", async () => {

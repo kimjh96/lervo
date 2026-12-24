@@ -18,14 +18,14 @@ The command was also more than such a project needs. It moves the knowledge and 
 1. **Two halves.** The host half plans the move, writes a byte-exact backup, imports the knowledge into this host's store, sets the authority to `store`, and verifies. It writes nothing in the repository, its remote, or its forge. The cleanup half removes the moved files and sets the policy's authority. It changes the repository.
 2. **Lervo runs the host half by itself**, at `lervo init` with onboarding, when `lervo project add` adopts a folder that already has Lervo, and at a routine `lervo upgrade --apply`, the host follower's included. Lervo reports a move that copied files as an effect notice or an upgrade notice, with `lervo knowledge store restore --plan <planId>` as its undo.
 3. **The cleanup half stays deliberate.** Only `lervo upgrade --apply --knowledge-store` runs it, for one repository, against the plan it showed. Until then the moved files stay where they are and readers use the store. An unasked cleanup is not debt.
-4. **A project with nothing to clean up is finished at once.** When `lervo init` created the policy file in the same run and the plan moved no file, Lervo writes `knowledge.authority: store` into that file. No user text is in it.
+4. **A project with nothing to clean up is finished at once.** When `lervo init` created the policy file in the same run and the plan moved no file, Lervo writes `knowledge.authority: store` into that file. No user text is in it. A restore sets that policy back to `repository`, because no cleanup commit exists to revert.
 5. **What Lervo does not move by itself:**
    - a repository whose knowledge was restored from the store (`knowledge_store_restored`): someone chose its files;
    - one whose policy says `store` while this host's store never held it (`knowledge_store_empty_host`): it needs an import, not an empty store;
    - a folder outside Git (`knowledge_store_outside_git`): it has no base branch to read, and Lervo does not run `git init` in a folder it was not asked to;
-   - one whose checkout holds a knowledge file that differs from the base branch (`knowledge_store_migration_checkout_differs`). A rule that only the working tree or an unmerged branch holds would stop applying, so the move waits until the base branch has it.
+   - one whose checkout holds a knowledge file that differs from the base branch (`knowledge_store_migration_checkout_differs`). A rule that only the working tree or an unmerged branch holds would stop applying, so the move waits until the base branch has it. A file Git ignores counts: `git status` does not show it, but delivery read it.
 6. **A remote or a commit is not required.** The base is the remote's default branch as the clone recorded it, else a local `main` or `master`, else the checked-out branch. A repository without a commit anywhere is read as an empty tree. The forge is asked only when the remote holds the old publication branch, so a host without a signed-in `gh` can move.
-7. **A move that could not happen is visible.** It never fails the command around it. `lervo init` and the upgrade receipt give its code, and attention keeps `knowledge_store_migration_pending` with the command that tries again.
+7. **A move that could not happen is visible.** It never fails the command around it. `lervo init` and the upgrade receipt give its code, and attention keeps `knowledge_store_migration_pending` with the command that tries again. A restored project is named too when its policy still says `store`.
 8. **The way back stays** while Lervo runs the move by itself. An automatic effect needs an undo, so step 5 of ADR-0708, which removes `lervo knowledge store restore`, waits for a decision that gives the move another one.
 
 ## Consequences
@@ -43,7 +43,8 @@ The command was also more than such a project needs. It moves the knowledge and 
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/knowledge-store-host-move.test.ts`: the host half, its blockers and holds, and repositories without a remote, a commit, or a forge.
-- `apps/cli/test/knowledge-store-onboarding.test.ts`: `lervo init` and `lervo project add`.
+- `packages/repository-knowledge-runtime/test/knowledge-store-host-move.test.ts`: the host half, its blockers and holds, and repositories without a remote, a commit, or a forge, and rules Git ignores.
+- `packages/repository-knowledge-runtime/test/knowledge-store-migration-restore.test.ts`: a restore takes `store` out of a policy no cleanup wrote.
+- `apps/cli/test/knowledge-store-onboarding.test.ts`: `lervo init`, `lervo project add`, and a restore of a project started in the store.
 - `apps/cli/test/knowledge-store-host-move-stage.test.ts` and `apps/cli/test/upgrade-knowledge-store-stage.test.ts`: the upgrade step with and without the flag.
 - In the installed product: a project started with that release has `store` authority, and a rule stated in its first conversation is delivered in the next turn. This is not measured yet.

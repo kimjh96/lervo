@@ -4,7 +4,6 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeStoreMigrationCycle,
   loadRepositoryKnowledgeAuthority,
-  policyTextKnowledgeAuthority,
 } from "@lervo/repository-knowledge";
 
 import { baseBranchRef } from "./checkout-base-branch.js";
@@ -14,18 +13,9 @@ import {
 } from "./knowledge-store-migration-cleanup-local.js";
 import { knowledgeCleanupBranch } from "./knowledge-store-migration-cleanup-pull.js";
 import type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
-import { readBlobs, treeEntries } from "./knowledge-store-migration-git.js";
 import { readKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-records.js";
 import { readKnowledgeStore } from "./knowledge-store.js";
-
-const POLICY = ".lervo/knowledge/policy.yaml";
-
-async function policyAuthorityAt(root: string, revision: string): Promise<string> {
-  const [entry] = await treeEntries(root, revision, [POLICY]);
-  if (entry === undefined) return "repository";
-  const text = (await readBlobs(root, [entry.blob])).get(entry.blob)!.toString("utf8");
-  return policyTextKnowledgeAuthority(text);
-}
+import { policyAuthorityAt } from "./knowledge-store-policy-authority.js";
 
 /**
  * Whether this host's store holds the authority and no cleanup reached the repository yet. Every
