@@ -38,7 +38,16 @@ The same 83 entries (60 drawn at random, 23 the check had held) were judged with
 
 The check and the second judgment use one model, so both can be wrong the same way, and no person read them. One entry to a call ran once, and the 23 held entries favour it, since that is how they were found.
 
-How many `result` entries a rule decides differently is being counted on 200 drawn at random in each project; it is unknown until then.
+## Why `result` entries are held, not only marked
+
+On 200 `result` entries drawn at random in each project, the check ran as it does here, 1,400 calls with none failed. A second call judged each contradiction again. The rule set before the run: mark without holding if more entries were held wrongly than rightly, over both projects.
+
+| Project | Held rightly | Held wrongly | Undecided | Share held rightly (95% interval) | Carried over to all `result` entries |
+| ------- | ------------ | ------------ | --------- | --------------------------------- | ------------------------------------ |
+| lervo   | 2            | 0            | 1         | 1.0% (0.3 to 3.6)                 | 20 (5 to 71) of 1,974                |
+| axli    | 10           | 1            | 1         | 5.0% (2.7 to 9.0)                 | 78 (43 to 140) of 1,561              |
+
+Twelve against one, so they are held. Contradictions the check missed were not counted, so these are lower bounds. The limits above apply here too: one model, one run, no person.
 
 ## Consequences
 
