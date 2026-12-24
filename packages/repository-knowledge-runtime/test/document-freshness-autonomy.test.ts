@@ -79,26 +79,32 @@ const minutes = (count: number) => new Date(testNow() + count * 60_000);
 
 describe("document freshness without the owner (ADR-0561)", () => {
   it(
-    "keeps user-owned hunks as a suggestion, spends no cross-check, and changes nothing",
+    "applies agreed user-owned hunks in the view, where they become a proposal",
     { timeout: 120_000 },
     async () => {
       const f = await setup();
-      expect(await f.cycle(minutes(1))).toMatchObject({ appliedCount: 0 });
+      expect(await f.cycle(minutes(1))).toMatchObject({ appliedCount: 1 });
       const [candidate] = await listFreshnessCandidates(f.root);
       expect(candidate!.hunks.map((hunk) => [hunk.changeClass, hunk.ownership])).toEqual([
         ["factual_reference", "user_owned"],
         ["statement", "user_owned"],
       ]);
-      // AGENTS.md invariant 5: Lervo never writes user-owned bytes on its own.
-      expect(candidate).toMatchObject({ state: "suggested", approval: null, appliedHunkIds: [] });
+      // AGENTS.md invariant 5: harvest offers the view's bytes to the owner as a document proposal.
+      expect(candidate).toMatchObject({
+        state: "applied",
+        userOwnedBytes: "proposed",
+        appliedHunkIds: candidate!.hunks.map((hunk) => hunk.hunkId),
+      });
       expect((await f.providerCalls()).map((call) => call.task)).toEqual([
         "document_freshness_candidate",
+        "document_freshness_cross_check",
+        "document_freshness_cross_check",
       ]);
-      expect(await f.read("README.md")).toBe(README);
-      // The suggestion is shown, never as owner work and never as an apply.
+      expect(await f.read("README.md")).toBe(
+        README.replace(LINK.before, LINK.after).replace(STATEMENT.before, STATEMENT.after),
+      );
       const attention = await documentFreshnessAttentionSources(f.root, new Date(testNow()));
-      expect(attention.applied).toEqual([]);
-      expect(attention.held.map((item) => item.candidateId)).toEqual([candidate!.candidateId]);
+      expect(attention.held).toEqual([]);
     },
   );
 
@@ -165,7 +171,7 @@ describe("document freshness without the owner (ADR-0561)", () => {
         (candidate) => candidate.candidateId !== first!.candidateId,
       );
       expect(next).toMatchObject({
-        state: "suggested",
+        state: "applied",
         predecessorCandidateId: first!.candidateId,
       });
       expect(

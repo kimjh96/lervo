@@ -23,7 +23,7 @@ import {
 } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-rule-source.js";
 import { enqueueInstructionCapture } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-queue.js";
 import { runInstructionCaptureCycle } from "../../../packages/repository-knowledge-runtime/src/instruction-capture-stage.js";
-import { fixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
+import { checkoutFixture } from "../../../packages/repository-knowledge-runtime/test/fixture.js";
 import { runEventContractCommand } from "../src/event-contract-command.js";
 import type { CliIo } from "../src/types.js";
 
@@ -90,7 +90,7 @@ async function activateStoreWriter(root: string): Promise<void> {
 
 /** A capture fixture whose store holds `oldRule`, as a migrated checkout's does. */
 async function storeCaptureFixture() {
-  const base = await fixture(true, false, false, 0, 4);
+  const base = await checkoutFixture(true, false, false, 0, 4);
   fixtures.push(base);
   const providerDirectory = resolve(base.directory, "capture-provider");
   await mkdir(providerDirectory, { recursive: true });
