@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-10-21
+Amends: [ADR-0327](../../execution/providers/hooks/0327-availability-safe-unmanaged-terminal-hooks.md) (what the prompt hook does beside retrieval: in an unbuilt checkout it also adds one line and starts at most one build)
 Amended by: [ADR-0906](preparation/0906-search-every-current-document.md) (what a query of an unbuilt checkout searches), [ADR-0937](preparation/0937-build-knowledge-on-its-own-only-over-bytes-lervo-knows.md) (when the build applies its plan)
 
 ## Context

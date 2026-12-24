@@ -470,8 +470,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/execution/providers/0211-provider-confirmed-capability-activation.md
 # sha256:8a0ae16c68e5f36edca981c36d8026a975fb62b0440a7ce24b9c40aa3407f802
 /docs/decisions/execution/providers/hooks/0216-managed-provider-terminal-hook-isolation.md
-# sha256:9fc935932f791d3a18cbdf7491ebf0da1321a74c304dab5ce42d6d398ac4d5e8
-/docs/decisions/execution/providers/hooks/0327-availability-safe-unmanaged-terminal-hooks.md
 # sha256:73dc362b0a15719dfd13ab6e1b8691cee4520f8d4ef1ece62f55edfce8a1d901
 /docs/decisions/execution/providers/hooks/0329-bound-terminal-snapshots-for-asset-repositories.md
 # sha256:d0cdeb80035669ff7b2fd08fffca6e49bceec9f43f291d2fea66f964925742e5
