@@ -45,21 +45,23 @@ export function startRestingOutputPass(): Promise<string> {
   });
 }
 
-/** When the pass that printed `outcome` says the next place can have rested, or null. */
-function restsAtOf(outcome: string): number | null {
+/**
+ * When the pass that printed `outcome` says the next place can have rested, or null without one. A
+ * line that cannot be read says nothing about the places, so another pass is wanted now.
+ */
+function wantedAfter(outcome: string): number | null {
   try {
     const { restsAt } = JSON.parse(outcome) as { restsAt?: unknown };
     return typeof restsAt === "number" && Number.isFinite(restsAt) ? restsAt : null;
   } catch {
-    // The line is reported as it is; the next session's end still starts a pass.
-    return null;
+    return Date.now();
   }
 }
 
 /**
  * Starts a pass when a place can have come to rest: once a session ended, and at the time the last
  * pass gave for a place that had been used too recently. Nothing is armed once no such place is
- * left.
+ * left. A pass that failed did not answer for the places, so it is wanted again.
  */
 export class RestingOutputPasses {
   private startedAt: number | null = null;
@@ -97,13 +99,15 @@ export class RestingOutputPasses {
       .then(
         (outcome) => {
           this.report(`resting_output ${outcome}`);
-          const restsAt = restsAtOf(outcome);
-          if (restsAt !== null) this.want(restsAt);
+          const wanted = wantedAfter(outcome);
+          if (wanted !== null) this.want(wanted);
         },
-        (error: unknown) =>
+        (error: unknown) => {
           this.report(
             `resting_output_failed ${error instanceof Error ? error.message : "unknown"}`,
-          ),
+          );
+          this.want(Date.now());
+        },
       )
       .finally(() => {
         this.running = false;

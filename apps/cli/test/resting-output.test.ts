@@ -266,16 +266,28 @@ describe("when a pass starts", () => {
     expect(at).toEqual([0, 100]);
   });
 
-  it("reports each outcome, and starts again after a pass that failed or printed no JSON", async () => {
-    const { at, reports, passes: made } = passes([new Error("exit_1"), "cut {"]);
-    for (let ended = 0; ended < 3; ended += 1) {
-      made.sessionEnded();
-      await vi.advanceTimersByTimeAsync(100 * MINUTE);
-    }
-    expect(at).toEqual([0, 100, 200]);
+  it("keeps the earlier start when a pass gives a later time for a recent place", async () => {
+    const { at, passes: made } = passes([JSON.stringify({ restsAt: 300 * MINUTE })]);
+    made.sessionEnded();
+    await vi.advanceTimersByTimeAsync(MINUTE / 2);
+    made.sessionEnded();
+    await vi.advanceTimersByTimeAsync(2_000 * MINUTE);
+    expect(at).toEqual([0, 60]);
+  });
+
+  it("looks again an hour after a pass that failed or printed no JSON, until one answers", async () => {
+    const waiting = JSON.stringify({ restsAt: 300 * MINUTE });
+    const { at, reports, passes: made } = passes([waiting, new Error("exit_1"), "cut {", waiting]);
+    made.sessionEnded();
+    await vi.advanceTimersByTimeAsync(100 * MINUTE);
+    made.sessionEnded();
+    await vi.advanceTimersByTimeAsync(2_000 * MINUTE);
+    expect(at).toEqual([0, 100, 160, 220, 300]);
     expect(reports).toEqual([
+      `resting_output ${waiting}`,
       "resting_output_failed exit_1",
       "resting_output cut {",
+      `resting_output ${waiting}`,
       'resting_output {"restsAt":null}',
     ]);
   });
