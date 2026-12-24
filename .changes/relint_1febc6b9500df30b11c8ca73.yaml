@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1febc6b9500df30b11c8ca73"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Report how long a knowledge cycle waited for its turn on the host apart from the time it worked"

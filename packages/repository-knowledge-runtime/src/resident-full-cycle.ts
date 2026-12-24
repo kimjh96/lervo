@@ -1,3 +1,5 @@
+import { withProcessCostScope } from "@lervo/repository-knowledge";
+
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { acquireFullCycleAdmission } from "./full-cycle-admission.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
@@ -8,7 +10,8 @@ import { runAutonomousKnowledgeWorker } from "./worker.js";
 
 /**
  * A resident's full cycle under the host's one full-cycle admission. It reports the resident as
- * busy while it waits and running once admitted, and tells `step` which of the two it does.
+ * busy while it waits and running once admitted, and tells `step` which of the two it does. The
+ * wait and the release are cost scopes of their own, so a cycle's report parts waiting from work.
  */
 export function residentFullCycle(
   input: AutonomousKnowledgeWorkerInput,
@@ -30,18 +33,20 @@ export function residentFullCycle(
       const observed = resident.verdict();
       owned = new AbortController();
       const signal = AbortSignal.any([resident.signal, owned.signal]);
-      const admission = await activity.admission(() =>
-        acquireFullCycleAdmission({
-          repositoryRoot: input.storage.paths.repositoryRoot,
-          signal,
-          ...(input.admissionDirectory === undefined
-            ? {}
-            : { directory: input.admissionDirectory }),
-          onWait: () => {
-            step.waiting();
-            health.report("busy", "knowledge_cycle_admission_wait");
-          },
-        }),
+      const admission = await withProcessCostScope("admission_wait", () =>
+        activity.admission(() =>
+          acquireFullCycleAdmission({
+            repositoryRoot: input.storage.paths.repositoryRoot,
+            signal,
+            ...(input.admissionDirectory === undefined
+              ? {}
+              : { directory: input.admissionDirectory }),
+            onWait: () => {
+              step.waiting();
+              health.report("busy", "knowledge_cycle_admission_wait");
+            },
+          }),
+        ),
       );
       try {
         step.moved();
@@ -57,7 +62,7 @@ export function residentFullCycle(
         });
       } finally {
         owned = null;
-        await admission.release();
+        await withProcessCostScope("admission_release", () => admission.release());
       }
     },
   };
