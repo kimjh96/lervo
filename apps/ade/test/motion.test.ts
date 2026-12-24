@@ -13,6 +13,7 @@ import {
 // @ts-expect-error The registered opacity check is a plain build script without type declarations.
 import {
   mainThreadOpacityViolations,
+  unlayeredBreathViolations,
   opacityParts,
 } from "../scripts/motion-registered-opacity.mjs";
 // @ts-expect-error The frame cut is a plain build script without type declarations.
@@ -335,6 +336,22 @@ describe("the motion check", () => {
       `${OVERLAY}: @keyframes tint animates background-color`,
       `${OVERLAY}: .menu[data-closing] closes a glass surface by its opacity`,
     ]);
+  });
+
+  it("keeps a mark that breathes by a registered number on a layer of its own", async () => {
+    // Without one, a sidebar's ring repainted the window's tiles on every frame (pli_6e4f7888).
+    const files = [
+      "packages/ui/src/StatusRing/StatusRing.module.css",
+      "apps/ade/src/features/conversation/view/StatusLine.module.css",
+    ];
+    for (const file of files) {
+      const css = await readFile(new URL(`../../../${file}`, import.meta.url), "utf8");
+      expect(unlayeredBreathViolations(css, file)).toEqual([]);
+      const flat = css.replace("  will-change: opacity;\n", "");
+      expect(unlayeredBreathViolations(flat, file)).toEqual([
+        expect.stringContaining("breathes by a registered number without a layer of its own"),
+      ]);
+    }
   });
 
   it("reads a stylesheet's rules as CSS resolves them, nested, escaped, namespaced, or named by a string", () => {

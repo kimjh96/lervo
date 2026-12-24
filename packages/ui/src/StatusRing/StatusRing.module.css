@@ -82,7 +82,11 @@
   --ring-depth: calc(1 - var(--motion-breathe-min-opacity));
 }
 
+/* While it breathes, the ring is a layer of its own. WebKit moves a registered number on the main
+   thread, so without one every frame repaints what the ring stands on, which in the sidebar is a
+   layer as large as the window (ADE motion, "Performance"). */
 .ring[data-shown][data-tone="working"]::after {
+  will-change: opacity;
   animation-play-state: running;
 }
 
