@@ -222,11 +222,12 @@ export async function startPromptTurn(input: {
     writtenPaths,
     everyReplyRecorded,
     unprovenWrites,
+    committedElsewhere,
     heldBefore: _goesWithUnproven,
     writtenRulesDue,
     ...next
   } = input.current;
-  if (unprovenWrites !== undefined)
+  if (unprovenWrites !== undefined || committedElsewhere !== undefined)
     await appendTurnWriteLine(
       input.evidenceRoot,
       input.provider,
@@ -234,7 +235,13 @@ export async function startPromptTurn(input: {
       oneUncheckedWrite(input),
     ).catch(() => undefined);
   await endTurnRuleChecks({ ...input, endedBy: "next_prompt" }).catch(() => undefined);
-  const ended = [writtenPaths, everyReplyRecorded, unprovenWrites, writtenRulesDue];
+  const ended = [
+    writtenPaths,
+    everyReplyRecorded,
+    unprovenWrites,
+    committedElsewhere,
+    writtenRulesDue,
+  ];
   if (ended.every((field) => field === undefined) && !input.reset) return;
   await writeTerminalKnowledgeSession(
     input.evidenceRoot,

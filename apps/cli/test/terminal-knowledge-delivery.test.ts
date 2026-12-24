@@ -21,6 +21,7 @@ import {
   repository,
   required,
   sessionStart,
+  sideCheckout,
   tool,
 } from "./knowledge-delivery-fixture.js";
 
@@ -291,6 +292,23 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     expect(next?.permissionDecision).not.toBe("deny");
     expect(next?.additionalContext).toContain("apps/n.ts");
     expect(next?.additionalContext).toContain("Split CLI modules by responsibility.");
+  });
+
+  it("holds a commit in another checkout of the project for that checkout's files (ADR-0936)", async () => {
+    const root = await repository(23);
+    const side = await sideCheckout(root);
+    await sessionStart(root, "startup");
+    const run = async (command: string) =>
+      (await tool(root, "Bash", { command })).hookSpecificOutput;
+    // The commit's own rule first, with nothing changed there yet.
+    for (const _ of [1, 2]) await run(`git -C ${side} commit -m 'feat: x'`);
+    await writeFile(resolve(side, "apps/s.ts"), "export const s = 1;\n");
+    const held = await run(`cd ${side} && git commit -m 'feat: x'`);
+    expect(held?.permissionDecision).toBe("deny");
+    expect(held?.permissionDecisionReason).toContain("Split CLI modules by responsibility.");
+    expect((await run(`cd ${side} && git commit -m 'feat: x'`))?.permissionDecision).not.toBe(
+      "deny",
+    );
   });
 
   it("holds nothing for output kept outside the checkout, and still holds a write inside it (ADR-0886)", async () => {

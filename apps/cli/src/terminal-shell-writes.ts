@@ -6,7 +6,12 @@ import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
 import type { DeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
 
 import { lookAtCheckout, type WrittenFile } from "./checkout-changed-files.js";
-import type { TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
+import {
+  commitPlace,
+  filesCommittedElsewhere,
+  type CommitPlace,
+} from "./terminal-commit-checkouts.js";
+import type { CommittedElsewhere, TerminalKnowledgeSession } from "./terminal-knowledge-session.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { editRulesAwaited } from "./terminal-turn-rules.js";
 
@@ -36,7 +41,7 @@ export interface ShellWrites {
    * says so with `unseen`, and without a known path it selects the rules for editing any file.
    */
   written: Extract<KnowledgeDeliveryTrigger, { kind: "written" }> | null;
-  /** Whether the call commits what Lervo could not look at. */
+  /** Whether a commit, of this call or an earlier one, took what Lervo could not look at. */
   uncheckedCommit: boolean;
   /** The session after the answer: what it still has to look for. */
   after: (
@@ -79,11 +84,66 @@ function commitStep(changed: readonly string[] | null): ShellWriteStep[] {
   return [{ call: write, rules: write, memory: null }];
 }
 
+/** Where each trigger's commit runs; null for a trigger that is no commit. */
+function commitPlaces(input: {
+  executionRoot: string;
+  calls: readonly TerminalKnowledgeCall[];
+  triggers: readonly KnowledgeDeliveryTrigger[];
+}): Promise<(CommitPlace | null)[]> {
+  return Promise.all(
+    input.triggers.map((trigger, index) => {
+      const call = input.calls[index]!;
+      return commits(trigger) && call.kind === "action"
+        ? commitPlace(input.executionRoot, call.directory)
+        : null;
+    }),
+  );
+}
+
+/** What a commit could take in each other checkout of the project, by its root. */
+async function changedWhereCommitted(
+  places: readonly (CommitPlace | null)[],
+): Promise<ReadonlyMap<string, readonly string[] | null>> {
+  const roots = new Set(
+    places.flatMap((place) => (place?.kind === "checkout" ? [place.root] : [])),
+  );
+  return new Map(
+    await Promise.all(
+      [...roots].map(async (root) => [root, (await lookAtCheckout(root, null)).changed] as const),
+    ),
+  );
+}
+
+/**
+ * The directories the next call looks in once this one ran: where it committed what it may have
+ * written itself, and where nothing could be looked at before it.
+ */
+function leftElsewhere(
+  before: CommittedElsewhere | undefined,
+  places: readonly (CommitPlace | null)[],
+  mayWrite: boolean,
+  now: Date,
+): CommittedElsewhere | undefined {
+  const added = places.flatMap((place) =>
+    place?.kind === "unknown"
+      ? [place.directory]
+      : place?.kind === "checkout" && mayWrite
+        ? [place.root]
+        : [],
+  );
+  if (added.length === 0) return before;
+  return {
+    since: before?.since ?? now.toISOString(),
+    directories: [...new Set([...(before?.directories ?? []), ...added])],
+  };
+}
+
 /**
  * Reads what the session's earlier commands wrote, when this call has to know, and turns the
  * call's triggers into the steps of its answer. A call that may write selects nothing for it,
  * unless the same command also commits: nothing could look between the two, so the rules for
- * editing hold it and the next call looks at what it committed.
+ * editing hold it and the next call looks at what it committed. A commit is looked at in the
+ * checkout it runs in (ADR-0936).
  */
 export async function readShellWrites(input: {
   executionRoot: string;
@@ -96,32 +156,47 @@ export async function readShellWrites(input: {
 }): Promise<ShellWrites> {
   const { session, now, triggers } = input;
   const unproven = session.unprovenWrites;
-  const committing = triggers.some(commits);
-  const looks = committing || looksNow(session, input.rules, now);
-  const { changed, written } = looks
-    ? await lookAtCheckout(
-        input.executionRoot,
-        unproven === undefined ? null : new Date(unproven.since),
-      )
-    : { changed: [], written: [] };
+  const earlier = session.committedElsewhere;
+  const places = await commitPlaces(input);
+  const committingHere = places.some((place) => place?.kind === "own");
+  const governed = places.some((place) => place !== null && place.kind !== "ungoverned");
+  const looks = committingHere || looksNow(session, input.rules, now);
+  const [{ changed, written }, changedElsewhere, elsewhere] = await Promise.all([
+    looks
+      ? lookAtCheckout(
+          input.executionRoot,
+          unproven === undefined ? null : new Date(unproven.since),
+        )
+      : { changed: [], written: [] },
+    changedWhereCommitted(places),
+    earlier === undefined ? [] : filesCommittedElsewhere(input.executionRoot, earlier),
+  ]);
   const failed = changed === null || written === null;
-  const found = written ?? [];
+  const found = [...(written ?? []), ...(elsewhere ?? [])];
   const due = session.writtenRulesDue === true;
   // A failed look stays the last one until the next, so rules that did not fit come in between.
   const unseen = due && (failed || (!looks && unproven?.lookedAt !== undefined));
   const ruled = [
     ...new Set([...(due ? (session.writtenPaths ?? []) : []), ...found.map(({ path }) => path)]),
   ];
-  let committed = false;
+  const asked = new Set<string>();
   const steps = triggers.flatMap((trigger, index): ShellWriteStep[] => {
     const own: ShellWriteStep = {
       call: input.calls[index]!,
-      rules: possibleWrite(trigger) && !committing ? { kind: "read", paths: [] } : trigger,
+      rules: possibleWrite(trigger) && !governed ? { kind: "read", paths: [] } : trigger,
       memory: trigger,
     };
-    if (!commits(trigger) || committed) return [own];
-    committed = true;
-    return [own, ...commitStep(changed)];
+    const place = places[index] ?? null;
+    if (place === null || place.kind === "ungoverned") return [own];
+    const where = place.kind === "checkout" ? place.root : place.kind;
+    if (asked.has(where)) return [own];
+    asked.add(where);
+    if (place.kind === "own") return [own, ...commitStep(changed)];
+    // A directory the command has yet to make shows nothing, so every rule for editing holds it.
+    return [
+      own,
+      ...commitStep(place.kind === "checkout" ? (changedElsewhere.get(place.root) ?? null) : null),
+    ];
   });
   return {
     steps,
@@ -130,9 +205,26 @@ export async function readShellWrites(input: {
       ruled.length === 0 && !unseen
         ? null
         : { kind: "written", paths: ruled, ...(unseen ? { unseen } : {}) },
-    uncheckedCommit: committing && changed === null,
+    uncheckedCommit:
+      (committingHere && changed === null) ||
+      [...changedElsewhere.values()].includes(null) ||
+      elsewhere === null,
     after: (kept, answer) => {
-      const { unprovenWrites: _looked, heldBefore, writtenRulesDue, ...settled } = kept;
+      const {
+        unprovenWrites: _looked,
+        committedElsewhere: _lookedElsewhere,
+        heldBefore,
+        writtenRulesDue,
+        ...others
+      } = kept;
+      const mayWrite = triggers.some(possibleWrite);
+      // A look elsewhere that failed is counted once and ends; its checkout may be gone for good.
+      const waits = answer.denied || (answer.writtenRulesLeft && elsewhere !== null);
+      const remembered = answer.denied
+        ? earlier
+        : leftElsewhere(waits ? earlier : undefined, places, mayWrite, now);
+      const settled =
+        remembered === undefined ? others : { ...others, committedElsewhere: remembered };
       // A failed look, and one whose rules are not all given, leave the same writes to look for.
       const left =
         unproven === undefined || (looks && !failed && !answer.denied && !answer.writtenRulesLeft)
@@ -146,13 +238,13 @@ export async function readShellWrites(input: {
           ? { ...settled, writtenRulesDue }
           : settled;
       const before = left === undefined || heldBefore === undefined ? {} : { heldBefore };
-      if (answer.denied || !triggers.some(possibleWrite))
+      if (answer.denied || !mayWrite)
         return left === undefined ? rest : { ...rest, ...before, unprovenWrites: left };
       const next = left ?? { since: now.toISOString() };
       return {
         ...rest,
         ...before,
-        unprovenWrites: committing ? { ...next, committed: true } : next,
+        unprovenWrites: committingHere ? { ...next, committed: true } : next,
       };
     },
   };

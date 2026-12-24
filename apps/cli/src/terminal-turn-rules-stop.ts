@@ -6,6 +6,7 @@ import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-know
 import { readDeliverableKnowledgeRules } from "@lervo/repository-knowledge-runtime";
 
 import { lookAtCheckout } from "./checkout-changed-files.js";
+import { filesCommittedElsewhere } from "./terminal-commit-checkouts.js";
 import { writesByHeldRules } from "./terminal-held-rules.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import {
@@ -37,15 +38,27 @@ async function lateWriteLines(
   turn: StoppedTurn,
   roots: { evidenceRoot: string; executionRoot: string },
   session: TerminalKnowledgeSession,
-  since: string,
 ): Promise<(TurnWriteLine | null)[]> {
   const now = new Date();
   const line = { adapter: turn.provider, providerSessionId: turn.providerSessionId, now };
-  const { written } = await lookAtCheckout(roots.executionRoot, new Date(since));
-  if (written === null) return [uncheckedWriteLine({ ...line, calls: [{ kind: "write" }] })];
+  const { unprovenWrites, committedElsewhere } = session;
+  const looks = await Promise.all([
+    unprovenWrites === undefined
+      ? []
+      : lookAtCheckout(roots.executionRoot, new Date(unprovenWrites.since)).then(
+          ({ written }) => written,
+        ),
+    committedElsewhere === undefined
+      ? []
+      : filesCommittedElsewhere(roots.executionRoot, committedElsewhere),
+  ]);
+  // One look that failed hides nothing the other found.
+  const unchecked = looks.includes(null)
+    ? [uncheckedWriteLine({ ...line, calls: [{ kind: "write" }] })]
+    : [];
   const counted = new Set(session.writtenPaths);
-  const found = written.filter(({ path }) => !counted.has(path));
-  if (found.length === 0) return [];
+  const found = looks.flatMap((written) => written ?? []).filter(({ path }) => !counted.has(path));
+  if (found.length === 0) return unchecked;
   const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
   try {
     const rules = await readDeliverableKnowledgeRules(
@@ -53,13 +66,16 @@ async function lateWriteLines(
       roots.executionRoot,
       sha256(turn.providerSessionId),
     );
-    return foundWriteLines({
-      ...line,
-      rules: rules.rules,
-      version: rules.version,
-      found: writesByHeldRules(found, session),
-      agentId: null,
-    });
+    return [
+      ...unchecked,
+      ...foundWriteLines({
+        ...line,
+        rules: rules.rules,
+        version: rules.version,
+        found: writesByHeldRules(found, session),
+        agentId: null,
+      }),
+    ];
   } finally {
     await storage.close();
   }
@@ -71,12 +87,11 @@ async function countTurnWrites(turn: StoppedTurn): Promise<void> {
   const read = () =>
     readTerminalKnowledgeSession(roots.evidenceRoot, turn.provider, turn.providerSessionId);
   const session = await read();
-  const since = session.unprovenWrites?.since;
-  if (since === undefined) return;
+  if (session.unprovenWrites === undefined && session.committedElsewhere === undefined) return;
   const lines = await withinTerminalDeadline(
     performance.now() + TURN_WRITES_LOOK_MS,
     "turn_writes",
-    () => lateWriteLines(turn, roots, session, since),
+    () => lateWriteLines(turn, roots, session),
   ).catch(() => [
     uncheckedWriteLine({
       calls: [{ kind: "write" }],
@@ -88,7 +103,12 @@ async function countTurnWrites(turn: StoppedTurn): Promise<void> {
   for (const line of lines)
     await appendTurnWriteLine(roots.evidenceRoot, turn.provider, turn.providerSessionId, line);
   // Counted, so the next prompt does not count them again; read again, since the look took time.
-  const { unprovenWrites: _counted, heldBefore: _judged, ...kept } = await read();
+  const {
+    unprovenWrites: _counted,
+    committedElsewhere: _countedElsewhere,
+    heldBefore: _judged,
+    ...kept
+  } = await read();
   await writeTerminalKnowledgeSession(
     roots.evidenceRoot,
     turn.provider,
