@@ -12,6 +12,7 @@ import type { CliIo, CliServices } from "./types.js";
 import { runKnowledgeInstruction } from "./knowledge-instruction-command.js";
 import { runKnowledgeMaterializationRecovery } from "./knowledge-materialization-command.js";
 import { runKnowledgeStructure } from "./knowledge-structure-command.js";
+import { runKnowledgeDecisions } from "./knowledge-decisions-command.js";
 import { runKnowledgeFreshness } from "./knowledge-freshness-command.js";
 import { writeCommandError } from "./command-error-output.js";
 import {
@@ -60,6 +61,8 @@ const SELF_SETTLING_SUBCOMMANDS = new Set([
   "store",
   // ADR-0687 document proposals read the store and write only the agent's working tree.
   "proposal",
+  // ADR-0928 comparisons are private state beside the repository, not materialized documents.
+  "decisions",
 ]);
 
 function knowledgeCommandRoot(args: string[], cwd: string): string {
@@ -115,6 +118,7 @@ export async function runKnowledgeCommand(
   if (subcommand === "materialize") return runKnowledgeMaterializationRecovery(args.slice(1), io);
   if (subcommand === "structure") return runKnowledgeStructure(args.slice(1), io, services);
   if (subcommand === "revert") return runKnowledgeRevert(args.slice(1), io);
+  if (subcommand === "decisions") return runKnowledgeDecisions(args.slice(1), io);
   if (subcommand === "freshness") return runKnowledgeFreshness(args.slice(1), io);
   if (subcommand === "instruction") {
     return runKnowledgeInstruction(args.slice(1), io, services);

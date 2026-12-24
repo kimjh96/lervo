@@ -6,6 +6,7 @@ import type {
 
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import type { BackLinkStepResult } from "./back-link-step.js";
+import type { DecisionComparisonStepResult } from "./decision-comparison-step.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
 import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 import type { ConvergenceSourceObservation } from "./source-observation.js";
@@ -81,6 +82,10 @@ export type KnowledgeWorkerCycleOutcome =
       status: "processed";
       outcomes: RepositoryKnowledgeJobOutcome[];
       convergence: KnowledgeConvergenceStatus;
+      /** ADR-0928: comparisons of the decision records this Mac's checkouts asked about. */
+      comparedRequests?: DecisionComparisonStepResult;
+      /** ADR-0928: comparisons of the merged decision records nobody asked about. */
+      comparedBacklog?: DecisionComparisonStepResult;
       /** ADR-0852: the back-link step, which runs whenever convergence is not mid-stage. */
       backLinks?: BackLinkStepResult;
       /** The step after convergence, which applies edits; `yielded` while convergence has work. */

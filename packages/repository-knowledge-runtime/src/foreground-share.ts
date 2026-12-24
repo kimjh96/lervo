@@ -16,7 +16,9 @@ export const KNOWLEDGE_FOREGROUND_YIELD = "knowledge_foreground_yield";
  * on the same terms (ADR-0745); and `owner_rule_cross_check` when one ran and the call
  * cross-checks the owner rule an owner-turn assessment planned, on the same terms (ADR-0755); and
  * `owner_turn_assessment` when one ran and the call assesses a queued owner turn, on the same
- * terms, bounded by capture's own budgets (ADR-0787).
+ * terms, bounded by capture's own budgets (ADR-0787); and `decision_comparison` when one ran and
+ * the call compares a decision record with older ones, on the same terms, bounded by the
+ * comparison's own budgets (ADR-0928).
  */
 export type KnowledgeProviderAdmissionMode =
   | "idle"
@@ -24,7 +26,8 @@ export type KnowledgeProviderAdmissionMode =
   | "owner_rule_placement"
   | "owner_rule_turn_rejudge"
   | "owner_rule_cross_check"
-  | "owner_turn_assessment";
+  | "owner_turn_assessment"
+  | "decision_comparison";
 
 /** Purposes a running turn admits outside the share's class order, one call at a time. */
 export const OUTSIDE_SHARE_PURPOSES = [
@@ -32,6 +35,7 @@ export const OUTSIDE_SHARE_PURPOSES = [
   "owner_rule_turn_rejudge",
   "owner_rule_cross_check",
   "owner_turn_assessment",
+  "decision_comparison",
 ] as const;
 
 export type OutsideSharePurpose = (typeof OUTSIDE_SHARE_PURPOSES)[number];

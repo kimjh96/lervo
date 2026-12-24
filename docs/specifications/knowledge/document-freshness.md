@@ -9,6 +9,7 @@ This contract implements [ADR-0463](../../decisions/knowledge/documents/0463-ref
 - [Candidate contract and verification](document-freshness/candidates.md)
 - [Authority, operations, surfaces, and validation](document-freshness/operations.md)
 - [Change-time checks: commit gate, turn end, resident, and notices](document-freshness/change-time-checks.md)
+- [Decision record comparison: undeclared differences between a new decision and older ones](document-freshness/decision-comparison.md)
 
 ## References
 

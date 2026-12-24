@@ -64,6 +64,25 @@ export function reverseHeaderFindingDigest(
   return sha256(canonicalJson({ kind: "reverse_header", documentPath, declarations }));
 }
 
+/** What the cited records show: a change they declare, or one a comparison of the texts found. */
+function claimText(input: {
+  documentPath: string;
+  declarations: readonly ReverseHeaderDeclaration[];
+  compared?: readonly string[];
+}): string {
+  const compared = new Set(input.compared ?? []);
+  const found = input.declarations.filter((declaration) => compared.has(declaration.by));
+  const declared =
+    found.length < input.declarations.length
+      ? `The cited decision records declare that they amend or supersede part of ${input.documentPath}.`
+      : "";
+  const judged =
+    found.length > 0
+      ? `Two separate model comparisons found that ${found.map(({ adr }) => `ADR-${adr}`).join(", ")} decides differently from ${input.documentPath}, which its header does not declare.`
+      : "";
+  return [declared, judged].filter((text) => text !== "").join(" ");
+}
+
 /**
  * A verified freshness edit that inserts a record's missing reverse header lines (ADR-0631). It
  * makes no provider call: each hunk's claim cites the declaring record's bytes, the freshness
@@ -77,6 +96,8 @@ export function reverseHeaderCandidate(input: {
   source: Uint8Array;
   declarations: readonly ReverseHeaderDeclaration[];
   declaringHashes: Readonly<Record<string, string>>;
+  /** Records a comparison found to change this document without declaring it (ADR-0928). */
+  compared?: readonly string[];
   documentOwnership: DocumentFreshnessOwnership;
   policy: DocumentFreshnessPolicy;
   oracle: DocumentFreshnessTreeOracle;
@@ -95,7 +116,7 @@ export function reverseHeaderCandidate(input: {
   );
   if (evidence.some((item) => item.hash === undefined)) return null;
   const claim = {
-    text: `The cited decision records declare that they amend or supersede part of ${input.documentPath}.`,
+    text: claimText(input),
     evidence,
   };
   const range = { startByte: plan.startByte, endByte: plan.startByte };

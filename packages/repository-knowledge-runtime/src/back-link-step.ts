@@ -2,23 +2,20 @@
 // lines the decision records already imply (ADR-0631), so it makes no judgment and spends no model
 // call. Inside the freshness cycle it ran only when convergence was parked and the cycle's fence
 // had moved, after a whole-repository observation; the missing lines then stayed missing for weeks.
-import { resolve } from "node:path";
-
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   documentFreshnessPolicy,
   loadRepositoryKnowledgePolicy,
-  readRelationWebStore,
-  refreshRelationWeb,
-  RELATION_WEB_STATE_PATH,
+  openDecisionComparisonStore,
   type KnowledgeConvergenceStatus,
 } from "@lervo/repository-knowledge";
 
 import { FRESHNESS_EVENT_SCHEMA_VERSION } from "./freshness-events.js";
 import { documentWriteMayLand } from "./freshness-convergence-gate.js";
-import { applyReverseHeaderEdits, checkoutHead } from "./freshness-reverse-headers.js";
+import { applyReverseHeaderEdits } from "./freshness-reverse-headers.js";
 import { syncedKnowledgeStoreView } from "./knowledge-store-view-convergence.js";
 import { readKnowledgeOwnerWriteRoute } from "./knowledge-write-route.js";
+import { relationWebAtHead } from "./relation-web-at-head.js";
 
 /**
  * - `disabled`: the repository's freshness policy is off, and back links write through its apply path.
@@ -62,20 +59,16 @@ export async function runBackLinkStep(input: {
   if (!policy.enabled) return { status: "disabled" };
   if (!(await relationWebAtHead(root, input.now())))
     return { status: "unavailable", code: "relation_web_stale" };
-  const applied = await applyReverseHeaderEdits({
-    context: { storage: target, now: input.now },
-    policy,
-  });
-  return { status: "completed", ...applied };
-}
-
-/**
- * The stored web when it describes `HEAD`; otherwise one incremental rebuild, which reads again
- * only documents whose content changed. The rebuild keeps the stored command catalog.
- */
-async function relationWebAtHead(root: string, now: Date): Promise<boolean> {
-  const web = readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
-  const head = await checkoutHead(root);
-  if (web !== null && head !== null && web.observedRevision === head) return true;
-  return (await refreshRelationWeb(root, { commands: "stored", now })).status === "current";
+  // ADR-0928: a merged decision found to change an older record without saying so is named there.
+  const comparisons = openDecisionComparisonStore(storage.paths.repositoryRoot, "existing");
+  try {
+    const applied = await applyReverseHeaderEdits({
+      context: { storage: target, now: input.now },
+      policy,
+      comparisons,
+    });
+    return { status: "completed", ...applied };
+  } finally {
+    comparisons?.close();
+  }
 }

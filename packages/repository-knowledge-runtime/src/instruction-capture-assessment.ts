@@ -157,6 +157,12 @@ interface GovernedCallIdentity {
    * an hour, sixty a day) bound it instead (ADR-0787).
    */
   ownerTurnAssessment?: boolean;
+  /**
+   * One question about a new decision record and older ones (ADR-0928). Its answer has to reach the
+   * agent before the decision merges, so it is admitted while a turn runs on a placement call's
+   * terms and does not spend the cycle's provider quantum; the comparison's own budgets bound it.
+   */
+  decisionComparison?: boolean;
 }
 
 /** How a call is admitted and measured, before what it reads names it. */
@@ -168,6 +174,7 @@ function outsideSharePurpose(call: GovernedCallTerms): OutsideSharePurpose | und
   if (call.turnRejudge === true) return "owner_rule_turn_rejudge";
   if (call.crossCheck === true) return "owner_rule_cross_check";
   if (call.ownerTurnAssessment === true) return "owner_turn_assessment";
+  if (call.decisionComparison === true) return "decision_comparison";
   return undefined;
 }
 

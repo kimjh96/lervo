@@ -2,6 +2,11 @@ import { readRepositoryHold } from "@lervo/repository-registry";
 import { fullCycleRetentionSlice } from "./full-cycle-retention-slice.js";
 import { checkoutBaseHold } from "./checkout-base-branch.js";
 import { keepConvergenceDelegationHostLocal } from "./delegation-tracking.js";
+import {
+  runDecisionComparisonStep,
+  type DecisionComparisonLane,
+  type DecisionComparisonStepResult,
+} from "./decision-comparison-step.js";
 import { runPracticeLearningCycle } from "./practice-stage.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { foregroundWorkPending } from "./foreground-admission.js";
@@ -141,7 +146,15 @@ async function documentUpkeep(
   context: Parameters<typeof runDocumentFreshnessCycleByWriteRoute>[0]["context"],
   convergence: KnowledgeConvergenceStatus,
   upgradeWaiting: () => Promise<boolean>,
-): Promise<{ backLinks: BackLinkStepResult; freshness: DocumentFreshnessCycleResult } | null> {
+  compareBacklog: () => Promise<DecisionComparisonStepResult>,
+): Promise<{
+  comparedBacklog: DecisionComparisonStepResult;
+  backLinks: BackLinkStepResult;
+  freshness: DocumentFreshnessCycleResult;
+} | null> {
+  if (await upgradeWaiting()) return null;
+  // ADR-0928: before back links, which write the lines its answers ask for.
+  const comparedBacklog = await compareBacklog();
   if (await upgradeWaiting()) return null;
   const backLinks = await withProcessCostScope("back_links", () =>
     runBackLinkStep({ storage: context.storage, now: context.now, convergence }),
@@ -156,7 +169,7 @@ async function documentUpkeep(
         return { status: "unavailable" };
       })
     : { status: "yielded" };
-  return { backLinks, freshness };
+  return { comparedBacklog, backLinks, freshness };
 }
 
 /**
@@ -252,6 +265,18 @@ async function runKnowledgeWorkerCycle(
         providerQuantum: ownerTurnQuantum,
       }),
     );
+  // ADR-0928: a failure keeps the decisions due and blocks nothing else in the cycle.
+  const compareDecisions = (lane: DecisionComparisonLane) =>
+    withProcessCostScope("decision_comparison", () =>
+      runDecisionComparisonStep({
+        context: { ...callContext, now: () => new Date() },
+        lane,
+        upgradeWaiting,
+      }),
+    ).catch((error: unknown): DecisionComparisonStepResult => ({
+      status: "failed",
+      message: String(error),
+    }));
   // ADR-0610, ADR-0704: every later stage can write or commit here, so the cycle stops off the base
   // branch or on the owner's commits there. Owner-turn capture writes no repository bytes, so it
   // still runs: its queue holds 32 turns for a day, and an owner who stays off base must not lose
@@ -325,6 +350,8 @@ async function runKnowledgeWorkerCycle(
       ownerRuleApply(input.applyOwnerStatedInstructions, upgradeWaiting),
     );
     if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
+    const comparedRequests = await compareDecisions("requested");
+    if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
     await withProcessCostScope("practice", () =>
       runPracticeLearningCycle(practiceContext, "write"),
     );
@@ -366,11 +393,18 @@ async function runKnowledgeWorkerCycle(
     } catch (error) {
       const stopped = await convergenceStopReason(error, root);
       if (stopped === "busy") return MATERIALIZATION_BUSY;
-      return { outcomes, convergence: convergenceRecoveryStatus(input.storage), ownerTurns };
+      return {
+        outcomes,
+        convergence: convergenceRecoveryStatus(input.storage),
+        ownerTurns,
+        comparedRequests,
+      };
     }
-    const upkeep = await documentUpkeep(freshnessContext, convergence, upgradeWaiting);
+    const upkeep = await documentUpkeep(freshnessContext, convergence, upgradeWaiting, () =>
+      compareDecisions("backlog"),
+    );
     if (upkeep === null) return YIELDED_TO_UPGRADE;
-    return { outcomes, convergence, ...upkeep, ownerTurns };
+    return { outcomes, convergence, ...upkeep, ownerTurns, comparedRequests };
   });
   if (result.status === "busy" || result.result === MATERIALIZATION_BUSY)
     return { status: "busy", ...kept };
