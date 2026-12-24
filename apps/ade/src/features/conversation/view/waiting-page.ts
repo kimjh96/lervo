@@ -1,10 +1,4 @@
-import { ROWS_A_FRAME } from "./rows-to-mount";
-
-/**
- * How many viewports from the list's top a reader gets what is measured of a waiting page, and how
- * many it must fill by then: it takes them back out of that reach, so it lands once for each.
- */
-const NEAR_VIEWPORTS = 1;
+import { OVERSCAN_ROWS, ROWS_A_FRAME } from "./rows-to-mount";
 
 /** What a waiting page does next: rows of it land, from the first of them on, or are measured. */
 export type PageStep =
@@ -18,29 +12,28 @@ export type PageStep =
  *
  * The rows next to the list are measured first, so what is measured can always land without the
  * rows before it. No row lands unmeasured, however near the reader is (pli_efba0c62).
+ *
+ * Near the top, rows land until the view has as many above it as mount past its edge, and no more
+ * until it has fewer. A reader who wheels on is back at the top before the list knows, and the list
+ * holds what it lands while the wheel runs, so the view can stand at the old place or the new one.
+ * With no more rows than that between the two, the rows at both are mounted; with more, the view
+ * had none for those frames (pli_e6211574).
  */
 export function pageStep(page: {
   readonly whole: number;
   readonly behind: number;
   readonly heightOf: (at: number) => number | undefined;
-  /** Whether the scroll rests, where it is, and the view's height. */
+  /** Whether the scroll rests, and how many of the list's rows are above the view. */
   readonly rests: boolean;
-  readonly offset: number;
-  readonly view: number;
+  readonly above: number;
 }): PageStep {
   const { whole, behind, heightOf } = page;
   let from = behind;
-  let filled = 0;
-  while (from > whole) {
-    const height = heightOf(from - 1);
-    if (height === undefined) break;
-    from -= 1;
-    filled += height;
-  }
-  const reach = page.view * NEAR_VIEWPORTS;
-  const near = page.offset < reach;
-  if (from === whole) return page.rests || near ? { kind: "land", from } : { kind: "wait" };
-  if (near && filled >= reach) return { kind: "land", from };
+  while (from > whole && heightOf(from - 1) !== undefined) from -= 1;
+  if (from === whole && page.rests) return { kind: "land", from };
+  const part = Math.max(from, behind - Math.max(0, OVERSCAN_ROWS - page.above));
+  if (part < behind) return { kind: "land", from: part };
+  if (from === whole) return { kind: "wait" };
   const rows: number[] = [];
   for (let at = from - 1; at >= whole && rows.length < ROWS_A_FRAME; at -= 1)
     if (heightOf(at) === undefined) rows.push(at);

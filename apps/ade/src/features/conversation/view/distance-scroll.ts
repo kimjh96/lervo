@@ -28,12 +28,20 @@ const FRAMES_TO_ARRIVE = 2;
  * A second write can come before the thread has the first, as when a message is sent just after a
  * page landed. A place is then read with the distance of each write it does not have yet.
  *
+ * A reader whose wheel takes them back to where a write started stands at the same place as one
+ * whose thread does not have it. Only time tells them apart, so a place read with a distance still
+ * to come is read again as it is, one frame after the write's last, unless a scroll told a new one
+ * by then. Without that, a short part of a page landed above a reader wheeling at the top, and the
+ * list stood at the place written while the view stood at the top (pli_e6211574).
+ *
  * Only a write farther than the view is read so: the rows of a nearer one are mounted either way,
  * and a wheel can come as far by itself.
  */
 export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeElementOffset"> {
   /** The writes the thread may not have yet, oldest first, each from where those before it end. */
   let writes: readonly { from: number; distance: number }[] = [];
+  /** Tells the element's place again, while the last one told had a distance still to come. */
+  let tellAgain: (() => void) | null = null;
   /** Where the element stands once it has what was written to it. */
   const placeOf = (told: number, element: HTMLElement) => {
     const end = element.scrollHeight - element.clientHeight;
@@ -63,13 +71,25 @@ export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeE
       writes = [...writes, write];
       afterFrames(FRAMES_TO_ARRIVE, () => {
         writes = writes.filter((each) => each !== write);
+        afterFrames(1, () => tellAgain?.());
       });
     },
-    observeElementOffset: (list, told) =>
-      observeElementOffset(list, (offset, isScrolling) => {
+    observeElementOffset: (list, told) => {
+      const tell = (offset: number, isScrolling: boolean) => {
         const element = list.scrollElement;
-        told(element === null ? offset : placeOf(offset, element), isScrolling);
-      }),
+        const place = element === null ? offset : placeOf(offset, element);
+        tellAgain =
+          element === null || place === offset
+            ? null
+            : () => tell(element.scrollTop, list.isScrolling);
+        told(place, isScrolling);
+      };
+      const stop = observeElementOffset(list, tell);
+      return () => {
+        tellAgain = null;
+        stop?.();
+      };
+    },
   };
 }
 

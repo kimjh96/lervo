@@ -18,8 +18,8 @@ export interface WaitingRow {
  *
  * So a page that comes while the reader is away from the live end waits. Its rows are measured a few
  * a frame, laid aside, and it lands once they are and the scroll rests. A reader who comes near the
- * top first gets the rows measured by then, the nearest ones, once they fill a view; the rest wait
- * on. No row lands unmeasured: the whole page did there, and the frame that measured its 166 and
+ * top first gets the rows measured by then, the nearest ones, a few at a time (`pageStep`); the rest
+ * wait on. No row lands unmeasured: the whole page did there, and the frame that measured its 166 and
  * 256 rows took 65 and 103 ms (pli_efba0c62). At the live end a page lands at once: the view holds
  * the end, and the list paces the measuring itself (`useMeasuredAbove`).
  *
@@ -49,8 +49,8 @@ export function usePageLanding(
   holds: (at: number) => boolean;
   /** Told of each item the list measures itself. */
   taken: (itemId: string | undefined) => void;
-  /** Told after each commit whether the scroll rests, where it is, and the view's height. */
-  committed: (rests: boolean, offset: number, height: number) => void;
+  /** Told after each commit whether the scroll rests, and how many rows are above the view. */
+  committed: (rests: boolean, above: number) => void;
 } {
   const { items } = window;
   const whole = useMemo(() => firstWholeTurn(window), [window]);
@@ -98,7 +98,7 @@ export function usePageLanding(
     taken: (itemId) => {
       if (itemId !== undefined) ahead.current.delete(itemId);
     },
-    committed: (rests, offset, height) => {
+    committed: (rests, above) => {
       if (!waits) return;
       const step = pageStep({
         whole,
@@ -106,8 +106,7 @@ export function usePageLanding(
         heightOf: (at) =>
           holds(at) ? ahead.current.get(items[at]?.itemId ?? "")?.height : undefined,
         rests,
-        offset,
-        view: height,
+        above,
       });
       if (step.kind === "land") setTop(items[step.from]?.itemId);
       if (step.kind !== "measure") return;
