@@ -2547,6 +2547,10 @@
     "defaultMessage": "A Git lock blocks commits",
     "description": "Sidebar footer notice, with a caret: an old, empty Git index lock file blocks commits in the project's repository. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
   },
+  "connection.notice.attention.knowledge_save_kept": {
+    "defaultMessage": "Lervo kept an older save",
+    "description": "Sidebar footer notice, with a caret: a file was saved twice while Lervo was writing it, and Lervo kept the older save in another place. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
+  },
   "connection.notice.attention.agent_memory_unattributed": {
     "defaultMessage": "Lervo could not save agent memory",
     "description": "Sidebar footer notice, with a caret: Lervo could not read its launch records, so it saves and recalls no agent memory. When it doesn't fit beside +N and the caret, it wraps onto a second line; never an ellipsis."
@@ -2598,6 +2602,10 @@
   "connection.notice.attention.git_index_lock_stale.detail": {
     "defaultMessage": "Lervo sees no Git command running, but another program may use the lock. Close every editor, container, and computer that uses this repository, then delete <mono>{path}</mono> ({code}).",
     "description": "The opened detail of a sidebar footer notice: the next step. path is the lock file. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
+  },
+  "connection.notice.attention.knowledge_save_kept.detail": {
+    "defaultMessage": "<mono>{name}</mono> was saved twice while Lervo was writing it, and the newer save is in place. Compare it with <mono>{path}</mono>, keep what you need, then delete the older file ({code}).",
+    "description": "The opened detail of a sidebar footer notice: the next step. name is the file that was saved twice; path is the file that holds the older save. <mono> wraps a path, a program, or a command in the mono face; code names the problem."
   },
   "connection.notice.attention.agent_memory_unattributed.detail": {
     "defaultMessage": "If your account cannot open <mono>{path}</mono>, make it readable. If it is damaged, start a conversation: Lervo keeps the damaged file and goes on from what still reads ({code}).",

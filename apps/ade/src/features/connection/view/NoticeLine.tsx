@@ -24,6 +24,7 @@ const sentences: Readonly<Record<Exclude<NoticeKind, "attention">, { id: string 
 /** Each problem's short sentence, by its code; a newer core can name one this version lacks. */
 const problems: Readonly<Record<string, { id: string }>> = {
   git_index_lock_stale: { id: "connection.notice.attention.git_index_lock_stale" },
+  knowledge_save_kept: { id: "connection.notice.attention.knowledge_save_kept" },
   agent_memory_unattributed: { id: "connection.notice.attention.agent_memory_unattributed" },
   launch_records_set_aside: { id: "connection.notice.attention.launch_records_set_aside" },
   workspace_worktree_foreign: { id: "connection.notice.attention.workspace_worktree_foreign" },

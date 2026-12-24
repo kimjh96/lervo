@@ -249,6 +249,12 @@
       "value": "A retired Hub holds the knowledge"
     }
   ],
+  "connection.notice.attention.knowledge_save_kept": [
+    {
+      "type": 0,
+      "value": "Lervo kept an older save"
+    }
+  ],
   "connection.notice.attention.launch_records_set_aside": [
     {
       "type": 0,
