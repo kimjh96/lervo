@@ -29,6 +29,7 @@ import {
   locateWorkspaceSession,
   startWorkspaceFromInstruction,
 } from "../src/workspace-launch-service.js";
+import { planSessionLaunch } from "../src/hosted-session-rotation.js";
 import { openWorkspace } from "../src/workspace-open-service.js";
 import { openRanWorkspace, providerRan, providerRanWorkspace } from "./provider-ran-fixture.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "../src/workspace-room.js";
@@ -328,6 +329,62 @@ describe("lervo workspace start and open", () => {
     expect(resumed.continues).toBeUndefined();
     await expect(stat(claudeTranscriptPath(old))).rejects.toMatchObject({ code: "ENOENT" });
     expect((await newest()).continues).toBeUndefined();
+    const journal = await readFile(resolve(app.state, "hosted-transcript-removals.jsonl"), "utf8");
+    expect(
+      journal
+        .trimEnd()
+        .split("\n")
+        .map((line) => JSON.parse(line) as unknown),
+    ).toMatchObject(
+      ["started", "removed"].map((step) => ({
+        step,
+        workspaceId: started.workspaceId,
+        sessionId: started.sessionId,
+        continuedBy: rotated.sessionId,
+      })),
+    );
+  });
+
+  it("rotates past an ID the provider already holds and keeps both transcripts (pli_4e58c4bb)", async () => {
+    const app = await fixture();
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Fix the login form",
+      repository: app.projectId,
+    });
+    await providerRanWorkspace(started.workspaceId);
+    const { workingDirectory, adapter, repositoryRoot, previous } = await locateWorkspaceSession(
+      started.workspaceId,
+    );
+    const old = claudeTranscriptPath({ sessionId: started.sessionId, workingDirectory });
+    await truncate(old, HOSTED_TRANSCRIPT_BOUND_BYTES);
+    // An earlier session of the same place left a transcript under the ID the rotation derives.
+    const derived = await planSessionLaunch({
+      adapter,
+      session: {
+        sessionId: started.sessionId,
+        workingDirectory,
+        continues: undefined,
+        workspaceId: started.workspaceId,
+        agentId: previous.agentId,
+      },
+      runs: false,
+      carried: true,
+      repositoryRoot,
+      noteRemoval: async () => undefined,
+    });
+    const earlier = claudeTranscriptPath({ sessionId: derived.sessionId, workingDirectory });
+    await writeFile(earlier, "earlier\n");
+
+    const rotated = await openWorkspace(started.workspaceId, undefined, true);
+    expect(rotated).toMatchObject({ resumed: false, continues: started.sessionId });
+    expect(rotated.sessionId).not.toBe(derived.sessionId);
+    // It has not run, so the next launch starts it again and both transcripts stay.
+    expect(await openWorkspace(started.workspaceId, undefined, true)).toMatchObject({
+      resumed: false,
+      sessionId: rotated.sessionId,
+    });
+    expect((await stat(old)).size).toBe(HOSTED_TRANSCRIPT_BOUND_BYTES);
+    expect(await readFile(earlier, "utf8")).toBe("earlier\n");
   });
 
   it("opens one new session when two launches rotate a resting session at once (ADR-0821)", async () => {
