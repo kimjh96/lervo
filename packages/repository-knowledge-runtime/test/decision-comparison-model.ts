@@ -29,7 +29,8 @@ export async function scriptedAssessment(
     ...actual,
     runGovernedCaptureCall: async (input) => {
       if (model.live) return actual.runGovernedCaptureCall(input);
-      if (model.status === "deferred") return { status: "deferred", reason: "foreground" };
+      if (model.status === "deferred")
+        return { status: "deferred", reason: "knowledge_foreground_yield" };
       const request = await input.request();
       const task = String(request.task);
       const { untrustedEntry } = request;
