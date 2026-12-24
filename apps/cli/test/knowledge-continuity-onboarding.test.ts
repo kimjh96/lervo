@@ -4,12 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
-  adoptDefaultContinuityPolicy,
   inspectConvergenceContinuity,
   loadConvergenceDelegation,
   readConvergenceContinuityPolicy,
-  sealConvergenceContinuityPolicy,
-  writeConvergenceContinuityPolicy,
 } from "@lervo/repository-knowledge-runtime";
 import { listRegisteredRepositories } from "@lervo/repository-registry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,6 +16,7 @@ import { knowledgeBackgroundOwner } from "../src/knowledge-background-owner.js";
 import { knowledgeContinuityText } from "../src/knowledge-continuity-onboarding-text.js";
 import { onboardKnowledgeContinuity } from "../src/knowledge-continuity-onboarding.js";
 import { hostResidentCandidates } from "../src/knowledge-host-resident-candidates.js";
+import { turnOffHostUpkeep } from "./host-upkeep-fixture.js";
 
 const directories: string[] = [];
 let state = "";
@@ -71,18 +69,7 @@ async function asksForResident(root: string): Promise<boolean> {
 }
 
 async function revokePolicy(): Promise<string> {
-  const reading = await adoptDefaultContinuityPolicy({
-    path: policyPath,
-    providers: ["claude"],
-    now: new Date(),
-  });
-  if (reading.status !== "loaded") throw new Error("No policy to revoke.");
-  const { policyId: _id, policyHash: _hash, ...body } = reading.policy;
-  await writeConvergenceContinuityPolicy({
-    path: policyPath,
-    policy: sealConvergenceContinuityPolicy({ ...body, state: "revoked" }),
-    expectedPolicyHash: reading.policy.policyHash,
-  });
+  await turnOffHostUpkeep();
   return readFile(policyPath, "utf8");
 }
 

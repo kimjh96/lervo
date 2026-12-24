@@ -41,6 +41,7 @@ import {
   markHostedWorkspaceRetired,
 } from "../src/hosted-launch-records.js";
 import { roomSessionRecords } from "../src/hosted-launch-conversations.js";
+import { turnOffHostUpkeep } from "./host-upkeep-fixture.js";
 
 /** The room text a start shows when all of it fits. */
 const roomText = async (...input: Parameters<typeof roomSections>) =>
@@ -97,6 +98,7 @@ async function fixture(options: { uncommitted?: boolean; noCommit?: boolean } = 
   // The user's own Claude settings must not decide which hooks a hosted launch adds here.
   vi.stubEnv("CLAUDE_CONFIG_DIR", resolve(root, "claude"));
   vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
+  await turnOffHostUpkeep();
   await git(repository, "init", "--initial-branch", "main");
   await git(repository, "config", "user.email", "lervo-test@example.invalid");
   await git(repository, "config", "user.name", "Lervo Test");

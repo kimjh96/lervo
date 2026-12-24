@@ -15,6 +15,7 @@ import { COORDINATION_GATE_FILE } from "../src/coordination-gate.js";
 
 import { runCli } from "../src/main.js";
 import { startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
+import { turnOffHostUpkeep } from "./host-upkeep-fixture.js";
 
 const execute = promisify(execFile);
 
@@ -97,6 +98,7 @@ export async function claimFixture(schemaVersion: 16 | 18 = 16): Promise<ClaimFi
   vi.stubEnv("LERVO_COORDINATION", "1");
   vi.stubEnv("CLAUDE_CONFIG_DIR", resolve(root, "claude"));
   vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
+  await turnOffHostUpkeep();
   await git(repository, "init", "--initial-branch", "main");
   await git(repository, "config", "user.email", "lervo-test@example.invalid");
   await git(repository, "config", "user.name", "Lervo Test");
