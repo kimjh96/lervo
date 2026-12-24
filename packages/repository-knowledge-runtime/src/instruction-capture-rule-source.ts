@@ -146,6 +146,54 @@ export async function recordRuleSource(
   await writePrivate(root, RULE_SOURCE_ROOT, `${input.ruleId}.json`, record);
 }
 
+/**
+ * ADR-0938: the source of a rule that corrects another from the words kept beside it. The words and
+ * the messages are the corrected rule's own, so nothing said is lost or takes a newer time. A
+ * sentence that rule already had keeps who said it; a new one is the owner's only when it is in the
+ * kept words, and names a message only when there is just one it can be from.
+ */
+export async function recordCorrectedRuleSource(
+  root: string,
+  input: {
+    ruleId: string;
+    statement: string;
+    exceptions: readonly string[];
+    corrected: RuleSource;
+    citedSections: ReadonlyArray<{ path: string; heading: string; contentHash: string }>;
+    now: Date;
+  },
+): Promise<void> {
+  if (!RULE_ID.test(input.ruleId)) return;
+  const { messages, sentences, ownerWords } = input.corrected;
+  const known = new Map(sentences.map((sentence) => [sentence.text, sentence]));
+  const ownerLabel: RuleSentenceLabel = messages.some((message) => message.via === "terminal")
+    ? "confirmed_at_terminal"
+    : "owner_words";
+  const labelled = (text: string): RuleSource["sentences"][number] =>
+    known.get(text) ??
+    (ownerWords.some((words) => ownerSaid(words, text))
+      ? { text, label: ownerLabel, message: messages.length === 1 ? 0 : null }
+      : { text, label: "checked_wording", message: null });
+  const record: RuleSource = {
+    schemaVersion: 1,
+    ruleId: input.ruleId,
+    recordedAt: input.now.toISOString(),
+    messages: messages.map((message) => ({ ...message })),
+    sentences: [input.statement, ...input.exceptions].flatMap(ownerSentences).map(labelled),
+    ownerWords: [...ownerWords],
+    ...(input.citedSections.length === 0
+      ? {}
+      : {
+          citedSections: input.citedSections.map(({ path, heading, contentHash }) => ({
+            path,
+            heading,
+            contentHash,
+          })),
+        }),
+  };
+  await writePrivate(root, RULE_SOURCE_ROOT, `${input.ruleId}.json`, record);
+}
+
 function valid(value: unknown): value is RuleSource {
   const record = value as Partial<RuleSource> | null;
   return (

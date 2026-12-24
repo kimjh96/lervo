@@ -455,11 +455,17 @@ export {
   type OwnerWordsReading,
 } from "./instruction-capture-owner-turn.js";
 export {
+  findCorrectedRule,
+  type CorrectedRule,
+  type RuleCorrectionRefusal,
+} from "./instruction-capture-correction.js";
+export {
   citingRuleSources,
   forgetRuleSource,
   LATER_WORDS_CONFLICT,
   newestSaidAt,
   readRuleSource,
+  recordCorrectedRuleSource,
   recordRuleSource,
   rulePathsSaidAfter,
   rulesSaidLater,
@@ -520,6 +526,7 @@ export {
   type KnowledgeSupersessionEntry,
   type KnowledgeSupersessionReconciliation,
 } from "./knowledge-supersession-ledger.js";
+export { restatedWordsOf, ruleOutOfForce } from "./durable-instruction-restatement-stop.js";
 export {
   applyDurableInstructionCandidate,
   InstructionApplyNotOnBaseError,

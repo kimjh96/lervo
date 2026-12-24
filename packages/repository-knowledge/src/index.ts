@@ -6,6 +6,7 @@ export {
   type DurableInstructionCheckedSupersede,
   type DurableInstructionCandidateInspection,
 } from "./durable-instruction-candidate.js";
+export type { DurableInstructionRestatedWords } from "./durable-instruction-restated-words.js";
 export {
   listDurableInstructionCandidates,
   loadDurableInstructionCandidate,

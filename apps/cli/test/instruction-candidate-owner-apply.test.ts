@@ -200,7 +200,11 @@ async function singleHost(root: string): Promise<void> {
   await rm(resolve(root, ".lervo/state/knowledge/convergence-owner-host.json"), { force: true });
 }
 
-async function storeOwnerStatedCandidate(root: string, statement: GroundedDurableInstruction) {
+async function storeOwnerStatedCandidate(
+  root: string,
+  statement: GroundedDurableInstruction,
+  restates?: string,
+) {
   const catalog = await inspectInstructionCatalog({
     repositoryRoot: root,
     supplementalSources: [],
@@ -214,6 +218,7 @@ async function storeOwnerStatedCandidate(root: string, statement: GroundedDurabl
     requestDigest: sha256(statement.statement!),
     resolverResultDigest: `sha256:${"f".repeat(64)}`,
     instruction: statement,
+    ...(restates === undefined ? {} : { restates }),
   });
   return storeDurableInstructionCandidate({
     repositoryRoot: root,
@@ -227,6 +232,7 @@ async function storeOwnerStatedCandidate(root: string, statement: GroundedDurabl
         catalog.semanticCatalog.canonicalInstructions.entries,
       ),
       capture: { source: "terminal_prompt", captureId: `kcap_${"4".repeat(24)}` },
+      ...(restates === undefined ? {} : { restates }),
     }),
   });
 }
@@ -293,6 +299,37 @@ describe("applying captured owner rules under the convergence owner lease (ADR-0
       `Lervo-Replaced-Rule: ${wsl.candidate.ruleId}`,
     );
     expect((await wsl.git("status", "--porcelain")).stdout).not.toContain("docs/instructions");
+  });
+});
+
+describe("applying a rule that restates another under a new title (ADR-0938)", () => {
+  it("commits the old rule's deletion when the first commit failed", async () => {
+    const wsl = await hubHost("owner");
+    await applyStoredInstructionCandidates({ repositoryRoot: wsl.root, now: () => new Date() });
+    await storeOwnerStatedCandidate(
+      wsl.root,
+      {
+        ...instruction,
+        operation: "replace",
+        title: "Both hosts work",
+        statement: "Let each host work while a conflict is resolved.",
+        replaces: [wsl.candidate.targetPath],
+      },
+      wsl.candidate.targetPath,
+    );
+    // Git refuses the commit, so the first apply writes and deletes without settling.
+    const indexLock = resolve(wsl.root, ".git/index.lock");
+    await writeFile(indexLock, "");
+    const apply = () =>
+      applyStoredInstructionCandidates({ repositoryRoot: wsl.root, now: () => new Date() });
+    expect(await apply()).toEqual({ applied: 0, deferred: 1 });
+    await expect(readFile(resolve(wsl.root, wsl.candidate.targetPath))).rejects.toThrow("ENOENT");
+    await rm(indexLock);
+    expect(await apply()).toEqual({ applied: 1, deferred: 0 });
+    const { stdout } = await wsl.git("show", "--name-status", "--format=%B", "HEAD");
+    expect(stdout).toContain(`D\t${wsl.candidate.targetPath}`);
+    expect(stdout).toContain(`Lervo-Replaced-Rule: ${wsl.candidate.ruleId}`);
+    expect(stdout).not.toContain("Lervo-Held-Replacement:");
   });
 });
 

@@ -15,6 +15,11 @@ import {
   resolveAppliedCandidate,
   type AppliedDurableInstruction,
 } from "./durable-instruction-resolution.js";
+import {
+  restatementStop,
+  settleStoppedRestatement,
+  type RestatementStop,
+} from "./durable-instruction-restatement-stop.js";
 import { writeOwnerKnowledgeRule } from "./knowledge-owner-writes.js";
 import { markKnowledgeRuleTextForPlacement } from "./knowledge-rule-scope-attempts.js";
 import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
@@ -22,6 +27,7 @@ import {
   generatedRuleIdOf,
   storeInstructionPlanning,
   storePlanReaders,
+  type StoreInstructionPlanning,
 } from "./instruction-store-planning.js";
 import {
   knowledgeHeldAsFiles,
@@ -29,6 +35,14 @@ import {
   KnowledgeWriterUpgradePendingError,
   withKnowledgeStoreAt,
 } from "./knowledge-write-route.js";
+
+/** A restatement the store's rules no longer allow (ADR-0938); nothing was written. */
+export interface StoppedDurableInstruction {
+  status: "stopped";
+  planId: string;
+  stop: RestatementStop;
+  store: StoreInstructionPlanning;
+}
 
 export interface StoredDurableInstruction {
   status: "applied" | "current";
@@ -58,7 +72,7 @@ export async function applyDurableInstructionByRoute(input: {
   scope?: KnowledgeRuleScopeWrite;
   /** The enforcement profile intake derived for the rule's text (ADR-0743). */
   enforcement?: KnowledgeRuleEnforcement;
-}): Promise<StoredDurableInstruction | null> {
+}): Promise<StoredDurableInstruction | StoppedDurableInstruction | null> {
   const route = knowledgeOwnerWriteRoute(input.storage);
   if (knowledgeHeldAsFiles(route)) return null;
   if (route.route === "held")
@@ -76,6 +90,7 @@ export async function applyDurableInstructionByRoute(input: {
     resolverResultDigest: candidate.resolverResultDigest,
     instruction: candidate.instruction,
     ...storePlanReaders(store),
+    ...(candidate.restates === undefined ? {} : { restates: candidate.restates }),
   });
   const rule = plan.operations[0];
   if (
@@ -87,6 +102,10 @@ export async function applyDurableInstructionByRoute(input: {
     typeof rule.content !== "string"
   )
     throw new Error("The durable-instruction materialization plan is stale.");
+  const { repositoryRoot } = input;
+  const stop = await restatementStop({ repositoryRoot, candidate, plan, store });
+  if (stop !== null) return { status: "stopped", planId: plan.planId, stop, store };
+  const restatesRuleId = generatedRuleIdOf(candidate.restates ?? "");
   // Even the same text stated again publishes when it changes the rule's state, as when the
   // owner names a dormant rule.
   const decision = await writeOwnerKnowledgeRule(input.storage, {
@@ -94,6 +113,8 @@ export async function applyDurableInstructionByRoute(input: {
     ruleId: candidate.ruleId,
     text: rule.content,
     supersedes: plan.replacedPaths.map((path) => generatedRuleIdOf(path)!),
+    // Written only while the plan above still holds: the rules can change before the write.
+    ...(restatesRuleId === undefined ? {} : { restates: restatesRuleId }),
     // Held rules the conflict check judged before the candidate was stored (rule lifecycle).
     ...(candidate.checkedSupersedes === undefined
       ? {}
@@ -150,6 +171,15 @@ export async function applyCandidateByRoute(
     applyDurableInstructionByRoute({ storage, ...input, candidate }),
   );
   if (stored === null) return null;
+  if (stored.status === "stopped")
+    return settleStoppedRestatement({
+      repositoryRoot: input.repositoryRoot,
+      candidate,
+      planId: stored.planId,
+      stop: stored.stop,
+      store: stored.store,
+      now: input.now,
+    });
   await resolveAppliedCandidate({
     repositoryRoot: input.repositoryRoot,
     candidate,

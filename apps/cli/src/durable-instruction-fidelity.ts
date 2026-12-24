@@ -39,11 +39,13 @@ export async function checkFidelity(input: {
   | { reasonId: string; checkReasonIds?: string[]; statesNoRule?: boolean }
 > {
   const { owner } = input;
+  const { corrects } = owner;
   const ask = (ownerText: string, ownerTextOmitted: boolean) =>
     input.services.crossCheckDurableInstruction({
       provider: input.provider,
       ownerText,
-      ownerTextOmitted,
+      // The words kept beside a corrected rule may be less than the owner's whole message.
+      ownerTextOmitted: ownerTextOmitted || corrects !== undefined,
       precedingAgentTurn: owner.precedingAgentTurn,
       ...(owner.quotes.length === 0 ? {} : { ownerQuotes: owner.quotes }),
       instruction: input.instruction,
@@ -52,6 +54,7 @@ export async function checkFidelity(input: {
       ...(input.citedSections === undefined || input.citedSections.length === 0
         ? {}
         : { citedSections: input.citedSections }),
+      ...(corrects === undefined ? {} : { corrects: { path: corrects.path, text: corrects.text } }),
     });
   try {
     let verdict = await ask(owner.excerpt ?? owner.text, owner.excerpt !== null);

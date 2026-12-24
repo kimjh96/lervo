@@ -10,7 +10,13 @@ import { generatedRuleIdOf } from "./instruction-store-planning.js";
 
 export interface AppliedDurableInstruction {
   schemaVersion: 1;
-  status: "applied" | "current";
+  /**
+   * `not_applied`: the candidate left the queue without a rule, because the words it rests on may no
+   * longer bring one in force (ADR-0938); `reasonId` says why.
+   */
+  status: "applied" | "current" | "not_applied";
+  /** Set for `not_applied` only. */
+  reasonId?: string;
   candidateId: string;
   planId: string;
   ruleId: string;
@@ -48,6 +54,26 @@ export async function resolveAppliedCandidate(input: {
     const ruleId = generatedRuleIdOf(path);
     if (ruleId !== undefined) await forgetRuleSource(input.repositoryRoot, ruleId);
   }
+  await leaveQueue(input);
+}
+
+/**
+ * Settles a candidate whose rule does not come in force (ADR-0938): this Mac forgets who said that
+ * rule, unless its source still serves another candidate or a rule that can come back.
+ */
+export async function resolveUnappliedCandidate(input: {
+  repositoryRoot: string;
+  candidate: DurableInstructionCandidateInspection;
+  keepSource: boolean;
+}): Promise<void> {
+  if (!input.keepSource) await forgetRuleSource(input.repositoryRoot, input.candidate.ruleId);
+  await leaveQueue(input);
+}
+
+async function leaveQueue(input: {
+  repositoryRoot: string;
+  candidate: DurableInstructionCandidateInspection;
+}): Promise<void> {
   await removeDurableInstructionCandidate({
     repositoryRoot: input.repositoryRoot,
     candidateId: input.candidate.candidateId,
