@@ -12,6 +12,10 @@ const CHANGES = {
   "a reply that grows": { first: "growing", then: "grow", told: 1 },
   "tool lines that arrive": { first: "tool", then: "tool", told: 2 },
 };
+/** A swipe along wide code, in px a wheel event: sideways, with the slight rise a hand can give it. */
+const SWIPE = { x: -20, y: -1 };
+/** Wide code scrolled this far has room for every swipe of a check. */
+const CODE_ROOM_PX = 15_000;
 /** How far up the reader scrolls on each frame, in px, and on how many. */
 const SCROLLED_UP = { step: 1, frames: 40 };
 
@@ -115,6 +119,36 @@ const wheelUpToWhereItWas = (page) =>
     return { moved, grew: log.scrollHeight - length, took: log.scrollTop - before };
   });
 
+/**
+ * Swipes along wide code inside the list for as long as `change` happens at the live end and old
+ * places are told. The wheel is the browser's own, so the browser says what it scrolls. Answers as
+ * `changeWhileToldLate`, with how far the code went.
+ */
+const changeWhileSwiped = async (page, change) => {
+  await page.evaluate((room) => {
+    const code = document.createElement("pre");
+    code.id = "wide-code";
+    code.style.cssText = "position: absolute; margin: 0; width: 500px; overflow-x: auto;";
+    const line = document.createElement("span");
+    line.style.cssText = `display: block; height: 160px; width: ${2 * room}px`;
+    code.append(line);
+    // Stands in the view wherever the list scrolls, and takes no room there.
+    const holder = document.createElement("div");
+    holder.style.cssText = "position: sticky; z-index: 1; top: 200px; height: 0";
+    holder.append(code);
+    document.querySelector('[role="log"]').prepend(holder);
+    code.scrollLeft = room;
+  }, CODE_ROOM_PX);
+  const code = page.locator("#wide-code");
+  await code.hover();
+  let changing = true;
+  const changed = changeWhileToldLate(page, change, null).finally(() => (changing = false));
+  while (changing) await page.mouse.wheel(SWIPE.x, SWIPE.y);
+  const { tellings, above, follows } = await changed;
+  const swiped = CODE_ROOM_PX - (await code.evaluate((element) => element.scrollLeft));
+  return { tellings, above, follows, swiped };
+};
+
 /** Each check by its name; `open` shows a conversation at rest at its end. */
 export const latePlaceChecks = (theme, open) => [
   [
@@ -136,6 +170,19 @@ export const latePlaceChecks = (theme, open) => [
         assert.ok(
           follows && above <= END_PX,
           `${theme}: the view stands ${above} px above its end after ${tellings} old places`,
+        );
+      },
+    ],
+    [
+      `a swipe along wide code keeps the live end under ${what} while the page tells old places, in ${theme}`,
+      async (page) => {
+        await open(page);
+        const { tellings, above, follows, swiped } = await changeWhileSwiped(page, change);
+        assert.ok(tellings > 0, `${theme}: no old place was told`);
+        assert.ok(swiped > 0, `${theme}: the swipe did not move the code`);
+        assert.ok(
+          follows && above <= END_PX,
+          `${theme}: the view stands ${above} px above its end after a swipe of ${swiped} px`,
         );
       },
     ],

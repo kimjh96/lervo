@@ -52,7 +52,7 @@ describe("readersScroll", () => {
       element,
       write: (distance: number) => write(distance, {}, list as Parameters<Write>[2]),
       hear: () => reader.heard(element as HTMLElement),
-      turnUp: () => reader.turnedUp(),
+      turnUp: (scrollsList: () => boolean = () => true) => reader.turnedUp(scrollsList),
       wentUp: () => reader.wentUp(element as HTMLElement),
       place: () => reader.placeOf(element as HTMLElement),
       /** The list grows by `by` px and is written to its new end. */
@@ -169,6 +169,26 @@ describe("readersScroll", () => {
     follow(34);
     element.scrollTop = END;
     expect(wentUp()).toBe(false);
+  });
+
+  it("reads past a place it was moved from after a wheel that a block inside the list took", () => {
+    const { element, follow, turnUp, wentUp, place } = atEnd();
+    follow(34);
+    turnUp(() => false);
+    element.scrollTop = END;
+    expect(wentUp()).toBe(false);
+    expect(place()).toBe(END + 34);
+  });
+
+  it("asks whose a wheel is only while an old place could be told", () => {
+    const { follow, turnUp } = atEnd();
+    for (let passed = 0; passed < TOLD; passed += 1) nextFrame();
+    const scrollsList = vi.fn(() => true);
+    turnUp(scrollsList);
+    expect(scrollsList).not.toHaveBeenCalled();
+    follow(34);
+    turnUp(scrollsList);
+    expect(scrollsList).toHaveBeenCalledOnce();
   });
 
   it("counts those frames again from a scroll that still tells the old place", () => {

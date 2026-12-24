@@ -29,8 +29,11 @@ export interface ReadersScroll {
   readonly standsAt: (top: number) => void;
   /** Notes that a scroll told where the view stands. */
   readonly heard: (element: HTMLElement) => void;
-  /** Notes that the wheel turned up, so the next place told is the reader's. */
-  readonly turnedUp: () => void;
+  /**
+   * Notes that a wheel turned up. The next place told is the reader's when `scrollsList` says the
+   * wheel is the list's, which is asked only while an old place could be told.
+   */
+  readonly turnedUp: (scrollsList: () => boolean) => void;
   /** Where the view stands, read past a place told from before the list last moved it. */
   readonly placeOf: (element: HTMLElement) => number;
   /** Whether the reader has scrolled up since. A list that became shorter took the view up itself. */
@@ -55,9 +58,10 @@ const FRAMES_TOLD = 2 * FRAMES_TO_ARRIVE;
  * was just moved from stands where it was moved to.
  *
  * Place alone cannot tell it from a reader who scrolls up by exactly as much as the list just
- * moved. A wheel that turns up does, so it ends the reading past until the list moves the view
- * again. While a row opened, the list left a place each frame, and a slow wheel up met one in 33 of
- * 80 runs (pli_841d6118). Without a wheel they leave the end with their next scroll, or once those
+ * moved. A wheel that turns the list up does, so it ends the reading past until the list moves the
+ * view again. One that a block inside the list takes says nothing of the list (`wheelIsLists`).
+ * While a row opened, the list left a place each frame, and a slow wheel up met one in 33 of 80
+ * runs (pli_841d6118). Without a wheel they leave the end with their next scroll, or once those
  * frames have passed. Any other scroll up is theirs from its first pixel.
  */
 export function readersScroll(): ReadersScroll {
@@ -97,8 +101,8 @@ export function readersScroll(): ReadersScroll {
       const late = leftAt(element.scrollTop);
       if (late !== undefined) keep(late.place);
     },
-    turnedUp: () => {
-      left = [];
+    turnedUp: (scrollsList) => {
+      if (left.length > 0 && scrollsList()) left = [];
     },
     placeOf,
     wentUp: (element) => standing(element) - placeOf(element) >= LEAST_SCROLL_PX,

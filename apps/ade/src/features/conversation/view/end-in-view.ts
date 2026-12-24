@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { endOf, type ReadersScroll, standsAtEnd } from "./live-end";
+import { wheelIsLists } from "./wheel-taker";
 
 /**
  * Keeps the live end in view: a view that stands there goes to the end of whatever changes its
@@ -109,8 +110,8 @@ export function useEndInView(input: {
       if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
       onAtEnd(rests(element));
     };
-    const turned = ({ deltaY }: WheelEvent) => {
-      if (deltaY < 0) reader.turnedUp();
+    const turned = (event: WheelEvent) => {
+      if (event.deltaY < 0) reader.turnedUp(() => wheelIsLists(event, element));
     };
     onAtEnd(rests(element));
     element.addEventListener("wheel", turned, { passive: true });
