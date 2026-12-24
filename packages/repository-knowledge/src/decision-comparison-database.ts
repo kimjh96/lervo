@@ -17,11 +17,12 @@ const SCHEMA_VERSION = 1;
 
 const tables = [
   "CREATE TABLE request(checkout TEXT NOT NULL, path TEXT NOT NULL, blob TEXT NOT NULL, requested_at TEXT NOT NULL, PRIMARY KEY(checkout, path))",
-  "CREATE TABLE comparison(record TEXT PRIMARY KEY, path TEXT NOT NULL, picked_at TEXT, left_out INTEGER NOT NULL, calls INTEGER NOT NULL, tokens INTEGER NOT NULL, unmeasured_calls INTEGER NOT NULL, failures INTEGER NOT NULL, reason TEXT, retry_at TEXT, updated_at TEXT NOT NULL, told_at TEXT)",
+  "CREATE TABLE comparison(record TEXT PRIMARY KEY, path TEXT NOT NULL, picked_at TEXT, left_out INTEGER NOT NULL, calls INTEGER NOT NULL, tokens INTEGER NOT NULL, unmeasured_calls INTEGER NOT NULL, failures INTEGER NOT NULL, reason TEXT, retry_at TEXT, updated_at TEXT NOT NULL, told_at TEXT, picked_base TEXT)",
   "CREATE TABLE pair(record TEXT NOT NULL, older TEXT NOT NULL, older_hash TEXT NOT NULL, state TEXT NOT NULL, older_quote TEXT NOT NULL, new_quote TEXT NOT NULL, why TEXT NOT NULL, told_at TEXT, PRIMARY KEY(record, older))",
   "CREATE TABLE kept(older TEXT NOT NULL, older_quote TEXT NOT NULL, new_quote TEXT NOT NULL, record_path TEXT NOT NULL, reason TEXT NOT NULL, kept_at TEXT NOT NULL, PRIMARY KEY(older, older_quote, new_quote))",
-  "CREATE TABLE decision_text(path TEXT PRIMARY KEY, content_hash TEXT NOT NULL, decision_hash TEXT NOT NULL)",
+  "CREATE TABLE decision_text(path TEXT PRIMARY KEY, blob TEXT NOT NULL, content_hash TEXT NOT NULL, decision_hash TEXT)",
   "CREATE TABLE restart(at TEXT NOT NULL)",
+  "CREATE TABLE restored(checkout TEXT PRIMARY KEY, lost INTEGER NOT NULL, told_at TEXT)",
   "CREATE TABLE call_day(day TEXT NOT NULL, lane TEXT NOT NULL, calls INTEGER NOT NULL, PRIMARY KEY(day, lane))",
 ];
 
@@ -64,9 +65,9 @@ function openDatabase(path: string, busyTimeoutMs: number): DatabaseSync {
 
 /**
  * Opens the database of one evidence root. `existing` returns null without creating one. A file
- * that holds no usable database is started again: its comparisons are made again, and an answer an
- * agent gave to keep a pair is lost, so that pair is shown once more. The new database says when
- * that happened. One of another version is left alone and refused.
+ * that holds no usable database is started again, and the new one says when. What it lost is asked
+ * again: each checkout restores its own requests when it next reads the store, and an answer that
+ * kept a pair has to be given again. One of another version is left alone and refused.
  */
 export function openDecisionComparisonDatabase(
   evidenceRoot: string,

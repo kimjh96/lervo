@@ -10,15 +10,17 @@ import {
   decisionRestartText,
   decisionTextHash,
   openDecisionComparisonStore,
+  reportedDecisionPaths,
   type CheckoutDecisionComparisons,
   type DecisionComparisonReport,
   type DecisionComparisonStore,
   type UndeclaredDecisionDifference,
   type UnknownDecisionComparison,
 } from "@lervo/repository-knowledge";
+import { readDefaultBranchFiles } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
-import { checkoutText } from "./decision-comparison-checkout.js";
+import { checkoutText, restoreDecisionRequests } from "./decision-comparison-checkout.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -130,7 +132,9 @@ export async function runKnowledgeDecisions(
       );
       return 0;
     }
-    const report = decisionComparisonReport(store, (path) => checkoutText(evidenceRoot, path));
+    await restoreDecisionRequests({ store, checkout: executionRoot, now });
+    const merged = await readDefaultBranchFiles(evidenceRoot, reportedDecisionPaths(store));
+    const report = decisionComparisonReport(store, (path) => merged.get(path) ?? null);
     const checkout = checkoutDecisionComparisons({
       store,
       checkout: executionRoot,

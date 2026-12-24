@@ -4,7 +4,7 @@ This contract implements [ADR-0930](../../../decisions/knowledge/documents/links
 
 ## What is compared
 
-A decision record is a Markdown document with its own ADR number, read as the [relation web](../../../specs/repository-knowledge-compilation/relation-web.md) reads it. `packages/repository-knowledge/src/decision-record-text.ts` names a record by the hash of its text without header lines and its own number. `packages/repository-knowledge/src/decision-comparison-older-records.ts` lists the older records in force, newest first, without those whose change is already declared. A merged record is compared with the ones numbered below it; one not merged yet is compared with all of them.
+A decision record is a Markdown document with its own ADR number, read as the [relation web](../../../specs/repository-knowledge-compilation/relation-web.md) reads it. `packages/repository-knowledge/src/decision-record-text.ts` names a record by the hash of its text without header lines and its own number. `packages/repository-knowledge/src/decision-comparison-older-records.ts` lists the older records in force, newest first, without those whose change is already declared. A merged record is compared with the ones numbered below it; one not merged yet is compared with all of them. Older records are listed and read as the default branch holds them, whatever the main checkout's working tree says.
 
 ## Questions and answers
 
@@ -20,19 +20,22 @@ An answer that differs must quote both records word for word; otherwise the pair
 
 `packages/repository-knowledge-runtime/src/decision-comparison-step.ts` runs two lanes under the budgets of ADR-0930. The `requested` lane runs after owner-turn work and reports `comparedRequests`. The `backlog` lane runs in `packages/repository-knowledge-runtime/src/document-upkeep.ts`, before the back-link step, and reports `comparedBacklog`. Each reports `completed` with its calls, failures, open records, and whether it was deferred; or `no_records`, `yielded`, `unavailable` with `relation_web_stale`, or `failed` with its message. `packages/repository-knowledge-runtime/src/relation-web-at-head.ts` gives this step and the back-link step the web that describes `HEAD`.
 
-`packages/repository-knowledge-runtime/src/decision-merged-records.ts` says which records are merged: it compares the default branch with `HEAD` in one Git call. A record a branch added is neither listed as an older record nor compared by the backlog; one a branch changed keeps the hash of what was merged.
+`packages/repository-knowledge-runtime/src/decision-merged-records.ts` reads the merged records from the default branch's commit: their text, their hashes, and the relations their headers state. It lists the branch once and reads only the documents whose object changed since the last time. The branch is the copy on `origin`, else on the remote the local branch follows, else on the only remote that has it, else the local one. A record a branch added is neither listed as an older record nor compared by the backlog; one a branch or an unsaved edit changed is read as it was merged.
+
+Before a lane asks anything, the step asks again each answered pair whose older record's merged decision changed, and adds to a draft that merged the older records that joined the default branch since they were picked for it.
 
 A request ends when its decision is merged, its checkout or its object is gone, or it is 30 days old. When Git cannot run, the request stays.
 
-`packages/repository-knowledge/src/decision-comparison-store.ts` reads and writes the private state. `packages/repository-knowledge/src/decision-comparison-database.ts` owns its file, `.lervo/state/decision-comparisons.sqlite`, and notes when it had to start an unusable one again.
+`packages/repository-knowledge/src/decision-comparison-store.ts` reads and writes the private state, and `packages/repository-knowledge/src/decision-comparison-rows.ts` says what each row holds. `packages/repository-knowledge/src/decision-comparison-database.ts` owns its file, `.lervo/state/decision-comparisons.sqlite`, and notes when it had to start an unusable one again.
 
 ## Where the agent sees it
 
 `apps/cli/src/decision-comparison-checkout.ts` connects a checkout to that state, and `packages/repository-knowledge/src/decision-comparison-notice.ts` decides whether a difference still stands, what ended without an answer, and how each is worded.
 
 - **Commit:** the gate notes the staged decision records within 1 second. Without Lervo's `pre-commit` hook, the provider hook notes the working bytes before the command.
-- **First `Stop`:** shows each difference and each unknown comparison once, in the same block as the other turn-end checks. It waits for no answer.
+- **First `Stop`:** shows each difference and each unknown comparison once, in the same block as the other turn-end checks. It waits for no answer. After a restart that lost the checkout's requests, one `Stop` also names the records not compared yet.
 - **Push and merge:** the provider hook shows every difference that stands, every unknown comparison, and the records not compared yet, within 500 ms. It does not refuse the command.
+- **After the state was started again:** the first of these reads asks again for the decision records the checkout committed or staged since it left the default branch. Whatever they say then carries `decision_comparison_restarted` with the time.
 
 Waiting for a store another process holds counts toward these limits. A message shows at most 3 entries of a kind and counts the rest.
 

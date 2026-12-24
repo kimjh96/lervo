@@ -289,7 +289,7 @@ export { repositoryScanPriority } from "./scan-priority.js";
 export * from "./document-link-web.js";
 export { missingAmendmentBacklinks } from "./document-reverse-headers.js";
 export { repositorySourceKindForPath } from "./repository-source-classification.js";
-export { archiveScopes } from "./historical-documents.js";
+export { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
 export * from "./repository-change-source.js";
 export * from "./repository-knowledge-worker.js";
 export * from "./repository-knowledge-job-admission.js";
@@ -446,6 +446,7 @@ export {
   relationContentHash,
 } from "./relation-web-extraction.js";
 export {
+  assembleRelationWeb,
   buildRelationWeb,
   type RelationWeb,
   type RelationWebBuild,

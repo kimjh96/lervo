@@ -1,140 +1,31 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import {
-  decisionTextHash,
-  openDecisionComparisonStore,
-  type DecisionComparisonStore,
-} from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { runBackLinkStep } from "../src/back-link-step.js";
-import {
-  runDecisionComparisonStep,
-  type DecisionComparisonLane,
-} from "../src/decision-comparison-step.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
-import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
+import {
+  inStore,
+  LINE,
+  NEWER,
+  newerRecord,
+  OLDER,
+  olderRecord,
+  record,
+  setup,
+  states,
+} from "./decision-comparison-fixture.js";
+import { model, NEWER_WORDS, OLDER_WORDS, resetModel } from "./decision-comparison-model.js";
+import type { FreshnessFixture } from "./freshness-fixture.js";
 import { testNow } from "./utc-day-clock.js";
 
-type Verdict = "differs" | "same";
-/** A scripted model: what it answers to each question, and every question it was asked. */
-const model = vi.hoisted(() => ({
-  live: false,
-  status: "assessed" as "assessed" | "failed" | "deferred",
-  judge: "differs" as Verdict,
-  confirm: "differs" as Verdict,
-  asked: [] as string[],
-}));
-const OLDER_WORDS = "A caller waits ten minutes on every host.";
-const NEWER_WORDS = "A caller waits one minute on every host.";
+vi.mock("../src/instruction-capture-assessment.js", async (original) =>
+  (await import("./decision-comparison-model.js")).scriptedAssessment(original),
+);
 
-vi.mock("../src/instruction-capture-assessment.js", async (original) => {
-  const actual = await original<typeof import("../src/instruction-capture-assessment.js")>();
-  return {
-    ...actual,
-    runGovernedCaptureCall: async (input: Parameters<typeof actual.runGovernedCaptureCall>[0]) => {
-      if (model.live) return actual.runGovernedCaptureCall(input);
-      if (model.status === "deferred") return { status: "deferred", reason: "foreground" };
-      const request = await input.request();
-      const task = String(request.task);
-      const { untrustedEntry } = request;
-      model.asked.push(task);
-      if (model.status === "failed") return { status: "failed" };
-      const entry = untrustedEntry as { olderRecords: { document: string }[] | string[] };
-      const found = (verdict: Verdict) => ({
-        verdict,
-        olderQuote: OLDER_WORDS,
-        newQuote: NEWER_WORDS,
-        why: "Two lengths for one wait.",
-      });
-      const value = task.endsWith("pick")
-        ? { schemaVersion: 1, documents: entry.olderRecords }
-        : task.endsWith("judge")
-          ? {
-              schemaVersion: 1,
-              results: (entry.olderRecords as { document: string }[]).map(({ document }) => ({
-                document,
-                ...found(model.judge),
-              })),
-            }
-          : { schemaVersion: 1, ...found(model.confirm) };
-      return { status: "assessed", value, usage: { totalTokens: 100 } };
-    },
-  };
-});
-
-const fixtures: FreshnessFixture[] = [];
-beforeEach(() => {
-  Object.assign(model, {
-    live: false,
-    status: "assessed",
-    judge: "differs",
-    confirm: "differs",
-    asked: [],
-  });
-});
-afterEach(async () => {
-  vi.unstubAllEnvs();
-  for (const f of fixtures.splice(0)) {
-    await f.storage.close();
-    await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-  }
-});
-
-const OLDER = "docs/specs/decisions/0001-wait.md";
-const NEWER = "docs/specs/decisions/0002-limit.md";
-const LINE = "Amended by: [ADR-0002](0002-limit.md)\n";
-const PADDING = "The decision holds for every repository.\n".repeat(6);
-const record = (adr: string, title: string, words: string, status = "accepted") =>
-  `# ADR-${adr}: ${title}\n\nStatus: \`${status}\`\nDecision date: 2026-11-01\n\n## Decision\n\n${words}\n${PADDING}`;
-const olderRecord = record("0001", "Wait", OLDER_WORDS);
-const newerRecord = record("0002", "Limit", NEWER_WORDS);
-
-async function setup(records: Record<string, string>) {
-  const f = await freshnessFixture();
-  fixtures.push(f);
-  for (const [path, content] of Object.entries(records)) await f.write(path, content);
-  await f.commit("docs: decisions");
-  let now = new Date(testNow());
-  const context = {
-    storage: f.storage,
-    provider: "claude" as const,
-    signal: new AbortController().signal,
-    liveWorkPending: async () => false,
-    now: () => now,
-  };
-  return {
-    f,
-    root: f.storage.paths.repositoryRoot,
-    later: (milliseconds: number) => (now = new Date(now.getTime() + milliseconds)),
-    turn: (lane: DecisionComparisonLane = "backlog", upgradeWaiting = async () => false) =>
-      runDecisionComparisonStep({ context, lane, upgradeWaiting }),
-    backLinks: () =>
-      runBackLinkStep({
-        storage: f.storage,
-        now: () => now,
-        convergence: { state: "current" as const },
-      }),
-  };
-}
-
-function inStore<T>(root: string, use: (store: DecisionComparisonStore) => T): T {
-  const store = openDecisionComparisonStore(root, "create", { now: new Date(testNow()) })!;
-  try {
-    return use(store);
-  } finally {
-    store.close();
-  }
-}
-
-const states = (root: string) =>
-  inStore(root, (store) =>
-    store
-      .pairs(decisionTextHash(newerRecord, "0002"))
-      .map(({ older, state }) => [older, state] as const),
-  );
+beforeEach(resetModel);
+afterEach(() => vi.unstubAllEnvs());
 
 describe("comparing merged decision records (ADR-0930)", () => {
   it("asks one question a cycle, and names a difference only after a second answer", async () => {
@@ -211,15 +102,6 @@ describe("comparing merged decision records (ADR-0930)", () => {
     expect(model.asked).toEqual([]);
   });
 
-  it("leaves a record alone while someone edits or deletes it", async () => {
-    const { f, turn } = await setup({ [OLDER]: olderRecord, [NEWER]: newerRecord });
-    await turn();
-    await f.write(NEWER, newerRecord.replace("one minute", "two minutes"));
-    expect(await turn()).toMatchObject({ status: "completed", calls: 0, open: 1 });
-    await f.remove(NEWER);
-    expect(await turn()).toMatchObject({ status: "completed", calls: 0, open: 1 });
-  });
-
   it("compares nothing in a repository without a decision record", async () => {
     const { turn } = await setup({ "docs/specs/notes.md": "# Notes\n\nNothing decided.\n" });
     expect(await turn()).toEqual({ status: "no_records" });
@@ -288,16 +170,6 @@ describe("comparing a decision a checkout just wrote (ADR-0930)", () => {
       expect(await backLinks()).toMatchObject({ appliedCount: 1 });
     },
   );
-
-  it("does not take a branch's change to a merged record for a merged decision", async () => {
-    const { f, root, turn } = await setup({ [OLDER]: olderRecord, [NEWER]: newerRecord });
-    execFileSync("git", ["-C", root, "switch", "-q", "-c", "longer"]);
-    await f.write(NEWER, newerRecord.replace("one minute", "two minutes"));
-    await f.commit("docs: wait longer");
-    await turn();
-    expect(inStore(root, (store) => store.decisionHashes()).has(NEWER)).toBe(false);
-    expect(model.asked).toEqual([]);
-  });
 
   it("drops a request whose bytes or checkout are gone", async () => {
     const { root, turn } = await setup({ [OLDER]: olderRecord });

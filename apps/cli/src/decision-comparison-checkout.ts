@@ -9,6 +9,7 @@ import { execFile } from "@lervo/bounded-process";
 import {
   checkoutDecisionComparisons,
   decisionDifferenceText,
+  decisionRestartText,
   decisionUnknownText,
   decisionWaitingText,
   documentAdr,
@@ -16,6 +17,7 @@ import {
   type CheckoutDecisionComparisons,
   type DecisionComparisonStore,
 } from "@lervo/repository-knowledge";
+import { checkoutChangedDocuments } from "@lervo/repository-knowledge-runtime";
 
 import {
   commitPaths,
@@ -128,36 +130,75 @@ export async function requestDecisionComparisons(input: {
 }
 
 /**
+ * After a restart, asks again for the decision records this checkout added or changed, once: the
+ * store no longer knows that they were asked about.
+ */
+export async function restoreDecisionRequests(input: {
+  store: DecisionComparisonStore;
+  checkout: string;
+  now: Date;
+  timeoutMs?: number;
+}): Promise<void> {
+  const { store, checkout, now } = input;
+  if (store.restartedAt() === null || store.lostRequests(checkout) !== null) return;
+  const changed = await checkoutChangedDocuments(checkout, input.timeoutMs);
+  const decisions = new Set(
+    decisionPaths(
+      checkout,
+      changed.map(({ path }) => path),
+    ),
+  );
+  const requestedAt = now.toISOString();
+  const entries = changed
+    .filter(({ path }) => decisions.has(path))
+    .map(({ path, blob }) => ({ checkout, path, blob, requestedAt }));
+  store.restore(checkout, entries);
+}
+
+interface CheckoutRead extends CheckoutDecisionComparisons {
+  store: DecisionComparisonStore;
+  checkout: string;
+}
+
+/**
  * Reads what is known about the checkout's own decisions; null when it asked for none. A lock
  * another process holds is waited for on this thread, so no longer than until `deadline`.
  */
 async function readCheckout<T>(
   { workingDirectory, now }: { workingDirectory: string; now: Date },
   deadline: number,
-  use: (found: CheckoutDecisionComparisons, store: DecisionComparisonStore) => T,
+  use: (found: CheckoutRead) => T,
 ): Promise<T | null> {
   const roots = await resolveTerminalRoots(workingDirectory).catch(() => null);
   if (roots === null) return null;
+  const left = () => Math.max(1, Math.floor(deadline - performance.now()));
   const store = openDecisionComparisonStore(roots.evidenceRoot, "existing", {
     now,
-    lockWaitMs: Math.max(1, Math.floor(deadline - performance.now())),
+    lockWaitMs: left(),
   });
   if (store === null) return null;
   try {
     const checkout = roots.executionRoot;
     const read = (path: string) => checkoutText(checkout, path);
-    return use(checkoutDecisionComparisons({ store, checkout, read }), store);
+    await restoreDecisionRequests({ store, checkout, now, timeoutMs: left() });
+    return use({ ...checkoutDecisionComparisons({ store, checkout, read }), store, checkout });
   } finally {
     store.close();
   }
 }
 
-const stateText = (texts: readonly (string | null)[]): string | null =>
-  texts.filter((text) => text !== null).join("\n") || null;
+/** The texts that say something, with the restart that explains them; null when none does. */
+function stateText(texts: readonly (string | null)[], restartedAt: string | null): string | null {
+  const said = texts.filter((text) => text !== null);
+  if (said.length === 0) return null;
+  return [...said, ...(restartedAt === null ? [] : [decisionRestartText(restartedAt)])].join("\n");
+}
 
 /**
  * The first `Stop`'s words on differences, and on comparisons that ended without an answer, that
- * this checkout's agent was not told yet, or null. Each is marked told here, so one difference keeps one turn open once; a push and a merge show it again.
+ * this checkout's agent was not told yet, or null. Each is marked told here, so one difference
+ * keeps one turn open once; a push and a merge show it again. When a restart lost the checkout's
+ * records, one Stop also names them, because what was found about them is no longer known.
  */
 export async function decisionDifferencesAtStop(input: {
   workingDirectory: string;
@@ -166,19 +207,25 @@ export async function decisionDifferencesAtStop(input: {
   const toldAt = input.now.toISOString();
   const deadline = performance.now() + DECISION_READ_MS;
   return withinTerminalDeadline(deadline, "decision_comparison", () =>
-    readCheckout(input, deadline, ({ differences, unknown, restartedAt }, store) =>
-      stateText([
-        decisionDifferenceText(
-          differences.filter(({ pair }) => store.tell(pair.record, pair.older, toldAt)),
-          restartedAt,
-        ),
-        decisionUnknownText(
-          unknown.filter(({ record, older }) =>
-            older === null ? store.tellRecord(record, toldAt) : store.tell(record, older, toldAt),
+    readCheckout(input, deadline, (found) => {
+      const { store } = found;
+      return stateText(
+        [
+          decisionDifferenceText(
+            found.differences.filter(({ pair }) => store.tell(pair.record, pair.older, toldAt)),
           ),
-        ),
-      ]),
-    ),
+          decisionUnknownText(
+            found.unknown.filter(({ record, older }) =>
+              older === null ? store.tellRecord(record, toldAt) : store.tell(record, older, toldAt),
+            ),
+          ),
+          found.waiting.length > 0 && store.tellRestart(found.checkout, toldAt)
+            ? decisionWaitingText(found.waiting)
+            : null,
+        ],
+        found.restartedAt,
+      );
+    }),
   ).catch(
     // Left to the push and the merge, which show what stands or say that it could not be read.
     () => null,
@@ -193,11 +240,14 @@ function decisionStateText(workingDirectory: string, now: Date): Promise<string 
       { workingDirectory, now },
       deadline,
       ({ differences, unknown, waiting, restartedAt }) =>
-        stateText([
-          decisionDifferenceText(differences, restartedAt),
-          decisionUnknownText(unknown),
-          decisionWaitingText(waiting),
-        ]),
+        stateText(
+          [
+            decisionDifferenceText(differences),
+            decisionUnknownText(unknown),
+            decisionWaitingText(waiting),
+          ],
+          restartedAt,
+        ),
     ),
   ).catch(
     () =>

@@ -1,112 +1,35 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { DecisionFinding } from "./decision-comparison-contract.js";
 import {
   openDecisionComparisonDatabase,
   type DecisionComparisonOpening,
 } from "./decision-comparison-database.js";
+import {
+  comparisonOf,
+  keptOf,
+  pairOf,
+  requestOf,
+  type DecisionComparison,
+  type DecisionComparisonRequest,
+  type DecisionPair,
+  type DecisionPairState,
+  type KeptDecisionPair,
+  type MergedDocumentText,
+} from "./decision-comparison-rows.js";
 import { integer, optionalText, text, type Row } from "./relation-web-store-rows.js";
 
 // ADR-0930: what was asked, answered, and settled about new decision records. It holds the two
 // quoted statements and the reason of each pair, never a whole record. Hooks write requests while
 // the worker writes answers, so every change is one statement or one transaction.
 
-/** One new or changed decision record a checkout asked about; the blob is in the shared objects. */
-export interface DecisionComparisonRequest {
-  checkout: string;
-  path: string;
-  blob: string;
-  requestedAt: string;
-}
-
-/**
- * How far one decision is: no `pickedAt` until its older records were chosen. A failure keeps the
- * decision not compared, with its reason, and is asked again at `retryAt`.
- */
-export interface DecisionComparison {
-  /** `decisionTextHash` of the new record. */
-  record: string;
-  path: string;
-  pickedAt: string | null;
-  /** Older records the pick could not be shown because the list was full. */
-  leftOut: number;
-  calls: number;
-  tokens: number;
-  /** Calls whose usage the provider did not report; their tokens are not in `tokens`. */
-  unmeasuredCalls: number;
-  failures: number;
-  reason: string | null;
-  retryAt: string | null;
-  updatedAt: string;
-  /** When a turn end said that the whole record could not be compared. */
-  toldAt: string | null;
-}
-
-/** `picked` waits for its first judgment, `differs_once` for the confirmation. */
-export type DecisionPairState = "picked" | "differs_once" | DecisionFinding["verdict"];
-
-export interface DecisionPair {
-  record: string;
-  older: string;
-  olderHash: string;
-  state: DecisionPairState;
-  olderQuote: string;
-  newQuote: string;
-  why: string;
-  toldAt: string | null;
-}
-
-/** An agent's answer that both statements can be followed as written, with its reason. */
-export interface KeptDecisionPair {
-  older: string;
-  olderQuote: string;
-  newQuote: string;
-  recordPath: string;
-  reason: string;
-  keptAt: string;
-}
-
-const comparisonOf = (row: Row): DecisionComparison => ({
-  record: text(row, "record"),
-  path: text(row, "path"),
-  pickedAt: optionalText(row, "picked_at"),
-  leftOut: integer(row, "left_out"),
-  calls: integer(row, "calls"),
-  tokens: integer(row, "tokens"),
-  unmeasuredCalls: integer(row, "unmeasured_calls"),
-  failures: integer(row, "failures"),
-  reason: optionalText(row, "reason"),
-  retryAt: optionalText(row, "retry_at"),
-  updatedAt: text(row, "updated_at"),
-  toldAt: optionalText(row, "told_at"),
-});
-
-const pairOf = (row: Row): DecisionPair => ({
-  record: text(row, "record"),
-  older: text(row, "older"),
-  olderHash: text(row, "older_hash"),
-  state: text(row, "state") as DecisionPairState,
-  olderQuote: text(row, "older_quote"),
-  newQuote: text(row, "new_quote"),
-  why: text(row, "why"),
-  toldAt: optionalText(row, "told_at"),
-});
-
-const requestOf = (row: Row): DecisionComparisonRequest => ({
-  checkout: text(row, "checkout"),
-  path: text(row, "path"),
-  blob: text(row, "blob"),
-  requestedAt: text(row, "requested_at"),
-});
-
-const keptOf = (row: Row): KeptDecisionPair => ({
-  older: text(row, "older"),
-  olderQuote: text(row, "older_quote"),
-  newQuote: text(row, "new_quote"),
-  recordPath: text(row, "record_path"),
-  reason: text(row, "reason"),
-  keptAt: text(row, "kept_at"),
-});
+export type {
+  DecisionComparison,
+  DecisionComparisonRequest,
+  DecisionPair,
+  DecisionPairState,
+  KeptDecisionPair,
+  MergedDocumentText,
+} from "./decision-comparison-rows.js";
 
 export class DecisionComparisonStore {
   constructor(private readonly database: DatabaseSync) {}
@@ -121,6 +44,18 @@ export class DecisionComparisonStore {
 
   private run(sql: string, ...values: (string | number | null)[]): void {
     this.database.prepare(sql).run(...values);
+  }
+
+  private transaction<Result>(use: () => Result): Result {
+    this.database.exec("BEGIN IMMEDIATE");
+    try {
+      const result = use();
+      this.database.exec("COMMIT");
+      return result;
+    } catch (error) {
+      this.database.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   /** A newer version of the same record in the same checkout replaces the older request. */
@@ -172,10 +107,9 @@ export class DecisionComparisonStore {
 
   /** Writes how far a decision is together with the pairs that step settled. */
   save(comparison: DecisionComparison, pairs: readonly DecisionPair[] = []): void {
-    this.database.exec("BEGIN IMMEDIATE");
-    try {
+    this.transaction(() => {
       this.run(
-        "INSERT OR REPLACE INTO comparison VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO comparison VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         comparison.record,
         comparison.path,
         comparison.pickedAt,
@@ -188,6 +122,7 @@ export class DecisionComparisonStore {
         comparison.retryAt,
         comparison.updatedAt,
         comparison.toldAt,
+        comparison.pickedBase,
       );
       for (const pair of pairs)
         this.run(
@@ -201,11 +136,7 @@ export class DecisionComparisonStore {
           pair.why,
           pair.toldAt,
         );
-      this.database.exec("COMMIT");
-    } catch (error) {
-      this.database.exec("ROLLBACK");
-      throw error;
-    }
+    });
   }
 
   /** Every decision with no question left to ask; the same condition as `decisionComparisonOpen`. */
@@ -220,7 +151,7 @@ export class DecisionComparisonStore {
   /** Forgets drafts no merged record states, last asked about before `before`. */
   forgetDrafts(before: string): void {
     this.run(
-      "DELETE FROM comparison WHERE updated_at < ? AND record NOT IN (SELECT decision_hash FROM decision_text)",
+      "DELETE FROM comparison WHERE updated_at < ? AND record NOT IN (SELECT decision_hash FROM decision_text WHERE decision_hash IS NOT NULL)",
       before,
     );
     this.run("DELETE FROM pair WHERE record NOT IN (SELECT record FROM comparison)");
@@ -242,10 +173,45 @@ export class DecisionComparisonStore {
     return Number(changes) > 0;
   }
 
-  /** When an unusable file was replaced by this one, which lost its kept answers; else null. */
+  /** When an unusable file was replaced by this one, which lost what it held; else null. */
   restartedAt(): string | null {
     const [row] = this.all("SELECT max(at) AS at FROM restart");
     return row === undefined ? null : optionalText(row, "at");
+  }
+
+  /**
+   * Asks again for the records a checkout holds, once after a restart, and returns how many of them
+   * the restarted store did not know. A request made since the restart stays as it is.
+   */
+  restore(checkout: string, entries: readonly DecisionComparisonRequest[]): number {
+    return this.transaction(() => {
+      const before = this.lostRequests(checkout);
+      if (before !== null) return before;
+      const insert = this.database.prepare(
+        "INSERT INTO request VALUES (?, ?, ?, ?) ON CONFLICT(checkout, path) DO NOTHING",
+      );
+      let lost = 0;
+      for (const { path, blob, requestedAt } of entries)
+        lost += Number(insert.run(checkout, path, blob, requestedAt).changes);
+      this.run("INSERT INTO restored VALUES (?, ?, NULL)", checkout, lost);
+      return lost;
+    });
+  }
+
+  /** How many requests of a checkout the restart lost; null while they are not restored. */
+  lostRequests(checkout: string): number | null {
+    const [row] = this.all("SELECT lost FROM restored WHERE checkout = ?", checkout);
+    return row === undefined ? null : integer(row, "lost");
+  }
+
+  /** Marks a checkout's loss as named at a `Stop`; false when it lost nothing or was told before. */
+  tellRestart(checkout: string, at: string): boolean {
+    const { changes } = this.database
+      .prepare(
+        "UPDATE restored SET told_at = ? WHERE checkout = ? AND lost > 0 AND told_at IS NULL",
+      )
+      .run(at, checkout);
+    return Number(changes) > 0;
   }
 
   keep(entry: KeptDecisionPair): void {
@@ -267,11 +233,54 @@ export class DecisionComparisonStore {
   /** The decision hash of each merged record, with the bytes it was computed from. */
   decisionHashes(): Map<string, { contentHash: string; decisionHash: string }> {
     return new Map(
-      this.all("SELECT * FROM decision_text").map((row) => [
+      this.all("SELECT * FROM decision_text WHERE decision_hash IS NOT NULL").map((row) => [
         text(row, "path"),
         { contentHash: text(row, "content_hash"), decisionHash: text(row, "decision_hash") },
       ]),
     );
+  }
+
+  /** Every document of the default branch as it was last read. */
+  mergedTexts(): Map<string, MergedDocumentText> {
+    return new Map(
+      this.all("SELECT * FROM decision_text").map((row) => [
+        text(row, "path"),
+        {
+          path: text(row, "path"),
+          blob: text(row, "blob"),
+          contentHash: text(row, "content_hash"),
+          decisionHash: optionalText(row, "decision_hash"),
+        },
+      ]),
+    );
+  }
+
+  replaceMergedTexts(changed: readonly MergedDocumentText[], gone: readonly string[]): void {
+    this.transaction(() => {
+      for (const path of gone) this.run("DELETE FROM decision_text WHERE path = ?", path);
+      for (const { path, blob, contentHash, decisionHash } of changed)
+        this.run(
+          "INSERT OR REPLACE INTO decision_text VALUES (?, ?, ?, ?)",
+          path,
+          blob,
+          contentHash,
+          decisionHash,
+        );
+    });
+  }
+
+  /** Every answered pair whose older record's merged decision changed since, with its new hash. */
+  changedPairs(): { pair: DecisionPair; olderHash: string }[] {
+    return this.all(
+      "SELECT pair.*, decision_text.decision_hash AS current FROM pair JOIN decision_text ON decision_text.path = pair.older WHERE pair.state <> 'picked' AND decision_text.decision_hash IS NOT NULL AND pair.older_hash <> decision_text.decision_hash ORDER BY pair.record, pair.older",
+    ).map((row) => ({ pair: pairOf(row), olderHash: text(row, "current") }));
+  }
+
+  /** Decisions picked as drafts that the default branch holds now. */
+  mergedDrafts(): DecisionComparison[] {
+    return this.all(
+      "SELECT * FROM comparison WHERE picked_base IS NOT NULL AND picked_at IS NOT NULL AND record IN (SELECT decision_hash FROM decision_text WHERE decision_hash IS NOT NULL) ORDER BY path",
+    ).map(comparisonOf);
   }
 
   /** Asks the pair again against the older record's new text, before a later answer is shown. */
@@ -281,19 +290,6 @@ export class DecisionComparisonStore {
       olderHash,
       pair.record,
       pair.older,
-    );
-  }
-
-  dropDecisionHash(path: string): void {
-    this.run("DELETE FROM decision_text WHERE path = ?", path);
-  }
-
-  noteDecisionHash(path: string, contentHash: string, decisionHash: string): void {
-    this.run(
-      "INSERT OR REPLACE INTO decision_text VALUES (?, ?, ?)",
-      path,
-      contentHash,
-      decisionHash,
     );
   }
 

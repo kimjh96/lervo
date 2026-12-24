@@ -2,7 +2,7 @@
 // what a decision says against what earlier ones say: every other step starts from a header line
 // the author wrote, so a change the author did not declare stayed unseen.
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -12,21 +12,25 @@ import {
   decisionComparisonOpen,
   decisionTextHash,
   documentAdr,
+  olderDecisionRecords,
   openDecisionComparisonStore,
   readRelationWebStore,
   RELATION_WEB_STATE_PATH,
-  relationContentHash,
   withProcessCostScope,
   type DecisionComparisonStore,
-  type RelationWeb,
 } from "@lervo/repository-knowledge";
 
 import {
   askAboutDecision,
+  pickedPair,
   type ComparedDecision,
   type DecisionComparisonRun,
 } from "./decision-comparison-questions.js";
-import { decisionMergeStates, type DecisionRecordMergeState } from "./decision-merged-records.js";
+import {
+  documentsMergedSince,
+  mergedDecisionRecords,
+  type MergedDecisionRecords,
+} from "./decision-merged-records.js";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { relationWebAtHead } from "./relation-web-at-head.js";
 
@@ -61,74 +65,43 @@ export type DecisionComparisonStepResult =
   | { status: "failed"; message: string }
   | { status: "completed"; calls: number; failed: number; open: number; deferred: boolean };
 
-function workingText(root: string, path: string): string | null {
-  try {
-    return readFileSync(resolve(root, path), "utf8");
-  } catch (error) {
-    const code = (error as { code?: unknown }).code;
-    if (code === "ENOENT" || code === "ENOTDIR") return null;
-    throw error;
+/** An answer given for text the older record no longer has is asked again. */
+function reopenChangedPairs(
+  store: DecisionComparisonStore,
+  { web, hashes }: MergedDecisionRecords,
+): void {
+  const paths = new Map([...hashes].map(([path, hash]) => [hash, path]));
+  for (const { pair, olderHash } of store.changedPairs()) {
+    const newer = paths.get(pair.record);
+    if (newer !== undefined && decisionChangeInWeb(web, newer, pair.older)) continue;
+    store.reopen(pair, olderHash);
   }
-}
-
-interface RecordHashes {
-  /** Decision hash of each record the default branch holds, as `HEAD` states it. */
-  current: Map<string, string>;
-  /** Of them, the ones `HEAD` states as the default branch does. */
-  merged: Map<string, string>;
 }
 
 /**
- * Keeps one decision hash per merged record, reading only the ones whose bytes changed. A record
- * someone is editing keeps its last hash until the web reads it again. One a branch changed keeps
- * the hash of what was merged, and one a branch added has none.
+ * Two drafts are not compared with each other while neither is merged. Once a draft merged, it is
+ * also compared with the older records that joined the default branch after its own were picked.
+ * When that commit is gone, its older records are picked again.
  */
-function refreshDecisionHashes(
+async function compareWithRecordsMergedMeanwhile(
   store: DecisionComparisonStore,
-  web: RelationWeb,
-  read: (path: string) => string | null,
-  mergeState: (path: string) => DecisionRecordMergeState,
-): RecordHashes {
-  const known = store.decisionHashes();
-  const hashes: RecordHashes = { current: new Map(), merged: new Map() };
-  for (const document of web.documents.values()) {
-    if (document.adr === null) continue;
-    const state = mergeState(document.path);
-    if (state === "added") continue;
-    const stored = known.get(document.path);
-    if (stored?.contentHash === document.contentHash) {
-      hashes.current.set(document.path, stored.decisionHash);
-      if (state === "merged") hashes.merged.set(document.path, stored.decisionHash);
+  root: string,
+  { web, hashes, revision }: MergedDecisionRecords,
+): Promise<void> {
+  const paths = new Map([...hashes].map(([path, hash]) => [hash, path]));
+  for (const comparison of store.mergedDrafts()) {
+    const path = paths.get(comparison.record)!;
+    const joined = await documentsMergedSince(root, comparison.pickedBase!, revision);
+    if (joined === null) {
+      store.save({ ...comparison, path, pickedAt: null, pickedBase: null });
       continue;
     }
-    const content = read(document.path);
-    if (content === null || relationContentHash(content) !== document.contentHash) continue;
-    const decisionHash = decisionTextHash(content, document.adr);
-    hashes.current.set(document.path, decisionHash);
-    if (state !== "merged") continue;
-    store.noteDecisionHash(document.path, document.contentHash, decisionHash);
-    hashes.merged.set(document.path, decisionHash);
+    const known = new Set(store.pairs(comparison.record).map(({ older }) => older));
+    const added = olderDecisionRecords(web, path, (older) => hashes.has(older))
+      .filter((older) => joined.has(older.path) && !known.has(older.path))
+      .map((older) => pickedPair({ hashes }, comparison.record, older.path));
+    store.save({ ...comparison, path, pickedBase: null }, added);
   }
-  for (const path of known.keys())
-    if (!web.documents.has(path) || mergeState(path) === "added") store.dropDecisionHash(path);
-  return hashes;
-}
-
-/** A difference or a missing answer for text the older record no longer has is asked again. */
-function reopenChangedPairs(
-  store: DecisionComparisonStore,
-  web: RelationWeb,
-  hashes: ReadonlyMap<string, string>,
-): void {
-  const paths = new Map([...hashes].map(([path, hash]) => [hash, path]));
-  for (const state of ["differs", "differs_once", "unknown"] as const)
-    for (const pair of store.pairsIn(state)) {
-      const current = hashes.get(pair.older);
-      if (current === undefined || current === pair.olderHash) continue;
-      const newer = paths.get(pair.record);
-      if (newer !== undefined && decisionChangeInWeb(web, newer, pair.older)) continue;
-      store.reopen(pair, current);
-    }
 }
 
 /**
@@ -190,16 +163,12 @@ function hasRequests(root: string, now: Date): boolean {
 /** A decision a lane may ask about; its text is read only when its turn comes. */
 interface DueDecision {
   hash: string;
-  /** Null while the record's file holds another decision, such as one someone is editing. */
-  load(): ComparedDecision | null;
+  /** Null when Git did not return the merged text the hash was made from. */
+  load(): Promise<ComparedDecision | null>;
 }
 
 /** Merged records not compared yet, newest first. */
-function* backlogDecisions(
-  web: RelationWeb,
-  hashes: ReadonlyMap<string, string>,
-  read: (path: string) => string | null,
-): Generator<DueDecision> {
+function* backlogDecisions({ web, hashes, read }: MergedDecisionRecords): Generator<DueDecision> {
   const documents = [...web.documents.values()]
     .filter((document) => document.adr !== null && !document.historical)
     .sort((left, right) => Number(right.adr) - Number(left.adr));
@@ -208,8 +177,8 @@ function* backlogDecisions(
     if (hash === undefined) continue;
     yield {
       hash,
-      load() {
-        const content = read(path);
+      async load() {
+        const content = await read(path);
         return content === null || decisionTextHash(content, adr) !== hash
           ? null
           : { hash, path, adr, content };
@@ -244,7 +213,7 @@ async function runLane(
         result.deferred = true;
         break;
       }
-      const compared = decision.load();
+      const compared = await decision.load();
       if (compared === null) break;
       const asked = await askAboutDecision(run, compared);
       if (asked === "deferred") result.deferred = true;
@@ -289,24 +258,23 @@ async function compareLane(
     return { status: "unavailable", code: "relation_web_stale" };
   const web = readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
   if (web === null) return { status: "unavailable", code: "relation_web_stale" };
-  if (![...web.documents.values()].some((document) => document.adr !== null))
-    return { status: "no_records" };
-  const mergeState = await decisionMergeStates(root, web.observedRevision ?? "HEAD");
   const store = openDecisionComparisonStore(root, "create", { now: context.now() })!;
   try {
-    const read = (path: string) => workingText(root, path);
-    const { current, merged } = refreshDecisionHashes(store, web, read, mergeState);
-    reopenChangedPairs(store, web, current);
+    const merged = await mergedDecisionRecords(root, web, store);
+    if (merged.hashes.size === 0 && lane === "backlog") return { status: "no_records" };
+    reopenChangedPairs(store, merged);
+    await compareWithRecordsMergedMeanwhile(store, root, merged);
     store.forgetDrafts(new Date(context.now().getTime() - REQUEST_LIFETIME_MS).toISOString());
     const decisions =
       lane === "requested"
-        ? (await requestedDecisions(store, root, merged, context.now())).map((decision) => ({
+        ? (await requestedDecisions(store, root, merged.hashes, context.now())).map((decision) => ({
             hash: decision.hash,
-            load: () => decision,
+            load: () => Promise.resolve(decision),
           }))
-        : backlogDecisions(web, merged, read);
+        : backlogDecisions(merged);
+    const { revision: base, hashes, read } = merged;
     return await runLane(
-      { context, store, web, hashes: current, read },
+      { context, store, web: merged.web, hashes, base, read },
       lane,
       decisions,
       upgradeWaiting,

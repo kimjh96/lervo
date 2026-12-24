@@ -14,13 +14,18 @@ import {
 import {
   checkoutDecisionComparisons,
   decisionDifferenceText,
+  decisionRestartText,
   decisionUnknownText,
 } from "../src/decision-comparison-notice.js";
-import { decisionComparisonReport } from "../src/decision-comparison-report.js";
+import {
+  decisionComparisonReport,
+  reportedDecisionPaths,
+} from "../src/decision-comparison-report.js";
 import {
   openDecisionComparisonStore,
   type DecisionComparison,
   type DecisionPair,
+  type DecisionPairState,
 } from "../src/decision-comparison-store.js";
 import { decisionChangeDeclared, decisionTextHash } from "../src/decision-record-text.js";
 
@@ -108,6 +113,13 @@ async function evidenceRoot(): Promise<string> {
   return root;
 }
 
+const merged = (path: string, decisionHash: string | null) => ({
+  path,
+  blob: `blob of ${decisionHash}`,
+  contentHash: "sha256:content",
+  decisionHash,
+});
+
 async function comparedStore() {
   const store = openDecisionComparisonStore(await evidenceRoot(), "create", opened)!;
   onTestFinished(() => store.close());
@@ -125,6 +137,7 @@ async function comparedStore() {
     retryAt: null,
     updatedAt: AT,
     toldAt: null,
+    pickedBase: null,
   };
   const pair: DecisionPair = {
     record,
@@ -179,7 +192,7 @@ describe("what a checkout is told (ADR-0930)", () => {
     expect(unknown).toMatchObject([{ path: NEWER, older }]);
     expect([differences, waiting]).toEqual([[], []]);
     expect(decisionUnknownText(unknown)).toContain("[decision_comparison_unknown]");
-    known.store.noteDecisionHash(NEWER, "sha256:newer", known.pair.record);
+    known.store.replaceMergedTexts([merged(NEWER, known.pair.record)], []);
     const report = decisionComparisonReport(known.store, (path) => files[path] ?? null);
     expect(report).toMatchObject({ compared: 0, unanswered: 1, unknown: [{ path: NEWER }] });
     // A declared change needs no answer about its pair.
@@ -199,15 +212,12 @@ describe("what a checkout is told (ADR-0930)", () => {
 
   it("names both statements, and says that the answers can be wrong", async () => {
     const { pair } = await comparedStore();
-    const text = decisionDifferenceText([{ recordPath: NEWER, pair }], null)!;
+    const text = decisionDifferenceText([{ recordPath: NEWER, pair }])!;
     expect(text).toContain(difference.olderQuote);
     expect(text).toContain(difference.newQuote);
     expect(text).toContain("they can be wrong");
-    expect(text).not.toContain("[decision_comparison_restarted]");
-    expect(decisionDifferenceText([{ recordPath: NEWER, pair }], AT)).toContain(
-      "[decision_comparison_restarted]",
-    );
-    expect(decisionDifferenceText([], AT)).toBeNull();
+    expect(decisionDifferenceText([])).toBeNull();
+    expect(decisionRestartText(AT)).toContain(`${AT} [decision_comparison_restarted]`);
   });
 });
 
@@ -226,13 +236,78 @@ describe("the comparison store (ADR-0930)", () => {
     const { store, pair } = await comparedStore();
     store.forgetDrafts(AT);
     expect(store.pairs(pair.record)).toHaveLength(1);
-    store.noteDecisionHash(NEWER, "sha256:content", pair.record);
+    store.replaceMergedTexts([merged(NEWER, pair.record)], []);
     store.forgetDrafts("2027-02-01T00:00:00.000Z");
     expect(store.pairs(pair.record)).toHaveLength(1);
-    store.dropDecisionHash(NEWER);
+    // A document without a decision keeps no draft either.
+    store.replaceMergedTexts([merged("docs/notes.md", null)], [NEWER]);
     store.forgetDrafts("2027-02-01T00:00:00.000Z");
     expect(store.comparison(pair.record)).toBeNull();
     expect(store.pairs(pair.record)).toEqual([]);
+  });
+
+  it.each([
+    ["picked", false],
+    ["differs_once", true],
+    ["differs", true],
+    ["same", true],
+    ["unrelated", true],
+    ["unknown", true],
+  ] as [DecisionPairState, boolean][])(
+    "finds a pair %s whose older record changed: %s",
+    async (state, found) => {
+      const { store, comparison, pair } = await comparedStore();
+      store.save(comparison, [{ ...pair, state }]);
+      const changed = () => store.changedPairs().map(({ olderHash }) => olderHash);
+      expect(changed()).toEqual([]);
+      store.replaceMergedTexts([merged(OLDER, pair.olderHash)], []);
+      expect(changed()).toEqual([]);
+      store.replaceMergedTexts([merged(OLDER, null)], []);
+      expect(changed()).toEqual([]);
+      store.replaceMergedTexts([merged(OLDER, "sha256:changed")], []);
+      expect(changed()).toEqual(found ? ["sha256:changed"] : []);
+    },
+  );
+
+  it("lists a draft with its base only once it is merged", async () => {
+    const { store, comparison, pair } = await comparedStore();
+    store.replaceMergedTexts([merged(NEWER, pair.record)], []);
+    expect(store.mergedDrafts()).toEqual([]);
+    store.save({ ...comparison, pickedBase: "c1" });
+    expect(store.mergedDrafts()).toMatchObject([{ record: pair.record, pickedBase: "c1" }]);
+    store.replaceMergedTexts([], [NEWER]);
+    expect(store.mergedDrafts()).toEqual([]);
+  });
+
+  it("restores a checkout's requests once, and says what it lost once", async () => {
+    const store = openDecisionComparisonStore(await evidenceRoot(), "create", opened)!;
+    onTestFinished(() => store.close());
+    const entry = (checkout: string, path: string, blob = "b1") => ({
+      checkout,
+      path,
+      blob,
+      requestedAt: AT,
+    });
+    // One was asked about again since the restart, so only the other was lost.
+    store.request(entry("/checkout", NEWER, "newer"));
+    expect(store.lostRequests("/checkout")).toBeNull();
+    const entries = [entry("/checkout", NEWER), entry("/checkout", OLDER)];
+    expect(store.restore("/checkout", entries)).toBe(1);
+    expect(
+      store
+        .requests("/checkout")
+        .map(({ blob }) => blob)
+        .sort(),
+    ).toEqual(["b1", "newer"]);
+    store.settleRequest(entry("/checkout", OLDER));
+    expect(store.restore("/checkout", entries)).toBe(1);
+    expect(store.requests("/checkout")).toHaveLength(1);
+    expect([store.tellRestart("/checkout", AT), store.tellRestart("/checkout", AT)]).toEqual([
+      true,
+      false,
+    ]);
+    expect(store.restore("/other", [])).toBe(0);
+    expect(store.tellRestart("/other", AT)).toBe(false);
   });
 
   it("keeps a request replaced while its older version was being settled", async () => {
@@ -266,13 +341,22 @@ describe("the comparison store (ADR-0930)", () => {
 describe("the repository's report (ADR-0930)", () => {
   it("counts what was compared, and never counts an uncompared record as agreeing", async () => {
     const { store, pair } = await comparedStore();
-    store.noteDecisionHash(NEWER, "sha256:newer", pair.record);
-    store.noteDecisionHash(OLDER, "sha256:older", pair.olderHash);
+    store.replaceMergedTexts([merged(NEWER, pair.record), merged(OLDER, pair.olderHash)], []);
+    expect(reportedDecisionPaths(store).sort()).toEqual([OLDER, NEWER]);
     const files: Record<string, string> = { [OLDER]: olderText(), [NEWER]: newerText() };
     const report = decisionComparisonReport(store, (path) => files[path] ?? null);
     expect(report).toMatchObject({ records: 2, compared: 1, calls: 3, tokens: 900 });
     expect(report.unmeasuredCalls).toBe(1);
     expect(report.pairs).toMatchObject({ differs: 1, same: 0, unknown: 0 });
     expect(report.differences).toEqual([{ recordPath: NEWER, pair }]);
+  });
+
+  it("names a difference as unknown when the default branch lost a record of it", async () => {
+    const { store, pair } = await comparedStore();
+    store.replaceMergedTexts([merged(NEWER, pair.record)], []);
+    const report = decisionComparisonReport(store, (path) => (path === NEWER ? newerText() : null));
+    expect(report).toMatchObject({ compared: 0, unanswered: 1, differences: [] });
+    expect(report.unknown).toMatchObject([{ path: NEWER, older: OLDER }]);
+    expect(report.unknown[0]!.reason).toContain(OLDER);
   });
 });

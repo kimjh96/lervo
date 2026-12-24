@@ -41,7 +41,7 @@ export interface CheckoutDecisionComparisons {
   differences: UndeclaredDecisionDifference[];
   unknown: UnknownDecisionComparison[];
   waiting: WaitingDecisionComparison[];
-  /** When the store lost its earlier answers, kept pairs included; null when it never did. */
+  /** When the store lost what it knew about this checkout; null when it lost nothing of it. */
   restartedAt: string | null;
 }
 
@@ -135,7 +135,7 @@ export function checkoutDecisionComparisons(input: {
     differences: [],
     unknown: [],
     waiting: [],
-    restartedAt: store.restartedAt(),
+    restartedAt: (store.lostRequests(checkout) ?? 0) > 0 ? store.restartedAt() : null,
   };
   const requests = store.requests(checkout);
   if (requests.length === 0) return result;
@@ -183,7 +183,6 @@ function differenceLines({ recordPath, pair }: UndeclaredDecisionDifference): st
  */
 export function decisionDifferenceText(
   differences: readonly UndeclaredDecisionDifference[],
-  restartedAt: string | null,
 ): string | null {
   if (differences.length === 0) return null;
   const more = differences.length - SHOWN_ENTRIES;
@@ -192,13 +191,12 @@ export function decisionDifferenceText(
     ...differences.slice(0, SHOWN_ENTRIES).flatMap(differenceLines),
     ...(more > 0 ? [`- ${more} more: \`lervo knowledge decisions\`.`] : []),
     "For each, name the older record in the new record's `Amends:` or `Supersedes:` header line with the part it changes, or change the new decision. When both can be followed as written, run `lervo knowledge decisions keep <new record> <older record> --reason <text>`.",
-    ...(restartedAt === null ? [] : [decisionRestartText(restartedAt)]),
   ].join("\n");
 }
 
-/** Why a pair an agent kept is shown again. */
+/** Why a finding is gone or not there yet, and why a pair an agent kept is shown again. */
 export function decisionRestartText(restartedAt: string): string {
-  return `Lervo could not read its earlier comparisons and started them again at ${restartedAt} [decision_comparison_restarted]; a pair kept before that has to be kept again.`;
+  return `Lervo could not read its earlier comparisons and started them again at ${restartedAt} [decision_comparison_restarted]. It compares this checkout's decision records again, and until then what it had found about them is not shown; a pair kept before that has to be kept again.`;
 }
 
 /** The comparisons that ended without an answer, or null; none of them is known to agree. */

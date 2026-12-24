@@ -46,7 +46,9 @@ export interface DecisionComparisonRun {
   web: RelationWeb;
   /** Decision hash of each record the default branch holds, by path. */
   hashes: ReadonlyMap<string, string>;
-  read(path: string): string | null;
+  /** The default branch's commit `web`, `hashes`, and `read` describe. */
+  base: string;
+  read(path: string): Promise<string | null>;
 }
 
 /** `advanced`: a step that needed no call. */
@@ -68,6 +70,7 @@ function fresh(decision: ComparedDecision, at: string): DecisionComparison {
     retryAt: null,
     updatedAt: at,
     toldAt: null,
+    pickedBase: null,
   };
 }
 
@@ -142,7 +145,12 @@ async function ask(
   return "answered";
 }
 
-function pairFor(run: DecisionComparisonRun, record: string, older: string): DecisionPair {
+/** A pair still to be judged. */
+export function pickedPair(
+  run: Pick<DecisionComparisonRun, "hashes">,
+  record: string,
+  older: string,
+): DecisionPair {
   return {
     record,
     older,
@@ -169,7 +177,11 @@ async function pick(
     if (characters > DECISION_COMPARISON_LIMITS.listedCharacters) break;
     listed.push(path);
   }
-  const picking = { ...comparison, leftOut: older.length - listed.length };
+  const picking = {
+    ...comparison,
+    leftOut: older.length - listed.length,
+    pickedBase: run.hashes.get(decision.path) === decision.hash ? null : run.base,
+  };
   const pickedAt = run.context.now().toISOString();
   const tooLong =
     Buffer.byteLength(decision.content, "utf8") > DECISION_COMPARISON_LIMITS.recordBytes;
@@ -186,7 +198,7 @@ async function pick(
     read: (value) => ({
       pickedAt,
       pairs: [...new Set([...parseDecisionPick(value, new Set(listed)), ...related])].map((path) =>
-        pairFor(run, decision.hash, path),
+        pickedPair(run, decision.hash, path),
       ),
     }),
   });
@@ -203,12 +215,15 @@ interface UnreadPair {
   why: string;
 }
 
-/** An older record's text as it is now, or how its pair is settled without a call. */
-function olderText(run: DecisionComparisonRun, path: string): DecisionRecordText | UnreadPair {
+/** An older record's merged text, or how its pair is settled without a call. */
+async function olderText(
+  run: DecisionComparisonRun,
+  path: string,
+): Promise<DecisionRecordText | UnreadPair> {
   const document = run.web.documents.get(path);
   if (document === undefined || document.historical || !run.hashes.has(path))
     return { state: "unrelated", why: "the older record is no longer in force" };
-  const text = run.read(path);
+  const text = await run.read(path);
   if (text === null) return { state: "unknown", why: "the older record could not be read" };
   return Buffer.byteLength(text, "utf8") > DECISION_COMPARISON_LIMITS.recordBytes
     ? { state: "unknown", why: "the older record is too long to compare" }
@@ -231,12 +246,14 @@ const settled = (
 });
 
 /** Settles the pairs no call can read, and returns the texts of the others. */
-function readable(
+async function readable(
   run: DecisionComparisonRun,
   comparison: DecisionComparison,
   pairs: readonly DecisionPair[],
-): ReadablePair[] {
-  const texts = pairs.map((pair) => ({ pair, older: olderText(run, pair.older) }));
+): Promise<ReadablePair[]> {
+  const texts = await Promise.all(
+    pairs.map(async (pair) => ({ pair, older: await olderText(run, pair.older) })),
+  );
   const unreadable = texts.flatMap(({ pair, older }) =>
     "state" in older ? [{ ...pair, ...unread, ...older }] : [],
   );
@@ -252,7 +269,7 @@ async function judge(
 ): Promise<AskedOutcome> {
   const batch: ReadablePair[] = [];
   let bytes = 0;
-  for (const item of readable(run, comparison, picked)) {
+  for (const item of await readable(run, comparison, picked)) {
     bytes += Buffer.byteLength(item.older.text, "utf8");
     if (batch.length > 0 && bytes > DECISION_COMPARISON_LIMITS.judgedBytes) break;
     if (batch.push(item) === DECISION_COMPARISON_LIMITS.judged) break;
@@ -287,7 +304,7 @@ async function confirm(
   comparison: DecisionComparison,
   once: DecisionPair,
 ): Promise<AskedOutcome> {
-  const [item] = readable(run, comparison, [once]);
+  const [item] = await readable(run, comparison, [once]);
   if (item === undefined) return "advanced";
   const newRecord = { document: decision.path, text: decision.content };
   return ask(run, comparison, {

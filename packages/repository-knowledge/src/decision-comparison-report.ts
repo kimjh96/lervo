@@ -39,36 +39,57 @@ export interface DecisionComparisonReport {
   restartedAt: string | null;
 }
 
+/** The path of each merged record, by its decision hash. */
+const mergedPaths = (store: DecisionComparisonStore): Map<string, string> =>
+  new Map([...store.decisionHashes()].map(([path, { decisionHash }]) => [decisionHash, path]));
+
 const STATES = ["picked", "differs_once", "differs", "same", "unknown"] as const;
 
+/** The merged records and their older ones whose text the report reads. */
+export function reportedDecisionPaths(store: DecisionComparisonStore): string[] {
+  const paths = mergedPaths(store);
+  const reported = new Set<string>();
+  for (const { record, reason, leftOut } of store.comparisons()) {
+    const path = paths.get(record);
+    if (path !== undefined && (reason !== null || leftOut > 0)) reported.add(path);
+  }
+  for (const pair of [...store.pairsIn("differs"), ...store.pairsIn("unknown")]) {
+    const path = paths.get(pair.record);
+    if (path !== undefined) reported.add(path).add(pair.older);
+  }
+  return [...reported];
+}
+
+/** `read` gives a record as the default branch holds it, or null when it does not. */
 export function decisionComparisonReport(
   store: DecisionComparisonStore,
   read: (path: string) => string | null,
 ): DecisionComparisonReport {
-  const paths = new Map(
-    [...store.decisionHashes()].map(([path, { decisionHash }]) => [decisionHash, path]),
-  );
+  const paths = mergedPaths(store);
   const settled = store.settledRecords();
   const comparisons = store.comparisons();
   const kept = store.kept();
   const byState = new Map(STATES.map((state) => [state, store.pairsIn(state)]));
   const sum = (of: (comparison: (typeof comparisons)[number]) => number) =>
     comparisons.reduce((total, comparison) => total + of(comparison), 0);
-  const differences = byState.get("differs")!.flatMap((pair) => {
-    const recordPath = paths.get(pair.record);
-    if (recordPath === undefined) return [];
+  const differences: UndeclaredDecisionDifference[] = [];
+  const unreadDifferences: UnknownDecisionComparison[] = [];
+  for (const pair of byState.get("differs")!) {
+    const { record, older } = pair;
+    const recordPath = paths.get(record);
+    if (recordPath === undefined) continue;
     const newRecord = decisionRecordAt(recordPath, read);
-    const olderRecord = decisionRecordAt(pair.older, read);
-    return newRecord !== null &&
-      olderRecord !== null &&
-      decisionDifferenceStands({ pair, newRecord, olderRecord, kept })
-      ? [{ recordPath, pair }]
-      : [];
-  });
+    const olderRecord = decisionRecordAt(older, read);
+    if (newRecord === null || olderRecord === null) {
+      const reason = `the default branch no longer holds ${newRecord === null ? recordPath : older}`;
+      unreadDifferences.push({ path: recordPath, record, older, reason });
+    } else if (decisionDifferenceStands({ pair, newRecord, olderRecord, kept }))
+      differences.push({ recordPath, pair });
+  }
   const unknownPairs = new Map<string, DecisionPair[]>();
   for (const pair of byState.get("unknown")!)
     unknownPairs.set(pair.record, [...(unknownPairs.get(pair.record) ?? []), pair]);
-  const unknown = comparisons.flatMap((comparison) => {
+  const unanswered = comparisons.flatMap((comparison) => {
     const path = paths.get(comparison.record);
     if (path === undefined || !settled.has(comparison.record)) return [];
     const pairs = unknownPairs.get(comparison.record) ?? [];
@@ -78,11 +99,13 @@ export function decisionComparisonReport(
       ? [{ path, record: comparison.record, older: null, reason: "the record cannot be read" }]
       : unknownDecisionComparisons({ newRecord, comparison, pairs, read });
   });
-  const unanswered = new Set(unknown.map(({ record }) => record)).size;
+  const unknown = [...unreadDifferences, ...unanswered];
+  const partly = new Set(unknown.map(({ record }) => record));
   return {
     records: paths.size,
-    compared: [...paths.keys()].filter((record) => settled.has(record)).length - unanswered,
-    unanswered,
+    compared: [...paths.keys()].filter((record) => settled.has(record) && !partly.has(record))
+      .length,
+    unanswered: [...partly].filter((record) => settled.has(record)).length,
     unknown,
     unfinished: comparisons.flatMap(({ path, reason, retryAt }) =>
       reason === null || retryAt === null ? [] : [{ path, reason }],

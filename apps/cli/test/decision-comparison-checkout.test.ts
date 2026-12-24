@@ -84,6 +84,7 @@ function answerDiffers(
         retryAt: null,
         updatedAt: at,
         toldAt: null,
+        pickedBase: null,
       },
       [
         {
@@ -245,6 +246,63 @@ describe("telling the agent that wrote the decision (ADR-0930)", () => {
       "[decision_comparison_unreadable]",
     );
     expect(await decisionDifferencesAtStop({ workingDirectory: root, now })).toBeNull();
+  });
+});
+
+describe("after the store was started again (ADR-0930)", () => {
+  const RESTARTED = "[decision_comparison_restarted]";
+  const WAITING = `Not compared with older decision records yet: ${NEWER}`;
+  const breakStore = (root: string) =>
+    writeFile(
+      resolve(root, ".lervo/state/decision-comparisons.sqlite"),
+      "not a database ".repeat(200),
+    );
+  const stop = (root: string) => decisionDifferencesAtStop({ workingDirectory: root, now });
+
+  /** A branch whose decision was compared and found different, committed or only staged. */
+  async function lost(state: "committed" | "staged") {
+    const made = await checkout();
+    made.git("switch", "-q", "-c", "limit");
+    made.git("add", "-A");
+    await requestDecisionComparisons({ workingDirectory: made.root, scope: "staged", now });
+    if (state === "committed") made.git("commit", "-q", "-m", "docs: limit");
+    answerDiffers(made.root);
+    expect(await stop(made.root)).toContain("decides differently");
+    await breakStore(made.root);
+    return made;
+  }
+
+  it.each(["committed", "staged"] as const)(
+    "says at Stop, push, merge, and in the command that a %s record is not known to be compared",
+    async (state) => {
+      const { root } = await lost(state);
+      for (const action of ["git push origin limit", "gh pr merge 1 --merge", "git push"]) {
+        const said = await before(root, action);
+        expect(said).toContain(WAITING);
+        expect(said).toContain(RESTARTED);
+      }
+      const stopped = await stop(root);
+      expect(stopped).toContain(WAITING);
+      expect(stopped).toContain(RESTARTED);
+      expect(await stop(root)).toBeNull();
+      expect((await command(root)).out).toContain(NEWER);
+      expect(requests(root)).toMatchObject([{ checkout: root, path: NEWER }]);
+      // The answer returns, and the restart no longer explains a silence.
+      answerDiffers(root, { pair: { state: "same" } });
+      expect(await before(root, "git push origin limit")).toBeNull();
+    },
+  );
+
+  it("says it at the first Stop too, before any push", async () => {
+    const { root } = await lost("committed");
+    expect(await stop(root)).toContain(RESTARTED);
+  });
+
+  it("stays quiet in a checkout that has no decision record of its own", async () => {
+    const { root, git } = await lost("committed");
+    git("switch", "-q", "main");
+    expect(await stop(root)).toBeNull();
+    expect(await before(root, "git push origin main")).toBeNull();
   });
 });
 
