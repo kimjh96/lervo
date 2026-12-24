@@ -273,6 +273,25 @@ export {
   type LineCheckClaim,
 } from "./owner-rule-line-check-cursor.js";
 export {
+  coverCall,
+  LESSON_COMPARISON_ARMS,
+  lessonTrialRuns,
+  MAXIMUM_LESSON_TRIAL_DAYS,
+  withoutUnansweredHold,
+  type LessonComparisonArm,
+  type LessonComparisonOutcome,
+  type LessonComparisonRecord,
+  type LessonComparisonTrial,
+  type LessonComparisonTurn,
+} from "./lesson-comparison.js";
+export {
+  readLessonComparisons,
+  readLessonComparisonTrial,
+  updateLessonComparison,
+  writeLessonComparisonTrial,
+  type LessonComparisonSession,
+} from "./lesson-comparison-store.js";
+export {
   hasUndelivered,
   sendBackCarries,
   takeUndelivered,

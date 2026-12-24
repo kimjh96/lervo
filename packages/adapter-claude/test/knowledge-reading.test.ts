@@ -406,3 +406,11 @@ describe("Claude Code shell rewrite (ADR-0717)", () => {
     });
   });
 });
+
+describe("a call that changes a work record (ADR-0928)", () => {
+  it("is read from the shell command alone", () => {
+    expect(claudeKnowledge.recordsWork("Bash", { command: "lervo work done pli_1" })).toBe(true);
+    expect(claudeKnowledge.recordsWork("Bash", { command: "lervo work list" })).toBe(false);
+    expect(claudeKnowledge.recordsWork("Read", { command: "lervo work done pli_1" })).toBe(false);
+  });
+});

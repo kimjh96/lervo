@@ -9,7 +9,12 @@ import type {
   KnowledgeToolCall,
   KnowledgeTurnCall,
 } from "@lervo/adapter-contract";
-import { braceWords, namedPath, shellStatementCalls } from "@lervo/adapter-contract/shell";
+import {
+  braceWords,
+  namedPath,
+  shellRecordsWork,
+  shellStatementCalls,
+} from "@lervo/adapter-contract/shell";
 
 import { claudeWriteIntent } from "./hosted-claims.js";
 import { claudeShellRewrite } from "./shell-rewrite.js";
@@ -81,6 +86,12 @@ export function claudeKnowledgeToolCalls(
     return command === null ? [] : shellCalls(command, workingDirectory);
   }
   return [];
+}
+
+/** Whether a Claude Code `Bash` command changes a Lervo work record (ADR-0928). */
+function claudeRecordsWork(toolName: string, input: unknown): boolean {
+  const command = toolName === "Bash" ? stringField(input, "command") : null;
+  return command !== null && shellRecordsWork(command);
 }
 
 /** The tool fields that name a file or directory a Claude Code tool reads or writes. */
@@ -218,6 +229,7 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   // A resume keeps the transcript, so the model still holds what it was given.
   contextResetSources: ["startup", "clear", "compact"],
   toolCalls: claudeKnowledgeToolCalls,
+  recordsWork: claudeRecordsWork,
   turnCall: claudeTurnCall,
   // `Read` shows the file's text, or the range it asked for; `Grep` and `Glob` show names, counts,
   // or matching lines.

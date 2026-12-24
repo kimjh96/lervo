@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5da1f6701a829f3882a7a84a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Add an opt-in trial that holds an agent's commits, pushes, and work record changes once, so the agent reads the step against its lessons before it runs."

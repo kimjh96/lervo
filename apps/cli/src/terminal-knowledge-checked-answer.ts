@@ -29,6 +29,7 @@ import type { SessionAgent } from "./session-agent.js";
 import { repositoryWideAnswerCharacters } from "./terminal-knowledge-reading.js";
 import type { everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 import { sendBackWithinHook } from "./rule-send-back-delivery.js";
+import { comparisonWithinHook, lessonComparisonKinds } from "./lesson-comparison-delivery.js";
 
 /**
  * Where the observer finds what this answer gives (ADR-0900). A subagent whose transcript the
@@ -132,6 +133,14 @@ export async function checkedKnowledgeAnswer({
     // checks, and its writes come with the same call when the agent makes it next.
     const sentBack = await sendBack;
     if (sentBack !== null) return { decision: "deny" as const, text: sentBack };
+    // ADR-0928: refused the same way, once, for the agent to compare the step with its lessons.
+    const compare = await comparisonBefore(
+      input,
+      provider,
+      { evidenceRoot, agent: session.agent, calls, reading, now },
+      () => answering && !abandoned.aborted,
+    );
+    if (compare !== null) return { decision: "deny" as const, text: compare };
     return deliverTerminalKnowledge({
       evidenceRoot,
       executionRoot,
@@ -193,6 +202,51 @@ export async function checkedKnowledgeAnswer({
       checkId,
     });
   return { answer, session };
+}
+
+/** ADR-0928: the comparison this call is refused for once, only for the session agent's own call. */
+function comparisonBefore(
+  {
+    transcriptPath,
+    subagentId,
+    toolUseId,
+    toolName,
+    toolInput,
+    providerSessionId,
+  }: ParsedPreToolUseInput,
+  provider: TerminalIntegrationProvider,
+  {
+    evidenceRoot,
+    agent,
+    calls,
+    reading,
+    now,
+  }: {
+    evidenceRoot: string;
+    agent: SessionAgent | null;
+    calls: readonly TerminalKnowledgeCall[];
+    reading: KnowledgeDeliveryReading;
+    now: Date;
+  },
+  answering: () => boolean,
+): Promise<string | null> {
+  if (agent === null || transcriptPath === undefined || subagentId !== undefined)
+    return Promise.resolve(null);
+  return comparisonWithinHook(
+    {
+      evidenceRoot,
+      provider,
+      providerSessionId,
+      agentId: agent.agentId,
+      transcriptPath,
+      toolUseId: toolUseId ?? null,
+      toolName,
+      toolInput,
+      kinds: lessonComparisonKinds(calls, reading.recordsWork(toolName, toolInput)),
+      now,
+    },
+    answering,
+  );
 }
 
 /**

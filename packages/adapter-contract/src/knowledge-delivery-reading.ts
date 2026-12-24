@@ -140,6 +140,12 @@ export interface KnowledgeDeliveryReading {
    * has nothing to say about. What another program the call runs does is not read (ADR-0808).
    */
   toolCalls(toolName: string, input: unknown, workingDirectory: string): KnowledgeToolCall[];
+  /**
+   * Whether the call changes a Lervo work record (ADR-0928), read from its direct statements. The
+   * comparison with the agent's lessons covers such a call beside the consequential actions; it
+   * selects no rule.
+   */
+  recordsWork(toolName: string, input: unknown): boolean;
   /** One tool call of a turn as the turn judgment reads it (ADR-0808). */
   turnCall(toolName: string, input: unknown): KnowledgeTurnCall;
   /**
