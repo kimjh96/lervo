@@ -4,6 +4,8 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
+mod programs;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use lervo_core_link::CoreLink;
@@ -14,6 +16,7 @@ use lervo_session_core::ports::{
 use lervo_session_core::signals::{BackgroundCounts, BackgroundKind, BackgroundTask, TurnActivity};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue, PeerOrigin};
+use programs::{install, install_stand_in};
 use serde_json::{Map, Value, json};
 
 fn core(program: &str) -> CoreLink {
@@ -589,11 +592,7 @@ fn installed(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
         std::env::temp_dir().join(format!("lervo-core-link-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let program = directory.join("lervo");
-    std::fs::copy(
-        format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR")),
-        &program,
-    )
-    .unwrap();
+    install_stand_in(&program);
     let starts = directory.join("starts");
     let _ = std::fs::remove_file(&starts);
     (program, starts)
@@ -615,27 +614,7 @@ fn following(program: &std::path::Path, starts: &std::path::Path) -> CoreLink {
 fn upgrade(program: &std::path::Path) {
     let mut text = std::fs::read_to_string(program).unwrap();
     text.push_str("# upgraded\n");
-    replace(program, &text);
-}
-
-/// Puts `text` in place of the executable at `program`, as an installer renames a new file over
-/// the old one. The text reaches the file through `cp`, so this process never holds the new file
-/// open for writing: on Linux, a process started from a file that a forked child of another test
-/// still holds open for writing fails with `ETXTBSY`, which made follow checks flaky in CI.
-fn replace(program: &std::path::Path, text: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    let name = program.file_name().unwrap().to_string_lossy().into_owned();
-    let source = program.with_file_name(format!("{name}.source"));
-    let staged = program.with_file_name(format!("{name}.staged"));
-    std::fs::write(&source, text).unwrap();
-    let copied = std::process::Command::new("cp")
-        .arg(&source)
-        .arg(&staged)
-        .status()
-        .unwrap();
-    assert!(copied.success());
-    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::rename(&staged, program).unwrap();
+    install(program, &text);
 }
 
 fn started(starts: &std::path::Path) -> usize {
@@ -1163,14 +1142,14 @@ async fn keeps_the_old_process_when_the_new_executable_exits_at_once() {
     let core = following(&program, &starts);
     core.command("workspace.list", none()).await.unwrap();
     let complete = std::fs::read_to_string(&program).unwrap();
-    replace(&program, "#!/bin/sh\nexit 1\n");
+    install(&program, "#!/bin/sh\nexit 1\n");
     assert!(
         core.follow_install().await,
         "the outdated process still takes new work"
     );
     assert!(core.command("provider.list", none()).await.is_ok());
     assert_eq!(started(&starts), 1, "the outdated process kept serving");
-    replace(&program, &format!("{complete}# upgraded\n"));
+    install(&program, &format!("{complete}# upgraded\n"));
     assert!(
         !core.follow_install().await,
         "a later check starts the installed one"
@@ -1205,7 +1184,6 @@ async fn keeps_the_old_process_when_the_new_executable_cannot_start() {
 /// does. Renaming the staged file over `program` installs it and leaves the running process its
 /// own script.
 fn silent(program: &std::path::Path, gate: &std::path::Path) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::remove_file(gate);
     let script = format!(
         "#!/bin/sh\n[ -n \"$3\" ] && printf 'started\\n' >> \"$3\"\n\
@@ -1215,8 +1193,7 @@ fn silent(program: &std::path::Path, gate: &std::path::Path) -> std::path::PathB
         env!("CARGO_MANIFEST_DIR"),
     );
     let staged = program.with_file_name("lervo.next");
-    std::fs::write(&staged, script).unwrap();
-    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+    install(&staged, &script);
     staged
 }
 

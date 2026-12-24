@@ -17,7 +17,7 @@ use tokio::time::Instant;
 use crate::diagnostics::{Diagnostics, Field};
 use crate::host::Host;
 
-use version::{ASK_DEADLINE, HandOver, ask_hand_over, ask_version};
+use version::{ASK_DEADLINE, HandOver, NoAnswer, NoVersion, ask_hand_over, ask_version};
 pub use version::{hand_over_format_line, version_line};
 
 /// How long the installed file stands unchanged before it counts, as long as the shell waits for an
@@ -204,13 +204,12 @@ impl Successor {
             let executable = self.executable.clone();
             let asked = tokio::task::spawn_blocking(move || {
                 let version = ask_version(&executable, ASK_DEADLINE)?;
-                Some((version, ask_hand_over(&executable, ASK_DEADLINE)))
+                Ok((version, ask_hand_over(&executable, ASK_DEADLINE)))
             })
             .await
-            .ok()
-            .flatten();
+            .unwrap_or(Err(NoVersion::NoAnswer(NoAnswer::Silent)));
             match asked {
-                Some((version, hand_over)) if version != self.own => {
+                Ok((version, hand_over)) if version != self.own => {
                     let field = ("handOver", Field::Code(hand_over.code()));
                     diagnostics.record("host.successor_found", &[field]);
                     self.found = Some(Found {
@@ -218,10 +217,13 @@ impl Successor {
                         in_place: hand_over == HandOver::Same,
                     });
                 }
-                Some(_) => self.watching.know(settled),
-                None => {
+                Ok(_) => self.watching.know(settled),
+                Err(reason) => {
                     // The shell still offers its restart; another install is asked again.
-                    diagnostics.record("host.successor_unknown", &[]);
+                    diagnostics.record(
+                        "host.successor_unknown",
+                        &[("reason", Field::Code(reason.code()))],
+                    );
                     self.watching.know(settled);
                 }
             }

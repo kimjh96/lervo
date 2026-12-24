@@ -8,7 +8,7 @@ import {
   writeDocumentBytes,
   type FreshnessStorage,
 } from "./freshness-document-io.js";
-import { appendFreshnessEvent } from "./freshness-events.js";
+import { appendFreshnessCandidateEvent } from "./freshness-events.js";
 import { writeFreshnessCandidate, writeFreshnessHold } from "./freshness-state-store.js";
 
 /**
@@ -72,10 +72,10 @@ export async function revertFreshnessCandidate(input: {
     updatedAt: input.now.toISOString(),
   };
   await writeFreshnessCandidate(root, next);
-  appendFreshnessEvent({
+  appendFreshnessCandidateEvent({
     storage: input.storage,
     type: "document.freshness.candidate.reverted",
-    correlationId: candidate.candidateId,
+    candidate,
     coordinate: candidate.appliedHash,
     occurredAt: next.updatedAt,
     payload: {

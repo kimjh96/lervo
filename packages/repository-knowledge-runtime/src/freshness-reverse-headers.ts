@@ -23,7 +23,7 @@ import { loadConvergenceDelegation, pathWithinConvergenceRoots } from "./delegat
 import { applyVerifiedFreshness } from "./freshness-auto-apply.js";
 import { committedBlob } from "./freshness-commit.js";
 import { workingBytes } from "./freshness-cycle-observation.js";
-import type { FreshnessStorage } from "./freshness-document-io.js";
+import { DocumentFreshnessOperationError, type FreshnessStorage } from "./freshness-document-io.js";
 import { recordFreshnessCandidateOutcome } from "./freshness-events.js";
 import {
   listFreshnessCandidates,
@@ -75,8 +75,16 @@ function declarationKey(path: string, declaration: ReverseHeaderDeclaration): st
 }
 
 /**
- * Reverse lines an earlier candidate already settles: every line of a candidate that was not
- * reverted, and the lines of a reverted one while its hold lasts. A reverted line is therefore not
+ * Whether a candidate still answers for its lines. A superseded one wrote nothing, because its
+ * record or a declaring record changed first, so its lines are proposed again from the new bytes.
+ */
+function answersForLines(candidate: DocumentFreshnessCandidateV1): boolean {
+  return candidate.state !== "superseded";
+}
+
+/**
+ * Reverse lines an earlier candidate already settles: every line of a candidate that was neither
+ * superseded nor reverted, and the lines of a reverted one while its hold lasts. A reverted line is therefore not
  * written again during the hold, even when a later declaration gives the record another line, and
  * after the hold it may be written again, as any reverted freshness edit may be regenerated.
  */
@@ -89,7 +97,7 @@ function proposedLines(
     holds.filter((hold) => Date.parse(hold.until) > now.getTime()).map((hold) => hold.candidateId),
   );
   const keys = new Set<string>();
-  for (const candidate of candidates) {
+  for (const candidate of candidates.filter(answersForLines)) {
     if (candidate.state === "reverted" && !held.has(candidate.candidateId)) continue;
     for (const declaration of candidate.mechanical?.declarations ?? [])
       keys.add(declarationKey(candidate.documentPath, declaration));
@@ -109,11 +117,13 @@ function comparedLines(
 ): Map<string, ReverseHeaderDeclaration[]> {
   if (comparisons == null) return new Map();
   const written = new Set(
-    candidates.flatMap((candidate) =>
-      (candidate.mechanical?.declarations ?? []).map((declaration) =>
-        declarationKey(candidate.documentPath, declaration),
+    candidates
+      .filter(answersForLines)
+      .flatMap((candidate) =>
+        (candidate.mechanical?.declarations ?? []).map((declaration) =>
+          declarationKey(candidate.documentPath, declaration),
+        ),
       ),
-    ),
   );
   const read = (path: string) => {
     try {
@@ -142,6 +152,30 @@ async function settledBytes(root: string, path: string): Promise<Buffer | null> 
 }
 
 /**
+ * Records a stored candidate's outcome and applies it. The outcome takes the candidate's own
+ * creation time, so a candidate an interrupted step left `verified` records nothing twice. A
+ * refused apply has already recorded why on the candidate; any other failure fails the step, which
+ * names it, and the next step finishes the candidate.
+ */
+async function settleReverseHeaderCandidate(
+  context: { storage: FreshnessStorage; now(): Date },
+  candidate: DocumentFreshnessCandidateV1,
+): Promise<boolean> {
+  recordFreshnessCandidateOutcome({
+    storage: context.storage,
+    candidate,
+    documentHash: candidate.sourceHash,
+    occurredAt: candidate.createdAt,
+  });
+  try {
+    return (await applyVerifiedFreshness(context, candidate)).state === "applied";
+  } catch (error) {
+    if (error instanceof DocumentFreshnessOperationError) return false;
+    throw error;
+  }
+}
+
+/**
  * ADR-0631: writes the reverse header lines decision records lack, through the freshness apply
  * path, with no provider call and no share of the freshness budget. The back-link step
  * (ADR-0852) calls it. It reads the stored relation web, and only when that web describes HEAD; a
@@ -149,7 +183,8 @@ async function settledBytes(root: string, path: string): Promise<Buffer | null> 
  *
  * A record qualifies inside the delegation's canonical roots when it and every record declaring
  * its lines have committed bytes that nobody is editing, since the web reads working bytes. A line
- * an earlier candidate settles is not proposed again. Each record is one verified candidate, at most
+ * an earlier candidate settles is not proposed again. A candidate an interrupted step left
+ * `verified` is finished first. Each record is one verified candidate, at most
  * `maximumDocuments` per step.
  *
  * It writes only in a knowledge store view (ADR-0687, ADR-0708), without needing a commit: the view
@@ -181,14 +216,20 @@ export async function applyReverseHeaderEdits(input: {
   const roots = delegation?.delegation.canonicalRoots ?? [];
   if (delegation === null || delegation.delegation.state !== "active" || roots.length === 0)
     return none;
+  const limit = input.maximumDocuments ?? MAXIMUM_REVERSE_HEADER_DOCUMENTS_PER_CYCLE;
+  let attempts = 0;
+  let appliedCount = 0;
+  for (const candidate of await listFreshnessCandidates(root)) {
+    if (candidate.state !== "verified" || candidate.mechanical?.kind !== "reverse_header") continue;
+    if (attempts >= limit) return { appliedCount, remaining: true };
+    attempts += 1;
+    if (await settleReverseHeaderCandidate(input.context, candidate)) appliedCount += 1;
+  }
   const candidates = await listFreshnessCandidates(root);
   const compared = comparedLines(root, input.comparisons, web, candidates);
   const proposed = proposedLines(candidates, await listFreshnessHolds(root), input.context.now());
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
   const oracle = filesystemDocumentFreshnessOracle(root);
-  const limit = input.maximumDocuments ?? MAXIMUM_REVERSE_HEADER_DOCUMENTS_PER_CYCLE;
-  let attempts = 0;
-  let appliedCount = 0;
   for (const document of [...web.documents.values()].sort((left, right) =>
     left.path.localeCompare(right.path),
   )) {
@@ -226,14 +267,7 @@ export async function applyReverseHeaderEdits(input: {
     if (candidate === null) continue;
     attempts += 1;
     await writeFreshnessCandidate(root, candidate);
-    recordFreshnessCandidateOutcome({
-      storage,
-      candidate,
-      documentHash: candidate.sourceHash,
-      occurredAt: now,
-    });
-    const applied = await applyVerifiedFreshness(input.context, candidate).catch(() => candidate);
-    if (applied.state === "applied") appliedCount += 1;
+    if (await settleReverseHeaderCandidate(input.context, candidate)) appliedCount += 1;
   }
   return { appliedCount, remaining: false };
 }
