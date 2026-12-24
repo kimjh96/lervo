@@ -49,14 +49,28 @@ interface AgentMemoryCanonJudged {
   against?: string[];
 }
 
+interface AgentMemoryCanonRulesSeen {
+  /** What delivery compares with the rule set it delivers. */
+  digest: string;
+  /** The rules the check could send. */
+  keys: string[];
+  gap: AgentMemoryCanonGap | null;
+  /**
+   * The key each rule in force had when it was last read, by rule ID. A rule that cannot be read
+   * now keeps its earlier key here, so its judgments outlast the gap while every other rule's
+   * old keys go. Absent in a record written before this was kept.
+   */
+  lastRead?: Record<string, string>;
+}
+
 export interface AgentMemoryCanonState {
   /** By `agentMemoryCanonKey`. */
   judged: Record<string, AgentMemoryCanonJudged>;
   failed: Record<string, { attempts: number; retryAt: string }>;
   /** Sets of rule keys, by ID. Entries judged against the same rules share one, so the state stays small. */
   sets: Record<string, string[]>;
-  /** The rules in force at the last check: the digest delivery compares, and their keys. */
-  rules: { digest: string; keys: string[]; gap: AgentMemoryCanonGap | null } | null;
+  /** The rules in force at the last check. */
+  rules: AgentMemoryCanonRulesSeen | null;
   /** True when a record existed but could not be read; it is never taken for an empty one. */
   unreadable?: true;
 }
@@ -65,6 +79,8 @@ const empty = (): AgentMemoryCanonState => ({ judged: {}, failed: {}, sets: {}, 
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
+const isStringRecord = (value: unknown): value is Record<string, string> =>
+  isRecord(value) && Object.values(value).every((item) => typeof item === "string");
 const isStrings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
@@ -74,6 +90,7 @@ function validRules(rules: unknown): boolean {
     (isRecord(rules) &&
       typeof rules.digest === "string" &&
       isStrings(rules.keys) &&
+      (rules.lastRead === undefined || isStringRecord(rules.lastRead)) &&
       (rules.gap === null || rules.gap === "rules_over_cap" || rules.gap === "rules_unreadable"))
   );
 }
@@ -131,6 +148,27 @@ export function agentMemoryCanonKey(stored: CanonStored): string {
 /** One rule as the check sends it; changed words make a rule no entry was judged against. */
 export function agentMemoryCanonRuleKey(rule: AgentMemoryCanonRule): string {
   return keyOf([rule.ruleId, rule.title, rule.text]);
+}
+
+/** Records the rules a check read: `rules` by key, and the IDs of those it could not read. */
+export function noteAgentMemoryCanonRules(
+  state: AgentMemoryCanonState,
+  read: {
+    digest: string;
+    rules: ReadonlyMap<string, AgentMemoryCanonRule>;
+    unreadable: readonly string[];
+    gap: AgentMemoryCanonGap | null;
+  },
+): void {
+  const before = state.rules?.lastRead ?? {};
+  const lastRead = Object.fromEntries([
+    ...read.unreadable.flatMap((ruleId) => {
+      const key = before[ruleId];
+      return key === undefined ? [] : [[ruleId, key] as const];
+    }),
+    ...[...read.rules].map(([key, rule]) => [rule.ruleId, key] as const),
+  ]);
+  state.rules = { digest: read.digest, keys: [...read.rules.keys()], gap: read.gap, lastRead };
 }
 
 /** Adds rules to those an entry was judged consistent with. */
@@ -234,18 +272,18 @@ interface CanonStored {
   entry: AgentMemoryEntry;
 }
 
-/** Narrows every set to the rules in force; sets that become the same are kept once. */
-function withRulesInForce(
+/** Narrows every set to the rules named; sets that become the same are kept once. */
+function withRules(
   judged: Record<string, AgentMemoryCanonJudged>,
   sets: Record<string, string[]>,
-  inForce: ReadonlySet<string>,
+  rules: ReadonlySet<string>,
 ): Pick<AgentMemoryCanonState, "judged" | "sets"> {
   const kept: Record<string, string[]> = {};
   const renamed = new Map<string, string>();
   const narrowed = (id: string): string => {
     const known = renamed.get(id);
     if (known !== undefined) return known;
-    const keys = (sets[id] ?? []).filter((rule) => inForce.has(rule));
+    const keys = (sets[id] ?? []).filter((rule) => rules.has(rule));
     const next = keyOf(keys);
     kept[next] = keys;
     renamed.set(id, next);
@@ -260,24 +298,22 @@ function withRulesInForce(
 
 /**
  * Writes the state with only the entries in `current`, the keys of today's entries: a key of an
- * old text can never be read again. Rules no longer in force go the same way, unless none is in
- * force: nothing is judged then, so nothing grows, and rules that come back find their judgments.
- * `null` keeps every entry and every rule.
+ * old text can never be read again. Rules no longer in force go the same way, and a rule in force
+ * that cannot be read keeps the key it was last read with. When the check found no rule, every rule
+ * stays: nothing is judged then, so nothing grows, and rules that come back find their judgments.
  */
 export async function writeAgentMemoryCanonState(
   root: string,
   state: AgentMemoryCanonState,
-  current: ReadonlySet<string> | null,
+  current: ReadonlySet<string>,
 ): Promise<void> {
   const keep = <T>(record: Record<string, T>) =>
-    current === null
-      ? record
-      : Object.fromEntries(Object.entries(record).filter(([key]) => current.has(key)));
-  const inForce = new Set(state.rules?.keys ?? []);
+    Object.fromEntries(Object.entries(record).filter(([key]) => current.has(key)));
+  const rules = new Set(Object.values(state.rules?.lastRead ?? {}));
   const { judged, sets } =
-    current === null || inForce.size === 0
+    rules.size === 0
       ? { judged: keep(state.judged), sets: state.sets }
-      : withRulesInForce(keep(state.judged), state.sets, inForce);
+      : withRules(keep(state.judged), state.sets, rules);
   await writePrivate(root, STATE_ROOT, STATE_FILE, {
     schemaVersion: STATE_SCHEMA_VERSION,
     judged,
