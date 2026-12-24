@@ -15,6 +15,7 @@ import { parseArgs } from "node:util";
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
 import { requestDecisionComparisons } from "./decision-comparison-checkout.js";
 import { freshnessNoticeAtCommit } from "./knowledge-freshness-gate.js";
+import { failedOpenReplayKind } from "./knowledge-failed-open-marker.js";
 import { gateMarkerReplayNotice } from "./knowledge-gate-marker-replay.js";
 import { keptCheckNotice } from "./knowledge-unrecorded-check.js";
 import { checkKnowledgeAction, recordFailedOpenCheck } from "./knowledge-gate-check.js";
@@ -142,6 +143,11 @@ export async function runKnowledgeGate(
       );
       if (published === "held") return GATE_HELD_EXIT;
     } else {
+      // Said before the claim settles, because the hook shows what the gate wrote by then. The
+      // record keeps only the cause, so the error's name is told here or nowhere.
+      io.stderr(
+        `Lervo could not check the owner rules for this ${action} (knowledge_gate_check_failed, ${failedOpenReplayKind(error)}); the ${action} runs unchecked.\n`,
+      );
       // Whoever owns the result, the check finished without deciding; under the hook's check ID
       // a reader counts it as failed, not as never finished.
       await owner(claim);
