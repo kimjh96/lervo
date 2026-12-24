@@ -126,7 +126,7 @@ function governedAsk(context: InstructionCaptureContext): OwnerRuleTurnResidentA
         runPrefix: stage === "judge" ? "turnjudge" : "turncheck",
         turnEventPrefix: "ktjg",
         stage: OWNER_RULE_TURN_JUDGMENT_STAGE,
-        turnRejudge: true,
+        purpose: "owner_rule_turn_rejudge",
       },
       systemPrompt,
       catalogEntries: [],

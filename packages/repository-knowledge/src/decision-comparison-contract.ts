@@ -54,46 +54,62 @@ export interface DecisionFinding {
   why: string;
 }
 
-function closedObject(properties: Record<string, unknown>) {
-  return {
-    type: "object",
-    additionalProperties: false,
-    required: Object.keys(properties),
-    properties,
-  };
-}
-
 const schemaVersion = { type: "integer", const: 1 };
 const documentPath = { type: "string", maxLength: MAXIMUM_PATH };
-const verdictProperties = {
-  olderQuote: { type: "string", maxLength: MAXIMUM_QUOTE },
-  newQuote: { type: "string", maxLength: MAXIMUM_QUOTE },
-  why: { type: "string", maxLength: MAXIMUM_WHY },
-  verdict: { type: "string", enum: ["differs", "same", "unrelated", "unknown"] },
-};
+const quotedText = { type: "string", maxLength: MAXIMUM_QUOTE };
+const reasonText = { type: "string", maxLength: MAXIMUM_WHY };
+const verdictName = { type: "string", enum: ["differs", "same", "unrelated", "unknown"] };
 
 const responseSchemas = {
-  pick: providerOutputSchema(
-    closedObject({
+  pick: providerOutputSchema({
+    type: "object",
+    additionalProperties: false,
+    required: ["schemaVersion", "documents"],
+    properties: {
       schemaVersion,
       documents: {
         type: "array",
         maxItems: DECISION_COMPARISON_LIMITS.picked,
         items: documentPath,
       },
-    }),
-  ),
-  judge: providerOutputSchema(
-    closedObject({
+    },
+  }),
+  judge: providerOutputSchema({
+    type: "object",
+    additionalProperties: false,
+    required: ["schemaVersion", "results"],
+    properties: {
       schemaVersion,
       results: {
         type: "array",
         maxItems: DECISION_COMPARISON_LIMITS.judged,
-        items: closedObject({ document: documentPath, ...verdictProperties }),
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["document", "olderQuote", "newQuote", "why", "verdict"],
+          properties: {
+            document: documentPath,
+            olderQuote: quotedText,
+            newQuote: quotedText,
+            why: reasonText,
+            verdict: verdictName,
+          },
+        },
       },
-    }),
-  ),
-  confirm: providerOutputSchema(closedObject({ schemaVersion, ...verdictProperties })),
+    },
+  }),
+  confirm: providerOutputSchema({
+    type: "object",
+    additionalProperties: false,
+    required: ["schemaVersion", "olderQuote", "newQuote", "why", "verdict"],
+    properties: {
+      schemaVersion,
+      olderQuote: quotedText,
+      newQuote: quotedText,
+      why: reasonText,
+      verdict: verdictName,
+    },
+  }),
 };
 
 function request(

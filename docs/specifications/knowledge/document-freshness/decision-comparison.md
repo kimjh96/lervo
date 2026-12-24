@@ -18,7 +18,7 @@ An answer that differs must quote both records word for word; otherwise the pair
 
 ## In the worker cycle
 
-`packages/repository-knowledge-runtime/src/decision-comparison-step.ts` runs two lanes under the budgets of ADR-0928. The `requested` lane runs after owner-turn work and reports `comparedRequests`. The `backlog` lane runs before the back-link step and reports `comparedBacklog`. Each reports `completed` with its calls, failures, open records, and whether it was deferred; or `no_records`, `yielded`, `unavailable` with `relation_web_stale`, or `failed` with its message. `packages/repository-knowledge-runtime/src/relation-web-at-head.ts` gives this step and the back-link step the web that describes `HEAD`.
+`packages/repository-knowledge-runtime/src/decision-comparison-step.ts` runs two lanes under the budgets of ADR-0928. The `requested` lane runs after owner-turn work and reports `comparedRequests`. The `backlog` lane runs in `packages/repository-knowledge-runtime/src/document-upkeep.ts`, before the back-link step, and reports `comparedBacklog`. Each reports `completed` with its calls, failures, open records, and whether it was deferred; or `no_records`, `yielded`, `unavailable` with `relation_web_stale`, or `failed` with its message. `packages/repository-knowledge-runtime/src/relation-web-at-head.ts` gives this step and the back-link step the web that describes `HEAD`.
 
 A request ends when its decision is merged, its checkout or its object is gone, or it is 30 days old. When Git cannot run, the request stays.
 

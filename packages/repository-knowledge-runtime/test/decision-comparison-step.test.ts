@@ -37,7 +37,9 @@ vi.mock("../src/instruction-capture-assessment.js", async (original) => {
     runGovernedCaptureCall: async (input: Parameters<typeof actual.runGovernedCaptureCall>[0]) => {
       if (model.live) return actual.runGovernedCaptureCall(input);
       if (model.status === "deferred") return { status: "deferred", reason: "foreground" };
-      const { task, untrustedEntry } = await input.request();
+      const request = await input.request();
+      const task = String(request.task);
+      const { untrustedEntry } = request;
       model.asked.push(task);
       if (model.status === "failed") return { status: "failed" };
       const entry = untrustedEntry as { olderRecords: { document: string }[] | string[] };
@@ -100,6 +102,7 @@ async function setup(records: Record<string, string>) {
     storage: f.storage,
     provider: "claude" as const,
     signal: new AbortController().signal,
+    liveWorkPending: async () => false,
     now: () => now,
   };
   return {
@@ -279,7 +282,7 @@ describe("comparing a decision a checkout just wrote (ADR-0928)", () => {
       { mode: 0o755 },
     );
     vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
-    await expect(turn("requested")).rejects.toThrow();
+    expect(await turn("requested")).toMatchObject({ status: "failed" });
     vi.unstubAllEnvs();
     expect(inStore(root, (store) => store.requests())).toHaveLength(1);
     expect(await turn("requested")).toMatchObject({ calls: 3, open: 0 });

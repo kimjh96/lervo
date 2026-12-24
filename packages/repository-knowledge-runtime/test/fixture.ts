@@ -251,3 +251,12 @@ export async function clearOfFenceTimeWindowBoundary(marginMilliseconds = 30_000
   if (remaining < marginMilliseconds)
     await new Promise((resolveDelay) => setTimeout(resolveDelay, remaining + 100));
 }
+
+/** What the ADR-0928 step reports on the fixture repository, where no commit asked for anything. */
+export const NO_REQUESTED_COMPARISON = {
+  status: "completed",
+  calls: 0,
+  failed: 0,
+  open: 0,
+  deferred: false,
+} as const;

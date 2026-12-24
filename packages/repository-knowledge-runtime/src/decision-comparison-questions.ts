@@ -91,7 +91,7 @@ async function ask(
       runPrefix: "decision",
       turnEventPrefix: "kdec",
       stage: DECISION_COMPARISON_STAGE,
-      decisionComparison: true,
+      purpose: "decision_comparison",
     },
     systemPrompt: question.systemPrompt,
     catalogEntries: [],

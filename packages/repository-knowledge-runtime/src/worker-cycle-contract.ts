@@ -59,6 +59,8 @@ export type KnowledgeWorkerCycleOutcome =
       status: "busy";
       reason?: "knowledge_cycle_yielded_to_upgrade" | "repository_owner_hold";
       freshnessPreparation?: DocumentFreshnessCycleResult;
+      /** ADR-0928: kept when the cycle ended after the comparisons a commit asked for. */
+      comparedRequests?: DecisionComparisonStepResult;
     }
   | {
       status: "busy";

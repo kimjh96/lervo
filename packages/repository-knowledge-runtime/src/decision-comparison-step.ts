@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import {
+  DECISION_COMPARISON_STAGE,
   decisionChangeInWeb,
   decisionComparisonOpen,
   decisionTextHash,
@@ -15,6 +16,7 @@ import {
   readRelationWebStore,
   RELATION_WEB_STATE_PATH,
   relationContentHash,
+  withProcessCostScope,
   type DecisionComparisonStore,
   type RelationWeb,
 } from "@lervo/repository-knowledge";
@@ -241,15 +243,28 @@ async function runLane(
   return result;
 }
 
-/**
- * One turn of one lane. It writes only the private comparison store: what the answers change in a
- * document is the author's edit, or the back-link step's inserted line once the decision merged.
- */
-export async function runDecisionComparisonStep(input: {
+interface DecisionComparisonStepInput {
   context: InstructionCaptureContext;
   lane: DecisionComparisonLane;
   upgradeWaiting: () => Promise<boolean>;
-}): Promise<DecisionComparisonStepResult> {
+}
+
+/**
+ * One turn of one lane. It writes only the private comparison store: what the answers change in a
+ * document is the author's edit, or the back-link step's inserted line once the decision merged.
+ * A failure is told in the result: it keeps the decisions due and blocks nothing else in a cycle.
+ */
+export async function runDecisionComparisonStep(
+  input: DecisionComparisonStepInput,
+): Promise<DecisionComparisonStepResult> {
+  return withProcessCostScope(DECISION_COMPARISON_STAGE, () => compareLane(input)).catch(
+    (error: unknown) => ({ status: "failed", message: String(error) }),
+  );
+}
+
+async function compareLane(
+  input: DecisionComparisonStepInput,
+): Promise<DecisionComparisonStepResult> {
   const { context, lane, upgradeWaiting } = input;
   const root = context.storage.paths.repositoryRoot;
   if (lane === "requested" && !hasRequests(root))
