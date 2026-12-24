@@ -3,7 +3,7 @@
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { knowledgeCleanupPending } from "../src/knowledge-store-cleanup-pending.js";
 import {
@@ -32,7 +32,10 @@ import {
   type Fixture,
 } from "./knowledge-store-migration-fixture.js";
 
-afterEach(removeKnowledgeStoreMigrationFixtures);
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await removeKnowledgeStoreMigrationFixtures();
+});
 
 /** A host where `gh` is not signed in: every question to the forge fails. */
 const noForge = new Proxy({} as KnowledgeStoreMigrationForge, {
@@ -188,6 +191,17 @@ it("leaves a fresh host's empty store to a restore from backup", async () => {
   expect(await automaticKnowledgeMoveHold(made.storage, made.checkout)).toBe(
     "knowledge_store_empty_host",
   );
+});
+
+it("waits in a folder outside Git, and not where Git itself gave no answer", async () => {
+  const made = await fixture();
+  const gitDirectory = join(made.checkout, ".git");
+  await rm(gitDirectory, { recursive: true });
+  expect(await automaticKnowledgeMoveHold(made.storage, made.checkout)).toBe(
+    "knowledge_store_outside_git",
+  );
+  vi.stubEnv("PATH", made.checkout);
+  expect(await automaticKnowledgeMoveHold(made.storage, made.checkout)).toBeNull();
 });
 
 it("asks the forge about a restore whose cleanup may exist", async () => {

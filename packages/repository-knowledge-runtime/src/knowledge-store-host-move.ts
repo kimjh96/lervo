@@ -4,7 +4,7 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { sha256, type KnowledgeStoreMigrationPlan } from "@lervo/repository-knowledge";
 
-import { migrationBaseBranch } from "./knowledge-store-migration-base.js";
+import { folderOutsideGit, migrationBaseBranch } from "./knowledge-store-migration-base.js";
 import {
   clock,
   KnowledgeStoreMigrationError,
@@ -158,11 +158,13 @@ export async function moveKnowledgeToHostStore(
 }
 
 /** Why Lervo leaves a repository's knowledge where it is until the owner decides. */
-export type AutomaticKnowledgeMoveHold = "knowledge_store_restored" | "knowledge_store_empty_host";
+export type AutomaticKnowledgeMoveHold =
+  "knowledge_store_restored" | "knowledge_store_empty_host" | "knowledge_store_outside_git";
 
 /**
  * A repository whose knowledge once moved and came back stays where its owner put it. One whose
  * policy says `store` while this host's store never held it needs its backup, not an empty store.
+ * A folder outside Git has no base branch to move from; making it a repository is its owner's act.
  */
 export async function automaticKnowledgeMoveHold(
   storage: KnowledgeStoreStorage,
@@ -175,5 +177,6 @@ export async function automaticKnowledgeMoveHold(
       record.phases.some((phase) => phase.phase === "restored"),
   );
   if (moved) return "knowledge_store_restored";
-  return (await knowledgeStoreEmptyHost(storage, root)) ? "knowledge_store_empty_host" : null;
+  if (await knowledgeStoreEmptyHost(storage, root)) return "knowledge_store_empty_host";
+  return (await folderOutsideGit(root)) ? "knowledge_store_outside_git" : null;
 }

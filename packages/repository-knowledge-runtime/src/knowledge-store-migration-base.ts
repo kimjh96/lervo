@@ -31,6 +31,22 @@ async function git(root: string, args: string[]): Promise<string | null> {
   }
 }
 
+/**
+ * Whether the folder is in no Git repository, so it has no base branch to read. Only Git's own
+ * answer counts: a Git that did not run or did not finish says nothing about the folder.
+ */
+export async function folderOutsideGit(root: string): Promise<boolean> {
+  try {
+    await execute("git", ["-C", root, "rev-parse", "--git-dir"], {
+      timeout: REMOTE_TIMEOUT_MS,
+      env: { ...process.env, LC_ALL: "C" },
+    });
+    return false;
+  } catch (error) {
+    return String((error as { stderr?: unknown }).stderr ?? "").includes("not a git repository");
+  }
+}
+
 export async function repositoryHasRemote(root: string, remote: string): Promise<boolean> {
   return (await git(root, ["remote", "get-url", remote])) !== null;
 }

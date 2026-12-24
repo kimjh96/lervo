@@ -22,6 +22,7 @@ The command was also more than such a project needs. It moves the knowledge and 
 5. **What Lervo does not move by itself:**
    - a repository whose knowledge was restored from the store (`knowledge_store_restored`): someone chose its files;
    - one whose policy says `store` while this host's store never held it (`knowledge_store_empty_host`): it needs an import, not an empty store;
+   - a folder outside Git (`knowledge_store_outside_git`): it has no base branch to read, and Lervo does not run `git init` in a folder it was not asked to;
    - one whose checkout holds a knowledge file that differs from the base branch (`knowledge_store_migration_checkout_differs`). A rule that only the working tree or an unmerged branch holds would stop applying, so the move waits until the base branch has it.
 6. **A remote or a commit is not required.** The base is the remote's default branch as the clone recorded it, else a local `main` or `master`, else the checked-out branch. A repository without a commit anywhere is read as an empty tree. The forge is asked only when the remote holds the old publication branch, so a host without a signed-in `gh` can move.
 7. **A move that could not happen is visible.** It never fails the command around it. `lervo init` and the upgrade receipt give its code, and attention keeps `knowledge_store_migration_pending` with the command that tries again.
@@ -31,7 +32,7 @@ The command was also more than such a project needs. It moves the knowledge and 
 
 - A new project keeps and delivers the owner's rules from its first conversation, and an older one from its next routine upgrade.
 - A repository can stay for a long time with its knowledge in the store and the old files still in Git. Lint names that state (`knowledge_authority_pending`), and an edit to such a file changes nothing that Lervo delivers.
-- A folder outside Git still has no move. Its reason is visible.
+- A folder outside Git still has no move, so it keeps no owner rule. `lervo init` and `lervo upgrade` name that code until it is a repository.
 - Background upkeep also needs a continuity policy on the host. A host that never had one gets none from this decision.
 
 ## Rejected alternatives

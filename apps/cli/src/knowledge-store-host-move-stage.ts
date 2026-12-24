@@ -34,8 +34,8 @@ function failureCode(error: unknown, fallback: string): string {
 
 /**
  * Whether Lervo would move a repository whose knowledge is still in its files. An open condition
- * defers it to the run that meets it. A restored repository, or one whose policy names a store this
- * host lacks, waits for its owner. A blocker, or a base branch Lervo cannot read, is Lervo debt.
+ * defers it to the run that meets it. A restored repository, one whose policy names a store this
+ * host lacks, or a folder outside Git waits for its owner. A blocker, or a base branch Lervo cannot read, is Lervo debt.
  */
 export async function inspectKnowledgeHostMove(
   context: KnowledgeStoreMigrationContext,
@@ -109,5 +109,8 @@ export function knowledgeHostMoveNotice(result: KnowledgeHostMoveResult): string
   const plan = `plan ${result.planId} (store v${result.storeVersion})`;
   if (failed.length > 0)
     return `Verification FAILED (${failed.join(", ")}) after Lervo copied this repository's knowledge to this host's store under ${plan}. No repository file changed; restore is the way back.`;
-  return `Lervo now keeps this repository's knowledge in this host's store under ${plan}: ${result.movedItemCount} file(s) copied after a byte-exact backup. No repository file changed; ${KNOWLEDGE_CLEANUP_COMMAND} removes the copied files from the repository.`;
+  const kept = `Lervo now keeps this repository's knowledge in this host's store under ${plan}`;
+  if (result.movedItemCount === 0)
+    return `${kept}. The repository had no knowledge file to copy, and no repository file changed.`;
+  return `${kept}: ${result.movedItemCount} file(s) copied after a byte-exact backup. No repository file changed; ${KNOWLEDGE_CLEANUP_COMMAND} removes the copied files from the repository.`;
 }
