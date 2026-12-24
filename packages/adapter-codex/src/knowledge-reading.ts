@@ -12,7 +12,7 @@ import type {
   KnowledgeToolCall,
   KnowledgeTurnCall,
 } from "@lervo/adapter-contract";
-import { shellStatementCalls } from "@lervo/adapter-contract/shell";
+import { shellRecordsWork, shellStatementCalls } from "@lervo/adapter-contract/shell";
 
 import { codexTurnToolResultReader } from "./transcript-tool-results.js";
 
@@ -85,6 +85,12 @@ export function codexKnowledgeToolCalls(
   return shellStatementCalls(command, workingDirectory);
 }
 
+/** Whether a Codex shell command changes a Lervo work record (ADR-0928). */
+function codexRecordsWork(toolName: string, input: unknown): boolean {
+  const command = toolName === "Bash" ? shellCommand(input) : null;
+  return command !== null && shellRecordsWork(command);
+}
+
 /**
  * Every absolute path a Codex tool call names (ADR-0743): the directory it runs in and the files a
  * patch writes. A shell command's text is not read for paths (ADR-0808).
@@ -127,6 +133,7 @@ export const codexKnowledge: KnowledgeDeliveryReading = {
   // Lervo observes no Codex compaction, so each prompt carries its most relevant rules again.
   contextResetSources: "each_prompt",
   toolCalls: codexKnowledgeToolCalls,
+  recordsWork: codexRecordsWork,
   turnCall: codexTurnCall,
   // Codex reads files only through shell commands, whose output Lervo does not read.
   textShown: () => false,

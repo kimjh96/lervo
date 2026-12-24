@@ -140,6 +140,12 @@ export interface KnowledgeDeliveryReading {
    * has nothing to say about. What another program the call runs does is not read (ADR-0808).
    */
   toolCalls(toolName: string, input: unknown, workingDirectory: string): KnowledgeToolCall[];
+  /**
+   * Whether the call changes a Lervo work record (ADR-0928), read from its direct statements. The
+   * comparison with the agent's lessons covers such a call beside the consequential actions; it
+   * selects no rule.
+   */
+  recordsWork(toolName: string, input: unknown): boolean;
   /** One tool call of a turn as the turn judgment reads it (ADR-0808). */
   turnCall(toolName: string, input: unknown): KnowledgeTurnCall;
   /**
@@ -171,6 +177,12 @@ export interface KnowledgeDeliveryReading {
    * a provider whose transcript does not name the call a result answers.
    */
   answeredCalls?(transcriptLines: readonly string[]): string[];
+  /**
+   * The model message each call in `transcriptLines` was drafted in, by tool use ID. Calls of one
+   * message were all drafted before the first of them was answered (ADR-0928). A call whose line
+   * is not there yet is left out. Absent for a provider whose transcript does not tell.
+   */
+  callMessages?(transcriptLines: readonly string[]): ReadonlyMap<string, string>;
   /**
    * The transcript that records the calls of the session's subagent `subagentId`, beside the
    * session's own at `transcriptPath`; null when the two do not name one. Absent for a provider

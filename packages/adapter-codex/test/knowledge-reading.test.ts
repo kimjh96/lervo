@@ -164,3 +164,11 @@ describe("where a Codex tool call reaches (ADR-0743)", () => {
     });
   });
 });
+
+describe("a call that changes a work record (ADR-0928)", () => {
+  it("is read from the shell command alone", () => {
+    expect(codexKnowledge.recordsWork("Bash", { command: "lervo work done pli_1" })).toBe(true);
+    expect(codexKnowledge.recordsWork("Bash", { command: "lervo work list" })).toBe(false);
+    expect(codexKnowledge.recordsWork("Read", { command: "lervo work done pli_1" })).toBe(false);
+  });
+});
