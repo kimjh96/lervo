@@ -6,6 +6,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { goneOnceSettled } from "./page-settle.mjs";
+
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const MESSAGES = read("../src/i18n/messages.en.json");
 const DISMISS = MESSAGES["start.leftFolders.dismiss"].defaultMessage;
@@ -82,7 +84,7 @@ export const leftFoldersChecks = {
     await page.click(`[title="${MANY[2]}"]`);
     assert.deepEqual(await page.evaluate(() => globalThis.__layout.openedFolders), [MANY[2]]);
     await page.getByRole("button", { name: DISMISS, exact: true }).click();
-    await page.waitForSelector('[role="status"]', { state: "detached", timeout: 1500 });
+    await goneOnceSettled(page, '[role="status"]', "it was dismissed");
   },
   "folders a removal may have left are said to be unknown, with the code, whole": async (page) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -114,6 +116,6 @@ export const leftFoldersChecks = {
     await page.getByRole("button", { name: AGAIN, exact: true }).waitFor({ state: "detached" });
     await show(page, [], unknown("workspace_not_found"));
     await page.getByRole("button", { name: DISMISS, exact: true }).click();
-    await page.waitForSelector('[role="status"]', { state: "detached", timeout: 1500 });
+    await goneOnceSettled(page, '[role="status"]', "it was dismissed");
   },
 };
