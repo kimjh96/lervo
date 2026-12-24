@@ -11,7 +11,7 @@ import {
 } from "react";
 
 import { endOf, type ReadersScroll, standsAtEnd } from "./live-end";
-import { wheelIsLists } from "./wheel-taker";
+import { wheelTaker } from "./wheel-taker";
 
 /**
  * Keeps the live end in view: a view that stands there goes to the end of whatever changes its
@@ -61,6 +61,7 @@ export function useEndInView(input: {
 }): boolean {
   const { scroller, virtualizer, reader, reachesEnd, rows, endRoom, onAtEnd } = input;
   const [settled, setSettled] = useState(false);
+  const [taker] = useState(wheelTaker);
   const length = virtualizer.getTotalSize();
   /**
    * The list as last laid out: the length that commit gave it, not one that rows measured since
@@ -111,16 +112,22 @@ export function useEndInView(input: {
       onAtEnd(rests(element));
     };
     const turned = (event: WheelEvent) => {
-      if (event.deltaY < 0) reader.turnedUp(() => wheelIsLists(event, element));
+      if (event.deltaY < 0) reader.turnedUp(() => taker.isLists(event, element));
+    };
+    // A block's scroll does not bubble, so it is heard on its way down.
+    const blockScrolled = ({ target }: Event) => {
+      if (target instanceof Element && target !== element) taker.scrolled(target);
     };
     onAtEnd(rests(element));
     element.addEventListener("wheel", turned, { passive: true });
     element.addEventListener("scroll", scrolled, { passive: true });
+    element.addEventListener("scroll", blockScrolled, { capture: true, passive: true });
     return () => {
       element.removeEventListener("wheel", turned);
       element.removeEventListener("scroll", scrolled);
+      element.removeEventListener("scroll", blockScrolled, { capture: true });
     };
-  }, [scroller, virtualizer, reader, rests, onAtEnd, settled]);
+  }, [scroller, virtualizer, reader, taker, rests, onAtEnd, settled]);
   useEffect(() => {
     const element = scroller.current;
     if (element === null) return;
