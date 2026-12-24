@@ -811,18 +811,21 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(refused.result).toMatchObject({ status: "held", fidelity: null });
   });
 
-  it.each([".", "Do not", "publish knowledge as pull requests."])(
-    "takes %j for no quote of the owner's",
-    async (quote) => {
-      const root = await repository();
-      const refused = await intake(root, "Anything.", canonicalInstruction, undefined, {
-        turns: ["Do not publish knowledge as pull requests.", "알겠어. 계속해."],
-        quotes: [quote],
-      });
-      expect(refused.result).toMatchObject({ reasonIds: ["owner_words_not_found"] });
-      expect(refused.checks).toEqual([]);
-    },
-  );
+  it.each([
+    [".", "owner_words_not_found"],
+    ["Do not", "owner_words_partial"],
+    ["publish knowledge as pull requests.", "owner_words_partial"],
+  ])("takes %j for no quote of the owner's (%s)", async (quote, reason) => {
+    const root = await repository();
+    const refused = await intake(root, "Anything.", canonicalInstruction, undefined, {
+      turns: ["Do not publish knowledge as pull requests.", "알겠어. 계속해."],
+      quotes: [quote],
+    });
+    expect(refused.result).toMatchObject({ status: "held", reasonIds: [reason] });
+    expect(refused.checks).toEqual([]);
+    const said = formatIntake(refused.result as DurableInstructionIntakeResult, null);
+    expect(said.includes("Quote the whole sentence")).toBe(reason === "owner_words_partial");
+  });
 
   it("checks that the owner meant to replace a rule, even in the owner's own wording", async () => {
     const root = await repository();
@@ -1068,6 +1071,12 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       "one of two quotes the owner never said",
       ["Use Conventional Commits.", "Always."],
       "owner_words_not_found",
+      1,
+    ],
+    [
+      "part of a sentence the owner said (pli_c1eaebe1)",
+      ["Conventional Commits."],
+      "owner_words_partial",
       1,
     ],
   ])("stores no owner rule from %s", async (_name, quotes, reason, heldCount) => {
@@ -1390,6 +1399,9 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(
       await attempt(["--provider", "codex", "--owner-words", "Retire the scoped commit rule."]),
     ).toEqual({ code: 1, error: "owner_words_not_found" });
+    expect(await attempt(["--provider", "codex", "--owner-words", "with a package scope"])).toEqual(
+      { code: 1, error: "owner_words_partial" },
+    );
     const words = await ownerRetires(root);
     expect(await attempt(words, "disagree")).toEqual({ code: 1, error: "cross_check_disagreed" });
     await expect(access(resolve(root, newer.result!.targetPath!))).resolves.toBeUndefined();

@@ -434,9 +434,11 @@ export {
   findOwnerTurnByDigest,
   findOwnerTurns,
   MAXIMUM_OWNER_TURN_RECORD_BYTES,
+  ownerQuoteRefusal,
   ownerWordsFrom,
   ownerWordsTo,
   recordOwnerTurn,
+  type OwnerQuoteRefusal,
   type OwnerTurn,
   type OwnerWordsReading,
 } from "./instruction-capture-owner-turn.js";

@@ -23,7 +23,11 @@ import {
   type DurableInstructionIntakeResult,
 } from "./durable-instruction-intake.js";
 import { EMPTY_INTAKE_RESULT } from "./durable-instruction-intake-outcomes.js";
-import { parseOwnerWords, resolveOwnerRuleSource } from "./durable-instruction-owner-words.js";
+import {
+  parseOwnerWords,
+  quoteRefusalSentence,
+  resolveOwnerRuleSource,
+} from "./durable-instruction-owner-words.js";
 import { formatIntakeEnforcement } from "./durable-instruction-enforcement.js";
 import { formatIntakeScope } from "./durable-instruction-scope.js";
 import { retireDurableInstruction } from "./durable-instruction-retire.js";
@@ -123,8 +127,12 @@ export function formatIntake(
     return `Not in force: the owner's words did not confirm this rule, and it waits for room among the held rules.\ncapture: ${result.captureId}\n${reasons}\nIt takes the place of a held rule you clear with lervo knowledge instruction capture --dismiss <capture-id>.\n`;
   if (result.status === "queued")
     return `The owner rule waits in the private capture queue; the knowledge resident retries it until it is stored.\ncapture: ${result.captureId}\n${reasons}\n`;
-  if (result.status === "held")
-    return `Held, not in force: the owner's words do not confirm this rule, so it was not stored.\ncapture: ${result.captureId}\n${reasons}\nTell the owner it is held. Quote the owner's sentences that state it, word for word, in ownerWords; or clear it with lervo knowledge instruction capture --dismiss ${result.captureId}.\n`;
+  if (result.status === "held") {
+    const partial = result.reasonIds.includes("owner_words_partial")
+      ? `${quoteRefusalSentence("owner_words_partial")}\n`
+      : "";
+    return `Held, not in force: the owner's words do not confirm this rule, so it was not stored.\ncapture: ${result.captureId}\n${reasons}\n${partial}Tell the owner it is held. Quote the owner's sentences that state it, word for word, in ownerWords; or clear it with lervo knowledge instruction capture --dismiss ${result.captureId}.\n`;
+  }
   // ADR-0710: a held-capture review closed this text before; it is not held again.
   const closedBy = result.reasonIds.find(
     (reason) => reason.startsWith("covered_by:") || reason === "feature_decision_not_rule",

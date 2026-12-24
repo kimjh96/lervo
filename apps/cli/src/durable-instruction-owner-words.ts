@@ -2,7 +2,12 @@
 // never taken as the owner's words: it quotes the owner, and the quote must be in a turn the owner
 // wrote. Only a person at an interactive terminal states a rule without quoting one.
 import { ownerWordsExcerpt } from "@lervo/repository-knowledge";
-import { findOwnerTurns, type RuleSourceTurn } from "@lervo/repository-knowledge-runtime";
+import {
+  findOwnerTurns,
+  ownerQuoteRefusal,
+  type OwnerQuoteRefusal,
+  type RuleSourceTurn,
+} from "@lervo/repository-knowledge-runtime";
 
 import type { TerminalConfirmation } from "./terminal-confirmation.js";
 
@@ -19,9 +24,16 @@ export interface OwnerRuleWords {
   turns: readonly RuleSourceTurn[];
 }
 
+export type OwnerWordsRefusal = "owner_words_missing" | OwnerQuoteRefusal;
+
 export type OwnerRuleSource =
-  | { status: "owner"; words: OwnerRuleWords }
-  | { status: "refused"; reasonId: "owner_words_missing" | "owner_words_not_found" };
+  { status: "owner"; words: OwnerRuleWords } | { status: "refused"; reasonId: OwnerWordsRefusal };
+
+/** What is wrong with a refused quote, in words, and what to do when quoting again can work. */
+export const quoteRefusalSentence = (reasonId: OwnerWordsRefusal): string =>
+  reasonId === "owner_words_partial"
+    ? "The owner said the quoted words, but a quote is only part of a sentence, and a part can say the opposite of the whole. Quote the whole sentence, from its first word to its last."
+    : "The quoted words are in no message the owner sent in the app in the last seven days.";
 
 const MAXIMUM_QUOTES = 8;
 
@@ -49,7 +61,11 @@ export async function resolveOwnerRuleSource(input: {
 }): Promise<OwnerRuleSource> {
   if (input.ownerWords.length > 0) {
     const turns = await findOwnerTurns(input.repositoryRoot, input.ownerWords, input.now);
-    if (turns === null) return { status: "refused", reasonId: "owner_words_not_found" };
+    if (turns === null)
+      return {
+        status: "refused",
+        reasonId: await ownerQuoteRefusal(input.repositoryRoot, input.ownerWords, input.now),
+      };
     const excerpts = turns.map((turn) => ownerWordsExcerpt(turn.turn, input.ownerWords));
     return {
       status: "owner",
