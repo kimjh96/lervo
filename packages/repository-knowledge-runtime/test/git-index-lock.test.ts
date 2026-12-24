@@ -25,6 +25,11 @@ import {
 
 const execute = promisify(execFile);
 const roots: string[] = [];
+/** Whether this host has `lsof`, without which a lock held open here reads as unknown. */
+const lsofRuns = await execute("lsof", ["-v"]).then(
+  () => true,
+  () => false,
+);
 
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -138,18 +143,20 @@ describe("what makes a lock provably abandoned", () => {
     expect(gitProcessUsers(listing)).toEqual([501, 0]);
   });
 
-  it("sees a lock this host has open, and never calls it abandoned", async () => {
-    const { root, now } = await repositoryWithLock("", old);
-    const held = await open(resolve(root, ".git/index.lock"), "r");
-    try {
-      expect(await hostGitLockObservation.lockInUse(resolve(root, ".git/index.lock"))).not.toBe(
-        false,
-      );
-      expect(await staleGitIndexLock(root, { now })).toBeNull();
-    } finally {
-      await held.close();
-    }
-  }, 30_000);
+  it.runIf(lsofRuns)(
+    "sees a lock this host has open, and never calls it abandoned",
+    async () => {
+      const { root, now } = await repositoryWithLock("", old);
+      const held = await open(resolve(root, ".git/index.lock"), "r");
+      try {
+        expect(await hostGitLockObservation.lockInUse(resolve(root, ".git/index.lock"))).toBe(true);
+        expect(await staleGitIndexLock(root, { now })).toBeNull();
+      } finally {
+        await held.close();
+      }
+    },
+    30_000,
+  );
 
   it("reads Windows git.exe from tasklist CSV output", () => {
     expect(windowsGitListed('"git.exe","4120","Console","1","12,345 K"\r\n')).toBe(true);
