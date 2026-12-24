@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b99f6b07fae45e0591812ba0"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep a page that a person saves while Lervo rewrites the generated knowledge pages, also when that rewrite fails."
