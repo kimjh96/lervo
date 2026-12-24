@@ -13,7 +13,7 @@ export interface ClaimedBranch {
   readonly remote: string | null;
   /** The branch's name on the remote, without `refs/heads/`. */
   readonly branch: string;
-  /** For a push, the commit it sends; null for a deletion or a detach. */
+  /** For a push, the commit it sends; null for a deletion, a detach, or a source not found yet. */
   readonly sourceCommit: string | null;
   /** The directory Git runs in. */
   readonly directory: string;
@@ -128,6 +128,9 @@ async function resolvePush(
   signal: AbortSignal | undefined,
 ): Promise<BranchResolution> {
   const git = gitIn(target.directory, signal);
+  // No repository there now: an earlier statement may make the folder, so nothing here is known.
+  if ((await git(["rev-parse", "--git-dir"])) === null)
+    return { kind: "unresolved", operand: target.operand };
   const headNow = () => headAtPush((directory) => gitIn(directory, signal), target);
   if (target.source === null && target.destination === null)
     return implicitPush(git, target, await headNow());
@@ -136,17 +139,17 @@ async function resolvePush(
     const deleted = branchName(target.destination!);
     return deleted === null ? NONE : branch(target, remote, deleted, null);
   }
-  // A source Git cannot find fails the push, so it writes nothing.
   const head = namesHead(target.source) ? await headNow() : null;
   const sourceCommit =
     head === null
       ? await git(["rev-parse", "--verify", "--quiet", `${target.source}^{commit}`])
       : await commitAt(git, head, target.source);
-  if (sourceCommit === null) return NONE;
   if (target.destination !== null) {
+    // The destination is claimed even when Git finds no source: an earlier statement may make it.
     const name = branchName(target.destination);
     return name === null ? NONE : branch(target, remote, name, sourceCommit);
   }
+  if (sourceCommit === null) return NONE;
   if (head !== null && (target.source === "HEAD" || target.source === "@")) {
     if (head.branch === undefined) return { kind: "unresolved", operand: target.operand };
     return head.branch === null ? NONE : branch(target, remote, head.branch, sourceCommit);
