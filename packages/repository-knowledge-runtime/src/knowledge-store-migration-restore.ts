@@ -15,7 +15,6 @@ import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-c
 import { retireKnowledgeStoreView } from "./knowledge-store-view-convergence.js";
 import {
   knowledgeCleanupBranch,
-  knowledgeRestoreBranch,
   reopenImportedPublicationPullRequests,
 } from "./knowledge-store-migration-cleanup-pull.js";
 import {
@@ -36,6 +35,7 @@ import {
   knowledgeChangedSinceApply,
   type KnowledgeRestoreNotCarried,
 } from "./knowledge-store-migration-restore-carry.js";
+import { knowledgeRestorePullRequests } from "./knowledge-store-migration-restore-forge.js";
 import { backedUpFiles, restoreMissingFiles } from "./knowledge-store-migration-restore-files.js";
 import {
   advanceKnowledgeRestorePullRequests,
@@ -48,6 +48,7 @@ import {
   restoreKnowledgeCleanupLocally,
 } from "./knowledge-store-migration-cleanup-local.js";
 import { readKnowledgeStore } from "./knowledge-store.js";
+import { returnCheckoutPolicy } from "./knowledge-store-policy-authority.js";
 
 export type KnowledgeStoreMigrationRestoreResult =
   | {
@@ -57,6 +58,11 @@ export type KnowledgeStoreMigrationRestoreResult =
       restoredFiles: string[];
       /** Files the checkout holds with other bytes; left as they are. */
       keptFiles: string[];
+      /**
+       * Whether restore set the checkout's policy back to `repository`. No commit or pull request
+       * carries that edit, so it waits in the checkout for its owner to commit.
+       */
+      returnedPolicy: boolean;
       reopenedPublicationPullRequests: number[];
       /** Publication pull requests GitHub would not reopen, such as one whose head moved. */
       notReopenedPublicationPullRequests: number[];
@@ -95,6 +101,17 @@ function publicationFilesOf(plan: KnowledgeStoreMigrationPlan, pullRequests: rea
 }
 
 const RESTORE_ATTEMPTS = 3;
+
+type RestoredCheckout = Pick<
+  Extract<KnowledgeStoreMigrationRestoreResult, { state: "restored" }>,
+  "restoredFiles" | "keptFiles" | "returnedPolicy"
+>;
+
+const UNCHANGED_CHECKOUT: RestoredCheckout = {
+  restoredFiles: [],
+  keptFiles: [],
+  returnedPolicy: false,
+};
 
 /** What restore compared changed before it could act; it compares again. */
 type Moved = "store_moved" | "cleanup_merged";
@@ -165,7 +182,7 @@ async function restoreOnce(
     if (record.phases.at(-1)?.phase === "restored")
       return restored(
         plan,
-        { restoredFiles: [], keptFiles: [] },
+        UNCHANGED_CHECKOUT,
         { reopened: [], notReopened: await closedPublicationPullRequests(context.forge, plan) },
         [],
       );
@@ -181,7 +198,7 @@ async function restoreOnce(
     plan,
     knowledgeStoreMigrationAppliedVersion(record)!,
   );
-  const finish = async (checkout: { restoredFiles: string[]; keptFiles: string[] }) => {
+  const finish = async (checkout: RestoredCheckout) => {
     // Reopened before the record: an interruption between them runs this step again, while one
     // after the record would leave the pull requests closed with no run that reopens them.
     const publication = await reopenImportedPublicationPullRequests({ plan, forge: context.forge });
@@ -212,22 +229,28 @@ async function restoreOnce(
     return finish({
       restoredFiles: cleaned ? plan.items.map((item) => item.path).sort() : [],
       keptFiles: [],
+      returnedPolicy: await returnCheckoutPolicy(context.repositoryRoot),
     });
   }
   const cleanupBranch = knowledgeCleanupBranch(options.planId, cycle);
-  const cleanup = await context.forge.pullRequest(cleanupBranch);
   // Once a restore pull request is open or merged, its branch or the base may hold what the store
   // has since taken back, so only the pull requests' comparison can say the restore is done.
-  const restorePull = await context.forge.pullRequest(
-    knowledgeRestoreBranch(options.planId, cycle),
-  );
+  const {
+    cleanup,
+    restore: restorePull,
+    forgeAnswered,
+  } = await knowledgeRestorePullRequests(context, plan, cycle);
   const restoreUnderway = restorePull?.state === "open" || restorePull?.state === "merged";
   if (cleanup?.state !== "merged" && !restoreUnderway && !carriesAnything(carry)) {
-    if ((await closeCleanup(context.forge, cleanupBranch, plan.planId)) === "cleanup_merged")
+    if (
+      forgeAnswered &&
+      (await closeCleanup(context.forge, cleanupBranch, plan.planId)) === "cleanup_merged"
+    )
       return "cleanup_merged";
-    return finish(
-      await restoreMissingFiles(context.repositoryRoot, await backedUpFiles(context, plan)),
-    );
+    return finish({
+      ...(await restoreMissingFiles(context.repositoryRoot, await backedUpFiles(context, plan))),
+      returnedPolicy: await returnCheckoutPolicy(context.repositoryRoot),
+    });
   }
   if (cleanup?.state === "merged" && cleanup.mergeCommit === null)
     throw new KnowledgeStoreMigrationError(
@@ -247,7 +270,9 @@ async function restoreOnce(
       (await closeCleanup(context.forge, cleanupBranch, plan.planId)) === "closed",
   });
   if (pulls === "cleanup_merged") return pulls;
-  if (pulls === "base_holds_carry") return finish({ restoredFiles: [], keptFiles: [] });
+  // The base branch's policy names the repository now. An edit here would block the pull that
+  // brings it, so the checkout waits for that pull.
+  if (pulls === "base_holds_carry") return finish(UNCHANGED_CHECKOUT);
   return {
     state: pulls.state,
     planId: options.planId,
@@ -272,7 +297,7 @@ async function closedPublicationPullRequests(
 
 function restored(
   plan: KnowledgeStoreMigrationPlan,
-  checkout: { restoredFiles: string[]; keptFiles: string[] },
+  checkout: RestoredCheckout,
   publication: { reopened: number[]; notReopened: number[] },
   notCarriedItems: KnowledgeRestoreNotCarried[],
 ): KnowledgeStoreMigrationRestoreResult {

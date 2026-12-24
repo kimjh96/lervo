@@ -45,6 +45,10 @@ routes:
     path: knowledge/store/delivery-evidence
     priority: 97
     description: "What the records of a delivery prove about a turn: how an observed turn leads to the owner rules and documents its session was given, saw, and named, and what stays unknown."
+  - id: knowledge.store.move
+    path: knowledge/store/move
+    priority: 97
+    description: "How a repository's knowledge gets into this host's Lervo store: who runs the move and when, what it changes in the repository, and what makes it wait."
   - id: knowledge.store.turn-judgment
     path: knowledge/store/turn-judgment
     priority: 97
