@@ -11,7 +11,10 @@ import type {
   TurnJudgmentsUnreadableAttentionItemV1,
   UncheckedCorrectionV1,
 } from "@lervo/application-contract";
-import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
+import {
+  OWNER_RULE_JUDGMENT_ERROR_TEXT,
+  TURN_PROMISE_REQUIREMENT_ID,
+} from "@lervo/repository-knowledge";
 import {
   readTurnJudgmentRecord,
   readUnrecordedTurnJudgments,
@@ -62,14 +65,14 @@ function violatedInstruction(
   count: number,
   counts: boolean,
 ): string {
-  const times = `${count} time${count === 1 ? "" : "s"} in the last day, as turn judgments and their independent checks confirmed; the newest (${judgedTurnPlace(group.session)}): "${group.quote}"`;
+  const times = `${count} time${count === 1 ? "" : "s"} in the last day, as turn judgments and their independent checks confirmed; the newest (${judgedTurnPlace(group.session)}): "${group.quote}". ${OWNER_RULE_JUDGMENT_ERROR_TEXT}`;
   const judgments = `\`lervo knowledge rules violations${group.agentId === null ? "" : ` --agent ${group.agentId}`}\``;
   if (group.ruleId === TURN_PROMISE_REQUIREMENT_ID)
-    return `${who} ended a turn promising work no open work record covered ${times}. Give each promise a record with \`lervo work assign\`, and read the judgments with ${judgments}.`;
+    return `${who} ended a turn promising work no open work record covered ${times} Give each promise a record with \`lervo work assign\`, and read the judgments with ${judgments}.`;
   const counted = counts
     ? " Its breaks are counted and never held, since each message was already shown; keep the rule in the turns ahead."
     : "";
-  return `${who} broke owner rule ${group.ruleId} ${times}.${counted} Read the rule with \`lervo knowledge rules show ${group.ruleId}\` and the judgments with ${judgments}.`;
+  return `${who} broke owner rule ${group.ruleId} ${times}${counted} Read the rule with \`lervo knowledge rules show ${group.ruleId}\` and the judgments with ${judgments}.`;
 }
 
 /**

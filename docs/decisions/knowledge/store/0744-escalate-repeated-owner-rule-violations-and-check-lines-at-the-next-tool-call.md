@@ -3,7 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-06
 Amends: [ADR-0738](turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (turn violations as weight evidence, judging a long turn before it ends, the second `Stop` of a hold that names an earlier turn), [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) (weight evidence)
-Amended by: [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (which lines the next tool call checks: every agent, not only step 2), [ADR-0854](turn-judgment/0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (A line check at the next tool call: built for every `turn_words` owner rule, with every other judgment's breaks)
+Amended by: [ADR-0852](0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (which lines the next tool call checks: every agent, not only step 2), [ADR-0854](turn-judgment/0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (A line check at the next tool call: built for every `turn_words` owner rule, with every other judgment's breaks), [ADR-0924](turn-judgment/0924-show-how-often-a-confirmed-violation-is-wrong-beside-its-count.md) (the prompt line of a repeat)
 Related: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md), [owner rule turn judge replay](../../../evidence/quality/owner-rule-turn-judge-replay.md)
 
 ## Context
