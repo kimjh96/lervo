@@ -5,10 +5,10 @@ import { randomUUID } from "node:crypto";
 import { documentFreshnessKind } from "./document-freshness-kind.js";
 import { previousHeaderExtractions } from "./document-freshness-previous-headers.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
+import { residentGit } from "./document-freshness-resident-git.js";
 import { updatedAfterSuspicion } from "./document-freshness-resident-order.js";
 import {
   residentChangedPaths,
-  residentGit,
   residentStart,
   type ResidentPaths,
   type ResidentStart,
@@ -23,8 +23,7 @@ import {
   recordDocumentFreshnessSuspicionSet,
 } from "./document-freshness-suspicion-store.js";
 import {
-  clearDocumentFreshnessUncheckedChanges,
-  readDocumentFreshnessUncheckedChanges,
+  clearDocumentFreshnessResidentRanges,
   readDocumentFreshnessUncheckedStore,
   recordDocumentFreshnessUncheckedChange,
 } from "./document-freshness-unchecked-store.js";
@@ -44,9 +43,9 @@ const RESIDENT_PATH = ".lervo/state/knowledge/freshness-suspicions/resident.json
  *   becomes the start; history before it is never scanned. When the checked revision is missing
  *   or unreadable but resident sets or records remain, the checkpoint was lost: the gap is
  *   recorded as a lasting unchecked record (`checkpoint_lost`) and the result is `reset`.
- * - `unchanged`: HEAD is the revision already checked.
- * - `checked`: everything that changed since the start was checked: the oldest range no check
- *   covered, else the checked revision. `suspicionSetIds` are the sets recorded, none when the
+ * - `unchanged`: HEAD is the revision already checked, and no lost range can be checked.
+ * - `checked`: everything that changed since the start was checked: the first HEAD when a range was
+ *   lost, else the oldest range no check covered, else the checked revision. `suspicionSetIds` are the sets recorded, none when the
  *   changes made no living document suspect. Suspicions past one set's bound go into further
  *   sets, so none is dropped.
  * - `reset`: Git no longer holds any commit the check could start from, so HEAD becomes the start
@@ -152,15 +151,16 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
 }): Promise<ResidentFreshnessCheck> {
   const { root, head, now } = input;
   const checkedRevision = await readCheckedRevision(root);
-  const unchecked = await readDocumentFreshnessUncheckedChanges(root);
+  const unchecked = await readDocumentFreshnessUncheckedStore(root);
+  const setTimes = (await readDocumentFreshnessSuspicionSets(root)).map((set) => set.occurredAt);
   let start: ResidentStart;
   try {
-    start = await residentStart(root, checkedRevision, unchecked);
+    start = await residentStart({ root, checkedRevision, unchecked, setTimes });
   } catch {
     return { status: "unchecked", reasonCode: "relation_web_stale", failedStep: "git_range" };
   }
-  const { base, covered } = start;
-  if (base === head) return { status: "unchanged" };
+  const { base, covered, coversLost } = start;
+  if (base === head && !coversLost) return { status: "unchanged" };
   if (base === null) {
     if (checkedRevision === null && !(await residentStateExists(root))) {
       await writeCheckedRevision(root, head);
@@ -183,7 +183,7 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
     const failedStep = error instanceof ResidentStepError ? error.step : undefined;
     // One record per start: a check that keeps failing from here replaces it and keeps when the
     // range was first left unchecked, so the oldest start stays the oldest.
-    const first = unchecked.find(
+    const first = unchecked.changes.find(
       (change) => change.enforcementPoint === "resident" && change.baseRevision === base,
     );
     await recordDocumentFreshnessUncheckedChange(root, {
@@ -207,15 +207,12 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
     return { status: "unchecked", reasonCode: "store_unavailable" };
   }
   // The range began at the oldest start Git holds, so this success covers every record that names
-  // one. A record whose start is gone, or that names none (a lost checkpoint), stays. A clear that
+  // one. A range whose start was lost stays unless the check began at the first HEAD. A clear that
   // fails leaves them for the next success; the range was checked, so the result is not unchecked.
-  await clearDocumentFreshnessUncheckedChanges(
-    root,
-    (change) =>
-      change.enforcementPoint === "resident" &&
-      change.baseRevision !== undefined &&
-      covered.has(change.baseRevision),
-  ).catch(() => undefined);
+  await clearDocumentFreshnessResidentRanges(root, {
+    starts: covered,
+    lost: coversLost ? { lastDroppedAt: unchecked.lastDroppedAt } : null,
+  }).catch(() => undefined);
   return { status: "checked", suspicionSetIds: sets.map((set) => set.suspicionSetId) };
 }
 

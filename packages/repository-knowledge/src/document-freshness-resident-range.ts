@@ -1,7 +1,6 @@
-import { promisify } from "node:util";
-
-import { execFile } from "@lervo/bounded-process";
-import type { DocumentFreshnessUncheckedChange } from "./document-freshness-unchecked-store.js";
+import { firstHead } from "./document-freshness-first-head.js";
+import { residentGit } from "./document-freshness-resident-git.js";
+import type { DocumentFreshnessUncheckedStore } from "./document-freshness-unchecked-store.js";
 
 /**
  * ADR-0716 section 4, amended by ADR-0887: where a resident check starts and which paths its range
@@ -9,23 +8,6 @@ import type { DocumentFreshnessUncheckedChange } from "./document-freshness-unch
  * HEAD: the knowledge store view's HEAD is a new commit on the checkout's HEAD at every move, and
  * no such commit descends from the one before.
  */
-const execute = promisify(execFile);
-
-/** Runs one Git command in `root`, with `input` on its standard input, and returns its output. */
-export async function residentGit(root: string, args: string[], input?: string): Promise<string> {
-  const running = execute("git", ["--no-optional-locks", "-C", root, ...args], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" },
-    timeout: 60_000,
-    windowsHide: true,
-  });
-  // A Git that ends before it read everything closes the pipe; its exit code says what failed.
-  running.child.stdin?.on("error", () => undefined);
-  running.child.stdin?.end(input ?? "");
-  return (await running).stdout;
-}
-
 /** Which of `revisions` are commits this repository still holds. */
 async function existingCommits(root: string, revisions: readonly string[]): Promise<Set<string>> {
   if (revisions.length === 0) return new Set();
@@ -41,29 +23,70 @@ async function existingCommits(root: string, revisions: readonly string[]): Prom
 
 /** Where the next resident check starts, and which earlier starts its range covers. */
 export interface ResidentStart {
-  /** The oldest start still unchecked, else the checked revision; null when Git holds neither. */
+  /**
+   * The first HEAD when a range was lost and the log of HEAD still begins there. Otherwise the
+   * oldest start still unchecked, else the checked revision; null when Git holds neither.
+   */
   base: string | null;
   /** The starts Git still holds. A success from `base` covers every one of them. */
   covered: ReadonlySet<string>;
+  /** Whether `base` is the first HEAD, so a success covers the ranges whose start was lost too. */
+  coversLost: boolean;
+}
+
+/**
+ * The first HEAD of `root`, when no start can be older. Every start was HEAD of this checkout when
+ * the resident wrote it, so the log of HEAD names it, unless the log began after `observedAt`, the
+ * oldest time the resident's state holds, as when a checkout was made anew around that state.
+ */
+async function startOfEveryRange(
+  root: string,
+  observedAt: readonly string[],
+): Promise<string | null> {
+  const first = await firstHead(root);
+  if (first === null || observedAt.some((at) => Date.parse(at) < first.at.getTime())) return null;
+  return (await existingCommits(root, [first.revision])).has(first.revision)
+    ? first.revision
+    : null;
 }
 
 /**
  * The oldest resident record that names a start Git still holds comes first: comparing its tree
  * with HEAD's covers every range that began later, the checked revision's included, so one check
- * closes every gap behind it.
+ * closes every gap behind it. A range whose start is gone, was never named, or was dropped with its
+ * record is covered only from the first HEAD.
  */
-export async function residentStart(
-  root: string,
-  checkedRevision: string | null,
-  unchecked: readonly DocumentFreshnessUncheckedChange[],
-): Promise<ResidentStart> {
-  const skipped = unchecked
+export async function residentStart(input: {
+  root: string;
+  checkedRevision: string | null;
+  unchecked: DocumentFreshnessUncheckedStore;
+  /** When each kept suspicion set was recorded. */
+  setTimes: readonly string[];
+}): Promise<ResidentStart> {
+  const { root, checkedRevision, unchecked } = input;
+  const ranges = unchecked.changes
     .filter((change) => change.enforcementPoint === "resident")
-    .sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt))
-    .flatMap((change) => (change.baseRevision === undefined ? [] : [change.baseRevision]));
+    .sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt));
+  const skipped = ranges.flatMap((change) =>
+    change.baseRevision === undefined ? [] : [change.baseRevision],
+  );
   const starts = [...skipped, ...(checkedRevision === null ? [] : [checkedRevision])];
   const covered = await existingCommits(root, starts);
-  return { base: starts.find((start) => covered.has(start)) ?? null, covered };
+  // A store that could not be read now may be whole, so it says nothing about a lost range.
+  const lost =
+    unchecked.unreadable !== "read_failed" &&
+    (unchecked.droppedResidentCount !== 0 ||
+      ranges.some(({ baseRevision }) => baseRevision === undefined || !covered.has(baseRevision)));
+  if (lost) {
+    const first = await startOfEveryRange(root, [
+      ...input.setTimes,
+      ...unchecked.changes.map((change) => change.occurredAt),
+      ...(unchecked.lastDroppedAt === null ? [] : [unchecked.lastDroppedAt]),
+    ]);
+    if (first !== null) return { base: first, covered, coversLost: true };
+  }
+  const base = starts.find((start) => covered.has(start)) ?? null;
+  return { base, covered, coversLost: false };
 }
 
 export interface ResidentPaths {
