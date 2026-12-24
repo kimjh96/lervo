@@ -257,7 +257,7 @@ describe("convergence under store authority", () => {
     );
     for (const path of [location.viewRoot, workspace]) {
       expect(await knowledgeStoreViewOf(path)).not.toBeNull();
-      expect(await readKnowledgeOwnerWriteRoute(path)).toEqual({ route: "repository" });
+      expect(await readKnowledgeOwnerWriteRoute(path)).toEqual({ route: "view" });
     }
     expect(await readKnowledgeOwnerWriteRoute(root)).toEqual({ route: "store" });
     expect(await lintKnowledgeAuthorityAgreement(location.viewRoot)).toEqual([]);
@@ -590,7 +590,7 @@ describe("convergence under store authority", () => {
     const viewStorage = await openProjectStorage(location.viewRoot);
     const checkout = await openProjectStorage(root);
     try {
-      // In the view the route is `repository`: freshness applies there, and harvest proposes it.
+      // In the view freshness applies its edit, and harvest proposes it.
       expect(await routeVerifiedFreshness({ storage: viewStorage, now }, candidate)).toBeNull();
       // In the checkout itself it never writes; the candidate waits unchanged.
       expect(await routeVerifiedFreshness({ storage: checkout, now }, candidate)).toBe(candidate);

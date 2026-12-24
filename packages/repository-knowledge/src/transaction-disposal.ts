@@ -3,14 +3,25 @@ import { basename, dirname, resolve } from "node:path";
 
 import { syncDirectory } from "@lervo/filesystem-durability";
 
+const PREPARING_PREFIX = ".materialization-preparing-";
 const FINISHED_PREFIX = ".materialization-finished-";
 
-/** Removes what a clean-up that was cut off left. One that does not go is tried again next time. */
+/** Makes the folder a write is prepared in, before it becomes the transaction. */
+export function createPreparingFolder(parent: string): Promise<string> {
+  return mkdtemp(resolve(parent, PREPARING_PREFIX));
+}
+
+/**
+ * Removes what a write killed while preparing, or a clean-up that was cut off, left. The caller
+ * holds the source gate, so no live write owns any of these folders. One that does not go is tried
+ * again next time.
+ */
 async function removeEarlierLeftovers(parent: string, own: string): Promise<void> {
   const names = await readdir(parent);
   await Promise.allSettled(
     names
-      .filter((name) => name.startsWith(FINISHED_PREFIX) && name !== basename(own))
+      .filter((name) => name.startsWith(PREPARING_PREFIX) || name.startsWith(FINISHED_PREFIX))
+      .filter((name) => name !== basename(own))
       .map((name) => rm(resolve(parent, name), { recursive: true })),
   );
 }

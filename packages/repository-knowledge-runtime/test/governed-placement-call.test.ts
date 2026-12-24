@@ -35,9 +35,9 @@ const call = (placement: boolean | "turn_rejudge") => ({
   turnEventPrefix: "krsc",
   stage: "owner_rule_scope",
   ...(placement === true
-    ? { placement: true }
+    ? { purpose: "owner_rule_placement" as const }
     : placement === "turn_rejudge"
-      ? { turnRejudge: true }
+      ? { purpose: "owner_rule_turn_rejudge" as const }
       : {}),
 });
 

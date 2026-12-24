@@ -227,11 +227,44 @@ describe("a person's save after the write is recorded", () => {
     // The list still names it after another recovery and another write, when no error does.
     await expect(apply([create(LAST)], "event_recorded", undefined, "interrupt")).rejects.toThrow();
     await recover(true);
-    expect(await listKeptSaves(root)).toEqual([
-      { path: PAGE, keptAt, since: expect.any(String) as string },
-    ]);
+    const listed = await listKeptSaves(root);
+    expect(listed).toEqual([{ path: PAGE, keptAt, since: expect.any(String) as string }]);
+    // Finder leaves its own file in a folder the owner opens. It is no save, and it stays behind.
+    const folder = resolve(root, keptAt.slice(0, -PAGE.length));
+    await writeFile(resolve(folder, ".DS_Store"), "finder");
+    await writeFile(resolve(root, dirname(keptAt), ".DS_Store"), "finder");
+    expect(await listKeptSaves(root)).toEqual(listed);
     await rm(resolve(root, keptAt));
     expect(await listKeptSaves(root)).toEqual([]);
+  });
+
+  it("names every file of a kept folder whose record is missing or unreadable", async () => {
+    const folder = ".lervo/state/knowledge/kept-save-norecord";
+    await mkdir(resolve(root, folder, "docs"), { recursive: true });
+    await writeFile(resolve(root, folder, "docs/guide.md"), SAVED);
+    const saved = [{ path: "docs/guide.md", keptAt: `${folder}/docs/guide.md` }];
+    expect(await listKeptSaves(root)).toMatchObject(saved);
+    for (const record of ["{", '{"schemaVersion":1,"path":"../../outside"}']) {
+      await writeFile(resolve(root, folder, ".lervo-kept-save.json"), record);
+      expect(await listKeptSaves(root)).toMatchObject(saved);
+    }
+  });
+
+  it("names the saves of every folder when one folder's record cannot be opened", async () => {
+    const state = ".lervo/state/knowledge";
+    const folders = ["kept-save-a", "kept-save-b", "kept-save-c"];
+    for (const folder of folders) {
+      await mkdir(resolve(root, state, folder, "docs"), { recursive: true });
+      await writeFile(resolve(root, state, folder, "docs/guide.md"), SAVED);
+    }
+    // One record is a folder, one may not be read, and the last is whole.
+    const record = (folder: string) => resolve(root, state, folder, ".lervo-kept-save.json");
+    await mkdir(record("kept-save-a"));
+    await writeFile(record("kept-save-b"), "{}", { mode: 0o000 });
+    await writeFile(record("kept-save-c"), '{"schemaVersion":1,"path":"docs/guide.md"}');
+    expect((await listKeptSaves(root)).map(({ keptAt }) => keptAt)).toEqual(
+      folders.map((folder) => `${state}/${folder}/docs/guide.md`),
+    );
   });
 });
 

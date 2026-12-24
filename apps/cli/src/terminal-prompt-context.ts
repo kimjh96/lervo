@@ -1,5 +1,4 @@
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
-import type { RepositorySnapshot } from "@lervo/orchestrator";
 import type { ContextQualityPreparationResult } from "@lervo/repository-context";
 import type { KnowledgeQueryHit, TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import type { ContextPreparationReport } from "@lervo/schemas";
@@ -11,6 +10,7 @@ import type { TerminalWorkSession } from "./terminal-work-context.js";
 import { terminalDeclarationInstruction } from "./terminal-declaration-instruction.js";
 import type { LearnedNoticeShown } from "./learned-notice-state.js";
 import type { LoadedEveryReplyEnding } from "./terminal-every-reply-rules.js";
+import type { PreparedRepositoryCoordinates } from "./terminal-prepared-snapshot.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
 
@@ -24,7 +24,7 @@ export interface PreparedTerminalDocument {
   freshness: KnowledgeQueryHit["freshness"];
 }
 
-export interface PreparedTerminalPromptContext {
+export interface PreparedTerminalPromptContext extends PreparedRepositoryCoordinates {
   /** Records the proposals the context shows; called once it was really shown. */
   proposalsShown?: () => Promise<void>;
   preparationQuality: ContextPreparationReport;
@@ -38,9 +38,6 @@ export interface PreparedTerminalPromptContext {
     contentHash: string;
     kind: "skill" | "decision" | "instruction";
   }[];
-  repositoryRevision: string;
-  repositoryFiles: RepositorySnapshot["files"];
-  repositoryCommits?: RepositorySnapshot["commits"];
   workstream: {
     workstreamId: string;
     revision: number;

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_96d72c94bd8998dadd8f8ca9"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Finish a knowledge write whose clean-up was cut off, and name a save that Lervo kept beside its file"

@@ -14,6 +14,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
+import { requestDecisionComparisons } from "./decision-comparison-checkout.js";
 import { freshnessNoticeAtCommit } from "./knowledge-freshness-gate.js";
 import { gateMarkerReplayNotice } from "./knowledge-gate-marker-replay.js";
 import { keptCheckNotice } from "./knowledge-unrecorded-check.js";
@@ -114,6 +115,14 @@ export async function runKnowledgeGate(
       listPaths: async (_root, _scope, timeoutMs) => stagedPathsWithin(staged!, timeoutMs),
     });
     if (notice !== null) io.stderr(`${notice}\n`);
+    // ADR-0930: the commit's decision records are compared with older ones by the resident.
+    const unasked = await requestDecisionComparisons({
+      workingDirectory,
+      scope: "staged",
+      now,
+      until,
+    });
+    if (unasked !== null) io.stderr(`${unasked}\n`);
   };
   try {
     // Started beside the rule check and awaited after it: a rule change is held also where the

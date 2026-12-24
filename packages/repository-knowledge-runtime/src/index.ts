@@ -103,6 +103,7 @@ export {
   type KnowledgeActionCheckFailureCause,
 } from "./knowledge-action-check.js";
 export {
+  KNOWLEDGE_STORE_MIGRATION_PENDING,
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
   knowledgeOwnerWriteRoute,
   type KnowledgeOwnerWriteRoute,
@@ -434,9 +435,11 @@ export {
   findOwnerTurnByDigest,
   findOwnerTurns,
   MAXIMUM_OWNER_TURN_RECORD_BYTES,
+  ownerQuoteRefusal,
   ownerWordsFrom,
   ownerWordsTo,
   recordOwnerTurn,
+  type OwnerQuoteRefusal,
   type OwnerTurn,
   type OwnerWordsReading,
 } from "./instruction-capture-owner-turn.js";
@@ -789,3 +792,4 @@ export {
   type KnowledgeRuleEnforcementInput,
   type KnowledgeRuleEnforcementProfileInput,
 } from "./knowledge-rule-enforcement-write.js";
+export { checkoutChangedDocuments, readDefaultBranchFiles } from "./decision-merged-records.js";

@@ -129,47 +129,14 @@ interface GovernedCallIdentity {
   turnEventPrefix: string;
   stage: string;
   /**
-   * A scope call for an owner rule text an applied statement marked and no derivation has
-   * decided (ADR-0733), or an enforcement call of a text no derivation has run on (ADR-0769). It
-   * does not spend the cycle's provider quantum and is admitted outside the foreground share's
-   * class order; the caller bounds it to two calls per text.
+   * Why the call is admitted while a turn runs, outside the share and without spending the cycle's
+   * provider quantum; its caller's own bounds hold it instead. None for a share call.
    */
-  placement?: boolean;
-  /**
-   * A call that judges a turn its `Stop` left unchecked (ADR-0738). It is admitted while a turn
-   * runs on a placement call's terms, without taking the share (ADR-0745), and like one it does
-   * not spend the cycle's provider quantum, since one turn's judgment and its checks are several
-   * calls made one at a time.
-   */
-  turnRejudge?: boolean;
-  /**
-   * The ADR-0561 cross-check of the owner rule this turn's assessment planned. It is admitted
-   * while a turn runs on a placement call's terms and does not spend the cycle's provider quantum,
-   * so the rule settles in the cycle that assessed it instead of waiting for a second share
-   * behind which every later owner turn queues (ADR-0755). Each assessment gets at most one.
-   */
-  crossCheck?: boolean;
-  /**
-   * The ADR-0467 assessment of one queued owner turn. The host's one foreground share,
-   * split between every repository and every class, gave owner turns fewer calls than they
-   * arrive, so the queue only grew. It is admitted while a turn runs on a placement call's terms
-   * and does not spend the cycle's provider quantum; capture's own budgets (four a cycle, twelve
-   * an hour, sixty a day) bound it instead (ADR-0787).
-   */
-  ownerTurnAssessment?: boolean;
+  purpose?: OutsideSharePurpose;
 }
 
 /** How a call is admitted and measured, before what it reads names it. */
 type GovernedCallTerms = Omit<GovernedCallIdentity, "captureId">;
-
-/** The admission purpose of a call made outside the share, or none for a share call. */
-function outsideSharePurpose(call: GovernedCallTerms): OutsideSharePurpose | undefined {
-  if (call.placement === true) return "owner_rule_placement";
-  if (call.turnRejudge === true) return "owner_rule_turn_rejudge";
-  if (call.crossCheck === true) return "owner_rule_cross_check";
-  if (call.ownerTurnAssessment === true) return "owner_turn_assessment";
-  return undefined;
-}
 
 type CatalogEntries = ReadonlyArray<{ path: string; contentHash: string; excerpt: string }>;
 
@@ -249,7 +216,7 @@ async function runPreparedGovernedCall<Unneeded extends null = never>(
 async function admitAndCall<Unneeded extends null>(
   input: PreparedGovernedCall<Unneeded>,
 ): Promise<InstructionCaptureAssessmentCall | Unneeded> {
-  const purpose = outsideSharePurpose(input.call);
+  const { purpose } = input.call;
   const outsideQuantum = purpose !== undefined;
   if (
     !outsideQuantum &&
@@ -370,7 +337,7 @@ export async function assessInstructionCapture(input: {
       runPrefix: "capture",
       turnEventPrefix: "kcap",
       stage: INSTRUCTION_CAPTURE_STAGE,
-      ownerTurnAssessment: true,
+      purpose: "owner_turn_assessment",
     },
     systemPrompt: instructionCaptureAssessmentInstruction,
     async prepare() {

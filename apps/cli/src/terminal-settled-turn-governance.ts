@@ -45,7 +45,11 @@ export async function owedTurnCheck(input: {
           before,
           after,
           turnStartedAt: new Date(context.occurredAt),
-          end: { head: Object.values(after.commits ?? {})[0] ?? null, at: endedAt },
+          end: {
+            head: Object.values(after.commits ?? {})[0] ?? null,
+            mergeHeads: after.mergeHeads ?? [],
+            at: endedAt,
+          },
         })
       : [];
   return { changedPaths, checkout, untold: input.untold };

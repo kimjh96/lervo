@@ -3,7 +3,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fixture } from "./fixture.js";
+import { checkoutFixture } from "./fixture.js";
 import { practice, work } from "./practice-fixture.js";
 import { runPracticeLearningCycle } from "../src/practice-stage.js";
 import { readPracticeState, writePracticeState } from "../src/practice-store.js";
@@ -14,7 +14,7 @@ vi.mock("../src/practice-provider.js", () => ({ callPracticeProvider: provider }
 vi.mock("../src/practice-provider-preparation.js", () => ({
   preparePracticeProvider: async () => ({ release: async () => {} }),
 }));
-const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
+const fixtures: Awaited<ReturnType<typeof checkoutFixture>>[] = [];
 const execute = promisify(execFile);
 afterEach(async () => {
   for (const f of fixtures.splice(0)) {
@@ -25,7 +25,7 @@ afterEach(async () => {
 
 describe("standalone resident practice lifecycle", () => {
   it("assesses, drafts, independently reviews and materializes through the integration ref without a Hub", async () => {
-    const f = await fixture(true, false, false, 0, 8);
+    const f = await checkoutFixture(true, false, false, 0, 8);
     fixtures.push(f);
     const { review: oldReview, ...scope } = f.delegation!;
     const delegation = {

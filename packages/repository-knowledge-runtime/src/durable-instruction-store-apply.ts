@@ -24,6 +24,7 @@ import {
   storePlanReaders,
 } from "./instruction-store-planning.js";
 import {
+  knowledgeHeldAsFiles,
   knowledgeOwnerWriteRoute,
   KnowledgeWriterUpgradePendingError,
   withKnowledgeStoreAt,
@@ -59,7 +60,7 @@ export async function applyDurableInstructionByRoute(input: {
   enforcement?: KnowledgeRuleEnforcement;
 }): Promise<StoredDurableInstruction | null> {
   const route = knowledgeOwnerWriteRoute(input.storage);
-  if (route.route === "repository") return null;
+  if (knowledgeHeldAsFiles(route)) return null;
   if (route.route === "held")
     throw new KnowledgeWriterUpgradePendingError(route.writableEventSchemaVersion);
   const { candidate } = input;

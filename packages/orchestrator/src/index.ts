@@ -17,6 +17,7 @@ export * from "./repository-snapshot-cache.js";
 export * from "./repository-snapshot-file-cache.js";
 export {
   gitCheckedOutBranchFromFiles,
+  gitMergeHeadsFromFiles,
   repositorySnapshotGitHead,
 } from "./repository-snapshot-git.js";
 export * from "./stage-observation.js";

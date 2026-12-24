@@ -199,6 +199,100 @@ describe("a wait the agent hands Lervo (ADR-0730)", () => {
     expect(room.calls()).toEqual([`haru:${work}`]);
   });
 
+  // pli_320abd04: Juno handed a record a CI watch and then took the review under it. That move of
+  // Juno's own readied the record and called Juno, though the watch still ran.
+  /** Haru's record holds a wait when the work it waits for, held by `by`, ends. */
+  function readiedUnderWait(by: typeof haru, on: "run" | "time" | "landed") {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    const before = room.given(yuna, by, root);
+    room.calls();
+    room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+    const since = later(1);
+    const commit = on === "landed" ? { commit: "a".repeat(40) } : {};
+    room.apply(
+      handWait(room.ledger, {
+        itemId: work,
+        agent: haru,
+        on,
+        now: since,
+        until: later(120),
+        ...commit,
+      }),
+    );
+    room.done(by, before, null, null, before);
+    return { room, work, since };
+  }
+
+  it.each(["run", "landed"] as const)(
+    "makes no call for the worker's own move while its %s wait holds, and calls at its end",
+    (on) => {
+      const { room, work, since } = readiedUnderWait(haru, on);
+      expect(heldWait(room.ledger, work)).toMatchObject({ on });
+      expect(room.calls().filter((call) => call.endsWith(work))).toEqual([]);
+      const exit = { exitCode: 0, signal: null };
+      room.apply(handedWaitEnded(room.ledger, { itemId: work, since, ended: "met", exit }));
+      expect(room.calls()).toEqual([`haru:${work}`]);
+    },
+  );
+
+  it("still calls under a live wait for another party's move, and for its own under a time", () => {
+    for (const [by, on] of [
+      [juno, "run"],
+      [haru, "time"],
+    ] as const) {
+      const { room, work } = readiedUnderWait(by, on);
+      expect(room.calls()).toContain(`haru:${work}`);
+    }
+  });
+
+  it("keeps another party's undelivered call when the worker's own move follows it", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    const [first, last] = [room.given(yuna, juno, root), room.given(yuna, haru, root)];
+    room.calls();
+    room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: first }));
+    room.apply(
+      handWait(room.ledger, {
+        itemId: work,
+        agent: haru,
+        on: "run",
+        now: later(1),
+        until: later(120),
+      }),
+    );
+    room.done(juno, first, null, null, first);
+    room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: last }));
+    room.done(haru, last, null, null, last);
+    expect(room.calls()).toContain(`haru:${work}`);
+  });
+
+  it("still calls for the worker's own move when another party's result waits under the record", () => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const work = room.given(yuna, haru, root);
+    const before = room.given(yuna, haru, root);
+    // Taken before the step is given, so no call is left to deliver but the one of Haru's own move.
+    room.calls();
+    const under = room.given(haru, juno, work);
+    room.apply(waitForRecord(room.ledger, { itemId: work, agent: haru, forItemId: before }));
+    room.apply(
+      handWait(room.ledger, {
+        itemId: work,
+        agent: haru,
+        on: "run",
+        now: later(1),
+        until: later(120),
+      }),
+    );
+    room.done(juno, under, "a".repeat(40), null, under);
+    expect(room.calls()).not.toContain(`haru:${work}`);
+    room.done(haru, before, null, null, before);
+    expect(room.calls()).toContain(`haru:${work}`);
+  });
+
   it("leaves that call to the core's own wait, which no agent handed", () => {
     const { room, work } = readiedByHaru();
     room.apply({

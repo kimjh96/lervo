@@ -16,7 +16,9 @@ export const KNOWLEDGE_FOREGROUND_YIELD = "knowledge_foreground_yield";
  * on the same terms (ADR-0745); and `owner_rule_cross_check` when one ran and the call
  * cross-checks the owner rule an owner-turn assessment planned, on the same terms (ADR-0755); and
  * `owner_turn_assessment` when one ran and the call assesses a queued owner turn, on the same
- * terms, bounded by capture's own budgets (ADR-0787).
+ * terms, bounded by capture's own budgets (ADR-0787); and `decision_comparison` when one ran and
+ * the call compares a decision record with older ones, on the same terms, bounded by the
+ * comparison's own budgets (ADR-0930).
  */
 export type KnowledgeProviderAdmissionMode =
   | "idle"
@@ -24,14 +26,31 @@ export type KnowledgeProviderAdmissionMode =
   | "owner_rule_placement"
   | "owner_rule_turn_rejudge"
   | "owner_rule_cross_check"
-  | "owner_turn_assessment";
+  | "owner_turn_assessment"
+  | "decision_comparison";
 
 /** Purposes a running turn admits outside the share's class order, one call at a time. */
 export const OUTSIDE_SHARE_PURPOSES = [
+  /**
+   * The scope of an owner rule text an applied statement marked and no derivation has decided
+   * (ADR-0733), or the enforcement profile of a text no derivation has run on (ADR-0769). The
+   * caller bounds it to two calls per text.
+   */
   "owner_rule_placement",
+  /** One turn's judgment and its checks are several calls made one at a time (ADR-0745). */
   "owner_rule_turn_rejudge",
+  /**
+   * The rule settles in the cycle that assessed it instead of waiting for a second share behind
+   * which every later owner turn queues (ADR-0755). Each assessment gets at most one.
+   */
   "owner_rule_cross_check",
+  /**
+   * The one share, split between every repository and every class, gave owner turns fewer calls than
+   * they arrive. Capture's budgets bound it: four a cycle, twelve an hour, sixty a day (ADR-0787).
+   */
   "owner_turn_assessment",
+  /** The answer has to reach the agent before its decision merges (ADR-0930). */
+  "decision_comparison",
 ] as const;
 
 export type OutsideSharePurpose = (typeof OUTSIDE_SHARE_PURPOSES)[number];

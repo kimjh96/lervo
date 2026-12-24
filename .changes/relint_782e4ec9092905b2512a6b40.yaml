@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_782e4ec9092905b2512a6b40"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Close document changes the background check lost or dropped, only after a check from the last commit that left none unchecked"
