@@ -151,6 +151,59 @@ const holdArrival = (page, kind) =>
     [kind, ROWS, HELD_AT],
   );
 
+/** How many sentences a reply grows by while its row opens. */
+const GROWN_WHILE_OPENING = 8;
+
+/**
+ * Brings a reply to the live end, holds its entrance halfway, lets the reply grow there, and then
+ * lets the entrance end. Answers how tall the row stood before and after it grew, at the entrance's
+ * last moment, and once the entrance was over.
+ */
+const growWhileOpening = (page) =>
+  page.evaluate(
+    async ([rows, growths]) => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const { arrive, grow } = globalThis.__mainArea;
+      const newest = () =>
+        [...document.querySelectorAll(rows)].reduce((last, row) =>
+          Number(row.dataset.index) > Number(last.dataset.index) ? row : last,
+        );
+      const last = newest();
+      arrive("growing", 10_000);
+      while (newest() === last) await frame();
+      const row = newest();
+      const moves = row.getAnimations();
+      while (moves.some(({ startTime }) => startTime === null)) await frame();
+      for (const move of moves) move.pause();
+      const at = (part) => {
+        for (const move of moves) move.currentTime = move.effect.getComputedTiming().endTime * part;
+      };
+      const height = () => row.getBoundingClientRect().height;
+      // What the reply shows is over once its content keeps one height for this many frames.
+      const settled = async () => {
+        const tall = () => row.scrollHeight;
+        for (let still = 0, was = tall(); still < 20; was = tall()) {
+          await frame();
+          still = tall() === was ? still + 1 : 0;
+        }
+      };
+      at(0.5);
+      await settled();
+      const before = height();
+      for (let grown = 0; grown < growths; grown += 1) grow(10_000);
+      await settled();
+      const grown = height();
+      at(0.999);
+      await frame();
+      const ending = height();
+      for (const move of moves) move.finish();
+      await frame();
+      await frame();
+      return { moves: moves.length, before, grown, ending, after: height() };
+    },
+    [ROWS, GROWN_WHILE_OPENING],
+  );
+
 /**
  * How long after the reply's last scroll a row arrives, in ms: the scroll to the end is over by
  * then, and the virtualizer still takes the list for one that scrolls, which it does for 150 ms.
@@ -243,6 +296,21 @@ export const arrivalChecks = (theme, open) => [
         );
     },
   ]),
+  [
+    `a reply that grows while its row opens shows its growth then, not as the opening ends, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const { moves, before, grown, ending, after } = await growWhileOpening(page);
+      const told = `${theme}: ${JSON.stringify({ before, grown, ending, after })}`;
+      assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
+      assert.ok(after - before > 40, `${told}: the reply grew too little to judge`);
+      assert.ok(grown - before > 20, `${told}: the opening row kept its growth back`);
+      assert.ok(
+        Math.abs(after - ending) <= DOWN_TOLERANCE,
+        `${told}: the row changed its height in the frame its opening ended`,
+      );
+    },
+  ],
   [
     `a reply that grows by a long text only raises the tool line under it, in ${theme}`,
     async (page) => {
