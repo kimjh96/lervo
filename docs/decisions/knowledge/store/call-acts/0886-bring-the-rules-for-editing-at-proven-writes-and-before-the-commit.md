@@ -95,6 +95,9 @@ From schema 31 every emptied context has a `session_start` record, so the second
 - The first shell write of a context can run before the rules for editing arrive. ADR-0860 rejected this order. It is accepted now because holding reads was the larger cost, a file tool's write is still held, and the commit is still held.
 - Once the session holds the rules for editing that name no path, later calls do not look. Path rules for a file written through the shell then come at the commit. For a script that commits by itself they do not come; `Stop` counts them as missing.
 - When one command writes a file and commits it, the rules for its path come after that commit, with the next call.
+- The next call takes that look once. If the command still runs then, the rules for a file it writes later do not come, and nothing records the miss. One day's calls (2026-12-23T13:00Z to 2026-12-24T13:00Z, `lervo` and `axli`) show no such case, so the look is not repeated:
+  - In the foreground, 229 commit commands had a later call requested before their result. The hook answered that call after the result in 200; the time is unknown in 29.
+  - In the background, `axli` ran 44 commit commands and `lervo` none. The next call came before the end in 20, and the end was not seen in 23. Read by their text, all 44 wrote only commit messages and logs, no file a commit takes. What a Git hook or a called program wrote is not known.
 - A rebase or an amend makes its commits anew, so their files count as written since.
 - A commit considers every changed file, not only the staged ones, so it can bring a rule for a file it does not take.
 - A commit that lacks both its own rules and rules for its files is held more than once.
