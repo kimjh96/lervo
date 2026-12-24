@@ -101,7 +101,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   const live = atEnd && !window.hasLater;
   const width = useViewWidth(scroller);
   const shows = (at: number) => `${width} ${rowRoom(window.items, at, input.over, input.changes)}`;
-  const landing = usePageLanding(window, live, shows);
+  const landing = usePageLanding(window, live, input.over, shows);
   const { behind, shown } = landing;
   const startsConversation = !window.hasEarlier && behind === 0;
   const count = shown.length;

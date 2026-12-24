@@ -7,7 +7,7 @@ export type PageStep =
   | { readonly kind: "wait" };
 
 /**
- * Decides that step for a page whose rows run from `whole` to the list's first row, `behind`.
+ * Decides that step for a page whose rows run from `start` to the list's first row, `behind`.
  * `heightOf` answers a row's height, or nothing while none that holds is measured.
  *
  * The rows next to the list are measured first, so what is measured can always land without the
@@ -20,22 +20,22 @@ export type PageStep =
  * had none for those frames (pli_e6211574).
  */
 export function pageStep(page: {
-  readonly whole: number;
+  readonly start: number;
   readonly behind: number;
   readonly heightOf: (at: number) => number | undefined;
   /** Whether the scroll rests, and how many of the list's rows are above the view. */
   readonly rests: boolean;
   readonly above: number;
 }): PageStep {
-  const { whole, behind, heightOf } = page;
+  const { start, behind, heightOf } = page;
   let from = behind;
-  while (from > whole && heightOf(from - 1) !== undefined) from -= 1;
-  if (from === whole && page.rests) return { kind: "land", from };
+  while (from > start && heightOf(from - 1) !== undefined) from -= 1;
+  if (from === start && page.rests) return { kind: "land", from };
   const part = Math.max(from, behind - Math.max(0, OVERSCAN_ROWS - page.above));
   if (part < behind) return { kind: "land", from: part };
-  if (from === whole) return { kind: "wait" };
+  if (from === start) return { kind: "wait" };
   const rows: number[] = [];
-  for (let at = from - 1; at >= whole && rows.length < ROWS_A_FRAME; at -= 1)
+  for (let at = from - 1; at >= start && rows.length < ROWS_A_FRAME; at -= 1)
     if (heightOf(at) === undefined) rows.push(at);
   return { kind: "measure", rows };
 }

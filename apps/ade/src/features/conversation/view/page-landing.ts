@@ -2,7 +2,7 @@ import type { ConversationItem } from "@lervo/session-host-contract";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { laidOutHeight } from "./growth-in-frame";
-import { firstWholeTurn } from "./shown-rows";
+import { firstSettledRow } from "./shown-rows";
 import { pageStep } from "./waiting-page";
 
 /** A row of a waiting page, mounted to be measured: `index` counts back from the first row shown. */
@@ -33,6 +33,8 @@ export interface WaitingRow {
 export function usePageLanding(
   window: { readonly items: readonly ConversationItem[]; readonly hasEarlier: boolean },
   live: boolean,
+  /** The items that show nothing any more (`useOver`). */
+  over: ReadonlySet<string>,
   /** What the row of `items[at]` shows and at what width, which its height holds for. */
   shows: (at: number) => string,
 ): {
@@ -53,11 +55,11 @@ export function usePageLanding(
   committed: (rests: boolean, above: number) => void;
 } {
   const { items } = window;
-  const whole = useMemo(() => firstWholeTurn(window), [window]);
+  const start = useMemo(() => firstSettledRow(window, over), [window, over]);
   const [top, setTop] = useState<string | undefined>(undefined);
   const stood = useMemo(() => items.findIndex(({ itemId }) => itemId === top), [items, top]);
-  const waits = !live && stood > whole;
-  const behind = waits ? stood : whole;
+  const waits = !live && stood > start;
+  const behind = waits ? stood : start;
   const first = items[behind]?.itemId;
   if (first !== top) setTop(first);
   const shown = useMemo(() => items.slice(behind), [items, behind]);
@@ -78,7 +80,7 @@ export function usePageLanding(
   };
   const rows: WaitingRow[] = [];
   if (waits)
-    for (let at = whole; at < behind; at += 1) {
+    for (let at = start; at < behind; at += 1) {
       const key = items[at]?.itemId;
       if (key !== undefined && mounts.has(key)) rows.push({ key, index: at - behind });
     }
@@ -101,7 +103,7 @@ export function usePageLanding(
     committed: (rests, above) => {
       if (!waits) return;
       const step = pageStep({
-        whole,
+        start,
         behind,
         heightOf: (at) =>
           holds(at) ? ahead.current.get(items[at]?.itemId ?? "")?.height : undefined,

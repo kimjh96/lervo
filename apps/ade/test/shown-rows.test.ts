@@ -1,31 +1,86 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
-import { firstWholeTurn } from "../src/features/conversation/view/shown-rows";
+import { itemsOver } from "../src/features/conversation/model/items-over";
+import { appendLive } from "../src/features/conversation/model/live-append";
+import { roomView } from "../src/features/conversation/model/room";
+import type { ConversationWindow } from "../src/features/conversation/model/window";
+import { rowRoom } from "../src/features/conversation/view/row-marks";
+import { firstSettledRow } from "../src/features/conversation/view/shown-rows";
 
-const message = (
-  itemId: string,
-  kind: "agent_message" | "user_message" = "agent_message",
-): ConversationItem => ({ kind, itemId, createdAtMs: 0, state: "complete", text: "Done." });
+const item = (at: number, content: Partial<ConversationItem>): ConversationItem =>
+  ({ itemId: `i${at}`, createdAtMs: at, state: "complete", ...content }) as ConversationItem;
+const says = (at: number) => item(at, { kind: "agent_message", text: `Read ${at}.` });
+const reads = (at: number) =>
+  item(at, { kind: "tool_activity", tool: { name: "Read", status: "succeeded", calls: 1 } });
+const asks = (at: number) => item(at, { kind: "user_message", text: `Look at ${at}.` });
+const notes = (at: number, code: string) =>
+  item(at, { kind: "lervo_notice", code, parameters: {} });
 
-describe("firstWholeTurn", () => {
-  const items = [message("tail"), message("ask", "user_message"), message("reply")];
+const window = (items: ConversationItem[], hasEarlier = true): ConversationWindow => ({
+  items,
+  hasEarlier,
+  hasLater: false,
+});
+const startOf = (shown: ConversationWindow) =>
+  firstSettledRow(shown, itemsOver(shown.items, new Set()));
 
-  it("starts a window with earlier history at its first whole turn", () => {
-    expect(firstWholeTurn({ items, hasEarlier: true })).toBe(1);
-  });
-
-  it("starts a window that opens with a message at the next one, whose turn it holds whole", () => {
-    const whole = [message("first", "user_message"), ...items];
-    expect(firstWholeTurn({ items: whole, hasEarlier: true })).toBe(2);
-  });
-
+describe("firstSettledRow", () => {
   it("shows every item once no history comes before them", () => {
-    expect(firstWholeTurn({ items, hasEarlier: false })).toBe(0);
+    expect(startOf(window([says(1), asks(2)], false))).toBe(0);
   });
 
-  it("keeps one item as context when the window lies inside a turn", () => {
-    const inside = [message("one"), message("two"), message("three")];
-    expect(firstWholeTurn({ items: inside, hasEarlier: true })).toBe(1);
+  it("starts after the first item that shows and has a speaker", () => {
+    expect(startOf(window([reads(1), says(2), asks(3)]))).toBe(1);
+    expect(startOf(window([notes(1, "turn_ended"), says(2), reads(3)]))).toBe(2);
+  });
+
+  it("shows what a window of notices alone holds, but its first", () => {
+    const notices = [notes(1, "turn_ended"), notes(2, "turns_waiting"), notes(3, "turn_ended")];
+    expect(startOf(window(notices))).toBe(1);
+  });
+
+  // The list started from the sent message, so every row before it left (pli_6fb7a417).
+  it("starts where it did when a message arrives in a window of agents' work alone", () => {
+    const before = window([reads(1), reads(2), says(3)]);
+    const after = appendLive(before, new Set(), [asks(4)]).window;
+    expect(after.items).toHaveLength(4);
+    expect(startOf(after)).toBe(startOf(before));
+  });
+
+  it("shows no row that the page before the window changes, wherever that page ends", () => {
+    const lead = [
+      asks(10),
+      reads(20),
+      notes(30, "context_compacted"),
+      reads(40),
+      says(50),
+      notes(60, "turn_ended"),
+      notes(70, "turns_waiting"),
+      says(80),
+      notes(90, "turns_waiting_over"),
+      asks(100),
+      reads(110),
+      says(120),
+    ];
+    const member = {
+      agentId: "agt_member",
+      sessionId: "ses_member",
+      window: window([says(45), reads(55), notes(65, "turn_ended"), says(85), reads(115)], false),
+    };
+    const roomsOf = (from: number, members: (typeof member)[]) => {
+      const view = roomView(window(lead.slice(from), from > 0), "agt_lead", members);
+      const { items } = view.window;
+      const over = itemsOver(items, new Set());
+      return items
+        .map((shown, at) => [shown.itemId, rowRoom(items, at, over, view.changes)] as const)
+        .slice(startOf(view.window));
+    };
+    for (const members of [[], [member]]) {
+      const whole = new Map(roomsOf(0, members));
+      for (let from = 1; from < lead.length - 1; from += 1)
+        for (const [itemId, room] of roomsOf(from, members))
+          expect([from, itemId, room]).toEqual([from, itemId, whole.get(itemId)]);
+    }
   });
 });

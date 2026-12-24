@@ -7,7 +7,7 @@ const TOP = { rests: false, above: 0 };
 
 /** A page of rows 2 to 11 before the list's first row, 12, the last `measured` of them measured. */
 const page = (measured: number) => ({
-  whole: 2,
+  start: 2,
   behind: 12,
   heightOf: (at: number) => (at >= 12 - measured ? 100 : undefined),
 });
@@ -43,7 +43,7 @@ describe("pageStep", () => {
   });
 
   it("holds the rows above one that must be measured again", () => {
-    const known = { whole: 2, behind: 12, heightOf: (at: number) => (at === 9 ? undefined : 100) };
+    const known = { start: 2, behind: 12, heightOf: (at: number) => (at === 9 ? undefined : 100) };
     expect(pageStep({ ...known, ...TOP })).toEqual({ kind: "land", from: 10 });
     expect(pageStep({ ...known, ...FAR })).toEqual({ kind: "measure", rows: [9] });
   });
