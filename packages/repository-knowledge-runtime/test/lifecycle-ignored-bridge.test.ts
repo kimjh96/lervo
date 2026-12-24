@@ -36,7 +36,8 @@ async function git(root: string, ...args: string[]): Promise<string> {
 }
 
 // ADR-0922: the state an earlier Lervo left: the record is committed, its CLAUDE.md is ignored.
-it("removes and commits the record of an ignored CLAUDE.md, then plans no bridge again", async () => {
+// ADR-0708: the view keeps the removal in its working tree, and harvest proposes it.
+it("removes the record of an ignored CLAUDE.md, then plans no bridge again", async () => {
   const f = await fixture(true);
   fixtures.push(f);
   workforceSeam.delegation = f.delegation;
@@ -56,6 +57,7 @@ it("removes and commits the record of an ignored CLAUDE.md, then plans no bridge
   await writeFile(resolve(f.root, ".gitignore"), `${ignored}\nCLAUDE.md\n`);
   await git(f.root, "add", "-A");
   await git(f.root, "commit", "-m", "leave a record without its target");
+  const head = await git(f.root, "rev-parse", "HEAD");
 
   const state = async () =>
     obligationInput(
@@ -71,8 +73,7 @@ it("removes and commits the record of an ignored CLAUDE.md, then plans no bridge
   await expect(access(resolve(f.root, plan.bridgeRecordPath))).rejects.toMatchObject({
     code: "ENOENT",
   });
-  expect(await git(f.root, "ls-files", ".lervo/knowledge/instruction-bridges")).toBe("");
-  expect(await git(f.root, "log", "-1", "--format=%B")).toContain("Git ignores CLAUDE.md");
+  expect(await git(f.root, "rev-parse", "HEAD")).toBe(head);
   expect(await readFile(resolve(f.root, "CLAUDE.md"), "utf8")).toBe(claude);
   const next = await nextLifecyclePlan(context, await state());
   expect(next === null || !("target" in next)).toBe(true);
