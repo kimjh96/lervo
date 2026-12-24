@@ -14,6 +14,7 @@ import {
   decisionUnlistedText,
   decisionWaitingText,
   documentAdr,
+  DecisionComparisonRestartError,
   openDecisionComparisonStore,
   type CheckoutDecisionComparisons,
   type DecisionComparisonStore,
@@ -263,6 +264,14 @@ export async function decisionDifferencesAtStop(input: {
   );
 }
 
+function decisionUnreadableText(error: unknown): string {
+  const unreadable =
+    "Lervo could not read what it found about this checkout's decision records [decision_comparison_unreadable]; whether they differ from older ones is unknown.";
+  return error instanceof DecisionComparisonRestartError
+    ? `${unreadable} Its state file is damaged, and Lervo could not start it again [${error.code}]: ${error.reason}. The next push, merge, or \`lervo knowledge decisions\` tries again.`
+    : unreadable;
+}
+
 /** Every difference that still stands in the checkout, and the decisions whose state is unknown. */
 function decisionStateText(workingDirectory: string, now: Date): Promise<string | null> {
   const deadline = performance.now() + DECISION_READ_MS;
@@ -281,10 +290,7 @@ function decisionStateText(workingDirectory: string, now: Date): Promise<string 
           restartedAt,
         ),
     ),
-  ).catch(
-    () =>
-      "Lervo could not read what it found about this checkout's decision records [decision_comparison_unreadable]; whether they differ from older ones is unknown.",
-  );
+  ).catch(decisionUnreadableText);
 }
 
 /**

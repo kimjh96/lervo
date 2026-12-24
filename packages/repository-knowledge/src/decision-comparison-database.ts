@@ -45,6 +45,21 @@ export class DecisionComparisonStoreError extends Error {
   readonly code = "decision_comparison_store_version";
 }
 
+/** The file holds no usable database, and it could not be replaced; `reason` says what failed. */
+export class DecisionComparisonRestartError extends Error {
+  readonly code = "decision_comparison_restart_failed";
+  readonly reason: string;
+
+  constructor(cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(
+      `The decision comparison state is damaged, and Lervo could not start it again: ${reason}`,
+      { cause },
+    );
+    this.reason = reason;
+  }
+}
+
 export interface DecisionComparisonOpening {
   now: Date;
   /** How long a statement waits, without yielding, for another process's lock. */
@@ -73,7 +88,11 @@ function openDatabase(path: string, busyTimeoutMs: number, restartedAt?: Date): 
     integer(database.prepare("PRAGMA user_version").get() as Row, "user_version");
   try {
     // A turn end only reads, so a store that has its tables is opened without the write lock.
-    if (storedVersion() === SCHEMA_VERSION) return database;
+    // The version stands in the file's header, so the table list behind it is read as well.
+    if (storedVersion() === SCHEMA_VERSION) {
+      database.prepare("SELECT count(*) FROM sqlite_schema").get();
+      return database;
+    }
     database.exec("BEGIN IMMEDIATE");
     const version = storedVersion();
     if (version === 0) {
@@ -96,21 +115,47 @@ function removeFiles(path: string, suffixes: readonly string[]): void {
 }
 
 /**
+ * Opens a file only when all of it can be read, else returns null. It reads every page, so it is
+ * asked only after a statement already failed on the file, never when a store is simply opened.
+ */
+function openWholeDatabase(path: string, busyTimeoutMs: number): DatabaseSync | null {
+  let database: DatabaseSync | null = null;
+  try {
+    database = openDatabase(path, busyTimeoutMs);
+    const row = database.prepare("PRAGMA integrity_check(1)").get() as Row;
+    if (row.integrity_check === "ok") return database;
+  } catch (error) {
+    if (!isSqliteUnusableFile(error)) {
+      database?.close();
+      throw error;
+    }
+  }
+  database?.close();
+  return null;
+}
+
+/**
  * Replaces a file that holds no usable database, one process at a time. A process that waited for
  * the lock may find the file another one just started, which already holds requests, so the file is
- * opened again under the lock and replaced only when it is still unusable. The unusable file stays
+ * read again under the lock and replaced only when it is still unusable. The unusable file stays
  * until the next database, which already says that it was restarted, takes its name in one step: a
- * process that stops anywhere before that leaves the restart to the next one.
+ * process that stops anywhere before that leaves the restart to the next one. So does a restart
+ * that fails, which says why, because the damage alone would hide a directory nobody can write.
  */
 function restartDatabase(path: string, now: Date, lockWaitMs: number): DatabaseSync {
+  try {
+    return replaceUnusableFile(path, now, lockWaitMs);
+  } catch (error) {
+    throw new DecisionComparisonRestartError(error);
+  }
+}
+
+function replaceUnusableFile(path: string, now: Date, lockWaitMs: number): DatabaseSync {
   const lock = openPrivateFile(`${path}${RESTART_LOCK_SUFFIX}`, lockWaitMs);
   try {
     lock.exec("BEGIN IMMEDIATE");
-    try {
-      return openDatabase(path, lockWaitMs);
-    } catch (error) {
-      if (!isSqliteUnusableFile(error)) throw error;
-    }
+    const whole = openWholeDatabase(path, lockWaitMs);
+    if (whole !== null) return whole;
     const next = `${path}${RESTARTING_SUFFIX}`;
     removeFiles(next, ["", ...SIDE_FILE_SUFFIXES]);
     openDatabase(next, lockWaitMs, now).close();
@@ -143,4 +188,15 @@ export function openDecisionComparisonDatabase(
     if (!isSqliteUnusableFile(error)) throw error;
     return restartDatabase(path, now, lockWaitMs);
   }
+}
+
+/**
+ * Starts the file again after a statement on the open store found a damaged page, which opening it
+ * did not read. The next store opened says so; a file another process replaced meanwhile is kept.
+ */
+export function restartDecisionComparisonDatabase(
+  evidenceRoot: string,
+  { now, lockWaitMs = SQLITE_BUSY_TIMEOUT_MS }: DecisionComparisonOpening,
+): void {
+  restartDatabase(join(evidenceRoot, STATE_PATH), now, lockWaitMs).close();
 }
