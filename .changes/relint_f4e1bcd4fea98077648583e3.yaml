@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f4e1bcd4fea98077648583e3"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Knowledge maintenance that commits nothing keeps running when a checkout is on a feature branch or its base branch holds the owner's own unpushed commits; only steps that commit wait."

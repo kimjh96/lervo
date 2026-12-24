@@ -686,12 +686,12 @@ export {
   writePrivateTextFile,
 } from "./private-state-file.js";
 export * from "./agent-memory.js";
+export { DocumentProposalBaseUnresolved } from "./document-proposal-base.js";
 export {
   agedDocumentProposals,
   committedDocuments,
   declineDocumentProposal,
   documentProposalOffered,
-  DocumentProposalBaseUnresolved,
   inspectDocumentProposals,
   KNOWLEDGE_PROPOSAL_AGE_MS,
   recordDocumentProposalOffered,

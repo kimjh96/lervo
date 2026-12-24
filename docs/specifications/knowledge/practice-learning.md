@@ -28,20 +28,22 @@ Materialization and publication reuse existing knowledge materialization and pub
 
 ## Failure codes
 
-| Code                                 | Meaning                                                       | Retry                                         |
-| ------------------------------------ | ------------------------------------------------------------- | --------------------------------------------- |
-| `source_incomplete`                  | The work record was truncated or missing.                     | Retryable with new evidence.                  |
-| `verification_unavailable`           | No observed outcome.                                          | Not promotable from this turn.                |
-| `review_invalid`                     | The review did not bind the current hashes.                   | Retried.                                      |
-| `target_changed`                     | The skill file changed before writing.                        | Re-assessed.                                  |
-| `publication_authority_missing`      | The delegation lacks the root.                                | Waits for scope.                              |
-| `usage_coverage_unknown`             | Coverage is incomplete.                                       | Blocks retirement.                            |
-| `provider_not_admitted`              | No admitted provider.                                         | Waits.                                        |
-| `assessment_expired`                 | Not resolved within 7 days.                                   | Closed; the evidence bundle is deleted.       |
-| `practice_budget_exhausted`          | The skill-learning reservation or attempt bound is exhausted. | Wait for the next budget window.              |
-| `assessment_failed`                  | A practice operation failed without an assessment result.     | Retry under the attempt and retention bounds. |
-| `foreground_pending`                 | A foreground turn runs now; practice takes no share.          | Wait for idle admission.                      |
-| `practice_reader_activation_pending` | Configured readers have not activated schema 8.               | Wait before creating workforce state.         |
+| Code                                 | Meaning                                                                            | Retry                                         |
+| ------------------------------------ | ---------------------------------------------------------------------------------- | --------------------------------------------- |
+| `source_incomplete`                  | The work record was truncated or missing.                                          | Retryable with new evidence.                  |
+| `verification_unavailable`           | No observed outcome.                                                               | Not promotable from this turn.                |
+| `review_invalid`                     | The review did not bind the current hashes.                                        | Retried.                                      |
+| `target_changed`                     | The skill file changed before writing.                                             | Re-assessed.                                  |
+| `publication_authority_missing`      | The delegation lacks the root.                                                     | Waits for scope.                              |
+| `usage_coverage_unknown`             | Coverage is incomplete.                                                            | Blocks retirement.                            |
+| `provider_not_admitted`              | No admitted provider.                                                              | Waits.                                        |
+| `assessment_expired`                 | Not resolved within 7 days.                                                        | Closed; the evidence bundle is deleted.       |
+| `practice_budget_exhausted`          | The skill-learning reservation or attempt bound is exhausted.                      | Wait for the next budget window.              |
+| `assessment_failed`                  | A practice operation failed without an assessment result.                          | Retry under the attempt and retention bounds. |
+| `foreground_pending`                 | A foreground turn runs now; practice takes no share.                               | Wait for idle admission.                      |
+| `practice_reader_activation_pending` | Configured readers have not activated schema 8.                                    | Wait before creating workforce state.         |
+| `repository_not_on_base`             | The skill is a repository file and the checkout is off its base branch (ADR-0610). | Looked at again every 30 minutes.             |
+| `repository_base_has_other_commits`  | As above, on a base branch with the owner's own commits (ADR-0704).                | Looked at again every 30 minutes.             |
 
 ## Privacy
 
