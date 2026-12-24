@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_d6c0e6bfc86104998a021e90"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Record jumps of the conversation without raising the app's peak memory"
