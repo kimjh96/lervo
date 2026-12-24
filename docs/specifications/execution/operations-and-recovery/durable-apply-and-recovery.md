@@ -23,9 +23,21 @@ Two cases are not covered. Bytes that an open editor writes after the last compa
 
 `packages/repository-knowledge/test/durable-apply-person-save.test.ts` covers these cases. The writer for structural pages follows [the same rule](../../../specs/repository-knowledge-compilation/structural-publication/compilation-and-publication/publication-lifecycle.md#saves-made-during-a-write).
 
+## Saves made while an effect around the write runs
+
+Commands such as `lervo migrate knowledge --apply` run a durable write inside a wider effect, which undoes itself when a later step fails. That outer undo follows the same rule. An effect says beforehand what it writes to each path. Its undo puts a path back only while the path still holds exactly that, or holds nothing. Anything else is a save made meanwhile: it stays, and the error names the path after its own message. The error keeps its code.
+
+- `packages/repository-knowledge/src/planned-write-undo.ts` holds the rule and undoes one set of paths. `lifecyclePlannedWrites` in `packages/repository-knowledge-runtime/src/lifecycle-plan-scope.ts` reads the planned content from a lifecycle plan, and refuses a plan that does not say it.
+- `apps/cli/src/working-tree-effect.ts` and `apps/cli/src/terminal-integration-stage.ts` undo a failed effect in the working tree through `apps/cli/src/effect-backup-undo.ts`. The backup's manifest reads `restored` only when every path went back.
+- `packages/repository-knowledge-runtime/src/knowledge-effect-guard.ts` undoes an effect that lands as a commit, when it throws or its commit does not land.
+
+Four cases are not covered. A planned file that a person deletes meanwhile is put back. Bytes that an open editor writes into a file after it was moved aside and compared are lost. On a disk without hard links, a save between the look and the move is not caught. A change of only a file's mode is not reset. When the undo itself is cut off, `.lervo/state/knowledge/undo-*` stays, because it may hold the only copy of a save.
+
+`apps/cli/test/working-tree-effect-save.test.ts`, `packages/repository-knowledge-runtime/test/knowledge-effect-guard.test.ts`, and `packages/repository-knowledge-runtime/test/lifecycle-planned-writes.test.ts` cover this.
+
 ## Clean-up
 
-A settled transaction ends with one rename: its folder moves from `materialization-transaction` into a new `.materialization-finished-*` folder beside it, and only then are its files deleted (`packages/repository-knowledge/src/transaction-disposal.ts`). A clean-up that is cut off leaves one of two states:
+A settled transaction ends with one rename: its folder moves from `materialization-transaction` into a new `.materialization-finished-*` folder beside it, and only then are its files deleted (`packages/repository-knowledge/src/transaction-disposal.ts`, tested by `packages/repository-knowledge/test/transaction-disposal.test.ts`). A clean-up that is cut off leaves one of two states:
 
 - Before the rename, the whole transaction is there with its journal, and recovery settles it again.
 - After the rename, no transaction is there, so no write is blocked. The next clean-up deletes what is left of the finished folder.

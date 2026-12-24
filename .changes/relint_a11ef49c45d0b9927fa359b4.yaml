@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a11ef49c45d0b9927fa359b4"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A save someone makes while a Lervo command changes the same files now stays when that command fails and undoes itself, and the error names the file"
