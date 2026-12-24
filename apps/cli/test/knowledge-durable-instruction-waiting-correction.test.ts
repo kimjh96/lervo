@@ -99,6 +99,31 @@ async function waitingCorrection(root: string, ruleId: string, rule = CORRECTED)
   return waiting.result!.ruleId!;
 }
 
+/** A rule the owner states in new words that waits to be applied; returns its ID. */
+async function waitingRule(root: string, words: string, rule: typeof NEWER): Promise<string> {
+  const today = Date.now();
+  vi.setSystemTime(LATER);
+  await recordOwnerTurn(root, {
+    turn: words,
+    precedingAgentTurn: null,
+    messageId: `msg_${"f".repeat(24)}`,
+    now: LATER,
+  });
+  gate.fail = true;
+  const waiting = await intake(root, { request: words, ownerWords: [words] }, rule);
+  gate.fail = false;
+  vi.setSystemTime(today);
+  expect(waiting.result, waiting.stderr).toMatchObject({ status: "stored" });
+  return waiting.result!.ruleId!;
+}
+
+/** Applies the waiting candidate that gives `ruleId`. */
+async function applyRule(root: string, ruleId: string) {
+  const waiting = await listDurableInstructionCandidates(root);
+  const { candidateId } = waiting.find((candidate) => candidate.ruleId === ruleId)!;
+  return applyDurableInstructionCandidate({ repositoryRoot: root, candidateId, now: new Date() });
+}
+
 async function retire(root: string, ruleId: string): Promise<void> {
   const words = `Drop the rule ${ruleId}.`;
   await recordOwnerTurn(root, {
@@ -230,6 +255,45 @@ describe.each([
       laterRules: [expect.objectContaining({ path: pathOf(newer) })],
     });
     expect(again.result, again.stderr).toMatchObject({ status: "applied", ruleId: corrected });
+  });
+
+  describe.each([
+    ["replaces the corrected rule", true],
+    ["stands beside the corrected rule", false],
+  ])("with a later rule that also waits and %s", (_relation, replacing) => {
+    it.each(["the correction", "the later rule", "the queue"])(
+      "keeps only the later words when %s is applied first",
+      async (first) => {
+        const root = await repository();
+        const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+        const corrected = await waitingCorrection(root, narrow);
+        const later = await waitingRule(
+          root,
+          NEWER_WORDS,
+          // A rule replaces another when it keeps its title (ADR-0707).
+          replacing
+            ? {
+                ...NEWER,
+                title: NARROW.title,
+                operation: "replace",
+                replaces: [pathOf(narrow)],
+              }
+            : NEWER,
+        );
+
+        if (first === "the queue") await applyWaiting(root);
+        else {
+          const order = first === "the correction" ? [corrected, later] : [later, corrected];
+          for (const ruleId of order) await applyRule(root, ruleId);
+        }
+
+        expect(await inForce(root, corrected)).toBe(false);
+        expect(await inForce(root, later)).toBe(true);
+        expect(await inForce(root, narrow)).toBe(!replacing);
+        expect(await listDurableInstructionCandidates(root)).toEqual([]);
+        expect(await stoppedNotices(root)).toHaveLength(1);
+      },
+    );
   });
 
   it("applies a waiting correction whose check was given every later rule", async () => {

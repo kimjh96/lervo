@@ -59,7 +59,7 @@ const STOP_REMEDIES: Readonly<Record<RestatementStop, string>> = {
   restates_inactive_rule: STATE_AGAIN,
   later_owner_words_kept: STATE_AGAIN,
   later_owner_words_unchecked:
-    "correct the rule again, so the check compares it with the later rule: lervo knowledge instruction intake, naming the rule in corrects",
+    "correct the rule again once the later rule is in force, so the check compares the two: lervo knowledge instruction intake, naming the rule in corrects",
 };
 
 /** What a candidate that restates a rule keeps of its words, for each apply to compare again. */
@@ -125,16 +125,24 @@ async function wordsOf(
   return { saidAt: newestSaidAt(source?.messages ?? []), checkedLater: [] };
 }
 
-/** Whether a rule said after the words is in force, or may come back, and no check compared them. */
+/**
+ * Whether a rule said after the words is in force, may come back, or still waits to come in force,
+ * and no check compared them. Counting the waiting ones makes the outcome the same in whichever
+ * order the queue is applied.
+ */
 async function laterRuleUnchecked(
   repositoryRoot: string,
   words: DurableInstructionRestatedWords,
   targetPath: string,
   readRule: (path: string) => Promise<string | null>,
 ): Promise<boolean> {
+  // The queue is read before the rules, so a rule applied in between is found in one or the other.
+  const waiting = new Set(
+    (await listDurableInstructionCandidates(repositoryRoot)).map((other) => other.targetPath),
+  );
   for (const path of await rulePathsSaidAfter(repositoryRoot, words.saidAt)) {
     if (path === targetPath || words.checkedLater.includes(generatedRuleIdOf(path)!)) continue;
-    if ((await readRule(path)) !== null) return true;
+    if (waiting.has(path) || (await readRule(path)) !== null) return true;
   }
   return false;
 }
