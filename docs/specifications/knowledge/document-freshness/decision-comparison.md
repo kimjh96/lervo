@@ -26,7 +26,7 @@ Before a lane asks anything, the step asks again each answered pair whose older 
 
 A request ends when its decision is merged, its checkout or its object is gone, or it is 30 days old. When Git cannot run, the request stays.
 
-`packages/repository-knowledge/src/decision-comparison-store.ts` reads and writes the private state, and `packages/repository-knowledge/src/decision-comparison-rows.ts` says what each row holds. `packages/repository-knowledge/src/decision-comparison-database.ts` owns its file, `.lervo/state/decision-comparisons.sqlite`, and notes when it had to start an unusable one again.
+`packages/repository-knowledge/src/decision-comparison-store.ts` reads and writes the private state, and `packages/repository-knowledge/src/decision-comparison-rows.ts` says what each row holds. `packages/repository-knowledge/src/decision-comparison-database.ts` owns its file, `.lervo/state/decision-comparisons.sqlite`, and notes when it had to start an unusable one again. One process at a time replaces such a file, under a lock on `decision-comparisons.sqlite.restart-lock` beside it; a process that waited keeps the file another one just started.
 
 ## Where the agent sees it
 
@@ -35,7 +35,8 @@ A request ends when its decision is merged, its checkout or its object is gone, 
 - **Commit:** the gate notes the staged decision records within 1 second. Without Lervo's `pre-commit` hook, the provider hook notes the working bytes before the command.
 - **First `Stop`:** shows each difference and each unknown comparison once, in the same block as the other turn-end checks. It waits for no answer. After a restart that lost the checkout's requests, one `Stop` also names the records not compared yet.
 - **Push and merge:** the provider hook shows every difference that stands, every unknown comparison, and the records not compared yet, within 500 ms. It does not refuse the command.
-- **After the state was started again:** the first of these reads asks again for the decision records the checkout committed or staged since it left the default branch. Whatever they say then carries `decision_comparison_restarted` with the time.
+- **After the state was started again:** the first of these steps asks again for the decision records the checkout committed or staged since it left the default branch. A commit asks again only for what was committed before it, and then notes its own records. Whatever the `Stop`, push, or merge says then carries `decision_comparison_restarted` with the time.
+- **When Git cannot list those records:** what the state still holds is shown, and each push, merge, and `lervo knowledge decisions` adds `decision_comparison_unlisted`, until the list can be read. A `Stop` leaves that line to them. A branch that shares no commit with the default branch stays in this state.
 
 Waiting for a store another process holds counts toward these limits. A message shows at most 3 entries of a kind and counts the rest.
 

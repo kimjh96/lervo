@@ -211,18 +211,20 @@ export async function readDefaultBranchFiles(
 }
 
 /**
- * The documents a checkout's index holds that the default branch did not have when they parted,
- * with the blob of each: what its commits and its staged changes added or changed.
+ * The documents a checkout holds that the default branch did not have when they parted, with the
+ * blob of each: what its commits added or changed, and for `staged` its staged changes too.
  */
 export async function checkoutChangedDocuments(
   checkout: string,
+  upTo: "committed" | "staged",
   timeoutMs = GIT_TIMEOUT_MS,
 ): Promise<{ path: string; blob: string }[]> {
   const deadline = performance.now() + timeoutMs;
   const base = await defaultBranchCommit(checkout);
   const left = Math.max(1, Math.floor(deadline - performance.now()));
-  const args = ["diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "-z", "--merge-base"];
-  const fields = (await git(checkout, [...args, base, "--"], left)).split("\0");
+  const args = ["diff", "--raw", "--no-abbrev", "--no-renames", "-z", "--merge-base"];
+  const compared = upTo === "staged" ? ["--cached", base] : [base, "HEAD"];
+  const fields = (await git(checkout, [...args, ...compared, "--"], left)).split("\0");
   const documents: { path: string; blob: string }[] = [];
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const [, , , blob, status] = fields[index]!.split(" ");
