@@ -10,6 +10,10 @@ import {
 
 import { storeRecordedAuthority } from "./knowledge-host-authority.js";
 
+/** Shows the move's plan and what still holds it back; `--apply` runs it. */
+const MOVE_PLAN_COMMAND = "lervo upgrade --knowledge-store";
+const MOVE_COMMAND = "lervo upgrade --apply --knowledge-store";
+
 /**
  * Whether background knowledge work waits for this repository's move: it delegated that work, and
  * neither its store nor its policy says the knowledge moved. A policy that says `store` over a
@@ -37,7 +41,27 @@ export function knowledgeStoreMoveAttentionItem(): KnowledgeConvergenceContinuit
     actionOwner: "agent",
     requiresUserAction: false,
     blocking: false,
-    instruction:
-      "Lervo debt: this repository's knowledge has not moved to the Lervo store, so Lervo updates none of its documents: canonicalization, normalization, freshness, and back links wait. Nothing is lost; they run after the move. An agent moves it with lervo upgrade --apply --knowledge-store.",
+    instruction: `Lervo debt: this repository's knowledge has not moved to the Lervo store, so Lervo updates none of its documents: canonicalization, normalization, freshness, and back links wait. Nothing is lost; they run after the move. An agent moves it with ${MOVE_COMMAND}.`,
+  };
+}
+
+export function isKnowledgeStoreMoveItem(
+  item: KnowledgeConvergenceContinuityAttentionItemV1,
+): boolean {
+  return item.findingCode === KNOWLEDGE_STORE_MIGRATION_PENDING;
+}
+
+/** The one step that ends the wait: an agent moves the repository's knowledge to the store. */
+export function knowledgeStoreMoveStep(): {
+  actor: string;
+  waitingSince: string | null;
+  recommendation: string;
+  inspectCommand: string;
+} {
+  return {
+    actor: "agent",
+    waitingSince: null,
+    recommendation: `Move this repository's knowledge to the Lervo store with ${MOVE_COMMAND}; its canonicalization, normalization, freshness, and back links wait until then, and nothing is lost`,
+    inspectCommand: MOVE_PLAN_COMMAND,
   };
 }

@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 
 import { knowledgeConvergenceAttentionItems } from "../src/knowledge-convergence-attention.js";
 import { formatOperatingAttention } from "../src/operating-attention-format.js";
+import { attributeOperatingAttention } from "../src/operating-attention-ownership.js";
 import { createOperatingAttentionReport } from "../src/operating-attention-projection.js";
 
 const verdict = (role: "owner" | "unverifiable" | "contended") => ({
@@ -191,6 +192,12 @@ it("names the waiting background knowledge work of a repository that has not mov
   });
   expect(item!.instruction).toContain("lervo upgrade --apply --knowledge-store");
   expect(knowledgeConvergenceAttentionItems({ owner: null, storeMovePending: false })).toEqual([]);
+  // What a person reads names the move, not the resident's own renewal, which cannot end the wait.
+  const read = attributeOperatingAttention(item!, new Date("2026-12-24T00:00:00.000Z"));
+  expect(read).toMatchObject({ actionOwner: "agent", requiresUserAction: false });
+  expect(read.instruction).toMatch(
+    /^agent: Move this repository's knowledge .*lervo upgrade --apply --knowledge-store;.* Inspect with lervo upgrade --knowledge-store\.$/u,
+  );
 });
 
 it("says what a replay conflict leaves and how to drop it", () => {

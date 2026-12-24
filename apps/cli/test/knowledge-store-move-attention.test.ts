@@ -1,5 +1,12 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
 import { beforeEach, expect, it, vi } from "vitest";
 
+import {
+  knowledgeConvergenceAttentionItems,
+  readKnowledgeConvergenceAttention,
+} from "../src/knowledge-convergence-attention.js";
 import { knowledgeStoreMovePending } from "../src/knowledge-store-move-attention.js";
 
 // The three readings are their owners' contracts; here they only decide whether the item shows.
@@ -35,4 +42,19 @@ it("does not ask for a move the store recorded, nor on a host whose store is emp
   expect(await knowledgeStoreMovePending("/repository")).toBe(false);
   Object.assign(reading, { store: "repository", policy: "store" });
   expect(await knowledgeStoreMovePending("/repository")).toBe(false);
+});
+
+it("carries the wait from the reading to the attention list, and drops it after the move", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-store-move-"));
+  try {
+    const codes = async () =>
+      knowledgeConvergenceAttentionItems(await readKnowledgeConvergenceAttention(root)).map(
+        (item) => ("findingCode" in item ? item.findingCode : item.kind),
+      );
+    expect(await codes()).toContain("knowledge_store_migration_pending");
+    reading.store = "store";
+    expect(await codes()).not.toContain("knowledge_store_migration_pending");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

@@ -16,9 +16,10 @@ import { testNow } from "./utc-day-clock.js";
 // The route and the view sync are the store's own contracts, tested with the store; here they
 // only decide which branch of the step runs and which storage it writes. The fixture repository is
 // itself a view; `store` without a `view` is a store authority whose view this writer could not
-// sync, and `null` is a store that did not read.
+// sync, `held` is one whose event writer is older than the store, and `null` is a store that did
+// not read.
 const route = vi.hoisted(() => ({
-  route: "view" as "view" | "store" | "repository" | null,
+  route: "view" as "view" | "store" | "held" | "repository" | null,
   view: null as ProjectStorage | null,
 }));
 vi.mock("../src/knowledge-write-route.js", async (original) => ({
@@ -192,13 +193,16 @@ describe("the back-link step (ADR-0852 section 7)", () => {
     { timeout: 120_000 },
     async () => {
       const { f, step } = await setup();
-      route.route = "store";
       const head = git(f.root, ["rev-parse", "HEAD"]);
-      // Only the view carries a store proposal; the owner's checkout is never the fallback.
-      expect(await step("queued")).toEqual({ status: "yielded" });
-      expect(await step("current")).toEqual({ status: "yielded" });
-      expect(await f.read(BASE)).toBe(BASE_CONTENT);
-      expect(git(f.root, ["rev-parse", "HEAD"])).toBe(head);
+      // Only the view carries a store proposal; the owner's checkout is never the fallback, also
+      // where this checkout's event writer is older than the store.
+      for (const authority of ["store", "held"] as const) {
+        route.route = authority;
+        expect(await step("queued")).toEqual({ status: "yielded" });
+        expect(await step("current")).toEqual({ status: "yielded" });
+        expect(await f.read(BASE)).toBe(BASE_CONTENT);
+        expect(git(f.root, ["rev-parse", "HEAD"])).toBe(head);
+      }
     },
   );
 

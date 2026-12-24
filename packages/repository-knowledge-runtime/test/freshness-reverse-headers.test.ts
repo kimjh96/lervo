@@ -14,7 +14,11 @@ import { CONVERGENCE_DELEGATION_PATH } from "../src/delegation-contract.js";
 import { applyReverseHeaderEdits } from "../src/freshness-reverse-headers.js";
 import { listFreshnessCandidates } from "../src/freshness-state-store.js";
 import { KNOWLEDGE_STORE_VIEW_DIRECTORY } from "../src/knowledge-store-view-location.js";
-import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
+import {
+  checkoutFreshnessFixture,
+  freshnessFixture,
+  type FreshnessFixture,
+} from "./freshness-fixture.js";
 import { testNow } from "./utc-day-clock.js";
 
 const fixtures: FreshnessFixture[] = [];
@@ -33,8 +37,8 @@ const AMEND = "docs/specs/decisions/0002-amend.md";
 const AMEND_CONTENT = `# ADR-0002: Amend\n\nStatus: \`accepted\`\nAmends: [ADR-0001](0001-base.md), [ADR-0003](../../other/0003-outside.md)\n${BODY}`;
 const OUTSIDE = "docs/other/0003-outside.md";
 
-async function setup() {
-  const f = await freshnessFixture();
+async function setup(repository: () => Promise<FreshnessFixture> = freshnessFixture) {
+  const f = await repository();
   fixtures.push(f);
   await f.write(BASE, BASE_CONTENT);
   await f.write(AMEND, AMEND_CONTENT);
@@ -118,23 +122,27 @@ describe("reverse header lines through the freshness apply path (ADR-0631)", () 
     },
   );
 
+  it("waits for a declaring record's uncommitted edit", { timeout: 120_000 }, async () => {
+    const { f, run } = await setup();
+    // The web reads working bytes: an uncommitted `Amends` line must not become a committed line.
+    await f.write(AMEND, `${AMEND_CONTENT}Draft.\n`);
+    expect(await run()).toEqual({ appliedCount: 0, remaining: false });
+    expect(await f.read(BASE)).toBe(BASE_CONTENT);
+    await f.write(AMEND, AMEND_CONTENT);
+    expect(await run()).toEqual({ appliedCount: 1, remaining: false });
+  });
+
   it(
-    "waits for a declaring record's uncommitted edit and writes nothing it cannot commit",
+    "leaves the owner's checkout as it is, with no candidate and no commit (ADR-0708)",
     { timeout: 120_000 },
     async () => {
-      const { f, run } = await setup();
-      // The web reads working bytes: an uncommitted `Amends` line must not become a committed line.
-      await f.write(AMEND, `${AMEND_CONTENT}Draft.\n`);
+      const { f, run } = await setup(checkoutFreshnessFixture);
+      const head = await f.git(["rev-parse", "HEAD"]);
       expect(await run()).toEqual({ appliedCount: 0, remaining: false });
       expect(await f.read(BASE)).toBe(BASE_CONTENT);
-      await f.write(AMEND, AMEND_CONTENT);
-      // A held index means no commit can land, so the record is not even written.
-      await f.write(".git/index.lock", "");
-      expect(await run()).toEqual({ appliedCount: 0, remaining: false });
-      expect(await f.read(BASE)).toBe(BASE_CONTENT);
+      expect(await f.git(["rev-parse", "HEAD"])).toBe(head);
+      expect(await f.git(["status", "--porcelain", "--", "docs"])).toBe("");
       expect(await listFreshnessCandidates(f.root)).toEqual([]);
-      await f.remove(".git/index.lock");
-      expect(await run()).toEqual({ appliedCount: 1, remaining: false });
     },
   );
 

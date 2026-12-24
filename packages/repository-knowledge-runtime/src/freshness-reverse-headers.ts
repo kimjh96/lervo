@@ -16,7 +16,6 @@ import {
   type ReverseHeaderDeclaration,
 } from "@lervo/repository-knowledge";
 
-import { knowledgeOutputCommitGrant } from "./convergence-owner-fence.js";
 import { loadConvergenceDelegation, pathWithinConvergenceRoots } from "./delegation.js";
 import { applyVerifiedFreshness } from "./freshness-auto-apply.js";
 import { committedBlob } from "./freshness-commit.js";
@@ -28,10 +27,7 @@ import {
   listFreshnessHolds,
   writeFreshnessCandidate,
 } from "./freshness-state-store.js";
-import {
-  KNOWLEDGE_OUTPUT_COMMIT_AUTHOR,
-  knowledgeOutputCommitSafe,
-} from "./knowledge-output-commit.js";
+import { KNOWLEDGE_OUTPUT_COMMIT_AUTHOR } from "./knowledge-output-commit.js";
 import { knowledgeStoreViewOf } from "./knowledge-store-view-location.js";
 
 const execute = promisify(execFile);
@@ -98,13 +94,6 @@ function proposedLines(
   return keys;
 }
 
-/** Whether this host may commit knowledge outputs at this root now (ADR-0466). */
-async function mayCommitKnowledgeOutputs(root: string): Promise<boolean> {
-  return (
-    (await knowledgeOutputCommitSafe(root)) && (await knowledgeOutputCommitGrant(root)).allowed
-  );
-}
-
 /** The committed bytes of a path, only when nobody holds an uncommitted edit of it. */
 async function settledBytes(root: string, path: string): Promise<Buffer | null> {
   const [working, committed] = await Promise.all([
@@ -122,13 +111,12 @@ async function settledBytes(root: string, path: string): Promise<Buffer | null> 
  *
  * A record qualifies inside the delegation's canonical roots when it and every record declaring
  * its lines have committed bytes that nobody is editing, since the web reads working bytes. A line
- * an earlier candidate settles is not proposed again. Nothing is written unless this host may
- * commit knowledge outputs now, and a write whose commit did not land ends the step. Each record
- * is one verified candidate, applied and committed at once, at most `maximumDocuments` per step.
+ * an earlier candidate settles is not proposed again. Each record is one verified candidate, at most
+ * `maximumDocuments` per step.
  *
- * ADR-0687: in a knowledge store view the record is applied without a commit, as every freshness
- * apply there is: the view is detached by design and harvest carries the change to the store as a
- * document proposal. Held to the commit rule there, the repair never ran under store authority.
+ * It writes only in a knowledge store view (ADR-0687, ADR-0708), without needing a commit: the view
+ * is detached by design and harvest carries the change to the store as a document proposal. In any
+ * other root it writes nothing and records no candidate.
  */
 export async function applyReverseHeaderEdits(input: {
   context: { storage: FreshnessStorage; now(): Date };
@@ -141,6 +129,7 @@ export async function applyReverseHeaderEdits(input: {
   if (input.effects === "prepare") return none;
   const { storage } = input.context;
   const root = storage.paths.repositoryRoot;
+  if ((await knowledgeStoreViewOf(root)) === null) return none;
   const web = readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
   if (web === null || web.observedRevision === null) return none;
   if (web.observedRevision !== (await checkoutHead(root)))
@@ -160,7 +149,6 @@ export async function applyReverseHeaderEdits(input: {
   const ownershipOf = await documentFreshnessOwnershipResolver(root);
   const oracle = filesystemDocumentFreshnessOracle(root);
   const limit = input.maximumDocuments ?? MAXIMUM_REVERSE_HEADER_DOCUMENTS_PER_CYCLE;
-  const inView = (await knowledgeStoreViewOf(root)) !== null;
   let attempts = 0;
   let appliedCount = 0;
   for (const document of [...web.documents.values()].sort((left, right) =>
@@ -181,8 +169,6 @@ export async function applyReverseHeaderEdits(input: {
       if (bytes !== null) declaringHashes[declaration.by] = sha256(bytes);
     }
     if (declarations.some((declaration) => declaringHashes[declaration.by] === undefined)) continue;
-    if (!inView && !(await mayCommitKnowledgeOutputs(root)))
-      return { appliedCount, remaining: false };
     const now = input.context.now().toISOString();
     const candidate = reverseHeaderCandidate({
       documentPath: document.path,
@@ -206,9 +192,7 @@ export async function applyReverseHeaderEdits(input: {
       occurredAt: now,
     });
     const applied = await applyVerifiedFreshness(input.context, candidate).catch(() => candidate);
-    if (applied.commitHash !== null || (inView && applied.state === "applied")) appliedCount += 1;
-    // A write whose commit did not land stays as the candidate records it; nothing more is written.
-    else if (applied.state === "applied") return { appliedCount, remaining: false };
+    if (applied.state === "applied") appliedCount += 1;
   }
   return { appliedCount, remaining: false };
 }
