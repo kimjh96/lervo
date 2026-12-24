@@ -30,6 +30,7 @@ import { recordOrKeepCheck } from "./knowledge-unrecorded-check.js";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   readTerminalKnowledgeSession,
+  subagentKnowledgeKeys,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 import { resolveTerminalRoots, type TerminalRoots } from "./terminal-roots.js";
@@ -150,7 +151,12 @@ export async function checkKnowledgeAction(input: {
     const late = await lateCheck(
       gated.decision.outcome === "held" ? { outcome: "held", reason: gated.reason ?? "" } : ALLOWED,
     );
-    if (identity !== null && late === null && gated.session !== stored)
+    if (
+      identity !== null &&
+      late === null &&
+      gated.session !== stored &&
+      (await onlyContext(evidenceRoot, identity.provider, identity.providerSessionId))
+    )
       await writeTerminalKnowledgeSession(
         evidenceRoot,
         identity.provider,
@@ -186,6 +192,15 @@ export async function checkKnowledgeAction(input: {
     await storage.close();
   }
 }
+
+/**
+ * Whether the session's own context is the only one that can have run this action. The environment
+ * names the session and not the subagent, so once a subagent has made a call, what the reason said
+ * may have reached that subagent alone. It is then not kept as told: the session's own context is
+ * told at its next tool call, at worst a second time, and never misses the change (ADR-0941).
+ */
+const onlyContext = async (...session: Parameters<typeof subagentKnowledgeKeys>) =>
+  (await subagentKnowledgeKeys(...session)).length === 0;
 
 const ALLOWED: CheckDecision = { outcome: "allowed" };
 

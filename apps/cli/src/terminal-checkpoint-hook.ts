@@ -75,14 +75,18 @@ export async function takeSessionCheckpoint(
   }).catch(() => false);
 }
 
-/** `PreCompact` answers nothing; it only writes where the session stands. */
+/**
+ * `PreCompact` answers nothing; it only writes where the session stands. A subagent's compaction
+ * says nothing about that, so it writes nothing (ADR-0941).
+ */
 export async function answerPreCompact(
   io: CliIo,
   provider: TerminalIntegrationProvider,
   input: ParsedPreCompactInput,
   startedAt: number,
 ): Promise<number> {
-  await takeSessionCheckpoint(io, provider, input, "pre_compact", startedAt);
+  if (input.subagentId === undefined)
+    await takeSessionCheckpoint(io, provider, input, "pre_compact", startedAt);
   io.stdout(HOOK_NO_ANSWER);
   return 0;
 }

@@ -15,15 +15,19 @@ function subagentDirectory(transcriptPath: string): string | null {
   return session === "" ? null : resolve(dirname(transcriptPath), session, "subagents");
 }
 
-/** One subagent's own transcript, `agent-<id>.jsonl`; null for an ID that is no plain name. */
+/**
+ * One subagent's own transcript, `agent-<id>.jsonl`, from the session's path or from that
+ * transcript's own; null for an ID that is no plain name.
+ */
 export function claudeSubagentTranscript(
   transcriptPath: string,
   subagentId: string,
 ): string | null {
+  if (!/^[\w-]+$/u.test(subagentId)) return null;
+  const name = `agent-${subagentId}.jsonl`;
+  if (basename(transcriptPath) === name) return transcriptPath;
   const directory = subagentDirectory(transcriptPath);
-  return directory === null || !/^[\w-]+$/u.test(subagentId)
-    ? null
-    : resolve(directory, `agent-${subagentId}.jsonl`);
+  return directory === null ? null : resolve(directory, name);
 }
 
 export const claudeTranscriptActivityStrategy: TranscriptActivityStrategy = {

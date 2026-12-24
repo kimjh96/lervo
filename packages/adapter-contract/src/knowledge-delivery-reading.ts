@@ -196,7 +196,8 @@ export interface KnowledgeDeliveryReading {
   callMessages?(transcriptLines: readonly string[]): ReadonlyMap<string, string>;
   /**
    * The transcript that records the calls of the session's subagent `subagentId`, beside the
-   * session's own at `transcriptPath`; null when the two do not name one. Absent for a provider
+   * session's own at `transcriptPath`, or that path itself when it already is the subagent's;
+   * null when the two do not name one. Absent for a provider
    * that records a subagent's calls in the session's transcript, or nowhere Lervo can read.
    */
   subagentTranscript?(transcriptPath: string, subagentId: string): string | null;
