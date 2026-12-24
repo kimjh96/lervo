@@ -28,6 +28,7 @@ import {
   agentMemoryCanonRuleKey,
   noteAgentMemoryCanonAgainst,
   noteAgentMemoryCanonConsistent,
+  noteAgentMemoryCanonRules,
   readAgentMemoryCanonState,
   writeAgentMemoryCanonState,
   type AgentMemoryCanonState,
@@ -97,7 +98,7 @@ async function canonRules(store: KnowledgeStoreStorage, root: string) {
       : rules.size < active.length
         ? ("rules_over_cap" as const)
         : null;
-  return { digest: read.ruleSetDigest, rules, gap };
+  return { digest: read.ruleSetDigest, rules, unreadable: read.unreadable, gap };
 }
 
 interface CanonCycle {
@@ -212,9 +213,10 @@ export async function checkAgentMemoryAgainstCanon(
 ): Promise<AgentMemoryCanonResult> {
   const root = context.storage.paths.repositoryRoot;
   const now = context.now();
-  const { digest, rules, gap } = await canonRules(store, root);
+  const read = await canonRules(store, root);
+  const { digest, rules, gap } = read;
   const state = await readAgentMemoryCanonState(root);
-  state.rules = { digest, keys: [...rules.keys()], gap };
+  noteAgentMemoryCanonRules(state, read);
   const result = { checked: 0, held: 0, released: 0, failed: 0, deferred: false };
   const cycle: CanonCycle = {
     context,
@@ -245,11 +247,6 @@ export async function checkAgentMemoryAgainstCanon(
     }
     if (!(await takeVerdict(cycle, item, part.map(agentMemoryCanonRuleKey), verdict))) due.shift();
   }
-  // While a rule cannot be read, nothing is pruned: what was judged stays known.
-  await writeAgentMemoryCanonState(
-    root,
-    state,
-    gap === "rules_unreadable" ? null : new Set(entries.map(agentMemoryCanonKey)),
-  );
+  await writeAgentMemoryCanonState(root, state, new Set(entries.map(agentMemoryCanonKey)));
   return result;
 }

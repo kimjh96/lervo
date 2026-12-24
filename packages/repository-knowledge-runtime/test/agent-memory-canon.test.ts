@@ -451,7 +451,7 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     expect(Object.keys(kept.judged)).toHaveLength(1);
   });
 
-  it("settles nothing, and prunes nothing, while an owner rule cannot be read", async () => {
+  it("settles nothing, and drops an earlier text, while an owner rule cannot be read", async () => {
     const storage = await project();
     const root = storage.paths.repositoryRoot;
     await recordAgentMemory(storage, { entry: decision, checkEvidence: verified });
@@ -477,9 +477,10 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
       failed: 0,
     });
     expect([...(await unsettled(storage)).values()]).toEqual(["rules_unreadable"]);
-    // Nothing is pruned while a rule cannot be read: the earlier key is still there.
+    // The entries read well, so the earlier text's key goes as in any other cycle.
     expect(earlier).toBeDefined();
-    expect(await keys()).toContain(earlier);
+    expect(await keys()).toHaveLength(1);
+    expect(await keys()).not.toContain(earlier);
   });
 });
 
@@ -655,6 +656,33 @@ describe("what the check against canon asks (ADR-0693)", () => {
     expect(state.rules?.keys).toEqual(expect.arrayContaining(Object.values(state.sets)[0]!));
   });
 
+  it("stays bounded, and keeps an unreadable rule's judgment, while another rule changes 1,000 times", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const unread = `rule_${"3".repeat(24)}`;
+    const text = "Write the summary in the pull request.";
+    await writeRule(storage, second, "Name the branch after the work.");
+    await writeRule(storage, unread, text);
+    await record(storage, {});
+    judge(() => []);
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    // A rule file with no title line does not read as a rule.
+    await writeFile(resolve(root, `docs/instructions/generated/${unread}.md`), "no title here\n");
+    const kept = async () => Object.values((await readAgentMemoryCanonState(root)).sets);
+    for (let change = 0; change < 1000; change += 1) {
+      await writeRule(storage, second, `Name the branch after work ${change}.`);
+      await checkAgentMemoryAgainstCanon(context(storage), storage);
+      // Two rules in force that read, and the last text of the one that does not.
+      expect((await kept()).map((keys) => keys.length)).toEqual([3]);
+    }
+    expect([...(await unsettled(storage)).values()]).toEqual(["rules_unreadable"]);
+    await writeRule(storage, unread, text);
+    governed.mockClear();
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    expect(governed).not.toHaveBeenCalled();
+    expect([...(await unsettled(storage)).values()]).toEqual([]);
+  }, 60_000);
+
   it("asks the newest entry first, and a dormant one last", async () => {
     const storage = await project();
     const at = (hour: number) => `2026-12-01T0${hour}:00:00.000Z`;
@@ -728,7 +756,10 @@ describe("the record of checks against canon", () => {
 
   it("reads its own record, and a malformed or newer one as unreadable", async () => {
     const { schemaVersion: _version, ...state } = current;
+    // One written before the last read keys were kept still reads.
     expect(await recorded(current)).toEqual(state);
+    const rules = { ...current.rules, lastRead: { rule_a: "r" } };
+    expect(await recorded({ ...current, rules })).toEqual({ ...state, rules });
     for (const wrong of [
       { schemaVersion: 4 },
       { judged: { a: { with: "missing" } } },
@@ -737,6 +768,7 @@ describe("the record of checks against canon", () => {
       { sets: { s: "r" } },
       { failed: { a: { attempts: 1.5, retryAt: "2026-12-01T12:00:00.000Z" } } },
       { rules: { digest: "d", keys: ["r"], gap: "other" } },
+      { rules: { digest: "d", keys: ["r"], gap: null, lastRead: { rule_a: 1 } } },
     ])
       expect(await recorded({ ...current, ...wrong })).toMatchObject({ unreadable: true });
   });
