@@ -77,6 +77,16 @@ describe("an owner rule changed without the owner's words (pli_96f6034c)", () =>
     expect((await gate(resolve(root, "docs/other"), session)).code).toBe(GATE_HELD_EXIT);
   });
 
+  it("holds it in a commit that reads its own paths literally (pli_a46381fb)", async () => {
+    const root = await deletedRule();
+    const held = await gate(root, {
+      CLAUDE_CODE_SESSION_ID: "session-1",
+      GIT_LITERAL_PATHSPECS: "1",
+    });
+    expect(held.code).toBe(GATE_HELD_EXIT);
+    expect(held.stderr).toContain(`changes owner rule ${ruleId} without the owner's words`);
+  });
+
   it("holds a rule moved out of its folder as a deletion", async () => {
     const root = await deletedRule();
     execFileSync("git", ["-C", root, "reset", "-q", "--", path]);

@@ -63,6 +63,21 @@ describe("what a commit has staged (pli_a46381fb)", () => {
     ]);
   });
 
+  it.each(["LITERAL", "GLOB", "NOGLOB", "ICASE"])(
+    "lists a folder by its exact name when the commit runs with GIT_%s_PATHSPECS",
+    async (mode) => {
+      const { root, git } = await repository();
+      await mkdir(join(root, "DOCS*"));
+      await writeFile(join(root, "DOCS*/new.md"), "new\n");
+      git("rm", "-q", "docs/gone.md");
+      git("add", "-A");
+      const environment = { ...process.env, [`GIT_${mode}_PATHSPECS`]: "1" };
+      expect(await readStagedChanges(root, environment, "docs")).toEqual([
+        { status: "D", path: "docs/gone.md" },
+      ]);
+    },
+  );
+
   it("names nothing where nothing is staged, and throws where Git cannot say", async () => {
     const { root } = await repository();
     expect(await readStagedChanges(root, process.env)).toEqual([]);

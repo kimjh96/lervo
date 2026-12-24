@@ -8,6 +8,17 @@ import { execFile } from "@lervo/bounded-process";
 const execute = promisify(execFile);
 const STAGED_CHANGES_MAX_BUFFER = 8 * 1024 * 1024;
 
+/**
+ * How a Git command reads its pathspecs. A commit hands its own reading to its hooks, and it is
+ * about the paths the commit was given, never about the folder a check lists.
+ */
+const PATHSPEC_MODE_VARIABLES = [
+  "GIT_LITERAL_PATHSPECS",
+  "GIT_GLOB_PATHSPECS",
+  "GIT_NOGLOB_PATHSPECS",
+  "GIT_ICASE_PATHSPECS",
+];
+
 export interface StagedChange {
   /** Git's one-letter status: `A` added, `M` changed, `D` deleted, `T` type changed, `U` unmerged. */
   readonly status: string;
@@ -25,6 +36,8 @@ export async function readStagedChanges(
   environment: NodeJS.ProcessEnv,
   folder?: string,
 ): Promise<StagedChange[]> {
+  const ownPathspecs = { ...environment };
+  for (const variable of PATHSPEC_MODE_VARIABLES) delete ownPathspecs[variable];
   const { stdout } = await execute(
     "git",
     [
@@ -33,7 +46,7 @@ export async function readStagedChanges(
       "--no-relative",
       ...(folder === undefined ? [] : ["--", `:(top,literal)${folder}`]),
     ],
-    { env: environment, maxBuffer: STAGED_CHANGES_MAX_BUFFER },
+    { env: ownPathspecs, maxBuffer: STAGED_CHANGES_MAX_BUFFER },
   );
   const fields = stdout.split("\0");
   const changes: StagedChange[] = [];
