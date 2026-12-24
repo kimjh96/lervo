@@ -217,7 +217,8 @@ export interface KnowledgeFileOperation {
   path: string;
   action: KnowledgeOperationAction;
   ownership: "lervo_generated" | "managed_blocks" | "user";
-  mediaType: "text/markdown" | "application/yaml" | "application/json" | "text/javascript";
+  mediaType:
+    "text/markdown" | "text/plain" | "application/yaml" | "application/json" | "text/javascript";
   content?: string;
   expectedCurrentHash?: string;
   desiredHash: string;

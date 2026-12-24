@@ -1,5 +1,3 @@
-import { convergenceManagedKnowledgeRoots } from "./managed-knowledge-scope.js";
-
 import {
   registerAgent,
   listAgents,
@@ -29,6 +27,10 @@ import {
   type ConvergenceDelegation,
   type ConvergenceWorkerRole,
 } from "./delegation.js";
+import {
+  convergenceResponsibilityPaths,
+  type ConvergenceWriteScope,
+} from "./convergence-write-scope.js";
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import { failConvergenceAssignment, retryConvergenceAssignment } from "./assignment-failure.js";
 import { recordConvergenceWorkforceEvent } from "./workforce-event.js";
@@ -53,12 +55,7 @@ export async function withConvergenceAssignment(input: {
   role: ConvergenceWorkerRole;
   state: KnowledgeConvergenceInput;
   paths: string[];
-  /**
-   * ADR-0561: a writer applying an independently reviewed exact plan acts within the parent's
-   * responsibility, because the reviewed plan carries its own exact path set. Every other writer
-   * stays inside the delegation's roots.
-   */
-  writeScope?: "delegation_roots" | "reviewed_plan";
+  writeScope?: ConvergenceWriteScope;
   assertLease: () => void;
   run(authority: ConvergenceAssignmentAuthority): Promise<KnowledgeConvergenceStageResult>;
 }): Promise<KnowledgeConvergenceStageResult> {
@@ -81,24 +78,13 @@ export async function withConvergenceAssignment(input: {
   let roleName = convergenceAgentName(input.role, input.state.baseline.delegationHash!);
   const agents = await listAgents(root);
   const parent = agents.find((candidate) => candidate.agentId === delegation.parentAgentId)!;
-  const reviewedPlanWriter = input.role === "writer" && input.writeScope === "reviewed_plan";
-  const responsibilityPaths =
-    (input.role === "writer" || input.role === "integrator") && !reviewedPlanWriter
-      ? [
-          ...new Set([
-            ...delegation.canonicalRoots,
-            ...delegation.normalizationRoots,
-            ...convergenceManagedKnowledgeRoots,
-          ]),
-        ].sort()
-      : parent.responsibilityPaths;
-  if (
-    (input.role === "generator" || input.role === "reviewer" || reviewedPlanWriter) &&
-    !input.paths.every((path) =>
-      responsibilityPaths.some((scope) => repositoryPathWithinScope(path, scope)),
-    )
-  )
-    throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
+  const responsibilityPaths = convergenceResponsibilityPaths({
+    role: input.role,
+    writeScope: input.writeScope ?? "delegation_roots",
+    delegation,
+    parent,
+    paths: input.paths,
+  });
   let agent = agents.find(
     (candidate) =>
       candidate.status === "active" &&
