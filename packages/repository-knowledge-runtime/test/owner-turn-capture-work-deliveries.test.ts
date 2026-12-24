@@ -15,13 +15,17 @@ import { recordKnowledgeDelivery } from "../src/knowledge-store.js";
 import { readOwnerRuleDayReport } from "../src/owner-rule-day-report.js";
 import { runOwnerTurnCaptureWork } from "../src/owner-turn-capture-work.js";
 
+// Fixed, since the day's report waits for the pair window after midnight UTC to pass.
+const now = new Date("2026-12-06T12:00:00.000Z");
 const roots: string[] = [];
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now });
   const state = await mkdtemp(resolve(tmpdir(), "lervo-day-deliveries-state-"));
   roots.push(state);
   vi.stubEnv("LERVO_USER_STATE_DIRECTORY", state);
 });
 afterAll(async () => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   await Promise.all(roots.map((root) => rm(root, { recursive: true, force: true })));
 });
@@ -30,7 +34,7 @@ it("reports the deliveries the knowledge store recorded the day before", async (
   const root = await mkdtemp(resolve(tmpdir(), "lervo-day-deliveries-"));
   roots.push(root);
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_day_deliveries1" }));
-  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   const manifest = await loadProjectManifest(root);
   const directory = knowledgeStoreDirectory(manifest.projectId);
   await mkdir(resolve(directory, "cas"), { recursive: true });
