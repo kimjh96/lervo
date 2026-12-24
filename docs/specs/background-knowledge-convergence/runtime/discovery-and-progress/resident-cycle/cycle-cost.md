@@ -30,6 +30,8 @@ An absent `freshnessPreparation` does not say that the cycle had no preparation 
 
 `{}` means no call was put off. A stage that is absent asked for no call that was put off; it does not say that the stage had nothing due, because a step can stop before it asks. The counts carry no rule, turn or repository text. A line written by a build without this field has no `deferredCalls`, and its reasons are unknown.
 
+`packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts` reports each put-off call where every governed owner-turn call passes, and `packages/repository-knowledge-runtime/src/owner-turn-capture-work.ts` counts them for the cycle. The tests are `packages/repository-knowledge-runtime/test/governed-placement-call.test.ts`, `packages/repository-knowledge-runtime/test/owner-turn-capture-work.test.ts`, and, for a cited rule's judgment that meets a spent call, `packages/repository-knowledge-runtime/test/instruction-capture-cited-review.test.ts`.
+
 ## Scopes
 
 Scope names are fixed labels in code, joined by `/` and nested at most four deep:
