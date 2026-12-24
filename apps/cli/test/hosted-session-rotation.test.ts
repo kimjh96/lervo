@@ -11,7 +11,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { readHeldEffects } from "../src/held-effect-debt.js";
 import { providerSessionDigest } from "../src/hosted-session-events.js";
-import { planSessionLaunch, rotatedSessionId } from "../src/hosted-session-rotation.js";
+import { planSessionLaunch } from "../src/hosted-session-rotation.js";
+import type { HostedTranscriptRemoval } from "../src/hosted-transcript-removals.js";
 
 const roots: string[] = [];
 
@@ -44,86 +45,173 @@ async function repository(): Promise<string> {
 
 const workingDirectory = "/worktree";
 
+type Launch = Parameters<typeof planSessionLaunch>[0];
+
+/** The plan of a launch of `sessionId`, resting unless `launch` says otherwise. */
+async function plan(
+  adapter: HostedSessionAdapter,
+  sessionId: string,
+  launch: Partial<Omit<Launch, "session" | "adapter">> & { readonly continues?: string } = {},
+) {
+  const { continues, ...rest } = launch;
+  return planSessionLaunch({
+    adapter,
+    session: { sessionId, workingDirectory, continues, workspaceId: "wsp_a", agentId: "agt_a" },
+    runs: false,
+    carried: true,
+    repositoryRoot: rest.repositoryRoot ?? (await repository()),
+    noteRemoval: async () => undefined,
+    ...rest,
+  });
+}
+
+/** Keeps every step a removal noted. */
+function journal(refuses?: string) {
+  const notes: (HostedTranscriptRemoval & { readonly step: string })[] = [];
+  const noteRemoval: Launch["noteRemoval"] = async (step, removal) => {
+    if (step === refuses) throw new Error("disk full");
+    notes.push({ step, ...removal });
+  };
+  return { notes, noteRemoval };
+}
+
+const old = "0b5c3f0e-2a8d-4c1e-9f1a-5d7e3b2c1a00";
+
 describe("the session a rotation starts (ADR-0821)", () => {
-  it("follows from the session it continues alone, as a UUID", () => {
-    const first = rotatedSessionId("0b5c3f0e-2a8d-4c1e-9f1a-5d7e3b2c1a00");
-    expect(rotatedSessionId("0b5c3f0e-2a8d-4c1e-9f1a-5d7e3b2c1a00")).toBe(first);
-    expect(rotatedSessionId("0b5c3f0e-2a8d-4c1e-9f1a-5d7e3b2c1a01")).not.toBe(first);
-    expect(rotatedSessionId(first)).not.toBe(first);
-    expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  it("follows from the session it continues alone, as a UUID", async () => {
+    const other = "0b5c3f0e-2a8d-4c1e-9f1a-5d7e3b2c1a01";
+    const { adapter } = provider(
+      new Map([
+        [old, HOSTED_TRANSCRIPT_BOUND_BYTES],
+        [other, HOSTED_TRANSCRIPT_BOUND_BYTES],
+      ]),
+    );
+    const { sessionId } = await plan(adapter, old);
+    expect((await plan(adapter, old)).sessionId).toBe(sessionId);
+    expect((await plan(adapter, other)).sessionId).not.toBe(sessionId);
+    expect(sessionId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+  });
+
+  it("passes over an ID the provider holds a record under and leaves that record", async () => {
+    // Claude Code refuses `--session-id` for a session it holds, and resuming that record would
+    // bring back another conversation's context (pli_4e58c4bb).
+    const records = new Map([[old, HOSTED_TRANSCRIPT_BOUND_BYTES]]);
+    const { adapter, removed } = provider(records);
+    const first = (await plan(adapter, old)).sessionId;
+    records.set(first, 0);
+    const second = await plan(adapter, old);
+    expect(second).toMatchObject({ continuation: "rotate", continues: old });
+    expect([old, first]).not.toContain(second.sessionId);
+    // Every launch passes over the same IDs, however many are held.
+    expect((await plan(adapter, old)).sessionId).toBe(second.sessionId);
+    records.set(second.sessionId, 10);
+    expect([old, first, second.sessionId]).not.toContain((await plan(adapter, old)).sessionId);
+    expect(removed).toEqual([]);
+    expect(records.get(first)).toBe(0);
+  });
+
+  it("starts the next session under its derived ID where the provider keeps no records", async () => {
+    const { adapter } = provider(new Map([[old, HOSTED_TRANSCRIPT_BOUND_BYTES]]));
+    const { sessionId } = await plan(adapter, old);
+    const without = { provider: "codex", capabilities: { resume: false } };
+    expect(await plan(without as unknown as HostedSessionAdapter, old)).toEqual({
+      continuation: null,
+      sessionId,
+      continues: undefined,
+    });
   });
 });
 
 describe("a launch past the transcript bound (ADR-0821)", () => {
   it("rotates a resting session at the bound and continues it", async () => {
-    const repositoryRoot = await repository();
     const { adapter, removed } = provider(new Map([["old", HOSTED_TRANSCRIPT_BOUND_BYTES]]));
-    const plan = await planSessionLaunch({
-      adapter,
-      session: { sessionId: "old", workingDirectory, continues: undefined },
-      runs: false,
-      carried: true,
-      repositoryRoot,
-    });
-    expect(plan).toEqual({ continuation: "rotate", continues: "old" });
+    expect(await plan(adapter, "old")).toMatchObject({ continuation: "rotate", continues: "old" });
     expect(removed).toEqual([]);
   });
 
   it("resumes a resting session at the bound when its launcher does not carry the conversation", async () => {
     // A session host from before ADR-0821 keeps no conversation across a change of session ID,
     // so a new session would leave the old one's conversation behind and later remove its record.
-    const repositoryRoot = await repository();
     const { adapter, removed } = provider(new Map([["old", HOSTED_TRANSCRIPT_BOUND_BYTES]]));
-    const plan = await planSessionLaunch({
-      adapter,
-      session: { sessionId: "old", workingDirectory, continues: undefined },
-      runs: false,
-      carried: false,
-      repositoryRoot,
+    expect(await plan(adapter, "old", { carried: false })).toEqual({
+      continuation: "resume",
+      sessionId: "old",
+      continues: undefined,
     });
-    expect(plan).toEqual({ continuation: "resume", continues: undefined });
     expect(removed).toEqual([]);
   });
 
   it("keeps what a session continues while it runs or has not run yet", async () => {
-    const repositoryRoot = await repository();
     const { adapter, removed } = provider(new Map([["old", HOSTED_TRANSCRIPT_BOUND_BYTES]]));
-    const running = await planSessionLaunch({
-      adapter,
-      session: { sessionId: "new", workingDirectory, continues: "old" },
-      runs: true,
-      carried: true,
-      repositoryRoot,
+    const kept = { sessionId: "new", continues: "old" };
+    expect(await plan(adapter, "new", { continues: "old", runs: true })).toEqual({
+      continuation: "resume",
+      ...kept,
     });
-    expect(running).toEqual({ continuation: "resume", continues: "old" });
-    const unrun = await planSessionLaunch({
-      adapter,
-      session: { sessionId: "new", workingDirectory, continues: "old" },
-      runs: false,
-      carried: true,
-      repositoryRoot,
+    expect(await plan(adapter, "new", { continues: "old" })).toEqual({
+      continuation: "start",
+      ...kept,
     });
-    expect(unrun).toEqual({ continuation: "start", continues: "old" });
     expect(removed).toEqual([]);
   });
 
   it("removes the continued record once the new session rested with a record of its own", async () => {
-    const repositoryRoot = await repository();
     const records = new Map([
       ["old", HOSTED_TRANSCRIPT_BOUND_BYTES],
       ["new", 10],
     ]);
     const { adapter, removed } = provider(records);
-    const plan = await planSessionLaunch({
-      adapter,
-      session: { sessionId: "new", workingDirectory, continues: "old" },
-      runs: false,
-      carried: true,
-      repositoryRoot,
+    const { notes, noteRemoval } = journal();
+    expect(await plan(adapter, "new", { continues: "old", noteRemoval })).toEqual({
+      continuation: "resume",
+      sessionId: "new",
+      continues: undefined,
     });
-    expect(plan).toEqual({ continuation: "resume", continues: undefined });
     expect(removed).toEqual(["old"]);
     expect([...records.keys()]).toEqual(["new"]);
+    const removal = {
+      workspaceId: "wsp_a",
+      agentId: "agt_a",
+      provider: "claude",
+      sessionId: "old",
+      continuedBy: "new",
+      reason: "continued_session_rested",
+      bytes: HOSTED_TRANSCRIPT_BOUND_BYTES,
+    };
+    expect(notes).toEqual([
+      { step: "started", ...removal },
+      { step: "removed", ...removal },
+    ]);
+  });
+
+  it("notes nothing for a continued record the provider no longer holds", async () => {
+    const { adapter } = provider(new Map([["new", 10]]));
+    const { notes, noteRemoval } = journal();
+    expect(await plan(adapter, "new", { continues: "old", noteRemoval })).toMatchObject({
+      continuation: "resume",
+      continues: undefined,
+    });
+    expect(notes).toEqual([]);
+  });
+
+  it("removes nothing it could not note first, and holds the removal as debt", async () => {
+    const repositoryRoot = await repository();
+    const { adapter, removed } = provider(
+      new Map([
+        ["old", HOSTED_TRANSCRIPT_BOUND_BYTES],
+        ["new", 10],
+      ]),
+    );
+    const { noteRemoval } = journal("started");
+    expect(await plan(adapter, "new", { continues: "old", noteRemoval, repositoryRoot })).toEqual({
+      continuation: "resume",
+      sessionId: "new",
+      continues: "old",
+    });
+    expect(removed).toEqual([]);
+    expect(await readHeldEffects(repositoryRoot)).toMatchObject([{ reasonCode: "removal_failed" }]);
   });
 
   it("holds a failed removal as Lervo debt, resumes instead of rotating, and clears it once removed", async () => {
@@ -134,15 +222,13 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
     ]);
     const failing = new Set(["old"]);
     const { adapter } = provider(records, failing);
-    const session = { sessionId: "new", workingDirectory, continues: "old" };
-    const held = await planSessionLaunch({
-      adapter,
-      session,
-      runs: false,
-      carried: true,
-      repositoryRoot,
+    const { notes, noteRemoval } = journal();
+    const launch = { continues: "old", repositoryRoot, noteRemoval };
+    expect(await plan(adapter, "new", launch)).toEqual({
+      continuation: "resume",
+      sessionId: "new",
+      continues: "old",
     });
-    expect(held).toEqual({ continuation: "resume", continues: "old" });
     expect(await readHeldEffects(repositoryRoot)).toMatchObject([
       {
         effect: "provider_transcript_removal",
@@ -153,14 +239,11 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
     ]);
 
     failing.clear();
-    const rotated = await planSessionLaunch({
-      adapter,
-      session,
-      runs: false,
-      carried: true,
-      repositoryRoot,
+    expect(await plan(adapter, "new", launch)).toMatchObject({
+      continuation: "rotate",
+      continues: "new",
     });
-    expect(rotated).toEqual({ continuation: "rotate", continues: "new" });
     expect(await readHeldEffects(repositoryRoot)).toEqual([]);
+    expect(notes.map((note) => note.step)).toEqual(["started", "failed", "started", "removed"]);
   });
 });

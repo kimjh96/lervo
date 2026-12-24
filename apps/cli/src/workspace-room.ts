@@ -12,7 +12,11 @@ import {
 } from "./hosted-launch-records.js";
 import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
-import { planSessionLaunch, rotatedSessionId } from "./hosted-session-rotation.js";
+import { planSessionLaunch } from "./hosted-session-rotation.js";
+import {
+  hostedTranscriptRemovalsPath,
+  transcriptRemovalJournal,
+} from "./hosted-transcript-removals.js";
 import {
   hostedSessionHooks,
   settingsFileDigest,
@@ -231,16 +235,22 @@ async function continueSession(
     starting === null
       ? await planSessionLaunch({
           adapter,
-          session: { sessionId: own.sessionId, workingDirectory, continues: own.continues },
+          session: {
+            sessionId: own.sessionId,
+            workingDirectory,
+            continues: own.continues,
+            workspaceId: own.workspaceId,
+            agentId,
+          },
           runs,
           carried: arguments_.carriesContinues === true,
           repositoryRoot,
+          noteRemoval: transcriptRemovalJournal(hostedTranscriptRemovalsPath(), () => new Date()),
         })
-      : { continuation: "start" as const, continues: own.continues };
+      : { continuation: "start" as const, sessionId: own.sessionId, continues: own.continues };
   const resume = plan.continuation === "resume";
   const rotates = plan.continuation === "rotate";
-  const keeps = resume || plan.continuation === "start";
-  const sessionId = keeps ? own.sessionId : rotatedSessionId(own.sessionId);
+  const { sessionId } = plan;
   const start = resume
     ? ({ kind: "resume" } as const)
     : ({ kind: "new", instruction: instructionArgument(arguments_) } as const);
