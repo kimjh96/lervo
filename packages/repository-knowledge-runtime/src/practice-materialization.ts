@@ -89,12 +89,11 @@ function reviewedPracticeTarget(
   return current;
 }
 
-/** Exact review, current catalog and target preimage precede every delegated repository effect. */
-export async function materializePractice(
+/** The current delegation, once it covers the skill folder; otherwise it asks for that scope. */
+async function practiceWriteDelegation(
   context: InstructionCaptureContext,
-  state: PracticeState,
   candidate: PracticeCandidate,
-): Promise<void> {
+) {
   const root = context.storage.paths.repositoryRoot;
   const loaded = await loadConvergenceDelegation(root);
   const delegation = await assertConvergenceDelegation({
@@ -109,6 +108,17 @@ export async function materializePractice(
     await requestPracticeWriteScope(context);
     throw new Error("publication_authority_missing");
   }
+  return delegation;
+}
+
+/** Exact review, current catalog and target preimage precede every delegated repository effect. */
+export async function materializePractice(
+  context: InstructionCaptureContext,
+  state: PracticeState,
+  candidate: PracticeCandidate,
+): Promise<void> {
+  const root = context.storage.paths.repositoryRoot;
+  const delegation = await practiceWriteDelegation(context, candidate);
   const grant = await knowledgeOutputCommitGrant(root, context.now().getTime());
   if (!grant.allowed) return;
   if (
