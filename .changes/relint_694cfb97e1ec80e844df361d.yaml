@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_694cfb97e1ec80e844df361d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A session start now stays within the provider's own limit: it leaves out whole sections by name instead of losing its end, and the fixed room guidance moves into the session's system prompt."
