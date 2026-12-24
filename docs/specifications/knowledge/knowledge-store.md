@@ -44,7 +44,7 @@ Every writer of Lervo knowledge asks `knowledgeOwnerWriteRoute` where to write b
 
 Under `store` authority, canonicalization and normalization keep running, but Lervo never writes the checkout. Each checkout that runs convergence has a convergence view: a linked worktree at `.lervo/state/knowledge/store-view/tree`, registered in `view.json` beside it.
 
-- **Base.** The view's HEAD is a base commit built from plumbing on the checkout's committed HEAD, or on the base branch while the checkout is on another branch or a detached HEAD ([ADR-0610](../../decisions/knowledge/maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md)):
+- **Base.** The view's HEAD is a base commit built from plumbing on the checkout's committed HEAD, or on the base branch while the checkout is on another branch or a detached HEAD ([ADR-0610](../../decisions/knowledge/maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md)). While the default branch has no Lervo setup, the base branch is the one the store was moved from; when neither holds it, the view stops with `knowledge_store_view_setup_uncommitted` ([ADR-0942](../../decisions/knowledge/maintenance/cycle-observation/0942-start-upkeep-from-the-branch-that-holds-the-setup.md)). The base holds:
   - every store item that is a repository file, written at its former path;
   - every owner rule that is not retired or superseded;
   - every document proposal still pending against those committed bytes;

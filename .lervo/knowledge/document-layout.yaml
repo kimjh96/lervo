@@ -64,7 +64,7 @@ routes:
   - id: knowledge.maintenance.cycle-observation
     path: knowledge/maintenance/cycle-observation
     priority: 98
-    description: "How a resident cycle reads the repository: how its change fence and source captures run Git and read files, and what they may hold up while they run."
+    description: "How a resident cycle reads the repository: how its change fence and source captures run Git and read files, what they may hold up while they run, and which branch its view starts from."
   - id: knowledge.maintenance.wakes
     path: knowledge/maintenance/wakes
     priority: 98
