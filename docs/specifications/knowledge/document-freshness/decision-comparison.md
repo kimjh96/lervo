@@ -26,7 +26,7 @@ Before a lane asks anything, the step asks again each answered pair whose older 
 
 A request ends when its decision is merged, its checkout or its object is gone, or it is 30 days old. When Git cannot run, the request stays.
 
-`packages/repository-knowledge/src/decision-comparison-store.ts` reads and writes the private state, and `packages/repository-knowledge/src/decision-comparison-rows.ts` says what each row holds. `packages/repository-knowledge/src/decision-comparison-database.ts` owns its file, `.lervo/state/decision-comparisons.sqlite`, and notes when it had to start an unusable one again. One process at a time replaces such a file, under a lock on `decision-comparisons.sqlite.restart-lock` beside it; a process that waited keeps the file another one just started.
+`packages/repository-knowledge/src/decision-comparison-store.ts` reads and writes the private state, and `packages/repository-knowledge/src/decision-comparison-rows.ts` says what each row holds. `packages/repository-knowledge/src/decision-comparison-database.ts` owns its file, `.lervo/state/decision-comparisons.sqlite`, and notes when it had to start an unusable one again. One process at a time replaces such a file, under a lock on `decision-comparisons.sqlite.restart-lock` beside it; a process that waited keeps the file another one just started. The next file is complete, with the restart noted in it, before it takes the unusable file's place, so a process that stops midway loses no notice.
 
 ## Where the agent sees it
 
