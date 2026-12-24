@@ -54,6 +54,9 @@ const FAST_READING = [6, 60, 1.5, "Done."];
 const FAST_PX = 2400;
 /** The most of the view's top that shows no row there, in px: the room over the first row, 86. */
 const ROOM_MOST = 100;
+/** The pages of the full window the end is reached from by key, and the agents that join it. */
+const KEY_PAGES = 6;
+const KEY_JOINING = 2;
 /** How long the view is followed as it goes there from the history's first row, in ms. */
 const JUMP_MS = 1000;
 
@@ -206,6 +209,42 @@ const goesFar = (settle) => [
   },
 ];
 
+/** The keys that go to the end of what scrolls; Playwright names the command key of either system. */
+const END_KEYS = ["End", "ControlOrMeta+ArrowDown"];
+
+/**
+ * Agents join while the reader is far up, and the measured rows below then name their speaker. Left
+ * to WebKit, the key's own scroll ended at the first of them the list corrected (pli_a3a0f8c9).
+ */
+const goesToEndByKey = (settle) =>
+  END_KEYS.map((key) => [
+    `${key} pressed far up a full window that other agents joined goes to the live end`,
+    async (page) => {
+      await page.evaluate((shown) => globalThis.__mainArea.show(shown, "light"), SHOWN_FIRST);
+      await settle(page);
+      await page.locator('[role="log"]').hover();
+      await page.evaluate(
+        (history) => globalThis.__mainArea.readBack(...history),
+        [KEY_PAGES, 0, KEY_PAGES],
+      );
+      await settle(page);
+      await measured(page);
+      const { reached } = await wheelsUntil(page, () => standsAtStart(page), FAR_WHEEL_PX);
+      assert.ok(reached, "the reader stopped before the start of the history");
+      await page.evaluate((agents) => globalThis.__mainArea.joinPages(agents), KEY_JOINING);
+      await settle(page);
+      await measured(page);
+      await page.locator('[role="log"]').focus();
+      await page.keyboard.press(key);
+      await page.waitForTimeout(JUMP_MS);
+      const fromEnd = await page.evaluate(() => {
+        const view = document.querySelector('[role="log"]');
+        return view.scrollHeight - view.clientHeight - view.scrollTop;
+      });
+      assert.ok(fromEnd <= BACK_TOLERANCE, `the view rests ${fromEnd} px above the live end`);
+    },
+  ]);
+
 /** The reading checks, each reading in each font; `settle` waits for the page to rest. */
 export function readingChecks(settle) {
   const readings = Object.entries(READINGS).flatMap(
@@ -255,5 +294,11 @@ export function readingChecks(settle) {
         },
       ]),
   );
-  return [...readings, landsAtRest(settle), readsToStart(settle), goesFar(settle)];
+  return [
+    ...readings,
+    landsAtRest(settle),
+    readsToStart(settle),
+    goesFar(settle),
+    ...goesToEndByKey(settle),
+  ];
 }

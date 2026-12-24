@@ -246,7 +246,7 @@ export function Conversation(props: {
     () => queuedReplies(window.items, queuedSince),
     [window.items, queuedSince],
   );
-  const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
+  const jump = useJumpToLatest(scroller, props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
     if (index !== -1) virtualizer.scrollToIndex(index, { align: "center" });

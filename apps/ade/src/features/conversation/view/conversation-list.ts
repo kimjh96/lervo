@@ -79,7 +79,7 @@ export function useConversationList<W extends ShownWindow>(input: {
    */
   onLiveEnd: (live: boolean) => void;
 }): {
-  /** The items the list shows, from its window's first whole turn, and how many come before. */
+  /** The items the list shows, from its window's first settled row, and how many come before. */
   shown: readonly ConversationItem[];
   behind: number;
   /** Whether the first of them is the conversation's first. */

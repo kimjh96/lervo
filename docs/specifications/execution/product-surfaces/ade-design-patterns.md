@@ -85,7 +85,7 @@ Every wait in Lervo follows one system, so the person always reads a wait the sa
 ### Keyboard
 
 - **Every action has a keyboard path.** Shortcuts use the platform's command modifier, and `Kbd` shows them beside the action they run.
-- **Shortcuts.** `⌘N` opens new work. Enter sends from an input card, and Shift+Enter adds a line. Escape in the reply card stops the agent's turn while it works. Input-method composition never sends or stops.
+- **Shortcuts.** `⌘N` opens new work. Enter sends from an input card, and Shift+Enter adds a line. Escape in the reply card stops the agent's turn while it works. Input-method composition never sends or stops. End and `⌘↓` in a conversation go to its latest message, as "Jump to latest" does (`apps/ade/src/features/conversation/view/jump-to-latest.ts`).
 - **Focus order** follows the visual order: the workspace list, the header, the content, then the input card.
 - **Focus on open.** The start screen focuses its instruction when it opens and on each "New work". A dialog takes the focus as it opens, on the field its form names or else its first field. A menu keeps the focus and names its chosen item as its active descendant. An overlay returns focus to the control that opened it when it closes, without scrolling to it; a dialog that a menu opened returns it to the menu's control (`packages/ui/src/focus/focus-return.ts`).
 - **Folding.** A row that holds a folded list, such as a conversation with sub-conversations, unfolds with the right arrow and folds with the left arrow, as a macOS sidebar does; Enter opens it.
