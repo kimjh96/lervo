@@ -310,7 +310,7 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(err).toContain("docs/architecture/system.md:3");
     const listings = (await readFile(resolve(folder, "calls"), "utf8"))
       .split("\n")
-      .filter((call) => / diff /u.test(call));
+      .filter((call) => /(?:^| )diff .*--cached/u.test(call));
     expect(listings).toHaveLength(2);
     expect(listings.filter((call) => call.includes("docs/instructions/generated"))).toHaveLength(1);
   });

@@ -15,7 +15,7 @@ import { parseArgs } from "node:util";
 
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
 import { requestDecisionComparisons } from "./decision-comparison-checkout.js";
-import { freshnessNoticeAtCommit } from "./knowledge-freshness-gate.js";
+import { freshnessNoticeAtCommit, type CommitPathScope } from "./knowledge-freshness-gate.js";
 import { gateMarkerReplayNotice } from "./knowledge-gate-marker-replay.js";
 import { keptCheckNotice } from "./knowledge-unrecorded-check.js";
 import { checkKnowledgeAction, recordFailedOpenCheck } from "./knowledge-gate-check.js";
@@ -107,12 +107,15 @@ export async function runKnowledgeGate(
   const checkDocuments = async (): Promise<void> => {
     if (action !== "commit" || documentsChecked) return;
     documentsChecked = true;
+    // Both checks read the one list; each keeps its own limit on the wait.
+    const listPaths = async (_root: string, _scope: CommitPathScope, timeoutMs: number) =>
+      stagedPathsWithin(staged!, timeoutMs);
     const notice = await freshnessNoticeAtCommit({
       workingDirectory,
       now,
       until,
       roots,
-      listPaths: async (_root, _scope, timeoutMs) => stagedPathsWithin(staged!, timeoutMs),
+      listPaths,
     });
     if (notice !== null) io.stderr(`${notice}\n`);
     // ADR-0930: the commit's decision records are compared with older ones by the resident.
@@ -121,6 +124,7 @@ export async function runKnowledgeGate(
       scope: "staged",
       now,
       until,
+      listPaths,
     });
     if (unasked !== null) io.stderr(`${unasked}\n`);
   };

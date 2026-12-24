@@ -93,6 +93,12 @@ export async function requestDecisionComparisons(input: {
   now: Date;
   /** An instant on the `performance.now()` clock the caller stops at. */
   until?: number | undefined;
+  /** Lists the commit's paths; the commit gate passes the list it already reads. */
+  listPaths?: (
+    executionRoot: string,
+    scope: CommitPathScope,
+    timeoutMs: number,
+  ) => Promise<string[]>;
 }): Promise<string | null> {
   const roots = await resolveTerminalRoots(input.workingDirectory).catch(() => null);
   // Outside a Lervo repository nothing is compared.
@@ -107,7 +113,7 @@ export async function requestDecisionComparisons(input: {
     return await withinTerminalDeadline(deadline, "decision_comparison", async () => {
       const paths = decisionPaths(
         executionRoot,
-        await commitPaths(executionRoot, input.scope, left()),
+        await (input.listPaths ?? commitPaths)(executionRoot, input.scope, left()),
       );
       if (paths.length === 0) return null;
       const blobs = await decisionBlobs(executionRoot, input.scope, paths, left());
