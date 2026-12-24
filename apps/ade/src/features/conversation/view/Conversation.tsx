@@ -109,6 +109,8 @@ function ConversationRow(props: {
   measure: (node: HTMLDivElement | null) => void;
   marks: RowMarks | undefined;
   arrived: boolean;
+  /** Whether the view stands at the live end, which it keeps as an arriving row opens. */
+  live: boolean;
   room: Pick<ReturnType<typeof useTimeline>, "changes" | "speakers" | "judgments">;
   over: ReadonlySet<string>;
   history: string;
@@ -124,6 +126,7 @@ function ConversationRow(props: {
       className={styles.row}
       data-aside={props.aside || undefined}
       arrived={props.arrived}
+      opens={props.live && !props.aside}
     >
       <RowItem item={props.item} over={props.over} room={props.room} history={props.history} />
       <Presence className={styles.queued} enterOnMount={false}>
@@ -294,6 +297,7 @@ export function Conversation(props: {
                       measure={row.index < 0 ? list.measure : virtualizer.measureElement}
                       marks={rowMarks(window.items, row.index + behind, over)}
                       arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
+                      live={live}
                       room={room}
                       over={over}
                       history={history}

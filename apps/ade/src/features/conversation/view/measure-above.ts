@@ -33,7 +33,9 @@ type Heights = ReadonlyMap<Key, number>;
  * is: a new width takes every height at once, and 383 rows were measured in the frame a reader then
  * jumped down past them.
  *
- * `measured` is told of each row the list measures. `committed` is told of each commit's rows: the
+ * `measured` is told of each row the list measures, and whether the row's space still moves, as one
+ * that arrives opens it: a height on the way is not the row's, so a row that unmounts then is measured
+ * again. `committed` is told of each commit's rows: the
  * heights measured so far once the list has settled at its end, and null before, when only the rows
  * around the view mount; the rows mounted; and the first of them in the flow of the view, since only
  * rows before it are measured aside. A mounted row that the commit changed is measured
@@ -51,7 +53,7 @@ export function useMeasuredAbove(
   landedMeasured: (index: number) => boolean,
 ): {
   rangeExtractor: (range: Range) => number[];
-  measured: (index: number) => void;
+  measured: (index: number, moving: boolean) => void;
   committed: (
     heights: Heights | null,
     mounted: readonly { index: number; key: Key }[],
@@ -65,6 +67,8 @@ export function useMeasuredAbove(
   const watched = useRef(new Set<Key>());
   /** The mounted rows that a commit changed since they mounted. */
   const changed = useRef(new Set<Key>());
+  /** The mounted rows whose last height was one on the way to theirs. */
+  const opening = useRef(new Set<Key>());
   /** The rows that wait for their frame, and those whose frame has come. */
   const waiting = useRef(new Set<Key>());
   const taken = useRef(new Set<Key>());
@@ -109,8 +113,10 @@ export function useMeasuredAbove(
         return taken.current.has(key) || !(waits(index) || waiting.current.has(key));
       });
     },
-    measured: (index) => {
+    measured: (index, moving) => {
       const key = keyOf(index);
+      if (moving) opening.current.add(key);
+      else opening.current.delete(key);
       shown.current.set(key, shows(index));
       watched.current.add(key);
       taken.current.delete(key);
@@ -127,11 +133,12 @@ export function useMeasuredAbove(
         measureNow(index);
       }
       watched.current = new Set(still.map(({ key }) => key));
-      for (const key of changed.current) {
-        if (watched.current.has(key)) continue;
-        changed.current.delete(key);
-        shown.current.delete(key);
-      }
+      for (const unsettled of [changed.current, opening.current])
+        for (const key of unsettled) {
+          if (watched.current.has(key)) continue;
+          unsettled.delete(key);
+          shown.current.delete(key);
+        }
       if (heights === null) return;
       for (let index = 0; index < flowFrom; index += 1) {
         const key = keyOf(index);

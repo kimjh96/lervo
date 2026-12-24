@@ -71,8 +71,12 @@ const followArrivals = (page, everyMs, arriving = CHANGES) =>
           observer.disconnect();
           const now = new Map(
             entries
-              // A row the list let go of in this frame has no box.
-              .filter(({ boundingClientRect }) => boundingClientRect.height > 0)
+              // A row the list let go of in this frame has no box, and one it laid aside in it, far
+              // above the view, has left the rows that stand one under another.
+              .filter(
+                ({ target, boundingClientRect }) =>
+                  boundingClientRect.height > 0 && target.dataset.aside === undefined,
+              )
               .map(({ target, boundingClientRect }) => [
                 target.dataset.index,
                 boundingClientRect.top,
@@ -105,6 +109,48 @@ const followArrivals = (page, everyMs, arriving = CHANGES) =>
     [arriving, everyMs, ROWS, FOLLOWED_MS],
   );
 
+/** Where in its entrance an arriving row is held, as parts of the entrance's time. */
+const HELD_AT = [0, 0.25, 0.5, 1];
+
+/**
+ * Brings one row to the live end and holds its entrance at each of `HELD_AT`, so the machine's speed
+ * has no part in what is read. Answers, for each, how far the newest row there before has risen and
+ * how tall the arriving row stands.
+ */
+const holdArrival = (page, kind) =>
+  page.evaluate(
+    async ([arriving, rows, parts]) => {
+      const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const newest = () =>
+        [...document.querySelectorAll(rows)].reduce((last, row) =>
+          Number(row.dataset.index) > Number(last.dataset.index) ? row : last,
+        );
+      const before = newest();
+      const rested = before.getBoundingClientRect().top;
+      globalThis.__mainArea.arrive(arriving, 10_000);
+      while (newest() === before) await frame();
+      const row = newest();
+      const moves = row.getAnimations();
+      // A motion waits paused for the frame that first shows it, and one paused before is let run.
+      while (moves.some(({ startTime }) => startTime === null)) await frame();
+      for (const move of moves) move.pause();
+      const held = [];
+      for (const part of parts) {
+        for (const move of moves) move.currentTime = move.effect.getComputedTiming().endTime * part;
+        // The list follows a height in the frame that lays it out; the next one has painted it.
+        await frame();
+        await frame();
+        held.push({
+          part,
+          rose: rested - before.getBoundingClientRect().top,
+          height: row.getBoundingClientRect().height,
+        });
+      }
+      return { moves: moves.length, held };
+    },
+    [kind, ROWS, HELD_AT],
+  );
+
 /** Each check of what arrives by its name; `open` shows a conversation at rest at its end. */
 export const arrivalChecks = (theme, open) => [
   ...Object.entries(PACES).map(([pace, everyMs]) => [
@@ -115,6 +161,27 @@ export const arrivalChecks = (theme, open) => [
       const worst = down.filter(({ px }) => px > DOWN_TOLERANCE);
       assert.deepEqual(worst, [], `${theme}, ${pace}: rows came down in ${frames} frames`);
       assert.ok(rose > 200, `${theme}, ${pace}: the arrivals raised the rows ${rose} px`);
+    },
+  ]),
+  ...["tool", "reply", "message"].map((kind) => [
+    `a ${kind} that arrives at the live end opens its space as it fades in, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const { moves, held } = await holdArrival(page, kind);
+      const told = `${theme}, ${kind}: ${JSON.stringify(held)}`;
+      assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
+      const [start, , half, end] = held;
+      assert.ok(end.rose > 20, `${told}: the arrival raised the rows too little to judge`);
+      assert.ok(start.rose <= DOWN_TOLERANCE, `${told}: the rows rose before the row opened`);
+      assert.ok(
+        half.rose > DOWN_TOLERANCE && half.rose < end.rose - DOWN_TOLERANCE,
+        `${told}: the rows were not on their way halfway through`,
+      );
+      for (const { rose, height } of held)
+        assert.ok(
+          Math.abs(rose - height) <= DOWN_TOLERANCE,
+          `${told}: the rows rose by another height than the row's`,
+        );
     },
   ]),
   [

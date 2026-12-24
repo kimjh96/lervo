@@ -40,8 +40,8 @@ describe("useMeasuredAbove", () => {
 
   it("measures a mounted row once, with the commit that changed it", () => {
     const { above, texts, measureNow } = twoRows();
-    above.measured(0);
-    above.measured(1);
+    above.measured(0, false);
+    above.measured(1, false);
     above.committed(null, ROWS, 0);
     expect(measureNow).not.toHaveBeenCalled();
 
@@ -58,8 +58,8 @@ describe("useMeasuredAbove", () => {
     const heights = new Map(ROWS.map(({ key }) => [key, 26]));
     // The view stands on a third row, below both.
     const aside = () => above.rangeExtractor({ startIndex: 2, endIndex: 2, overscan: 0, count: 3 });
-    above.measured(0);
-    above.measured(1);
+    above.measured(0, false);
+    above.measured(1, false);
     above.committed(heights, ROWS, 2);
     expect(aside()).not.toContain(1);
 
@@ -73,10 +73,26 @@ describe("useMeasuredAbove", () => {
     expect(aside()).not.toContain(0);
   });
 
+  it("measures a row again that unmounted while its space still opened, and not one that settled", () => {
+    vi.stubGlobal("requestAnimationFrame", (frame: () => void) => {
+      frame();
+      return 0;
+    });
+    const { above } = twoRows(false);
+    const heights = new Map(ROWS.map(({ key }) => [key, 26]));
+    above.measured(0, true);
+    above.measured(0, false);
+    above.measured(1, true);
+    above.committed(heights, ROWS, 2);
+    above.committed(heights, [], 2);
+    const mounted = above.rangeExtractor({ startIndex: 2, endIndex: 2, overscan: 0, count: 3 });
+    expect(mounted).toEqual([1, 2]);
+  });
+
   it("lets a row whose height no longer holds wait as a jump down puts it above the view", () => {
     const { above, texts } = twoRows(false);
-    above.measured(0);
-    above.measured(1);
+    above.measured(0, false);
+    above.measured(1, false);
     above.committed(new Map(ROWS.map(({ key }) => [key, 26])), [], 0);
     texts[1] = "next, at another width";
     const mounted = above.rangeExtractor({ startIndex: 2, endIndex: 2, overscan: 0, count: 3 });
@@ -92,7 +108,7 @@ describe("useMeasuredAbove", () => {
 
   it("leaves a mounted row that was never measured to the browser", () => {
     const { above, texts, measureNow } = twoRows();
-    above.measured(0);
+    above.measured(0, false);
     texts[1] = "next, under its speaker's name";
     above.committed(null, ROWS, 0);
     expect(measureNow).not.toHaveBeenCalled();

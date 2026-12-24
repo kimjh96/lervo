@@ -1,15 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import { motion } from "@lervo/design-tokens";
-import { layersOf, moveSpace, resizeMove, spaceStep } from "../src/motion/space";
+import { layersOf, movesItsSpace, moveSpace, resizeMove, spaceStep } from "../src/motion/space";
 
 /** An element whose style and animation the test reads, without a DOM. */
 function element() {
   const style = new Map<string, string>();
   const listeners = new Map<string, () => void>();
   const animation = {
+    playState: "running",
     addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
-    cancel: () => listeners.get("cancel")?.(),
+    cancel: () => {
+      animation.playState = "idle";
+      listeners.get("cancel")?.();
+    },
   };
   const fake = {
     style: {
@@ -43,6 +47,15 @@ describe("space motion", () => {
     expect(spaceStep("content+", "content+")).toBe("none");
     expect(spaceStep("content-", "")).toBe("none");
     expect(spaceStep("", "")).toBe("none");
+  });
+
+  it("tells whether an element's space still moves", () => {
+    const row = element();
+    expect(movesItsSpace(row.element)).toBe(false);
+    moveSpace(row.element, { axis: "block", from: 0, to: 40, duration: 200, hold: false });
+    expect(movesItsSpace(row.element)).toBe(true);
+    row.animation.cancel();
+    expect(movesItsSpace(row.element)).toBe(false);
   });
 
   it("clips only the axis that moves, so a working mark's ring stays whole while a place closes", () => {

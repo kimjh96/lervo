@@ -1,4 +1,5 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
+import { movesItsSpace } from "@lervo/ui";
 import { useVirtualizer, type VirtualItem, type Virtualizer } from "@tanstack/react-virtual";
 import {
   type RefObject,
@@ -150,7 +151,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     measureElement: (element, entry, list) => {
       judgeHeight(list, element);
       const index = list.indexFromElement(element);
-      above.measured(index);
+      above.measured(index, movesItsSpace(element));
       landing.taken(shown[index]?.itemId);
       return growth.measureElement(element, entry, list);
     },

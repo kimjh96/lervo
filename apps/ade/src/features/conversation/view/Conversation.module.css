@@ -145,8 +145,13 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
-  padding-block: var(--row-room) 0;
-  box-sizing: border-box;
+}
+
+/* The room above a row is a box in it, not the row's padding: a row that opens its space opens from
+   nothing, and padding keeps its size at any height (ADE motion, "A message arrives live"). */
+.row::before {
+  content: "";
+  block-size: var(--row-room);
 }
 
 /* A row above the view that is mounted only to be measured. It ends where the rows in view start and
@@ -209,13 +214,13 @@
 
 /* A notice that goes once it is over keeps the row's room inside its line, so the room closes with
    the line (ADE motion, "Disclosure"). */
-.row[data-ends="true"][data-kind] {
-  padding-block: 0;
+.row[data-ends="true"]::before {
+  content: none;
 }
 
 /* An item that shows nothing, such as a compaction, keeps no room, wherever it follows. */
-.row[data-silent="true"][data-kind] {
-  padding-block: 0;
+.row[data-silent="true"]::before {
+  content: none;
 }
 
 /* The reply card and "Jump to latest" float over the conversation on glass (visual language,

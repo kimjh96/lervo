@@ -92,7 +92,10 @@ export function closedMargins(element: Element, axis: SpaceAxis): Margins {
 }
 
 /** Each element's latest move, which alone ends the clipping when it is cancelled. */
-const latestMove = new WeakMap<HTMLElement, Animation>();
+const latestMove = new WeakMap<Element, Animation>();
+
+/** Whether an element's space still opens, closes, or resizes, so its size now is not the one it keeps. */
+export const movesItsSpace = (element: Element): boolean => onItsWay(latestMove.get(element));
 
 /**
  * Moves an element's space from one size to another on the fade easing, so the content around it
