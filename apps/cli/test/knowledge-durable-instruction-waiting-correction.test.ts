@@ -231,6 +231,22 @@ describe.each([
     ]);
   });
 
+  it("keeps the rule the owner stated again, still in force, while its correction waited", async () => {
+    const root = await repository();
+    const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+    const corrected = await waitingCorrection(root, narrow);
+    expect(await storedRule(root, NEWER_WORDS, NARROW, LATER, "current")).toBe(narrow);
+
+    expect(await applyWaiting(root)).toMatchObject({ applied: 0, deferred: 0 });
+
+    expect(await inForce(root, narrow)).toBe(true);
+    expect(await inForce(root, corrected)).toBe(false);
+    expect(await listDurableInstructionCandidates(root)).toEqual([]);
+    expect((await stoppedNotices(root)).map((notice) => notice.reason)).toEqual([
+      expect.stringContaining("later_owner_words_kept"),
+    ]);
+  });
+
   it("does not put a waiting correction beside a newer rule its check never saw", async () => {
     const root = await repository();
     const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);

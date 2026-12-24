@@ -15,6 +15,7 @@ import {
   latestHostedLaunchOfAgent,
   markHostedWorkspaceRetired,
   readHostedLaunchRecords,
+  readContinuedSessions,
   recordHostedLaunch,
 } from "../src/hosted-launch-records.js";
 import {
@@ -208,6 +209,32 @@ describe("a session that continues another (ADR-0821)", () => {
       ["sena-long", undefined, "sena-rotated"],
       ["sena-rotated", undefined, undefined],
     ]);
+  });
+
+  it("names each continued session's successor, the one recorded last where two continue it", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-hosted-lineage-"));
+    roots.push(root);
+    const path = resolve(root, "hosted-launches.json");
+    expect(await readContinuedSessions(path)).toEqual(new Map());
+    const own = (index: number, sessionId: string, continues?: string) => ({
+      ...record(index, `wsp_${"8".repeat(24)}`),
+      sessionId,
+      agentId: "agt_mira",
+      ...(continues === undefined ? {} : { continues }),
+    });
+    await recordHostedLaunch(path, own(1, "first"));
+    await recordHostedLaunch(path, own(2, "second", "first"));
+    // The second session's later launch no longer names what it continued; the mark stays.
+    await recordHostedLaunch(path, own(3, "second"));
+    await recordHostedLaunch(path, own(4, "third", "second"));
+    expect(await readContinuedSessions(path)).toEqual(
+      new Map([
+        ["first", "second"],
+        ["second", "third"],
+      ]),
+    );
+    await recordHostedLaunch(path, own(5, "fork", "second"));
+    expect((await readContinuedSessions(path)).get("second")).toBe("fork");
   });
 
   it("never offers a continued session that an older Lervo left beside its successor", async () => {

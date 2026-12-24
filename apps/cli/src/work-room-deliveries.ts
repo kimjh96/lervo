@@ -12,6 +12,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
+import { lastWorkedWithContinued } from "./session-lineage.js";
 import { CallTexts, type CallAt } from "./work-call-made.js";
 import { WorkCallTraces, type WorkOfferOutcome } from "./work-call-traces.js";
 import { DeliverySenders, type DeliverySender } from "./work-delivery-senders.js";
@@ -182,7 +183,11 @@ export class WorkDeliveries {
       await this.traces.note({ call, outcome: "end_unjudged", sessionId: ending, ...traced });
       return null;
     }
-    const last = await lastWorked(this.ports, ledger, sessions);
+    const last = await lastWorkedWithContinued(
+      sessions,
+      context.continuedSessions ?? new Map(),
+      (sessionIds) => lastWorked(this.ports, ledger, sessionIds),
+    );
     const sessionId = last ?? sessions.at(-1) ?? null;
     // Decided before the call is said to go out: a call held here after that went unsaid (Bora, #1740).
     if (this.ports.stopUnsaved(call.agent, sessionId)) {

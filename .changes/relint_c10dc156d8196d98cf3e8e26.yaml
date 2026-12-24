@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c10dc156d8196d98cf3e8e26"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Continue the session that took over from the one that worked last, before its first turn, and note a removed session directory whose transcript was already gone."

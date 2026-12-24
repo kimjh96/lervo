@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_14380407927d6f2887ff4fab"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the newest words and time when the owner states a rule in force again, and refuse a correction of that rule from the older words."

@@ -24,8 +24,11 @@ export interface HostedTranscriptRemoval {
   readonly continuedBy: string;
   /** Why it leaves: the session that continues it has run and rested. */
   readonly reason: "continued_session_rested";
-  /** The record's size before it leaves. */
-  readonly bytes: number;
+  /**
+   * The size before it leaves of the record a resume continues; null when only what the provider
+   * keeps beside that record was left.
+   */
+  readonly bytes: number | null;
 }
 
 /**

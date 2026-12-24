@@ -46,7 +46,7 @@ Practice extraction uses a separate completed-work record under `.lervo/state/kn
 
 The first cross-check disagreement records `crossCheckDisagreement.reasonIds` on the queued turn. It is not a failed attempt, and the next cycle reassesses the turn with those reasons as `priorCrossCheckDisagreement`.
 
-A candidate carries `captureSource`, `captureId`, and the instruction-catalog digest used for assessment. An existing candidate for the same words counts as `covered`.
+A candidate carries `captureSource`, `captureId`, and the instruction-catalog digest used for assessment. An existing candidate for the same words counts as `covered`. So does a rule already in force: when the turn states it later than its source knows, the cross-check runs, and on agreement the source keeps the new words and their time ([ADR-0938](../../../decisions/knowledge/documents/capture/0938-correct-an-owner-rule-from-the-words-kept-beside-it.md), decision 10).
 
 The resident applies every stored candidate on each cycle and records each apply failure. A candidate the document layout refuses on capacity is parked under [ADR-0683](../../../decisions/knowledge/documents/capture/0683-park-an-owner-rule-the-document-layout-refuses.md). It is retried only when its layout capacity key changes, or after an hour. The layout bounds `docs/instructions/generated/` at 64 rule files, the most context delivers, rather than the 32-document limit for authored folders ([ADR-0684](../../../decisions/knowledge/documents/capture/0684-bound-the-owner-rule-folder-by-what-context-delivers.md)).
 
