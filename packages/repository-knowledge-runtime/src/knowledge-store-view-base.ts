@@ -1,5 +1,5 @@
 // What a convergence view starts from (knowledge-store.md "Convergence under store authority"):
-// the checkout's committed HEAD, with the store's knowledge written back at its former paths, every
+// the commit `knowledgeStoreViewHead` names, with the store's knowledge written back at its former paths, every
 // proposal still pending against those committed bytes applied, and the repository policy at
 // `repository` authority. Convergence there reads exactly what a repository-authority checkout
 // would hold, so every reader, lint, and suite works unchanged. Uncommitted edits in the checkout
@@ -37,7 +37,7 @@ export interface KnowledgeStoreViewBase {
   proposals: Map<string, string>;
   /** Bridge records the base rebound: no change of the view shows them, so harvest is told. */
   reboundRecords: string[];
-  /** Names the base's content, so an unchanged store and HEAD rebuild nothing. */
+  /** Names the base's content, so an unchanged store and `head` rebuild nothing. */
   digest: string;
 }
 
@@ -100,7 +100,7 @@ async function rebindInstructionBridges(
   return rebindings;
 }
 
-/** The entries a view's base sets over the checkout's `head`. */
+/** The entries a view's base sets over `head`, a commit of the checkout's repository. */
 export async function knowledgeStoreViewBase(
   checkoutRoot: string,
   storage: KnowledgeStoreStorage,

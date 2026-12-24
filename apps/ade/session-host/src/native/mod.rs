@@ -306,7 +306,7 @@ impl<D: StreamDecoder> Native<D> {
                     self.fanout.signal(|signals| signals.activity(activity))
                 }
                 Decoded::Background(tasks) => {
-                    self.known.background_changed(!tasks.is_empty());
+                    self.known.background_changed();
                     self.fanout.signal(|signals| signals.background(tasks))
                 }
                 Decoded::Reset { lost } => self.fanout.signal(|signals| signals.reopened(lost)),

@@ -10,6 +10,7 @@ import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 
 import { CONVERGENCE_DELEGATION_PATH } from "./delegation-contract.js";
 import { loadConvergenceDelegation } from "./delegation.js";
+import { knowledgeStoreViewHead } from "./document-proposal-base.js";
 import {
   knowledgeStoreViewBase,
   writeKnowledgeStoreViewBase,
@@ -89,7 +90,7 @@ export async function syncKnowledgeStoreView(
   storage: KnowledgeStoreStorage,
 ): Promise<KnowledgeStoreViewLocation> {
   const location = knowledgeStoreViewLocation(await realpath(checkoutRoot));
-  const head = await revision(location.checkoutRoot, "HEAD");
+  const head = await knowledgeStoreViewHead(location.checkoutRoot, storage);
   if (head === null) throw new Error("The checkout has no commit to build a convergence view on.");
   const base = await knowledgeStoreViewBase(location.checkoutRoot, storage, head);
   const registration = await readKnowledgeStoreViewRegistration(location);

@@ -29,6 +29,7 @@ const older =
   "# ADR-0001: Wait\n\nStatus: `accepted`\n\n## Decision\n\nA caller waits ten minutes.\n";
 const newer =
   "# ADR-0002: Limit\n\nStatus: `proposed`\n\n## Decision\n\nA caller waits one minute.\n";
+const other = "# ADR-0003: Other\n\nStatus: `proposed`\n\n## Decision\n\nA caller may cancel.\n";
 const now = new Date("2026-12-24T00:00:00.000Z");
 const environment = { PATH: process.env.PATH, HOME: process.env.HOME };
 
@@ -296,6 +297,84 @@ describe("after the store was started again (ADR-0930)", () => {
   it("says it at the first Stop too, before any push", async () => {
     const { root } = await lost("committed");
     expect(await stop(root)).toContain(RESTARTED);
+  });
+
+  it.each(["committed", "amended"] as const)(
+    "says it when the first step after the break is a commit after the record was %s",
+    async (step) => {
+      const { root, git, write } = await lost("committed");
+      if (step === "committed") await write("docs/decisions/0003-other.md", other);
+      else await write(NEWER, newer.replace("one minute", "two minutes"));
+      git("add", "-A");
+      expect(
+        await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now }),
+      ).toBeNull();
+      git("commit", "-q", "-m", "docs: next");
+      expect(requests(root).find(({ path }) => path === NEWER)?.blob).toBe(
+        git("rev-parse", `HEAD:${NEWER}`),
+      );
+      expect(await before(root, "git push origin limit")).toContain(RESTARTED);
+      const stopped = await stop(root);
+      expect(stopped).toContain(NEWER);
+      expect(stopped).toContain(RESTARTED);
+      expect(await stop(root)).toBeNull();
+    },
+  );
+
+  it("does not say it about a record first asked about after the break", async () => {
+    const { root, git } = await lost("committed");
+    git("switch", "-q", "main");
+    git("switch", "-q", "-c", "other");
+    await writeFile(resolve(root, "docs/decisions/0003-other.md"), other);
+    git("add", "-A");
+    await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now });
+    const said = await before(root, "git push origin other");
+    expect(said).toContain("0003-other.md");
+    expect(said).not.toContain(RESTARTED);
+    expect(await stop(root)).toBeNull();
+  });
+
+  it("asks again for the staged bytes of a record edited since", async () => {
+    const { root, git, write } = await lost("staged");
+    const staged = git("rev-parse", `:${NEWER}`);
+    await write(NEWER, `${newer}\nLater.\n`);
+    await before(root, "git push origin limit");
+    expect(requests(root)).toMatchObject([{ path: NEWER, blob: staged }]);
+  });
+
+  it("asks about nothing by itself while no restart happened", async () => {
+    const { root, git } = await checkout();
+    inStore(root, () => undefined);
+    git("add", "-A");
+    expect(await before(root, "git push origin main")).toBeNull();
+    expect(await stop(root)).toBeNull();
+    expect(requests(root)).toEqual([]);
+  });
+
+  it("shows what is known where Git cannot compare the checkout with the default branch", async () => {
+    const { root, git } = await lost("committed");
+    git("switch", "-q", "--orphan", "alone");
+    git("checkout", "-q", "limit", "--", "docs", ".lervo");
+    git("commit", "-q", "-m", "docs: root");
+    const unlisted = "[decision_comparison_unlisted]";
+    expect(await stop(root)).toBeNull();
+    const first = await before(root, "git push origin alone");
+    expect(first).toContain(unlisted);
+    expect(first).toContain(RESTARTED);
+    // A commit in the same place still asks, and its answer is shown.
+    git("rm", "-q", "--cached", NEWER);
+    git("commit", "-q", "-m", "docs: without");
+    git("add", NEWER);
+    expect(
+      await requestDecisionComparisons({ workingDirectory: root, scope: "staged", now }),
+    ).toBeNull();
+    expect(requests(root)).toMatchObject([{ path: NEWER }]);
+    answerDiffers(root);
+    expect(await stop(root)).toContain(`${NEWER} decides differently from ${OLDER}`);
+    const answered = await before(root, "git push origin alone");
+    expect(answered).toContain(`${NEWER} decides differently from ${OLDER}`);
+    expect(answered).toContain(unlisted);
+    expect((await command(root)).out).toContain(unlisted);
   });
 
   it("stays quiet in a checkout that has no decision record of its own", async () => {

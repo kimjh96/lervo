@@ -174,6 +174,8 @@ export async function writeKnowledgeStoreMigrationBackup(input: {
     )
   )
     return directory;
+  // A plan with no file to move still leaves a whole backup: an empty manifest.
+  await mkdir(directory, { recursive: true, mode: 0o700 });
   for (const file of input.files) {
     if (sha256(file.bytes) !== file.contentHash)
       throw new Error(`The backup of ${file.path} does not match its planned hash.`);

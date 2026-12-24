@@ -4,16 +4,11 @@ import type { HostMessage } from "@lervo/session-host-contract";
 import { failureCode, RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, useWorkspaceStore, withoutArrivals } from "../../workspaces/model";
 import { DeltaBuffer } from "./deltas";
+import { MemberLanes, type RoomMember } from "./member-lanes";
 import { PageReader } from "./page-reader";
 import type { MemberLane } from "./room";
 import { useRoomStore } from "./room-store";
-import { applyAppended, applyDelta, applyPage, emptyWindow } from "./window";
-
-/** One agent's session in the conversation. */
-export interface RoomMember {
-  readonly agentId: string;
-  readonly sessionId: string;
-}
+import { applyAppended, applyPage, emptyWindow } from "./window";
 
 /** Whether the session host reports the session running: known, and not ended. */
 function running(sessionId: string): boolean {
@@ -32,6 +27,7 @@ function running(sessionId: string): boolean {
 export class RoomMembers {
   private readonly unsubscribe: (() => void)[] = [];
   private readonly members = new Map<string, RoomMember>();
+  private readonly lanes = new MemberLanes();
   /** The sessions whose live items the lanes receive, attached while they ran. */
   private readonly live = new Set<string>();
   /** The sessions being attached or read now. */
@@ -54,7 +50,7 @@ export class RoomMembers {
     /** Runs `run` in the next frame, where streamed text reaches the lanes, as the lead's does. */
     nextFrame: (run: () => void) => void = (run) => requestAnimationFrame(run),
   ) {
-    this.deltas = new DeltaBuffer((deltas, arrived) => this.grow(deltas, arrived), nextFrame);
+    this.deltas = new DeltaBuffer((deltas, arrived) => this.lanes.grow(deltas, arrived), nextFrame);
     this.pages = new PageReader(client, pagesNameSequence, () => this.deltas.release());
     useRoomStore.setState({ leadAgentId, members: {}, unrouted: null });
     this.unsubscribe.push(
@@ -83,6 +79,7 @@ export class RoomMembers {
   close(): void {
     this.closed = true;
     for (const unsubscribe of this.unsubscribe.splice(0)) unsubscribe();
+    this.lanes.close();
     for (const sessionId of this.members.keys())
       void this.client.send({ kind: "session.detach", sessionId }).catch(() => undefined);
     useRoomStore.setState({
@@ -107,18 +104,14 @@ export class RoomMembers {
         .catch(() => undefined);
     }
     this.members.set(member.sessionId, member);
-    if (stale.length === 0 || this.closed) return;
-    const lanes = { ...useRoomStore.getState().members };
-    for (const known of stale) delete lanes[known.sessionId];
-    useRoomStore.setState({ members: lanes });
+    this.lanes.expect(member.sessionId);
+    if (stale.length > 0) this.lanes.drop(stale.map((known) => known.sessionId));
   }
 
   /** Updates the member's lane, while the member is still the session its agent is followed by. */
   private lane(member: RoomMember, update: (lane: MemberLane) => MemberLane): void {
     if (this.closed || this.members.get(member.sessionId) !== member) return;
-    const members = useRoomStore.getState().members;
-    const lane = members[member.sessionId] ?? { ...member, window: emptyWindow };
-    useRoomStore.setState({ members: { ...members, [member.sessionId]: update(lane) } });
+    this.lanes.update(member, update);
   }
 
   /** Attaches every followed session that runs now and whose items the lane does not receive. */
@@ -141,10 +134,12 @@ export class RoomMembers {
       // A running session attaches at once, even before its status report arrives.
       const attached = await this.attach(member);
       const page = await this.pages.read(sessionId, "latest");
+      this.lanes.read(sessionId);
       // A stored page comes from the index of a session that does not run.
       if (attached && page.stored !== true) this.live.add(sessionId);
       this.lane(member, (lane) => ({ ...lane, window: applyPage(emptyWindow, page, "latest") }));
     } catch (failure) {
+      this.lanes.read(sessionId);
       const code = failureCode(failure);
       // A session that never ran left no index, so nothing it said is missing.
       if (code === "session_not_found") this.lane(member, (lane) => lane);
@@ -199,32 +194,17 @@ export class RoomMembers {
     else if (message.kind === "conversation.appended") {
       this.deltas.release();
       const known = new Set(
-        useRoomStore.getState().members[member.sessionId]?.window.items.map((item) => item.itemId),
+        this.lanes.windowOf(member.sessionId)?.items.map((item) => item.itemId),
       );
       this.lane(member, (lane) => ({ ...lane, window: applyAppended(lane.window, message.items) }));
+      // What was said before the lane shows opens with it, as its history does.
+      if (!this.lanes.shows(member.sessionId)) return;
       this.arrive(
         message.items
           .filter((item) => !known.has(item.itemId))
           .map((item) => `${member.sessionId}:${item.itemId}`),
       );
     }
-  }
-
-  /** Adds a frame's streamed text to the lanes it belongs to, in one update of the store. */
-  private grow(deltas: ReadonlyMap<string, string>, arrived: ReadonlyMap<string, number>): void {
-    if (this.closed) return;
-    const members = { ...useRoomStore.getState().members };
-    for (const [roomItemId, text] of deltas) {
-      const split = roomItemId.indexOf(":");
-      const sessionId = roomItemId.slice(0, split);
-      const lane = members[sessionId];
-      if (lane === undefined || !this.members.has(sessionId)) continue;
-      members[sessionId] = {
-        ...lane,
-        window: applyDelta(lane.window, roomItemId.slice(split + 1), text),
-      };
-    }
-    useRoomStore.setState({ members, grownAt: Object.fromEntries(arrived) });
   }
 
   /** Marks a joined agent's new items as arriving, as the lead's are, until they have entered. */

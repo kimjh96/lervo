@@ -69,6 +69,31 @@ export async function baseBranchRef(
     : { ref: tracked, local: false };
 }
 
+/** The checked-out branch, null when `HEAD` is detached, and the base branch, null when unknown. */
+interface BranchPosition {
+  readonly branch: string | null;
+  readonly base: string | null;
+  /** With no known base, the checked-out branch is the only line of work. */
+  readonly onBaseBranch: boolean;
+}
+
+async function branchPosition(root: string): Promise<BranchPosition> {
+  const [branch, base] = await Promise.all([
+    git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
+    repositoryBaseBranch(root),
+  ]);
+  return { branch, base, onBaseBranch: branch !== null && (base === null || branch === base) };
+}
+
+/**
+ * The base branch of a checkout that is on another branch or on a detached `HEAD`; null when the
+ * checkout is on its base branch, whatever commits that holds, or when no base is known.
+ */
+export async function baseBranchElsewhere(root: string): Promise<string | null> {
+  const position = await branchPosition(root);
+  return position.onBaseBranch ? null : position.base;
+}
+
 /**
  * ADR-0610: whether Lervo may write and commit its own effect in this checkout now. Only the base
  * branch qualifies, so an owner working on a feature branch or a detached HEAD never finds Lervo's
@@ -88,9 +113,8 @@ export async function checkoutOnBaseBranch(
   | { onBase: false; branch: string | null; base: string | null; otherCommits?: number }
 > {
   if (!(await repositoryCommittable(root))) return { onBase: true };
-  const branch = await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
-  const base = await repositoryBaseBranch(root);
-  if (branch === null || (base !== null && branch !== base)) return { onBase: false, branch, base };
+  const { branch, base, onBaseBranch } = await branchPosition(root);
+  if (!onBaseBranch) return { onBase: false, branch, base };
   const other = base === null ? 0 : await otherBaseCommits(root, base);
   return other === 0 ? { onBase: true } : { onBase: false, branch, base, otherCommits: other };
 }

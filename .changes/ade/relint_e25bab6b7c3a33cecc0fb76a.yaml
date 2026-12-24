@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e25bab6b7c3a33cecc0fb76a"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The workers of a test run that was cut off now end with it, also while the AI keeps a helper program of its own running."

@@ -1,5 +1,8 @@
 import { pathWithinConvergenceRoots } from "./delegation.js";
-import { convergenceManagedKnowledgePath } from "./managed-knowledge-scope.js";
+import {
+  convergenceManagedKnowledgePath,
+  rebuildableKnowledgePath,
+} from "./managed-knowledge-scope.js";
 
 export type LifecycleOperations = {
   operations: ReadonlyArray<{
@@ -7,6 +10,7 @@ export type LifecycleOperations = {
     action: string;
     destinationPath?: string;
     ownership?: string;
+    replacesLervoBytes?: true;
   }>;
 };
 
@@ -22,6 +26,20 @@ export function lifecycleChangedPaths(plan: LifecycleOperations): string[] {
         ),
     ),
   ].sort();
+}
+
+/**
+ * Whether Lervo can rebuild everything the plan changes: each change creates a rebuildable output,
+ * or replaces or deletes one whose bytes the plan knows as Lervo's own (ADR-0933).
+ */
+export function changesOnlyRebuildableBytes(plan: LifecycleOperations): boolean {
+  return plan.operations
+    .filter((operation) => operation.action !== "unchanged")
+    .every(
+      (operation) =>
+        rebuildableKnowledgePath(operation.path) &&
+        (operation.action === "create" || operation.replacesLervoBytes === true),
+    );
 }
 
 /** The exact plan is atomic: every path it changes outside the given roots, destinations included. */

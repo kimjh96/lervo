@@ -32,6 +32,8 @@ export function everyReplyRules(set: Pick<RepositoryRuleSet, "rules">): Reposito
 export interface EveryReplyEnding {
   text: string;
   ruleForms: KnowledgeCarriedRule[];
+  /** The rules it carries in full, each with its text's hash, so an observer can look for them. */
+  fullRules: Pick<RepositoryRuleSetRule, "ruleId" | "contentHash">[];
 }
 
 /**
@@ -48,15 +50,18 @@ export function everyReplyEnding(
     return {
       text: [EVERY_REPLY_RULES_HEADING, ...rules.map((rule) => rule.block)].join("\n\n"),
       ruleForms: rules.map(({ ruleId }) => ({ ruleId, form: "full" })),
+      fullRules: rules.map(({ ruleId, contentHash }) => ({ ruleId, contentHash })),
     };
   const lines: string[] = [];
   const ruleForms: KnowledgeCarriedRule[] = [];
-  for (const { ruleId, block } of rules) {
+  const fullRules: EveryReplyEnding["fullRules"] = [];
+  for (const { ruleId, contentHash, block } of rules) {
     const title = knowledgeRuleTitle(block);
     lines.push(title === null ? block : `- ${ruleId}: ${title}`);
     ruleForms.push({ ruleId, form: title === null ? "full" : "title" });
+    if (title === null) fullRules.push({ ruleId, contentHash });
   }
-  return { text: [EVERY_REPLY_RULE_TITLES_HEADING, ...lines].join("\n"), ruleForms };
+  return { text: [EVERY_REPLY_RULE_TITLES_HEADING, ...lines].join("\n"), ruleForms, fullRules };
 }
 
 /** What the endings cost each prompt and tool call, for `every_reply_rules_large`. */

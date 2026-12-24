@@ -624,7 +624,11 @@ export {
   prepareLifecyclePlanCrossCheck,
 } from "./lifecycle-plan-review-input.js";
 export { readWorkerProviderSelection } from "./provider-cli-selection.js";
-export { lifecycleChangedPaths } from "./lifecycle-plan-scope.js";
+export {
+  changesOnlyRebuildableBytes,
+  lifecycleChangedPaths,
+  type LifecycleOperations,
+} from "./lifecycle-plan-scope.js";
 export {
   checkoutOnBaseBranch,
   gitVisiblePaths,
@@ -686,12 +690,12 @@ export {
   writePrivateTextFile,
 } from "./private-state-file.js";
 export * from "./agent-memory.js";
+export { DocumentProposalBaseUnresolved } from "./document-proposal-base.js";
 export {
   agedDocumentProposals,
   committedDocuments,
   declineDocumentProposal,
   documentProposalOffered,
-  DocumentProposalBaseUnresolved,
   inspectDocumentProposals,
   KNOWLEDGE_PROPOSAL_AGE_MS,
   recordDocumentProposalOffered,

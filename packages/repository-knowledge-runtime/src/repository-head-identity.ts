@@ -49,3 +49,36 @@ export function repositoryHeadIdentity(root: string): unknown {
     index: fileIdentity(resolve(gitDir, "index")),
   };
 }
+
+/** The ref a symbolic ref file names, or null when the file is absent or holds a commit. */
+function symbolicTarget(path: string): string | null {
+  try {
+    return /^ref: (refs\/\S+)$/u.exec(readFileSync(path, "utf8").trim())?.[1] ?? null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/**
+ * ADR-0610: what moves the base branch while the checkout is elsewhere, read with no Git process;
+ * null on the base branch, where `HEAD` moves with it. The knowledge store view is built from that
+ * branch then. The names are the ones `repositoryBaseBranch` tries: the branch `origin/HEAD` names,
+ * else `main` and `master`. A ref only `packed-refs` holds reads as absent until it moves, because
+ * Git writes a moved ref to its own file.
+ */
+export function baseBranchIdentityElsewhere(root: string): unknown {
+  const gitDir = gitDirectory(root);
+  const common = commonDirectory(gitDir);
+  const remotePrefix = "refs/remotes/origin/";
+  const named = symbolicTarget(resolve(common, `${remotePrefix}HEAD`));
+  const names = named?.startsWith(remotePrefix)
+    ? [named.slice(remotePrefix.length)]
+    : ["main", "master"];
+  const head = symbolicTarget(resolve(gitDir, "HEAD"));
+  if (head === `refs/heads/${names[0]}`) return null;
+  return names
+    .filter((name) => head !== `refs/heads/${name}`)
+    .flatMap((name) => [`refs/heads/${name}`, `${remotePrefix}${name}`])
+    .map((ref) => [ref, fileIdentity(resolve(common, ref))]);
+}

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::version::{HandOver, ask_hand_over, ask_version, version_in};
+use super::version::{HandOver, NoAnswer, NoVersion, ask_hand_over, ask_version, version_in};
 use super::{Following, SETTLED, Successor, Watching, hand_over_format_line, stamp, version_line};
 use crate::diagnostics::Diagnostics;
 
@@ -20,12 +20,24 @@ fn install(path: &Path, line: &str) {
     install_script(path, &format!("echo '{line}'"));
 }
 
+/// Puts a program that runs `script` at `path`. A shell child writes it, so this process never holds
+/// it open for writing: Linux does not start a file that any process holds open so (`ETXTBSY`), and
+/// a child that a test on another thread forks meanwhile holds what this process does until its
+/// `exec`.
 #[cfg(unix)]
 fn install_script(path: &Path, script: &str) {
-    use std::os::unix::fs::PermissionsExt;
     let next = path.with_extension("next");
-    std::fs::write(&next, format!("#!/bin/sh\n{script}\n")).unwrap();
-    std::fs::set_permissions(&next, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let written = std::process::Command::new("/bin/sh")
+        .args([
+            "-c",
+            "printf '#!/bin/sh\\n%s\\n' \"$2\" > \"$1\" && chmod 755 \"$1\"",
+            "sh",
+        ])
+        .arg(&next)
+        .arg(script)
+        .status()
+        .unwrap();
+    assert!(written.success(), "{} was not written", next.display());
     std::fs::rename(&next, path).unwrap();
 }
 
@@ -212,13 +224,14 @@ async fn settles_again_when_another_install_replaces_the_file_it_found() {
 #[cfg(unix)]
 #[test]
 fn ends_a_file_that_does_not_answer_in_time() {
-    use std::os::unix::fs::PermissionsExt;
     let directory = tempfile::tempdir().unwrap();
     let path = executable(&directory);
-    std::fs::write(&path, "#!/bin/sh\nsleep 30\n").unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    install_script(&path, "sleep 30");
     let started = std::time::Instant::now();
-    assert_eq!(ask_version(&path, Duration::from_millis(200)), None);
+    assert_eq!(
+        ask_version(&path, Duration::from_millis(200)),
+        Err(NoVersion::NoAnswer(NoAnswer::Silent))
+    );
     assert!(started.elapsed() < Duration::from_secs(5));
 }
 
@@ -254,12 +267,10 @@ async fn names_the_file_while_work_runs_only_when_it_can_take_over_in_place() {
 #[cfg(unix)]
 #[test]
 fn tells_a_file_that_refuses_the_hand_over_from_one_that_does_not_answer() {
-    use std::os::unix::fs::PermissionsExt;
     let directory = tempfile::tempdir().unwrap();
     let path = executable(&directory);
     let answers = |script: &str, deadline: Duration| {
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        install_script(&path, script);
         ask_hand_over(&path, deadline)
     };
     let long = Duration::from_secs(10);
@@ -269,4 +280,53 @@ fn tells_a_file_that_refuses_the_hand_over_from_one_that_does_not_answer() {
     assert_eq!(answers("exit 2", long), HandOver::None);
     let short = Duration::from_millis(200);
     assert_eq!(answers("exec sleep 30", short), HandOver::Unanswered);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn records_why_an_installed_file_names_no_version() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = executable(&directory);
+    let log = directory.path().join("diagnostics.log");
+    let diagnostics = Diagnostics::open(log.clone(), 64 * 1024);
+    let (mut successor, _handed) = following(&directory);
+    let mut now = Instant::now();
+    let mut expected = Vec::new();
+    for (script, reason) in [
+        (None, "not_started"),
+        (Some("exit 2"), "refused"),
+        (Some("echo hello"), "other"),
+    ] {
+        match script {
+            Some(script) => install_script(&path, script),
+            // A new file nobody may run, which no system starts.
+            None => {
+                let _ = std::fs::remove_file(&path);
+                std::fs::write(&path, "plain").unwrap();
+            }
+        }
+        successor.check(now, || true, &diagnostics).await;
+        now += SETTLED * 2;
+        successor.check(now, || true, &diagnostics).await;
+        expected.push(reason);
+        let reasons = || {
+            std::fs::read_to_string(&log)
+                .unwrap_or_default()
+                .lines()
+                .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                .filter(|entry| entry["event"] == "host.successor_unknown")
+                .map(|entry| entry["reason"].as_str().unwrap_or_default().to_owned())
+                .collect::<Vec<_>>()
+        };
+        // The log is written on its own thread.
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while reasons().len() < expected.len() && std::time::Instant::now() < until {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(reasons(), expected);
+    }
+    // A question about the hand-over keeps the two apart as well.
+    std::fs::remove_file(&path).unwrap();
+    let deadline = Duration::from_secs(5);
+    assert_eq!(ask_hand_over(&path, deadline), HandOver::NotStarted);
 }

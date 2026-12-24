@@ -162,27 +162,32 @@ export async function countedOnlyRuleIds(
 }
 
 /**
- * ADR-0852, section 4: the rules a tool call's line check judges the agent's words against: of
- * the rules for every action, each whose profile has a `turn_words` point, whatever it says. Null
- * when the rules or their profiles cannot be read, since words are never checked against part of
- * their rules.
+ * ADR-0852, section 4: the rules a tool call's line check judges the agent's words against: every
+ * rule in force, for every action or narrower, whose profile has a `turn_words` point, whatever
+ * other points it has. A check runs only beside a tool call, which is what delivers a rule with a
+ * `tool_call` point, and its stretch does not show the turn's earlier calls, so no narrower rule is
+ * left to the `Stop` for what the stretch lacks. Null when the rules or their profiles cannot be
+ * read, since words are never checked against part of their rules.
  */
 export async function turnWordsRules(
   input: { evidenceRoot: string; executionRoot: string; now: Date },
   ports: Pick<
     TurnJudgmentRulePorts,
-    "repositoryWide" | "enforcement"
+    "repositoryWide" | "named" | "enforcement"
   > = defaultTurnJudgmentRulePorts,
 ): Promise<TurnJudgmentRule[] | null> {
-  const [wide, enforcement] = await Promise.all([
+  const [wide, narrower, enforcement] = await Promise.all([
     ports.repositoryWide(input).catch(() => null),
+    ports.named({ ...input, ruleIds: [], triggers: [], everyRule: true }).catch(() => null),
     ports.enforcement(input).catch(() => null),
   ]);
-  if (wide === null || enforcement === null) return null;
-  return wide.filter((rule) => {
-    const profile = enforcement.get(rule.ruleId);
-    return profile !== undefined && profile !== null && knowledgeRuleJudgedAtStop(profile, false);
-  });
+  if (wide === null || narrower === null || enforcement === null) return null;
+  // The set for every action also holds what a narrower rule may repeat; its entry is the one that
+  // carries the language it fixes.
+  const byId = new Map([...narrower.scoped, ...wide].map((rule) => [rule.ruleId, rule]));
+  return [...byId.values()].filter((rule) =>
+    enforcement.get(rule.ruleId)?.points.some(({ point }) => point === "turn_words"),
+  );
 }
 
 /**

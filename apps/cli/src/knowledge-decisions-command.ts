@@ -9,6 +9,7 @@ import {
   decisionRecordAt,
   decisionRestartText,
   decisionTextHash,
+  decisionUnlistedText,
   openDecisionComparisonStore,
   reportedDecisionPaths,
   type CheckoutDecisionComparisons,
@@ -20,7 +21,11 @@ import {
 import { readDefaultBranchFiles } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
-import { checkoutText, restoreDecisionRequests } from "./decision-comparison-checkout.js";
+import {
+  checkoutText,
+  restoreDecisionRequests,
+  type DecisionRequestsState,
+} from "./decision-comparison-checkout.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 
@@ -38,7 +43,10 @@ function unknownText({ path, older, reason }: UnknownDecisionComparison): string
   return `  unknown: ${path} and ${older ?? "older records"}: ${reason}`;
 }
 
-function reportText(report: DecisionComparisonReport, own: CheckoutDecisionComparisons): string {
+/** What this checkout's own records are known to be compared with, and whether that is all. */
+type OwnDecisionComparisons = CheckoutDecisionComparisons & { requests: DecisionRequestsState };
+
+function reportText(report: DecisionComparisonReport, own: OwnDecisionComparisons): string {
   const { pairs } = report;
   const lines = [
     `Merged decision records compared: ${report.compared} of ${report.records}; ${report.unanswered} ended with a part unknown, ${report.records - report.compared - report.unanswered} not compared yet.`,
@@ -53,6 +61,7 @@ function reportText(report: DecisionComparisonReport, own: CheckoutDecisionCompa
     ...own.waiting.map(
       ({ path, reason }) => `  waiting: ${path}${reason === null ? "" : ` [${reason}]`}`,
     ),
+    ...(own.requests === "unlisted" ? [decisionUnlistedText()] : []),
     `Merged decisions: ${report.differences.length} undeclared differences, ${report.unknown.length} unknown.`,
     ...report.differences.map(differenceText),
     ...report.unknown.map(unknownText),
@@ -132,14 +141,22 @@ export async function runKnowledgeDecisions(
       );
       return 0;
     }
-    await restoreDecisionRequests({ store, checkout: executionRoot, now });
-    const merged = await readDefaultBranchFiles(evidenceRoot, reportedDecisionPaths(store));
-    const report = decisionComparisonReport(store, (path) => merged.get(path) ?? null);
-    const checkout = checkoutDecisionComparisons({
+    const requests = await restoreDecisionRequests({
       store,
       checkout: executionRoot,
-      read: (path) => checkoutText(executionRoot, path),
+      upTo: "staged",
+      now,
     });
+    const merged = await readDefaultBranchFiles(evidenceRoot, reportedDecisionPaths(store));
+    const report = decisionComparisonReport(store, (path) => merged.get(path) ?? null);
+    const checkout: OwnDecisionComparisons = {
+      ...checkoutDecisionComparisons({
+        store,
+        checkout: executionRoot,
+        read: (path) => checkoutText(executionRoot, path),
+      }),
+      requests,
+    };
     io.stdout(
       json
         ? `${JSON.stringify({ schemaVersion: 1, status: "compared", ...report, checkout }, null, 2)}\n`

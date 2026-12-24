@@ -1,6 +1,15 @@
 // ADR-0930: the private database of decision comparisons, under the evidence root that every
 // worktree of the repository shares: its tables, its version, and a file that cannot be used.
-import { chmodSync, closeSync, constants, existsSync, mkdirSync, openSync, rmSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fchmodSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -13,6 +22,11 @@ import {
 import { integer, type Row } from "./relation-web-store-rows.js";
 
 const STATE_PATH = ".lervo/state/decision-comparisons.sqlite";
+/** Held while an unusable file is replaced; it stays, so that every process locks the same file. */
+const RESTART_LOCK_SUFFIX = ".restart-lock";
+/** The next database while it is prepared under that lock; one left by a stopped process is redone. */
+const RESTARTING_SUFFIX = ".restarting";
+const SIDE_FILE_SUFFIXES = ["-journal", "-wal", "-shm"];
 const SCHEMA_VERSION = 1;
 
 const tables = [
@@ -37,12 +51,24 @@ export interface DecisionComparisonOpening {
   lockWaitMs?: number;
 }
 
-function openDatabase(path: string, busyTimeoutMs: number): DatabaseSync {
-  closeSync(
-    openSync(path, constants.O_CREAT | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0), 0o600),
+/** Creates the file owner-only before SQLite opens it; its journal takes the same mode. */
+function openPrivateFile(path: string, busyTimeoutMs: number): DatabaseSync {
+  const file = openSync(
+    path,
+    constants.O_CREAT | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0),
+    0o600,
   );
-  chmodSync(path, 0o600);
-  const database = openSqliteDatabase(path, { busyTimeoutMs });
+  try {
+    fchmodSync(file, 0o600);
+  } finally {
+    closeSync(file);
+  }
+  return openSqliteDatabase(path, { busyTimeoutMs });
+}
+
+/** A database that replaces an unusable one is created with the time of that restart in it. */
+function openDatabase(path: string, busyTimeoutMs: number, restartedAt?: Date): DatabaseSync {
+  const database = openPrivateFile(path, busyTimeoutMs);
   const storedVersion = () =>
     integer(database.prepare("PRAGMA user_version").get() as Row, "user_version");
   try {
@@ -52,6 +78,8 @@ function openDatabase(path: string, busyTimeoutMs: number): DatabaseSync {
     const version = storedVersion();
     if (version === 0) {
       for (const table of tables) database.exec(table);
+      if (restartedAt)
+        database.prepare("INSERT INTO restart VALUES (?)").run(restartedAt.toISOString());
       database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     } else if (version !== SCHEMA_VERSION)
       throw new DecisionComparisonStoreError(`decision comparison store has version ${version}`);
@@ -60,6 +88,38 @@ function openDatabase(path: string, busyTimeoutMs: number): DatabaseSync {
   } catch (error) {
     database.close();
     throw error;
+  }
+}
+
+function removeFiles(path: string, suffixes: readonly string[]): void {
+  for (const suffix of suffixes) rmSync(`${path}${suffix}`, { force: true });
+}
+
+/**
+ * Replaces a file that holds no usable database, one process at a time. A process that waited for
+ * the lock may find the file another one just started, which already holds requests, so the file is
+ * opened again under the lock and replaced only when it is still unusable. The unusable file stays
+ * until the next database, which already says that it was restarted, takes its name in one step: a
+ * process that stops anywhere before that leaves the restart to the next one.
+ */
+function restartDatabase(path: string, now: Date, lockWaitMs: number): DatabaseSync {
+  const lock = openPrivateFile(`${path}${RESTART_LOCK_SUFFIX}`, lockWaitMs);
+  try {
+    lock.exec("BEGIN IMMEDIATE");
+    try {
+      return openDatabase(path, lockWaitMs);
+    } catch (error) {
+      if (!isSqliteUnusableFile(error)) throw error;
+    }
+    const next = `${path}${RESTARTING_SUFFIX}`;
+    removeFiles(next, ["", ...SIDE_FILE_SUFFIXES]);
+    openDatabase(next, lockWaitMs, now).close();
+    // SQLite would read what the unusable file left beside it as part of the next database.
+    removeFiles(path, SIDE_FILE_SUFFIXES);
+    renameSync(next, path);
+    return openDatabase(path, lockWaitMs);
+  } finally {
+    lock.close();
   }
 }
 
@@ -81,10 +141,6 @@ export function openDecisionComparisonDatabase(
     return openDatabase(path, lockWaitMs);
   } catch (error) {
     if (!isSqliteUnusableFile(error)) throw error;
-    for (const suffix of ["", "-journal", "-wal", "-shm"])
-      rmSync(`${path}${suffix}`, { force: true });
-    const database = openDatabase(path, lockWaitMs);
-    database.prepare("INSERT INTO restart VALUES (?)").run(now.toISOString());
-    return database;
+    return restartDatabase(path, now, lockWaitMs);
   }
 }

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { copyFile, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { resolveProjectPaths } from "@lervo/project";
 import {
   documentFreshnessPolicy,
@@ -131,6 +131,67 @@ describe("reverse header lines through the freshness apply path (ADR-0631)", () 
     await f.write(AMEND, AMEND_CONTENT);
     expect(await run()).toEqual({ appliedCount: 1, remaining: false });
   });
+
+  /** The store refuses one event, as a busy one does; every other event is recorded. */
+  const refuseOnce = (f: FreshnessFixture, step: "created" | "verified" | "applied") => {
+    const append = f.storage.events.append.bind(f.storage.events);
+    const spy = vi.spyOn(f.storage.events, "append").mockImplementation((draft) => {
+      if (draft.type !== `document.freshness.candidate.${step}`) return append(draft);
+      spy.mockRestore();
+      throw new Error("the store is busy");
+    });
+  };
+  const states = async (f: FreshnessFixture) =>
+    (await listFreshnessCandidates(f.root)).map(({ state }) => state).sort();
+
+  it.each(["created", "verified"] as const)(
+    "fails the step whose %s event is refused, and the next step finishes its candidate",
+    { timeout: 120_000 },
+    async (refused) => {
+      const { f, run } = await setup();
+      refuseOnce(f, refused);
+      await expect(run()).rejects.toThrow("the store is busy");
+      expect(await f.read(BASE)).toBe(BASE_CONTENT);
+      expect(await states(f)).toEqual(["verified"]);
+      // A later step has a later time; what the first one recorded is still the same event.
+      expect(await run(new Date(testNow() + 60_000))).toEqual({
+        appliedCount: 1,
+        remaining: false,
+      });
+      expect(await f.read(BASE)).toContain("Amended by: [ADR-0002](0002-amend.md)\n");
+      expect(await states(f)).toEqual(["applied"]);
+      for (const step of ["created", "verified", "applied"] as const)
+        expect(f.eventsOf(`document.freshness.candidate.${step}`)).toHaveLength(1);
+    },
+  );
+
+  it(
+    "says so when a written line's event is refused, and does not write it twice",
+    { timeout: 120_000 },
+    async () => {
+      const { f, run } = await setup();
+      refuseOnce(f, "applied");
+      await expect(run()).rejects.toThrow("the store is busy");
+      expect(await states(f)).toEqual(["applied"]);
+      expect(await run()).toEqual({ appliedCount: 0, remaining: false });
+    },
+  );
+
+  it(
+    "proposes the line again when the record changed before its candidate applied",
+    { timeout: 120_000 },
+    async () => {
+      const { f, run } = await setup();
+      refuseOnce(f, "created");
+      await expect(run()).rejects.toThrow("the store is busy");
+      await f.write(BASE, `${BASE_CONTENT}A later sentence.\n`);
+      await f.commit("docs: later sentence");
+      expect(await run()).toEqual({ appliedCount: 1, remaining: false });
+      expect(await f.read(BASE)).toContain("Amended by: [ADR-0002](0002-amend.md)\n");
+      expect(await f.read(BASE)).toContain("A later sentence.\n");
+      expect(await states(f)).toEqual(["applied", "superseded"]);
+    },
+  );
 
   it(
     "leaves the owner's checkout as it is, with no candidate and no commit (ADR-0708)",

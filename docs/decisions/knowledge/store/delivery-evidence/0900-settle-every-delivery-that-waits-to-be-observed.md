@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-23
 Amends: [ADR-0687](../0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (how `injected` is observed)
+Amended by: [ADR-0931](0931-observe-the-rules-that-end-every-answer.md) (the rules that end every answer wait too, and what settles a prompt's)
 Related: [ADR-0898](0898-link-each-observed-turn-to-its-knowledge-deliveries.md) (what a turn shows of its deliveries), [delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#observing-injection-and-use), [turn knowledge use](../../../../specifications/execution/events-and-privacy/terminal-observations/turn-knowledge-use.md), pli_19d055e327d89d16434c2676
 
 ## Context

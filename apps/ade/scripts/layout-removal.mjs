@@ -7,6 +7,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+import { goneOnceSettled } from "./page-settle.mjs";
+
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 const MESSAGES = read("../src/i18n/messages.en.json");
 const [WINDOW] = read("../src-tauri/tauri.conf.json").app.windows;
@@ -86,11 +88,6 @@ const sentence = (page) =>
     };
   }, ALERT);
 
-const gone = (page, how) =>
-  page
-    .waitForSelector(ALERT, { state: "detached", timeout: 1500 })
-    .catch(() => assert.fail(`the refusal stayed after ${how}`));
-
 /** How soon Remove follows its question: while the trash button it replaced still fades out. */
 const QUICK_MS = 60;
 /** When the core refuses, counted from Remove: across the trash button's fade and past the wait. */
@@ -167,7 +164,7 @@ export const removalChecks = {
           if (!(await page.evaluate(() => document.activeElement.matches('[role="dialog"]'))))
             wrong.push(`${where}: the refusal did not take the focus`);
           await page.keyboard.press("Escape");
-          await gone(page, "Escape");
+          await goneOnceSettled(page, ALERT, "Escape");
           if (!(await onTrash(page))) wrong.push(`${where}: Escape left it off the trash button`);
         }
       }
@@ -191,7 +188,7 @@ export const removalChecks = {
         continue;
       }
       await page.keyboard.press("Escape");
-      await gone(page, "Escape");
+      await goneOnceSettled(page, ALERT, "Escape");
       if (!(await onTrash(page))) wrong.push(`${where}: Escape left it off the trash button`);
     }
     assert.deepEqual(wrong, []);
@@ -199,11 +196,11 @@ export const removalChecks = {
   "a removal's refusal closes on a press elsewhere, and offers its changes": async (page) => {
     await refused(page, "workspace_has_changes");
     await page.click("[data-elsewhere]");
-    await gone(page, "a press elsewhere");
+    await goneOnceSettled(page, ALERT, "a press elsewhere");
 
     await refused(page, "workspace_has_changes");
     await button(page, "workspace.retire.withChanges").click();
-    await gone(page, "Remove with changes");
+    await goneOnceSettled(page, ALERT, "Remove with changes");
     await page.getByText(say("workspace.retire.questionWithChanges")).waitFor();
   },
 };

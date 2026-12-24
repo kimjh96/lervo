@@ -222,6 +222,11 @@ export interface KnowledgeFileOperation {
   content?: string;
   expectedCurrentHash?: string;
   desiredHash: string;
+  /**
+   * The bytes this operation replaces or deletes are a recorded Lervo generation or Lervo's own
+   * derived state. Absent when they may be someone's words (ADR-0933).
+   */
+  replacesLervoBytes?: true;
   reason?: string;
 }
 

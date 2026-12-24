@@ -58,6 +58,17 @@ describe("the ending of a prompt or tool answer", () => {
     ]);
   });
 
+  it("names each rule it carries in full by its text's hash, for the observer (ADR-0931)", () => {
+    const rules = [language, untitled, narrower];
+    const named = ({ ruleId, contentHash }: RepositoryRuleSetRule) => ({ ruleId, contentHash });
+    expect(everyReplyEnding({ rules }, "full")?.fullRules).toEqual([
+      named(language),
+      named(untitled),
+    ]);
+    // A title is not the rule's text, so no transcript can show the rule by it.
+    expect(everyReplyEnding({ rules }, "titles")?.fullRules).toEqual([named(untitled)]);
+  });
+
   it("ends nothing when no rule is placed", () => {
     expect(everyReplyEnding({ rules: [narrower] }, "titles")).toBeNull();
     expect(everyReplyEnding({ rules: [] }, "full")).toBeNull();
