@@ -10,6 +10,7 @@ import {
   knowledgeRuleEnforcementLines,
   knowledgeRuleEveryReply,
   knowledgeRuleUnscoped,
+  type KnowledgeRuleScopeAnsweredBy,
   type KnowledgeUseCount,
   type KnowledgeUseMeasurement,
   type StoredKnowledgeRuleProfile,
@@ -98,6 +99,7 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
       `Notice: the derivation was unsure (${derivation.reasonIds.join(", ")}), so the rule keeps the scope its text names. ${unsureRetry(derivation.reasonIds)}`,
     );
   else lines.push("How: a derived scope was taken back; this text is not derived again.");
+  for (const answer of derivation?.answeredBy ?? []) lines.push(`  ${ruleScopeAnswerLine(answer)}`);
   // ADR-0743: where the rule is checked, decided on this text.
   const enforcement =
     profile.enforcement?.basedOn === profile.basedOn ? profile.enforcement : undefined;
@@ -107,6 +109,12 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
       : `Enforced at: ${knowledgeRuleEnforcementLines(enforcement).join(" · ")} (decided by ${enforcement.by === "owner" ? "the owner" : "Lervo"}, ${enforcement.decidedAt.slice(0, 16).replace("T", " ")}Z)`,
   );
   return lines.join("\n");
+}
+
+/** Who gave one answer of a derivation; what the provider did not tell reads as unknown. */
+function ruleScopeAnswerLine(answer: KnowledgeRuleScopeAnsweredBy): string {
+  const models = answer.models.length === 0 ? "unknown" : answer.models.join(", ");
+  return `${answer.stage === "derive" ? "Proposed" : "Checked"} by: provider ${answer.provider ?? "unknown"}, model ${models}, CLI version ${answer.cliVersion ?? "unknown"}`;
 }
 
 /**

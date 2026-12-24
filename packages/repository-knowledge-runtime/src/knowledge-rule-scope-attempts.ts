@@ -4,6 +4,10 @@
 // holds a proposal whose check has not run yet, so no provider call is spent twice.
 import { resolve } from "node:path";
 
+import {
+  validKnowledgeRuleScopeAnswerSource,
+  type KnowledgeRuleScopeAnswerSource,
+} from "@lervo/repository-knowledge";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
@@ -28,6 +32,8 @@ export interface KnowledgeRuleScopeHeldProposal {
   contentHash: string;
   inputsDigest: string;
   value: unknown;
+  /** Who made it; absent in one held by a version that did not record it. */
+  source?: KnowledgeRuleScopeAnswerSource;
   at: string;
 }
 
@@ -78,7 +84,10 @@ export async function readKnowledgeRuleScopeState(root: string): Promise<Knowled
     attempts: entries<KnowledgeRuleScopeAttempt>(value.attempts, identified),
     held: entries<KnowledgeRuleScopeHeldProposal>(
       value.held,
-      (item) => identified(item) && item.value !== undefined,
+      (item) =>
+        identified(item) &&
+        item.value !== undefined &&
+        (item.source === undefined || validKnowledgeRuleScopeAnswerSource(item.source)),
     ),
     placements: entries<KnowledgeRuleScopePlacementCalls>(
       value.placements,

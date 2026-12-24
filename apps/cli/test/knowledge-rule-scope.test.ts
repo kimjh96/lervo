@@ -603,6 +603,56 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     expect(await cycle(root, oneCall())).toEqual({ status: "idle" });
   });
 
+  it("records who proposed a held scope and who checked it later, and unknown where a call did not say", async () => {
+    const root = await stored();
+    const version = (cliVersion: string) => ({
+      provider: "claude",
+      models: [cliVersion],
+      cliVersion,
+    });
+    // The proposal's call ran on one version and its check, a cycle later, on another.
+    const told =
+      (
+        cliVersion: string,
+        defer: "derive" | "check",
+      ): ((rule: { ruleId: string }) => KnowledgeRuleScopeAsk) =>
+      (rule) =>
+      async (call) => {
+        if (call.stage === defer || rule.ruleId !== craftId) return { status: "deferred" };
+        const answer = await provider([])(rule)(call);
+        return answer.status === "answered" ? { ...answer, source: version(cliVersion) } : answer;
+      };
+    await cycle(root, told("1.0.0", "check"));
+    await cycle(root, told("2.0.0", "derive"));
+    const answeredBy = async (ruleId: string) =>
+      (
+        await store(root, (storage) =>
+          readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), ruleId),
+        )
+      ).scopeDerivation?.answeredBy;
+    expect(await answeredBy(craftId)).toEqual([
+      { stage: "derive", ...version("1.0.0") },
+      { stage: "check", ...version("2.0.0") },
+    ]);
+    const lines = async (ruleId: string) => {
+      const shown = storeCommandIo(root);
+      expect(await runKnowledgeRules(["show", ruleId], shown.value)).toBe(0);
+      return shown.stdout.join("");
+    };
+    expect(await lines(craftId)).toContain(
+      "  Proposed by: provider claude, model 1.0.0, CLI version 1.0.0\n  Checked by: provider claude, model 2.0.0, CLI version 2.0.0\n",
+    );
+    await cycle(root, provider([]));
+    expect(await lines(koreanId)).toContain(
+      "  Proposed by: provider unknown, model unknown, CLI version unknown\n",
+    );
+    const unknown = { provider: null, models: [], cliVersion: null };
+    expect(await answeredBy(koreanId)).toEqual([
+      { stage: "derive", ...unknown },
+      { stage: "check", ...unknown },
+    ]);
+  });
+
   it("drops a held proposal once the rule's text changes, and proposes again", async () => {
     const root = await stored();
     const calls: string[] = [];
