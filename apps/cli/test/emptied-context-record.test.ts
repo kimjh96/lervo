@@ -128,6 +128,7 @@ it("records a prompt with no rule to end it only where every prompt starts a new
       agentId: null,
       ending: null,
       occurredAt,
+      transcript: null,
     });
   await prompt("claude");
   expect(await deliveries(root)).toEqual([]);

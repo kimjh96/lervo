@@ -1,6 +1,6 @@
 // What a provider's transcript shows the model received after a delivery (delivery, "Observing
 // injection and use"): the hook context in its whole lines from one byte on, each with its place,
-// and the calls whose result those lines record.
+// the calls whose result those lines record, and where the model last replied.
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 
@@ -15,13 +15,17 @@ export interface TranscriptContexts {
   end: number;
   /** Each text a hook gave the model, and the byte its line starts at. */
   contexts: { at: number; text: string }[];
+  /** Those a prompt's hook gave. */
+  promptContexts: { at: number; text: string }[];
+  /** The byte the last line the model wrote starts at; null when it wrote none. */
+  repliedAt: number | null;
   /** The tool use IDs of the calls whose result was recorded. */
   answered: ReadonlySet<string>;
 }
 
 /** How a provider's transcript lines are read for what the model received. */
 export type TranscriptContextReading = Required<Pick<KnowledgeDeliveryReading, "modelContexts">> &
-  Pick<KnowledgeDeliveryReading, "answeredCalls">;
+  Pick<KnowledgeDeliveryReading, "answeredCalls" | "promptContexts" | "modelReplied">;
 
 /**
  * What the transcript's whole lines from `start` show; null when there is no file. Any other failure
@@ -44,7 +48,9 @@ export async function readTranscriptContexts(
     const stats = await handle.stat();
     if (!stats.isFile()) throw new Error("A provider transcript is not a file.");
     const contexts: TranscriptContexts["contexts"] = [];
+    const promptContexts: TranscriptContexts["promptContexts"] = [];
     const answered = new Set<string>();
+    let repliedAt: number | null = null;
     let end = start;
     let rest: Buffer = Buffer.alloc(0);
     // The size is taken once, so a transcript that keeps growing cannot keep this read going.
@@ -58,13 +64,16 @@ export async function readTranscriptContexts(
       for (let stop = bytes.indexOf(NEWLINE); stop !== -1; stop = bytes.indexOf(NEWLINE, line)) {
         const lines = [bytes.toString("utf8", line, stop)];
         for (const text of reading.modelContexts(lines)) contexts.push({ at: end, text });
+        for (const text of reading.promptContexts?.(lines) ?? [])
+          promptContexts.push({ at: end, text });
+        if (reading.modelReplied?.(lines) === true) repliedAt = end;
         for (const call of reading.answeredCalls?.(lines) ?? []) answered.add(call);
         end += stop + 1 - line;
         line = stop + 1;
       }
       rest = bytes.subarray(line);
     }
-    return { end, contexts, answered };
+    return { end, contexts, promptContexts, repliedAt, answered };
   } finally {
     await handle.close();
   }

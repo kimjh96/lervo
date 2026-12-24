@@ -171,6 +171,17 @@ export interface KnowledgeDeliveryReading {
    */
   modelContexts?(transcriptLines: readonly string[]): string[];
   /**
+   * Those of `modelContexts` that a hook gave for a prompt (ADR-0931). Absent for a provider whose
+   * transcript does not tell: what ends a prompt's answer is then never observed.
+   */
+  promptContexts?(transcriptLines: readonly string[]): string[];
+  /**
+   * Whether `transcriptLines` record something the session's own model wrote, not a subagent's. It
+   * follows every context the model was given for the prompts it answers, so those prompts are
+   * settled once it shows (ADR-0931). Absent for a provider whose transcript does not tell.
+   */
+  modelReplied?(transcriptLines: readonly string[]): boolean;
+  /**
    * The tool use IDs of the calls whose result `transcriptLines` record, a held or failed call's as
    * well. What a pre-tool hook gave the model for a call is recorded no later than that call's
    * result, so a delivery made for the call is settled once the result shows (ADR-0900). Absent for

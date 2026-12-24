@@ -58,6 +58,17 @@ it("keeps nothing for a delivery that loaded no rule and no memory", async () =>
   expect((await listPendingKnowledgeObservations(at)).waiting).toHaveLength(1);
 });
 
+it("keeps a delivery that only ended with the rules for every reply (ADR-0931)", async () => {
+  const at = await root();
+  const kept = { ...delivery(1, []), endingRules: delivery(1).rules };
+  expect(await keepPendingKnowledgeObservation(at, target, kept)).toBe(true);
+  expect((await listPendingKnowledgeObservations(at)).waiting[0]?.pending).toEqual(kept);
+  const damaged = { ...delivery(2), endingRules: [{ ruleId: "rule_a" }] };
+  await keepPendingKnowledgeObservation(at, target, damaged as typeof kept);
+  const listed = await listPendingKnowledgeObservations(at);
+  expect([listed.waiting.length, listed.unreadable.length]).toEqual([1, 1]);
+});
+
 it("drops the oldest delivery past the bound", async () => {
   const at = await root();
   await keepPendingKnowledgeObservation(at, target, delivery(0));
