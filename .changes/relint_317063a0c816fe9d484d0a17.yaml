@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_317063a0c816fe9d484d0a17"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A project keeps owner rules and gets knowledge upkeep from its start, without a separate move command; its files stay unchanged."
