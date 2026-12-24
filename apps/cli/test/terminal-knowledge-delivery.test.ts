@@ -311,6 +311,24 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
     );
   });
 
+  it("brings the rules for a commit elsewhere beside one in a directory that is gone (Orin, pli_142bc23e)", async () => {
+    const root = await repository(23);
+    const side = await sideCheckout(root);
+    await sessionStart(root, "startup");
+    const run = async (command: string) =>
+      (await tool(root, "Bash", { command })).hookSpecificOutput;
+    // The commit's own rule first.
+    for (const _ of [1, 2]) await run(`git -C ${side} commit -m 'feat: x'`);
+    await afterFixtureCommit();
+    // One command commits in both, so the next call looks in both.
+    const both = `cd ${side} && node gen.js && git commit -am 'feat: x' && git -C ${side}-gone commit -m 'feat: x'`;
+    expect((await run(both))?.permissionDecision).not.toBe("deny");
+    await commitFile(side, "apps/s.ts", "export const s = 1;\n");
+    const next = await run("ls");
+    expect(next?.permissionDecision).not.toBe("deny");
+    expect(next?.additionalContext).toContain("Split CLI modules by responsibility.");
+  });
+
   it("holds nothing for output kept outside the checkout, and still holds a write inside it (ADR-0886)", async () => {
     const root = await repository();
     const outside = (await tool(root, "Bash", { command: "cat README.md > /tmp/lervo-out.txt" }))

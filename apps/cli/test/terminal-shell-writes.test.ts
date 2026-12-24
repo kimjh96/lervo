@@ -13,7 +13,7 @@ const look = vi.hoisted(() => ({
   /** What other checkouts show as changed, by root. */
   others: {} as Record<string, readonly string[] | null>,
   /** What was written where earlier commands committed. */
-  elsewhere: [] as { path: string; at: number }[] | null,
+  elsewhere: { files: [] as { path: string; at: number }[], unseen: [] as string[] },
   changed: [] as readonly string[] | null,
   looks: 0,
   committedUnknown: false,
@@ -89,7 +89,7 @@ const selectors = (writes: Awaited<ReturnType<typeof at>>) =>
 
 beforeEach(() => {
   look.others = {};
-  look.elsewhere = [];
+  look.elsewhere = { files: [], unseen: [] };
   look.changed = [];
   look.looks = 0;
   look.committedUnknown = false;
@@ -316,7 +316,7 @@ describe("a commit in another checkout (ADR-0936)", () => {
     expect(left.committedElsewhere).toEqual({ since: start.toISOString(), directories: ["/side"] });
     expect(left.unprovenWrites).toEqual({ since: start.toISOString() });
 
-    look.elsewhere = [{ path: "apps/s.ts", at: start.getTime() }];
+    look.elsewhere.files = [{ path: "apps/s.ts", at: start.getTime() }];
     const next = await at([read], left, after(1));
     expect(next.written).toEqual({ kind: "written", paths: ["apps/s.ts"] });
     expect(next.found.map(({ path }) => path)).toEqual(["apps/s.ts"]);
@@ -335,7 +335,7 @@ describe("a commit in another checkout (ADR-0936)", () => {
     expect(writes.uncheckedCommit).toBe(false);
     const left = writes.after(EMPTY_TERMINAL_KNOWLEDGE_SESSION, given);
     expect(left.committedElsewhere?.directories).toEqual(["/unmade"]);
-    look.elsewhere = null;
+    look.elsewhere.unseen = ["/unmade"];
     const failed = await at([read], left, after(1));
     expect(failed.uncheckedCommit).toBe(true);
     expect(failed.after(left, given).committedElsewhere).toBeUndefined();
@@ -343,5 +343,25 @@ describe("a commit in another checkout (ADR-0936)", () => {
     expect(failed.after(left, { ...given, denied: true }).committedElsewhere).toEqual(
       left.committedElsewhere,
     );
+  });
+
+  it("brings the rules for what one directory shows beside another that is gone", async () => {
+    const left: TerminalKnowledgeSession = {
+      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      committedElsewhere: { since: start.toISOString(), directories: ["/gone", "/side"] },
+    };
+    look.elsewhere = {
+      files: [{ path: "apps/s.ts", at: start.getTime() }],
+      unseen: ["/gone"],
+    };
+    const next = await at([read], left, after(1));
+    expect(next.written).toEqual({ kind: "written", paths: ["apps/s.ts"] });
+    expect(next.uncheckedCommit).toBe(true);
+    // Rules that did not fit keep the directory that answers, so the gone one is counted once.
+    expect(next.after(left, { ...given, writtenRulesLeft: true }).committedElsewhere).toEqual({
+      since: start.toISOString(),
+      directories: ["/side"],
+    });
+    expect(next.after(left, given).committedElsewhere).toBeUndefined();
   });
 });

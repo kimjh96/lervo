@@ -57,13 +57,22 @@ it("leaves another project's commit alone, and says when the place is not known"
   expect((await commitPlace(path("main"), path("side"))).kind).toBe("unknown");
 });
 
-it("names what was committed in the project's other checkouts since, or null when one is gone", async () => {
+it("names what was committed in the project's other checkouts since, beside each it could not look at", async () => {
   await afterFixtureCommit();
   const since = new Date().toISOString();
   await commitFile(path("side"), "s.ts", "s");
   await commitFile(path("other"), "o.ts", "o");
   const files = (...names: string[]) =>
     filesCommittedElsewhere(path("main"), { since, directories: names.map((name) => path(name)) });
-  expect((await files("side", "other", "main"))?.map((file) => file.path)).toEqual(["s.ts"]);
-  expect(await files("side", "gone")).toBeNull();
+  const seen = async (...names: string[]) => {
+    const look = await files(...names);
+    return [look.files.map((file) => file.path), look.unseen];
+  };
+  expect(await seen("side", "other", "main")).toEqual([["s.ts"], []]);
+  // A directory that is gone hides nothing another one shows.
+  expect(await seen("gone", "side")).toEqual([["s.ts"], [path("gone")]]);
+  // Nor does a checkout whose index Git refuses.
+  await commitFile(path("clone"), "c.ts", "c");
+  await writeFile(path("clone/.git/index"), "not an index");
+  expect(await seen("clone", "side")).toEqual([["s.ts"], [path("clone")]]);
 });

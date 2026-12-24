@@ -42,22 +42,23 @@ async function lateWriteLines(
   const now = new Date();
   const line = { adapter: turn.provider, providerSessionId: turn.providerSessionId, now };
   const { unprovenWrites, committedElsewhere } = session;
-  const looks = await Promise.all([
+  const [here, elsewhere] = await Promise.all([
     unprovenWrites === undefined
       ? []
       : lookAtCheckout(roots.executionRoot, new Date(unprovenWrites.since)).then(
           ({ written }) => written,
         ),
     committedElsewhere === undefined
-      ? []
+      ? { files: [], unseen: [] }
       : filesCommittedElsewhere(roots.executionRoot, committedElsewhere),
   ]);
-  // One look that failed hides nothing the other found.
-  const unchecked = looks.includes(null)
-    ? [uncheckedWriteLine({ ...line, calls: [{ kind: "write" }] })]
-    : [];
+  // One look that failed hides nothing another found.
+  const unchecked =
+    here === null || elsewhere.unseen.length > 0
+      ? [uncheckedWriteLine({ ...line, calls: [{ kind: "write" }] })]
+      : [];
   const counted = new Set(session.writtenPaths);
-  const found = looks.flatMap((written) => written ?? []).filter(({ path }) => !counted.has(path));
+  const found = [...(here ?? []), ...elsewhere.files].filter(({ path }) => !counted.has(path));
   if (found.length === 0) return unchecked;
   const storage = await openKnowledgeStoreStorage(roots.evidenceRoot);
   try {

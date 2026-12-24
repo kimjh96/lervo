@@ -88,6 +88,13 @@ describe("the files a turn's shell commands wrote, counted at its Stop (ADR-0886
     // A checkout that is gone by then is one unchecked write, never none.
     await leave([`${side}-gone`]);
     expect((await checksAfterStop(root)).at(-1)).toMatchObject({ uncheckedWrites: 1 });
+    // Beside one that is there, it hides nothing found there.
+    await leave([`${side}-gone`, side]);
+    expect((await checksAfterStop(root)).at(-1)).toMatchObject({
+      writtenPaths: 1,
+      uncheckedWrites: 1,
+      missingRules: [{ itemId: pathRule, reason: "not_received" }],
+    });
   });
 
   it("counts a look that failed beside what the other look found (ADR-0936)", async () => {

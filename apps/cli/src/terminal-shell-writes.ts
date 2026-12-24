@@ -139,6 +139,22 @@ function leftElsewhere(
 }
 
 /**
+ * The directories still to look in while the rules for what they showed come. One that could not be
+ * looked at is counted once and leaves, because its checkout may be gone for good.
+ */
+function seenElsewhere(
+  earlier: CommittedElsewhere | undefined,
+  unseen: readonly string[],
+): CommittedElsewhere | undefined {
+  const directories = (earlier?.directories ?? []).filter(
+    (directory) => !unseen.includes(directory),
+  );
+  return earlier === undefined || directories.length === 0
+    ? undefined
+    : { ...earlier, directories };
+}
+
+/**
  * Reads what the session's earlier commands wrote, when this call has to know, and turns the
  * call's triggers into the steps of its answer. A call that may write selects nothing for it,
  * unless the same command also commits: nothing could look between the two, so the rules for
@@ -169,10 +185,12 @@ export async function readShellWrites(input: {
         )
       : { changed: [], written: [] },
     changedWhereCommitted(places),
-    earlier === undefined ? [] : filesCommittedElsewhere(input.executionRoot, earlier),
+    earlier === undefined
+      ? { files: [], unseen: [] }
+      : filesCommittedElsewhere(input.executionRoot, earlier),
   ]);
   const failed = changed === null || written === null;
-  const found = [...(written ?? []), ...(elsewhere ?? [])];
+  const found = [...(written ?? []), ...elsewhere.files];
   const due = session.writtenRulesDue === true;
   // A failed look stays the last one until the next, so rules that did not fit come in between.
   const unseen = due && (failed || (!looks && unproven?.lookedAt !== undefined));
@@ -208,7 +226,7 @@ export async function readShellWrites(input: {
     uncheckedCommit:
       (committingHere && changed === null) ||
       [...changedElsewhere.values()].includes(null) ||
-      elsewhere === null,
+      elsewhere.unseen.length > 0,
     after: (kept, answer) => {
       const {
         unprovenWrites: _looked,
@@ -218,11 +236,14 @@ export async function readShellWrites(input: {
         ...others
       } = kept;
       const mayWrite = triggers.some(possibleWrite);
-      // A look elsewhere that failed is counted once and ends; its checkout may be gone for good.
-      const waits = answer.denied || (answer.writtenRulesLeft && elsewhere !== null);
       const remembered = answer.denied
         ? earlier
-        : leftElsewhere(waits ? earlier : undefined, places, mayWrite, now);
+        : leftElsewhere(
+            answer.writtenRulesLeft ? seenElsewhere(earlier, elsewhere.unseen) : undefined,
+            places,
+            mayWrite,
+            now,
+          );
       const settled =
         remembered === undefined ? others : { ...others, committedElsewhere: remembered };
       // A failed look, and one whose rules are not all given, leave the same writes to look for.

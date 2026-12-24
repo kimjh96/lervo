@@ -39,26 +39,42 @@ export async function commitPlace(
   }
 }
 
+/** What a look at the directories a command committed in found, and where it could not look. */
+export interface CommittedElsewhereLook {
+  files: WrittenFile[];
+  /** The directories that could not be looked at, such as a checkout that is gone. */
+  unseen: string[];
+}
+
 /**
- * The files written in the directories a command committed in, since it was about to run; null when
- * one of them cannot be looked at. The session's own checkout is left to the look at it.
+ * The files written in the directories a command committed in, since it was about to run. Each
+ * directory is looked at on its own, so one that is gone hides nothing found in another. The
+ * session's own checkout is left to the look at it.
  */
 export async function filesCommittedElsewhere(
   executionRoot: string,
   committed: CommittedElsewhere,
-): Promise<WrittenFile[] | null> {
-  const places = await Promise.all(
-    committed.directories.map((directory) => commitPlace(executionRoot, directory)),
-  );
-  if (places.some(({ kind }) => kind === "unknown")) return null;
-  const roots = new Set(places.flatMap((place) => (place.kind === "checkout" ? [place.root] : [])));
-  const looks = await Promise.all(
-    [...roots].map((root) => lookAtCheckout(root, new Date(committed.since))),
-  );
+): Promise<CommittedElsewhereLook> {
   const files: WrittenFile[] = [];
-  for (const { written } of looks) {
-    if (written === null) return null;
-    files.push(...written);
-  }
-  return files;
+  const unseen: string[] = [];
+  const directoriesByRoot = new Map<string, string[]>();
+  const places = await Promise.all(
+    committed.directories.map(
+      async (directory) => [directory, await commitPlace(executionRoot, directory)] as const,
+    ),
+  );
+  for (const [directory, place] of places)
+    if (place.kind === "unknown") unseen.push(directory);
+    else if (place.kind === "checkout")
+      directoriesByRoot.set(place.root, [...(directoriesByRoot.get(place.root) ?? []), directory]);
+  const looks = await Promise.all(
+    [...directoriesByRoot].map(
+      async ([root, directories]) =>
+        [directories, (await lookAtCheckout(root, new Date(committed.since))).written] as const,
+    ),
+  );
+  for (const [directories, written] of looks)
+    if (written === null) unseen.push(...directories);
+    else files.push(...written);
+  return { files, unseen };
 }

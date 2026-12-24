@@ -29,7 +29,7 @@ The adapter already reads the directory a statement runs in. For each commit of 
 | `own`        | the session's checkout                                                                     | rules for the files it shows as changed (ADR-0886) |
 | `checkout`   | another checkout whose manifest names the same project: a linked worktree or another clone | rules for the files that checkout shows as changed |
 | `ungoverned` | another project, or no Lervo project                                                       | the commit's own rules only                        |
-| `unknown`    | the directory does not exist yet, or its project cannot be read                            | every rule for editing                             |
+| `unknown`    | the directory does not exist yet, or its project cannot be read                            | every rule scoped to the edit action               |
 
 The manifest's project ID decides, because the knowledge store is keyed by it. A call that commits in one place several times asks for it once. A possible write in the same command as an `ungoverned` commit is not held.
 
@@ -37,11 +37,11 @@ The manifest's project ID decides, because the knowledge store is keyed by it. A
 
 Nothing can look between a write and a commit of one command. When such a command commits in another checkout, or in an `unknown` place, the session keeps `committedElsewhere`: the time and the directories. The next tool call looks there at once and brings the rules for the files committed or changed since, as context and never a denial. Rules that do not fit come with later calls. A denied call did not run, so it changes nothing here.
 
-`Stop` looks there too. When one of its two looks fails, what the other found is still counted.
+`Stop` looks there too. Each directory is looked at on its own, by the next call and by `Stop`: one that cannot be looked at hides nothing another shows.
 
 ### A look that fails is counted once
 
-A failed look before the commit holds it for every rule for editing and counts one unchecked write. A failed later look counts one unchecked write and ends, because that checkout may be gone for good. A turn that no `Stop` ended counts one at the next prompt.
+A failed look before the commit holds it for every rule for editing and counts one unchecked write. A later look that cannot see one or more of the directories counts one unchecked write and drops those directories, because their checkouts may be gone for good; the others stay until their rules are given. A turn that no `Stop` ended counts one at the next prompt.
 
 ## Measured effect
 
@@ -80,14 +80,16 @@ Measured over one full UTC day after install, `lervo` and `axli` apart, with the
 ## Consequences
 
 - When one command writes and commits, the rules for its paths come after the commit, as ADR-0886 already says for the session's own checkout.
-- A directory only the shell knows (`cd "$DIR"`) is not read, so its commit is taken as the session's own.
+- A commit in a directory only the shell knows is taken as the session's own: `cd "$DIR"`, `git -C "$DIR"`, `pushd <dir>`, and `(cd <dir> && git commit)`. No rule for that checkout's files comes, and nothing records the miss. A pattern count of the same day's calls finds 1 of 213 in `axli` and 23 of 486 in `lervo`; those read in `lervo` were mostly temporary repositories. `cd -- <dir>` is read as a directory named `--`, so it counts one unchecked write and brings no rule for the files.
+- In an `unknown` place only rules scoped to the edit action hold the commit. A rule scoped by path alone comes with the next call, once the directory can be read.
+- A subagent shares its session's record of delivered rules, in the session's own checkout too. A rule the main context received is not given to the subagent, and its commit is not held. In 2 of the 32 the session already held the rule, so this decision alone does not reach 0. `pli_4cd314aa` holds that work.
 - An edit tool's write to a file in another checkout is not held at the write; the commit there is.
 - A file another process committed in that checkout since then counts as the session's.
 - `heldBefore` is kept only with `unprovenWrites`, so a file found through `committedElsewhere` alone is checked against what the session holds now.
 
 ## Verification
 
-- `apps/cli/test/terminal-commit-checkouts.test.ts`: the four places from real checkouts, a link and a clone included; the files committed elsewhere since, and null when one checkout is gone.
-- `apps/cli/test/terminal-shell-writes.test.ts`: the steps of a commit elsewhere, the next call's look, and each failed look.
-- `apps/cli/test/terminal-knowledge-delivery.test.ts`: through the hook, a commit in a linked worktree is held until the rules arrive.
-- `apps/cli/test/terminal-turn-rules-stop.test.ts`: `Stop` counts a file committed elsewhere, a checkout that is gone, and a failed look beside a found file; the next prompt counts one unchecked write.
+- `apps/cli/test/terminal-commit-checkouts.test.ts`: the four places from real checkouts, a link and a clone included; the files committed elsewhere since, beside a directory that is gone and a checkout Git cannot read.
+- `apps/cli/test/terminal-shell-writes.test.ts`: the steps of a commit elsewhere, the next call's look, each failed look, and a directory that is gone beside one that answers.
+- `apps/cli/test/terminal-knowledge-delivery.test.ts`: through the hook, a commit in a linked worktree is held until the rules arrive, and the next call brings them beside a commit in a directory that is gone.
+- `apps/cli/test/terminal-turn-rules-stop.test.ts`: `Stop` counts a file committed elsewhere, a checkout that is gone alone and beside one that is there, and a failed look beside a found file; the next prompt counts one unchecked write.
