@@ -55,7 +55,7 @@ import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import type { ViewMove } from "../../src/ports/view-moves";
 
 import { type Ending, endingOf, itemsOf, read, words } from "./conversation-items";
-import { loadEarlier, readBack, readWhole } from "./read-back";
+import { loadEarlier, pagesRead, readBack, readWhole } from "./read-back";
 
 /** The words the harness shows; a harness has no catalog of its own. */
 const TITLE = "Fix the flaky test";
@@ -382,6 +382,7 @@ const takeMoves = (): ViewMove[] => moves.splice(0);
 const page = {
   readBack,
   readWhole,
+  pagesRead,
   show,
   open,
   asked,

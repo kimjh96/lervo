@@ -2,13 +2,10 @@ import { defaultRangeExtractor, type Range } from "@tanstack/react-virtual";
 import { useEffect, useReducer, useRef } from "react";
 import { flushSync } from "react-dom";
 
-import { withRowsToMeasure } from "./rows-to-mount";
+import { ROWS_A_FRAME, withRowsToMeasure } from "./rows-to-mount";
 
 type Key = string | number | bigint;
 type Heights = ReadonlyMap<Key, number>;
-
-/** How many waiting rows are measured in one frame, few enough to leave the frame on time. */
-const ROWS_A_FRAME = 4;
 
 /**
  * Measures the rows above the view before the reader comes to them. Measured one by one on the way
@@ -16,9 +13,7 @@ const ROWS_A_FRAME = 4;
  * runs; the virtualizer wrote their sum at the top, and pulled the rows back (pli_68ce27a5).
  *
  * Away from the live end, a page lands with its rows measured already (`landedMeasured`,
- * `usePageLanding`). Those it could not wait for are measured in the frame it lands in, so
- * the reader's place moves once, by the page's true height. They unmount in the same frame, so none
- * paints.
+ * `usePageLanding`), so the reader's place moves once, by the page's true height.
  *
  * At the live end what lands can be a whole window: the one a conversation opens with, or the pages
  * of every agent in a room. Those rows wait, and a few are measured in each frame, the nearest to

@@ -84,6 +84,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   /** The items the list shows, from its window's first whole turn, and how many come before. */
   shown: readonly ConversationItem[];
   behind: number;
+  /** Whether the first of them is the conversation's first. */
+  startsConversation: boolean;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
   /** The rows to mount, and the index the rows in view flow from; those before are measured aside. */
   rows: readonly ListRow[];
@@ -177,7 +179,18 @@ export function useConversationList<W extends ShownWindow>(input: {
   useEdges(scroller, virtualizer, input, window, settled && !landing.waits);
   const rows = [...landing.rows, ...virtualizer.getVirtualItems()];
   const { measure } = landing;
-  return { shown, behind, virtualizer, rows, measure, flowFrom, live, placed, follow };
+  return {
+    shown,
+    behind,
+    startsConversation,
+    virtualizer,
+    rows,
+    measure,
+    flowFrom,
+    live,
+    placed,
+    follow,
+  };
 }
 
 /**

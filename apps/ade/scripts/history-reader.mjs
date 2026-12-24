@@ -103,7 +103,7 @@ export const indexInView = (page) =>
   }, ROWS);
 
 /**
- * Reads up in every frame until the history's last page has been there for `frames` frames, does
+ * Reads up in every frame until the first page asked for has been there for `frames` frames, does
  * `meanwhile` still reading, and tells the row they stood at as the scroll stopped, how near the top
  * they came, and the longest wait between two scrolls: either lands the page early. The page
  * scrolls itself: the wait between two wheel events sent from here grows with the machine's load,
@@ -131,7 +131,7 @@ export async function readsPastArrival(page, frames, meanwhile = () => {}) {
         const asked = views < asksWithin;
         reading.views = Math.min(reading.views, views);
         view.scrollBy(0, asked ? -gentle : -quick);
-        if (globalThis.__mainArea.readWhole()) reading.arrived += 1;
+        if (globalThis.__mainArea.pagesRead().come > 0) reading.arrived += 1;
         requestAnimationFrame(read);
       };
       requestAnimationFrame(read);

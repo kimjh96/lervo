@@ -1,5 +1,8 @@
 import { defaultRangeExtractor, type Range } from "@tanstack/react-virtual";
 
+/** How many rows are measured aside in one frame, few enough to leave the frame on time. */
+export const ROWS_A_FRAME = 4;
+
 /**
  * The rows to mount: those around the view, and those above them that `toMeasure` names, which the
  * list lays aside, out of the flow of those in view (`firstInFlow`).

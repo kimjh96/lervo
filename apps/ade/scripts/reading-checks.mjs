@@ -3,7 +3,7 @@
 // down, by what was wheeled. The list of `aa642a150` measured a landed page's rows one by one as the
 // reader came to them; each was shorter than its estimate, WebKit takes no correction while the wheel
 // runs, and their sum was written at the top, so the rows went back up (pli_68ce27a5).
-/* global document, requestAnimationFrame -- handed to the page */
+/* global document, Element, MutationObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 import {
@@ -37,6 +37,11 @@ const READINGS = {
   // Other agents' items land between rows already measured, which then name their speaker.
   "through a full window that other agents joined": { pages: 6, loaded: 6, joining: 2 },
 };
+/**
+ * The most rows one commit mounts for a reader: a whole view of the harness's rows, about 6, the 8
+ * past each of its edges (`OVERSCAN_ROWS`), and the 4 a frame measures (`ROWS_A_FRAME`).
+ */
+const MOUNTED_MOST = 26;
 /** For how many frames the gentle scroll goes on once a page has arrived. */
 const GENTLE_FRAMES = 30;
 /** Pages the window lets go of at least half of once the view goes to the live end. */
@@ -45,10 +50,23 @@ const FAR_WHEEL_PX = 1200;
 /** How long the view is followed as it goes there from the history's first row, in ms. */
 const JUMP_MS = 1000;
 
+/** Counts the most rows that one commit mounts from now on. */
+const countMounted = (page) =>
+  page.evaluate(() => {
+    globalThis.__mountedMost = 0;
+    new MutationObserver((changes) => {
+      const added = changes
+        .flatMap(({ addedNodes }) => [...addedNodes])
+        .filter((node) => node instanceof Element && node.matches("[data-index]")).length;
+      globalThis.__mountedMost = Math.max(globalThis.__mountedMost, added);
+    }).observe(document.querySelector('[role="log"]'), { childList: true, subtree: true });
+  });
+
 /**
  * A page that arrives while the wheel runs lands once it rests (`page-landing.ts`). It landed at
  * once, and the frame that measured its rows took 46 to 53 ms of a scroll (pli_3376eb5c). The list's
- * length does not tell it: the virtualizer writes that at rest whenever the page lands.
+ * length does not tell it: the virtualizer writes that at rest whenever the page lands. The reader
+ * is still near the top meanwhile, and the list asks for no further page until this one has landed.
  */
 const landsAtRest = (settle) => [
   "a page that arrives while the wheel runs lands once the wheel rests, and moves no row",
@@ -56,11 +74,13 @@ const landsAtRest = (settle) => [
     await page.evaluate((shown) => globalThis.__mainArea.show(shown, "light"), SHOWN_FIRST);
     await settle(page);
     await page.locator('[role="log"]').hover();
-    await page.evaluate((history) => globalThis.__mainArea.readBack(...history), [2, LATE_MS, 1]);
+    await page.evaluate((history) => globalThis.__mainArea.readBack(...history), [3, LATE_MS, 1]);
     await settle(page);
     await measured(page);
     await followRows(page);
     const { index, views, longest } = await readsPastArrival(page, GENTLE_FRAMES);
+    const { asked } = await page.evaluate(() => globalThis.__mainArea.pagesRead());
+    assert.equal(asked, 1, `the list asked for ${asked} pages while the first one waited`);
     assert.ok(views > 1, `the reader came within a view of the top (${views} views)`);
     assert.ok(
       index < PAGE_ROWS_FEWEST,
@@ -149,6 +169,7 @@ export function readingChecks(settle) {
           }
           await measured(page);
           await followRows(page);
+          await countMounted(page);
           let wheels = 0;
           let reached = false;
           while (wheels < WHEELS_MOST && !reached) {
@@ -166,6 +187,10 @@ export function readingChecks(settle) {
             0,
             `rows went back up ${far.length} times in ${frames} frames: ${far.map((px) => px.toFixed(1)).join(", ")} px`,
           );
+          // A page the reader met before its rows were measured had them all measured in the frame it
+          // landed in, 65 and 103 ms long in the release shell (pli_efba0c62).
+          const most = await page.evaluate(() => globalThis.__mountedMost);
+          assert.ok(most <= MOUNTED_MOST, `one commit mounted ${most} rows`);
           // Each change is a correction the virtualizer writes once the wheel rests; in the app's
           // WebKit the write drops the first event of the next flick.
           if (loaded === pages)

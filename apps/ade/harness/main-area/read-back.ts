@@ -9,18 +9,21 @@ import { historyOf } from "./conversation-items";
 
 /** Brings the page before the oldest item shown; there is none until a history is read back. */
 let bringEarlier: (() => void) | null = null;
+/** How many pages the list asked for since the history was read back, and how many have come. */
+let pages = { asked: 0, come: 0 };
 
 /** Asks for the page before the oldest item shown. */
 export const loadEarlier = () => bringEarlier?.();
 
 /**
- * Puts the newest `loaded` pages of `pages` pages of history in the conversation shown, each earlier
+ * Puts the newest `loaded` pages of `length` pages of history in the conversation shown, each earlier
  * one landing `lateMs` after the list asks for it. Every page ends with a reply, `closing` if given.
  */
-export function readBack(pages: number, lateMs: number, loaded = 1, closing?: string): void {
-  const history = historyOf(pages * PAGE_ITEMS, closing);
+export function readBack(length: number, lateMs: number, loaded = 1, closing?: string): void {
+  const history = historyOf(length * PAGE_ITEMS, closing);
   let first = history.length - loaded * PAGE_ITEMS;
   let reading = false;
+  pages = { asked: 0, come: 0 };
   flushSync(() =>
     useConversationStore.setState({
       sessionId: "ses_history",
@@ -30,8 +33,10 @@ export function readBack(pages: number, lateMs: number, loaded = 1, closing?: st
   bringEarlier = () => {
     if (reading || first === 0) return;
     reading = true;
+    pages = { ...pages, asked: pages.asked + 1 };
     setTimeout(() => {
       reading = false;
+      pages = { ...pages, come: pages.come + 1 };
       first -= PAGE_ITEMS;
       useConversationStore.setState(({ window }) => ({
         window: {
@@ -43,6 +48,9 @@ export function readBack(pages: number, lateMs: number, loaded = 1, closing?: st
     }, lateMs);
   };
 }
+
+/** The pages the list asked for since the history was read back, and those that have come. */
+export const pagesRead = () => pages;
 
 /** Whether the window reaches the conversation's first item. */
 export const readWhole = () => !useConversationStore.getState().window.hasEarlier;

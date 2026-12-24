@@ -3,11 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { laidOutHeight } from "./growth-in-frame";
 import { firstWholeTurn } from "./shown-rows";
-
-/** How many rows of a waiting page are measured in one frame, few enough to leave it on time. */
-const ROWS_A_FRAME = 4;
-/** How many viewports from the list's top a waiting page lands at once, so no reader meets the top. */
-const NEAR_VIEWPORTS = 1;
+import { pageStep } from "./waiting-page";
 
 /** A row of a waiting page, mounted to be measured: `index` counts back from the first row shown. */
 export interface WaitingRow {
@@ -22,7 +18,9 @@ export interface WaitingRow {
  *
  * So a page that comes while the reader is away from the live end waits. Its rows are measured a few
  * a frame, laid aside, and it lands once they are and the scroll rests. A reader who comes near the
- * top first gets it there and then, as it is. At the live end a page lands at once: the view holds
+ * top first gets the rows measured by then, the nearest ones, once they fill a view; the rest wait
+ * on. No row lands unmeasured: the whole page did there, and the frame that measured its 166 and
+ * 256 rows took 65 and 103 ms (pli_efba0c62). At the live end a page lands at once: the view holds
  * the end, and the list paces the measuring itself (`useMeasuredAbove`).
  *
  * A row's height holds for the width it was measured at too (`shows`). A page measured before the
@@ -102,18 +100,22 @@ export function usePageLanding(
     },
     committed: (rests, offset, height) => {
       if (!waits) return;
-      const next = new Set<string>();
-      for (let at = behind - 1; at >= whole && next.size < ROWS_A_FRAME; at -= 1) {
-        const itemId = items[at]?.itemId;
-        if (itemId !== undefined && !holds(at)) next.add(itemId);
-      }
-      if (offset < height * NEAR_VIEWPORTS || (rests && next.size === 0))
-        setTop(items[whole]?.itemId);
-      else if (next.size > 0)
-        frame.current ??= requestAnimationFrame(() => {
-          frame.current = null;
-          setMounts(next);
-        });
+      const step = pageStep({
+        whole,
+        behind,
+        heightOf: (at) =>
+          holds(at) ? ahead.current.get(items[at]?.itemId ?? "")?.height : undefined,
+        rests,
+        offset,
+        view: height,
+      });
+      if (step.kind === "land") setTop(items[step.from]?.itemId);
+      if (step.kind !== "measure") return;
+      const next = new Set(step.rows.flatMap((at) => items[at]?.itemId ?? []));
+      frame.current ??= requestAnimationFrame(() => {
+        frame.current = null;
+        setMounts(next);
+      });
     },
   };
 }
