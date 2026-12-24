@@ -51,16 +51,30 @@ type List = Virtualizer<HTMLDivElement, Element>;
  * by then. Without that, a short part of a page landed above a reader wheeling at the top, and the
  * list stood at the place written while the view stood at the top (pli_e6211574).
  *
+ * Until then neither can be told from the other, so `onDoubt` is given the place told as well, and the
+ * rows there are mounted beside those of the place read. A page that landed whole above a reader who
+ * wheeled on past it left the view without rows for two frames (pli_10ab89d2). It is given null once
+ * the place told is taken as it is.
+ *
  * Only a write farther than the view is read so: the rows of a nearer one are mounted either way,
  * and a wheel can come as far by itself.
  */
-export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeElementOffset"> {
+export function distanceScroll(
+  onDoubt: (told: number | null, isScrolling: boolean) => void,
+): Pick<List["options"], "scrollToFn" | "observeElementOffset"> {
   /** The writes the thread may not have yet, oldest first, each from where those before it end. */
   let writes: readonly { from: number; distance: number }[] = [];
   /** Until the next place is told: how far past the end the last one was, and where the element is. */
   let pastEnd: { by: number; stands: number } | null = null;
   /** Tells the element's place again, while the last one told had a distance still to come. */
   let tellAgain: (() => void) | null = null;
+  /** The place told that may be where the element stands, though the list reads another. */
+  let doubted: number | null = null;
+  const doubt = (place: number | null, isScrolling: boolean) => {
+    if (place === doubted) return;
+    doubted = place;
+    onDoubt(place, isScrolling);
+  };
   /** Where the element stands once it has what was written to it. */
   const placeOf = (told: number, element: HTMLElement) => {
     const inside = (place: number) => insideEnds(place, element);
@@ -113,11 +127,14 @@ export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeE
             : () => tell(element.scrollTop, list.isScrolling);
         pastEnd = null;
         told(place, isScrolling);
+        // After the list has the place read, whose rows then stay as those told come and go.
+        doubt(place === offset ? null : offset, isScrolling);
       };
       const stop = observeElementOffset(list, tell);
       return () => {
         tellAgain = null;
         pastEnd = null;
+        doubt(null, false);
         stop?.();
       };
     },

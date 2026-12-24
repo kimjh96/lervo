@@ -37,7 +37,8 @@ function scrolledList(told: number, at = told) {
     targetWindow: globalThis,
     options: { isScrollingResetDelay: 150, horizontal: false, useScrollendEvent: false },
   } as unknown as List;
-  const scroll = distanceScroll();
+  const doubts: (number | null)[] = [];
+  const scroll = distanceScroll((told) => doubts.push(told));
   const heard: number[] = [];
   const observe = () =>
     scroll.observeElementOffset(list, (offset) => {
@@ -69,6 +70,7 @@ function scrolledList(told: number, at = told) {
     },
     place: () => place,
     heard,
+    doubts,
     stop: () => stop?.(),
   };
 }
@@ -266,5 +268,27 @@ it("takes every place as told after a write no farther than the view", () => {
   list.write(1_000 + VIEW);
   list.tell(1_010);
   expect(list.heard).toEqual([1_010]);
+  list.stop();
+});
+
+it("gives the place told as well while it cannot be told from the one before the write", () => {
+  const list = scrolledList(0);
+  list.write(2_000);
+  list.tell(0);
+  list.tell(0);
+  expect(list.heard.at(-1)).toBe(2_000);
+  expect(list.doubts).toEqual([0]);
+  for (let frame = 0; frame < 4; frame += 1) nextFrame();
+  expect(list.heard.at(-1)).toBe(0);
+  expect(list.doubts).toEqual([0, null]);
+  list.stop();
+});
+
+it("doubts no place once the page is told the one written", () => {
+  const list = scrolledList(0);
+  list.write(2_000);
+  list.tell(0);
+  list.tell(2_000);
+  expect(list.doubts).toEqual([0, null]);
   list.stop();
 });

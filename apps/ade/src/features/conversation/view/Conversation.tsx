@@ -37,6 +37,7 @@ import { ArrivingRow } from "./ArrivingRow";
 import { EarlierFailureLine } from "./EarlierFailureLine";
 import { LatestFailureCard } from "./LatestFailureCard";
 import { useBoxHeight } from "./box-height";
+import type { RowLies } from "./rows-to-mount";
 import { useOver } from "./shown-rows";
 import { useViewMoves } from "./view-moves";
 
@@ -104,8 +105,9 @@ function ConversationRow(props: {
   item: ConversationItem;
   /** The row's index in the virtual list. */
   at: number;
-  /** Whether the row is mounted only to be measured, out of the flow of those in view. */
-  aside: boolean;
+  /** Where the row lies, and how far it stands from where the flow of those in view starts. */
+  lies: RowLies;
+  fromFlow: number;
   measure: (node: HTMLDivElement | null) => void;
   marks: RowMarks | undefined;
   arrived: boolean;
@@ -124,9 +126,11 @@ function ConversationRow(props: {
       data-index={props.at}
       {...props.marks}
       className={styles.row}
-      data-aside={props.aside || undefined}
+      data-aside={props.lies === "aside" || undefined}
+      data-apart={props.lies === "apart" || undefined}
+      style={props.lies === "apart" ? { insetBlockStart: props.fromFlow } : undefined}
       arrived={props.arrived}
-      opens={props.live && !props.aside}
+      opens={props.live && props.lies === "flow"}
     >
       <RowItem item={props.item} over={props.over} room={props.room} history={props.history} />
       <Presence className={styles.queued} enterOnMount={false}>
@@ -239,8 +243,8 @@ export function Conversation(props: {
     onLoadLater: () => props.onLoadLater(),
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
-  const { shown, behind, startsConversation, virtualizer, rows, flowFrom, live, placed, follow } =
-    list;
+  const { shown, behind, startsConversation, virtualizer, rows, lies, live, placed, follow } = list;
+  const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;
   const history = [shown[0]?.itemId, ...room.listed].join(" ");
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
   // A reply sent while the agent worked says it waits until the agent's next item arrives.
@@ -277,13 +281,10 @@ export function Conversation(props: {
             />
             {/* The rows around the view lie in one flow that starts where the first of them does, so
                 each keeps its place under the one before it in the frame that one changes height.
-                Rows above, mounted only to be measured, are laid aside (`.row[data-aside]`). They
+                Rows above, mounted only to be measured, are laid aside (`.row[data-aside]`), and
+                those of the other place the view may stand at, apart (`.row[data-apart]`). They
                 are placed by layout, never by a transform, which kept memory (`.list`). */}
-            <div
-              ref={flow}
-              className={styles.rows}
-              style={{ insetBlockStart: rows.find(({ index }) => index >= flowFrom)?.start ?? 0 }}
-            >
+            <div ref={flow} className={styles.rows} style={{ insetBlockStart: flowStart }}>
               <ListPaces value={paces}>
                 {rows.map((row) => {
                   const item = window.items[row.index + behind];
@@ -293,7 +294,8 @@ export function Conversation(props: {
                       key={row.key}
                       item={item}
                       at={row.index}
-                      aside={row.index < flowFrom}
+                      lies={lies(row.index)}
+                      fromFlow={(row.start ?? 0) - flowStart}
                       measure={row.index < 0 ? list.measureWaiting : list.measure}
                       marks={rowMarks(window.items, row.index + behind, over)}
                       arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}

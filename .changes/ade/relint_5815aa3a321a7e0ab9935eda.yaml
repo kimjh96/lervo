@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_5815aa3a321a7e0ab9935eda"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Scrolling up through a long conversation stops far less often at the top while earlier messages arrive."

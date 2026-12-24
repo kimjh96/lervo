@@ -164,6 +164,12 @@
   visibility: hidden;
 }
 
+/* A row of the other place the view may stand at while a far write is on its way (`distanceScroll`).
+   It lies at its own place, over none of the rows in the flow. */
+.row[data-apart] {
+  position: absolute;
+}
+
 /* An agent's words, another session's message, which is its sender's (pli_2d319229), a question's
    quiet line under the words that ask it (approved mockup "B", pli_bfbc69c6), and a run of tool
    lines sit closer to what comes before them. */
