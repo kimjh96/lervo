@@ -26,6 +26,8 @@ export interface DocumentReference {
   line: number;
   symbol?: string;
   weak?: true;
+  /** A link whose every occurrence is written from the root (`/a/b`), not from the document. */
+  fromRoot?: true;
 }
 
 export const MAXIMUM_DOCUMENT_REFERENCES = 512;
@@ -53,7 +55,10 @@ function normalizedRepositoryPath(value: string): string | null {
   return normalized.replace(/\/$/u, "");
 }
 
-function linkTarget(documentPath: string, raw: string): string | null {
+function linkReference(
+  documentPath: string,
+  raw: string,
+): Pick<DocumentReference, "kind" | "target" | "fromRoot"> | null {
   let target = raw.startsWith("<") && raw.endsWith(">") ? raw.slice(1, -1) : raw;
   if (target === "" || target.startsWith("#") || target.startsWith("//")) return null;
   if (schemePattern.test(target)) return null;
@@ -64,10 +69,16 @@ function linkTarget(documentPath: string, raw: string): string | null {
   } catch {
     return null;
   }
-  const joined = target.startsWith("/")
-    ? target.slice(1)
-    : posix.join(posix.dirname(documentPath), target);
-  return normalizedRepositoryPath(joined);
+  const fromRoot = target.startsWith("/");
+  const path = normalizedRepositoryPath(
+    fromRoot ? target.slice(1) : posix.join(posix.dirname(documentPath), target),
+  );
+  if (path === null) return null;
+  return {
+    kind: "markdown_link",
+    target: path,
+    ...(fromRoot ? { fromRoot: true as const } : {}),
+  };
 }
 
 function codePath(value: string): { target: string; weak: boolean } | null {
@@ -117,7 +128,7 @@ function fenceReference(info: string): string | null {
 
 /**
  * Extracts bounded, deduplicated references in first-occurrence order; a target mentioned weakly
- * and later strongly is strong. `markdownLinksOnly` keeps code references from spending the bound,
+ * and later strongly is strong, and a target linked both ways is not `fromRoot`. `markdownLinksOnly` keeps code references from spending the bound,
  * so link checks see every link.
  */
 export function extractDocumentReferences(input: {
@@ -136,6 +147,7 @@ export function extractDocumentReferences(input: {
     // A strong mention after a weak one of the same target keeps its place and becomes strong.
     if (existing !== undefined) {
       if (existing.weak === true && reference.weak !== true) references.set(key, reference);
+      if (existing.fromRoot === true && reference.fromRoot !== true) delete existing.fromRoot;
       return;
     }
     if (references.size >= MAXIMUM_DOCUMENT_REFERENCES) return;
@@ -165,12 +177,12 @@ export function extractDocumentReferences(input: {
     });
     const definition = referenceDefinitionPattern.exec(withoutCode)?.[1];
     if (definition !== undefined) {
-      const target = linkTarget(input.path, definition);
-      if (target !== null) add({ kind: "markdown_link", target, line: lineNumber });
+      const link = linkReference(input.path, definition);
+      if (link !== null) add({ ...link, line: lineNumber });
     }
     for (const match of withoutCode.matchAll(inlineLinkPattern)) {
-      const target = linkTarget(input.path, match[1]!);
-      if (target !== null) add({ kind: "markdown_link", target, line: lineNumber });
+      const link = linkReference(input.path, match[1]!);
+      if (link !== null) add({ ...link, line: lineNumber });
     }
   }
   return [...references.values()];

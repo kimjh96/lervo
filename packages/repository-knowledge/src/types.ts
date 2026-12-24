@@ -507,6 +507,8 @@ export class RepositoryKnowledgeError extends Error {
   constructor(
     readonly code:
       | "knowledge_source_unsafe"
+      /** The policy text has no place where the authority can change alone; nothing was written. */
+      | "knowledge_policy_authority_unwritable"
       | "source_bytes_changed"
       | "knowledge_source_limit_exceeded"
       | "knowledge_evidence_source_invalid"

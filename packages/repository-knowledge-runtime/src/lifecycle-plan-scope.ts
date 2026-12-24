@@ -1,3 +1,5 @@
+import { replacesOnlyLervoBytes } from "@lervo/repository-knowledge";
+
 import { pathWithinConvergenceRoots } from "./delegation.js";
 import {
   convergenceManagedKnowledgePath,
@@ -36,9 +38,7 @@ export function changesOnlyRebuildableBytes(plan: LifecycleOperations): boolean 
   return plan.operations
     .filter((operation) => operation.action !== "unchanged")
     .every(
-      (operation) =>
-        rebuildableKnowledgePath(operation.path) &&
-        (operation.action === "create" || operation.replacesLervoBytes === true),
+      (operation) => rebuildableKnowledgePath(operation.path) && replacesOnlyLervoBytes(operation),
     );
 }
 

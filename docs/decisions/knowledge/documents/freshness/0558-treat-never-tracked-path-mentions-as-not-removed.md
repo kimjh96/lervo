@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-02
 Amends: [ADR-0463 document freshness](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) (reference resolution)
+Amended by: [ADR-0944](0944-read-a-link-from-the-root-of-another-place-as-outside.md) (a link that leads outside the repository can be never tracked)
 Related: [ADR-0464 document drift](../0464-report-document-drift-and-historical-documents.md), [ADR-0557 Tier 0 cross-check](0557-cross-check-freshness-candidates-in-an-independent-no-capability-session.md)
 Contract: [Document freshness pipeline](../../../../specifications/knowledge/document-freshness/pipeline.md#detection-input), [candidates](../../../../specifications/knowledge/document-freshness/candidates.md)
 

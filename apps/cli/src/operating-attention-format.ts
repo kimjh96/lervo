@@ -7,6 +7,10 @@ import { OWNER_RULE_JUDGMENT_ERROR_SUMMARY } from "@lervo/repository-knowledge";
 import { capContextBytes, MAXIMUM_TERMINAL_ATTENTION_BYTES } from "./terminal-context-budget.js";
 import { formatRepositoryHealth } from "./repository-health-format.js";
 import { sessionBlockSummary } from "./session-block-attention.js";
+import {
+  ownerRuleSendBackSummary,
+  uncountedSendBackSummary,
+} from "./owner-rule-send-back-summary.js";
 import { ownerRuleUnenforcedSummary } from "./owner-rule-enforcement-attention.js";
 import { denialEffectSummary } from "./denial-effect-attention.js";
 import { launchRecordsRestoreText } from "./launch-records-attention.js";
@@ -83,7 +87,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
   conversation_language_mismatch: (item) =>
     `${item.reason} · policy ${item.policyLanguage ?? "none"} · ${item.rules.length === 0 ? "no placed rule fixes a language" : item.rules.map((rule) => `${rule.ruleId} ${rule.language}`).join(", ")}`,
   owner_rule_violated: (item) =>
-    `${item.agentId ?? "no agent"} · ${item.ruleId} · ${item.count} in the last day · newest ${item.newestAt} · ${item.counted === true ? "counted, not held" : `sent back ${item.sentBack}, put right ${item.putRight}${item.correctionUnchecked === 0 ? "" : `, ${item.correctionUnchecked} not judged`}`} · ${OWNER_RULE_JUDGMENT_ERROR_SUMMARY}`,
+    `${item.agentId ?? "no agent"} · ${item.ruleId} · ${item.count} in the last day · newest ${item.newestAt} · ${ownerRuleSendBackSummary(item)} · ${OWNER_RULE_JUDGMENT_ERROR_SUMMARY}`,
   turn_judgments_unreadable: (item) => `${item.path} · ${item.reason}`,
   owner_rule_repeated: (item) =>
     `${item.agentId} · ${item.ruleId} · ${item.count} turns in the last day · since ${item.firstAt} · newest ${item.newestAt} · ${OWNER_RULE_JUDGMENT_ERROR_SUMMARY}`,
@@ -100,7 +104,7 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
         : ` · ${item.correctionsUnchecked} sent back, correction not judged (${item.corrections
             .map((correction) => `${correction.agentId ?? "no agent"} ${correction.reason}`)
             .join(", ")})`
-    }${item.oldestUncheckedAt === null ? "" : ` · oldest unchecked ${item.oldestUncheckedAt}`} · since ${item.oldestAt}`,
+    }${uncountedSendBackSummary(item)}${item.oldestUncheckedAt === null ? "" : ` · oldest unchecked ${item.oldestUncheckedAt}`} · since ${item.oldestAt}`,
   owner_rule_unenforced: ownerRuleUnenforcedSummary,
   owner_rule_denial_missed: denialEffectSummary,
   denial_effects_unaudited: denialEffectSummary,

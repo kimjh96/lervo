@@ -43,7 +43,7 @@ Every stage of one command must bind the same runtime bytes. The first descripti
 - `plan`: the plan recreated inside the exclusion and its approval check.
 - `capabilities`, `workforce`, `terminal_integration`, then `knowledge` once per generated-only round.
 - `node_inspection`, then the Node stage. When it replaced the deployment, the stage is split into `node_preparation`, `node_service` (fences, stop, definition replacement, and start), `node_readiness`, and `node_completion` (fleet registration and the runtime pointer). Otherwise it is one `node` part.
-- `knowledge_lint`, `event_writer`, `host_service`, `replica_service`, `runtime_retention`, and `final_plan`.
+- `knowledge_lint`, `event_writer`, `knowledge_upkeep`, `host_service`, `replica_service`, `runtime_retention`, and `final_plan`.
 
 The Node onboarding receipt gains `timing` with `preparationMs`, `serviceMs`, `readinessMs`, and `completionMs`. Each follower pass entry in `lastPass` gains `stageTimings`: for each round, the plan command's wall time as `plan_command`, then the receipt's parts, each with its `round`. The follower ignores a receipt list with more than 64 entries and drops entries without a string `stage` and a finite, non-negative `ms`.
 

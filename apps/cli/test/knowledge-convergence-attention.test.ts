@@ -190,13 +190,14 @@ it("names the waiting background knowledge work of a repository that has not mov
     requiresUserAction: false,
     blocking: false,
   });
+  expect(item!.instruction).toContain("lervo upgrade --apply moves it");
   expect(item!.instruction).toContain("lervo upgrade --apply --knowledge-store");
   expect(knowledgeConvergenceAttentionItems({ owner: null, storeMovePending: false })).toEqual([]);
   // What a person reads names the move, not the resident's own renewal, which cannot end the wait.
   const read = attributeOperatingAttention(item!, new Date("2026-12-24T00:00:00.000Z"));
   expect(read).toMatchObject({ actionOwner: "agent", requiresUserAction: false });
   expect(read.instruction).toMatch(
-    /^agent: Move this repository's knowledge .*lervo upgrade --apply --knowledge-store;.* Inspect with lervo upgrade --knowledge-store\.$/u,
+    /^agent: Move this repository's knowledge .*lervo upgrade --apply, which changes no repository file;.* Inspect with lervo upgrade\.$/u,
   );
 });
 

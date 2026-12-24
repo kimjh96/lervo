@@ -124,13 +124,24 @@ export {
   applyKnowledgeStoreMigration,
   knowledgeStoreMigrationStatus,
   planKnowledgeStoreMigration,
-  verifyKnowledgeStoreMigration,
   type KnowledgeStoreMigrationApplyResult,
   type KnowledgeStoreMigrationPlanResult,
-  type KnowledgeStoreMigrationVerifyResult,
 } from "./knowledge-store-migration.js";
+export {
+  verifyKnowledgeStoreMigration,
+  type KnowledgeStoreMigrationVerifyResult,
+} from "./knowledge-store-migration-verify.js";
+export {
+  automaticKnowledgeMoveHold,
+  moveKnowledgeToHostStore,
+  type AutomaticKnowledgeMoveHold,
+  type KnowledgeHostMoveResult,
+} from "./knowledge-store-host-move.js";
 export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
-export { knowledgeLocalCleanupPending } from "./knowledge-store-migration-cleanup-local.js";
+export {
+  knowledgeCleanupPending,
+  knowledgeCleanupProposed,
+} from "./knowledge-store-cleanup-pending.js";
 export {
   checkKnowledgeStoreMigrationBackup,
   knowledgeStoreBackupWhole,
@@ -562,6 +573,7 @@ export {
   writeConvergenceContinuityPolicy,
   type ConvergenceContinuityPolicyReading,
 } from "./continuity-policy-store.js";
+export { adoptDefaultContinuityPolicy } from "./default-continuity-policy.js";
 export {
   readConvergenceContinuityState,
   type ContinuityPeerSummary,
@@ -729,17 +741,37 @@ export {
   type RepositoryRuleSetFile,
 } from "./repository-rule-set-file.js";
 export {
+  runOwnerRuleDayReportCycle,
+  type OwnerRuleDayReportCycleResult,
+} from "./owner-rule-day-report-cycle.js";
+export {
+  ruleSendBackCounts,
+  sendBackState,
+  type HeldRuleCounts,
+  type NextCallRuleCounts,
+  type RuleSendBackCounts,
+  type RuleSendBackRow,
+  type SendBackRead,
+  type SendBackState,
+} from "./owner-rule-send-back-counts.js";
+export { ruleSendBackSection } from "./owner-rule-send-back-section.js";
+export {
+  correctedRule,
+  heldCorrection,
+  sentBackRuleIds,
+  uncheckedCorrections,
+  type UncheckedCorrectionReason,
+} from "./turn-judgment-correction.js";
+export {
   ownerRuleDayReport,
   ownerRuleDayReportPath,
   readOwnerRuleDayReport,
   ownerRuleReportDay,
   readReportedRules,
   reportedRuleInForce,
-  runOwnerRuleDayReportCycle,
   OWNER_RULE_REPORTS_DIRECTORY,
   OWNER_RULE_REPORT_RETENTION_DAYS,
   type OwnerRuleDayReport,
-  type OwnerRuleDayReportCycleResult,
   type OwnerRuleDayReportPoint,
   type OwnerRuleDayReportPointResults,
   type OwnerRuleDayReportRow,

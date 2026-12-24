@@ -43,8 +43,9 @@ export interface ConvergenceContinuityPolicyBody {
   state: "active" | "revoked";
   /**
    * `owner_installed`: installed through the reviewed plan/apply command. `owner_instruction`:
-   * adopted from the owner's recorded standing instruction (ADR-0469) on a host where the owner
-   * had already reviewed at least one delegation.
+   * adopted from the owner's recorded standing instruction, either with the scope of a delegation
+   * the owner had reviewed on this host (ADR-0469) or with Lervo's defaults on a host that never
+   * had a policy (ADR-0939).
    */
   authority: { kind: "owner_installed" | "owner_instruction"; reference: string | null };
   issuedAt: string;

@@ -5,6 +5,7 @@ Decision date: 2026-11-22
 Amended by: [ADR-0708](../store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) (no publication carries an effect commit; Lervo stops committing to a repository on its own)
 Amends: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (every effect lands as its own commit), [ADR-0478](../../coordination/sync/0478-renew-each-delegation-with-one-writer.md) (the delegation stays untracked)
 Amended by: [ADR-0704](../../operations/services/continuous-integration/0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md) (the base branch follows its remote copy, and holds effects on top of the owner's commits)
+Amended by: [ADR-0942](cycle-observation/0942-start-upkeep-from-the-branch-that-holds-the-setup.md) (while the default branch has no Lervo setup, the view starts from the branch the store was moved from)
 
 ## Context
 
@@ -49,7 +50,7 @@ Off the base branch, nothing is written. The work waits and lands once the check
 Until 2026-12-24 the whole resident cycle stopped off the base branch, and on a base branch with the owner's own commits. It returned `busy` with `repository_not_on_base` or `repository_base_has_other_commits`. That was right while every stage committed here. Since [ADR-0687](../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) and [ADR-0708](../store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md), convergence, freshness, and back links write only the knowledge store view and the store, so the stop protected nothing there. It cost axli 452 of its 457 cycles in the three days to 2026-12-24, and plen 17 of 17, while each owner worked as usual (pli_9a5e84de).
 
 - The cycle and the retention-only slice no longer ask for the branch. Each stage asks for its own write route.
-- The knowledge store view starts from the checkout's `HEAD` on the base branch, the owner's own commits included. On another branch or a detached `HEAD` it starts from the base branch, so unfinished feature text never becomes knowledge. That is the branch document proposals are judged against, or the local base branch when `origin` names none. While the checkout is elsewhere, the change fence also reads that branch's ref files, with no Git process.
+- The knowledge store view starts from the checkout's `HEAD` on the base branch, the owner's own commits included. On another branch or a detached `HEAD` it starts from the base branch, so unfinished feature text never becomes knowledge. That is the branch document proposals are judged against, or the local base branch when `origin` names none. While the default branch has no Lervo setup, it is the branch the store was moved from ([ADR-0942](cycle-observation/0942-start-upkeep-from-the-branch-that-holds-the-setup.md)). While the checkout is elsewhere, the change fence also reads that branch's ref files, with no Git process.
 - Practice still writes and commits a skill file while the repository holds its knowledge, so there it waits with the same two reasons, and looks again every 30 minutes. It asks for no usage review that it could not carry out.
 - The effect preflight, the upgrade stages, and rule application keep the rule above. Nothing here writes, commits, or moves the owner's checkout.
 

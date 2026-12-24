@@ -9,15 +9,10 @@ import {
 } from "../src/knowledge-convergence-attention.js";
 import { knowledgeStoreMovePending } from "../src/knowledge-store-move-attention.js";
 
-// The three readings are their owners' contracts; here they only decide whether the item shows.
+// The two readings are their owners' contracts; here they only decide whether the item shows.
 const reading = vi.hoisted(() => ({
-  delegated: true,
   store: "repository" as "repository" | "store",
   policy: "repository" as "repository" | "store",
-}));
-vi.mock("@lervo/repository-knowledge-runtime", async (original) => ({
-  ...(await original<typeof import("@lervo/repository-knowledge-runtime")>()),
-  loadConvergenceDelegation: async () => (reading.delegated ? { delegation: {} } : null),
 }));
 vi.mock("@lervo/repository-knowledge", async (original) => ({
   ...(await original<typeof import("@lervo/repository-knowledge")>()),
@@ -25,16 +20,14 @@ vi.mock("@lervo/repository-knowledge", async (original) => ({
 }));
 vi.mock("../src/knowledge-host-authority.js", () => ({
   storeRecordedAuthority: async () => reading.store,
+  storeRecordsMove: async () => false,
 }));
 
-beforeEach(() =>
-  Object.assign(reading, { delegated: true, store: "repository", policy: "repository" }),
-);
+beforeEach(() => Object.assign(reading, { store: "repository", policy: "repository" }));
 
-it("waits for the move only where background work was delegated and nothing moved", async () => {
+// Nothing delegated background work for this path: its owner rules wait for the move all the same.
+it("waits for the move where nothing moved, delegated or not", async () => {
   expect(await knowledgeStoreMovePending("/repository")).toBe(true);
-  reading.delegated = false;
-  expect(await knowledgeStoreMovePending("/repository")).toBe(false);
 });
 
 it("does not ask for a move the store recorded, nor on a host whose store is empty", async () => {

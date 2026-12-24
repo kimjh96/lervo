@@ -3,15 +3,18 @@
 // generated file and committing does the same without them, so the commit gate holds an AI
 // session's commit that does. Lervo's own rule commits skip the hook, and its other commits clear
 // the AI session's variables; a person committing in a plain terminal acts as the owner.
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "@lervo/repository-knowledge";
 
+import { millisecondsUntil, readStagedChanges } from "./knowledge-staged-changes.js";
 import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 
 const execute = promisify(execFile);
 const RULE_FILE = /^docs\/instructions\/generated\/(rule_[a-f0-9]{24})\.md$/u;
+/** Staged as added, changed, or deleted. */
+const RULE_CHANGE = /^[ADM]$/u;
 
 /** Whether the command runs in an AI's session: an agent's, or any provider's. */
 function aiSession(environment: NodeJS.ProcessEnv): boolean {
@@ -23,27 +26,33 @@ function aiSession(environment: NodeJS.ProcessEnv): boolean {
 
 /**
  * The reason to hold a commit that adds, changes, or deletes owner rules without the owner's
- * words, or null to let it run. A rule moved out of its folder counts as deleted.
+ * words, or null to let it run. A rule moved out of its folder counts as deleted. Only the rules'
+ * folder is listed, so nothing else a commit stages, however much, keeps a rule change from being
+ * seen. Throws when Git does not answer by `until`, an instant on the `performance.now()` clock,
+ * so a Git that hangs is ended and never keeps the gate running.
  */
 export async function heldOwnerRuleDeletion(
   workingDirectory: string,
   environment: NodeJS.ProcessEnv,
+  until: number,
 ): Promise<string | null> {
   if (!aiSession(environment)) return null;
-  const inside = async (directory: string, args: string[]) =>
-    (await execute("git", ["-C", directory, ...args], { env: environment })).stdout;
-  const top = (await inside(workingDirectory, ["rev-parse", "--show-toplevel"])).trim();
-  const git = (args: string[]) => inside(top, args);
-  const staged = await git([
-    "diff",
-    "--cached",
-    "--name-only",
-    "--diff-filter=ADM",
-    "--no-renames",
-    "--",
+  const git = async (args: string[]) =>
+    (
+      await execute("git", ["-C", workingDirectory, ...args], {
+        env: environment,
+        timeout: millisecondsUntil(until),
+      })
+    ).stdout;
+  const changes = await readStagedChanges(
+    workingDirectory,
+    environment,
+    millisecondsUntil(until),
     GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
-  ]);
-  const changed = staged.split("\n").flatMap((path) => RULE_FILE.exec(path.trim())?.[1] ?? []);
+  );
+  const changed = changes.flatMap(({ status, path }) =>
+    RULE_CHANGE.test(status) ? (RULE_FILE.exec(path)?.[1] ?? []) : [],
+  );
   const touched = await notFromMerge(git, changed);
   if (touched.length === 0) return null;
   const paths = touched.map((ruleId) => `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/${ruleId}.md`);
@@ -67,7 +76,11 @@ async function notFromMerge(
   const blob = (spec: string) =>
     git(["rev-parse", "-q", "--verify", spec]).then(
       (out) => out.trim(),
-      () => "",
+      (error: { killed?: boolean }) => {
+        // Git that ran out of time did not say the object is missing.
+        if (error.killed === true) throw error;
+        return "";
+      },
     );
   const sides: string[] = [];
   for (const side of ["MERGE_HEAD", "CHERRY_PICK_HEAD"])

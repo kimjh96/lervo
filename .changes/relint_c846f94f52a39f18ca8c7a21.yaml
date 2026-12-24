@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c846f94f52a39f18ca8c7a21"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "State the newer measured error beside confirmed owner rule breaks: 42 of 65 confirmations under 20 rules were wrong"

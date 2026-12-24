@@ -137,7 +137,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-freshness-contract.ts",
-      "contentHash": "sha256:f78059b3a4bc4e05faadbf6ebaf24f51afb03557b3d7f73472e916d1b48e3602",
+      "contentHash": "sha256:3b6b9884ffdf795a936e6b02187ded5ec4c37500b977e023c4ef42c6aa55974d",
       "responsibility": "Document freshness finding, candidate, debt, and policy contract types",
       "rationale": "The module is a declarative schema: interfaces, literal unions, check and failure code catalogs, the default policy, and two bounds that every freshness producer and reader share. It holds no parsing, evaluation, I/O, or event mutation; response parsing, candidate building, verification, and runtime orchestration live in their own modules. Splitting the candidate shape from the finding and policy shapes would split one versioned contract that changes together.",
       "disposition": "cohesive"
@@ -200,7 +200,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:b11ac59fb2acac47c26c7509b80674fe848184a3a60a052257e0b752b71bd01d",
+      "contentHash": "sha256:9c11db4281d39b8f5170d5e961e38a54274caa159f6ff7e0179db04bcdb426a8",
       "responsibility": "Repository knowledge public contract types",
       "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), ranker entries' projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839), a cached scan's unit identity (ADR-0842), unsearched documents (ADR-0906), and replaced Lervo bytes (ADR-0933). No runtime decisions or effects.",
       "disposition": "cohesive"

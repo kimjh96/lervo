@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use lervo_session_stream::family::Family;
+use lervo_session_stream::family::{Family, Program};
 use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 
 fn shell(script: &str) -> StreamCommand {
@@ -131,23 +131,24 @@ fn kill(pid: u32) {
 }
 
 /// Looks until nothing more is due, as the session host does.
-async fn after_command(process: &StreamProcess) -> (Family, usize, Vec<u32>, Vec<u32>) {
+async fn after_command(process: &StreamProcess) -> (Family, Vec<u32>, Vec<u32>, Vec<u32>) {
     after_another(process, None).await
 }
 
 async fn after_another(
     process: &StreamProcess,
     earlier: Option<Family>,
-) -> (Family, usize, Vec<u32>, Vec<u32>) {
+) -> (Family, Vec<u32>, Vec<u32>, Vec<u32>) {
+    let numbers = |programs: Vec<Program>| programs.into_iter().map(|program| program.pid);
     let root = process.root().unwrap();
-    let (mut family, mut ended) = (earlier, 0);
+    let (mut family, mut ended) = (earlier, Vec::new());
     let (mut outlived, mut daemons) = (Vec::new(), Vec::new());
     loop {
         let (found, answer) = Family::after_command(&root, family);
         let (left, again) = answer.unwrap();
-        ended += left.ended;
-        outlived.extend(left.outlived);
-        daemons.extend(left.daemons);
+        ended.extend(left.ended.into_iter().map(|(program, _)| program.pid));
+        outlived.extend(numbers(left.outlived));
+        daemons.extend(numbers(left.daemons));
         family = Some(found);
         if !again {
             break;
@@ -184,7 +185,7 @@ async fn ends_what_a_command_left_and_keeps_what_was_meant_to_stay() {
     assert_eq!(kept, [false, false, true, true, true]);
     assert_eq!(others, [true, true], "another session's programs run on");
     assert!(provider, "the provider runs on");
-    assert_eq!((ended, outlived), (2, vec![left[2]]));
+    assert_eq!((ended, outlived), (left[..2].to_vec(), vec![left[2]]));
     assert_eq!(daemons, vec![left[3]]);
 }
 
@@ -214,7 +215,11 @@ async fn keeps_a_running_commands_server_until_that_command_ends() {
     kill(server);
     process.kill().await.unwrap();
     assert_eq!(during, (true, true), "another command's end leaves it");
-    assert_eq!((ended, after), (1, false), "its own command's end ends it");
+    assert_eq!(
+        (ended, after),
+        (vec![server], false),
+        "its own command's end ends it"
+    );
 }
 
 /// A tool that runs on and holds a program it started in a kernel session of its own.

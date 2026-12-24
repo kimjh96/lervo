@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9ca932fa637865255f147f8e"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Judge the agent's words at each tool call against every owner rule about words, and name the error when a Git hook's check fails"

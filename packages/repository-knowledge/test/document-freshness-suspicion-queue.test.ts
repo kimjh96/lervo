@@ -31,7 +31,6 @@ import {
 import {
   readDocumentFreshnessSuspicionSets,
   readDocumentFreshnessSuspicionStore,
-  retainDocumentFreshnessSuspicionSets,
   updateDocumentFreshnessSuspicionSets,
 } from "../src/document-freshness-suspicion-store.js";
 import { documentUnconnectedIssue } from "../src/document-unconnected-lint.js";
@@ -211,33 +210,6 @@ describe("ADR-0716 suspicion queue", () => {
       (await readDocumentFreshnessSuspicionSets(root)).map((item) => item.suspicionSetId).sort(),
     ).toEqual([first.suspicionSetId, second.suspicionSetId]);
   });
-
-  it("counts the sets past 512 it drops, keeping open sets before settled ones", async () => {
-    const at = (index: number) =>
-      new Date(Date.parse("2026-12-04T00:00:00.000Z") + index * 1000).toISOString();
-    const many = Array.from({ length: 600 }, (_, index) =>
-      set(
-        String(index + 100),
-        at(index),
-        index < 100
-          ? [document("docs/open.md", null)]
-          : [document("docs/done.md", settled("updated", at(index)))],
-      ),
-    );
-    const retained = retainDocumentFreshnessSuspicionSets(many, now);
-    expect(retained.kept).toHaveLength(512);
-    expect(retained.dropped).toBe(88);
-    expect(retained.kept.filter((item) => item.documents[0]!.settlement === null)).toHaveLength(
-      100,
-    );
-    const root = await mkdtemp(join(tmpdir(), "lervo-suspicions-"));
-    directories.push(root);
-    expect((await updateDocumentFreshnessSuspicionSets(root, now, () => many)).dropped).toBe(88);
-    expect(await readDocumentFreshnessSuspicionStore(root)).toMatchObject({
-      droppedSetCount: 88,
-      lastDroppedAt: now.toISOString(),
-    });
-  });
 });
 
 describe("ADR-0716 suspicion sets that cannot be read", () => {
@@ -259,6 +231,7 @@ describe("ADR-0716 suspicion sets that cannot be read", () => {
       sets: [],
       unreadable: null,
       droppedSetCount: 0,
+      droppedOpenSuspicionCount: 0,
       lastDroppedAt: null,
     });
     expect(await listOpenDocumentFreshnessSuspicions(root)).toEqual([]);

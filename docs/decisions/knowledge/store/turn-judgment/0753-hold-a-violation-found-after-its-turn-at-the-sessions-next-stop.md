@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-07
-Amended by: ADR-0764 (an `afterHold` a hold named records its holder as `by`), [ADR-0770](0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) (a break of the conversation language is never taken), [ADR-0796](0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md) (no earlier turn is judged with a `Stop`), [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (what the resident confirms goes back at the session's next tool call; the next `Stop` holds it only when no send-back covers it)
+Amended by: ADR-0764 (an `afterHold` a hold named records its holder as `by`), [ADR-0770](0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) (a break of the conversation language is never taken), [ADR-0796](0796-judge-only-the-stops-own-turn-and-leave-earlier-turns-to-the-resident.md) (no earlier turn is judged with a `Stop`), [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (what the resident confirms goes back at the session's next tool call; the next `Stop` holds it only when no send-back covers it), [ADR-0945](0945-count-what-both-paths-sent-back-and-what-followed.md) (each mark records the rules its hold named)
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("A violation is sent back in the same turn" and "A judgment that could not finish is said, then finished later"), [ADR-0745](0745-judge-unchecked-turns-while-turns-run.md) (what a resident judgment's violation leads to), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (the record, Unfinished, Visible), [operating attention report contract](../../../../specifications/execution/operating-attention/report-contract.md) (`sentBack`)
 
 ## Context
@@ -39,5 +39,5 @@ A line at the next prompt is read by the agent but keeps nothing open: the agent
 
 - A violation the resident or a second `Stop` confirms reaches the agent at the session's next `Stop`, with its rule's full text and quote, and its correction is judged.
 - A turn's hold can name up to four other turns: two unchecked turns judged again and two whose violations no hold reached.
-- A violation a later judgment adds to an already held turn's own violations is not held again, since `held` marks the entry as a whole and the record does not say which of its violations a hold named. What the held turn wrote after its hold is held once, at the session's next `Stop`.
+- A violation a later judgment adds to an already held turn's own violations is not held again, since `held` marks the entry as a whole and the record names the rules of a hold (`heldFor`, ADR-0945), not its violations. What the held turn wrote after its hold is held once, at the session's next `Stop`.
 - Entries recorded before this change are held at their session's next `Stop` while they are less than a day old.

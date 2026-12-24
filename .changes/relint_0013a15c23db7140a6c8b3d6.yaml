@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0013a15c23db7140a6c8b3d6"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Lervo no longer starts another turn for a record whose handed-over program or landing wait still runs, when the only news is the agent's own move."

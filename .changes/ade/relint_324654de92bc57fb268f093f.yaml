@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_324654de92bc57fb268f093f"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Keep the helpers a running tool server started, and name each program the ADE ended after a command in the diagnostics log."

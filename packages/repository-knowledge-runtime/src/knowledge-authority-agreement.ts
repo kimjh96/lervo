@@ -57,7 +57,7 @@ export async function lintKnowledgeAuthorityAgreement(
           code: "knowledge_authority_pending",
           severity: "warning",
           path: POLICY,
-          message: `This repository's knowledge moved to the store under plan ${planId}${applied === undefined ? "" : ` ${age(applied.occurredAt, now)} ago`}, and its cleanup pull request (${knowledgeCleanupBranch(planId, knowledgeStoreMigrationCycle(ledger.migrations.get(planId)))}) has not reached this checkout; readers use the store meanwhile.`,
+          message: `This repository's knowledge moved to the store under plan ${planId}${applied === undefined ? "" : ` ${age(applied.occurredAt, now)} ago`}, and the cleanup that removes the moved files (${knowledgeCleanupBranch(planId, knowledgeStoreMigrationCycle(ledger.migrations.get(planId)))}) has not reached this checkout. Readers use the store meanwhile; lervo upgrade --apply --knowledge-store makes the cleanup.`,
         },
       ];
     }

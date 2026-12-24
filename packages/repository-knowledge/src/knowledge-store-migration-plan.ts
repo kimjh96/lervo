@@ -86,7 +86,12 @@ export interface KnowledgeStoreMigrationBlocker {
      * A local plan only: an open publication pull request changes a file the checkout's own base
      * deleted, such as a rule the owner retired there. Importing it would bring the rule back.
      */
-    | "knowledge_store_migration_publication_retired_locally";
+    | "knowledge_store_migration_publication_retired_locally"
+    /**
+     * The checkout holds other bytes than the plan moves: uncommitted, or on a branch the base
+     * lacks. The store would not have them, so they would stop applying (ADR-0935).
+     */
+    | "knowledge_store_migration_checkout_differs";
   path: string;
 }
 

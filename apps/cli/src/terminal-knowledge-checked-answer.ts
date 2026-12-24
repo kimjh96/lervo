@@ -134,6 +134,7 @@ export async function checkedKnowledgeAnswer({
       executionRoot,
       provider,
       providerSessionId: input.providerSessionId,
+      ...(input.subagentId === undefined ? {} : { subagentId: input.subagentId }),
       calls: calls.length === 0 ? [{ kind: "read", paths: [] }] : calls,
       characterLimit: KNOWLEDGE_ACTION_CHARACTERS,
       // ADR-0728: the endings' room comes out of the answer first, so they are never what a

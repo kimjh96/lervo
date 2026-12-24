@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_32cf57c8b2346965a7fe8943"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A turn that ends while a merge waits for its commit no longer counts the files the merge brought in as the turn's own changes."

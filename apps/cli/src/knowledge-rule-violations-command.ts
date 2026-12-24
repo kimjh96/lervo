@@ -15,11 +15,15 @@ import {
   type OwnerRuleJudgmentErrorSample,
 } from "@lervo/repository-knowledge";
 import {
+  correctedRule,
+  heldCorrection,
   readSendBackRecords,
   readTurnJudgments,
   readUnrecordedTurnJudgments,
   TURN_JUDGMENT_RETENTION_MS,
+  uncheckedCorrections,
   type TurnJudgmentEntry,
+  type UncheckedCorrectionReason,
   type RuleDeliveryCounts,
   type RuleReach,
   type TurnJudgmentViolation,
@@ -35,12 +39,6 @@ import {
 } from "./rule-send-back-report.js";
 import { settledReads } from "./settled-reads.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
-import {
-  correctedRule,
-  heldCorrection,
-  type UncheckedCorrectionReason,
-  uncheckedCorrections,
-} from "./turn-judgment-correction.js";
 import { UNHELD_WITHIN_MS } from "./turn-judgment-hold.js";
 import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
 import type { CliIo } from "./types.js";
@@ -150,7 +148,8 @@ export function ruleViolationsReport(input: {
       // An entry held for another rule is marked `held`, yet its hold never named a counted
       // break, so that break was neither held nor put right.
       const isCounted = counted.has(violation.ruleId);
-      const held = entry.held === true && !isCounted;
+      // The entry says which rules its hold named (ADR-0945); one written before does not.
+      const held = entry.held === true && (entry.heldFor?.includes(violation.ruleId) ?? !isCounted);
       violations.push({
         at: entry.at,
         agentId: entry.agentId,
@@ -180,7 +179,9 @@ export function ruleViolationsReport(input: {
         index: violation.index,
         quote: violation.quote,
         found: "after_hold",
-        held: afterHold!.heldBy !== undefined && !counted.has(violation.ruleId),
+        held:
+          afterHold!.heldBy !== undefined &&
+          (afterHold!.heldFor?.includes(violation.ruleId) ?? !counted.has(violation.ruleId)),
         counted: counted.has(violation.ruleId),
         holdAwaited:
           afterHold!.heldBy === undefined && !counted.has(violation.ruleId) && awaited(entry),

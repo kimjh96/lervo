@@ -3,83 +3,133 @@ import { defaultRepositoryRegistryPath, registerRepository } from "@lervo/reposi
 import {
   defaultConvergenceContinuityPolicyPath,
   knowledgeResidentHoldReason,
+  loadConvergenceDelegation,
   readConvergenceContinuityPolicy,
-  type ConvergenceContinuityState,
+  type ConvergenceContinuityPolicyReading,
 } from "@lervo/repository-knowledge-runtime";
 
+import { errorCode } from "./command-error-output.js";
+import { adoptDefaultHostPolicy } from "./default-host-policy-adoption.js";
 import { activateLocalEventWriter } from "./event-writer-activation-stage.js";
 import { createKnowledgeConvergenceContinuity } from "./knowledge-convergence-ownership.js";
+import {
+  onboardHostResidentService,
+  type HostServiceOnboarding,
+} from "./knowledge-host-service-onboarding.js";
 
 export interface KnowledgeContinuityOnboarding {
+  /** The host policy this run found or adopted; a revoked or invalid one starts nothing. */
+  policy: "adopted" | "active" | "absent" | "revoked" | "invalid" | "unavailable";
   /** Whether the host registry now lists this checkout, so the doctor and residents cover it. */
   registered: boolean;
   delegation: string;
   ownerHost: string;
+  /** Codes of what stopped or limits upkeep here, a failure of this run included. */
   findings: string[];
   /** ADR-0470: the writer activation onboarding ran first, or the blocker that held it. */
   eventWriter?: "current" | "activated" | { held: string };
+  /** The host resident service that runs the upkeep; null when this run did not reach it. */
+  hostService: HostServiceOnboarding | null;
 }
 
-async function hostPolicyActive(): Promise<boolean> {
-  const path = defaultConvergenceContinuityPolicyPath();
-  if (path === null) return false;
-  const policy = await readConvergenceContinuityPolicy(path);
-  return policy.status === "loaded" && policy.policy.state === "active";
-}
+type Reading = ConvergenceContinuityPolicyReading;
+
+const policyState = (reading: Reading): "active" | "absent" | "revoked" | "invalid" =>
+  reading.status === "loaded" ? reading.policy.state : reading.status;
 
 /**
- * ADR-0469 default onboarding: on a host whose owner installed (or adopted) a continuity policy,
- * a newly initialized or registered checkout joins the host registry and runs one continuity
- * reconciliation now. It derives the owner-host configuration and seeds the delegation, so the
- * first resident cycle can claim or wait for the lease. Without a policy nothing changes.
- * Failures never fail the calling command; the next resident cycle retries.
+ * ADR-0939: a host without a policy file adopts the default one for its first project. A checkout
+ * that already has a delegation keeps ADR-0469's path, which adopts that delegation's own scope.
  */
-export async function onboardKnowledgeContinuity(input: {
-  repositoryRoot: string;
-  register: boolean;
-}): Promise<KnowledgeContinuityOnboarding | null> {
+async function hostPolicy(
+  root: string,
+  path: string,
+  current: Reading,
+): Promise<KnowledgeContinuityOnboarding["policy"]> {
+  if (current.status !== "absent" || (await loadConvergenceDelegation(root)) !== null)
+    return policyState(current);
+  const { adopted, reading } = await adoptDefaultHostPolicy({ path, noticeRoot: root });
+  return adopted ? "adopted" : policyState(reading);
+}
+
+/** Derives the owner-host configuration and seeds or renews the delegation, once, now. */
+async function reconcileCheckout(
+  root: string,
+): Promise<Pick<KnowledgeContinuityOnboarding, "delegation" | "ownerHost" | "findings"> | null> {
+  const storage = await openProjectStorage(root);
   try {
-    if (!(await hostPolicyActive())) return null;
-    const registered = input.register
-      ? await registerRepository({
-          registryPath: defaultRepositoryRegistryPath(),
-          repositoryRoot: input.repositoryRoot,
-        }).then(
-          () => true,
-          () => false,
-        )
-      : true;
-    // ADR-0470: a new or newly registered checkout whose only reader is this host's runtime
-    // starts at the resident's event schema, with the same backup and plan as `lervo upgrade`.
-    const activation = await activateLocalEventWriter(input.repositoryRoot);
-    const eventWriter =
-      activation.status === "held" ? { held: activation.code } : activation.status;
-    const storage = await openProjectStorage(input.repositoryRoot);
-    let state: ConvergenceContinuityState | null;
-    try {
-      if (knowledgeResidentHoldReason(storage.writableEventSchemaVersion) !== null)
-        return {
-          registered,
-          delegation: "unobserved",
-          ownerHost: "unobserved",
-          findings: ["event_schema_outdated"],
-          eventWriter,
-        };
-      state = await createKnowledgeConvergenceContinuity(storage).reconcile({ force: true });
-    } finally {
-      await storage.close();
-    }
+    if (knowledgeResidentHoldReason(storage.writableEventSchemaVersion) !== null)
+      return {
+        delegation: "unobserved",
+        ownerHost: "unobserved",
+        findings: ["event_schema_outdated"],
+      };
+    const state = await createKnowledgeConvergenceContinuity(storage).reconcile({ force: true });
     if (state === null) return null;
     return {
-      eventWriter,
-      registered,
       delegation: state.delegation.state,
       ownerHost: state.ownerHost.state,
       findings: state.findings
         .filter((finding) => finding.severity !== "info")
         .map((finding) => finding.code),
     };
-  } catch {
-    return null;
+  } finally {
+    await storage.close();
   }
+}
+
+/**
+ * ADR-0469 and ADR-0939 default onboarding: a newly initialized or registered checkout joins the
+ * host registry, the host gets a continuity policy and the resident service when it has neither,
+ * and one reconciliation seeds the delegation, so upkeep starts without a command. A policy the
+ * owner revoked starts nothing. Failures never fail the calling command: each one is a finding,
+ * and the resident or `lervo upgrade --apply` tries again.
+ */
+export async function onboardKnowledgeContinuity(input: {
+  repositoryRoot: string;
+  register: boolean;
+  hostService?: () => Promise<HostServiceOnboarding>;
+}): Promise<KnowledgeContinuityOnboarding> {
+  const root = input.repositoryRoot;
+  const result: KnowledgeContinuityOnboarding = {
+    policy: "unavailable",
+    registered: !input.register,
+    delegation: "unobserved",
+    ownerHost: "unobserved",
+    findings: [],
+    hostService: null,
+  };
+  try {
+    const path = defaultConvergenceContinuityPolicyPath();
+    if (path === null) {
+      result.findings.push("continuity_policy_path_unavailable");
+      return result;
+    }
+    const current = await readConvergenceContinuityPolicy(path);
+    result.policy = policyState(current);
+    if (result.policy === "revoked" || result.policy === "invalid") {
+      result.findings.push(`continuity_policy_${result.policy}`);
+      return result;
+    }
+    if (input.register) {
+      await registerRepository({
+        registryPath: defaultRepositoryRegistryPath(),
+        repositoryRoot: root,
+      });
+      result.registered = true;
+    }
+    result.policy = await hostPolicy(root, path, current);
+    // ADR-0470: a new or newly registered checkout whose only reader is this host's runtime
+    // starts at the resident's event schema, with the same backup and plan as `lervo upgrade`.
+    const activation = await activateLocalEventWriter(root);
+    result.eventWriter =
+      activation.status === "held" ? { held: activation.code } : activation.status;
+    const reconciled = await reconcileCheckout(root);
+    if (reconciled === null) result.findings.push("continuity_reconciliation_busy");
+    else Object.assign(result, reconciled);
+    result.hostService = await (input.hostService ?? onboardHostResidentService)();
+  } catch (error) {
+    result.findings.push(errorCode(error));
+  }
+  return result;
 }

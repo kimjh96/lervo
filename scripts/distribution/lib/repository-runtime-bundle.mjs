@@ -6,6 +6,54 @@ import { writeRepositoryRuntimeInventory } from "./repository-runtime-inventory.
 import { resolve } from "node:path";
 import { nodeSqliteBundlePlugin } from "./node-sqlite-bundle.mjs";
 
+/** The member `dist/bin.js` loads for `lervo knowledge gate`, in place of the whole runtime. */
+const KNOWLEDGE_GATE_MEMBER = "repository-runtime-knowledge-gate.js";
+/** An import that pulls the CLI in passes this; raise it only with a measured gate time. */
+const KNOWLEDGE_GATE_MEMBER_MAXIMUM_BYTES = 3 * 1024 * 1024;
+
+/** What every bundle of this runtime shares, whichever entry it starts from. */
+function runtimeBundleOptions(repositoryRoot, defines) {
+  return {
+    absWorkingDir: repositoryRoot,
+    bundle: true,
+    define: defines,
+    banner: {
+      js: 'import { createRequire as __lervoCreateRequire } from "node:module"; var require = __lervoCreateRequire(import.meta.url);',
+    },
+    external: ["@anthropic-ai/claude-agent-sdk"],
+    format: "esm",
+    legalComments: "none",
+    logLevel: "silent",
+    mainFields: ["module", "main"],
+    metafile: true,
+    platform: "node",
+    plugins: [repositoryRuntimeValidationPlugin(repositoryRoot), nodeSqliteBundlePlugin],
+    target: "node22.13",
+  };
+}
+
+/**
+ * The Git hooks' gate, bundled alone and minified. A hook waits two seconds for it, and most of
+ * that went to loading every other command (pli_a46381fb). A chunk shared with the runtime would
+ * hold what any command uses of each module, several times the gate's own code, so the gate's
+ * code is written twice.
+ */
+async function buildKnowledgeGateMember(build, repositoryRoot, outputDirectory, defines) {
+  const outfile = resolve(outputDirectory, KNOWLEDGE_GATE_MEMBER);
+  const result = await build({
+    ...runtimeBundleOptions(repositoryRoot, defines),
+    entryPoints: ["apps/cli/src/knowledge-gate-entry.ts"],
+    outfile,
+    minify: true,
+  });
+  const [output] = Object.values(result.metafile.outputs);
+  if (output.bytes > KNOWLEDGE_GATE_MEMBER_MAXIMUM_BYTES)
+    throw new Error(
+      `dist/${KNOWLEDGE_GATE_MEMBER} is ${output.bytes} bytes, above its ${KNOWLEDGE_GATE_MEMBER_MAXIMUM_BYTES}-byte bound.`,
+    );
+  return result;
+}
+
 /**
  * One internal application module owns the CLI/Node implementation and admitted context ports.
  * `validators` is the result of `buildRepositoryRuntimeValidators` when the caller already wrote
@@ -31,8 +79,11 @@ export async function buildRepositoryRuntime(
   if (includeCli) exports.push('export * from "./src/main.ts";');
   const members =
     validators ?? (await buildRepositoryRuntimeValidators(build, repositoryRoot, outputDirectory));
+  const gate = includeCli
+    ? [await buildKnowledgeGateMember(build, repositoryRoot, outputDirectory, defines)]
+    : [];
   const result = await build({
-    absWorkingDir: repositoryRoot,
+    ...runtimeBundleOptions(repositoryRoot, defines),
     stdin: {
       contents: exports.join("\n"),
       resolveDir: resolve(repositoryRoot, "apps/cli"),
@@ -40,22 +91,11 @@ export async function buildRepositoryRuntime(
       loader: "js",
     },
     outfile: resolve(outputDirectory, "repository-runtime.js"),
-    bundle: true,
-    define: defines,
-    banner: {
-      js: 'import { createRequire as __lervoCreateRequire } from "node:module"; var require = __lervoCreateRequire(import.meta.url);',
-    },
-    external: ["@anthropic-ai/claude-agent-sdk"],
-    format: "esm",
-    legalComments: "none",
-    logLevel: "silent",
-    mainFields: ["module", "main"],
-    metafile: true,
-    platform: "node",
-    plugins: [repositoryRuntimeValidationPlugin(repositoryRoot), nodeSqliteBundlePlugin],
-    target: "node22.13",
   });
-  result.metafile = mergeRepositoryRuntimeMetadata([members.metafile], result.metafile);
+  result.metafile = mergeRepositoryRuntimeMetadata(
+    [members.metafile, ...gate.map(({ metafile }) => metafile)],
+    result.metafile,
+  );
   await writeRepositoryRuntimeInventory(
     repositoryRoot,
     outputDirectory,
@@ -69,8 +109,10 @@ export async function buildRepositoryRuntime(
 export const repositoryRuntimeEntrypointPlugin = {
   name: "repository-runtime-entrypoint",
   setup(builder) {
-    builder.onResolve({ filter: /^\.\/(main|entry)\.js$/ }, (args) => {
+    builder.onResolve({ filter: /^\.\/(main|entry|knowledge-gate-entry)\.js$/ }, (args) => {
       const importer = args.importer.replaceAll("\\", "/");
+      if (args.path === "./knowledge-gate-entry.js" && importer.endsWith("/apps/cli/src/bin.ts"))
+        return { path: `./${KNOWLEDGE_GATE_MEMBER}`, external: true };
       if (
         (args.path === "./main.js" && importer.endsWith("/apps/cli/src/bin.ts")) ||
         (args.path === "./entry.js" && importer.endsWith("/apps/node-runtime/src/bin.ts"))

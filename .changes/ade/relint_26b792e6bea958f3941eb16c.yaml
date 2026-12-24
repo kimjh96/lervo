@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_26b792e6bea958f3941eb16c"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A conversation says in a quiet line when an agent checked decision differences or kept two decisions as they are."

@@ -65,8 +65,8 @@ vi.mock("../src/owner-rule-turn-rejudge-cycle.js", async (importOriginal) => {
     runOwnerRuleTurnRejudgeCycle: marked("turn_judgment", actual.runOwnerRuleTurnRejudgeCycle),
   };
 });
-vi.mock("../src/owner-rule-day-report.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/owner-rule-day-report.js")>();
+vi.mock("../src/owner-rule-day-report-cycle.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/owner-rule-day-report-cycle.js")>();
   return {
     ...actual,
     runOwnerRuleDayReportCycle: marked("rule_report", actual.runOwnerRuleDayReportCycle),

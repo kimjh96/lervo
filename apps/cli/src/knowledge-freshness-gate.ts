@@ -15,7 +15,7 @@ import {
 import { inspectKnowledgeGitHooks } from "./knowledge-git-hooks.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
-import { resolveTerminalRoots } from "./terminal-roots.js";
+import { resolveTerminalRoots, type TerminalRoots } from "./terminal-roots.js";
 
 const run = promisify(execFile);
 
@@ -80,10 +80,12 @@ export async function freshnessNoticeAtCommit(input: {
     timeoutMs: number,
   ) => Promise<string[]>;
   until?: number | undefined;
+  /** The working directory's roots when the caller already resolved them. */
+  roots?: TerminalRoots | undefined;
 }): Promise<string | null> {
-  let roots: Awaited<ReturnType<typeof resolveTerminalRoots>>;
+  let roots: TerminalRoots;
   try {
-    roots = await resolveTerminalRoots(input.workingDirectory);
+    roots = input.roots ?? (await resolveTerminalRoots(input.workingDirectory));
   } catch {
     // Outside a Lervo repository no freshness check applies, so there is nothing to report.
     return null;

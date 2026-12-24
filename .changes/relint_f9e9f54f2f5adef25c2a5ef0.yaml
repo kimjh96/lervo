@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_f9e9f54f2f5adef25c2a5ef0"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Show whether the owner rules for every reply reached the model."
