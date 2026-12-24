@@ -1,4 +1,4 @@
-// The host half of the knowledge store move (ADR-0933): plan, backup, import, and `store` authority.
+// The host half of the knowledge store move (ADR-0935): plan, backup, import, and `store` authority.
 // It writes this host's store and nothing in the repository, its remote, or its forge, so Lervo
 // runs it by itself. The cleanup that removes the moved files is `applyKnowledgeStoreMigration`'s.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";

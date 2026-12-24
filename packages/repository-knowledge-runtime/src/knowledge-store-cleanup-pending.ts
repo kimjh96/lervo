@@ -1,4 +1,4 @@
-// Whether a repository still holds the files its knowledge store move took (ADR-0933). The move
+// Whether a repository still holds the files its knowledge store move took (ADR-0935). The move
 // changes only this host's store; the cleanup that removes the files is a separate, deliberate step.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {

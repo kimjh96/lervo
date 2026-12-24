@@ -1,4 +1,4 @@
-# ADR-0933: Keep a project's knowledge in the store from its start
+# ADR-0935: Keep a project's knowledge in the store from its start
 
 Status: `accepted`
 Decision date: 2026-12-24

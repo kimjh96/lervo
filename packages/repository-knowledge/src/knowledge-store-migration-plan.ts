@@ -89,7 +89,7 @@ export interface KnowledgeStoreMigrationBlocker {
     | "knowledge_store_migration_publication_retired_locally"
     /**
      * The checkout holds other bytes than the plan moves: uncommitted, or on a branch the base
-     * lacks. The store would not have them, so they would stop applying (ADR-0933).
+     * lacks. The store would not have them, so they would stop applying (ADR-0935).
      */
     | "knowledge_store_migration_checkout_differs";
   path: string;

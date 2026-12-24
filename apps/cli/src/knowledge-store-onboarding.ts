@@ -1,4 +1,4 @@
-// A project starts with its knowledge in this host's store (ADR-0933), so the owner's rules are
+// A project starts with its knowledge in this host's store (ADR-0935), so the owner's rules are
 // kept and delivered from its first conversation instead of after somebody runs a move command.
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";

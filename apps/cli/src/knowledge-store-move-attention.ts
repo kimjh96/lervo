@@ -1,5 +1,5 @@
 // ADR-0708 "A repository that has not moved": Lervo keeps no owner rule and commits none of its own
-// knowledge work there. Lervo moves such a repository by itself (ADR-0933); this names one it could
+// knowledge work there. Lervo moves such a repository by itself (ADR-0935); this names one it could
 // not move yet and the step that ends the wait, so its missing rules and upkeep are never silent.
 import type { KnowledgeConvergenceContinuityAttentionItemV1 } from "@lervo/application-contract";
 import { loadRepositoryKnowledgeAuthority } from "@lervo/repository-knowledge";

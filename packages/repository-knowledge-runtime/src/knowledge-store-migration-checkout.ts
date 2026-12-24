@@ -1,4 +1,4 @@
-// What a checkout holds that a knowledge store move would leave behind (ADR-0933). Once the store
+// What a checkout holds that a knowledge store move would leave behind (ADR-0935). Once the store
 // has the authority, a rule file only the working tree or an unmerged branch holds stops applying,
 // so the move waits until the base branch holds it.
 import { execFile } from "node:child_process";

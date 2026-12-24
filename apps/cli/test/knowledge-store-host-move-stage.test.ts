@@ -1,4 +1,4 @@
-// ADR-0933: a routine upgrade moves a repository's knowledge into this host's store by itself, and
+// ADR-0935: a routine upgrade moves a repository's knowledge into this host's store by itself, and
 // leaves every repository file, ref, and remote branch as it was.
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

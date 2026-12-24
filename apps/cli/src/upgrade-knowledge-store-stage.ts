@@ -1,4 +1,4 @@
-// The `lervo upgrade` knowledge-store step (ADR-0687 "Migration and rollback", ADR-0933). A routine
+// The `lervo upgrade` knowledge-store step (ADR-0687 "Migration and rollback", ADR-0935). A routine
 // upgrade moves a repository's knowledge into this host's store and changes no repository file.
 // The cleanup that removes the moved files is a repository change, so it runs only when an agent
 // asks for it with `--knowledge-store`, one repository at a time, after posting its plan.

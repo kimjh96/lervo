@@ -1,4 +1,4 @@
-// Where a knowledge store move reads a repository from (ADR-0933): its base branch and the commit
+// Where a knowledge store move reads a repository from (ADR-0935): its base branch and the commit
 // there, also in a repository with no remote or no commit yet, and whether its forge holds
 // anything the move needs. A forge is asked only then, so a host without `gh` can still move.
 import { devNull } from "node:os";

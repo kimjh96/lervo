@@ -1,4 +1,4 @@
-// The knowledge move Lervo makes by itself (ADR-0933): a repository whose knowledge is still in its
+// The knowledge move Lervo makes by itself (ADR-0935): a repository whose knowledge is still in its
 // files gets it into this host's store, so owner rules are delivered and upkeep runs there. It
 // changes no repository file; the cleanup that does stays with `lervo upgrade --knowledge-store`.
 import {

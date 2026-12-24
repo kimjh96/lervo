@@ -1,5 +1,5 @@
 // The pull requests a restore must know about, and how it goes on without a forge when Git alone
-// shows none was ever opened (ADR-0933): a move that changed only this host's store is undone on
+// shows none was ever opened (ADR-0935): a move that changed only this host's store is undone on
 // this host, also where `gh` is not signed in.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";

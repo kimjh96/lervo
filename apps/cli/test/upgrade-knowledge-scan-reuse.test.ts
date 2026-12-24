@@ -116,7 +116,7 @@ describe("upgrade knowledge inspection (ADR-0578)", () => {
     );
     const receipt = JSON.parse(stdout.join("")) as { appliedStages?: string[] };
     // The first apply also installs Lervo's Git hooks in the fixture's checkout (ADR-0687) and
-    // moves its knowledge to the host store (ADR-0933).
+    // moves its knowledge to the host store (ADR-0935).
     expect(receipt.appliedStages, `${stdout.join("")}${stderr.join("")}`).toEqual([
       "knowledge_git_hooks",
       "event_writer",

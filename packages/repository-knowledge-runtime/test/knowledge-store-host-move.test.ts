@@ -1,4 +1,4 @@
-// The host half of the knowledge store move (ADR-0933): a repository's rules and knowledge reach
+// The host half of the knowledge store move (ADR-0935): a repository's rules and knowledge reach
 // the store without a forge, a remote, or one changed repository byte.
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
