@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8ec1d30a8644975e4db62131"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background upkeep and lervo migrate knowledge now build the same generated knowledge files from the same repository state, and the inventory no longer lists execution events."

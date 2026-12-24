@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1a51df919846c632bd1c3803"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Bring the owner rules for a commit made in another checkout of the project before it runs"
