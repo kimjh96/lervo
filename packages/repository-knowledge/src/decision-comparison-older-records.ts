@@ -26,16 +26,21 @@ export function decisionChangeInWeb(web: RelationWeb, newer: string, older: stri
  * The records a decision is compared with, newest first: every current decision record but itself
  * whose change it does not already declare. A record already in the web is compared only with the
  * ones numbered below it, so one pair is asked about once; one not merged yet takes its number at
- * the merge, so it is compared with all of them.
+ * the merge, so it is compared with all of them. `merged` tells which records of the web are merged.
  */
-export function olderDecisionRecords(web: RelationWeb, path: string): RelationDocument[] {
-  const own = web.documents.get(path)?.adr ?? null;
+export function olderDecisionRecords(
+  web: RelationWeb,
+  path: string,
+  merged: (path: string) => boolean,
+): RelationDocument[] {
+  const own = merged(path) ? (web.documents.get(path)?.adr ?? null) : null;
   return [...web.documents.values()]
     .filter(
       (document) =>
         document.adr !== null &&
         !document.historical &&
         document.path !== path &&
+        merged(document.path) &&
         (own === null || Number(document.adr) < Number(own)) &&
         !decisionChangeInWeb(web, path, document.path),
     )
@@ -64,7 +69,7 @@ export function relatedDecisionRecords(
 }
 
 /**
- * ADR-0928: the lines that name back a merged decision which changed an older record without
+ * ADR-0930: the lines that name back a merged decision which changed an older record without
  * saying so, by older record. Only an accepted decision writes one; the pair of a proposed record
  * stays listed until the record is accepted. `read` gives the bytes the lines would join, so a
  * statement either record no longer makes writes nothing.

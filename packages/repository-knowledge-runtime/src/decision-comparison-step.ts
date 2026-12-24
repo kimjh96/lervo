@@ -1,4 +1,4 @@
-// ADR-0928: the resident compares new decision records with older ones. Nothing else in Lervo reads
+// ADR-0930: the resident compares new decision records with older ones. Nothing else in Lervo reads
 // what a decision says against what earlier ones say: every other step starts from a header line
 // the author wrote, so a change the author did not declare stayed unseen.
 import { execFile } from "node:child_process";
@@ -26,6 +26,7 @@ import {
   type ComparedDecision,
   type DecisionComparisonRun,
 } from "./decision-comparison-questions.js";
+import { decisionMergeStates, type DecisionRecordMergeState } from "./decision-merged-records.js";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { relationWebAtHead } from "./relation-web-at-head.js";
 
@@ -70,42 +71,57 @@ function workingText(root: string, path: string): string | null {
   }
 }
 
+interface RecordHashes {
+  /** Decision hash of each record the default branch holds, as `HEAD` states it. */
+  current: Map<string, string>;
+  /** Of them, the ones `HEAD` states as the default branch does. */
+  merged: Map<string, string>;
+}
+
 /**
  * Keeps one decision hash per merged record, reading only the ones whose bytes changed. A record
- * someone is editing keeps its last hash until the web reads it again.
+ * someone is editing keeps its last hash until the web reads it again. One a branch changed keeps
+ * the hash of what was merged, and one a branch added has none.
  */
 function refreshDecisionHashes(
   store: DecisionComparisonStore,
   web: RelationWeb,
   read: (path: string) => string | null,
-): Map<string, string> {
+  mergeState: (path: string) => DecisionRecordMergeState,
+): RecordHashes {
   const known = store.decisionHashes();
-  const hashes = new Map<string, string>();
+  const hashes: RecordHashes = { current: new Map(), merged: new Map() };
   for (const document of web.documents.values()) {
     if (document.adr === null) continue;
+    const state = mergeState(document.path);
+    if (state === "added") continue;
     const stored = known.get(document.path);
     if (stored?.contentHash === document.contentHash) {
-      hashes.set(document.path, stored.decisionHash);
+      hashes.current.set(document.path, stored.decisionHash);
+      if (state === "merged") hashes.merged.set(document.path, stored.decisionHash);
       continue;
     }
     const content = read(document.path);
     if (content === null || relationContentHash(content) !== document.contentHash) continue;
     const decisionHash = decisionTextHash(content, document.adr);
+    hashes.current.set(document.path, decisionHash);
+    if (state !== "merged") continue;
     store.noteDecisionHash(document.path, document.contentHash, decisionHash);
-    hashes.set(document.path, decisionHash);
+    hashes.merged.set(document.path, decisionHash);
   }
-  for (const path of known.keys()) if (!web.documents.has(path)) store.dropDecisionHash(path);
+  for (const path of known.keys())
+    if (!web.documents.has(path) || mergeState(path) === "added") store.dropDecisionHash(path);
   return hashes;
 }
 
-/** A difference found against text the older record no longer has is asked again. */
+/** A difference or a missing answer for text the older record no longer has is asked again. */
 function reopenChangedPairs(
   store: DecisionComparisonStore,
   web: RelationWeb,
   hashes: ReadonlyMap<string, string>,
 ): void {
   const paths = new Map([...hashes].map(([path, hash]) => [hash, path]));
-  for (const state of ["differs", "differs_once"] as const)
+  for (const state of ["differs", "differs_once", "unknown"] as const)
     for (const pair of store.pairsIn(state)) {
       const current = hashes.get(pair.older);
       if (current === undefined || current === pair.olderHash) continue;
@@ -134,15 +150,15 @@ async function requestedText(root: string, blob: string): Promise<string | null>
 
 /**
  * The decisions checkouts asked about, oldest request first. A request ends when its decision is
- * merged, its checkout or its bytes are gone, or it is older than its lifetime.
+ * on the default branch, its checkout or its bytes are gone, or it is older than its lifetime.
  */
 async function requestedDecisions(
   store: DecisionComparisonStore,
   root: string,
-  hashes: ReadonlyMap<string, string>,
+  mergedHashes: ReadonlyMap<string, string>,
   now: Date,
 ): Promise<ComparedDecision[]> {
-  const merged = new Set(hashes.values());
+  const merged = new Set(mergedHashes.values());
   const decisions = new Map<string, ComparedDecision>();
   for (const request of store.requests()) {
     const content =
@@ -162,8 +178,8 @@ async function requestedDecisions(
 }
 
 /** Read before the web, so a cycle nobody asked anything of costs one small query. */
-function hasRequests(root: string): boolean {
-  const store = openDecisionComparisonStore(root, "existing");
+function hasRequests(root: string, now: Date): boolean {
+  const store = openDecisionComparisonStore(root, "existing", { now });
   try {
     return store !== null && store.requests().length > 0;
   } finally {
@@ -267,7 +283,7 @@ async function compareLane(
 ): Promise<DecisionComparisonStepResult> {
   const { context, lane, upgradeWaiting } = input;
   const root = context.storage.paths.repositoryRoot;
-  if (lane === "requested" && !hasRequests(root))
+  if (lane === "requested" && !hasRequests(root, context.now()))
     return { status: "completed", calls: 0, failed: 0, open: 0, deferred: false };
   if (!(await relationWebAtHead(root, context.now())))
     return { status: "unavailable", code: "relation_web_stale" };
@@ -275,20 +291,26 @@ async function compareLane(
   if (web === null) return { status: "unavailable", code: "relation_web_stale" };
   if (![...web.documents.values()].some((document) => document.adr !== null))
     return { status: "no_records" };
-  const store = openDecisionComparisonStore(root, "create")!;
+  const mergeState = await decisionMergeStates(root, web.observedRevision ?? "HEAD");
+  const store = openDecisionComparisonStore(root, "create", { now: context.now() })!;
   try {
     const read = (path: string) => workingText(root, path);
-    const hashes = refreshDecisionHashes(store, web, read);
-    reopenChangedPairs(store, web, hashes);
+    const { current, merged } = refreshDecisionHashes(store, web, read, mergeState);
+    reopenChangedPairs(store, web, current);
     store.forgetDrafts(new Date(context.now().getTime() - REQUEST_LIFETIME_MS).toISOString());
     const decisions =
       lane === "requested"
-        ? (await requestedDecisions(store, root, hashes, context.now())).map((decision) => ({
+        ? (await requestedDecisions(store, root, merged, context.now())).map((decision) => ({
             hash: decision.hash,
             load: () => decision,
           }))
-        : backlogDecisions(web, hashes, read);
-    return await runLane({ context, store, web, hashes, read }, lane, decisions, upgradeWaiting);
+        : backlogDecisions(web, merged, read);
+    return await runLane(
+      { context, store, web, hashes: current, read },
+      lane,
+      decisions,
+      upgradeWaiting,
+    );
   } finally {
     store.close();
   }

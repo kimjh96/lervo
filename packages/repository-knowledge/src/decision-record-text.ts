@@ -2,7 +2,7 @@ import { parseDocumentHeader } from "./document-header-grammar.js";
 import { relationContentHash } from "./relation-web-extraction.js";
 
 /**
- * ADR-0928: what identifies the decision a record states, apart from the header lines that change
+ * ADR-0930: what identifies the decision a record states, apart from the header lines that change
  * while the decision does not. Marking an older record as amended, adding the line that names it
  * back, accepting a proposed record, or renumbering it at a merge keeps the same decision, so none
  * of them asks for a new comparison.

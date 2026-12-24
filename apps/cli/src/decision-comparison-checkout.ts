@@ -1,4 +1,4 @@
-// ADR-0928: where a checkout's new decision records meet the comparison the resident makes. A
+// ADR-0930: where a checkout's new decision records meet the comparison the resident makes. A
 // commit asks for it, the first `Stop` shows each difference once, and a push or a merge shows
 // every difference still standing. Nothing here calls a model, and nothing holds a Git action.
 import { readFileSync } from "node:fs";
@@ -9,6 +9,7 @@ import { execFile } from "@lervo/bounded-process";
 import {
   checkoutDecisionComparisons,
   decisionDifferenceText,
+  decisionUnknownText,
   decisionWaitingText,
   documentAdr,
   openDecisionComparisonStore,
@@ -108,7 +109,10 @@ export async function requestDecisionComparisons(input: {
       );
       if (paths.length === 0) return null;
       const blobs = await decisionBlobs(executionRoot, input.scope, paths, left());
-      const store = openDecisionComparisonStore(evidenceRoot, "create")!;
+      const store = openDecisionComparisonStore(evidenceRoot, "create", {
+        now: input.now,
+        lockWaitMs: left(),
+      })!;
       try {
         const requestedAt = input.now.toISOString();
         for (const [path, blob] of blobs)
@@ -123,14 +127,21 @@ export async function requestDecisionComparisons(input: {
   }
 }
 
-/** Reads what is known about the checkout's own decisions; null when it asked for none. */
+/**
+ * Reads what is known about the checkout's own decisions; null when it asked for none. A lock
+ * another process holds is waited for on this thread, so no longer than until `deadline`.
+ */
 async function readCheckout<T>(
-  workingDirectory: string,
+  { workingDirectory, now }: { workingDirectory: string; now: Date },
+  deadline: number,
   use: (found: CheckoutDecisionComparisons, store: DecisionComparisonStore) => T,
 ): Promise<T | null> {
   const roots = await resolveTerminalRoots(workingDirectory).catch(() => null);
   if (roots === null) return null;
-  const store = openDecisionComparisonStore(roots.evidenceRoot, "existing");
+  const store = openDecisionComparisonStore(roots.evidenceRoot, "existing", {
+    now,
+    lockWaitMs: Math.max(1, Math.floor(deadline - performance.now())),
+  });
   if (store === null) return null;
   try {
     const checkout = roots.executionRoot;
@@ -141,20 +152,32 @@ async function readCheckout<T>(
   }
 }
 
+const stateText = (texts: readonly (string | null)[]): string | null =>
+  texts.filter((text) => text !== null).join("\n") || null;
+
 /**
- * The first `Stop`'s words on differences this checkout's agent was not told yet, or null. Each is
- * marked told here, so one difference keeps one turn open once; a push and a merge show it again.
+ * The first `Stop`'s words on differences, and on comparisons that ended without an answer, that
+ * this checkout's agent was not told yet, or null. Each is marked told here, so one difference keeps one turn open once; a push and a merge show it again.
  */
 export async function decisionDifferencesAtStop(input: {
   workingDirectory: string;
   now: Date;
 }): Promise<string | null> {
   const toldAt = input.now.toISOString();
-  return withinTerminalDeadline(performance.now() + DECISION_READ_MS, "decision_comparison", () =>
-    readCheckout(input.workingDirectory, ({ differences }, store) =>
-      decisionDifferenceText(
-        differences.filter(({ pair }) => store.tell(pair.record, pair.older, toldAt)),
-      ),
+  const deadline = performance.now() + DECISION_READ_MS;
+  return withinTerminalDeadline(deadline, "decision_comparison", () =>
+    readCheckout(input, deadline, ({ differences, unknown, restartedAt }, store) =>
+      stateText([
+        decisionDifferenceText(
+          differences.filter(({ pair }) => store.tell(pair.record, pair.older, toldAt)),
+          restartedAt,
+        ),
+        decisionUnknownText(
+          unknown.filter(({ record, older }) =>
+            older === null ? store.tellRecord(record, toldAt) : store.tell(record, older, toldAt),
+          ),
+        ),
+      ]),
     ),
   ).catch(
     // Left to the push and the merge, which show what stands or say that it could not be read.
@@ -162,13 +185,20 @@ export async function decisionDifferencesAtStop(input: {
   );
 }
 
-/** Every difference that still stands in the checkout, and the decisions not compared yet. */
-function decisionStateText(workingDirectory: string): Promise<string | null> {
-  return withinTerminalDeadline(performance.now() + DECISION_READ_MS, "decision_comparison", () =>
-    readCheckout(workingDirectory, ({ differences, waiting }) => {
-      const texts = [decisionDifferenceText(differences), decisionWaitingText(waiting)];
-      return texts.filter((text) => text !== null).join("\n") || null;
-    }),
+/** Every difference that still stands in the checkout, and the decisions whose state is unknown. */
+function decisionStateText(workingDirectory: string, now: Date): Promise<string | null> {
+  const deadline = performance.now() + DECISION_READ_MS;
+  return withinTerminalDeadline(deadline, "decision_comparison", () =>
+    readCheckout(
+      { workingDirectory, now },
+      deadline,
+      ({ differences, unknown, waiting, restartedAt }) =>
+        stateText([
+          decisionDifferenceText(differences, restartedAt),
+          decisionUnknownText(unknown),
+          decisionWaitingText(waiting),
+        ]),
+    ),
   ).catch(
     () =>
       "Lervo could not read what it found about this checkout's decision records [decision_comparison_unreadable]; whether they differ from older ones is unknown.",
@@ -190,7 +220,7 @@ export async function decisionContextBeforeAction(input: {
     const workingDirectory = resolve(input.workingDirectory, call.directory ?? ".");
     let text: string | null = null;
     if (call.action === "push" || call.action === "merge")
-      text = await decisionStateText(workingDirectory);
+      text = await decisionStateText(workingDirectory, input.now);
     else if (call.action === "commit" && !(await lervoCommitHookInstalled(workingDirectory)))
       text = await requestDecisionComparisons({
         workingDirectory,

@@ -302,7 +302,7 @@ async function runKnowledgeWorkerCycle(
       ownerRuleApply(input.applyOwnerStatedInstructions, upgradeWaiting),
     );
     if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
-    // ADR-0928: a commit's agent waits for these answers, so they come before the longer stages.
+    // ADR-0930: a commit's agent waits for these answers, so they come before the longer stages.
     kept.comparedRequests = await runDecisionComparisonStep({
       context: freshnessContext,
       lane: "requested",

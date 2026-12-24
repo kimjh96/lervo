@@ -12,7 +12,7 @@ import type { DecisionFinding } from "./decision-comparison-contract.js";
 import { integer, optionalText, text, type Row } from "./relation-web-store-rows.js";
 
 /**
- * ADR-0928: what was asked, answered, and settled about new decision records, private under the
+ * ADR-0930: what was asked, answered, and settled about new decision records, private under the
  * evidence root that every worktree of the repository shares. It holds the two quoted statements
  * and the reason of each pair, never a whole record. Hooks write requests while the worker writes
  * answers, so every change is one statement or one transaction.
@@ -22,10 +22,11 @@ const SCHEMA_VERSION = 1;
 
 const tables = [
   "CREATE TABLE request(checkout TEXT NOT NULL, path TEXT NOT NULL, blob TEXT NOT NULL, requested_at TEXT NOT NULL, PRIMARY KEY(checkout, path))",
-  "CREATE TABLE comparison(record TEXT PRIMARY KEY, path TEXT NOT NULL, picked_at TEXT, left_out INTEGER NOT NULL, calls INTEGER NOT NULL, tokens INTEGER NOT NULL, unmeasured_calls INTEGER NOT NULL, failures INTEGER NOT NULL, reason TEXT, retry_at TEXT, updated_at TEXT NOT NULL)",
+  "CREATE TABLE comparison(record TEXT PRIMARY KEY, path TEXT NOT NULL, picked_at TEXT, left_out INTEGER NOT NULL, calls INTEGER NOT NULL, tokens INTEGER NOT NULL, unmeasured_calls INTEGER NOT NULL, failures INTEGER NOT NULL, reason TEXT, retry_at TEXT, updated_at TEXT NOT NULL, told_at TEXT)",
   "CREATE TABLE pair(record TEXT NOT NULL, older TEXT NOT NULL, older_hash TEXT NOT NULL, state TEXT NOT NULL, older_quote TEXT NOT NULL, new_quote TEXT NOT NULL, why TEXT NOT NULL, told_at TEXT, PRIMARY KEY(record, older))",
   "CREATE TABLE kept(older TEXT NOT NULL, older_quote TEXT NOT NULL, new_quote TEXT NOT NULL, record_path TEXT NOT NULL, reason TEXT NOT NULL, kept_at TEXT NOT NULL, PRIMARY KEY(older, older_quote, new_quote))",
   "CREATE TABLE decision_text(path TEXT PRIMARY KEY, content_hash TEXT NOT NULL, decision_hash TEXT NOT NULL)",
+  "CREATE TABLE restart(at TEXT NOT NULL)",
   "CREATE TABLE call_day(day TEXT NOT NULL, lane TEXT NOT NULL, calls INTEGER NOT NULL, PRIMARY KEY(day, lane))",
 ];
 
@@ -56,6 +57,8 @@ export interface DecisionComparison {
   reason: string | null;
   retryAt: string | null;
   updatedAt: string;
+  /** When a turn end said that the whole record could not be compared. */
+  toldAt: string | null;
 }
 
 /** `picked` waits for its first judgment, `differs_once` for the confirmation. */
@@ -99,6 +102,7 @@ const comparisonOf = (row: Row): DecisionComparison => ({
   reason: optionalText(row, "reason"),
   retryAt: optionalText(row, "retry_at"),
   updatedAt: text(row, "updated_at"),
+  toldAt: optionalText(row, "told_at"),
 });
 
 const pairOf = (row: Row): DecisionPair => ({
@@ -195,7 +199,7 @@ export class DecisionComparisonStore {
     this.database.exec("BEGIN IMMEDIATE");
     try {
       this.run(
-        "INSERT OR REPLACE INTO comparison VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO comparison VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         comparison.record,
         comparison.path,
         comparison.pickedAt,
@@ -207,6 +211,7 @@ export class DecisionComparisonStore {
         comparison.reason,
         comparison.retryAt,
         comparison.updatedAt,
+        comparison.toldAt,
       );
       for (const pair of pairs)
         this.run(
@@ -251,6 +256,24 @@ export class DecisionComparisonStore {
       .prepare("UPDATE pair SET told_at = ? WHERE record = ? AND older = ? AND told_at IS NULL")
       .run(at, record, older);
     return Number(changes) > 0;
+  }
+
+  /** The same for a record no pair of which could be asked about. */
+  tellRecord(record: string, at: string): boolean {
+    const { changes } = this.database
+      .prepare("UPDATE comparison SET told_at = ? WHERE record = ? AND told_at IS NULL")
+      .run(at, record);
+    return Number(changes) > 0;
+  }
+
+  /** When an unusable file was replaced by this one, which lost its kept answers; else null. */
+  restartedAt(): string | null {
+    const [row] = this.all("SELECT max(at) AS at FROM restart");
+    return row === undefined ? null : optionalText(row, "at");
+  }
+
+  noteRestart(at: string): void {
+    this.run("INSERT INTO restart VALUES (?)", at);
   }
 
   keep(entry: KeptDecisionPair): void {
@@ -319,12 +342,12 @@ export class DecisionComparisonStore {
   }
 }
 
-function openDatabase(path: string): DatabaseSync {
+function openDatabase(path: string, busyTimeoutMs: number): DatabaseSync {
   closeSync(
     openSync(path, constants.O_CREAT | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0), 0o600),
   );
   chmodSync(path, 0o600);
-  const database = openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
+  const database = openSqliteDatabase(path, { busyTimeoutMs });
   const storedVersion = () =>
     integer(database.prepare("PRAGMA user_version").get() as Row, "user_version");
   try {
@@ -348,22 +371,30 @@ function openDatabase(path: string): DatabaseSync {
 /**
  * Opens the store of one evidence root. `existing` returns null without creating one. A file that
  * holds no usable database is started again: its comparisons are made again, and an answer an agent
- * gave to keep a pair is lost, so that pair is shown once more. A store of another version is left
- * alone and refused.
+ * gave to keep a pair is lost, so that pair is shown once more. The new store says when that
+ * happened. A store of another version is left alone and refused.
  */
 export function openDecisionComparisonStore(
   evidenceRoot: string,
   mode: "existing" | "create",
+  options: {
+    now: Date;
+    /** How long a statement waits, without yielding, for another process's lock. */
+    lockWaitMs?: number;
+  },
 ): DecisionComparisonStore | null {
+  const lockWaitMs = options.lockWaitMs ?? SQLITE_BUSY_TIMEOUT_MS;
   const path = join(evidenceRoot, STATE_PATH);
   if (mode === "existing" && !existsSync(path)) return null;
   mkdirSync(dirname(path), { recursive: true });
   try {
-    return new DecisionComparisonStore(openDatabase(path));
+    return new DecisionComparisonStore(openDatabase(path, lockWaitMs));
   } catch (error) {
     if (!isSqliteUnusableFile(error)) throw error;
     for (const suffix of ["", "-journal", "-wal", "-shm"])
       rmSync(`${path}${suffix}`, { force: true });
-    return new DecisionComparisonStore(openDatabase(path));
+    const store = new DecisionComparisonStore(openDatabase(path, lockWaitMs));
+    store.noteRestart(options.now.toISOString());
+    return store;
   }
 }

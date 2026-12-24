@@ -96,7 +96,7 @@ export function reverseHeaderCandidate(input: {
   source: Uint8Array;
   declarations: readonly ReverseHeaderDeclaration[];
   declaringHashes: Readonly<Record<string, string>>;
-  /** Records a comparison found to change this document without declaring it (ADR-0928). */
+  /** Records a comparison found to change this document without declaring it (ADR-0930). */
   compared?: readonly string[];
   documentOwnership: DocumentFreshnessOwnership;
   policy: DocumentFreshnessPolicy;

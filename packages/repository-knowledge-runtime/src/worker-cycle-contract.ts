@@ -59,7 +59,7 @@ export type KnowledgeWorkerCycleOutcome =
       status: "busy";
       reason?: "knowledge_cycle_yielded_to_upgrade" | "repository_owner_hold";
       freshnessPreparation?: DocumentFreshnessCycleResult;
-      /** ADR-0928: kept when the cycle ended after the comparisons a commit asked for. */
+      /** ADR-0930: kept when the cycle ended after the comparisons a commit asked for. */
       comparedRequests?: DecisionComparisonStepResult;
     }
   | {
@@ -84,9 +84,9 @@ export type KnowledgeWorkerCycleOutcome =
       status: "processed";
       outcomes: RepositoryKnowledgeJobOutcome[];
       convergence: KnowledgeConvergenceStatus;
-      /** ADR-0928: comparisons of the decision records this Mac's checkouts asked about. */
+      /** ADR-0930: comparisons of the decision records this Mac's checkouts asked about. */
       comparedRequests?: DecisionComparisonStepResult;
-      /** ADR-0928: comparisons of the merged decision records nobody asked about. */
+      /** ADR-0930: comparisons of the merged decision records nobody asked about. */
       comparedBacklog?: DecisionComparisonStepResult;
       /** ADR-0852: the back-link step, which runs whenever convergence is not mid-stage. */
       backLinks?: BackLinkStepResult;

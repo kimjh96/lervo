@@ -64,7 +64,7 @@ const SELF_SETTLING_SUBCOMMANDS = new Set([
   "store",
   // ADR-0687 document proposals read the store and write only the agent's working tree.
   "proposal",
-  // ADR-0928 comparisons are private state beside the repository, not materialized documents.
+  // ADR-0930 comparisons are private state beside the repository, not materialized documents.
   "decisions",
 ]);
 

@@ -101,7 +101,7 @@ export async function runKnowledgeGate(
     documentsChecked = true;
     const notice = await freshnessNoticeAtCommit({ workingDirectory, now, until });
     if (notice !== null) io.stderr(`${notice}\n`);
-    // ADR-0928: the commit's decision records are compared with older ones by the resident.
+    // ADR-0930: the commit's decision records are compared with older ones by the resident.
     const unasked = await requestDecisionComparisons({
       workingDirectory,
       scope: "staged",

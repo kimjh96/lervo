@@ -102,7 +102,7 @@ function proposedLines(
 }
 
 /**
- * Lines the decision comparison found (ADR-0928), without any an earlier candidate wrote. A line
+ * Lines the decision comparison found (ADR-0930), without any an earlier candidate wrote. A line
  * someone reverted is an answer to a judgment, so unlike a declared one it never comes back.
  */
 function comparedLines(
@@ -174,7 +174,7 @@ export async function applyReverseHeaderEdits(input: {
   /** Preparation inside a convergence batch cannot commit, so it writes nothing. */
   effects?: "prepare" | "apply" | undefined;
   maximumDocuments?: number;
-  /** The comparison store, when the repository has one (ADR-0928). */
+  /** The comparison store, when the repository has one (ADR-0930). */
   comparisons?: DecisionComparisonStore | null;
 }): Promise<{ appliedCount: number; remaining: boolean }> {
   const none = { appliedCount: 0, remaining: false };

@@ -6,6 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import {
+  DECISION_RECORD_TOO_LONG,
   parseDecisionConfirmation,
   parseDecisionJudgment,
   parseDecisionPick,
@@ -13,6 +14,7 @@ import {
 import {
   checkoutDecisionComparisons,
   decisionDifferenceText,
+  decisionUnknownText,
 } from "../src/decision-comparison-notice.js";
 import { decisionComparisonReport } from "../src/decision-comparison-report.js";
 import {
@@ -23,6 +25,7 @@ import {
 import { decisionChangeDeclared, decisionTextHash } from "../src/decision-record-text.js";
 
 const AT = "2026-12-24T00:00:00.000Z";
+const opened = { now: new Date(AT) };
 const OLDER = "docs/decisions/0001-wait.md";
 const NEWER = "docs/decisions/0002-limit.md";
 const olderText = (header = "") =>
@@ -37,7 +40,7 @@ const difference = {
   why: "Two lengths for one wait.",
 };
 
-describe("the text that names a decision (ADR-0928)", () => {
+describe("the text that names a decision (ADR-0930)", () => {
   const hash = decisionTextHash(newerText(), "0002");
 
   it("stays the same when only the header or the record's own number changes", () => {
@@ -67,7 +70,7 @@ describe("the text that names a decision (ADR-0928)", () => {
   });
 });
 
-describe("reading a model's answer (ADR-0928)", () => {
+describe("reading a model's answer (ADR-0930)", () => {
   const newer = { document: NEWER, text: newerText() };
   const older = { document: OLDER, text: olderText() };
 
@@ -106,7 +109,7 @@ async function evidenceRoot(): Promise<string> {
 }
 
 async function comparedStore() {
-  const store = openDecisionComparisonStore(await evidenceRoot(), "create")!;
+  const store = openDecisionComparisonStore(await evidenceRoot(), "create", opened)!;
   onTestFinished(() => store.close());
   const record = decisionTextHash(newerText(), "0002");
   const comparison: DecisionComparison = {
@@ -121,6 +124,7 @@ async function comparedStore() {
     reason: null,
     retryAt: null,
     updatedAt: AT,
+    toldAt: null,
   };
   const pair: DecisionPair = {
     record,
@@ -137,16 +141,17 @@ async function comparedStore() {
   return { store, comparison, pair };
 }
 
-describe("what a checkout is told (ADR-0928)", () => {
+describe("what a checkout is told (ADR-0930)", () => {
   const read = (files: Record<string, string>) => (path: string) => files[path] ?? null;
-  const files = { [OLDER]: olderText(), [NEWER]: newerText() };
+  const files: Record<string, string> = { [OLDER]: olderText(), [NEWER]: newerText() };
 
   it("shows an undeclared difference until it is declared, changed, or kept", async () => {
     const { store, pair } = await comparedStore();
     const found = (now: Record<string, string>, checkout = "/checkout") =>
       checkoutDecisionComparisons({ store, checkout, read: read(now) });
-    expect(found(files)).toEqual({ differences: [{ recordPath: NEWER, pair }], waiting: [] });
-    expect(found(files, "/other")).toEqual({ differences: [], waiting: [] });
+    const nothing = { differences: [], unknown: [], waiting: [], restartedAt: null };
+    expect(found(files)).toEqual({ ...nothing, differences: [{ recordPath: NEWER, pair }] });
+    expect(found(files, "/other")).toEqual(nothing);
     // Declared.
     const declared = newerText("Amends: [ADR-0001](0001-wait.md)\n");
     expect(found({ ...files, [NEWER]: declared }).differences).toEqual([]);
@@ -155,26 +160,58 @@ describe("what a checkout is told (ADR-0928)", () => {
     expect(found({ ...files, [OLDER]: settledOlder }).differences).toEqual([]);
     // A changed decision has no answer yet, so it waits instead of reading as agreeing.
     expect(found({ ...files, [NEWER]: newerText("", "A caller waits one minute. Once.") })).toEqual(
-      {
-        differences: [],
-        waiting: [{ path: NEWER, reason: null }],
-      },
+      { ...nothing, waiting: [{ path: NEWER, reason: null }] },
     );
     store.keep({ ...pair, recordPath: NEWER, reason: "two callers", keptAt: AT });
     expect(found(files).differences).toEqual([]);
   });
 
+  it.each([
+    ["a record too long to read", { reason: DECISION_RECORD_TOO_LONG }, { state: "same" }, null],
+    ["older records the list had no room for", { leftOut: 2 }, { state: "same" }, null],
+    ["a pair without a usable answer", {}, { state: "unknown", why: "no quote" }, OLDER],
+  ] as const)("names %s as unknown, not as agreeing", async (_, comparison, pair, older) => {
+    const known = await comparedStore();
+    known.store.save({ ...known.comparison, ...comparison }, [{ ...known.pair, ...pair }]);
+    const found = (now: Record<string, string>) =>
+      checkoutDecisionComparisons({ store: known.store, checkout: "/checkout", read: read(now) });
+    const { unknown, differences, waiting } = found(files);
+    expect(unknown).toMatchObject([{ path: NEWER, older }]);
+    expect([differences, waiting]).toEqual([[], []]);
+    expect(decisionUnknownText(unknown)).toContain("[decision_comparison_unknown]");
+    known.store.noteDecisionHash(NEWER, "sha256:newer", known.pair.record);
+    const report = decisionComparisonReport(known.store, (path) => files[path] ?? null);
+    expect(report).toMatchObject({ compared: 0, unanswered: 1, unknown: [{ path: NEWER }] });
+    // A declared change needs no answer about its pair.
+    const declared = newerText("Amends: [ADR-0001](0001-wait.md)\n");
+    if (older !== null) expect(found({ ...files, [NEWER]: declared }).unknown).toEqual([]);
+  });
+
+  it("names a difference whose older record the checkout lacks as unknown", async () => {
+    const { store } = await comparedStore();
+    const found = checkoutDecisionComparisons({
+      store,
+      checkout: "/checkout",
+      read: read({ [NEWER]: newerText() }),
+    });
+    expect(found).toMatchObject({ differences: [], unknown: [{ path: NEWER, older: OLDER }] });
+  });
+
   it("names both statements, and says that the answers can be wrong", async () => {
     const { pair } = await comparedStore();
-    const text = decisionDifferenceText([{ recordPath: NEWER, pair }])!;
+    const text = decisionDifferenceText([{ recordPath: NEWER, pair }], null)!;
     expect(text).toContain(difference.olderQuote);
     expect(text).toContain(difference.newQuote);
     expect(text).toContain("they can be wrong");
-    expect(decisionDifferenceText([])).toBeNull();
+    expect(text).not.toContain("[decision_comparison_restarted]");
+    expect(decisionDifferenceText([{ recordPath: NEWER, pair }], AT)).toContain(
+      "[decision_comparison_restarted]",
+    );
+    expect(decisionDifferenceText([], AT)).toBeNull();
   });
 });
 
-describe("the comparison store (ADR-0928)", () => {
+describe("the comparison store (ADR-0930)", () => {
   it("tells one pair once, and again after the older record changed", async () => {
     const { store, pair } = await comparedStore();
     expect(store.tell(pair.record, pair.older, AT)).toBe(true);
@@ -208,24 +245,25 @@ describe("the comparison store (ADR-0928)", () => {
 
   it("starts an unreadable file again, and refuses another version's store unchanged", async () => {
     const root = await evidenceRoot();
-    expect(openDecisionComparisonStore(root, "existing")).toBeNull();
-    openDecisionComparisonStore(root, "create")!.close();
+    expect(openDecisionComparisonStore(root, "existing", opened)).toBeNull();
+    openDecisionComparisonStore(root, "create", opened)!.close();
     const path = join(root, ".lervo/state/decision-comparisons.sqlite");
     await writeFile(path, "not a database, but long enough to be read as one ".repeat(40));
-    const again = openDecisionComparisonStore(root, "existing")!;
+    const again = openDecisionComparisonStore(root, "existing", opened)!;
     expect(again.comparisons()).toEqual([]);
+    expect(again.restartedAt()).toBe(AT);
     again.close();
     const database = new DatabaseSync(path);
     database.exec("PRAGMA user_version = 99");
     database.close();
-    expect(() => openDecisionComparisonStore(root, "existing")).toThrow("version 99");
+    expect(() => openDecisionComparisonStore(root, "existing", opened)).toThrow("version 99");
     const kept = new DatabaseSync(path);
     expect(kept.prepare("PRAGMA user_version").get()).toEqual({ user_version: 99 });
     kept.close();
   });
 });
 
-describe("the repository's report (ADR-0928)", () => {
+describe("the repository's report (ADR-0930)", () => {
   it("counts what was compared, and never counts an uncompared record as agreeing", async () => {
     const { store, pair } = await comparedStore();
     store.noteDecisionHash(NEWER, "sha256:newer", pair.record);

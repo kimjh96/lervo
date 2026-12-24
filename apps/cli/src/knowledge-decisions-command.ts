@@ -1,4 +1,4 @@
-// `lervo knowledge decisions [keep]` (ADR-0928): what the comparison of decision records found, and
+// `lervo knowledge decisions [keep]` (ADR-0930): what the comparison of decision records found, and
 // an agent's answer that two records can both be followed as written.
 import { relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -7,12 +7,14 @@ import {
   checkoutDecisionComparisons,
   decisionComparisonReport,
   decisionRecordAt,
+  decisionRestartText,
   decisionTextHash,
   openDecisionComparisonStore,
   type CheckoutDecisionComparisons,
   type DecisionComparisonReport,
   type DecisionComparisonStore,
   type UndeclaredDecisionDifference,
+  type UnknownDecisionComparison,
 } from "@lervo/repository-knowledge";
 
 import { writeCommandError } from "./command-error-output.js";
@@ -30,21 +32,28 @@ function differenceText({ recordPath, pair }: UndeclaredDecisionDifference): str
   return `  ${recordPath} differs from ${pair.older}\n    older: "${pair.olderQuote}"\n    new: "${pair.newQuote}"\n    why: ${pair.why}`;
 }
 
+function unknownText({ path, older, reason }: UnknownDecisionComparison): string {
+  return `  unknown: ${path} and ${older ?? "older records"}: ${reason}`;
+}
+
 function reportText(report: DecisionComparisonReport, own: CheckoutDecisionComparisons): string {
   const { pairs } = report;
   const lines = [
-    `Merged decision records compared: ${report.compared} of ${report.records}; ${report.records - report.compared} not compared yet.`,
+    `Merged decision records compared: ${report.compared} of ${report.records}; ${report.unanswered} ended with a part unknown, ${report.records - report.compared - report.unanswered} not compared yet.`,
     `Pairs: ${pairs.differs} differ, ${pairs.same} agree, ${pairs.unknown} unknown, ${pairs.picked + pairs.differs_once} waiting for an answer.`,
     `Kept as both followable: ${report.kept}. Older records left out of a full list: ${report.leftOut}.`,
     `Cost: ${report.calls} calls, ${report.tokens} tokens${report.unmeasuredCalls === 0 ? "" : `, without ${report.unmeasuredCalls} calls whose tokens are unknown`}.`,
     ...report.unfinished.map(({ path, reason }) => `Not compared: ${path} [${reason}]`),
-    `This checkout's new decisions: ${own.differences.length} undeclared differences, ${own.waiting.length} not compared yet.`,
+    ...(report.restartedAt === null ? [] : [decisionRestartText(report.restartedAt)]),
+    `This checkout's new decisions: ${own.differences.length} undeclared differences, ${own.unknown.length} unknown, ${own.waiting.length} not compared yet.`,
     ...own.differences.map(differenceText),
+    ...own.unknown.map(unknownText),
     ...own.waiting.map(
       ({ path, reason }) => `  waiting: ${path}${reason === null ? "" : ` [${reason}]`}`,
     ),
-    `Merged decisions: ${report.differences.length} undeclared differences.`,
+    `Merged decisions: ${report.differences.length} undeclared differences, ${report.unknown.length} unknown.`,
     ...report.differences.map(differenceText),
+    ...report.unknown.map(unknownText),
   ];
   return `${lines.join("\n")}\n`;
 }
@@ -101,7 +110,7 @@ export async function runKnowledgeDecisions(
     if (action === undefined ? values.reason !== undefined : action !== "keep")
       throw new Error(usage);
     if (action === "keep" && (names.length !== 2 || reason === "")) throw new Error(usage);
-    store = openDecisionComparisonStore(evidenceRoot, "existing");
+    store = openDecisionComparisonStore(evidenceRoot, "existing", { now });
     if (action === "keep") {
       const [recordPath, older] = names.map((name) =>
         relative(executionRoot, resolve(root, name)).split("\\").join("/"),

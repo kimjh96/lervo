@@ -121,7 +121,7 @@ async function setup(records: Record<string, string>) {
 }
 
 function inStore<T>(root: string, use: (store: DecisionComparisonStore) => T): T {
-  const store = openDecisionComparisonStore(root, "create")!;
+  const store = openDecisionComparisonStore(root, "create", { now: new Date(testNow()) })!;
   try {
     return use(store);
   } finally {
@@ -136,7 +136,7 @@ const states = (root: string) =>
       .map(({ older, state }) => [older, state] as const),
   );
 
-describe("comparing merged decision records (ADR-0928)", () => {
+describe("comparing merged decision records (ADR-0930)", () => {
   it("asks one question a cycle, and names a difference only after a second answer", async () => {
     const { root, turn } = await setup({ [OLDER]: olderRecord, [NEWER]: newerRecord });
     // The oldest record has nothing older; it settles without a call once its turn comes.
@@ -226,7 +226,7 @@ describe("comparing merged decision records (ADR-0928)", () => {
   });
 });
 
-describe("comparing a decision a checkout just wrote (ADR-0928)", () => {
+describe("comparing a decision a checkout just wrote (ADR-0930)", () => {
   const blob = (root: string, content: string) =>
     execFileSync("git", ["-C", root, "hash-object", "-w", "--stdin"], {
       encoding: "utf8",
@@ -248,6 +248,55 @@ describe("comparing a decision a checkout just wrote (ADR-0928)", () => {
     expect(inStore(root, (store) => store.requests())).toEqual([]);
     // The merged record keeps the answer its draft got.
     expect(await turn()).toMatchObject({ calls: 0, open: 0 });
+  });
+
+  it.each(["a remote", "no remote"])(
+    "holds a decision committed on a branch of the main checkout as not merged, with %s",
+    async (remote) => {
+      const { f, root, turn, backLinks } = await setup({ [OLDER]: olderRecord });
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+      const base = git("branch", "--show-current");
+      if (remote === "a remote") {
+        git("remote", "add", "origin", "https://example.invalid/repository.git");
+        git("update-ref", `refs/remotes/origin/${base}`, "HEAD");
+      }
+      git("switch", "-q", "-c", "limit");
+      await f.write(NEWER, newerRecord);
+      await f.commit("docs: limit the wait");
+      const named = { checkout: root, path: NEWER, blob: git("rev-parse", `HEAD:${NEWER}`) };
+      const requestedAt = new Date(testNow()).toISOString();
+      inStore(root, (store) => store.request({ ...named, requestedAt }));
+      expect(await turn("requested")).toMatchObject({ calls: 3, open: 0 });
+      expect(states(root)).toEqual([[OLDER, "differs"]]);
+      // Its author is still to be told, and the merged record gets no line for a draft.
+      expect(inStore(root, (store) => store.requests())).toHaveLength(1);
+      expect(await backLinks()).toMatchObject({ appliedCount: 0 });
+      expect(await f.read(OLDER)).toBe(olderRecord);
+      expect(await turn()).toMatchObject({ calls: 0, open: 0 });
+
+      git("switch", "-q", base);
+      git("merge", "-q", "--ff-only", "limit");
+      if (remote === "a remote") {
+        // A commit on the local default branch is not merged before it is pushed.
+        expect(await turn("requested")).toMatchObject({ calls: 0 });
+        expect(inStore(root, (store) => store.requests())).toHaveLength(1);
+        git("update-ref", `refs/remotes/origin/${base}`, "HEAD");
+      }
+      await turn("requested");
+      expect(inStore(root, (store) => store.requests())).toEqual([]);
+      expect(await backLinks()).toMatchObject({ appliedCount: 1 });
+    },
+  );
+
+  it("does not take a branch's change to a merged record for a merged decision", async () => {
+    const { f, root, turn } = await setup({ [OLDER]: olderRecord, [NEWER]: newerRecord });
+    execFileSync("git", ["-C", root, "switch", "-q", "-c", "longer"]);
+    await f.write(NEWER, newerRecord.replace("one minute", "two minutes"));
+    await f.commit("docs: wait longer");
+    await turn();
+    expect(inStore(root, (store) => store.decisionHashes()).has(NEWER)).toBe(false);
+    expect(model.asked).toEqual([]);
   });
 
   it("drops a request whose bytes or checkout are gone", async () => {
@@ -289,7 +338,7 @@ describe("comparing a decision a checkout just wrote (ADR-0928)", () => {
   });
 });
 
-describe("the line a found difference writes (ADR-0928)", () => {
+describe("the line a found difference writes (ADR-0930)", () => {
   const compared = async (newer = newerRecord) => {
     const run = await setup({ [OLDER]: olderRecord, [NEWER]: newer });
     for (let cycle = 0; cycle < 3; cycle += 1) await run.turn();
@@ -324,7 +373,7 @@ describe("the line a found difference writes (ADR-0928)", () => {
   });
 });
 
-describe("the comparison in the knowledge worker cycle (ADR-0928)", () => {
+describe("the comparison in the knowledge worker cycle (ADR-0930)", () => {
   const cycle = (f: FreshnessFixture) =>
     runAutonomousKnowledgeWorker({
       storage: f.storage,

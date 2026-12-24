@@ -1,4 +1,4 @@
-import { decisionQuoteHeld } from "./decision-comparison-contract.js";
+import { DECISION_RECORD_TOO_LONG, decisionQuoteHeld } from "./decision-comparison-contract.js";
 import type {
   DecisionComparison,
   DecisionComparisonStore,
@@ -12,8 +12,8 @@ import {
 } from "./decision-record-text.js";
 import { documentAdr } from "./relation-web-extraction.js";
 
-/** Differences one message shows; the command lists every one. */
-const SHOWN_DIFFERENCES = 3;
+/** Entries of one kind that one message shows; the command lists every one. */
+const SHOWN_ENTRIES = 3;
 
 /** Two records that decide differently while neither header says so. */
 export interface UndeclaredDecisionDifference {
@@ -27,9 +27,22 @@ export interface WaitingDecisionComparison {
   reason: string | null;
 }
 
+/** A part of a finished comparison that has no answer: it is not known whether the two agree. */
+export interface UnknownDecisionComparison {
+  path: string;
+  /** `decisionTextHash` of the new record. */
+  record: string;
+  /** Null when the reason holds for the record as a whole, not for one older record. */
+  older: string | null;
+  reason: string;
+}
+
 export interface CheckoutDecisionComparisons {
   differences: UndeclaredDecisionDifference[];
+  unknown: UnknownDecisionComparison[];
   waiting: WaitingDecisionComparison[];
+  /** When the store lost its earlier answers, kept pairs included; null when it never did. */
+  restartedAt: string | null;
 }
 
 /** Whether a decision still has a question to ask: its pick, a judgment, or a confirmation. */
@@ -66,6 +79,39 @@ export function decisionDifferenceStands(input: {
   );
 }
 
+/**
+ * What a finished comparison leaves without an answer: a record too long to read, older records
+ * the list had no room for, and a pair without a usable answer. A pair needs none when a header
+ * declares its change or its older record is gone.
+ */
+export function unknownDecisionComparisons(input: {
+  newRecord: DecisionRecordIdentity;
+  comparison: DecisionComparison | null;
+  pairs: readonly DecisionPair[];
+  read: (path: string) => string | null;
+}): UnknownDecisionComparison[] {
+  const { newRecord, comparison, pairs, read } = input;
+  if (comparison === null || comparison.pickedAt === null) return [];
+  const { record, reason, leftOut } = comparison;
+  const entry = (older: string | null, why: string): UnknownDecisionComparison => ({
+    path: newRecord.path,
+    record,
+    older,
+    reason: why,
+  });
+  if (reason === DECISION_RECORD_TOO_LONG)
+    return [entry(null, "the new record is too long to compare")];
+  const unanswered = pairs.flatMap((pair) => {
+    const olderRecord = pair.state === "unknown" ? decisionRecordAt(pair.older, read) : null;
+    return olderRecord === null || decisionChangeDeclared(newRecord, olderRecord)
+      ? []
+      : [entry(pair.older, pair.why || "the answer gave no reason")];
+  });
+  return leftOut === 0
+    ? unanswered
+    : [...unanswered, entry(null, `${leftOut} older records did not fit in the list`)];
+}
+
 /** The repository's file as a record, or null when it is not there. */
 export function decisionRecordAt(
   path: string,
@@ -85,7 +131,12 @@ export function checkoutDecisionComparisons(input: {
   read: (path: string) => string | null;
 }): CheckoutDecisionComparisons {
   const { store, checkout, read } = input;
-  const result: CheckoutDecisionComparisons = { differences: [], waiting: [] };
+  const result: CheckoutDecisionComparisons = {
+    differences: [],
+    unknown: [],
+    waiting: [],
+    restartedAt: store.restartedAt(),
+  };
   const requests = store.requests(checkout);
   if (requests.length === 0) return result;
   const kept = store.kept();
@@ -97,9 +148,21 @@ export function checkoutDecisionComparisons(input: {
     const pairs = store.pairs(record);
     if (decisionComparisonOpen(comparison, pairs))
       result.waiting.push({ path, reason: comparison?.reason ?? null });
+    result.unknown.push(...unknownDecisionComparisons({ newRecord, comparison, pairs, read }));
     for (const pair of pairs) {
+      if (pair.state !== "differs" && pair.state !== "unknown") continue;
       const olderRecord = decisionRecordAt(pair.older, read);
-      if (olderRecord !== null && decisionDifferenceStands({ pair, newRecord, olderRecord, kept }))
+      // The checkout may stand before the older record's merge; the merge brings the two together.
+      if (olderRecord === null) {
+        const named = { path: pair.older, adr: null, content: "" };
+        if (!decisionChangeDeclared(newRecord, named))
+          result.unknown.push({
+            path,
+            record,
+            older: pair.older,
+            reason: "the older record is not in this checkout",
+          });
+      } else if (decisionDifferenceStands({ pair, newRecord, olderRecord, kept }))
         result.differences.push({ recordPath: path, pair });
     }
   }
@@ -120,14 +183,35 @@ function differenceLines({ recordPath, pair }: UndeclaredDecisionDifference): st
  */
 export function decisionDifferenceText(
   differences: readonly UndeclaredDecisionDifference[],
+  restartedAt: string | null,
 ): string | null {
   if (differences.length === 0) return null;
-  const more = differences.length - SHOWN_DIFFERENCES;
+  const more = differences.length - SHOWN_ENTRIES;
   return [
     "Lervo compared this checkout's new decision records with the older ones (two model answers per pair; they can be wrong):",
-    ...differences.slice(0, SHOWN_DIFFERENCES).flatMap(differenceLines),
+    ...differences.slice(0, SHOWN_ENTRIES).flatMap(differenceLines),
     ...(more > 0 ? [`- ${more} more: \`lervo knowledge decisions\`.`] : []),
     "For each, name the older record in the new record's `Amends:` or `Supersedes:` header line with the part it changes, or change the new decision. When both can be followed as written, run `lervo knowledge decisions keep <new record> <older record> --reason <text>`.",
+    ...(restartedAt === null ? [] : [decisionRestartText(restartedAt)]),
+  ].join("\n");
+}
+
+/** Why a pair an agent kept is shown again. */
+export function decisionRestartText(restartedAt: string): string {
+  return `Lervo could not read its earlier comparisons and started them again at ${restartedAt} [decision_comparison_restarted]; a pair kept before that has to be kept again.`;
+}
+
+/** The comparisons that ended without an answer, or null; none of them is known to agree. */
+export function decisionUnknownText(unknown: readonly UnknownDecisionComparison[]): string | null {
+  if (unknown.length === 0) return null;
+  const more = unknown.length - SHOWN_ENTRIES;
+  return [
+    "Lervo could not tell whether these new decision records differ from older ones [decision_comparison_unknown]:",
+    ...unknown
+      .slice(0, SHOWN_ENTRIES)
+      .map(({ path, older, reason }) => `- ${path} and ${older ?? "older records"}: ${reason}.`),
+    ...(more > 0 ? [`- ${more} more: \`lervo knowledge decisions\`.`] : []),
+    "Read the older record before relying on both. When the new one changes it, name it in the `Amends:` or `Supersedes:` header line.",
   ].join("\n");
 }
 
@@ -135,7 +219,7 @@ export function decisionDifferenceText(
 export function decisionWaitingText(waiting: readonly WaitingDecisionComparison[]): string | null {
   if (waiting.length === 0) return null;
   const named = waiting
-    .slice(0, SHOWN_DIFFERENCES)
+    .slice(0, SHOWN_ENTRIES)
     .map(({ path, reason }) => (reason === null ? path : `${path} (last try: ${reason})`));
   const more = waiting.length - named.length;
   return `Not compared with older decision records yet: ${named.join(", ")}${more > 0 ? `, and ${more} more` : ""}. \`lervo knowledge decisions\` shows the result.`;

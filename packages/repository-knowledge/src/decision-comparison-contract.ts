@@ -1,7 +1,7 @@
 import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 
 /**
- * ADR-0928: what Lervo asks a model when it compares one new decision record with older ones, and
+ * ADR-0930: what Lervo asks a model when it compares one new decision record with older ones, and
  * how it reads the answers. Three questions: which older records may differ (`pick`), what a few of
  * them say against the new one (`judge`), and the same question again for one record alone, in a
  * session that never sees the first answer (`confirm`). A pair differs only when both say so.
@@ -21,6 +21,9 @@ export const DECISION_COMPARISON_LIMITS = {
   /** Characters of the path list one `pick` reads; the newest records come first. */
   listedCharacters: 200_000,
 } as const;
+
+/** The reason of a comparison that ended because the new record is over `recordBytes`. */
+export const DECISION_RECORD_TOO_LONG = "record_too_long";
 
 const MAXIMUM_PATH = 300;
 const MAXIMUM_QUOTE = 600;

@@ -59,8 +59,10 @@ export async function runBackLinkStep(input: {
   if (!policy.enabled) return { status: "disabled" };
   if (!(await relationWebAtHead(root, input.now())))
     return { status: "unavailable", code: "relation_web_stale" };
-  // ADR-0928: a merged decision found to change an older record without saying so is named there.
-  const comparisons = openDecisionComparisonStore(storage.paths.repositoryRoot, "existing");
+  // ADR-0930: a merged decision found to change an older record without saying so is named there.
+  const comparisons = openDecisionComparisonStore(storage.paths.repositoryRoot, "existing", {
+    now: input.now(),
+  });
   try {
     const applied = await applyReverseHeaderEdits({
       context: { storage: target, now: input.now },

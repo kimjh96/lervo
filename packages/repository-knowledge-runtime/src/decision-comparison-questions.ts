@@ -1,6 +1,7 @@
 import {
   DECISION_COMPARISON_LIMITS,
   DECISION_COMPARISON_STAGE,
+  DECISION_RECORD_TOO_LONG,
   decisionChangeDeclared,
   decisionConfirmInstruction,
   decisionConfirmRequest,
@@ -43,7 +44,7 @@ export interface DecisionComparisonRun {
   context: InstructionCaptureContext;
   store: DecisionComparisonStore;
   web: RelationWeb;
-  /** Decision hash of each merged record, by path. */
+  /** Decision hash of each record the default branch holds, by path. */
   hashes: ReadonlyMap<string, string>;
   read(path: string): string | null;
 }
@@ -66,6 +67,7 @@ function fresh(decision: ComparedDecision, at: string): DecisionComparison {
     reason: null,
     retryAt: null,
     updatedAt: at,
+    toldAt: null,
   };
 }
 
@@ -157,9 +159,8 @@ async function pick(
   decision: ComparedDecision,
   comparison: DecisionComparison,
 ): Promise<AskedOutcome> {
-  const older = olderDecisionRecords(run.web, decision.path).filter(
-    ({ path, adr }) =>
-      run.hashes.has(path) && !decisionChangeDeclared(decision, { path, adr, content: "" }),
+  const older = olderDecisionRecords(run.web, decision.path, (path) => run.hashes.has(path)).filter(
+    ({ path, adr }) => !decisionChangeDeclared(decision, { path, adr, content: "" }),
   );
   const listed: string[] = [];
   let characters = 0;
@@ -173,7 +174,7 @@ async function pick(
   const tooLong =
     Buffer.byteLength(decision.content, "utf8") > DECISION_COMPARISON_LIMITS.recordBytes;
   if (listed.length === 0 || tooLong) {
-    const reason = tooLong ? "record_too_long" : null;
+    const reason = tooLong ? DECISION_RECORD_TOO_LONG : null;
     run.store.save({ ...picking, pickedAt, reason, updatedAt: pickedAt });
     return "advanced";
   }
@@ -196,15 +197,21 @@ interface ReadablePair {
   older: DecisionRecordText;
 }
 
-/** An older record's text as it is now, or why its pair cannot be judged. */
-function olderText(run: DecisionComparisonRun, path: string): DecisionRecordText | string {
+/** Why no call reads a pair: its older record is out of force, or its text cannot be judged. */
+interface UnreadPair {
+  state: "unrelated" | "unknown";
+  why: string;
+}
+
+/** An older record's text as it is now, or how its pair is settled without a call. */
+function olderText(run: DecisionComparisonRun, path: string): DecisionRecordText | UnreadPair {
   const document = run.web.documents.get(path);
   if (document === undefined || document.historical || !run.hashes.has(path))
-    return "the older record is no longer in force";
+    return { state: "unrelated", why: "the older record is no longer in force" };
   const text = run.read(path);
-  if (text === null) return "the older record is no longer in force";
+  if (text === null) return { state: "unknown", why: "the older record could not be read" };
   return Buffer.byteLength(text, "utf8") > DECISION_COMPARISON_LIMITS.recordBytes
-    ? "the older record is too long to compare"
+    ? { state: "unknown", why: "the older record is too long to compare" }
     : { document: path, text };
 }
 
@@ -231,12 +238,10 @@ function readable(
 ): ReadablePair[] {
   const texts = pairs.map((pair) => ({ pair, older: olderText(run, pair.older) }));
   const unreadable = texts.flatMap(({ pair, older }) =>
-    typeof older === "string"
-      ? [{ ...pair, ...unread, state: "unknown" as const, why: older }]
-      : [],
+    "state" in older ? [{ ...pair, ...unread, ...older }] : [],
   );
   if (unreadable.length > 0) run.store.save(comparison, unreadable);
-  return texts.flatMap(({ pair, older }) => (typeof older === "string" ? [] : [{ pair, older }]));
+  return texts.flatMap(({ pair, older }) => ("state" in older ? [] : [{ pair, older }]));
 }
 
 async function judge(

@@ -12,7 +12,7 @@ import { isUpgradePreemption } from "./upgrade-preemption.js";
 
 /**
  * The steps after convergence that keep documents current; no failure here blocks the cycle.
- * Merged decisions nobody asked about are compared first (ADR-0928), because back links write the
+ * Merged decisions nobody asked about are compared first (ADR-0930), because back links write the
  * lines those answers ask for. Back links (ADR-0852) run whenever no stage is in flight, before
  * freshness, whose view sync harvests them. Freshness runs after intake and convergence (ADR-0463)
  * and only while convergence is parked, so its commit never lands inside an ADR-0465 batch

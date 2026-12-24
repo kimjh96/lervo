@@ -1,14 +1,27 @@
-import { decisionDifferenceStands, decisionRecordAt } from "./decision-comparison-notice.js";
-import type { UndeclaredDecisionDifference } from "./decision-comparison-notice.js";
-import type { DecisionComparisonStore, DecisionPairState } from "./decision-comparison-store.js";
+import {
+  decisionDifferenceStands,
+  decisionRecordAt,
+  unknownDecisionComparisons,
+  type UndeclaredDecisionDifference,
+  type UnknownDecisionComparison,
+} from "./decision-comparison-notice.js";
+import type {
+  DecisionComparisonStore,
+  DecisionPair,
+  DecisionPairState,
+} from "./decision-comparison-store.js";
 
-/** ADR-0928: the state of the comparison over the merged decision records, with its cost. */
+/** ADR-0930: the state of the comparison over the merged decision records, with its cost. */
 export interface DecisionComparisonReport {
   /** Merged decision records the resident knows of. */
   records: number;
-  /** Of them, the ones whose picked pairs all have an answer. */
+  /** Of them, the ones whose comparison ended with an answer for every part. */
   compared: number;
-  /** Decisions whose comparison ended without an answer or whose last try failed, with why. */
+  /** Of them, the ones whose comparison ended with a part unanswered; the rest are not compared. */
+  unanswered: number;
+  /** The unanswered parts of merged records; none of them counts as agreeing. */
+  unknown: UnknownDecisionComparison[];
+  /** Decisions whose last try failed, with why; they are asked again. */
   unfinished: { path: string; reason: string }[];
   /** Pairs by state, drafts included; `unknown` never counts as agreeing. */
   pairs: Record<DecisionPairState, number>;
@@ -22,6 +35,8 @@ export interface DecisionComparisonReport {
   tokens: number;
   /** Calls whose tokens the provider did not report; `tokens` leaves them out. */
   unmeasuredCalls: number;
+  /** When the store lost its earlier answers, kept pairs included; null when it never did. */
+  restartedAt: string | null;
 }
 
 const STATES = ["picked", "differs_once", "differs", "same", "unknown"] as const;
@@ -50,11 +65,27 @@ export function decisionComparisonReport(
       ? [{ recordPath, pair }]
       : [];
   });
+  const unknownPairs = new Map<string, DecisionPair[]>();
+  for (const pair of byState.get("unknown")!)
+    unknownPairs.set(pair.record, [...(unknownPairs.get(pair.record) ?? []), pair]);
+  const unknown = comparisons.flatMap((comparison) => {
+    const path = paths.get(comparison.record);
+    if (path === undefined || !settled.has(comparison.record)) return [];
+    const pairs = unknownPairs.get(comparison.record) ?? [];
+    if (pairs.length === 0 && comparison.reason === null && comparison.leftOut === 0) return [];
+    const newRecord = decisionRecordAt(path, read);
+    return newRecord === null
+      ? [{ path, record: comparison.record, older: null, reason: "the record cannot be read" }]
+      : unknownDecisionComparisons({ newRecord, comparison, pairs, read });
+  });
+  const unanswered = new Set(unknown.map(({ record }) => record)).size;
   return {
     records: paths.size,
-    compared: [...paths.keys()].filter((record) => settled.has(record)).length,
-    unfinished: comparisons.flatMap(({ path, reason }) =>
-      reason === null ? [] : [{ path, reason }],
+    compared: [...paths.keys()].filter((record) => settled.has(record)).length - unanswered,
+    unanswered,
+    unknown,
+    unfinished: comparisons.flatMap(({ path, reason, retryAt }) =>
+      reason === null || retryAt === null ? [] : [{ path, reason }],
     ),
     pairs: Object.fromEntries(STATES.map((state) => [state, byState.get(state)!.length])) as Record<
       DecisionPairState,
@@ -66,5 +97,6 @@ export function decisionComparisonReport(
     calls: sum((comparison) => comparison.calls),
     tokens: sum((comparison) => comparison.tokens),
     unmeasuredCalls: sum((comparison) => comparison.unmeasuredCalls),
+    restartedAt: store.restartedAt(),
   };
 }

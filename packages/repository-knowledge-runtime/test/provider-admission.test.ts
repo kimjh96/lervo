@@ -357,7 +357,7 @@ it("admits a new owner rule's placement calls outside the share's class order, o
 });
 
 // ADR-0745 admits a turn rejudgment this way; ADR-0755 admits a captured rule's cross-check and
-// ADR-0787 an owner turn's assessment, and ADR-0928 a decision comparison alike.
+// ADR-0787 an owner turn's assessment, and ADR-0930 a decision comparison alike.
 it.each([
   "owner_rule_turn_rejudge",
   "owner_rule_cross_check",

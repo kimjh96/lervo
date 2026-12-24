@@ -18,7 +18,7 @@ export const KNOWLEDGE_FOREGROUND_YIELD = "knowledge_foreground_yield";
  * `owner_turn_assessment` when one ran and the call assesses a queued owner turn, on the same
  * terms, bounded by capture's own budgets (ADR-0787); and `decision_comparison` when one ran and
  * the call compares a decision record with older ones, on the same terms, bounded by the
- * comparison's own budgets (ADR-0928).
+ * comparison's own budgets (ADR-0930).
  */
 export type KnowledgeProviderAdmissionMode =
   | "idle"
@@ -49,7 +49,7 @@ export const OUTSIDE_SHARE_PURPOSES = [
    * they arrive. Capture's budgets bound it: four a cycle, twelve an hour, sixty a day (ADR-0787).
    */
   "owner_turn_assessment",
-  /** The answer has to reach the agent before its decision merges (ADR-0928). */
+  /** The answer has to reach the agent before its decision merges (ADR-0930). */
   "decision_comparison",
 ] as const;
 

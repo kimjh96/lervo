@@ -104,7 +104,7 @@ export function reconcileStop(
  * The first `Stop`'s block: the reconciliation's reason, the names in the turn's messages that
  * no work change of the turn reached (pli_e3e1ed02, pli_b1b8f789), the living documents the turn's
  * own change left suspect (ADR-0716), and the differences between the checkout's new decisions and
- * older ones (ADR-0928), in one answer; null to let the turn end. The turn starts when
+ * older ones (ADR-0930), in one answer; null to let the turn end. The turn starts when
  * its prompt's context was prepared; a turn without one, or a call without the session's
  * checkout, is not checked for documents.
  */
@@ -140,7 +140,7 @@ export async function stopBlockReason(
           turnStartedAt: new Date(expectation.preparedAt),
           now: new Date(),
         });
-  // ADR-0928: a difference the resident found in this checkout's new decisions, shown once.
+  // ADR-0930: a difference the resident found in this checkout's new decisions, shown once.
   const decisionBlock =
     io === undefined
       ? null
