@@ -11,7 +11,9 @@ A turn judgment and its independent check are both answers of a model, and Lervo
 
 Of 64 confirmations of four rules, two from each of two projects, read again with their whole turn, 16 were no violation and 3 could not be told. Two changes of the judgment's text were then measured on the same turns, against a bar fixed first. Neither met it.
 
-A second sample then covered every rule in force: 42 of 65 confirmations, under 20 rules, were no violation and 1 could not be told. Its numbers replaced the first sample's in what Lervo shows.
+A second sample then took suspected breaks of the rules in force, without `6521fb1a`, whose scope is being clarified, and without Lervo's promise requirement. 29 rules brought a case. Of 65 confirmations, under 20 rules, 42 were no violation and 1 could not be told. Its numbers replaced the first sample's in what Lervo shows.
+
+The two samples disagree on `1bc7d2d1`, a frequent rule that both hold from the same project. The first read 16 of 19 confirmations as breaks, the second none of 15. The samples and the way they were read both differ, so which of the two made the difference is not known.
 
 Cause: the counts state a model's answer without the error that was measured for it. Why the model answers wrongly is not known.
 
@@ -34,7 +36,7 @@ Cause: the counts state a model's answer without the error that was measured for
 
 ## Consequences
 
-- About one confirmation in four in the first sample and two in three in the second were wrong, and such a break is still held or sent back once. The agent now reads that the count can be wrong; whether that changes what it does is unknown.
+- About one confirmation in four in the first sample and two in three in the second were read as wrong, and such a break is still held or sent back once. The step between them is no trend: it can come from the reading as well as from the sample. The agent now reads that the count can be wrong; whether that changes what it does is unknown.
 - A prompt that carries repeats grows by one sentence for each repeated rule.
 - The numbers age with the judge's model and text. They carry their date, and nothing updates them by itself.
 

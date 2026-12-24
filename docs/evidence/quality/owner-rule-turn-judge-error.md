@@ -39,9 +39,9 @@ Counts are the mean of the two runs. Every judgment finished. Neither change met
 
 Wrong confirmations of the current text fell on `6521fb1a` (6.5) and `1bc7d2d1` (4.0), and on neither other rule.
 
-## Suspected breaks of every rule, checked by four methods
+## Suspected breaks of 29 rules, checked by four methods
 
-The first sample held four rules, chosen because most confirmations fell on them. A second one (pli_04c71520) took turns of the same two projects in a fixed random order, ran the installed first judgment on them again, and kept what it suspected of any rule in force. Bora read the 247 suspected breaks without seeing an answer: 46 broke the rule, 195 did not, and 6 could not be told. Nari read 40 of the first 166 apart from that and agreed on 38 (kappa 0.84). The installed check then answered every case five times on each of `haiku`, `sonnet`, and `opus`, 3,705 answers, none failed. The cases, the readings, and the bar were fixed before any answer was opened.
+The first sample held four rules, chosen because most confirmations fell on them. A second one (pli_04c71520) took turns of the same two projects in a fixed random order, ran the installed first judgment on them again, and kept what it suspected of the rules in force, except `6521fb1a` and Lervo's promise requirement. 29 rules brought a case. Bora read the 247 suspected breaks without seeing an answer: 46 broke the rule, 195 did not, and 6 could not be told. Nari read 40 of the first 166 apart from that and agreed on 38 (kappa 0.84). The installed check then answered every case five times on each of `haiku`, `sonnet`, and `opus`, 3,705 answers, none failed. The cases, the readings, and the bar were fixed before any answer was opened.
 
 **Confirmations.** One pass of the installed check on `haiku` confirmed 65 of the 247, under 20 rules: 22 broke the rule, 42 did not, and 1 could not be told. The sentence Lervo shows states this first pass. The other four passes confirmed 73 to 79, of which 51 to 56 were wrong.
 
@@ -67,9 +67,10 @@ No model caught half of the true breaks, and 9 of the 39 were passed in all 15 a
 - **First sample: four rules, each from one project.** No rule was read in both projects, and 5 to 20 turns of a rule give it no rate. How often a confirmation of another rule, or in another repository, is wrong is unknown.
 - **Not a rate over all turns.** Half of the turns were drawn because the judge had confirmed them. The second table compares texts and says nothing about how often a turn is judged wrongly.
 - **Second sample: 32 sessions and one frequent rule.** Of the 247 cases, 173 came from the second project and 88 fell on `1bc7d2d1`, which had 105 of the 257 wrong answers of `haiku`. It left out 105 suspected breaks of `6521fb1a`, whose scope is being clarified. The turns were judged again from a copy, so these are not confirmations the installed product recorded.
+- **The two readings disagree on `1bc7d2d1`.** Both samples hold it from the second project. The first read 16 of 19 confirmations as breaks; in the second, none of the 15 that the first `haiku` pass confirmed is a break, and 3 of all 88 cases are. Opus read the first on the whole turn, Bora the second on the named passage. Whether the sample or the reading made the difference is not known, so the step from 16 wrong of 64 to 42 of 65 is not shown to be a change in the judge. Without this rule, 27 of the other 50 confirmations of that pass were wrong.
 - **What the first judgment never suspected** is in neither count of missed breaks of the second sample.
 - **The truth is a model's reading.** A person read none of the 125 turns or the 247 cases for these counts, and one reader alone read 207 of the 247.
 - **Past turns.** The second table used the rules' text of 2026-12-24 and left out the work records a turn wrote.
-- **Lervo's promise requirement** was not in the sample. Its own [replay](turn-promise-replay.md) was read by hand before it was installed.
+- **Lervo's promise requirement** was in neither sample. Its own [replay](turn-promise-replay.md) was read by hand before it was installed.
 
 The turns, the readings, and the scripts stay on the owner's Mac in `~/.lervo/audits/nari/pli_de55ef7e/`, `~/.lervo/audits/noel/pli_991019fa/`, and `~/.lervo/audits/juno/pli_04c71520/`.
