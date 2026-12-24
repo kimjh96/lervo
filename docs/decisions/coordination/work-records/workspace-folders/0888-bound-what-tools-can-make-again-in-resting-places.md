@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-22
+Amended by: [ADR-0925](0925-know-output-its-tool-could-not-mark.md) (decision 2: untagged output a tag covered elsewhere counts too)
 Related: [ADR-0703](../0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0868](../0868-carry-out-what-git-ignores-instead-of-sorting-it.md), [ADR-0869](../0869-close-the-places-agents-left.md) ([closing](../../../../specifications/knowledge/work-records/closing.md))
 
 ## Context

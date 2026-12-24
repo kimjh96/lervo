@@ -23,7 +23,8 @@ const exists = (path: string) =>
     () => false,
   );
 
-async function tagged(directory: string): Promise<boolean> {
+/** Whether the directory carries a valid cache directory tag. */
+export async function tagged(directory: string): Promise<boolean> {
   const file = await open(resolve(directory, "CACHEDIR.TAG")).catch(() => null);
   if (file === null) return false;
   try {

@@ -11,7 +11,7 @@ import {
   listRegisteredRepositories,
 } from "@lervo/repository-registry";
 
-import { toolMarks } from "./conversation-worktree-marks.js";
+import { tagged, toolMarks } from "./conversation-worktree-marks.js";
 import {
   hostedLaunchRecordsPath,
   isHostedLaunchRecord,
@@ -19,6 +19,7 @@ import {
   type HostedLaunchRecord,
 } from "./hosted-launch-records.js";
 import { madeWorktrees } from "./made-worktrees.js";
+import { outputMarkMemory } from "./output-mark-memory.js";
 import { processDirectories, worksIn } from "./process-directories.js";
 import {
   boundRestingOutput,
@@ -96,22 +97,30 @@ async function writtenAt(directory: string): Promise<number> {
   return latest([await changedAt(directory), ...times]);
 }
 
-/** The last sign of use of one worktree, and what tools marked in it. */
+/**
+ * The last sign of use of one worktree, and its output: each directory a tool marked, or that holds
+ * only what a tag covered at the same path in this repository.
+ */
 async function lookAt(worktree: string): Promise<PlaceLook> {
   const git = await gitDirectory(worktree);
   // What a pass that was stopped had moved out is of no use to anyone.
   await rm(resolve(git, CLEARED), { recursive: true, force: true }).catch(() => undefined);
   const isMarked = await toolMarks(worktree, new Set(await listed(worktree, "--cached")));
+  const memory = await outputMarkMemory(worktree);
   const marked: { worktree: string; path: string }[] = [];
   const times = [
     await changedAt(resolve(git, "index")),
     await changedAt(resolve(git, "logs/HEAD")),
   ];
   for (const path of await ignoredEntries(worktree)) {
-    if (!path.endsWith("/") || !(await isMarked(path))) continue;
+    if (!path.endsWith("/")) continue;
+    if (await isMarked(path)) {
+      if (await tagged(resolve(worktree, path))) await memory.learn(path);
+    } else if (!(await memory.covers(path))) continue;
     marked.push({ worktree, path });
     times.push(await writtenAt(resolve(worktree, path)));
   }
+  await memory.keep();
   return { usedAt: latest(times), marked };
 }
 

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_05e8c95b0064e5d30af1ed0a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Bound build output its tool could not mark in resting places, when a tag covered the same directory elsewhere in the repository"
