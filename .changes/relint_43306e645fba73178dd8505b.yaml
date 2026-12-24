@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_43306e645fba73178dd8505b"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Stop knowledge maintenance from failing every cycle in a repository whose Git ignores CLAUDE.md: Lervo keeps no instruction bridge there and removes the record it left."

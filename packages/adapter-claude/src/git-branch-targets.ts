@@ -3,7 +3,9 @@
 // resolves them in the statement's directory.
 import { isAbsolute, resolve } from "node:path";
 
-import type { HostedBranchTarget } from "@lervo/adapter-contract";
+import type { HostedBranchTarget, HostedHeadMove } from "@lervo/adapter-contract";
+
+import { expands, headDestination } from "./git-head-moves.js";
 
 /** Git's global options whose value is the next word unless attached with `=`. */
 const GLOBAL_VALUE_OPTIONS = new Set([
@@ -22,25 +24,6 @@ const OTHER_REPOSITORY_OPTIONS = new Set(["--git-dir", "--work-tree", "--namespa
 const PUSH_VALUE_OPTIONS = new Set(["--repo", "--push-option", "--receive-pack", "--exec"]);
 /** `git push` options that push every branch, so the words name no single destination. */
 const PUSH_EVERY_BRANCH = new Set(["--all", "--branches", "--mirror"]);
-/** `git checkout` and `git switch` options that create a branch or check out paths instead. */
-const NOT_A_DETACH = new Set([
-  "-b",
-  "-B",
-  "-c",
-  "-C",
-  "--create",
-  "--force-create",
-  "--orphan",
-  "-t",
-  "--track",
-  "-p",
-  "--patch",
-  "--pathspec-from-file",
-]);
-
-/** Whether the shell would expand `word` before Git sees it. */
-const expands = (word: string) => /[$`]/u.test(word) || word.startsWith("~");
-
 interface GitCall {
   readonly subcommand: string;
   readonly arguments_: readonly string[];
@@ -168,34 +151,23 @@ function pushTargets(call: GitCall): HostedBranchTarget[] {
 }
 
 /**
- * The start point a detached switch or checkout moves to, or none for any other form. In a
- * repository Lervo cannot tell it names none either: a detach writes no branch, and a push made
- * from it is read as its own statement.
+ * The start point a detached switch or checkout moves to, or none for any other form. One the
+ * shell expands, or one in a repository Lervo cannot tell, names none either: a detach writes no
+ * branch, and a later push that follows it is judged from the move (`gitHeadMove`).
  */
 function detachTargets(call: GitCall): HostedBranchTarget[] {
-  if (!call.known) return [];
-  const positional: string[] = [];
-  let detach = call.subcommand === "checkout";
-  for (let at = 0; at < call.arguments_.length; at += 1) {
-    const word = call.arguments_[at]!;
-    // `--` separates paths, so the checkout restores files and moves no branch.
-    if (word === "--") return [];
-    const name = word.split("=")[0]!;
-    if (NOT_A_DETACH.has(name)) return [];
-    if (word === "--detach" || (call.subcommand === "switch" && word === "-d")) detach = true;
-    else if (!word.startsWith("-")) positional.push(word);
-  }
-  if (!detach || positional.length !== 1) return [];
-  const start = positional[0]!;
+  const to = call.known ? headDestination(call.subcommand, call.arguments_) : null;
+  if (to === null || (to.kind !== "start" && to.kind !== "detached")) return [];
+  if (to.start === null || to.start === "HEAD") return [];
   return [
     {
       operation: "detach",
       directory: call.directory,
       remote: null,
-      source: start,
+      source: to.start,
       destination: null,
-      resolvable: !expands(start),
-      operand: start,
+      resolvable: true,
+      operand: to.start,
     },
   ];
 }
@@ -205,16 +177,32 @@ function detachTargets(call: GitCall): HostedBranchTarget[] {
  * form, and `git switch --detach <start>` or `git checkout [--detach] <start>`. A checkout with
  * paths, or one that creates a branch, names none. `directory` is where the statement runs, or null
  * when an earlier `cd` left it unknown; a push there is not resolvable, and a detach names none.
+ * `headMoves` are the switches before it in the same command, which its pushes carry.
  */
 export function gitBranchTargets(
   words: readonly string[],
   directory: string | null,
   workingDirectory: string,
+  headMoves: readonly HostedHeadMove[],
 ): HostedBranchTarget[] {
   if (words[0] !== "git") return [];
   const call = gitCall(words, directory, workingDirectory);
   if (call === null) return [];
-  if (call.subcommand === "push") return pushTargets(call);
-  if (call.subcommand === "switch" || call.subcommand === "checkout") return detachTargets(call);
-  return [];
+  if (call.subcommand !== "push") return detachTargets(call);
+  const targets = pushTargets(call);
+  return headMoves.length === 0
+    ? targets
+    : targets.map((target) => ({ ...target, headMoves: [...headMoves] }));
+}
+
+/** The switch a `git` statement makes, or null when it moves no `HEAD`. */
+export function gitHeadMove(
+  words: readonly string[],
+  directory: string | null,
+  workingDirectory: string,
+): HostedHeadMove | null {
+  if (words[0] !== "git") return null;
+  const call = gitCall(words, directory, workingDirectory);
+  const to = call === null ? null : headDestination(call.subcommand, call.arguments_);
+  return to === null ? null : { ...to, directory: call!.known ? call!.directory : null };
 }
