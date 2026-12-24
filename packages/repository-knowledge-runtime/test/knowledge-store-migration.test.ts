@@ -2,18 +2,8 @@ import { lstat, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { knowledgeStoreDirectory } from "@lervo/project-storage";
-import {
-  KNOWLEDGE_LIFECYCLE_BASELINE_ITEM_ID,
-  knowledgeFrozenListEntries,
-  knowledgeFrozenListPaths,
-  sha256,
-} from "@lervo/repository-knowledge";
+import { KNOWLEDGE_LIFECYCLE_BASELINE_ITEM_ID, sha256 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
-
-// @ts-expect-error The repository format-ownership check is plain ESM.
-import * as formatOwnership from "../../../scripts/quality/lib/format-ownership.mjs";
-// @ts-expect-error The repository frozen-list reader is plain ESM.
-import * as frozenFormatList from "../../../scripts/quality/lib/frozen-format-list.mjs";
 
 import { lintKnowledgeAuthorityAgreement } from "../src/knowledge-authority-agreement.js";
 import { readKnowledgeAliases } from "../src/knowledge-store-migration-aliases.js";
@@ -219,10 +209,6 @@ describe("knowledge store migration", () => {
     expect(remoteFile(remote, branch, ".lervo/knowledge/policy.yaml")).toContain(
       "knowledge:\n  authority: store\n",
     );
-    // Schema 2: each listed path with the hash of the bytes the cleanup leaves it.
-    expect(knowledgeFrozenListEntries(remoteFile(remote, branch, ".prettierignore")!)).toEqual([
-      { path: "docs/reviewed.md", contentHash: sha256("# Reviewed\n") },
-    ]);
     expect(remoteFile(remote, branch, "docs/guide.md")).toBe(
       `See the rule (\`lervo:owner_rule/${ruleId}\`, "Keep replies short").\n`,
     );
@@ -341,36 +327,19 @@ describe("knowledge store migration", () => {
     await applyKnowledgeStoreMigration(context);
     expect(await knowledgeStoreEmptyHost(storage, checkout)).toBe(false);
   });
-  it("opens a cleanup pull request whose own frozen-list check passes", async () => {
-    const { context, checkout } = await fixture();
-    // A listed document, a normalization output, that links to a moved rule.
-    await write(
-      checkout,
-      "docs/reviewed.md",
-      `# Reviewed\n\nSee [the rule](instructions/generated/${ruleId}.md).\n`,
-    );
+  it("leaves what Prettier skips as the repository wrote it", async () => {
+    const { context, checkout, remote, forge } = await fixture();
+    // The repository's own Prettier formats a reviewed document and a route's page today.
+    await write(checkout, "docs/app/[lang]/page.md", "# Page\n");
     git(checkout, "add", "-A");
-    git(checkout, "commit", "--quiet", "-m", "docs: link the rule");
+    git(checkout, "commit", "--quiet", "-m", "docs: add a page");
     git(checkout, "push", "--quiet", "origin", "main");
     const { planId } = await applyKnowledgeStoreMigration(context);
     const branch = knowledgeCleanupBranch(planId, 0);
-    git(checkout, "fetch", "--quiet", "origin", branch);
-    const changed = git(checkout, "diff", "--name-only", "main", `origin/${branch}`)
-      .split("\n")
-      .filter(Boolean);
-    const base = git(checkout, "show", "main:.prettierignore");
-    git(checkout, "checkout", "--quiet", `origin/${branch}`);
-    // The cleanup rewrote the document's link and keeps it listed.
-    expect(changed).toContain("docs/reviewed.md");
-    expect(
-      knowledgeFrozenListPaths(await readFile(join(checkout, ".prettierignore"), "utf8")),
-    ).toContain("docs/reviewed.md");
-    expect(
-      await formatOwnership.frozenFormatListProblems(
-        checkout,
-        async () => changed,
-        async () => frozenFormatList.frozenFormatPathsIn(base),
-      ),
-    ).toEqual([]);
+    expect(remoteFile(remote, branch, rulePath)).toBeNull();
+    expect(remoteFile(remote, branch, ".prettierignore")).toBe(
+      remoteFile(remote, "main", ".prettierignore"),
+    );
+    expect(forge.bodies.at(-1)).not.toMatch(/prettier/iu);
   });
 });

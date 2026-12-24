@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3453409e2d93d6abba998283"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Moving knowledge to the Lervo store no longer changes .prettierignore, so Prettier keeps formatting the files it formatted before."
