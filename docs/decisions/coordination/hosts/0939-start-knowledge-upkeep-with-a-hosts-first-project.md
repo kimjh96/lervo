@@ -51,6 +51,6 @@ ADR-0709 says that a new project starts with no agents. It removed a developer t
 ## Verification
 
 - `packages/repository-knowledge-runtime/test/default-continuity-policy.test.ts`: the default's limits, and a revoked or unreadable file that stays as it is.
-- `apps/cli/test/knowledge-continuity-onboarding.test.ts`: a first project, the next one, a checkout with its own delegation, a revoked or invalid policy, a folder outside Git, and a failing service.
+- `apps/cli/test/knowledge-continuity-onboarding.test.ts`: a first project, the next one, a checkout with its own delegation, a revoked or invalid policy, a project the host cannot register, and a failing service.
 - `apps/cli/test/knowledge-host-service-onboarding.test.ts`: installs once, only reports a stopped service, and stays out of another home's or state's service manager.
 - In the installed product: a first project on a Mac account that never ran Lervo gets its first upkeep cycle without a command. This is not measured yet.
