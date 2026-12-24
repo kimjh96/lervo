@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_088b5610dea70f1be96c20b4"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Say in the diagnostics log whether an installed session host did not start, refused, or did not answer"

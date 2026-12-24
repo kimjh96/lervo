@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_de0e94ebd72f2a80b48826f1"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Start the core link's test programs from files no other test holds open; the app itself is unchanged."
