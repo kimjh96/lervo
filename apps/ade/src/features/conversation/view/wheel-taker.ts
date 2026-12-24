@@ -45,10 +45,10 @@ export interface WheelTaker {
  * outward that can go either way by it. So a swipe along wide code that also rises a little moves
  * the code, and the list not at all (pli_59064110).
  *
- * The page hears a wheel once the thread that scrolls has moved the block by it. Judged by where
- * the block stands then, the wheel that brought code to its edge had no room left and read as the
- * list's (pli_90a9c74c). So it is judged also by where the block's own scrolls told it stood, for
- * the frames in which a wheel from before them can still be heard.
+ * On macOS the page hears a wheel once the thread that scrolls has moved the block by it. Judged by
+ * where the block stands then, the wheel that brought code to its edge had no room left and read as
+ * the list's (pli_90a9c74c). So it is judged also by where the block's own scrolls told it stood,
+ * for the frames in which a wheel from before them can still be heard.
  *
  * A trackpad's swipe can stay with the block it began on after the block has reached its end, and
  * the page is not told so. After those frames a wheel is read as the list's there.
