@@ -15,6 +15,7 @@ import {
 } from "./instruction-apply-failures.js";
 
 export interface InstructionCandidateApplyResult {
+  /** Candidates whose rule is in force now; one settled without a rule is in neither count. */
   applied: number;
   /** Candidates left for a later cycle, for example while a rule commit is pending. */
   deferred: number;
@@ -56,12 +57,12 @@ export async function applyStoredInstructionCandidates(input: {
   for (const candidate of candidates) {
     const prior = previous.get(candidate.candidateId);
     try {
-      await applyDurableInstructionCandidate({
+      const settled = await applyDurableInstructionCandidate({
         repositoryRoot: input.repositoryRoot,
         candidateId: candidate.candidateId,
         now: input.now(),
       });
-      result.applied += 1;
+      if (settled.status !== "not_applied") result.applied += 1;
     } catch (error) {
       result.deferred += 1;
       const failure = withCapacityHold(

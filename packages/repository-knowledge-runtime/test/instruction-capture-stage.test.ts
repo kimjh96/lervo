@@ -2076,6 +2076,77 @@ describe("restating an owner rule whose cited section diverged (ADR-0809)", () =
     );
   });
 
+  it("holds a restatement that gives a rule that was ended, before any check (ADR-0938)", async () => {
+    const { f, oldRuleId } = await citedRule();
+    // While the restatement waits for a retry, the owner states another rule and then ends it.
+    const later = "Name every branch by its role.";
+    await f.plan([
+      { ownerTurn: OWNER, fail: true },
+      { ownerTurn: later, crossCheck: "agree", response: rule("Branch names", later) },
+    ]);
+    await f.enqueue({ ownerTurn: later });
+    await f.cycle();
+    const [other] = await listDurableInstructionCandidates(f.root);
+    await applyDurableInstructionCandidate({
+      repositoryRoot: f.root,
+      candidateId: other!.candidateId,
+      now: new Date(),
+    });
+    await rm(resolve(f.root, ruleAt(other!.ruleId)));
+    await execute("git", ["-C", f.root, "add", "-A", "docs/instructions/generated"]);
+    await execute("git", ["-C", f.root, "commit", "-q", "-m", "docs: end the branch rule"]);
+    await f.plan([
+      { ownerTurn: OWNER, crossCheck: "agree", response: rule("Branch names", later) },
+    ]);
+    const before = (await f.calls()).length;
+    await f.cycle(new Date(Date.now() + 3 * 60_000));
+    expect((await f.calls()).slice(before).map((call) => call.task)).not.toContain(
+      "durable_instruction_cross_check",
+    );
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+    expect(await readHeldCaptures(f.root)).toEqual([
+      expect.objectContaining({ reasonIds: ["restates_inactive_rule"], restates: oldRuleId }),
+    ]);
+    expect(await generatedRuleReader(f.root)(ruleAt(other!.ruleId))).toBeNull();
+    expect(await generatedRuleReader(f.root)(ruleAt(oldRuleId))).not.toBeNull();
+    expect(await divergedReasons(f, oldRuleId)).toContain(
+      "restatement_held_restates_inactive_rule",
+    );
+  });
+
+  it("marks the rule when its waiting restatement is not applied (ADR-0938)", async () => {
+    const { f, oldRuleId } = await citedRule();
+    await f.plan([
+      {
+        ownerTurn: OWNER,
+        crossCheck: "agree",
+        response: rule("Give each change two reviews", "Every change gets two reviews."),
+      },
+    ]);
+    await f.cycle();
+    const [waiting] = await listDurableInstructionCandidates(f.root);
+    // The rule it gives came in force and was ended while the restatement waited.
+    const path = resolve(f.root, ruleAt(waiting!.ruleId));
+    const git = (...args: string[]) => execute("git", ["-C", f.root, ...args]);
+    await writeFile(path, "# Give each change two reviews\n\nEvery change gets two reviews.\n");
+    await git("add", "docs/instructions/generated");
+    await git("commit", "-q", "-m", "docs: state the review rule");
+    await rm(path);
+    await git("add", "-A", "docs/instructions/generated");
+    await git("commit", "-q", "-m", "docs: end the review rule");
+    const settled = await applyDurableInstructionCandidate({
+      repositoryRoot: f.root,
+      candidateId: waiting!.candidateId,
+      now: new Date(),
+    });
+    expect(settled).toMatchObject({ status: "not_applied", reasonId: "restates_inactive_rule" });
+    expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+    expect(await generatedRuleReader(f.root)(ruleAt(oldRuleId))).not.toBeNull();
+    expect(await divergedReasons(f, oldRuleId)).toContain(
+      "restatement_held_restates_inactive_rule",
+    );
+  });
+
   it("holds a restatement whose cited section cannot be read now, before any check", async () => {
     const { f, oldRuleId } = await citedRule();
     await writeFile(resolve(f.root, POLICY), "# Policy\n\n## Naming\n\nName by role.\n");

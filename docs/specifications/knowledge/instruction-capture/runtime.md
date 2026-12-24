@@ -95,14 +95,16 @@ The record settles in the ordinary capture cycle:
 - The candidate carries `restates`, the restated rule's path, so the apply plans the same replacement even when the title changed ([ADR-0938](../../../decisions/knowledge/documents/capture/0938-correct-an-owner-rule-from-the-words-kept-beside-it.md)).
 - The candidate's rule source keeps the owner's words and the sections at their current hashes.
 
-| Outcome                                              | Effect                                                                             |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Agreed                                               | A candidate that replaces the restated rule; applying it deletes the old rule file |
-| Same rule ID as the restated rule, or plan `current` | Held: `restatement_unchanged`                                                      |
-| Plan leaves the restated rule in force               | Held: `restated_rule_not_replaced`                                                 |
-| A section cannot be read now                         | Held: `cited_section_unreadable`                                                   |
-| Second disagreement                                  | Held: `cross_check_disagreed`                                                      |
-| Restated rule already out of force                   | Settled as covered                                                                 |
+| Outcome                                              | Effect                                                                                                  |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Agreed                                               | A candidate that replaces the restated rule; applying it deletes the old rule file                      |
+| Same rule ID as the restated rule, or plan `current` | Held: `restatement_unchanged`                                                                           |
+| Plan leaves the restated rule in force               | Held: `restated_rule_not_replaced`                                                                      |
+| The assessed rule was ended before                   | Held: `restates_inactive_rule`                                                                          |
+| A section cannot be read now                         | Held: `cited_section_unreadable`                                                                        |
+| Second disagreement                                  | Held: `cross_check_disagreed`                                                                           |
+| Rules changed while the candidate waited             | Settled without a rule: `restated_rule_not_in_force` or `restates_inactive_rule`, with an effect notice |
+| Restated rule already out of force                   | Settled as covered                                                                                      |
 
 Each hold is an `owner_words_unmatched` item with the old rule's text and `restates` (the restated rule's ID). Attention says the rule stays in force and names the commands to read and restate or retire it. The hold also adds `restatement_held_<reason>` to the `reasonIds` of each section of the restated rule shown as diverged, so the divergence names an agent as its actor. No outcome retires the old rule; it stays in force until the new candidate is applied, and the apply forgets the old rule's source with its divergence. The record keeps no section text.
 

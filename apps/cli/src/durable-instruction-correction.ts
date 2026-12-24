@@ -33,15 +33,22 @@ export type CorrectionStop =
   /** The words gave another rule already in force, whose own words a correction must not displace. */
   | "restates_another_rule"
   /** The corrected rule would stay beside the new one, such as one of another scope. */
-  | "restated_rule_not_replaced";
+  | "restated_rule_not_replaced"
+  /** The words gave a rule that was ended, which only new words of the owner's bring back. */
+  | "restates_inactive_rule";
 
-export function correctionStop(
-  plan: Pick<DurableInstructionPlan, "ruleId" | "replacedPaths" | "operations">,
+export async function correctionStop(
+  plan: Pick<DurableInstructionPlan, "ruleId" | "targetPath" | "replacedPaths" | "operations">,
   corrected: CorrectedRule,
-): CorrectionStop | null {
+  /** Whether the rule at a path was in force before and is not now. */
+  outOfForce: (path: string) => Promise<boolean>,
+): Promise<CorrectionStop | null> {
   if (plan.ruleId === corrected.ruleId) return "restatement_unchanged";
   if (plan.operations[0]?.action !== "create") return "restates_another_rule";
-  return plan.replacedPaths.includes(corrected.path) ? null : "restated_rule_not_replaced";
+  if (!plan.replacedPaths.includes(corrected.path)) return "restated_rule_not_replaced";
+  return plan.targetPath !== null && (await outOfForce(plan.targetPath))
+    ? "restates_inactive_rule"
+    : null;
 }
 
 const NEXT_STEPS: Readonly<Record<string, string>> = {
@@ -51,6 +58,10 @@ const NEXT_STEPS: Readonly<Record<string, string>> = {
     "Lervo could not finish the check, and a correction is never retried in the background. The rule it names stays in force as it is; submit the correction again.",
   restatement_unchanged:
     "The words kept beside the rule gave the same rule again, so it stays in force as it is.",
+  restates_inactive_rule:
+    "The words gave a rule that was ended before, and words said earlier never bring one back. The rule named in corrects stays in force as it is; to state the ended rule again, quote what the owner says now.",
+  restated_rule_not_in_force:
+    "The rule named in corrects went out of force before the correction was applied, so nothing was put in force. lervo knowledge rules lists the rules that are.",
   owner_words_not_found:
     "To correct a rule in force from older words, name it in corrects and quote the words kept beside it: lervo knowledge rules show <rule-id> lists them.",
 };

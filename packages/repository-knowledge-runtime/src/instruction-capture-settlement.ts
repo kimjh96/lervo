@@ -10,6 +10,7 @@ import {
 } from "@lervo/repository-knowledge";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { readStoreInstructionPlanning, storePlanReaders } from "./instruction-store-planning.js";
+import { ruleOutOfForce } from "./durable-instruction-restatement-stop.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import { holdOwnerRule } from "./instruction-capture-held-rule.js";
 import {
@@ -137,6 +138,13 @@ async function materializeInstruction(input: {
   // A restatement that would leave the old rule in force beside it is no restatement.
   if (restates !== null && !plan.replacedPaths.includes(restates.path))
     return "restated_rule_not_replaced";
+  // The words are not new, so they bring back no rule that was ended (ADR-0938).
+  if (
+    restates !== null &&
+    plan.targetPath !== null &&
+    (await ruleOutOfForce(root, store, plan.targetPath))
+  )
+    return "restates_inactive_rule";
   // Later words win by when the owner said them: a turn that waited never replaces a newer rule.
   // A restatement rests on the very messages of the rule it restates, said when they were.
   const turns =

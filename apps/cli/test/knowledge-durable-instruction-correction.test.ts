@@ -1,186 +1,29 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { resolve } from "node:path";
-
-import type { GroundedDurableInstruction, ReplacedRuleText } from "@lervo/repository-knowledge";
-import {
-  readRuleSource,
-  readStoreInstructionPlanning,
-  recordOwnerTurn,
-} from "@lervo/repository-knowledge-runtime";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readRuleSource, readStoreInstructionPlanning } from "@lervo/repository-knowledge-runtime";
+import { describe, expect, it } from "vitest";
 
 import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
-import type { DurableInstructionIntakeResult } from "../src/durable-instruction-intake.js";
-import { runCli } from "../src/main.js";
 import {
-  migrateRulesToStore,
-  STORE_COMMAND_RULE_ID,
-  storeCommandRepository,
-} from "./knowledge-store-command-fixture.js";
+  CORRECTED,
+  correctionScene,
+  fileRepository,
+  FIRST_SENTENCE,
+  intake,
+  LATER,
+  LONG_AGO,
+  NARROW,
+  OTHER,
+  OTHER_WORDS,
+  pathOf,
+  REQUEST,
+  storedRule,
+  storeRepository,
+  WORDS,
+} from "./owner-rule-correction-fixture.js";
 
 // ADR-0938: a rule that misstates the owner's words is corrected from the words kept beside it,
 // however long ago the owner said them.
 
-const DAY_MS = 24 * 60 * 60 * 1_000;
-const LONG_AGO = new Date(Date.now() - 30 * DAY_MS);
-const LATER = new Date(Date.now() - 20 * DAY_MS);
-const WORDS = "You make every decision. Tell me only what you decided.";
-const FIRST_SENTENCE = "You make every decision.";
-const OTHER_WORDS = "Write every commit message in English.";
-
-const instruction = (
-  title: string,
-  statement: string,
-  more: Partial<GroundedDurableInstruction> = {},
-): GroundedDurableInstruction => ({
-  disposition: "canonical",
-  speechAct: "directive",
-  authority: "explicit_user",
-  durability: "repository",
-  operation: "add",
-  scope: { kind: "repository", paths: [] },
-  title,
-  statement,
-  exceptions: [],
-  risk: "low",
-  conflict: "none",
-  confidence: "high",
-  reasonIds: ["explicit_repository_rule"],
-  ...more,
-});
-
-/** The stored rule narrows the words to product decisions. */
-const NARROW = instruction("The agent decides the product", "The agent makes product decisions.");
-const CORRECTED = instruction(
-  "The agent makes every decision",
-  "The agent makes every decision. Tell me only what you decided.",
-);
-const OTHER = instruction("English commits", OTHER_WORDS);
-
-const roots: string[] = [];
-const configured = process.env.LERVO_USER_STATE_DIRECTORY;
-beforeEach(async () => {
-  const home = await mkdtemp(resolve(tmpdir(), "lervo-correction-state-"));
-  roots.push(home);
-  process.env.LERVO_USER_STATE_DIRECTORY = home;
-  vi.useFakeTimers({ toFake: ["Date"] });
-});
-afterEach(async () => {
-  vi.useRealTimers();
-  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
-  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
-  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
-});
-
-async function fileRepository(): Promise<string> {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-correction-"));
-  roots.push(root);
-  expect(await runCli(["init"], { cwd: root, stdout: () => {}, stderr: () => {} })).toBe(0);
-  return root;
-}
-
-async function storeRepository(): Promise<string> {
-  const text = "# Keep notes short\n\nKeep each note under a page.\n";
-  const root = await storeCommandRepository(roots, text);
-  await migrateRulesToStore(
-    root,
-    new Map([[STORE_COMMAND_RULE_ID, text]]),
-    process.env.LERVO_USER_STATE_DIRECTORY!,
-  );
-  return root;
-}
-
-interface Checked {
-  ownerText: string;
-  ownerTextOmitted?: boolean;
-  corrects?: ReplacedRuleText;
-  replaces?: readonly ReplacedRuleText[];
-  laterRules?: readonly ReplacedRuleText[];
-}
-type Verdict = { verdict: "agree" | "disagree" | "unclear"; reasonIds: string[] };
-
-async function intake(
-  root: string,
-  body: Record<string, unknown>,
-  grounded: GroundedDurableInstruction,
-  crossCheck: () => Promise<Verdict> = async () => ({ verdict: "agree", reasonIds: [] }),
-) {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  const notes: string[][] = [];
-  const checked: Checked[] = [];
-  const exitCode = await runCli(
-    ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
-    {
-      cwd: root,
-      stdout: (message) => stdout.push(message),
-      stderr: (message) => stderr.push(message),
-      stdin: async () => JSON.stringify({ schemaVersion: 1, ...body }),
-    },
-    {
-      groundProductionRequest: async (input) => {
-        notes.push((input.resolutionContext?.priorTurns ?? []).map((turn) => turn.text));
-        return {
-          proposal: {
-            schemaVersion: 1,
-            requestDigest: `sha256:${"a".repeat(64)}`,
-            resolver: {
-              kind: "provider_adapter",
-              providerId: input.provider,
-              resultDigest: `sha256:${"b".repeat(64)}`,
-            },
-            ambiguityReasons: [],
-            durableInstruction: grounded,
-          } as never,
-          decision: {
-            schemaVersion: 1,
-            status: "ready",
-            workflowId: "knowledge.instruction.intake",
-            effectIds: ["repository.change"],
-            capabilityIds: [],
-            providerIds: [input.provider],
-            authority: "repository_write",
-            sourceClasses: ["repository_state"],
-            subjectIds: [],
-            retrievalQueries: [],
-            reasons: [],
-          } as never,
-        };
-      },
-      crossCheckDurableInstruction: async (input) => {
-        checked.push(input);
-        return crossCheck();
-      },
-    },
-  );
-  const result =
-    stdout.length === 0 ? null : (JSON.parse(stdout.join("")) as DurableInstructionIntakeResult);
-  return { exitCode, stderr: stderr.join(""), notes, checked, result };
-}
-
-/** Stores a rule from words the owner said at `saidAt`, and returns to today. */
-async function storedRule(
-  root: string,
-  words: string,
-  rule: GroundedDurableInstruction,
-  saidAt: Date,
-): Promise<string> {
-  vi.setSystemTime(saidAt);
-  await recordOwnerTurn(root, {
-    turn: words,
-    precedingAgentTurn: null,
-    messageId: `message-${saidAt.getTime()}`,
-    now: saidAt,
-  });
-  const stored = await intake(root, { request: words, ownerWords: [words] }, rule);
-  expect(stored.result, stored.stderr).toMatchObject({ status: "applied" });
-  vi.setSystemTime(LONG_AGO.getTime() + 30 * DAY_MS);
-  return stored.result!.ruleId!;
-}
-
-const pathOf = (ruleId: string) => `docs/instructions/generated/${ruleId}.md`;
-const REQUEST = "The stored rule covers product decisions only; the owner said every decision.";
+correctionScene();
 
 describe("correcting an owner rule from the words kept beside it (ADR-0938)", () => {
   it.each([

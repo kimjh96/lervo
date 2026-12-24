@@ -31,6 +31,7 @@ import {
 } from "./instruction-candidate-apply-authority.js";
 import { collectLocalKnowledgeSources } from "./knowledge-supplemental-sources.js";
 import { applyCandidateByRoute } from "./durable-instruction-store-apply.js";
+import { settleIfStopped } from "./durable-instruction-restatement-stop.js";
 import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
 import {
   resolveAppliedCandidate,
@@ -325,6 +326,9 @@ async function applyLockedCandidate(input: {
     }
     if (plan.status !== "ready")
       throw new Error("The durable-instruction materialization plan is stale.");
+    const { repositoryRoot, now } = input;
+    const stopped = await settleIfStopped({ repositoryRoot, candidate, plan, now });
+    if (stopped !== null) return stopped;
     const catalog = inspectDurableInstructionCatalog(
       await scanConfiguredRepositoryKnowledge(input.repositoryRoot, {
         supplementalSources: await collectLocalKnowledgeSources(input.repositoryRoot),

@@ -223,6 +223,13 @@ async function applyHere(
       ...(placement?.status === "placed" ? { scope: placement.write } : {}),
       ...(enforcement?.status === "placed" ? { enforcement: enforcement.enforcement } : {}),
     });
+    // ADR-0938: the rules changed since the plan, so the correction settled without a rule.
+    if (applied.status === "not_applied")
+      return {
+        ...EMPTY_INTAKE_RESULT,
+        status: "not_stored",
+        reasonIds: [...stored.reasonIds, ...(applied.reasonId ? [applied.reasonId] : [])],
+      };
     return {
       ...stored,
       status: applied.status,

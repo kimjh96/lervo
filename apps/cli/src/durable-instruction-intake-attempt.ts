@@ -14,6 +14,7 @@ import {
   proposedOwnerRule,
   type ProposedOwnerRule,
   type readStoreInstructionPlanning,
+  ruleOutOfForce,
   storePlanReaders,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -158,7 +159,12 @@ export async function groundPlanAndCheck(
       },
     };
   if (plan.status === "ungrounded") return await background(plan.reasonIds);
-  const stop = corrects === undefined ? null : correctionStop(plan, corrects);
+  const stop =
+    corrects === undefined
+      ? null
+      : await correctionStop(plan, corrects, (path) =>
+          ruleOutOfForce(input.repositoryRoot, store, path),
+        );
   if (stop !== null) return { result: await stoppedCorrection({ ...input, proposed }, plan, stop) };
   const later = await laterWordsKept({ ...input, proposed }, plan);
   if (later !== null) return { result: later };

@@ -2,7 +2,7 @@
 
 Status: `proposed`
 Decision date: 2026-12-24
-Amends: [ADR-0809](0809-take-an-owner-rules-content-from-cited-canonical-document-sections.md) (a restated rule's candidate names the rule it restates), [ADR-0707](0707-store-an-owner-amendment-of-one-clause-backed-by-the-rule-it-amends.md) (a correction may replace a rule its text does not name)
+Amends: [ADR-0809](0809-take-an-owner-rules-content-from-cited-canonical-document-sections.md) (a restated rule's candidate names the rule it restates), [ADR-0707](0707-store-an-owner-amendment-of-one-clause-backed-by-the-rule-it-amends.md) (a correction may replace a rule its text does not name), [ADR-0376](../../semantics/0376-install-reviewed-durable-instruction-intake.md) (the intake request may also name the rule it corrects), [ADR-0467](../0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (words kept beside a rule may support a correction of it after the queue has dropped them)
 Related: [durable-instruction intake](../../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md#correcting-a-rule-from-its-kept-words), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md#restating-a-diverged-rule)
 
 ## Context
@@ -33,8 +33,11 @@ Finding the words was not enough. A rule replaces another only when its text nam
    - `restates_another_rule` (`held`): the words gave a rule that is already in force under another ID.
    - `restated_rule_not_replaced` (`held`): the present rule would stay beside the new one, such as when the scope differs.
    - `correction_not_queued` (`not_stored`): grounding or the check could not run. The background queue keeps words, not the rule they correct, so the agent submits it again.
+   - `restates_inactive_rule` (`held`): the words gave a rule that was ended before. Only new words of the owner's bring one back. The store knows a rule it holds as dormant, superseded, or retired; a rule that was a file is known by a commit that HEAD reaches. The restatement of ADR-0809 is held for the same reason.
 
 8. **The new rule keeps the old rule's source.** Its words, messages, and times are copied unchanged. A sentence that both texts contain keeps its label. A new sentence is the owner's only when it is in the kept words. Cited sections are kept as well, unless the request names others.
+
+9. **A waiting candidate is asked again at each apply.** An apply can wait, such as for a branch or a pending commit, while the owner retires the rule or another correction replaces it. Each apply plans again on the rules as they are. A candidate with `restates` is settled without a rule when the rule it restates is no longer in force (`restated_rule_not_in_force`) or when its own rule was ended meanwhile (`restates_inactive_rule`). It leaves the queue, and an effect notice says why. An intake that meets this reports `not_stored`. Its source is forgotten, unless another waiting candidate or a dormant rule still needs it. When the store changes between that plan and the write, the writer refuses with `knowledge_write_raced`; the candidate stays queued and the next cycle plans it again.
 
 ## Options left out
 
@@ -45,7 +48,7 @@ Finding the words was not enough. A rule replaces another only when its text nam
 
 ## States, privacy, and failure meaning
 
-- New request field `corrects`, new candidate field `restates` (a generated-rule path), and new check-request field `corrects` (`path`, `text`). The new reasons are those listed above. There is no new event.
+- New request field `corrects`, new candidate field `restates` (a generated-rule path), and new check-request field `corrects` (`path`, `text`). The new reasons are those listed above. An apply can now answer `not_applied` with a `reasonId`. The new effect notice is `owner_rule_restatement_not_applied`; it carries the candidate, both rule IDs, and the reason, never rule text. There is no new event.
 - The owner's words stay in the private source and in the transient provider requests, as at intake. The candidate, events, and exports carry only a rule path.
 - A refusal changes nothing. A source that is missing, or cannot be read, has no words a quote can be found in, and is refused with `owner_words_not_found`.
 
@@ -53,6 +56,7 @@ Finding the words was not enough. A rule replaces another only when its text nam
 
 - A rule that misstates the owner can be corrected at any age, without asking the owner to repeat it.
 - A rule with no kept words still needs new words from the owner. On this Mac that was 16 of 68 rules.
+- In files, a rule ended earlier is recognised only by its commits. Outside Git, in a shallow clone, or on a branch that never held it, such a rule counts as new.
 - The check remains one model's judgment. This decision makes an error correctable; it does not make the check miss fewer.
 
 ## Verification
@@ -60,7 +64,9 @@ Finding the words was not enough. A rule replaces another only when its text nam
 - `knowledge-durable-instruction-correction.test.ts`: a correction from month-old words in a repository and in the knowledge store, the words refused for any other rule, a hold for later words, the reasons for each stop, and no background queue.
 - `durable-instruction-amendment.test.ts`: the check's request carries the corrected rule and the clauses that change against it.
 - `instruction-capture-contract.test.ts`: a candidate refuses a `restates` that is no generated rule, is its own target, or is not listed as replaced.
-- `instruction-capture-stage.test.ts`: a restatement with another title replaces the old rule.
+- `knowledge-durable-instruction-waiting-correction.test.ts`, in a repository and in the store: a waiting correction whose rule was retired, corrected by another, or whose own rule was ended is settled without a rule; a correction that gives an ended rule is held; the source is kept only when still needed.
+- `knowledge-rule-conflict-supersede.test.ts`: the store's writer refuses a restatement when the rules changed after its plan.
+- `instruction-capture-stage.test.ts`: a restatement with another title replaces the old rule, one that gives an ended rule is held, and one settled without a rule marks the rule it restates.
 - `instruction-candidate-owner-apply.test.ts`: when the commit of such a replacement fails, the next apply commits the old rule's deletion and does not restore the rule.
 
 In the installed product, the measure is whether a rule whose words are older than seven days is corrected through intake.
