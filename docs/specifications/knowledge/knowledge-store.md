@@ -64,7 +64,7 @@ Under `store` authority, canonicalization and normalization keep running, but Le
   - Some paths are skipped and reported as attention, once per path and content:
     - an owner rule or learned skill file (`knowledge_store_view_rule_effect`);
     - any other Lervo-managed file that stays in the repository, such as a role or the terminal hook launcher (`knowledge_store_view_stays_effect`);
-    - a `.lervo` path the inventory does not name (`knowledge_store_view_path_unknown`);
+    - a `.lervo/knowledge` path the inventory does not name (`knowledge_store_view_path_unknown`);
     - an item over 64 KiB (`knowledge_store_view_item_too_large`);
     - a link (`knowledge_store_view_path_unsupported`);
     - the rest of a group with a skipped member (`knowledge_store_view_group_skipped`).
