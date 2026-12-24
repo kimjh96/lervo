@@ -152,8 +152,8 @@ export function droppedCommitsMessage(input: {
 export function unresolvedBranchMessage(operand: string): string {
   return bounded(
     `Lervo stopped this command because it cannot tell which branch \`${operand}\` writes ` +
-      `without running it: a shell expansion, a directory it cannot read, a pattern, or every ` +
-      `branch at once. Nothing was pushed. Run it again with each branch written out, such as ` +
+      `without running it: a shell expansion, a directory it cannot read, an earlier switch to a ` +
+      `branch it cannot read, a pattern, or every branch at once. Nothing was pushed. Run it again with each branch written out, such as ` +
       `\`git push origin HEAD:<branch>\`, and any other directory as \`git -C /path push\`, so ` +
       `Lervo can check that no other conversation holds it.`,
   );

@@ -3,6 +3,7 @@
 // the push itself or reaching a remote.
 import type { HostedBranchTarget } from "@lervo/adapter-contract";
 
+import { commitAt, headAtPush, namesHead, type Git, type PushHead } from "./branch-claim-head.js";
 import { runGit } from "./workspace-base-git.js";
 
 /** A branch on a remote that a call writes or starts work on. */
@@ -29,9 +30,6 @@ export type BranchResolution =
   | { readonly kind: "unresolved"; readonly operand: string };
 
 const NONE: BranchResolution = { kind: "none" };
-
-/** One plumbing call's output, or null when Git refuses it. */
-type Git = (arguments_: readonly string[]) => Promise<string | null>;
 
 function gitIn(directory: string, signal?: AbortSignal): Git {
   return (arguments_) => {
@@ -67,8 +65,10 @@ async function remoteOf(git: Git, word: string | null): Promise<string | null> {
 async function implicitPush(
   git: Git,
   target: HostedBranchTarget,
-  current: string | null,
+  head: PushHead,
 ): Promise<BranchResolution> {
+  const { branch: current, commit: sourceCommit } = head;
+  if (current === undefined) return { kind: "unresolved", operand: target.operand };
   // Git refuses a push with no refspec on a detached head, so the call writes no branch.
   if (current === null) return NONE;
   // `%(push)` is the remote-tracking ref of where `git push` sends the branch, under whichever
@@ -85,7 +85,6 @@ async function implicitPush(
       ? `${HEADS}${tracking.slice(namespace.length)}`
       : "";
   const named = await remoteOf(git, target.remote);
-  const sourceCommit = await git(["rev-parse", "--verify", "--quiet", `${HEADS}${current}`]);
   // A remote other than the branch's push remote receives the branch under its own name.
   if (target.remote !== null && named !== pushRemote)
     return branch(target, named, current, sourceCommit);
@@ -124,24 +123,34 @@ function branch(
 }
 
 /** A push's branch: its destination, or its source's own name when it names none. */
-async function resolvePush(git: Git, target: HostedBranchTarget): Promise<BranchResolution> {
-  const current = await git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+async function resolvePush(
+  target: HostedBranchTarget,
+  signal: AbortSignal | undefined,
+): Promise<BranchResolution> {
+  const git = gitIn(target.directory, signal);
+  const headNow = () => headAtPush((directory) => gitIn(directory, signal), target);
   if (target.source === null && target.destination === null)
-    return implicitPush(git, target, current);
+    return implicitPush(git, target, await headNow());
   const remote = await remoteOf(git, target.remote);
   if (target.source === null) {
     const deleted = branchName(target.destination!);
     return deleted === null ? NONE : branch(target, remote, deleted, null);
   }
   // A source Git cannot find fails the push, so it writes nothing.
-  const sourceCommit = await git(["rev-parse", "--verify", "--quiet", `${target.source}^{commit}`]);
+  const head = namesHead(target.source) ? await headNow() : null;
+  const sourceCommit =
+    head === null
+      ? await git(["rev-parse", "--verify", "--quiet", `${target.source}^{commit}`])
+      : await commitAt(git, head, target.source);
   if (sourceCommit === null) return NONE;
   if (target.destination !== null) {
     const name = branchName(target.destination);
     return name === null ? NONE : branch(target, remote, name, sourceCommit);
   }
-  if (target.source === "HEAD")
-    return current === null ? NONE : branch(target, remote, current, sourceCommit);
+  if (head !== null && (target.source === "HEAD" || target.source === "@")) {
+    if (head.branch === undefined) return { kind: "unresolved", operand: target.operand };
+    return head.branch === null ? NONE : branch(target, remote, head.branch, sourceCommit);
+  }
   const full = await git(["rev-parse", "--symbolic-full-name", target.source]);
   if (full === null || !full.startsWith(HEADS)) return NONE;
   return branch(target, remote, full.slice(HEADS.length), sourceCommit);
@@ -167,6 +176,7 @@ export function resolveBranchTarget(
   signal?: AbortSignal,
 ): Promise<BranchResolution> {
   if (!target.resolvable) return Promise.resolve({ kind: "unresolved", operand: target.operand });
-  const git = gitIn(target.directory, signal);
-  return target.operation === "push" ? resolvePush(git, target) : resolveDetach(git, target);
+  return target.operation === "push"
+    ? resolvePush(target, signal)
+    : resolveDetach(gitIn(target.directory, signal), target);
 }

@@ -199,6 +199,50 @@ describe("the branches a detached switch or checkout moves to", () => {
   });
 });
 
+describe("the switches a push runs after", () => {
+  const moves = (command: string) => branches(command).at(-1)?.headMoves;
+
+  it("reads where each form moves HEAD", () => {
+    for (const [words, to] of [
+      ["checkout x", { kind: "start", start: "x" }],
+      ["checkout x --", { kind: "start", start: "x" }],
+      ["checkout -q --detach x", { kind: "detached", start: "x" }],
+      ["switch -d", { kind: "detached", start: "HEAD" }],
+      ['switch --detach "$S"', { kind: "detached", start: null }],
+      ["switch x", { kind: "branch", name: "x", start: "x" }],
+      ["checkout -b x", { kind: "branch", name: "x", start: "HEAD" }],
+      ["checkout -qBx origin/y", { kind: "branch", name: "x", start: "origin/y" }],
+      ["switch --create=x $S", { kind: "branch", name: "x", start: null }],
+      ["switch -C x", { kind: "branch", name: "x", start: "HEAD" }],
+      ["checkout -t origin/a/b", { kind: "branch", name: "a/b", start: "origin/a/b" }],
+      ["checkout -", { kind: "previous" }],
+      ["switch @{-1}", { kind: "previous" }],
+      ['checkout -q "$b"', { kind: "unread" }],
+      ['checkout -b "$b"', { kind: "unread" }],
+    ] as const)
+      expect(moves(`git ${words} && git push`), words).toEqual([{ ...to, directory: cwd }]);
+  });
+
+  it("moves nothing for paths, no operand, or another subcommand", () => {
+    for (const words of [
+      "checkout -- a.ts",
+      'checkout "$S" -- a.ts',
+      "checkout origin/x a.ts",
+      "checkout -p x",
+      "checkout",
+      "branch x",
+    ])
+      expect(moves(`git ${words}; git push`), words).toBeUndefined();
+  });
+
+  it("keeps their order and directories, past a subshell, and only those before the push", () => {
+    expect(moves("(cd sub && git switch a); git -C $D switch b; git push; git switch c")).toEqual([
+      { kind: "branch", name: "a", start: "a", directory: "/w/app/sub" },
+      { kind: "branch", name: "b", start: "b", directory: null },
+    ]);
+  });
+});
+
 describe("other commands", () => {
   it("claims no branch for unrelated git commands", () => {
     for (const command of ["git status", "git log --oneline", "git fetch origin", "ls"])

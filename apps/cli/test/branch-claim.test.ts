@@ -258,6 +258,84 @@ describe("what holds nothing", () => {
   });
 });
 
+describe("a push after a switch in the same command", () => {
+  const theirs = "pr-branch";
+  /** A branch no other conversation holds, with a commit neither worktree's HEAD had. */
+  const free = "free-branch";
+  let own: string;
+
+  beforeAll(async () => {
+    const { worktree } = app.second;
+    own = await git(worktree, "symbolic-ref", "--short", "HEAD");
+    // The first conversation tracks `pr-branch` under its own local name.
+    await git(app.first.worktree, "push", "-q", "-u", "origin", `HEAD:refs/heads/${theirs}`);
+    const tree = await git(worktree, "rev-parse", "HEAD^{tree}");
+    const commit = await git(worktree, "commit-tree", "-p", "HEAD", "-m", "free", tree);
+    await git(worktree, "push", "-q", "origin", `${commit}:refs/heads/${free}`);
+  });
+
+  afterAll(async () => {
+    await git(app.first.worktree, "branch", "-q", `--set-upstream-to=origin/${logFormat}`);
+  });
+
+  it("refuses it when another conversation holds the branch it moved to", async () => {
+    for (const command of [
+      `git checkout ${theirs} && git push`,
+      `git checkout ${theirs} && git push origin HEAD`,
+      `git switch ${theirs} && git commit --allow-empty -m x && git push origin @`,
+      `git checkout -t origin/${theirs} && git push`,
+      `git checkout -b ${theirs} && git push`,
+      `(git checkout ${theirs}); git push`,
+      `git checkout ${theirs} && git checkout ${own} && git checkout - && git push`,
+      `git checkout ${theirs} && git checkout README.md && git push`,
+    ])
+      expect(denial(await bash(app.second, command)), command).toContain(`Branch \`${theirs}\``);
+  });
+
+  it("refuses it when Lervo cannot read which branch it moved to, and says how to name it", async () => {
+    for (const command of [
+      `b=${theirs}; git checkout -q "$b" && git push`,
+      `b=${theirs}; git checkout -q "$b" && git push origin HEAD`,
+      `for b in ${theirs}; do git checkout -q "$b" && git push origin HEAD; done`,
+      `git -C "$D" checkout ${own}; git push`,
+    ]) {
+      const reason = denial(await bash(app.second, command));
+      expect(reason, command).toContain("an earlier switch to a branch it cannot read");
+      expect(reason).toContain("git push origin HEAD:<branch>");
+    }
+    const named = `git checkout -q "$b" && git push origin HEAD:${theirs}`;
+    expect(denial(await bash(app.second, named))).toContain(`Branch \`${theirs}\``);
+  });
+
+  it("allows it on a free branch, back on its own, detached, or after a switch elsewhere", async () => {
+    for (const command of [
+      `git checkout ${free} && git push`,
+      `git switch ${free} && git push origin HEAD`,
+      `git checkout -b brand-new && git push -u origin HEAD`,
+      `git checkout "$b"; git checkout ${own} && git push`,
+      `git checkout main && git checkout - && git push`,
+      `git checkout "$b" && git push origin HEAD:${own}`,
+      `git switch --detach "$S" && git push`,
+      `git checkout "$S" -- README.md && git push`,
+      `git -C ${app.first.worktree} checkout ${theirs}; git push`,
+    ])
+      expect(await bash(app.second, command), command).toBe("");
+  });
+
+  it("refuses it after `-` returns to a branch an earlier command left", async () => {
+    const { worktree } = app.second;
+    await git(worktree, "switch", "-q", "-c", theirs);
+    await git(worktree, "switch", "-q", own);
+    try {
+      expect(denial(await bash(app.second, "git checkout - && git push"))).toContain(
+        `Branch \`${theirs}\``,
+      );
+    } finally {
+      await git(worktree, "branch", "-q", "-D", theirs);
+    }
+  });
+});
+
 describe("a push that would drop commits", () => {
   it("refuses the holder's own force push of commits another conversation pushed", async () => {
     // As on 2026-12-01: another conversation commits onto the branch and pushes it directly.
