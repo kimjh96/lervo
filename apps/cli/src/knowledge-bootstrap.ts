@@ -8,6 +8,7 @@ import {
   lintRepositoryKnowledge,
   loadRepositoryKnowledgePolicy,
   migrationPlanWritesOnlyRebuildableProjections,
+  replacesOnlyLervoBytes,
   repositoryKnowledgeBuilt,
   RepositoryKnowledgeError,
 } from "@lervo/repository-knowledge";
@@ -27,13 +28,20 @@ export interface KnowledgeBootstrapState {
   schemaVersion: 1;
   status: KnowledgeBootstrapStatus;
   updatedAt: string;
-  reason: "tracked_paths_in_plan" | "migration_apply_failed" | "bootstrap_error" | null;
+  reason:
+    | "tracked_paths_in_plan"
+    | "unrecorded_bytes_in_plan"
+    | "migration_apply_failed"
+    | "bootstrap_error"
+    | null;
 }
 
 const BUILDING_NOTICE =
   "Repository knowledge is not built in this checkout yet; a background build started and usually takes about a minute. Until it finishes, `lervo knowledge query` searches only the tracked documents, without generated pages or reviewed claims.";
 const DEFERRED_NOTICE =
   "Repository knowledge is not built in this checkout, and building it would change tracked files. Ask the owner to review and apply `lervo migrate knowledge`; until then, read AGENTS.md and the tracked documentation directly.";
+const UNRECORDED_BYTES_NOTICE =
+  "Repository knowledge is not built in this checkout, because building it would replace generated pages that may hold a person's edit. Run `lervo migrate knowledge` and apply its plan; it keeps a copy of what it replaces and names the undo. Until then, read AGENTS.md and the tracked documentation directly.";
 const MANUAL_NOTICE =
   "Repository knowledge is not built in this checkout. Run `lervo migrate knowledge` to build it; until then, read AGENTS.md and the tracked documentation directly.";
 
@@ -62,7 +70,9 @@ async function writeBootstrapState(root: string, state: KnowledgeBootstrapState)
 
 /**
  * Builds repository knowledge once for a checkout that has none. It applies the ordinary refresh
- * plan only when that plan writes nothing but Git-ignored, Lervo-generated projections.
+ * plan only when that plan writes nothing but Git-ignored, Lervo-generated projections and replaces
+ * no bytes it does not know as Lervo's own: nobody reads this build's output, so no undo it named
+ * would be seen (ADR-0937).
  */
 export async function runKnowledgeBootstrap(input: {
   root: string;
@@ -100,6 +110,8 @@ export async function runKnowledgeBootstrap(input: {
     });
     if (!migrationPlanWritesOnlyRebuildableProjections(plan, policy.publicationRoot))
       return settle("deferred", "tracked_paths_in_plan");
+    if (!plan.operations.every(replacesOnlyLervoBytes))
+      return settle("deferred", "unrecorded_bytes_in_plan");
     const storage = await openProjectStorage(input.root);
     try {
       // Throwing from the recorder rolls the applied projections back.
@@ -143,7 +155,8 @@ export async function terminalKnowledgeBootstrapNotice(input: {
   if (await repositoryKnowledgeBuilt(input.root)) return null;
   const state = await readBootstrapState(input.root);
   const age = state === null ? Infinity : input.now.getTime() - Date.parse(state.updatedAt);
-  if (state?.status === "deferred") return DEFERRED_NOTICE;
+  if (state?.status === "deferred")
+    return state.reason === "unrecorded_bytes_in_plan" ? UNRECORDED_BYTES_NOTICE : DEFERRED_NOTICE;
   if (state?.status === "in_progress" && age < IN_PROGRESS_LIFETIME_MS) return BUILDING_NOTICE;
   if (state?.status === "failed" && age < FAILURE_RETRY_DELAY_MS) return MANUAL_NOTICE;
   if (input.hookRuntime === undefined) return MANUAL_NOTICE;

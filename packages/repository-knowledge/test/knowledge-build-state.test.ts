@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   migrationPlanWritesOnlyRebuildableProjections,
+  replacesOnlyLervoBytes,
   type KnowledgeMigrationOperation,
 } from "../src/index.js";
 
@@ -61,5 +62,18 @@ describe("rebuild-only migration plans", () => {
         "docs/knowledge",
       ),
     ).toBe(false);
+  });
+});
+
+describe("operations that replace only Lervo's bytes", () => {
+  it.each([
+    ["an unchanged file", { action: "unchanged" }, true],
+    ["a created file", { action: "create" }, true],
+    ["an update of recorded bytes", { action: "update", replacesLervoBytes: true }, true],
+    ["a deletion of recorded bytes", { action: "delete", replacesLervoBytes: true }, true],
+    ["an update of unknown bytes", { action: "update" }, false],
+    ["a deletion of unknown bytes", { action: "delete" }, false],
+  ] as const)("judges %s", (_label, overrides, expected) => {
+    expect(replacesOnlyLervoBytes(operation("docs/knowledge/index.md", overrides))).toBe(expected);
   });
 });
