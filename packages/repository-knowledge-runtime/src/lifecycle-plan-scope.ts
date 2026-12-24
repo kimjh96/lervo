@@ -1,7 +1,7 @@
 import { pathWithinConvergenceRoots } from "./delegation.js";
 import { convergenceManagedKnowledgePath } from "./managed-knowledge-scope.js";
 
-type LifecycleOperations = {
+export type LifecycleOperations = {
   operations: ReadonlyArray<{
     path: string;
     action: string;
@@ -36,6 +36,24 @@ export function missingConvergencePaths(paths: string[], roots: readonly string[
   return paths.filter(
     (path) =>
       !convergenceManagedKnowledgePath(path) && !pathWithinConvergenceRoots(path, [...roots]),
+  );
+}
+
+/**
+ * ADR-0927: whether every file the plan changes is Lervo's own generated one, in the managed roots
+ * or under the publication root the policy names. That root may hold a person's documents too, so
+ * whose file each operation writes allows the plan, and the folder itself grants nothing.
+ */
+export function writesOnlyGeneratedPublication(
+  plan: LifecycleOperations,
+  publicationRoot: string,
+): boolean {
+  const folder = publicationRoot === "." ? "" : `${publicationRoot}/`;
+  return plan.operations.every(
+    ({ path, action, ownership }) =>
+      action === "unchanged" ||
+      (ownership === "lervo_generated" &&
+        (convergenceManagedKnowledgePath(path) || path.startsWith(folder))),
   );
 }
 

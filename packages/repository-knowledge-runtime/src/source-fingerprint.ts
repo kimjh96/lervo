@@ -3,7 +3,7 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
+import { canonicalJson, personHeldPublicationPages, sha256 } from "@lervo/repository-knowledge";
 import { defaultRepositoryHoldPath } from "@lervo/repository-registry";
 import type { ProjectStorage } from "@lervo/project-storage";
 import type { OutboxStore } from "@lervo/storage-contract";
@@ -194,6 +194,8 @@ export async function convergenceRepositoryDigest(root: string): Promise<string>
       materialization: metadata(resolve(root, KNOWLEDGE_STATE, "materialization-transaction")),
       freshness: freshnessObservation(root),
       instructionCapture: instructionCaptureQueueNames(root),
+      // ADR-0927: Git shows no change to an ignored page, so one a person replaced wakes a cycle.
+      personHeldPages: await personHeldPublicationPages(root).catch(() => "unreadable"),
     }),
   );
 }

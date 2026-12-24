@@ -1,6 +1,6 @@
 import { assertCompleteRepositoryKnowledgeScan } from "./scan-coverage.js";
 import { lstat, readFile } from "node:fs/promises";
-import { relative, resolve, sep } from "node:path";
+import { posix, relative, resolve, sep } from "node:path";
 
 import { loadProjectManifest } from "@lervo/project";
 import { stringify } from "yaml";
@@ -46,6 +46,7 @@ import { archiveScopes, historicalDocumentMarker } from "./historical-documents.
 import { repositoryInstructionRouteBlock } from "./instruction-routes.js";
 import { summarizeIncrementalReconciliation } from "./incremental-reconciliation.js";
 import { loadDocumentLayoutContract } from "./document-layout-contract.js";
+import { publicationIgnoreOutput } from "./projection-ignore.js";
 import { scanUnitsBySource } from "./scan-unit-index.js";
 import {
   isRebuildableStructuralProjectionPath,
@@ -469,9 +470,10 @@ async function previousGenerated(root: string): Promise<{
         }
         for (const output of value.outputs) {
           if (typeof output?.path !== "string" || typeof output.contentHash !== "string") continue;
+          const outputPath = posix.normalize(output.path);
           if (manifestPath === structuralManifestPath)
-            currentStructuralOutputs.set(output.path, output.contentHash);
-          const recordedPaths = new Set([output.path, canonicalGeneratedArtifactPath(output.path)]);
+            currentStructuralOutputs.set(outputPath, output.contentHash);
+          const recordedPaths = new Set([outputPath, canonicalGeneratedArtifactPath(outputPath)]);
           for (const recordedPath of recordedPaths) {
             paths.add(recordedPath);
             if (
@@ -651,7 +653,7 @@ function desiredOutputs(input: {
     projectId: input.scan.projectId,
     purpose: "repository-knowledge",
   });
-  const indexPath = `${input.publicationRoot.replace(/\/$/, "")}/index.md`;
+  const indexPath = posix.join(input.publicationRoot, "index.md");
   const groups = documentGroups(documents, input.archiveScopes);
   const generatedConceptId = stableId("concept", {
     projectId: input.scan.projectId,
@@ -680,7 +682,7 @@ function desiredOutputs(input: {
   let activeCategoryCount = 0;
   for (const definition of groupDefinitions) {
     const sources = groups.get(definition.key) ?? [];
-    const categoryPath = `${input.publicationRoot.replace(/\/$/, "")}/${definition.slug}.md`;
+    const categoryPath = posix.join(input.publicationRoot, `${definition.slug}.md`);
     if (sources.length === 0) continue;
     activeCategoryCount += 1;
     const label = messages.groups[definition.key];
@@ -940,7 +942,9 @@ async function inspectDeleteOperation(input: {
         ? "text/markdown"
         : input.path.endsWith(".yaml")
           ? "application/yaml"
-          : "application/json",
+          : input.path.endsWith("/.gitignore")
+            ? "text/plain"
+            : "application/json",
       expectedCurrentHash: currentHash,
       desiredHash: sha256("lervo:absent\n"),
       reason: "no_longer_generated",
@@ -1009,8 +1013,16 @@ async function buildKnowledgeMigrationPlan(input: {
     scan,
     strategy: input.reconciliationMode,
   });
+  const publicationIgnore = await publicationIgnoreOutput({
+    root,
+    publicationRoot: policy.publicationRoot,
+    outputPaths: compilation.outputs.map((output) => output.path),
+  });
   const structuralOutputs: DesiredOutput[] = [
     ...compilation.outputs,
+    ...(publicationIgnore === null
+      ? []
+      : [{ ...publicationIgnore, contentHash: sha256(publicationIgnore.content) }]),
     ...currentKnowledgeProjectionOutputs(scan, impact),
   ].filter((output) => !held.has(output.path));
   // A held output keeps the hash the current manifest records for it: Lervo wrote nothing new.

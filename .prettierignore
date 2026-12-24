@@ -606,8 +606,6 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/0620-bounded-role-based-document-layout.md
 # sha256:3b172812fd625ed31c85231628b8182a25b23c35aa043a410f79ae1eff3a4954
 /docs/decisions/knowledge/repository/canonicalization/0030-evidence-bound-knowledge-candidates.md
-# sha256:c572f7334ec82ccdf4481afcdd76099e86bc5d8ae0b29e0b4f558182fcab5769
-/docs/decisions/knowledge/repository/canonicalization/0303-branch-safe-knowledge-reconciliation-and-canonicalization.md
 # sha256:af11a5dc6ddde5fbb4a5c2789c1d80d0ff083d646b5718c58968392985d732ec
 /docs/decisions/knowledge/repository/canonicalization/0362-bind-terminal-results-to-canonical-outcomes.md
 # sha256:bae16c54d8ee7200cf670977500da2f541c531a65c67327bc4990c9c531b3378
@@ -1685,8 +1683,6 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/knowledge/autonomous-background-convergence/rollout.md
 # sha256:aa083f7ab6f0377a8264bc9d59c8edda00e13adef6461fa61da5a450f9375577
 /docs/roadmap/knowledge/bounded-document-layout.md
-# sha256:88535d356daaf3e99d2c42b5e577103871b21e717a04726f0b88d3f37ec96d71
-/docs/roadmap/knowledge/branch-safe-lifecycle.md
 # sha256:66007502ae15eeb8e511873745a7deef00ee1f26c2ebae01d775a66a69b4cdd4
 /docs/roadmap/knowledge/development-pattern-promotion.md
 # sha256:b444ea3570390ae219226fee7b6b5637dd2e79ba31b24aaca9d5194795acb4ee
@@ -2792,8 +2788,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/repository-knowledge-lifecycle-convergence.md
 # sha256:730bd0f103ebc66a35e24a36672b2f8a41f4e9122d4cd8ad595cbacaf1f248a1
 /docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence.md
-# sha256:8918af913f6c2991607da2f014dd4992d16f839dd3d8e5e523fb28c9fd513ef9
-/docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence/branch-repair-and-layout-migration.md
 # sha256:7d7e3af478eb78af8745f97ad2eb43e46687df202ebe08e4f1aa32d7f18a5f51
 /docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence/canonical-sources-and-projections.md
 # sha256:5f39482ce2d22a66be3dd65432cc4840894fa047f01654b91e88d2f4890ce6ed
