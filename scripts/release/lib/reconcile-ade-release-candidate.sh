@@ -33,7 +33,7 @@ ade_preparation_verify() {
 }
 
 # Admission already found that main contains RELEASE_SOURCE_SHA and that its check passed
-# (ADR-0712), so nothing here reads main again.
+# (ADR-0712). Main is read again only for a release that merged after that source.
 if ! compgen -G '.changes/ade/*.yaml' > /dev/null; then
   echo 'disposition=no_intent' >>"${GITHUB_OUTPUT}"
   exit 0
@@ -58,6 +58,12 @@ if [ -n "${open_pr_number}" ] && [ -n "${previous_sha}" ] && [ "${GITHUB_EVENT_N
     echo 'disposition=release_pr_kept' >>"${GITHUB_OUTPUT}"
     exit 0
   fi
+fi
+release_superseding_version apps/ade/package.json
+if [ -n "${superseding_version}" ]; then
+  echo "::notice::ADE ${superseding_version} merged into main after ${RELEASE_SOURCE_SHA}, so nothing is prepared from it; the check of a newer main commit prepares the next release."
+  echo 'disposition=release_source_superseded' >>"${GITHUB_OUTPUT}"
+  exit 0
 fi
 # The bot's own preparation of this exact source is revalidated, never regenerated.
 reused=false
