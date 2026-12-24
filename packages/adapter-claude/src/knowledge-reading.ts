@@ -222,6 +222,26 @@ export function claudeAnsweredCalls(transcriptLines: readonly string[]): string[
   });
 }
 
+/** The message of each call Claude Code recorded: every block of one message carries its ID. */
+export function claudeCallMessages(transcriptLines: readonly string[]): Map<string, string> {
+  const messages = new Map<string, string>();
+  for (const line of transcriptLines) {
+    if (!line.includes('"tool_use"')) continue;
+    let record: { type?: unknown; message?: { id?: unknown; content?: unknown } } | null;
+    try {
+      record = JSON.parse(line) as typeof record;
+    } catch {
+      continue;
+    }
+    const message = record?.type === "assistant" ? record.message : null;
+    if (typeof message?.id !== "string" || !Array.isArray(message.content)) continue;
+    for (const part of message.content as ({ type?: unknown; id?: unknown } | null)[])
+      if (part?.type === "tool_use" && typeof part.id === "string")
+        messages.set(part.id, message.id);
+  }
+  return messages;
+}
+
 /** Claude Code's knowledge reading, for the terminal hook runtime. */
 export const claudeKnowledge: KnowledgeDeliveryReading = {
   contextCharacterLimit: CLAUDE_CONTEXT_CHARACTER_LIMIT,
@@ -237,6 +257,7 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   namedPaths: claudeNamedPaths,
   modelContexts: claudeModelContexts,
   answeredCalls: claudeAnsweredCalls,
+  callMessages: claudeCallMessages,
   subagentTranscript: claudeSubagentTranscript,
   turnMessages: claudeTurnMessages,
   lineTime: claudeLineTime,

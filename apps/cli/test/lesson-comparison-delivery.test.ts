@@ -1,10 +1,11 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { appendFile, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { sha256 } from "@lervo/repository-knowledge";
 import {
-  readLessonComparisons,
+  readLessonComparisonTurns,
   writeLessonComparisonTrial,
 } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
@@ -83,28 +84,78 @@ async function repository(setting: Setting = {}) {
     toolName: "Bash",
     toolInput: { command: "git commit -m x" },
     kinds: ["commit"],
+    callMessages: claudeKnowledge.callMessages,
     now,
   };
   return { root, input };
 }
-const turnsOf = async (root: string) => (await readLessonComparisons(root)).records[0]?.turns;
+const readTrial = (root: string) => readLessonComparisonTurns(root, "trial-1");
+const turnsOf = async (root: string) => (await readTrial(root)).turns;
+/** The line Claude Code writes for one tool call of the model message `message`. */
+const callLine = (message: string, toolUseId: string) =>
+  `${JSON.stringify({ type: "assistant", message: { id: message, content: [{ type: "tool_use", id: toolUseId }] } })}\n`;
+
+const HELD = { request: LESSON_COMPARISON_REQUEST, answerRefused: null };
 
 describe("a tool call compared with the agent's lessons (ADR-0928)", () => {
   it("refuses a consequential call once, and lets it run when sent again", async () => {
     const { root, input } = await repository();
-    expect(await comparisonWithinHook(input, () => true)).toBe(LESSON_COMPARISON_REQUEST);
-    expect(await comparisonWithinHook(input, () => true)).toBeNull();
+    expect(await comparisonWithinHook(input, () => true)).toEqual(HELD);
+    expect((await comparisonWithinHook(input, () => true)).request).toBeNull();
     expect(await turnsOf(root)).toMatchObject([
-      { arm: "compare", lessons: 1, calls: [{ outcome: "sent_same" }, {}] },
+      { arm: "compare", lessons: 1, calls: 2, holds: [{ state: "sent_same" }] },
     ]);
+  });
+
+  /** Another commit than the held one, sent as `toolu_2`. */
+  const changed = <T extends object>(input: T) => ({
+    ...input,
+    toolUseId: "toolu_2",
+    toolInput: { command: "git commit -m y" },
+  });
+
+  it("holds both of two steps drafted in one message, whose lines come after their hooks", async () => {
+    const { root, input } = await repository();
+    expect(await comparisonWithinHook(input, () => true)).toEqual(HELD);
+    const second = comparisonWithinHook(changed(input), () => true);
+    await appendFile(
+      input.transcriptPath,
+      callLine("msg_1", "toolu_1") + callLine("msg_1", "toolu_2"),
+    );
+    expect(await second).toEqual(HELD);
+    expect(await turnsOf(root)).toMatchObject([
+      { holds: [{ state: "waiting" }, { state: "waiting" }] },
+    ]);
+  });
+
+  it("lets a step of a later message run in the held one's place", async () => {
+    const { root, input } = await repository();
+    await comparisonWithinHook(input, () => true);
+    await appendFile(
+      input.transcriptPath,
+      callLine("msg_1", "toolu_1") + callLine("msg_2", "toolu_2"),
+    );
+    expect((await comparisonWithinHook(changed(input), () => true)).request).toBeNull();
+    expect(await turnsOf(root)).toMatchObject([{ holds: [{ state: "sent_changed" }] }]);
+  });
+
+  it.each<[string, string, boolean]>([
+    ["its line does not come", callLine("msg_1", "toolu_1"), true],
+    ["the held call's line is not in the part read", callLine("msg_2", "toolu_2"), true],
+    ["the provider's transcript does not tell", "", false],
+  ])("lets a changed step run as unclear when %s", async (_name, lines, tells) => {
+    const { root, input } = await repository();
+    await comparisonWithinHook(input, () => true);
+    await appendFile(input.transcriptPath, lines);
+    const next = { ...changed(input), ...(tells ? {} : { callMessages: undefined }) };
+    expect((await comparisonWithinHook(next, () => true)).request).toBeNull();
+    expect(await turnsOf(root)).toMatchObject([{ holds: [{ state: "unclear" }] }]);
   });
 
   it("only counts the call in a control turn", async () => {
     const { root, input } = await repository({ arm: "control" });
-    expect(await comparisonWithinHook(input, () => true)).toBeNull();
-    expect(await turnsOf(root)).toMatchObject([
-      { arm: "control", calls: [{ outcome: "counted" }] },
-    ]);
+    expect((await comparisonWithinHook(input, () => true)).request).toBeNull();
+    expect(await turnsOf(root)).toMatchObject([{ arm: "control", calls: 1, holds: [] }]);
   });
 
   it.each<[string, Setting]>([
@@ -114,31 +165,29 @@ describe("a tool call compared with the agent's lessons (ADR-0928)", () => {
     ["it holds a lesson by its subject alone", { delivered: { [LESSON]: "subject:sha256:b" } }],
   ])("records and refuses nothing when %s", async (_name, setting) => {
     const { root, input } = await repository(setting);
-    expect(await comparisonWithinHook(input, () => true)).toBeNull();
-    expect(await turnsOf(root)).toBeUndefined();
+    expect((await comparisonWithinHook(input, () => true)).request).toBeNull();
+    expect(await turnsOf(root)).toEqual([]);
   });
 
   it("lets a call run whose turn it cannot name, and counts it outside both arms", async () => {
     const { root, input } = await repository({ arm: null });
-    expect(await comparisonWithinHook(input, () => true)).toBeNull();
-    expect((await readLessonComparisons(root)).records).toMatchObject([
-      { turns: [], unplacedCalls: 1 },
-    ]);
+    expect((await comparisonWithinHook(input, () => true)).request).toBeNull();
+    expect(await readTrial(root)).toMatchObject({ turns: [], outside: { unnamedTurn: 1 } });
   });
 
   it("does not look at a call of no covered kind", async () => {
     const { root, input } = await repository();
-    expect(await comparisonWithinHook({ ...input, kinds: [] }, () => true)).toBeNull();
+    expect((await comparisonWithinHook({ ...input, kinds: [] }, () => true)).request).toBeNull();
     expect(await readdir(resolve(root, STATE))).toEqual(["trial.json"]);
   });
 
   it("takes the hold back when the hook answered without it", async () => {
     const { root, input } = await repository();
-    // The hook still waits when the record is read and changed, and no longer when it answers.
+    // The hook still waits when the turn is read and changed, and no longer when it answers.
     let asked = 0;
-    expect(await comparisonWithinHook(input, () => (asked += 1) <= 2)).toBeNull();
-    expect(await turnsOf(root)).toMatchObject([{ holds: 0, calls: [] }]);
-    expect(await comparisonWithinHook(input, () => true)).toBe(LESSON_COMPARISON_REQUEST);
+    expect((await comparisonWithinHook(input, () => (asked += 1) <= 2)).request).toBeNull();
+    expect(await turnsOf(root)).toMatchObject([{ holds: [] }]);
+    expect(await comparisonWithinHook(input, () => true)).toEqual(HELD);
   });
 
   it("covers each consequential action and a work record's move", () => {
@@ -216,6 +265,6 @@ describe("the pre-tool hook during a trial", () => {
     expect(await turnsOf(control.checkout)).toHaveLength(1);
     const compared = await agentSession("compare");
     expect(await compared.toolCall("lervo work done pli_1", "sub-1")).not.toContain("ADR-0928");
-    expect(await turnsOf(compared.checkout)).toBeUndefined();
+    expect(await turnsOf(compared.checkout)).toEqual([]);
   });
 });

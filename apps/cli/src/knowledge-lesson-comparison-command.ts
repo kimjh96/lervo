@@ -7,16 +7,19 @@ import { parseArgs } from "node:util";
 
 import {
   LESSON_COMPARISON_ARMS,
+  LESSON_HOLD_STATES,
   lessonTrialRuns,
   MAXIMUM_LESSON_TRIAL_DAYS,
-  readLessonComparisons,
   readLessonComparisonTrial,
+  readLessonComparisonTurns,
+  startLessonComparisonTrial,
   writeLessonComparisonTrial,
   type LessonComparisonArm,
-  type LessonComparisonOutcome,
-  type LessonComparisonRecord,
+  type LessonComparisonOutside,
+  type LessonComparisonRead,
   type LessonComparisonTrial,
   type LessonComparisonTurn,
+  type LessonHoldState,
 } from "@lervo/repository-knowledge-runtime";
 
 import { writeCommandError } from "./command-error-output.js";
@@ -28,87 +31,69 @@ const DAY_MS = 86_400_000;
 interface ArmCounts {
   sessions: number;
   turns: number;
+  /** Covered calls, held ones among them. */
   calls: number;
-  callsDropped: number;
-  outcomes: Record<LessonComparisonOutcome, number>;
+  holds: Record<LessonHoldState, number>;
+  /** Calls that ran uncompared because their turn had all its holds. */
+  pastLimit: number;
 }
 
 export interface LessonComparisonReport {
   schemaVersion: 1;
   trial: (LessonComparisonTrial & { running: boolean }) | null;
   arms: Record<LessonComparisonArm, ArmCounts>;
-  /** Of every session with a record: turns dropped for space and calls no turn was named for. */
-  turnsDropped: number;
-  unplacedCalls: number;
-  unreadableSessions: number;
+  /** Covered calls that ran uncompared and are in no arm. */
+  outside: LessonComparisonOutside;
+  unreadableFiles: number;
   /** The trial's turns, for the readers who grade them. */
-  turns: (Pick<LessonComparisonRecord, "provider" | "agentId" | "transcriptPath"> &
-    LessonComparisonTurn)[];
+  turns: LessonComparisonTurn[];
 }
 
 export function lessonComparisonReport(
   trial: LessonComparisonTrial | null,
-  read: { records: readonly LessonComparisonRecord[]; unreadable: number },
+  { turns, outside, unreadable }: LessonComparisonRead,
   now: Date,
 ): LessonComparisonReport {
   const counts = (arm: LessonComparisonArm): ArmCounts => {
-    const sessions = read.records
-      .map(({ turns }) => turns.filter((turn) => turn.trialId === trial?.id && turn.arm === arm))
-      .filter((turns) => turns.length > 0);
-    const turns = sessions.flat();
-    const outcomes: ArmCounts["outcomes"] = {
-      counted: 0,
-      held: 0,
-      sent_same: 0,
-      sent_changed: 0,
-      answers_hold: 0,
-      past_limit: 0,
-    };
-    for (const call of turns.flatMap((turn) => turn.calls)) outcomes[call.outcome] += 1;
-    const callsDropped = turns.reduce((sum, turn) => sum + turn.callsDropped, 0);
-    const kept = turns.reduce((sum, turn) => sum + turn.calls.length, 0);
+    const own = turns.filter((turn) => turn.arm === arm);
+    const holds = own.flatMap((turn) => turn.holds);
+    const inState = (state: LessonHoldState) => holds.filter((hold) => hold.state === state).length;
     return {
-      sessions: sessions.length,
-      turns: turns.length,
-      calls: kept + callsDropped,
-      callsDropped,
-      outcomes,
+      sessions: new Set(own.map(({ session }) => session)).size,
+      turns: own.length,
+      calls: own.reduce((sum, turn) => sum + turn.calls, 0),
+      holds: Object.fromEntries(
+        LESSON_HOLD_STATES.map((state) => [state, inState(state)]),
+      ) as ArmCounts["holds"],
+      pastLimit: own.reduce((sum, turn) => sum + turn.pastLimit, 0),
     };
   };
   return {
     schemaVersion: 1,
     trial: trial === null ? null : { ...trial, running: lessonTrialRuns(trial, now) },
     arms: { compare: counts("compare"), control: counts("control") },
-    turnsDropped: read.records.reduce((sum, record) => sum + record.turnsDropped, 0),
-    unplacedCalls: read.records.reduce((sum, record) => sum + record.unplacedCalls, 0),
-    unreadableSessions: read.unreadable,
-    turns: read.records.flatMap(({ provider, agentId, transcriptPath, turns }) =>
-      turns
-        .filter((turn) => turn.trialId === trial?.id)
-        .map((turn) => ({ provider, agentId, transcriptPath, ...turn })),
-    ),
+    outside,
+    unreadableFiles: unreadable,
+    turns,
   };
 }
 
-function formatReport(report: LessonComparisonReport): string {
-  const { trial } = report;
+function formatReport({ trial, arms, outside, unreadableFiles }: LessonComparisonReport): string {
   if (trial === null) return "No lesson comparison trial was started here.\n";
   const lines = [
     `Lesson comparison trial ${trial.id}: ${trial.startedAt} to ${trial.endsAt} (${trial.running ? "running" : "ended"})`,
   ];
   for (const arm of LESSON_COMPARISON_ARMS) {
-    const { sessions, turns, calls, callsDropped, outcomes } = report.arms[arm];
-    const held = outcomes.held + outcomes.sent_same + outcomes.sent_changed;
-    lines.push(
-      `  ${arm}: ${turns} turns in ${sessions} sessions · ${calls} covered calls${callsDropped > 0 ? ` (${callsDropped} not kept)` : ""}`,
-    );
+    const { sessions, turns, calls, holds, pastLimit } = arms[arm];
+    lines.push(`  ${arm}: ${turns} turns in ${sessions} sessions · ${calls} covered calls`);
     if (arm === "compare")
       lines.push(
-        `    held ${held}: sent unchanged ${outcomes.sent_same} · sent changed ${outcomes.sent_changed} · not sent again ${outcomes.held} · run past the turn's limit ${outcomes.past_limit}`,
+        `    held ${LESSON_HOLD_STATES.reduce((sum, state) => sum + holds[state], 0)}: sent unchanged ${holds.sent_same} · sent changed ${holds.sent_changed} · answered by a call that may not have read it ${holds.unclear} · not sent again ${holds.waiting}`,
+        `    calls run past the turn's limit ${pastLimit}`,
       );
   }
   lines.push(
-    `  Outside both arms: calls with no named turn ${report.unplacedCalls} · turns not kept ${report.turnsDropped} · session files that do not read ${report.unreadableSessions}`,
+    `  Outside both arms: calls with no named turn ${outside.unnamedTurn} · calls after the trial was full ${outside.trialFull} · files that do not read ${unreadableFiles}`,
     "  Whether these turns broke a lesson is not judged here.",
   );
   return `${lines.join("\n")}\n`;
@@ -130,7 +115,7 @@ async function startTrial(root: string, days: number, now: Date): Promise<Lesson
     startedAt: now.toISOString(),
     endsAt: new Date(now.getTime() + days * DAY_MS).toISOString(),
   };
-  await writeLessonComparisonTrial(root, trial);
+  await startLessonComparisonTrial(root, trial);
   return trial;
 }
 
@@ -166,11 +151,12 @@ export async function runKnowledgeLessonComparison(args: string[], io: CliIo): P
     // The trial is the host's: a linked worktree starts and reads the registered checkout's.
     const { evidenceRoot } = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     if (action === "report") {
-      const report = lessonComparisonReport(
-        await readLessonComparisonTrial(evidenceRoot),
-        await readLessonComparisons(evidenceRoot),
-        now,
-      );
+      const trial = await readLessonComparisonTrial(evidenceRoot);
+      const read =
+        trial === null
+          ? { turns: [], outside: { unnamedTurn: 0, trialFull: 0 }, unreadable: 0 }
+          : await readLessonComparisonTurns(evidenceRoot, trial.id);
+      const report = lessonComparisonReport(trial, read, now);
       io.stdout(json ? `${JSON.stringify(report, null, 2)}\n` : formatReport(report));
       return 0;
     }

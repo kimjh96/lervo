@@ -13,9 +13,8 @@ export type LessonComparisonArm = (typeof LESSON_COMPARISON_ARMS)[number];
 
 /** Holds one turn can get; a backstop against a turn that never sends the held step. */
 export const MAXIMUM_LESSON_HOLDS = 12;
-/** The calls and turns one session's record keeps; the oldest go first, and the record says so. */
-const MAXIMUM_CALLS = 32;
-const MAXIMUM_TURNS = 128;
+/** The drafts of one hold that another check refused, by digest; the oldest go first. */
+const MAXIMUM_REFUSED_DRAFTS = 8;
 /** A trial ends by itself after at most this many days. */
 export const MAXIMUM_LESSON_TRIAL_DAYS = 14;
 
@@ -26,54 +25,59 @@ export interface LessonComparisonTrial {
 }
 
 /**
- * What became of one call the trial covers:
- * - `counted`: the control arm let it run.
- * - `held`: refused once, and no later call has answered it yet.
- * - `sent_same`: held, then sent again unchanged.
- * - `sent_changed`: held, then a call of the same kinds came with another input.
- * - `answers_hold`: the call that answered a hold; it runs.
- * - `past_limit`: the turn had its {@link MAXIMUM_LESSON_HOLDS} holds, so it runs uncompared.
+ * What became of one hold:
+ * - `waiting`: refused once, and no call has answered it yet.
+ * - `sent_same`: the held call came again unchanged and ran.
+ * - `sent_changed`: a call of the same kinds, drafted after the refusal, ran in its place.
+ * - `unclear`: such a call ran, but whether it was drafted after the refusal is unknown.
  */
-export type LessonComparisonOutcome =
-  "counted" | "held" | "sent_same" | "sent_changed" | "answers_hold" | "past_limit";
+export const LESSON_HOLD_STATES = ["waiting", "sent_same", "sent_changed", "unclear"] as const;
+export type LessonHoldState = (typeof LESSON_HOLD_STATES)[number];
 
-export interface LessonComparisonCall {
+/** One call as it was sent. Its input is never kept. */
+export interface LessonComparisonDraft {
   /** The provider's ID of the call, which finds its text in the transcript; null when not given. */
   toolUseId: string | null;
   at: string;
-  /** The actions it runs, such as `commit`, or `work` for a change of a work record. */
-  kinds: string[];
-  /** The digest of the tool's name and input. The input itself is never kept. */
+  /** The digest of the tool's name and input. */
   digest: string;
-  outcome: LessonComparisonOutcome;
 }
 
+export interface LessonHold {
+  /** The call that was refused; it never ran. */
+  draft: LessonComparisonDraft;
+  /** The actions it runs, such as `commit`, or `work` for a change of a work record. */
+  kinds: string[];
+  state: LessonHoldState;
+  /** The call that ran in its place; null while the hold waits. */
+  answer: LessonComparisonDraft | null;
+  /** The digests of answers another check of Lervo refused, after which the hold waited on. */
+  refused: string[];
+}
+
+/**
+ * One turn of a trial. Everything the grading reads is here whatever the turn's length: its first
+ * covered call and every hold. The other covered calls are only counted, in both arms alike.
+ */
 export interface LessonComparisonTurn {
   /** The turn's context event, which names it in Lervo's other records. */
   key: string;
   trialId: string;
   arm: LessonComparisonArm;
   openedAt: string;
-  /** The lessons the session held in full at the turn's first covered call. */
-  lessons: number;
-  /** Holds the turn got, kept apart from `calls` so that dropping one frees no hold. */
-  holds: number;
-  calls: LessonComparisonCall[];
-  /** Covered calls left out of `calls` for space. */
-  callsDropped: number;
-}
-
-/** One provider session's part in the trial, oldest turn first. */
-export interface LessonComparisonRecord {
   provider: "claude" | "codex";
+  /** The digest that names the provider session, whose turns are resampled together. */
+  session: string;
   agentId: string;
   transcriptPath: string;
-  updatedAt: string;
-  turns: LessonComparisonTurn[];
-  /** Turns left out of `turns` for space. */
-  turnsDropped: number;
-  /** Covered calls no open turn could be named for; they ran uncompared and are in no arm. */
-  unplacedCalls: number;
+  /** The lessons the session held in full at the turn's first covered call. */
+  lessons: number;
+  firstCall: Pick<LessonComparisonDraft, "toolUseId" | "at">;
+  /** Covered calls, held ones among them. */
+  calls: number;
+  holds: LessonHold[];
+  /** Calls that ran uncompared because the turn had its {@link MAXIMUM_LESSON_HOLDS} holds. */
+  pastLimit: number;
 }
 
 /** Whether `trial` covers `now`. */
@@ -89,11 +93,11 @@ export function lessonComparisonArm(trialId: string, turnKey: string): LessonCom
 
 export interface CoveredCall {
   trialId: string;
-  agentId: string;
   provider: "claude" | "codex";
+  session: string;
+  agentId: string;
   transcriptPath: string;
-  /** The session's open turn; null when Lervo cannot name it. */
-  turn: { key: string; openedAt: string } | null;
+  turn: { key: string; openedAt: string };
   lessons: number;
   toolUseId: string | null;
   kinds: readonly string[];
@@ -101,110 +105,128 @@ export interface CoveredCall {
   now: Date;
 }
 
+/**
+ * How a call stands to a held one: drafted `together` with it in one message, so before its
+ * refusal was read; drafted `later`; or `unknown`.
+ */
+export type DraftRelation = "together" | "later" | "unknown";
+
+export type CoveredCallResult =
+  /** The call runs or, when `held`, is refused this once; `answers` when it answered a hold. */
+  | { turn: LessonComparisonTurn; held: boolean; answers: boolean }
+  /** Undecided until the relation of the call to the held call `ask` is given. */
+  | { ask: string };
+
 const sameKinds = (left: readonly string[], right: readonly string[]) =>
   left.length === right.length && left.every((kind) => right.includes(kind));
 
-/** What the compare arm does with one call, and the turn's earlier calls after it. */
-function compared(
-  { calls, holds }: LessonComparisonTurn,
+/** The hold `call` answers and what that makes of it, or `runs`, `held`, or a relation to ask. */
+function comparedWith(
+  holds: readonly LessonHold[],
   call: CoveredCall,
-): { outcome: LessonComparisonOutcome; calls: LessonComparisonCall[] } {
-  const settled = (at: number, outcome: LessonComparisonOutcome) =>
-    calls.map((item, index) => (index === at ? { ...item, outcome } : item));
-  const wasHeld = (item: LessonComparisonCall) =>
-    item.outcome === "held" || item.outcome === "sent_same" || item.outcome === "sent_changed";
-  // The same call first: two calls held together are each answered by their own.
-  const same = calls.findLastIndex((item) => item.digest === call.digest && wasHeld(item));
-  if (same !== -1)
-    return {
-      outcome: "answers_hold",
-      calls: calls[same]!.outcome === "held" ? settled(same, "sent_same") : [...calls],
-    };
-  const waiting = calls.findIndex(
-    (item) => item.outcome === "held" && sameKinds(item.kinds, call.kinds),
+  relations: ReadonlyMap<string, DraftRelation>,
+): { at: number; state: LessonHoldState } | { ask: string } | "runs" | "held" {
+  // A call the turn already compared: held itself, or sent in a held one's place.
+  const known = holds.findLastIndex(
+    ({ draft, answer, refused }) =>
+      draft.digest === call.digest ||
+      answer?.digest === call.digest ||
+      refused.includes(call.digest),
   );
-  if (waiting !== -1) return { outcome: "answers_hold", calls: settled(waiting, "sent_changed") };
-  return {
-    outcome: holds >= MAXIMUM_LESSON_HOLDS ? "past_limit" : "held",
-    calls: [...calls],
-  };
+  if (known !== -1) {
+    const { state, draft } = holds[known]!;
+    if (state !== "waiting") return "runs";
+    return { at: known, state: draft.digest === call.digest ? "sent_same" : "sent_changed" };
+  }
+  for (const [at, { state, kinds, draft }] of holds.entries()) {
+    if (state !== "waiting" || !sameKinds(kinds, call.kinds)) continue;
+    const { toolUseId } = draft;
+    const relation =
+      toolUseId === null || call.toolUseId === null ? "unknown" : relations.get(toolUseId);
+    if (relation === undefined) return { ask: toolUseId! };
+    // Two steps drafted in one message: this one was not read against the lessons either.
+    if (relation === "together") continue;
+    return { at, state: relation === "later" ? "sent_changed" : "unclear" };
+  }
+  return "held";
 }
 
-/** Records one covered call, and says whether the hook refuses it this once. */
+/** Counts one covered call in its turn, and says whether the hook refuses it this once. */
 export function coverCall(
-  current: LessonComparisonRecord | null,
+  current: LessonComparisonTurn | null,
   call: CoveredCall,
-): { record: LessonComparisonRecord; held: boolean } {
-  const base: LessonComparisonRecord = {
-    turns: [],
-    turnsDropped: 0,
-    unplacedCalls: 0,
-    ...current,
+  relations: ReadonlyMap<string, DraftRelation> = new Map(),
+): CoveredCallResult {
+  const draft = { toolUseId: call.toolUseId, at: call.now.toISOString(), digest: call.digest };
+  const turn: LessonComparisonTurn = current ?? {
+    key: call.turn.key,
+    trialId: call.trialId,
+    arm: lessonComparisonArm(call.trialId, call.turn.key),
+    openedAt: call.turn.openedAt,
     provider: call.provider,
+    session: call.session,
     agentId: call.agentId,
     transcriptPath: call.transcriptPath,
-    updatedAt: call.now.toISOString(),
-  };
-  if (call.turn === null)
-    return { record: { ...base, unplacedCalls: base.unplacedCalls + 1 }, held: false };
-  const { key, openedAt } = call.turn;
-  const found = base.turns.findIndex((turn) => turn.key === key && turn.trialId === call.trialId);
-  const turn: LessonComparisonTurn = base.turns[found] ?? {
-    key,
-    trialId: call.trialId,
-    arm: lessonComparisonArm(call.trialId, key),
-    openedAt,
     lessons: call.lessons,
-    holds: 0,
-    calls: [],
-    callsDropped: 0,
+    firstCall: { toolUseId: draft.toolUseId, at: draft.at },
+    calls: 0,
+    holds: [],
+    pastLimit: 0,
   };
-  const { outcome, calls } =
-    turn.arm === "control"
-      ? { outcome: "counted" as const, calls: turn.calls }
-      : compared(turn, call);
-  const all = [
-    ...calls,
-    {
-      toolUseId: call.toolUseId,
-      at: call.now.toISOString(),
-      kinds: [...call.kinds],
-      digest: call.digest,
-      outcome,
-    },
-  ];
-  const kept = all.slice(-MAXIMUM_CALLS);
-  const next = {
-    ...turn,
-    holds: turn.holds + (outcome === "held" ? 1 : 0),
-    calls: kept,
-    callsDropped: turn.callsDropped + all.length - kept.length,
+  const counted = { ...turn, calls: turn.calls + 1 };
+  const runs = { turn: counted, held: false, answers: false };
+  if (turn.arm === "control") return runs;
+  const found = comparedWith(turn.holds, call, relations);
+  if (found === "runs") return runs;
+  if (found !== "held") {
+    if ("ask" in found) return found;
+    const { at, state } = found;
+    const holds = turn.holds.with(at, { ...turn.holds[at]!, state, answer: draft });
+    return { turn: { ...counted, holds }, held: false, answers: true };
+  }
+  if (turn.holds.length >= MAXIMUM_LESSON_HOLDS)
+    return { ...runs, turn: { ...counted, pastLimit: turn.pastLimit + 1 } };
+  const hold: LessonHold = {
+    draft,
+    kinds: [...call.kinds],
+    state: "waiting",
+    answer: null,
+    refused: [],
   };
-  const turns = found === -1 ? [...base.turns, next] : base.turns.with(found, next);
-  const keptTurns = turns.slice(-MAXIMUM_TURNS);
+  return { turn: { ...counted, holds: [...turn.holds, hold] }, held: true, answers: false };
+}
+
+type SentCall = Pick<LessonComparisonDraft, "at" | "digest">;
+const isCall = (draft: LessonComparisonDraft | null, { at, digest }: SentCall) =>
+  draft?.at === at && draft.digest === digest;
+
+/** The turn without a hold whose refusal never went out, so the next call is compared instead. */
+export function withoutUnsentHold(
+  turn: LessonComparisonTurn,
+  call: SentCall,
+): LessonComparisonTurn {
   return {
-    record: {
-      ...base,
-      turns: keptTurns,
-      turnsDropped: base.turnsDropped + turns.length - keptTurns.length,
-    },
-    held: outcome === "held",
+    ...turn,
+    holds: turn.holds.filter((hold) => hold.state !== "waiting" || !isCall(hold.draft, call)),
   };
 }
 
-/** The record without a hold whose answer never went out, so the next call is compared instead. */
-export function withoutUnansweredHold(
-  record: LessonComparisonRecord,
-  hold: { turnKey: string; digest: string; at: string },
-): LessonComparisonRecord {
-  const unanswered = (call: LessonComparisonCall) =>
-    call.outcome === "held" && call.digest === hold.digest && call.at === hold.at;
+/** The turn after another check refused the call that answered a hold: the hold waits on. */
+export function withRefusedAnswer(
+  turn: LessonComparisonTurn,
+  call: SentCall,
+): LessonComparisonTurn {
   return {
-    ...record,
-    turns: record.turns.map((turn) => {
-      if (turn.key !== hold.turnKey) return turn;
-      const calls = turn.calls.filter((call) => !unanswered(call));
-      return { ...turn, calls, holds: turn.holds - (turn.calls.length - calls.length) };
-    }),
+    ...turn,
+    holds: turn.holds.map((hold) =>
+      isCall(hold.answer, call)
+        ? {
+            ...hold,
+            state: "waiting",
+            answer: null,
+            refused: [...hold.refused, call.digest].slice(-MAXIMUM_REFUSED_DRAFTS),
+          }
+        : hold,
+    ),
   };
 }

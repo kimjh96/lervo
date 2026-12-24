@@ -51,13 +51,17 @@ Two further choices follow from Lervo's invariants rather than from the referenc
 
 [ADR-0928](../../../decisions/knowledge/store/agent-memory/0928-try-holding-a-step-once-to-read-it-against-the-agents-lessons.md) tries one step more than delivery: a covered call is refused once, so the agent reads it against its lessons before it runs. It is off unless a trial runs.
 
-- **Policy:** `packages/repository-knowledge-runtime/src/lesson-comparison.ts` decides the arm of a turn and the outcome of a call. `apps/cli/src/lesson-comparison-delivery.ts` asks it from the pre-tool hook.
-- **State:** `packages/repository-knowledge-runtime/src/lesson-comparison-store.ts` keeps it in `.lervo/state/knowledge/lesson-comparison/`. `trial.json` holds `id`, `startedAt`, and `endsAt`. Each session has one file with its provider, agent, transcript path, turns, `turnsDropped`, and `unplacedCalls`.
-- **A turn** keeps its context event as `key`, `trialId`, `arm`, `openedAt`, `lessons` (how many it held in full), `holds`, `calls`, and `callsDropped`.
-- **A call** keeps `toolUseId`, `at`, `kinds`, `digest`, and one outcome: `counted`, `held`, `sent_same`, `sent_changed`, `answers_hold`, or `past_limit`.
+- **Policy:** `packages/repository-knowledge-runtime/src/lesson-comparison.ts` decides the arm of a turn and whether a call is held. `apps/cli/src/lesson-comparison-delivery.ts` asks it from the pre-tool hook. `apps/cli/src/lesson-comparison-drafts.ts` reads from the transcript whether two calls were drafted in one message.
+- **State:** `packages/repository-knowledge-runtime/src/lesson-comparison-store.ts` keeps it in `.lervo/state/knowledge/lesson-comparison/`. `trial.json` holds `id`, `startedAt`, and `endsAt`. Each trial has a directory with one file for each turn, and `outside.json`, which counts the calls in no arm: `unnamedTurn` and `trialFull`.
+- **A turn** keeps its context event as `key`, `trialId`, `arm`, `openedAt`, `provider`, the digest of its `session`, `agentId`, `transcriptPath`, `lessons` (how many it held in full), `firstCall`, the count of its `calls`, its `holds`, and `pastLimit`.
+- **A hold** keeps the refused `draft` (`toolUseId`, `at`, `digest`), its `kinds`, the `answer` that ran in its place, the digests of answers another check `refused`, and one `state`:
+  - `waiting`: no call has answered it.
+  - `sent_same`: the same call ran.
+  - `sent_changed`: a call drafted after the refusal ran in its place.
+  - `unclear`: a call ran in its place, but Lervo cannot tell when it was drafted.
 - **Privacy:** the state is private to the host. It holds the digest of a call, never its text or a lesson's text.
-- **Bounds:** 256 sessions, 128 turns for each, 32 calls for each turn. What is dropped is counted.
-- **Failure:** a file that does not read holds nothing and is not written over. `lervo knowledge lesson-comparison report` counts it as unreadable. The report never says whether a turn broke a lesson.
+- **Bounds:** 12 holds for each turn and 16,384 turns for each trial. No turn is dropped. Starting a trial removes the turns of earlier trials that have not changed for 90 days.
+- **Failure:** a file that does not read holds no call and is not written over. `lervo knowledge lesson-comparison report` counts it as unreadable. The report never says whether a turn broke a lesson.
 
 ## Hosts
 

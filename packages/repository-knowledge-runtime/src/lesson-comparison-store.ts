@@ -1,6 +1,7 @@
-// ADR-0928: where a lesson comparison trial and each provider session's part in it are kept.
-// Host-private state beside the turn judgments: one file that names the trial, absent when none
-// runs, and one small file per session, changed under one short lock and pruned to a bound.
+// ADR-0928: where a lesson comparison trial and each of its turns are kept. Host-private state
+// beside the turn judgments: one file that names the trial, absent when none was started, and one
+// directory for each trial with one small file for each turn. A call reads and writes its own
+// turn's file alone, under one short lock, and no turn is dropped to make room for another.
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, rm } from "node:fs/promises";
@@ -9,25 +10,41 @@ import { resolve } from "node:path";
 import { replaceFile } from "@lervo/filesystem-durability";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
-import type { LessonComparisonRecord, LessonComparisonTrial } from "./lesson-comparison.js";
+import {
+  LESSON_HOLD_STATES,
+  type LessonComparisonTrial,
+  type LessonComparisonTurn,
+} from "./lesson-comparison.js";
 import { TURN_JUDGMENT_STATE_ROOT } from "./owner-rule-turn-judgments.js";
 
 const DIRECTORY = `${TURN_JUDGMENT_STATE_ROOT}/lesson-comparison`;
 const LOCK = `${TURN_JUDGMENT_STATE_ROOT}/lesson-comparison.lock`;
 const TRIAL = "trial.json";
-const SESSION_FILE = /^[a-f0-9]{32}\.json$/u;
-/** Sessions whose record is kept; the least recently changed go first. */
-const MAXIMUM_SESSIONS = 256;
-/** Past what a record at its own bounds takes, so only a foreign file is over it. */
-const MAXIMUM_BYTES = 2 * 1024 * 1024;
+const TURN_FILE = /^[a-f0-9]{32}\.json$/u;
+/** The calls of a trial that are in no turn's file. */
+const OUTSIDE = "outside.json";
+/** A trial names a directory, so its ID is one path segment. */
+const TRIAL_ID = /^[A-Za-z0-9][\w-]{0,63}$/u;
+/**
+ * Turns one trial keeps, several times what 14 days of two busy repositories have. Past it a new
+ * turn joins neither arm, so no arm loses turns the other keeps.
+ */
+const MAXIMUM_TURNS = 16_384;
+/** How long an ended trial's turns stay for its readers once nothing changes them. */
+const TRIAL_RETENTION_MS = 90 * 86_400_000;
+/** Past what a turn at its own bounds takes, so only a foreign file is over it. */
+const MAXIMUM_BYTES = 256 * 1024;
 
-export interface LessonComparisonSession {
-  provider: "claude" | "codex";
-  providerSessionId: string;
+/** Covered calls of a trial that ran uncompared and are in no arm, by why. */
+export interface LessonComparisonOutside {
+  /** Lervo could not name the call's turn. */
+  unnamedTurn: number;
+  /** The call's turn came after the trial had all the turns it keeps. */
+  trialFull: number;
 }
 
-const sessionFile = ({ provider, providerSessionId }: LessonComparisonSession) =>
-  `${createHash("sha256").update(`${provider}\0${providerSessionId}`).digest("hex").slice(0, 32)}.json`;
+const turnFile = (turnKey: string) =>
+  `${createHash("sha256").update(turnKey).digest("hex").slice(0, 32)}.json`;
 
 /** The file exists and does not read, so nothing takes it as absent or writes over it. */
 export class LessonComparisonUnreadableError extends Error {
@@ -47,28 +64,38 @@ const isTime = (value: unknown) => typeof value === "string" && !Number.isNaN(Da
 const isTrial = (value: unknown): value is LessonComparisonTrial =>
   isObject(value) &&
   typeof value.id === "string" &&
+  TRIAL_ID.test(value.id) &&
   isTime(value.startedAt) &&
   isTime(value.endsAt);
 
-const isRecord = (value: unknown): value is LessonComparisonRecord =>
+const isCount = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
+
+const isTurn = (value: unknown): value is LessonComparisonTurn =>
   isObject(value) &&
+  typeof value.key === "string" &&
+  typeof value.trialId === "string" &&
+  (value.arm === "compare" || value.arm === "control") &&
+  isTime(value.openedAt) &&
   (value.provider === "claude" || value.provider === "codex") &&
+  typeof value.session === "string" &&
   typeof value.agentId === "string" &&
   typeof value.transcriptPath === "string" &&
-  isTime(value.updatedAt) &&
-  Number.isSafeInteger(value.turnsDropped) &&
-  Number.isSafeInteger(value.unplacedCalls) &&
-  Array.isArray(value.turns) &&
-  value.turns.every(
-    (turn: unknown) =>
-      isObject(turn) &&
-      typeof turn.key === "string" &&
-      typeof turn.trialId === "string" &&
-      (turn.arm === "compare" || turn.arm === "control") &&
-      isTime(turn.openedAt) &&
-      Number.isSafeInteger(turn.holds) &&
-      Array.isArray(turn.calls),
+  isCount(value.lessons) &&
+  isObject(value.firstCall) &&
+  isCount(value.calls) &&
+  isCount(value.pastLimit) &&
+  Array.isArray(value.holds) &&
+  value.holds.every(
+    (hold: unknown) =>
+      isObject(hold) &&
+      isObject(hold.draft) &&
+      Array.isArray(hold.kinds) &&
+      Array.isArray(hold.refused) &&
+      LESSON_HOLD_STATES.some((state) => state === hold.state),
   );
+
+const isOutside = (value: unknown): value is LessonComparisonOutside =>
+  isObject(value) && isCount(value.unnamedTurn) && isCount(value.trialFull);
 
 async function readFileAs<T>(
   path: string,
@@ -97,9 +124,9 @@ async function readFileAs<T>(
 }
 
 /** Creates the state directory level by level, owner-only, and refuses one that is a link. */
-async function stateDirectory(root: string): Promise<string> {
+async function stateDirectory(root: string, trialId?: string): Promise<string> {
   let directory = resolve(root);
-  for (const part of DIRECTORY.split("/")) {
+  for (const part of [...DIRECTORY.split("/"), ...(trialId === undefined ? [] : [trialId])]) {
     directory = resolve(directory, part);
     await mkdir(directory, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "EEXIST") throw error;
@@ -119,7 +146,7 @@ export function readLessonComparisonTrial(root: string): Promise<LessonCompariso
   return readFileAs(resolve(root, DIRECTORY, TRIAL), isTrial);
 }
 
-/** Starts `trial`, or ends one early by writing it with an earlier end. */
+/** Ends `trial` early, by writing it with an earlier end. */
 export async function writeLessonComparisonTrial(
   root: string,
   trial: LessonComparisonTrial,
@@ -127,69 +154,102 @@ export async function writeLessonComparisonTrial(
   await write(resolve(await stateDirectory(root), TRIAL), trial);
 }
 
-/** Removes the least recently changed records past the bound, never `keep`. */
-async function prune(directory: string, keep: string): Promise<void> {
-  const names = (await readdir(directory)).filter(
-    (name) => SESSION_FILE.test(name) && name !== keep,
-  );
-  if (names.length < MAXIMUM_SESSIONS) return;
-  const dated = await Promise.all(
-    names.map(async (name) => ({
-      name,
-      modifiedAt: (await lstat(resolve(directory, name)).catch(() => null))?.mtimeMs ?? 0,
-    })),
-  );
-  dated.sort((left, right) => left.modifiedAt - right.modifiedAt);
-  for (const entry of dated.slice(0, dated.length - (MAXIMUM_SESSIONS - 1)))
-    await rm(resolve(directory, entry.name), { force: true });
+/** Starts `trial`, and removes the turns of trials whose readers have had their time. */
+export async function startLessonComparisonTrial(
+  root: string,
+  trial: LessonComparisonTrial,
+): Promise<void> {
+  await writeLessonComparisonTrial(root, trial);
+  const directory = await stateDirectory(root);
+  const oldest = Date.parse(trial.startedAt) - TRIAL_RETENTION_MS;
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name === trial.id) continue;
+    const path = resolve(directory, entry.name);
+    if ((await lstat(path)).mtimeMs < oldest) await rm(path, { recursive: true, force: true });
+  }
+}
+
+const NOTHING_OUTSIDE: LessonComparisonOutside = { unnamedTurn: 0, trialFull: 0 };
+
+/** Counts one call that is in no turn; the lock is held. */
+async function countOutside(directory: string, why: keyof LessonComparisonOutside): Promise<void> {
+  const path = resolve(directory, OUTSIDE);
+  const counted = (await readFileAs(path, isOutside)) ?? NOTHING_OUTSIDE;
+  await write(path, { ...counted, [why]: counted[why] + 1 });
+}
+
+const locked = <T>(root: string, waitMs: number, work: () => Promise<T>) =>
+  withSqliteFileLock(resolve(root, LOCK), work, { waitMs });
+
+/** Counts a call of the trial whose turn has no name. */
+export async function countUnnamedTurnCall(
+  root: string,
+  trialId: string,
+  { waitMs }: { waitMs: number },
+): Promise<void> {
+  const directory = await stateDirectory(root, trialId);
+  await locked(root, waitMs, () => countOutside(directory, "unnamedTurn"));
 }
 
 /**
- * Changes one session's record under the lock. `change` gets the record as it reads now, or null,
- * and returns the one to write, or null to write nothing. Past `waitMs` this throws and nothing
- * was written; a record that does not read throws and is never written over.
+ * Changes one turn's file under the lock. `change` gets the turn as it reads now, or null, and
+ * returns the one to write, or null to write nothing. Past `waitMs` this throws and nothing was
+ * written; a file that does not read throws and is never written over. Returns null, with the call
+ * counted outside the arms, when the turn is new and the trial keeps no more.
  */
-export async function updateLessonComparison<T>(
+export async function updateLessonComparisonTurn<T>(
   root: string,
-  session: LessonComparisonSession,
-  change: (current: LessonComparisonRecord | null) => {
-    record: LessonComparisonRecord | null;
+  { trialId, key }: Pick<LessonComparisonTurn, "trialId" | "key">,
+  change: (current: LessonComparisonTurn | null) => {
+    turn: LessonComparisonTurn | null;
     result: T;
   },
-  options: { waitMs: number },
-): Promise<T> {
-  const directory = await stateDirectory(root);
-  const name = sessionFile(session);
-  return withSqliteFileLock(
-    resolve(root, LOCK),
-    async () => {
-      const current = await readFileAs(resolve(directory, name), isRecord);
-      const { record, result } = change(current);
-      if (record !== null) {
-        await write(resolve(directory, name), record);
-        if (current === null) await prune(directory, name);
-      }
-      return result;
-    },
-    { waitMs: options.waitMs },
-  );
+  { waitMs }: { waitMs: number },
+): Promise<T | null> {
+  const directory = await stateDirectory(root, trialId);
+  const path = resolve(directory, turnFile(key));
+  return locked(root, waitMs, async () => {
+    const current = await readFileAs(path, isTurn);
+    const { turn, result } = change(current);
+    if (turn === null) return result;
+    if (
+      current === null &&
+      (await readdir(directory)).filter((name) => TURN_FILE.test(name)).length >= MAXIMUM_TURNS
+    ) {
+      await countOutside(directory, "trialFull");
+      return null;
+    }
+    await write(path, turn);
+    return result;
+  });
 }
 
-/** Every session's record, and how many files did not read, which a report says. */
-export async function readLessonComparisons(
+export interface LessonComparisonRead {
+  turns: LessonComparisonTurn[];
+  outside: LessonComparisonOutside;
+  /** Files of the trial that do not read, so what they hold is in no count. */
+  unreadable: number;
+}
+
+/** Every turn of a trial, the earliest first. */
+export async function readLessonComparisonTurns(
   root: string,
-): Promise<{ records: LessonComparisonRecord[]; unreadable: number }> {
-  const directory = resolve(root, DIRECTORY);
+  trialId: string,
+): Promise<LessonComparisonRead> {
+  const directory = resolve(root, DIRECTORY, trialId);
   const names = await readdir(directory).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return [];
     throw error;
   });
-  const records: LessonComparisonRecord[] = [];
+  const turns: LessonComparisonTurn[] = [];
   let unreadable = 0;
-  for (const name of names.filter((item) => SESSION_FILE.test(item))) {
-    const record = await readFileAs(resolve(directory, name), isRecord).catch(() => undefined);
-    if (record === undefined) unreadable += 1;
-    else if (record !== null) records.push(record);
+  for (const name of names.filter((item) => TURN_FILE.test(item))) {
+    const turn = await readFileAs(resolve(directory, name), isTurn).catch(() => undefined);
+    if (turn === undefined) unreadable += 1;
+    else if (turn !== null) turns.push(turn);
   }
-  return { records, unreadable };
+  const outside = await readFileAs(resolve(directory, OUTSIDE), isOutside).catch(() => undefined);
+  if (outside === undefined) unreadable += 1;
+  turns.sort((left, right) => left.openedAt.localeCompare(right.openedAt));
+  return { turns, outside: outside ?? NOTHING_OUTSIDE, unreadable };
 }

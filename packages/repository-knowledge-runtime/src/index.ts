@@ -275,21 +275,26 @@ export {
 export {
   coverCall,
   LESSON_COMPARISON_ARMS,
+  LESSON_HOLD_STATES,
   lessonTrialRuns,
   MAXIMUM_LESSON_TRIAL_DAYS,
-  withoutUnansweredHold,
+  withoutUnsentHold,
+  withRefusedAnswer,
+  type DraftRelation,
   type LessonComparisonArm,
-  type LessonComparisonOutcome,
-  type LessonComparisonRecord,
   type LessonComparisonTrial,
   type LessonComparisonTurn,
+  type LessonHoldState,
 } from "./lesson-comparison.js";
 export {
-  readLessonComparisons,
+  countUnnamedTurnCall,
   readLessonComparisonTrial,
-  updateLessonComparison,
+  readLessonComparisonTurns,
+  startLessonComparisonTrial,
+  updateLessonComparisonTurn,
   writeLessonComparisonTrial,
-  type LessonComparisonSession,
+  type LessonComparisonOutside,
+  type LessonComparisonRead,
 } from "./lesson-comparison-store.js";
 export {
   hasUndelivered,

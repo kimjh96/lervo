@@ -178,6 +178,12 @@ export interface KnowledgeDeliveryReading {
    */
   answeredCalls?(transcriptLines: readonly string[]): string[];
   /**
+   * The model message each call in `transcriptLines` was drafted in, by tool use ID. Calls of one
+   * message were all drafted before the first of them was answered (ADR-0928). A call whose line
+   * is not there yet is left out. Absent for a provider whose transcript does not tell.
+   */
+  callMessages?(transcriptLines: readonly string[]): ReadonlyMap<string, string>;
+  /**
    * The transcript that records the calls of the session's subagent `subagentId`, beside the
    * session's own at `transcriptPath`; null when the two do not name one. Absent for a provider
    * that records a subagent's calls in the session's transcript, or nowhere Lervo can read.

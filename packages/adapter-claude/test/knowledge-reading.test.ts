@@ -414,3 +414,25 @@ describe("a call that changes a work record (ADR-0928)", () => {
     expect(claudeKnowledge.recordsWork("Read", { command: "lervo work done pli_1" })).toBe(false);
   });
 });
+
+describe("the message each call was drafted in (ADR-0928)", () => {
+  it("is the same for the calls of one message, one line each, and leaves out what it cannot read", () => {
+    const line = (id: string, toolUseId: string) =>
+      JSON.stringify({
+        type: "assistant",
+        message: { id, content: [{ type: "tool_use", id: toolUseId, name: "Bash", input: {} }] },
+      });
+    const lines = [
+      line("msg_1", "toolu_1").slice(20),
+      line("msg_1", "toolu_2"),
+      line("msg_1", "toolu_3"),
+      JSON.stringify({ type: "user", message: { id: "msg_1", content: '"tool_use"' } }),
+      line("msg_2", "toolu_4"),
+    ];
+    expect([...claudeKnowledge.callMessages!(lines)]).toEqual([
+      ["toolu_2", "msg_1"],
+      ["toolu_3", "msg_1"],
+      ["toolu_4", "msg_2"],
+    ]);
+  });
+});

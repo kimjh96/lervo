@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { coverCall, type LessonComparisonRecord } from "@lervo/repository-knowledge-runtime";
+import { coverCall, type LessonComparisonTurn } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -59,42 +59,45 @@ describe("lervo knowledge lesson-comparison (ADR-0928)", () => {
     expect((await run(...args)).code).toBe(1);
   });
 
-  it("counts each arm's turns of this trial alone, and what lies outside both", () => {
+  it("counts each arm's turns, and what lies outside both", () => {
     const now = new Date("2026-12-24T09:00:00.000Z");
-    let record: LessonComparisonRecord | null = null;
-    for (const [trialId, key] of [
-      ["trial-0", "evt_turn0000"],
-      ["trial-1", "evt_turn0000"],
-      ["trial-1", "evt_turn0000"],
-      ["trial-1", "evt_turn0001"],
-      ["trial-1", null],
-    ] as const)
-      record = coverCall(record, {
-        trialId,
-        agentId: "agt_1",
-        provider: "claude",
-        transcriptPath: "/t.jsonl",
-        turn: key === null ? null : { key, openedAt: now.toISOString() },
-        lessons: 2,
-        toolUseId: null,
-        kinds: ["commit"],
-        digest: "a",
-        now,
-      }).record;
+    const turnWith = (key: string, calls: number) => {
+      let turn: LessonComparisonTurn | null = null;
+      for (let index = 0; index < calls; index += 1) {
+        const covered = coverCall(turn, {
+          trialId: "trial-1",
+          agentId: "agt_1",
+          provider: "claude",
+          session: "sha256:one",
+          transcriptPath: "/t.jsonl",
+          turn: { key, openedAt: now.toISOString() },
+          lessons: 2,
+          toolUseId: null,
+          kinds: ["commit"],
+          digest: "a",
+          now,
+        });
+        if ("ask" in covered) throw new Error("Not asked here.");
+        turn = covered.turn;
+      }
+      return turn!;
+    };
     const trial = {
       id: "trial-1",
       startedAt: now.toISOString(),
       endsAt: "2026-12-25T09:00:00.000Z",
     };
-    const report = lessonComparisonReport(trial, { records: [record!], unreadable: 1 }, now);
-    expect(report.arms.compare).toMatchObject({
+    const outside = { unnamedTurn: 1, trialFull: 2 };
+    const turns = [turnWith("evt_turn0000", 2), turnWith("evt_turn0001", 1)];
+    const report = lessonComparisonReport(trial, { turns, outside, unreadable: 1 }, now);
+    expect(report.arms.compare).toEqual({
       sessions: 1,
       turns: 1,
       calls: 2,
-      outcomes: { sent_same: 1, answers_hold: 1 },
+      holds: { waiting: 0, sent_same: 1, sent_changed: 0, unclear: 0 },
+      pastLimit: 0,
     });
-    expect(report.arms.control).toMatchObject({ turns: 1, calls: 1, outcomes: { counted: 1 } });
-    expect(report).toMatchObject({ unplacedCalls: 1, unreadableSessions: 1 });
-    expect(report.turns.map(({ arm }) => arm).sort()).toEqual(["compare", "control"]);
+    expect(report.arms.control).toMatchObject({ turns: 1, calls: 1 });
+    expect(report).toMatchObject({ outside, unreadableFiles: 1, turns });
   });
 });
