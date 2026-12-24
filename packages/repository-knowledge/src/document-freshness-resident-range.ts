@@ -1,5 +1,5 @@
-import { firstHead } from "./document-freshness-first-head.js";
-import { residentGit } from "./document-freshness-resident-git.js";
+import { headBeforeEveryRange } from "./document-freshness-covered-head.js";
+import { existingCommits, residentGit } from "./document-freshness-resident-git.js";
 import type { DocumentFreshnessUncheckedStore } from "./document-freshness-unchecked-store.js";
 
 /**
@@ -8,62 +8,36 @@ import type { DocumentFreshnessUncheckedStore } from "./document-freshness-unche
  * HEAD: the knowledge store view's HEAD is a new commit on the checkout's HEAD at every move, and
  * no such commit descends from the one before.
  */
-/** Which of `revisions` are commits this repository still holds. */
-async function existingCommits(root: string, revisions: readonly string[]): Promise<Set<string>> {
-  if (revisions.length === 0) return new Set();
-  const lines = (
-    await residentGit(
-      root,
-      ["cat-file", "--batch-check=%(objecttype)"],
-      `${revisions.join("\n")}\n`,
-    )
-  ).split("\n");
-  return new Set(revisions.filter((_, index) => lines[index] === "commit"));
-}
-
 /** Where the next resident check starts, and which earlier starts its range covers. */
 export interface ResidentStart {
   /**
-   * The first HEAD when a range was lost and the log of HEAD still begins there. Otherwise the
-   * oldest start still unchecked, else the checked revision; null when Git holds neither.
+   * The covered HEAD when a range was lost in a view that knows one. Otherwise the oldest start
+   * still unchecked, else the checked revision; null when Git holds neither.
    */
   base: string | null;
   /** The starts Git still holds. A success from `base` covers every one of them. */
   covered: ReadonlySet<string>;
-  /** Whether `base` is the first HEAD, so a success covers the ranges whose start was lost too. */
+  /** Whether `base` is the covered HEAD, so a success covers the ranges whose start was lost too. */
   coversLost: boolean;
-}
-
-/**
- * The first HEAD of `root`, when no start can be older. Every start was HEAD of this checkout when
- * the resident wrote it, so the log of HEAD names it, unless the log began after `observedAt`, the
- * oldest time the resident's state holds, as when a checkout was made anew around that state.
- */
-async function startOfEveryRange(
-  root: string,
-  observedAt: readonly string[],
-): Promise<string | null> {
-  const first = await firstHead(root);
-  if (first === null || observedAt.some((at) => Date.parse(at) < first.at.getTime())) return null;
-  return (await existingCommits(root, [first.revision])).has(first.revision)
-    ? first.revision
-    : null;
 }
 
 /**
  * The oldest resident record that names a start Git still holds comes first: comparing its tree
  * with HEAD's covers every range that began later, the checked revision's included, so one check
  * closes every gap behind it. A range whose start is gone, was never named, or was dropped with its
- * record is covered only from the first HEAD.
+ * record is covered only from the covered HEAD, which only a knowledge store view has: a checkout
+ * can hold resident state copied from another one, and nothing there tells the two apart.
  */
 export async function residentStart(input: {
   root: string;
+  /** Whether `root` is a knowledge store view, which is made and removed with its state. */
+  view: boolean;
   checkedRevision: string | null;
   unchecked: DocumentFreshnessUncheckedStore;
   /** When each kept suspicion set was recorded. */
   setTimes: readonly string[];
 }): Promise<ResidentStart> {
-  const { root, checkedRevision, unchecked } = input;
+  const { root, view, checkedRevision, unchecked } = input;
   const ranges = unchecked.changes
     .filter((change) => change.enforcementPoint === "resident")
     .sort((left, right) => Date.parse(left.occurredAt) - Date.parse(right.occurredAt));
@@ -77,13 +51,13 @@ export async function residentStart(input: {
     unchecked.unreadable !== "read_failed" &&
     (unchecked.droppedResidentCount !== 0 ||
       ranges.some(({ baseRevision }) => baseRevision === undefined || !covered.has(baseRevision)));
-  if (lost) {
-    const first = await startOfEveryRange(root, [
+  if (view && lost) {
+    const coveredHead = await headBeforeEveryRange(root, [
       ...input.setTimes,
       ...unchecked.changes.map((change) => change.occurredAt),
       ...(unchecked.lastDroppedAt === null ? [] : [unchecked.lastDroppedAt]),
     ]);
-    if (first !== null) return { base: first, covered, coversLost: true };
+    if (coveredHead !== null) return { base: coveredHead, covered, coversLost: true };
   }
   const base = starts.find((start) => covered.has(start)) ?? null;
   return { base, covered, coversLost: false };

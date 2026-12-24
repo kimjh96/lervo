@@ -72,12 +72,6 @@ const suspectPaths = async (root: string) =>
     set.documents.map((document) => document.documentPath),
   );
 
-/**
- * Without the log of HEAD no check can cover a range whose start is unknown, so what a store does
- * not say stays unknown (ADR-0932).
- */
-const forgetFirstHead = (root: string) => rm(resolve(root, ".git/logs/HEAD"));
-
 describe("ADR-0716 resident check", () => {
   it("drops no changed path, however many a range changes", async () => {
     const repo = await repository({
@@ -397,6 +391,8 @@ describe("ADR-0716 resident check", () => {
         baseRevision,
         failedStep: "history_rewritten",
       });
+    // An older version recorded no covered HEAD.
+    repo.git("update-ref", "-d", "refs/worktree/lervo/freshness-covered-head");
     const gone = "f".repeat(40);
     await skipped(later.head, "2026-12-04T02:00:00.000Z");
     await skipped(gone, "2026-12-04T00:00:00.000Z");
@@ -504,7 +500,6 @@ describe("ADR-0716 resident check", () => {
     repo.commit("start");
     await repo.check();
     await forgetStart(repo.root);
-    await forgetFirstHead(repo.root);
     const before = await readFile(resolve(repo.root, residentPath), "utf8");
     // A directory where the unchecked record goes makes recording it fail.
     const unchecked = resolve(
@@ -667,7 +662,6 @@ describe("ADR-0716 resident check", () => {
     const repo = await repository({ "docs/a.md": "# A\n" });
     repo.commit("start");
     await repo.check();
-    await forgetFirstHead(repo.root);
     return repo;
   };
 
@@ -772,7 +766,6 @@ describe("ADR-0716 resident check", () => {
   it.each([UNCHECKED, SETS])("does not start afresh beside an unreadable %s", async (file) => {
     const repo = await repository({ "docs/a.md": "# A\n" });
     repo.commit("start");
-    await forgetFirstHead(repo.root);
     const path = resolve(repo.root, file);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, '{"changes":[');

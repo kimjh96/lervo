@@ -18,3 +18,19 @@ export async function residentGit(root: string, args: string[], input?: string):
   running.child.stdin?.end(input ?? "");
   return (await running).stdout;
 }
+
+/** Which of `revisions` are commits this repository still holds. */
+export async function existingCommits(
+  root: string,
+  revisions: readonly string[],
+): Promise<Set<string>> {
+  if (revisions.length === 0) return new Set();
+  const lines = (
+    await residentGit(
+      root,
+      ["cat-file", "--batch-check=%(objecttype)"],
+      `${revisions.join("\n")}\n`,
+    )
+  ).split("\n");
+  return new Set(revisions.filter((_, index) => lines[index] === "commit"));
+}

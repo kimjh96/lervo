@@ -133,8 +133,8 @@ There is no event, history directory or append-only collection.
   check that could not finish, a range of the resident left unchecked at any age
   (`residentUnchecked`), a range of the resident dropped for capacity
   (`droppedResident`, null when an older store did not say whose misses it
-  dropped) until a check from the first HEAD covers it
-  ([ADR-0932](../../../decisions/knowledge/documents/freshness/0932-check-a-lost-resident-range-from-the-first-head.md)), or another change left unchecked within the last day
+  dropped) until a check from the view's covered HEAD covers it
+  ([ADR-0932](../../../decisions/knowledge/documents/freshness/0932-check-a-lost-resident-range-from-the-covered-head.md)), or another change left unchecked within the last day
   (`lastUncheckedAt`). An unknown value counts as a gap; `unchecked` and
   `dropped` are null when their stores exist but could not be read
   (`apps/cli/src/repository-health-freshness.ts` decides the gap). Older misses of a gate

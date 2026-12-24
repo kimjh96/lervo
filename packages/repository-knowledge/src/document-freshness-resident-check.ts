@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 
 import { documentFreshnessKind } from "./document-freshness-kind.js";
+import { recordCoveredHead } from "./document-freshness-covered-head.js";
 import { previousHeaderExtractions } from "./document-freshness-previous-headers.js";
 import { documentFreshnessPolicy } from "./document-freshness-policy.js";
 import { residentGit } from "./document-freshness-resident-git.js";
@@ -44,10 +45,10 @@ const RESIDENT_PATH = ".lervo/state/knowledge/freshness-suspicions/resident.json
  *   or unreadable but resident sets or records remain, the checkpoint was lost: the gap is
  *   recorded as a lasting unchecked record (`checkpoint_lost`) and the result is `reset`.
  * - `unchanged`: HEAD is the revision already checked, and no lost range can be checked.
- * - `checked`: everything that changed since the start was checked: the first HEAD when a range was
- *   lost, else the oldest range no check covered, else the checked revision. `suspicionSetIds` are the sets recorded, none when the
- *   changes made no living document suspect. Suspicions past one set's bound go into further
- *   sets, so none is dropped.
+ * - `checked`: everything that changed since the start was checked: the covered HEAD when a view
+ *   lost a range (ADR-0932), else the oldest range no check covered, else the checked revision.
+ *   `suspicionSetIds` are the sets recorded, none when no living document became suspect.
+ *   Suspicions past one set's bound go into further sets, so none is dropped.
  * - `reset`: Git no longer holds any commit the check could start from, so HEAD becomes the start
  *   and the gap is recorded as a lasting unchecked record (`relation_web_stale`).
  * - `unchecked`: the check could not run; the revision is not advanced, so the next cycle retries.
@@ -150,12 +151,13 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
   assembledCommit?: string | null;
 }): Promise<ResidentFreshnessCheck> {
   const { root, head, now } = input;
+  const view = (input.assembledCommit ?? null) !== null;
   const checkedRevision = await readCheckedRevision(root);
   const unchecked = await readDocumentFreshnessUncheckedStore(root);
   const setTimes = (await readDocumentFreshnessSuspicionSets(root)).map((set) => set.occurredAt);
   let start: ResidentStart;
   try {
-    start = await residentStart({ root, checkedRevision, unchecked, setTimes });
+    start = await residentStart({ root, view, checkedRevision, unchecked, setTimes });
   } catch {
     return { status: "unchecked", reasonCode: "relation_web_stale", failedStep: "git_range" };
   }
@@ -164,6 +166,7 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
   if (base === null) {
     if (checkedRevision === null && !(await residentStateExists(root))) {
       await writeCheckedRevision(root, head);
+      if (view) await recordCoverage(root, head);
       return { status: "initialized" };
     }
     return recordLostStart({ root, head, now, checkedRevision });
@@ -207,13 +210,26 @@ export async function recordResidentDocumentFreshnessSuspicions(input: {
     return { status: "unchecked", reasonCode: "store_unavailable" };
   }
   // The range began at the oldest start Git holds, so this success covers every record that names
-  // one. A range whose start was lost stays unless the check began at the first HEAD. A clear that
+  // one. A range whose start was lost stays unless the check began at the covered HEAD. A clear that
   // fails leaves them for the next success; the range was checked, so the result is not unchecked.
   await clearDocumentFreshnessResidentRanges(root, {
     starts: covered,
-    lost: coversLost ? { lastDroppedAt: unchecked.lastDroppedAt } : null,
+    lost: coversLost ? unchecked : null,
   }).catch(() => undefined);
+  if (view) await recordCoverage(root, head);
   return { status: "checked", suspicionSetIds: sets.map((set) => set.suspicionSetId) };
+}
+
+/**
+ * Moves the covered HEAD of a view to `head` when no range of its resident is left unchecked. One
+ * that is left keeps the older commit, and so does a failure: a later check then covers more.
+ */
+async function recordCoverage(viewRoot: string, head: string): Promise<void> {
+  const { unreadable, changes, droppedResidentCount } =
+    await readDocumentFreshnessUncheckedStore(viewRoot);
+  const left = changes.some((change) => change.enforcementPoint === "resident");
+  if (unreadable !== null || left || droppedResidentCount !== 0) return;
+  await recordCoveredHead(viewRoot, head).catch(() => undefined);
 }
 
 /**

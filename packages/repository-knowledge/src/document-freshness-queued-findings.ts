@@ -60,7 +60,7 @@ export interface DocumentFreshnessQueueHealth {
   lastUncheckedAt: string | null;
   /**
    * How many of them are ranges of the resident. The resident is the last check, so one it did not
-   * clear waits for its retry or, when its start is lost, for a check from the first HEAD.
+   * clear waits for its retry or, when its start is lost, for a check from the covered HEAD.
    */
   residentUncheckedCount: number | null;
   /** Unchecked changes dropped since the store began; none is dropped silently. */

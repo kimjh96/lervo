@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_16c7e46bc0afbe762a3e88b2"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Close document changes the background check lost or dropped, only after a check from the first commit the checkout named"

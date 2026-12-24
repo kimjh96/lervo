@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0716](0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (section 4: the resident's range is two trees, not a line of history, and a skipped range is checked again)
-Amended by: [ADR-0932](0932-check-a-lost-resident-range-from-the-first-head.md) (points 4 and 5: a lost range is checked from the first HEAD)
+Amended by: [ADR-0932](0932-check-a-lost-resident-range-from-the-covered-head.md) (points 4 and 5: a knowledge store view checks a lost range from its covered HEAD)
 Related: [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [ADR-0464](../0464-report-document-drift-and-historical-documents.md)
 
 ## Context
