@@ -2,7 +2,7 @@
   "$schema": "https://cyclonedx.org/schema/bom-1.7.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.7",
-  "serialNumber": "urn:uuid:de9ab410-7f02-5089-a5ce-c485b7bdbe26",
+  "serialNumber": "urn:uuid:7f3ffea7-1177-530a-8968-2e2f3d784177",
   "version": 1,
   "metadata": {
     "lifecycles": [
@@ -21,15 +21,15 @@
     },
     "component": {
       "type": "application",
-      "bom-ref": "pkg:npm/%40lervo/cli@0.105.17",
+      "bom-ref": "pkg:npm/%40lervo/cli@0.105.18",
       "group": "@lervo",
       "name": "cli",
-      "version": "0.105.17",
-      "purl": "pkg:npm/%40lervo/cli@0.105.17",
+      "version": "0.105.18",
+      "purl": "pkg:npm/%40lervo/cli@0.105.18",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "3e9b90fb6cf9a993524ccdef323845d828c12895cb4eaddea348c38cb1083a27"
+          "content": "6cedee9730572843a243a3f2e7f8a5437a7ac69e031881a6bf70b1d28adbb917"
         }
       ],
       "licenses": [
@@ -42,7 +42,7 @@
       "properties": [
         {
           "name": "lervo:release:artifact-digest",
-          "value": "sha256:df7724a20a5f988c8667d64f9b9dfcef9ffd33220fa6ec1c12c20f3a36757fe4"
+          "value": "sha256:a6520fe768232b1707fa7085dff24772168cc768d559a523138c6a09a7f13aae"
         },
         {
           "name": "lervo:release:bundle-digest",
@@ -80,7 +80,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "f768d88b7641024581b0336d81f14decebc9c100869e8aea4df688d256cc4e2c"
+          "content": "c0af3a8953611be6064218f0ac455916dd66b9f9177ae414f6896fd0c37ab0da"
         }
       ],
       "properties": [
@@ -141,7 +141,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5477beecc907fe25fd408e31019b3dffd53e6a8782944865143c0e46eb10eaf3"
+          "content": "13bda65c687aa7c17c5856139f26d155bb10762a0f40e3ade7695ec1c92d617a"
         }
       ]
     },
@@ -4039,7 +4039,7 @@
       ]
     },
     {
-      "ref": "pkg:npm/%40lervo/cli@0.105.17",
+      "ref": "pkg:npm/%40lervo/cli@0.105.18",
       "dependsOn": [
         "lervo:dist/terminal-hook-launcher.mjs",
         "lervo:dist/terminal-hook.js",
