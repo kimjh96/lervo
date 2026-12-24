@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
+import { DOCUMENT_LIFECYCLE_RECORD_PATH } from "@lervo/repository-knowledge";
 import {
   applyKnowledgeStoreMigration,
   planKnowledgeStoreMigration,
@@ -98,6 +99,37 @@ async function freshnessState(
   );
 }
 
+/** The lifecycle record an evaluation at `revision` leaves, with `current` documents in effect. */
+async function lifecycleState(root: string, revision: string, current: number): Promise<void> {
+  await write(
+    root,
+    DOCUMENT_LIFECYCLE_RECORD_PATH,
+    `${JSON.stringify({
+      schemaVersion: 1,
+      kind: "document_lifecycle.record",
+      revision,
+      documents: {},
+      unknownCommands: [],
+      cadence: { day: "", assessed: 0 },
+      fence: null,
+      summary: {
+        states: {
+          current,
+          suspect: 0,
+          refreshed: 0,
+          partially_superseded: 0,
+          superseded: 0,
+          archived: 0,
+          retired: 0,
+        },
+        suspects: { mechanical: 0, provider: 0, cadence: 0, unknown: 0 },
+        resolution: { deterministic: 0, mechanical: 0, provider: 0 },
+        cadence: { periodDays: 14, perDay: 1, assessedToday: 0, unassessed: 0, remainingDays: 0 },
+      },
+    })}\n`,
+  );
+}
+
 it("reads freshness from the view the cycle writes and judges it by the view's HEAD", async () => {
   const root = await storeRepository(roots);
   const viewRoot = await viewed(root);
@@ -121,6 +153,8 @@ it("reads freshness from the view the cycle writes and judges it by the view's H
     stale: 3,
     cycleStale: 2,
   });
+  await lifecycleState(root, checkoutHead, 90);
+  await lifecycleState(viewRoot, viewHead, 12);
 
   await prefetchRepositoryHealth(root);
 
@@ -129,6 +163,7 @@ it("reads freshness from the view the cycle writes and judges it by the view's H
   expect(freshness.reason).toBeNull();
   expect(freshness.coverage).toBe("complete");
   expect(freshness.value).toMatchObject({ stale: 2, cycleStale: 2, verificationDue: 3 });
+  expect(freshness.value.lifecycle).toMatchObject({ current: 12 });
   // It names the files it read, from the checkout and without a host path.
   expect(freshness.source).toEqual([
     ".lervo/state/knowledge/store-view/tree/.lervo/state/knowledge/document-staleness.json",
