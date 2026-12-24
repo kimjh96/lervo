@@ -58,6 +58,7 @@ There is one early look, after 72 hours, and it can only stop the trial. It read
 - **Carry-over.** An agent that is held in one turn may read its next step more carefully in a `control` turn. This hides an effect; it does not invent one.
 - **Reach.** Of 59 located breaks, 23 were in a covered call and 10 came before the final message with a covered call earlier. The other 26 had no hold before them.
 - **Unclear answers.** Codex's transcript does not name the message of a call, so a changed call there is always `unclear`. Two identical calls in one message cannot be told from one call sent twice; the second runs. The report counts `unclear` apart.
+- **Reading commands are covered too.** Lervo takes every `lervo work` command except `lervo work list` for a change of a record. A call such as `lervo work --help` is therefore covered and can be held. It can also answer a hold, which is then recorded as changed or `unclear`, and the step that was really held is held once more. This was found in the trial's first minutes. It is the same in both arms, and it stays as it is until the trial ends, so that every turn is recorded by one rule.
 - **More refusals.** The sampled turns had 3.80 and 1.48 covered action calls each, so sessions in a trial are refused more often. Those holds are counted apart from rule denials.
 - **Large sessions.** A session's delivery state over 64 KiB reads as empty, so the session would hold no lesson and leave the trial. The largest of 274 live files is 52 KiB.
 

@@ -170,6 +170,19 @@ it("says launch records that do not read are unread, beside the foreign folders 
   expect(await told()).toEqual({ paths: [], unread: true });
 });
 
+it("names a kept save until its file is gone", async () => {
+  const path = ".lervo/state/knowledge/kept-save-abc123/docs/guide.md";
+  const told = async () =>
+    (await ownerAttention(place())).items.filter(({ code }) => code === "knowledge_save_kept");
+  expect(await told()).toEqual([]);
+  await record(path, "the older save\n");
+  const item = expect.objectContaining({ path, name: "docs/guide.md" }) as unknown;
+  expect(await told()).toEqual([item]);
+  expect(await told()).toEqual([item]);
+  await rm(join(root, path));
+  expect(await told()).toEqual([]);
+});
+
 it("asks for a data folder it cannot list, and not for a damaged file it kept", async () => {
   const path = hostedLaunchRecordsPath();
   const folder = dirname(path);

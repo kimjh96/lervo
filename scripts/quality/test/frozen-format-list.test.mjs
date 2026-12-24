@@ -37,6 +37,11 @@ describe("which paths a frozen-list change names", () => {
     expect(changedFrozenPaths(list(base), "node_modules/\n")).toBeNull();
   });
 
+  it("names an entry whose pattern characters are escaped", () => {
+    const entry = "/apps/\\[lang\\]/page.md";
+    expect(changedFrozenPaths(list(base), list([...base, entry]))).toEqual(["apps/[lang]/page.md"]);
+  });
+
   it("cannot name the paths of a changed entry that is a pattern", () => {
     for (const pattern of ["/docs/*.md", "/docs/", "!/docs/a.md", "a.md", "/docs/[ab].md"])
       expect(changedFrozenPaths(list(base), list([...base, pattern])), pattern).toBeNull();

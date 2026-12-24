@@ -88,7 +88,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:d60d87e001a64c3e5758aec40e988e60ed982f7e3ff7f7f34cdce3699bda5263",
+      "contentHash": "sha256:602aff64a2f7c364d5c0592c8e629dd12859b3a88d7f304f7650ff69b053f01f",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, the launch records', sent work's, the turn judgment's, owner_rule_unenforced, the denial effect audit's, agent memory's, the detached workers', the knowledge stops', and the work items live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -172,9 +172,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/durable-apply.ts",
-      "contentHash": "sha256:613f682e9f7cb9598269bd1c93a01c74241302550c0186db9fd9a2ce57b93d71",
+      "contentHash": "sha256:29f3c19b6b9887baffcffe2b0d0e377cb9f0a9662b344a344173bbfda2c0deb3",
       "responsibility": "Durable knowledge filesystem transaction",
-      "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing and keeping a person's saves. Apply snapshots operations, byte payloads and the document permit before acquiring its source gate; recovery captures the same root used for its gate. Receipt interpretation stays with the caller; no provider or artifact policy enters the transaction.",
+      "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing, kept-saves the saves with no free place, and transaction-disposal the clean-up. Apply snapshots operations, byte payloads and the document permit before acquiring its source gate; recovery captures the same root used for its gate. Receipt interpretation stays with the caller; no provider or artifact policy enters the transaction.",
       "disposition": "cohesive"
     },
     {

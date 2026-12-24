@@ -5,7 +5,6 @@ import {
   foldKnowledgeStore,
   KNOWLEDGE_LIFECYCLE_BASELINE_ITEM_ID,
   KNOWLEDGE_STORE_MIGRATION_BATCH,
-  knowledgeFormatFrozenPaths,
   knowledgeFrozenListEntries,
   knowledgeFrozenListPaths,
   knowledgeInboundLinks,
@@ -268,23 +267,24 @@ describe("knowledge store cleanup content", () => {
     expect(repositoryPolicyKnowledgeAuthority({})).toBe("repository");
   });
 
-  it("derives the frozen list as the format ownership script does, and round-trips its block", () => {
-    const frozen = knowledgeFormatFrozenPaths({
-      documentRecords: [
-        { path: "AGENTS.md", ownership: { mode: "managed_blocks" } },
-        { path: "README.md", ownership: { mode: "user" } },
-      ],
-      normalizationRecords: [
-        "schemaVersion: 1\noutputs:\n  - path: docs/a.md\n  - path: ../x.md\n",
-      ],
-    });
-    expect(frozen).toEqual(["AGENTS.md", "docs/a.md"]);
+  it("round-trips the frozen-list block", () => {
+    const frozen = ["AGENTS.md", "docs/a.md"];
     const ignore = withKnowledgeFrozenList("node_modules/\n", frozen);
     expect(knowledgeFrozenListPaths(ignore)).toEqual(frozen);
     const shrunk = withKnowledgeFrozenList(ignore, ["AGENTS.md"]);
     expect(knowledgeFrozenListPaths(shrunk)).toEqual(["AGENTS.md"]);
     expect(shrunk.startsWith("node_modules/\n")).toBe(true);
     expect(knowledgeFrozenListPaths("node_modules/\n")).toBeNull();
+  });
+
+  it("names a path with pattern characters as itself, and reads a line that did not", () => {
+    const path = "apps/app/[lang]/page*.tsx";
+    const written = withKnowledgeFrozenList("", [path]);
+    expect(written).toContain("\n/apps/app/\\[lang\\]/page\\*.tsx\n");
+    expect(knowledgeFrozenListPaths(written)).toEqual([path]);
+    const unescaped = written.replaceAll("\\", "");
+    expect(knowledgeFrozenListPaths(unescaped)).toEqual([path]);
+    expect(withKnowledgeFrozenList(unescaped, knowledgeFrozenListPaths(unescaped)!)).toBe(written);
   });
 
   it("reads schema 1, writes schema 2 hashes, and updates one path's hash in place", () => {

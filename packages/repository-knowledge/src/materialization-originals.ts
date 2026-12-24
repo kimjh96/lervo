@@ -1,9 +1,9 @@
-import { mkdtemp } from "node:fs/promises";
-import { basename, dirname, resolve } from "node:path";
+import { dirname } from "node:path";
 
 import { syncDirectory } from "@lervo/filesystem-durability";
 
 import { fileHash, moveAside, placeIfFree } from "./file-placement.js";
+import { keepSave, type KeptSave } from "./kept-saves.js";
 import {
   beforePath,
   safeTarget,
@@ -13,12 +13,6 @@ import {
 } from "./materialization-journal.js";
 import { ensureSafeParent, pruneEmptyParents } from "./safe-parent-directories.js";
 import { RepositoryKnowledgeError } from "./types.js";
-
-/** A save that found no free place, and the file that holds it now. */
-interface KeptSave {
-  path: string;
-  keptAt: string;
-}
 
 function changed(path: string): RepositoryKnowledgeError {
   return new RepositoryKnowledgeError(
@@ -62,22 +56,12 @@ export async function assertOriginalsUnchanged(
   }
 }
 
-/** Keeps a save outside the transaction, whose folder goes away. */
-async function keepBeside(transaction: string, file: string, path: string): Promise<KeptSave> {
-  const folder = await mkdtemp(resolve(dirname(transaction), "kept-save-"));
-  const keptAt = resolve(folder, basename(path));
-  await placeIfFree(file, keptAt);
-  await syncParents(keptAt, folder, file);
-  return { path, keptAt };
-}
-
 /**
  * Puts a file back at the first free place. When none is free, the file there is newer: the bytes
  * the plan knew are then left to go with the transaction, and a save is kept beside it.
  */
 async function putBack(
   root: string,
-  transaction: string,
   item: { file: string; path: string; knownHash: string | null },
   places: string[],
 ): Promise<KeptSave | null> {
@@ -90,7 +74,7 @@ async function putBack(
     const held = await fileHash(item.file);
     if (held === item.knownHash || held === (await fileHash(place))) return null;
   }
-  return keepBeside(transaction, item.file, item.path);
+  return keepSave(root, item.file, item.path);
 }
 
 /** Takes an output back, and returns it at once when it turns out to hold a save. */
@@ -110,7 +94,7 @@ async function takeOutput(
   }
   if ((await fileHash(taken)) === operation.afterHash) return null;
   const item = { file: taken, path: operation.path, knownHash: operation.afterHash };
-  return putBack(root, transaction, item, [output]);
+  return putBack(root, item, [output]);
 }
 
 function originalMissing(path: string): RepositoryKnowledgeError {
@@ -141,7 +125,7 @@ async function undoMove(
     return null;
   }
   const item = { file: taken, path: operation.path, knownHash: operation.beforeHash };
-  return putBack(root, transaction, item, [source, destination]);
+  return putBack(root, item, [source, destination]);
 }
 
 async function undoOperation(
@@ -171,7 +155,7 @@ async function undoOperation(
       ? null
       : await takeOutput(root, transaction, index, operation, output);
   const item = { file: original, path: operation.path, knownHash: operation.beforeHash };
-  return [kept, await putBack(root, transaction, item, [source])];
+  return [kept, await putBack(root, item, [source])];
 }
 
 /** Restores what the transaction changed, except where a save is newer. Answers the saves kept. */
@@ -212,7 +196,7 @@ export async function returnLateSaves(
     if (operation.action === "update")
       kept.push(await takeOutput(root, transaction, index, operation, source));
     const item = { file: original, path: operation.path, knownHash: operation.beforeHash };
-    kept.push(await putBack(root, transaction, item, [source]));
+    kept.push(await putBack(root, item, [source]));
   }
   return kept.filter((item) => item !== null);
 }

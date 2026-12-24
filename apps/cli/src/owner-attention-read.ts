@@ -4,6 +4,7 @@
 // out what the ADE already shows: work records, and an outdated core. Whether an item needs a
 // person stays `attributeOperatingAttention`'s decision; a check that fails is named as unread.
 import type { OperatingAttentionItemV1 } from "@lervo/application-contract";
+import { listKeptSaves } from "@lervo/repository-knowledge";
 import {
   CONVERGENCE_OWNER_HOST_PATH,
   convergenceOwnerFenceReading,
@@ -35,6 +36,7 @@ import { denialEffectAttentionItems } from "./denial-effect-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
 import { setAsideFiles } from "./hosted-launch-set-aside.js";
+import { keptSaveAttentionItems } from "./kept-save-attention.js";
 import { knowledgeConvergenceAttentionItems } from "./knowledge-convergence-attention.js";
 import { launchRecordsAttentionItems } from "./launch-records-attention.js";
 import { agentMemoryUnattributedReading } from "./memory-session-agent.js";
@@ -78,6 +80,9 @@ function readable<T>(reading: T | "unreadable"): T {
 const checks: OwnerAttentionChecks = {
   git_index_lock_stale: async ({ repositoryRoot }) => ({
     items: gitIndexLockAttentionItems(await observeStaleGitIndexLock(repositoryRoot)),
+  }),
+  knowledge_save_kept: async ({ repositoryRoot }) => ({
+    items: keptSaveAttentionItems(await listKeptSaves(repositoryRoot)),
   }),
   agent_memory_unattributed: async ({ repositoryRoot, now }) => ({
     items: agentMemoryUnattributedAttentionItems(
@@ -159,6 +164,8 @@ function shown(item: OperatingAttentionItemV1): AttentionItem {
     case "work_ledger_fold_unkept":
     case "work_records_unavailable":
       return { ...base, path: item.path };
+    case "knowledge_save_kept":
+      return { ...base, path: item.path, name: item.savedPath };
     case "agent_memory_unattributed":
       return { ...base, path: hostedLaunchRecordsPath() };
     case "launch_records_set_aside":

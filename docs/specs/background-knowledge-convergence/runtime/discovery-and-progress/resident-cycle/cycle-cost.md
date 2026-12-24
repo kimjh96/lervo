@@ -37,6 +37,7 @@ An absent `freshnessPreparation` does not say that the cycle had no preparation 
 Scope names are fixed labels in code, joined by `/` and nested at most four deep:
 
 - `fingerprint`: the change fence.
+- `admission_wait`: the time a cycle waits for the host's [one full-cycle admission](admission.md), while other repositories' cycles or an upgrade hold it. `admission_release` is the time it takes to give the admission back. `packages/repository-knowledge-runtime/src/resident-full-cycle.ts` opens both, and `packages/repository-knowledge-runtime/test/loop.test.ts` tests them. A line written before these scopes existed holds the wait only in `wallMilliseconds`.
 - Worker phases: `terminal_skills`, `artifact_retention`, `freshness_prepare`, `retention`, `owner_turns`, `decision_comparison`, `practice`, `change_review`, `convergence`, `back_links` and `freshness`. `decision_comparison` holds both comparison lanes of a cycle ([ADR-0930](../../../../../decisions/knowledge/documents/links/0930-compare-each-new-decision-record-with-the-older-ones.md)).
 - Within `owner_turns`: `owner_rules`, the apply of stored owner rules. It runs between capture and scope derivation, so a captured rule is due for derivation in the cycle that stores it ([ADR-0732](../../../../../decisions/knowledge/store/0732-place-an-owner-rules-scope-where-the-rule-is-written.md)), and its time counts in `owner_turns` too. Each step has its own scope: `instruction_capture`, `rule_scope`, `rule_enforcement`, `turn_judgment`, `rule_report`, `rule_repeats` and `agent_memory`. Before they had one, 1,199 of the 1,857 owner-turn CPU seconds in an 11.5 h host log named no step ([Mac host resource use](../../../../../evidence/operations/mac-host-resource-use-2026-12-08.md)).
 - Within `convergence`: `discover`, `dependency`, and `<stage>.<phase>` for each host call, where the phase is `prepare`, `assert_current`, `run` or `settle`. Calls made before the owner claims a stage use `discovery` as the stage.
@@ -45,6 +46,8 @@ Scope names are fixed labels in code, joined by `/` and nested at most four deep
 - Within `artifact_retention`: `roots` (the retention roots from the event log), `files` (listing the store's objects), `classify`, `references` (reading objects for references) and `sweep`.
 
 Git processes count only in the innermost scope. Wall and CPU time are inclusive: a scope's time also contains its nested scopes.
+
+The outermost scopes of a cycle run one after another, so a repository's cycle time parts into three: `admission_wait` is waiting for other work on the host, the other outermost scopes are this cycle's own work, and `wallMilliseconds` minus all outermost scopes is time no scope names. Read the last part as unknown, never as waiting. Provider calls count as this cycle's work.
 
 ## Attribution and bounds
 

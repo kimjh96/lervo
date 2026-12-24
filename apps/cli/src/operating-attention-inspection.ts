@@ -12,6 +12,7 @@ import { openProjectStorage, openReadOnlyProjectStorage } from "@lervo/project-s
 import {
   defaultWorkstreamFreshnessPolicy,
   listCanonicalizationCandidates,
+  listKeptSaves,
   loadRepositoryKnowledgePolicy,
   workstreamFreshnessPolicy,
 } from "@lervo/repository-knowledge";
@@ -174,6 +175,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       wakeChannel,
       casRetention,
       gitIndexLock,
+      keptSaves,
       cliResidents,
       foreignWorktrees,
       skippedGitHooks,
@@ -212,6 +214,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
         readKnowledgeStoreFoldAttention(input.repositoryRoot),
       ]).then((issues) => issues.flat()),
       readStaleGitIndexLock(input.repositoryRoot),
+      listKeptSaves(input.repositoryRoot).catch(() => null),
       observeCliResidents(),
       readForeignWorktrees(input.repositoryRoot, storage.manifest.projectId),
       readSkippedKnowledgeGitHooks(input.repositoryRoot),
@@ -279,6 +282,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       heldEffects,
       knowledgeProposals,
       staleGitIndexLock: gitIndexLock,
+      keptSaves,
       ...work,
       foreignWorktrees,
       skippedGitHooks,

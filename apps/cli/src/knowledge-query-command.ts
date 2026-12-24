@@ -122,9 +122,16 @@ function recommendationLines(
   knowledgeBuild: "built" | "not_built",
   evidence: InteractiveKnowledgeEvidence,
   omittedPassages: readonly EvidenceOmission[],
+  omittedWords: readonly string[],
 ): string[] {
   return retrieval.status === "completed"
-    ? knowledgeQueryResultLines(retrieval.result, knowledgeBuild, evidence, omittedPassages)
+    ? knowledgeQueryResultLines(
+        retrieval.result,
+        knowledgeBuild,
+        evidence,
+        omittedPassages,
+        omittedWords,
+      )
     : [
         knowledgeQueryUnpreparedLine(retrieval),
         ...knowledgeQueryCoverageNotes(knowledgeBuild, evidence),
@@ -223,6 +230,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
           supplementalSources,
           ranker: productDefaultRepositoryKnowledgeRanker,
           canon,
+          request: [query, ...(parsed.values.path ?? [])].join("\n"),
           signal,
         }),
       ),
@@ -273,7 +281,13 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
       parsed.values.json
         ? `${JSON.stringify({ ...result, retrieval: result === null ? retrieval : { status: "completed" }, knowledgeBuild, evidence, query, projection, instructions, quality: quality?.result ?? null, passages: quality?.passages ?? null, omittedPassages, recording: quality?.recording ?? null, verification, verificationRecording: observed?.value.verificationRecording ?? null }, null, 2)}\n`
         : [
-            ...recommendationLines(retrieval, knowledgeBuild, evidence, omittedPassages ?? []),
+            ...recommendationLines(
+              retrieval,
+              knowledgeBuild,
+              evidence,
+              omittedPassages ?? [],
+              projection.omittedWords,
+            ),
             `Applied owner instructions: ${instructions.report.status}; ${instructions.report.preparedCount} complete clauses prepared; ${instructions.report.omittedCount ?? "unknown"} omitted; provider delivery unobserved.`,
             ...(instructions.report.status === "complete"
               ? []
