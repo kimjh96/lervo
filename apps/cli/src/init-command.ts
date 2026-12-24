@@ -5,6 +5,7 @@ import { applyInitPlan, createInitPlan, type InitOperation, type InitPlan } from
 
 import type { CliIo } from "./types.js";
 import { bootstrapOnboarding } from "./init-onboarding.js";
+import { knowledgeContinuityText } from "./knowledge-continuity-onboarding-text.js";
 import { onboardKnowledgeContinuity } from "./knowledge-continuity-onboarding.js";
 import { KNOWLEDGE_POLICY_PATH, onboardKnowledgeStore } from "./knowledge-store-onboarding.js";
 
@@ -115,8 +116,7 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
         })
       : null;
     const onboarding = onboards ? await bootstrapOnboarding(root) : null;
-    // ADR-0469 default onboarding: on a host with a continuity policy, join the host registry and
-    // derive owner-host configuration and delegation now; otherwise nothing changes.
+    // ADR-0469, ADR-0939 default onboarding: join the host registry and start background upkeep.
     const knowledgeContinuity =
       onboarding === null || onboarding.status === "blocked"
         ? null
@@ -153,10 +153,7 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
         io.stdout(
           `Onboarding: ${onboarding.status}\ncompleted: ${onboarding.completedStages.join(", ")}\n${onboarding.pendingStage === null ? "" : `pending: ${onboarding.pendingStage}${onboarding.debtReason === undefined ? "" : ` (Lervo debt: ${onboarding.debtReason}; lervo upgrade --apply retries it, no owner action)`}\n`}`,
         );
-        if (knowledgeContinuity !== null)
-          io.stdout(
-            `knowledge continuity: delegation ${knowledgeContinuity.delegation} · owner-host ${knowledgeContinuity.ownerHost}\n`,
-          );
+        if (knowledgeContinuity !== null) io.stdout(knowledgeContinuityText(knowledgeContinuity));
       }
     }
     return 0;

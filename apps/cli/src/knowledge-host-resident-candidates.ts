@@ -13,18 +13,20 @@ export type ResidentProvider = "codex" | "claude";
 
 /**
  * The provider a checkout's resident uses: its delegation's, else the active host policy's
- * template provider so it can seed one. Null means continuity has nothing to own here.
+ * template provider so it can seed one. Null means continuity has nothing to own here. ADR-0939:
+ * a revoked host policy withdraws the host's consent, so it stops an unexpired delegation too.
  */
 export async function residentProvider(
   root: string,
   fallback: ResidentProvider | null,
 ): Promise<ResidentProvider | null> {
+  const path = defaultConvergenceContinuityPolicyPath();
+  const policy = path === null ? null : await readConvergenceContinuityPolicy(path);
+  if (policy?.status === "loaded" && policy.policy.state === "revoked") return null;
   const delegation = await loadConvergenceDelegation(root).catch(() => null);
   if (delegation !== null)
     return delegation.delegation.state === "revoked" ? null : delegation.delegation.providers[0]!;
-  const path = defaultConvergenceContinuityPolicyPath();
-  const policy = path === null ? null : await readConvergenceContinuityPolicy(path);
-  if (policy?.status !== "loaded" || policy.policy.state !== "active") return null;
+  if (policy?.status !== "loaded") return null;
   return policy.policy.template?.providers[0] ?? fallback;
 }
 

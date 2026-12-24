@@ -95,7 +95,7 @@ export function continuityRemediation(finding: ContinuityFinding): string {
     case "policy_invalid":
       return `${DEBT}: the host continuity policy file fails its contract, so delegations on this host renew only once a valid policy is installed or adopted.`;
     case "policy_revoked":
-      return "The owner revoked the host continuity policy; delegations lapse at their expiry.";
+      return "The owner revoked the host continuity policy, so the host resident maintains no project's knowledge on this host. An installed policy starts it again.";
     case "policy_horizon_near":
       return "The host continuity policy horizon ends soon. The resident rolls it forward within the same limits on its next reconciliation.";
     case "owner_host_standalone":

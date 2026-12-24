@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-04
 Amends: [ADR-0646](0646-lead-conversations-with-a-product-owner.md) (onboarding hired a developer as a project's first agent)
+Clarified by: [ADR-0939](../../../hosts/0939-start-knowledge-upkeep-with-a-hosts-first-project.md) (Lervo's own Knowledge Steward is not a hire)
 Related: [ADR-0643](../../../../execution/orchestration/0643-record-which-agents-are-lervos-own.md), [Lervo ADE projects](../../../../../specifications/execution/product-surfaces/ade-projects.md)
 
 ## Context

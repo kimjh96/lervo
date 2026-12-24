@@ -152,7 +152,8 @@ describe("lervo init CLI", () => {
     expect(messages.join("")).toContain(
       "completed: project_identity, capability_repository_migration, knowledge_materialization",
     );
-    expect(await listAgents(root)).toEqual([]);
+    // ADR-0939: the only agent is Lervo's own Knowledge Steward, which is no team member.
+    expect((await listAgents(root)).filter((agent) => agent.origin !== "lervo")).toEqual([]);
     await expect(access(resolve(root, "docs/knowledge/index.md"))).resolves.toBeUndefined();
     await expect(access(resolve(root, "AGENTS.md"))).resolves.toBeUndefined();
   });
