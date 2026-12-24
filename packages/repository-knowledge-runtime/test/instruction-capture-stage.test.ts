@@ -1965,7 +1965,7 @@ describe("restating an owner rule whose cited section diverged (ADR-0809)", () =
     ]);
   });
 
-  it("replaces the old rule when the restated rule has another title (ADR-0936)", async () => {
+  it("replaces the old rule when the restated rule has another title (ADR-0938)", async () => {
     const { f, oldRuleId } = await citedRule();
     await f.plan([
       {

@@ -36,7 +36,7 @@ export async function crossCheckDurableInstruction(input: {
   laterRules?: readonly ReplacedRuleText[];
   /** ADR-0809: canonical document sections the owner's words adopt, as the repository holds them. */
   citedSections?: readonly CitedSectionText[];
-  /** ADR-0936: the rule this one corrects from the owner's words kept beside it. */
+  /** ADR-0938: the rule this one corrects from the owner's words kept beside it. */
   corrects?: ReplacedRuleText;
   instruction: GroundedDurableInstruction;
   readSelection?: ReadModelSelection;

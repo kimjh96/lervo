@@ -66,7 +66,7 @@ export async function groundDurableInstructionRequest(input: {
   request: string;
   /** The agent reply the owner's words answered, when the request is the owner's words. */
   precedingAgentTurn?: string | null;
-  /** ADR-0936: what Lervo adds beside the words of a rule they correct; each note's end is kept. */
+  /** ADR-0938: what Lervo adds beside the words of a rule they correct; each note's end is kept. */
   notes?: readonly string[];
   /** Why the independent check refused the previous restatement of the same words. */
   refusedFor?: readonly string[];

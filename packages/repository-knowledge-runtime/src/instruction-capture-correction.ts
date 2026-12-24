@@ -1,4 +1,4 @@
-// ADR-0936: an owner rule whose text misstates the owner's words is corrected from the words kept
+// ADR-0938: an owner rule whose text misstates the owner's words is corrected from the words kept
 // beside it. A rule's words stay on this Mac while the rule lives, long after the seven days a
 // message is kept, so a correction reads them there and nowhere else: they can correct only the
 // rule they came from.

@@ -127,7 +127,7 @@ const GENERATED_RULE_PATH = /^docs\/instructions\/generated\/rule_[a-f0-9]{24}\.
 
 /**
  * Whether the candidate may delete `path`: it declares the replace operation and its text names
- * the rule, or it restates that rule, as when it was planned (issue #830, ADR-0936).
+ * the rule, or it restates that rule, as when it was planned (issue #830, ADR-0938).
  */
 function namesReplacement(candidate: DurableInstructionCandidateInspection, path: string): boolean {
   const { instruction } = candidate;

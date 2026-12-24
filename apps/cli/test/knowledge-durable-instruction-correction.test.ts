@@ -19,7 +19,7 @@ import {
   storeCommandRepository,
 } from "./knowledge-store-command-fixture.js";
 
-// ADR-0936: a rule that misstates the owner's words is corrected from the words kept beside it,
+// ADR-0938: a rule that misstates the owner's words is corrected from the words kept beside it,
 // however long ago the owner said them.
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
@@ -182,7 +182,7 @@ async function storedRule(
 const pathOf = (ruleId: string) => `docs/instructions/generated/${ruleId}.md`;
 const REQUEST = "The stored rule covers product decisions only; the owner said every decision.";
 
-describe("correcting an owner rule from the words kept beside it (ADR-0936)", () => {
+describe("correcting an owner rule from the words kept beside it (ADR-0938)", () => {
   it.each([
     ["the repository", fileRepository],
     ["the knowledge store", storeRepository],

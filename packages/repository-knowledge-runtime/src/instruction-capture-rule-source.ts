@@ -147,7 +147,7 @@ export async function recordRuleSource(
 }
 
 /**
- * ADR-0936: the source of a rule that corrects another from the words kept beside it. The words and
+ * ADR-0938: the source of a rule that corrects another from the words kept beside it. The words and
  * the messages are the corrected rule's own, so nothing said is lost or takes a newer time. A
  * sentence that rule already had keeps who said it; a new one is the owner's only when it is in the
  * kept words, and names a message only when there is just one it can be from.

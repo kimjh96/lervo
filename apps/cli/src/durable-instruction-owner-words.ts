@@ -24,7 +24,7 @@ export interface OwnerRuleWords {
   excerpt: string | null;
   /** Each message of the owner's the words came from, for the rule's source. */
   turns: readonly RuleSourceTurn[];
-  /** ADR-0936: the rule in force these words are kept beside, when they correct it. */
+  /** ADR-0938: the rule in force these words are kept beside, when they correct it. */
   corrects?: CorrectedRule;
 }
 
@@ -94,7 +94,7 @@ export async function resolveOwnerRuleSource(input: {
   repositoryRoot: string;
   request: string;
   ownerWords: readonly string[];
-  /** ADR-0936: the rule in force to state again from the words kept beside it. */
+  /** ADR-0938: the rule in force to state again from the words kept beside it. */
   corrects?: string | null;
   now: Date;
   confirm: TerminalConfirmation;

@@ -1,4 +1,4 @@
-// ADR-0936: stating a rule in force again from the owner's words kept beside it, because its text
+// ADR-0938: stating a rule in force again from the owner's words kept beside it, because its text
 // misstates them. The words are not new, so nothing but that rule is replaced, and a correction
 // that would not end the rule's old text is refused with its reason.
 import type {

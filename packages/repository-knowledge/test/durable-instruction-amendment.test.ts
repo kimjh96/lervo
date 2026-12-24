@@ -165,7 +165,7 @@ describe("an owner's amendment of one clause (ADR-0707)", () => {
     expect(plain).not.toHaveProperty("amends");
   });
 
-  it("shows the check a corrected rule and its changed clauses, apart from replaced rules (ADR-0936)", () => {
+  it("shows the check a corrected rule and its changed clauses, apart from replaced rules (ADR-0938)", () => {
     const request = durableInstructionCrossCheckRequest({
       ownerText: OWNER_AMENDMENT_WORDS,
       precedingAgentTurn: null,

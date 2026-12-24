@@ -302,7 +302,7 @@ describe("applying captured owner rules under the convergence owner lease (ADR-0
   });
 });
 
-describe("applying a rule that restates another under a new title (ADR-0936)", () => {
+describe("applying a rule that restates another under a new title (ADR-0938)", () => {
   it("commits the old rule's deletion when the first commit failed", async () => {
     const wsl = await hubHost("owner");
     await applyStoredInstructionCandidates({ repositoryRoot: wsl.root, now: () => new Date() });

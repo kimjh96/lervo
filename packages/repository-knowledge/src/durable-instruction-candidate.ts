@@ -52,7 +52,7 @@ export interface DurableInstructionCandidate {
    */
   checkedKept?: KnowledgeRuleHeldKept[];
   /**
-   * The generated rule this one states again from the same owner words (ADR-0809, ADR-0936). Its
+   * The generated rule this one states again from the same owner words (ADR-0809, ADR-0938). Its
    * text need not name that rule, so the apply reads here what it replaces, as planning did.
    */
   restates?: string;

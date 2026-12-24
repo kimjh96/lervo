@@ -1,4 +1,4 @@
-# ADR-0936: Correct an owner rule from the words kept beside it
+# ADR-0938: Correct an owner rule from the words kept beside it
 
 Status: `proposed`
 Decision date: 2026-12-24

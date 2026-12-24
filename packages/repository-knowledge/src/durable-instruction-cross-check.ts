@@ -130,7 +130,7 @@ export function durableInstructionCrossCheckRequest(input: {
   citedSections?: readonly CitedSectionText[];
   /** ADR-0809: the rule this one restates from the same words, since a cited section changed. */
   restates?: ReplacedRuleText;
-  /** ADR-0936: the rule this one corrects from the owner's words kept beside it. */
+  /** ADR-0938: the rule this one corrects from the owner's words kept beside it. */
   corrects?: ReplacedRuleText;
 }): ProviderJsonRequest {
   const compared = input.corrects === undefined ? (input.replaces ?? []) : [input.corrects];

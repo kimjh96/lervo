@@ -200,7 +200,7 @@ export async function runKnowledgeDurableInstruction(
       confirm: terminalConfirmation,
     });
     // ADR-0809: each cited section is read from the repository, which stays canonical for it.
-    // A corrected rule keeps the sections it cites unless the correction names others (ADR-0936).
+    // A corrected rule keeps the sections it cites unless the correction names others (ADR-0938).
     const kept =
       source.status === "owner" ? source.words.corrects?.source.citedSections : undefined;
     const cited = await readCitedSections(

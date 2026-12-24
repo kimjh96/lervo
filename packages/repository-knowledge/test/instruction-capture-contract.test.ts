@@ -530,7 +530,7 @@ describe("practice field isolation (ADR-0543)", () => {
     ).toThrow(TypeError);
   });
 
-  it("names the rule a candidate restates, which its instruction lists as replaced (ADR-0936)", async () => {
+  it("names the rule a candidate restates, which its instruction lists as replaced (ADR-0938)", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-restating-candidate-"));
     roots.push(root);
     const path = (digit: string) => `docs/instructions/generated/rule_${digit.repeat(24)}.md`;

@@ -122,7 +122,7 @@ export async function laterWordsKept(
 }
 
 /**
- * ADR-0936: a correction that would not replace the rule it names. The same rule again changes
+ * ADR-0938: a correction that would not replace the rule it names. The same rule again changes
  * nothing, so nothing is held; any other stop is held, and the rule it names stays in force.
  */
 export async function stoppedCorrection(
@@ -160,7 +160,7 @@ export async function refusedDurableInstruction(input: {
 /**
  * What the background queue cannot keep, by the reason a request that needs it is not queued: it
  * holds the owner's words, not the sections they cite (ADR-0809) nor the rule they correct
- * (ADR-0936). A retry without them would state another rule, so the agent submits it again.
+ * (ADR-0938). A retry without them would state another rule, so the agent submits it again.
  */
 function notQueuedReasons(input: {
   owner: OwnerRuleWords;
