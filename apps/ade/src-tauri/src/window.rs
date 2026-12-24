@@ -9,6 +9,8 @@
 use tauri::webview::{PageLoadEvent, PageLoadPayload};
 use tauri::{Manager, Runtime, State, Webview, WebviewWindow, Window};
 
+use crate::scroll_record::ScrollRecord;
+
 /// Opens the window `tauri.conf.json` describes, which each configuration, the platform ones
 /// included, leaves to the shell (`create: false`) so that a measured window opens shaped apart
 /// from the user's (`measure`).
@@ -24,14 +26,15 @@ pub fn open<R: Runtime>(
         .cloned()
         .ok_or(tauri::Error::WindowNotFound)?;
     let window = tauri::WebviewWindowBuilder::from_config(app, &config)?;
-    match measurement {
+    let window = match measurement {
         Some(measurement) => {
-            crate::measure::draw_while_covered(&measurement.shape(window).build()?)
+            let window = measurement.shape(window).build()?;
+            crate::measure::draw_while_covered(&window);
+            window
         }
-        None => {
-            window.build()?;
-        }
-    }
+        None => window.build()?,
+    };
+    app.state::<ScrollRecord>().watch(&window);
     Ok(())
 }
 

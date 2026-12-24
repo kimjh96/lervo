@@ -130,7 +130,9 @@ fn store_name(persistent: Option<bool>) -> Result<&'static str, String> {
 /// run stops as hidden (`src/platform/measure/hidden.ts`), and this says why.
 #[cfg(target_os = "macos")]
 pub fn draw_while_covered<R: Runtime>(window: &WebviewWindow<R>) {
-    if !web_view(window).is_some_and(|view| lervo_webview_occlusion::draw_while_covered(&view)) {
+    if !crate::web_view::of(window)
+        .is_some_and(|view| lervo_webview_occlusion::draw_while_covered(&view))
+    {
         eprintln!("measure_covered_drawing_unset: a covered window will measure nothing");
     }
 }
@@ -138,41 +140,13 @@ pub fn draw_while_covered<R: Runtime>(window: &WebviewWindow<R>) {
 #[cfg(not(target_os = "macos"))]
 pub fn draw_while_covered<R: Runtime>(_window: &WebviewWindow<R>) {}
 
-/// The window's `WKWebView`. The shell finds its `NSWindow` among the application's windows by
-/// pointer and the view among that window's views, so it dereferences no raw pointer.
-#[cfg(target_os = "macos")]
-fn web_view<R: Runtime>(
-    window: &WebviewWindow<R>,
-) -> Option<objc2::rc::Retained<objc2_app_kit::NSView>> {
-    use objc2::runtime::{AnyClass, NSObjectProtocol};
-
-    let main_thread = objc2::MainThreadMarker::new()?;
-    let pointer = window.ns_window().ok()?;
-    let ns_window = objc2_app_kit::NSApplication::sharedApplication(main_thread)
-        .windows()
-        .iter()
-        .find(|ns_window| {
-            objc2::rc::Retained::as_ptr(ns_window).cast::<std::ffi::c_void>()
-                == pointer.cast_const()
-        })?;
-    let web_view = AnyClass::get(c"WKWebView")?;
-    let mut views = vec![ns_window.contentView()?];
-    while let Some(view) = views.pop() {
-        if view.isKindOfClass(web_view) {
-            return Some(view);
-        }
-        views.extend(view.subviews().iter());
-    }
-    None
-}
-
 /// Whether the window's webview keeps its website data on disk, read by key from
 /// `configuration.websiteDataStore.persistent`.
 #[cfg(target_os = "macos")]
 fn persistent(window: &WebviewWindow) -> Option<bool> {
     use objc2_foundation::{NSNumber, NSObjectNSKeyValueCoding, ns_string};
 
-    web_view(window)?
+    crate::web_view::of(window)?
         .valueForKeyPath(ns_string!("configuration.websiteDataStore.persistent"))?
         .downcast::<NSNumber>()
         .ok()

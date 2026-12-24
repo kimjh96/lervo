@@ -70,6 +70,7 @@ One session host runs per OS user. Its owner-only directory is `~/Library/Applic
 - `diagnostics.log` and `diagnostics.log.1`, the diagnostics log at mode 0600 (see "Privacy and failure");
 - `core-stderr.log` and `core-stderr.log.1`, the resident core's standard error at mode 0600 (see "Privacy and failure");
 - `view-moves.log` and `view-moves.log.1`, at mode 0600, the conversation view's moves no reader made, and the empty `view-moves.lock` that a shell holds while it writes them. The shell writes them, not the session host (see "Privacy and failure");
+- `scrolls.log` and `scrolls.log.1`, at mode 0600, what each scroll showed and what the page did meanwhile, and the empty `scrolls.lock` that a shell holds while it writes them. The shell writes them too;
 - `turns.json`, at mode 0600, the turns the core may not have heard about and the sessions the owner stopped ([turns the core starts](ade-core-link/turns-the-core-starts.md)), at most 1,024 of each. An unreadable file is moved to `turns.unreadable`, and the diagnostics log records `turns.unreadable`;
 - `session-claims/`, at mode 0700, the claims of provider sessions (below). Only the platform default directory holds it.
 
@@ -294,6 +295,7 @@ A count that is not a non-negative integer, a `startLine` below 1, or a `kind` o
   - Writing: a writer thread owns the file, and a chunk that finds its queue full is dropped, so the log never delays the core link. A log that cannot open keeps nothing, and the session host serves as before.
   - A session host that is killed leaves the pipe without a reader. A resident process that writes to standard error after that ends on the write; one that does not write ends when its input closes, as before.
 - **The view's moves.** The shell appends one JSON line for each move of the conversation view that no reader made ([the record of a move](ade-motion/conversation-scroll.md#the-record-of-a-move)): numbers, a flag, and the kind of the last input, never text or an identifier. The file rotates to `view-moves.log.1` at 256 KiB, so the log holds at most 512 KiB, however many apps share the directory. The shell writes it because a session host outlives the shells it serves and refuses a message it does not know.
+- **Scrolls.** The shell appends one JSON line for what the display showed of each scroll and one for what the page did ([the record of a scroll](ade-motion/conversation-scroll.md#the-record-of-a-scroll)): numbers and one flag, never text or an identifier. The file rotates to `scrolls.log.1` at 4 MiB, so the log holds at most 8 MiB.
 - A message that fails schema validation closes the connection with `message_invalid` on the receiving side. The sender learns of it from the closed connection and reconnects.
 - `request.failed` carries one of these codes:
   - `workspace_start_failed`, `provider_cli_unavailable`, and `provider_login_unavailable`, as the sessions specification defines them;

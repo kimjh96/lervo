@@ -6,13 +6,11 @@
 //! The shell writes it, not the session host: a session host outlives the shells it serves and
 //! refuses a message it does not know, while the shell and the interface always share a version.
 
-use std::fs::File;
-use std::io;
-
-use lervo_bounded_log::BoundedLog;
 use lervo_session_transport::paths::Layout;
 use serde::{Deserialize, Serialize};
 use tauri::State;
+
+use crate::record_lines::{append, line};
 
 /// Bytes in the current file before it rotates; the log never holds more than twice this.
 const LOG_FILE_BYTES: u64 = 256 * 1024;
@@ -58,17 +56,6 @@ pub struct ViewMove {
     unread_frames: u32,
 }
 
-/// A line of the log. Each names the version it came from, so a fix is compared with what came before
-/// it whichever file a line is in and whichever app wrote the line beside it.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Line<T: Serialize> {
-    event: &'static str,
-    app_version: &'static str,
-    #[serde(flatten)]
-    fields: T,
-}
-
 /// How many moves the interface had to drop since its last call.
 #[derive(Serialize)]
 struct Dropped {
@@ -91,32 +78,20 @@ impl ViewMoveLog {
         }
         let mut lines = String::new();
         if dropped > 0 {
-            lines += &line("view.moves_dropped", Dropped { count: dropped })?;
+            lines += &line("view.moves_dropped", Dropped { count: dropped }).ok_or(UNWRITTEN)?;
         }
         for moved in moves {
-            lines += &line("view.moved", moved)?;
+            lines += &line("view.moved", moved).ok_or(UNWRITTEN)?;
         }
         let layout = self.layout.as_ref().ok_or(UNWRITTEN)?;
-        append(layout, &lines).map_err(|_| UNWRITTEN)
+        append(
+            &layout.view_moves,
+            &layout.view_moves_lock,
+            LOG_FILE_BYTES,
+            &lines,
+        )
+        .map_err(|_| UNWRITTEN)
     }
-}
-
-fn line(event: &'static str, fields: impl Serialize) -> Result<String, &'static str> {
-    let line = Line {
-        event,
-        app_version: env!("CARGO_PKG_VERSION"),
-        fields,
-    };
-    let text = serde_json::to_string(&line).map_err(|_| UNWRITTEN)?;
-    Ok(text + "\n")
-}
-
-/// Appends `lines` while no other app writes. The log is opened anew each time, so its size counts
-/// what the others wrote and a file they rotated away is left alone.
-fn append(layout: &Layout, lines: &str) -> io::Result<()> {
-    let mut lock = fd_lock::RwLock::new(File::create(&layout.view_moves_lock)?);
-    let _held = lock.write()?;
-    BoundedLog::open(layout.view_moves.clone(), LOG_FILE_BYTES)?.write(lines)
 }
 
 /// Appends `moves` to the log, after how many moves the interface had to drop since its last call.
