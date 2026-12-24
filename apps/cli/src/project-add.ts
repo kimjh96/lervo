@@ -14,6 +14,7 @@ import {
 import { noticeEffect } from "./effect-notice.js";
 import { runInitCommand } from "./init-command.js";
 import { onboardKnowledgeContinuity } from "./knowledge-continuity-onboarding.js";
+import { onboardKnowledgeStore } from "./knowledge-store-onboarding.js";
 import { GitRunError, runGit } from "./workspace-base-git.js";
 
 /** A failure of adding a project, with its code (Lervo ADE projects, failure meaning). */
@@ -275,8 +276,11 @@ async function adopt(root: string, name: string, created?: { displayName: string
   // A project that already had Lervo, such as a clone, skipped `lervo init`. Its skills are
   // packaged here, so its knowledge stages need no `lervo upgrade` first. A failure leaves the
   // stage to `lervo upgrade --apply`, which reports it as pending.
-  if (!lervoInitialized)
+  // Its knowledge moves to this host's store here too; attention names a project that could not.
+  if (!lervoInitialized) {
     await packageRepositorySkills(registration.repositoryRoot).catch(() => undefined);
+    await onboardKnowledgeStore(registration.repositoryRoot, { policyCreated: false });
+  }
   // ADR-0469: a registered checkout joins background knowledge continuity at once.
   await onboardKnowledgeContinuity({
     repositoryRoot: registration.repositoryRoot,

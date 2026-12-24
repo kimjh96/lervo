@@ -138,7 +138,10 @@ export {
   type KnowledgeHostMoveResult,
 } from "./knowledge-store-host-move.js";
 export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
-export { knowledgeCleanupPending } from "./knowledge-store-cleanup-pending.js";
+export {
+  knowledgeCleanupPending,
+  knowledgeCleanupProposed,
+} from "./knowledge-store-cleanup-pending.js";
 export {
   checkKnowledgeStoreMigrationBackup,
   knowledgeStoreBackupWhole,

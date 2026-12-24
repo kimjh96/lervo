@@ -12,6 +12,8 @@ import {
   knowledgeLocalCleanupTag,
   knowledgeLocalEffectCommit,
 } from "./knowledge-store-migration-cleanup-local.js";
+import { knowledgeCleanupBranch } from "./knowledge-store-migration-cleanup-pull.js";
+import type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
 import { readBlobs, treeEntries } from "./knowledge-store-migration-git.js";
 import { readKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-records.js";
 import { readKnowledgeStore } from "./knowledge-store.js";
@@ -49,4 +51,23 @@ export async function knowledgeCleanupPending(
     if ((await knowledgeLocalEffectCommit(root, "knowledge_store_cleanup", tag, revision)) !== null)
       return false;
   return true;
+}
+
+/**
+ * Whether the cleanup already waits in a pull request, so asking for it again has nothing to do. A
+ * merged one counts: the checkout has not fetched it yet. A closed one does not.
+ */
+export async function knowledgeCleanupProposed(
+  context: Pick<KnowledgeStoreMigrationContext, "forge" | "storage">,
+): Promise<boolean> {
+  const { storage, forge } = context;
+  const ledger = readKnowledgeStore(storage);
+  const planId = ledger.appliedPlans.get(storage.manifest.projectId);
+  const record = planId === undefined ? undefined : ledger.migrations.get(planId);
+  if (planId === undefined || record === undefined) return false;
+  if ((await readKnowledgeStoreMigrationPlan(storage, record)).baseSource === "local") return false;
+  const pull = await forge.pullRequest(
+    knowledgeCleanupBranch(planId, knowledgeStoreMigrationCycle(record)),
+  );
+  return pull !== null && pull.state !== "closed";
 }
