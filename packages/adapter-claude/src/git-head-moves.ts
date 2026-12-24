@@ -9,6 +9,9 @@ const CREATES_SHORT = { checkout: "bB", switch: "cC" } as const;
 /** Options that restore paths and move nothing. */
 const RESTORES_PATHS = new Set(["--patch", "--pathspec-from-file"]);
 
+/** `@{-2}` and further back: the branch or commit of a switch before the last one. */
+const EARLIER_SWITCH = /^@\{-\d+\}$/u;
+
 /** Whether the shell would expand `word` before Git sees it. */
 export const expands = (word: string) => /[$`]/u.test(word) || word.startsWith("~");
 
@@ -91,6 +94,8 @@ export function headDestination(
   if (operand === undefined) return null;
   if (expands(operand)) return { kind: "unread" };
   if (operand === "-" || operand === "@{-1}") return { kind: "previous" };
+  // An older switch's branch depends on the switches before it, which the words do not tell.
+  if (EARLIER_SWITCH.test(operand)) return { kind: "unread" };
   if (track) {
     // `--track origin/x` creates `x`: the start point's name after its remote.
     const name = operand.replace(/^(?:refs\/)?remotes\//u, "").replace(/^[^/]*\//u, "");

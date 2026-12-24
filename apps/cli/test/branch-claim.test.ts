@@ -249,6 +249,26 @@ describe("what holds nothing", () => {
     expect(denial(await bash(app.second, push))).toContain(logFormat);
   });
 
+  it("refuses a push from a worktree the same command makes", async () => {
+    const made = resolve(app.root, "made-by-the-command");
+    for (const push of [
+      `git push -f origin HEAD:${logFormat}`,
+      "git push",
+      "git push origin HEAD",
+    ]) {
+      const command = `git worktree add ${made} ${logFormat} && cd ${made} && ${push}`;
+      expect(denial(await bash(app.second, command)), push).toContain("in its own command first");
+      expect(entriesOf(app.second.sessionId).at(-1)).toMatchObject({ code: "branch_unresolved" });
+    }
+  });
+
+  it("refuses a push that follows a switch before the last one", async () => {
+    for (const command of ["git checkout @{-2} && git push", "git switch @{-2} && git push"])
+      expect(denial(await bash(app.second, command)), command).toContain(
+        "cannot tell which branch",
+      );
+  });
+
   it("refuses a push after a cd it cannot read behind a bracket", async () => {
     for (const command of [
       "({ cd ~/o; git push origin HEAD:mine; })",
@@ -276,6 +296,25 @@ describe("a push after a switch in the same command", () => {
 
   afterAll(async () => {
     await git(app.first.worktree, "branch", "-q", `--set-upstream-to=origin/${logFormat}`);
+  });
+
+  it("refuses a push by name of a held branch the same command makes", async () => {
+    for (const command of [
+      `git checkout -b ${theirs} origin/${theirs} && git push origin ${theirs}`,
+      `git switch -c ${theirs} origin/${theirs} && git push -u origin ${theirs}`,
+      `git checkout ${theirs} && git push origin ${theirs}`,
+      `git branch ${theirs} origin/${theirs} && git push origin ${theirs}`,
+      `git fetch origin ${theirs}:${theirs} && git push origin ${theirs}`,
+    ])
+      expect(denial(await bash(app.second, command)), command).toContain(theirs);
+  });
+
+  it("allows a push by name of a new branch or tag the same command makes", async () => {
+    for (const command of [
+      "git checkout -b brand-new && git push -u origin brand-new",
+      "git tag v9 && git push origin v9",
+    ])
+      expect(denial(await bash(app.second, command)), command).toBeNull();
   });
 
   it("refuses it when another conversation holds the branch it moved to", async () => {

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a3972759202a3b61e55f8aff"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Refuse a push from a worktree, clone, or held branch the same command makes, and one after a switch before the last, instead of letting it pass unread"

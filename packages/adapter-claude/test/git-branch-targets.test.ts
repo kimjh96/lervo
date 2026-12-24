@@ -217,6 +217,8 @@ describe("the switches a push runs after", () => {
       ["checkout -t origin/a/b", { kind: "branch", name: "a/b", start: "origin/a/b" }],
       ["checkout -", { kind: "previous" }],
       ["switch @{-1}", { kind: "previous" }],
+      ["checkout @{-2}", { kind: "unread" }],
+      ["switch @{-10}", { kind: "unread" }],
       ['checkout -q "$b"', { kind: "unread" }],
       ['checkout -b "$b"', { kind: "unread" }],
     ] as const)
