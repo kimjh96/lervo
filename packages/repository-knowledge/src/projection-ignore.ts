@@ -1,71 +1,63 @@
-import { lstat, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+// The ignore file that keeps the rebuildable publication root out of Git (ADR-0927). It lies inside
+// that root, which holds only what Lervo generates, so the repository's own `.gitignore` is never
+// a place Lervo writes to.
+import { lstat } from "node:fs/promises";
+import { posix, resolve } from "node:path";
 
+import { gitIgnoreObservation } from "./git-ignored-status.js";
 import { sha256 } from "./integrity.js";
-import { RepositoryKnowledgeError } from "./types.js";
+import type { KnowledgeFileOperation } from "./types.js";
 
-const BEGIN = "# lervo:begin rebuildable-knowledge schema=1";
-const END = "# lervo:end rebuildable-knowledge";
+/** Leaves itself out of its own rule, so a commit carries the rule to every clone. */
+const PUBLICATION_IGNORE =
+  "# Lervo: the pages in this folder are generated, and each checkout builds its own (ADR-0927).\n*\n!.gitignore\n";
 
-export interface RebuildableKnowledgeIgnoreProjection {
-  path: ".gitignore";
-  beforeContent: string | null;
-  afterContent: string;
-  beforeHash: string | null;
-  afterHash: string;
-  changed: boolean;
+/** The path of the ignore file inside the publication root. */
+export function publicationIgnorePath(publicationRoot: string): string {
+  return posix.join(posix.normalize(publicationRoot), ".gitignore");
 }
 
-function normalizedRule(publicationRoot: string): string {
-  const root = publicationRoot.replace(/^\.\//u, "").replace(/\/+$/u, "");
-  if (root.length === 0 || root.startsWith("/") || root.split("/").includes(".."))
-    throw new RepositoryKnowledgeError(
-      "knowledge_source_unsafe",
-      "The rebuildable publication root cannot be represented safely in .gitignore.",
-    );
-  return `${root}/`;
-}
-
-function project(current: string | null, rule: string): string {
-  const content = current ?? "";
-  const begin = content.indexOf(BEGIN);
-  const end = content.indexOf(END);
-  if ((begin === -1) !== (end === -1) || (begin !== -1 && end < begin))
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "The rebuildable knowledge ignore block is malformed.",
-    );
-  const block = `${BEGIN}\n${rule}\n${END}\n`;
-  if (begin === -1)
-    return `${content}${content.length === 0 || content.endsWith("\n") ? "" : "\n"}${block}`;
-  const afterEnd = end + END.length;
-  return `${content.slice(0, begin)}${block}${content.slice(afterEnd).replace(/^\n/u, "")}`;
-}
-
-export async function projectRebuildableKnowledgeIgnore(input: {
-  repositoryRoot: string;
-  publicationRoot: string;
-}): Promise<RebuildableKnowledgeIgnoreProjection> {
-  const path = resolve(input.repositoryRoot, ".gitignore");
-  let beforeContent: string | null = null;
+/**
+ * Whether Git would keep a new file at `path`. `--no-index` asks for the rule alone: an index page
+ * an earlier version committed stays tracked, and must not hide that the rule is there. Outside a
+ * work tree Git keeps nothing; an answer cut at its limit is a failure, not a "no".
+ */
+async function gitWouldKeep(root: string, path: string): Promise<boolean> {
   try {
-    const stats = await lstat(path);
-    if (!stats.isFile() || stats.isSymbolicLink())
-      throw new RepositoryKnowledgeError(
-        "knowledge_source_unsafe",
-        ".gitignore is not a safe regular file.",
-      );
-    beforeContent = await readFile(path, "utf8");
+    await gitIgnoreObservation(root, ["check-ignore", "--no-index", "--quiet", "--", path]);
+    return false;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    const { code, killed } = error as { code?: unknown; killed?: boolean };
+    if (killed === true) throw error;
+    return code === 1;
   }
-  const afterContent = project(beforeContent, normalizedRule(input.publicationRoot));
+}
+
+/**
+ * The creation of the ignore file, or `null` when nothing is needed: a rule of the repository's own
+ * already covers the generated pages, or an ignore file is there, Lervo's or a person's.
+ */
+export async function planPublicationIgnore(input: {
+  root: string;
+  publicationRoot: string;
+}): Promise<KnowledgeFileOperation | null> {
+  const path = publicationIgnorePath(input.publicationRoot);
+  const present = await lstat(resolve(input.root, path)).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return false;
+      throw error;
+    },
+  );
+  if (present) return null;
+  // The index is the page every generation writes.
+  if (!(await gitWouldKeep(input.root, posix.join(posix.dirname(path), "index.md")))) return null;
   return {
-    path: ".gitignore",
-    beforeContent,
-    afterContent,
-    beforeHash: beforeContent === null ? null : sha256(beforeContent),
-    afterHash: sha256(afterContent),
-    changed: beforeContent !== afterContent,
+    path,
+    action: "create",
+    ownership: "lervo_generated",
+    mediaType: "text/plain",
+    content: PUBLICATION_IGNORE,
+    desiredHash: sha256(PUBLICATION_IGNORE),
   };
 }

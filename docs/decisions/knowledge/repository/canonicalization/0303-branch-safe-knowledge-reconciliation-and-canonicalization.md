@@ -8,6 +8,8 @@ Amended by: [ADR-0533](patterns/0533-remove-the-development-pattern-pipeline.md)
 
 Amended by: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md). Only the background canonical reviewer defers, rejects, or promotes a candidate. `lervo knowledge canonicalization review` and `promote` are removed, and `lervo knowledge canonicalization reopen <candidate-id>` undoes a decision.
 
+Amended by: [ADR-0927](../source-intake/0927-keep-the-publication-ignore-rule-in-its-own-folder.md). The publication ignore rule lives inside the publication root, and an existing root `.gitignore` is never changed.
+
 ## Context
 
 CLI 0.4.2 exposed a coupled lifecycle failure during an eight-branch merge. Structural records from different source snapshots conflicted, while choosing Git ours or theirs produced a set owned by no recorded generation. Structural apply wrote missing publications, global lint found unrelated stale stages, and rollback removed the publications before reporting only a later `publication_missing` symptom. Bridge, normalization, and refresh depended on one another's state, while Terminal Stop reduced a typed repository error to a generic fail-closed sentence. The lifecycle also projected document ownership into tracked `.prettierignore`, causing tool-specific churn.
@@ -54,7 +56,7 @@ The document ownership registry is the sole ownership authority. Knowledge lifec
 
 ## Consequences
 
-The migration makes merge damage recoverable for legacy layouts and removes new structural projection conflicts from Git. Existing user-owned ignore files require exact approval, so upgrade can pause at a visible authority boundary. Integration heads and clean clones rebuild from canonical sources without a Hub. Automatic canonicalization candidates improve continuity without turning conversation memory or provider agreement into authority.
+The migration makes merge damage recoverable for legacy layouts and removes new structural projection conflicts from Git. An existing user-owned ignore file stays as it is, because the rule lives in the publication root (ADR-0927). Integration heads and clean clones rebuild from canonical sources without a Hub. Automatic canonicalization candidates improve continuity without turning conversation memory or provider agreement into authority.
 
 ## Verification
 
@@ -65,7 +67,7 @@ The migration makes merge damage recoverable for legacy layouts and removes new 
 - Generated agent guidance routes durable outcomes without a natural-language keyword table.
 - Repository layout, normalization, and document moves leave `.prettierignore` unchanged while the repository formatter wrapper consumes neutral ownership records.
 - Two independently refreshed branches merge without tracked projection conflicts; integration-head and clean-clone rebuilds lint current.
-- Upgrade preserves existing `.gitignore` bytes until the exact publication-ignore migration is approved, then resumes.
+- Upgrade preserves existing `.gitignore` bytes and writes the publication ignore rule inside the publication root (ADR-0927).
 - Typed canonicalization tests cover current, candidate, pending, promoted, rejected, and stale without request keyword maps.
 
 ## References

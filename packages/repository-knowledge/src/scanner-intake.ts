@@ -10,6 +10,7 @@ import {
 } from "./repository-source-classification.js";
 import { compileKnowledgeScannerExclusion } from "./knowledge-intake-policy.js";
 import { sha256, stableId } from "./integrity.js";
+import { publicationIgnorePath } from "./projection-ignore.js";
 import { loadDocumentMoveLineages } from "./source-lineage.js";
 import type {
   RepositoryKnowledgePolicy,
@@ -93,6 +94,7 @@ export async function readRepositoryKnowledgeSources(
   fingerprint?.git(revisionBefore, gitIgnored);
   const candidates: ScanRetentionCandidate[] = [];
   let visitedFiles = 0;
+  const publicationIgnore = publicationIgnorePath(input.policy.publicationRoot);
 
   const fileLimitExceeded = () =>
     new RepositoryKnowledgeError(
@@ -163,14 +165,13 @@ export async function readRepositoryKnowledgeSources(
     const absolute = step.absolute;
     const exactStats = step.stat.stats;
     const stats = { size: Number(exactStats.size) };
-    const id = sourceId;
-    if (input.generatedPaths?.has(path)) {
+    if (input.generatedPaths?.has(path) || path === publicationIgnore) {
       continue;
     }
     fingerprint?.file(path, absolute, exactStats, step.stat.observedAtMilliseconds);
     if (secretCandidatePath(path)) {
       sources.push({
-        sourceId: id,
+        sourceId,
         path,
         ...identityFields,
         kind: repositorySourceKindForPath(path),
@@ -187,7 +188,7 @@ export async function readRepositoryKnowledgeSources(
     const boundedOpaqueResource = artifactProfile?.contentHandling === "opaque_resource";
     if (stats.size > input.policy.limits.maxFileBytes && !boundedOpaqueResource) {
       sources.push({
-        sourceId: id,
+        sourceId,
         path,
         ...identityFields,
         kind: repositorySourceKindForPath(path),
@@ -201,7 +202,7 @@ export async function readRepositoryKnowledgeSources(
       continue;
     }
     const source: RepositorySource = {
-      sourceId: id,
+      sourceId,
       path,
       ...identityFields,
       kind: repositorySourceKindForPath(path),

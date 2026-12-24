@@ -40,6 +40,13 @@ export function lifecycleEffectNotice(
   crossCheck: string,
 ): KnowledgeEffectNotice {
   if ("moves" in plan) {
+    if (plan.moves.length === 0 && plan.userUpdates.length === 0)
+      return {
+        effect: "repository_layout",
+        planId: plan.planId,
+        reason: "refreshed the files of the document layout that Lervo owns",
+        crossCheck,
+      };
     const updates = plan.userUpdates.length === 0 ? "" : `, updated ${plan.userUpdates.length}`;
     return {
       effect: "repository_layout",
