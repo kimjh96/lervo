@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fca311046812eb2d77e263e1"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Opening a conversation with several agents shows what they said together, which takes far less memory than showing each one as it arrived."

@@ -34,7 +34,8 @@ function shortCommand(subject: ToolDetail["subject"]): string | undefined {
   return short === null || short === subject.text ? undefined : short;
 }
 
-function Subject({ subject }: { subject: ToolDetail["subject"] }) {
+function Subject(props: { subject: ToolDetail["subject"]; short: string | undefined }) {
+  const { subject, short } = props;
   const quoted = QUOTED.has(subject.kind);
   return (
     <span className={styles.subject} data-mono={MONO.has(subject.kind) ? "true" : undefined}>
@@ -45,7 +46,7 @@ function Subject({ subject }: { subject: ToolDetail["subject"] }) {
       ) : quoted ? (
         `"${subject.text}"`
       ) : (
-        (shortCommand(subject) ?? subject.text)
+        (short ?? subject.text)
       )}
     </span>
   );
@@ -221,13 +222,14 @@ function LervoName() {
  * it ran. A line that also ran other commands reads the same, and opening it shows them with the
  * rest of the command; a failure is the line's, at its end, since either part may have failed.
  */
-function Summary({ tool, detail }: { tool: ToolItem["tool"]; detail: ToolDetail }) {
+function Summary(props: { tool: ToolItem["tool"]; detail: ToolDetail; short: string | undefined }) {
+  const { tool, detail, short } = props;
   const lervo = detail.lervo;
   if (lervo === undefined)
     return (
       <>
         <span className={styles.name}>{tool.name}</span>
-        <Subject subject={detail.subject} />
+        <Subject subject={detail.subject} short={short} />
         <ResultPlace result={resultOf(tool)} />
       </>
     );
@@ -279,7 +281,8 @@ export function ToolLine({ item }: { item: ToolItem }) {
   const detail = tool.detail;
   const lervo = detail?.lervo;
   // A shell command the line names in short opens to the whole command.
-  const shortened = detail !== undefined && shortCommand(detail.subject) !== undefined;
+  const short = detail === undefined ? undefined : shortCommand(detail.subject);
+  const shortened = short !== undefined;
   const opens =
     detail !== undefined && (detail.preview !== undefined || lervo !== undefined || shortened);
   return (
@@ -312,7 +315,7 @@ export function ToolLine({ item }: { item: ToolItem }) {
               />
             </span>
           ) : (
-            <Summary tool={tool} detail={detail} />
+            <Summary tool={tool} detail={detail} short={short} />
           )}
         </Presence>
       </SummaryRow>
