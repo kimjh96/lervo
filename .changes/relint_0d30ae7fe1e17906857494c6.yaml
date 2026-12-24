@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0d30ae7fe1e17906857494c6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Count what a held turn and a denied tool call each sent back for a broken owner rule, and what followed"

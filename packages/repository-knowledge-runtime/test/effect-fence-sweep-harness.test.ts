@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { canonicalJson, type KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
 
 import { assertConvergenceSourceCurrent, assertConvergenceSourceExact } from "../src/host.js";
-import { runOwnerRuleDayReportCycle } from "../src/owner-rule-day-report.js";
+import { runOwnerRuleDayReportCycle } from "../src/owner-rule-day-report-cycle.js";
 import { appendPracticeEvent } from "../src/practice-events.js";
 import { captureConvergenceSources } from "../src/source-capture.js";
 import type { ConvergenceSourceObservation } from "../src/source-observation.js";

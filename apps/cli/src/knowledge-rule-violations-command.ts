@@ -15,11 +15,15 @@ import {
   type OwnerRuleJudgmentErrorSample,
 } from "@lervo/repository-knowledge";
 import {
+  correctedRule,
+  heldCorrection,
   readSendBackRecords,
   readTurnJudgments,
   readUnrecordedTurnJudgments,
   TURN_JUDGMENT_RETENTION_MS,
+  uncheckedCorrections,
   type TurnJudgmentEntry,
+  type UncheckedCorrectionReason,
   type RuleDeliveryCounts,
   type RuleReach,
   type TurnJudgmentViolation,
@@ -35,12 +39,6 @@ import {
 } from "./rule-send-back-report.js";
 import { settledReads } from "./settled-reads.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
-import {
-  correctedRule,
-  heldCorrection,
-  type UncheckedCorrectionReason,
-  uncheckedCorrections,
-} from "./turn-judgment-correction.js";
 import { UNHELD_WITHIN_MS } from "./turn-judgment-hold.js";
 import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
 import type { CliIo } from "./types.js";

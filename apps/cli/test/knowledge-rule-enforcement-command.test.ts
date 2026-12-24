@@ -10,6 +10,7 @@ import {
   readDeliverableKnowledgeRules,
   TURN_JUDGMENT_RECORD_PATH,
   turnJudgmentScope,
+  updateSendBackRecord,
   writeOwnerKnowledgeRule,
   writeTurnJudgments,
 } from "@lervo/repository-knowledge-runtime";
@@ -362,6 +363,37 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       ],
       { now: new Date(), waitMs: 1000 },
     );
+    // ADR-0945: the same day's break that went back at a tool call.
+    await updateSendBackRecord(
+      root,
+      { provider: "claude", providerSessionId: "session" },
+      () => ({
+        record: {
+          provider: "claude",
+          transcriptPath: null,
+          checkedTo: 0,
+          unchecked: { stretches: 0, bytes: 0 },
+          updatedAt: at,
+          sendBacks: [
+            {
+              id: "rsb_1",
+              source: "line_check",
+              ruleId,
+              rule: "A rule.",
+              quote: "Words.",
+              path: null,
+              range: null,
+              foundAt: at,
+              deliveredAt: at,
+              deliveredOffset: 1,
+              outcome: "kept",
+            },
+          ],
+        },
+        result: null,
+      }),
+      { waitMs: 1000 },
+    );
     const output = io(root);
     expect(await runKnowledgeRuleReport(["--day", day], output.value)).toBe(0);
     const report = output.stdout.join("");
@@ -378,6 +410,8 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     expect(report).toContain(
       "Consequential actions (ADR-0855): none checked on the day (no record after event 0).",
     );
+
+    expect(report).toContain("at the next tool call: 1 break · put right 1 · broken again 0");
 
     const json = io(root);
     expect(await runKnowledgeRuleReport(["--day", day, "--json"], json.value)).toBe(0);

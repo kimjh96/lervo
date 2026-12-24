@@ -16,7 +16,7 @@ import { formatOperatingAttention } from "../src/operating-attention-format.js";
 import { createOperatingAttentionReport } from "../src/operating-attention-projection.js";
 import { ownerRuleRepeatedItems } from "../src/owner-rule-repeat-attention.js";
 import type { SendBackSummary } from "../src/rule-send-back-report.js";
-import { ownerRuleViolatedItems } from "../src/turn-judgment-attention.js";
+import { ownerRuleViolatedItems } from "../src/owner-rule-violated-attention.js";
 
 const RULE = "rule_c57d";
 const SENT_BACK_ONLY = "rule_6521";
@@ -78,7 +78,7 @@ const report = (entries: TurnJudgmentEntry[], sent: SendBackSummary | null) =>
 describe("every count of confirmed violations says how often one is wrong (ADR-0924)", () => {
   it.each([RULE, TURN_PROMISE_REQUIREMENT_ID])("in both attention items of %s", (ruleId) => {
     const items = [
-      ...ownerRuleViolatedItems(thrice(ruleId), now),
+      ...ownerRuleViolatedItems(thrice(ruleId), now, [], { records: [], unreadable: 0 }),
       ...ownerRuleRepeatedItems(thrice(ruleId), now, "store"),
     ];
     expect(items.map((item) => item.kind)).toEqual(["owner_rule_violated", "owner_rule_repeated"]);

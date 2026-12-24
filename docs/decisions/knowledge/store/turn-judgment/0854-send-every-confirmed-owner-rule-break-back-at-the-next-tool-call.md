@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0744](../0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md) (A line check at the next tool call), [ADR-0753](0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md) (what the next `Stop` holds for an earlier turn), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
-Amended by: [ADR-0877](0877-judge-the-work-records-a-turn-wrote-as-words-of-the-turn.md)
+Amended by: [ADR-0877](0877-judge-the-work-records-a-turn-wrote-as-words-of-the-turn.md), [ADR-0945](0945-count-what-both-paths-sent-back-and-what-followed.md)
 Related: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (builds section 4), [ADR-0770](0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md), [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md), [ADR-0853](../0853-record-what-each-rule-delivery-carried-and-for-which-call.md), pli_4df4e079d1427540d07776ac, pli_72cea7a9c6376cdd3d6cd17c
 
 ## Context
@@ -71,7 +71,7 @@ A `Stop` reads the record before it holds. A violation a send-back already carri
 
 ### The report
 
-`lervo knowledge rules violations --since <time>` adds, from the records changed since then: counts per state (`undelivered`, `pending`, `kept`, `broken_again`), each send-back with its source, rule, and quote, unreadable records as unknown, and the `unchecked` stretches and bytes. With `--agent` it says the records are per session and lists none.
+`lervo knowledge rules violations --since <time>` adds, from the records changed since then: counts per state (`undelivered`, `pending`, `kept`, `broken_again`), each send-back with its source, rule, and quote, unreadable records as unknown, and the `unchecked` stretches and bytes. With `--agent` it says the records are per session and lists none. ADR-0945 adds them to the attention report and the daily report.
 
 ## Rejected alternatives
 

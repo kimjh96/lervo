@@ -1,17 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
+import { uncheckedCorrections, type TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
 
-import {
-  ownerRuleViolatedItems,
-  ruleComplianceUncheckedItems,
-} from "../src/turn-judgment-attention.js";
+import { ownerRuleViolatedItems } from "../src/owner-rule-violated-attention.js";
+import { ruleComplianceUncheckedItems } from "../src/turn-judgment-attention.js";
 import {
   formatRuleViolations,
   ruleViolationsReport,
   violationsSince,
 } from "../src/knowledge-rule-violations-command.js";
-import { uncheckedCorrections } from "../src/turn-judgment-correction.js";
 
 const now = new Date("2026-12-06T12:00:00.000Z");
 const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
@@ -58,7 +55,7 @@ describe("turn judgment attention (ADR-0738)", () => {
       }),
       entry({ at: hoursAgo(1), agentId: "agt_sena", violations: [violation("Closing.")] }),
     ];
-    const items = ownerRuleViolatedItems(entries, now);
+    const items = ownerRuleViolatedItems(entries, now, [], { records: [], unreadable: 0 });
     expect(items).toHaveLength(2);
     expect(items[0]).toMatchObject({
       kind: "owner_rule_violated",
@@ -84,7 +81,12 @@ describe("turn judgment attention (ADR-0738)", () => {
       'the newest (session and conversation not recorded): "Closing."',
     );
     // It clears once the last day holds none.
-    expect(ownerRuleViolatedItems(entries, new Date(now.getTime() + 2 * 86_400_000))).toEqual([]);
+    expect(
+      ownerRuleViolatedItems(entries, new Date(now.getTime() + 2 * 86_400_000), [], {
+        records: [],
+        unreadable: 0,
+      }),
+    ).toEqual([]);
   });
 
   it("names the newest quote's own session, never an older entry's", () => {
@@ -106,6 +108,8 @@ describe("turn judgment attention (ADR-0738)", () => {
         entry({ at: hoursAgo(1), agentId: "agt_sena", violations: [violation("Unrecorded.")] }),
       ],
       now,
+      [],
+      { records: [], unreadable: 0 },
     );
     expect(items[0]!.instruction).toContain(
       'the newest (session ses-new, conversation wsp_new): "New words."',
@@ -138,6 +142,7 @@ describe("turn judgment attention (ADR-0738)", () => {
       ],
       [{ at: hoursAgo(1) }],
       now,
+      { records: [], unreadable: 0 },
     );
     expect(items).toEqual([
       expect.objectContaining({
@@ -157,7 +162,9 @@ describe("turn judgment attention (ADR-0738)", () => {
     expect(items[0]!.instruction).toContain(
       "The oldest turn the knowledge resident still has to judge ended 2 h ago.",
     );
-    expect(ruleComplianceUncheckedItems([entry({})], [], now)).toEqual([]);
+    expect(
+      ruleComplianceUncheckedItems([entry({})], [], now, { records: [], unreadable: 0 }),
+    ).toEqual([]);
   });
 
   it("counts a turn with its words that went unjudged in the last day, a day after it ended", () => {
@@ -175,6 +182,7 @@ describe("turn judgment attention (ADR-0738)", () => {
       ],
       [],
       now,
+      { records: [], unreadable: 0 },
     );
     expect(items).toEqual([
       expect.objectContaining({
@@ -217,7 +225,7 @@ describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
   ];
 
   it("counts it apart from put right and names it with its reason in attention", () => {
-    expect(ownerRuleViolatedItems(entries, now)).toEqual([
+    expect(ownerRuleViolatedItems(entries, now, [], { records: [], unreadable: 0 })).toEqual([
       expect.objectContaining({
         agentId: "agt_noel",
         sentBack: 4,
@@ -231,7 +239,7 @@ describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
         correctionUnchecked: 1,
       }),
     ]);
-    const [item] = ruleComplianceUncheckedItems(entries, [], now);
+    const [item] = ruleComplianceUncheckedItems(entries, [], now, { records: [], unreadable: 0 });
     expect(item).toMatchObject({
       unchecked: 0,
       correctionsUnchecked: 3,
@@ -256,7 +264,10 @@ describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
     expect(item!.instruction).toContain("none counts as put right");
     // A day later it is gone, as unjudged turns are.
     expect(
-      ruleComplianceUncheckedItems(entries, [], new Date(now.getTime() + 2 * 86_400_000)),
+      ruleComplianceUncheckedItems(entries, [], new Date(now.getTime() + 2 * 86_400_000), {
+        records: [],
+        unreadable: 0,
+      }),
     ).toEqual([]);
   });
 

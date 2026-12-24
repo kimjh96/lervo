@@ -16,8 +16,9 @@ Descriptions depend on item kind:
 - Blocked freshness shows reason code and attempt count.
 - Remaining lifecycle descriptions show issue code and non-null detail.
 - Confirmed owner-rule violations, one or repeated, end by saying that how often a confirmation of that rule is wrong is unknown, and what a sample read again held ([ADR-0924](../../../decisions/knowledge/store/turn-judgment/0924-show-how-often-a-confirmed-violation-is-wrong-beside-its-count.md)).
+- A confirmed or line-check violation also shows what was sent back, at a turn's end and at the next tool call, and how many were put right, broken again, or are not known. An unread part shows as `unknown` and the total as `or more`. The item for unchecked compliance adds the send-backs no agent's item counts ([ADR-0945](../../../decisions/knowledge/store/turn-judgment/0945-count-what-both-paths-sent-back-and-what-followed.md), `apps/cli/src/owner-rule-send-back-summary.ts`).
 
-Values come from the report, except that last measurement, which is a constant of `@lervo/repository-knowledge`. Formatting establishes no additional validation or redaction.
+Values come from the report, except how often a confirmation is wrong, which is a constant of `@lervo/repository-knowledge`. Formatting establishes no additional validation or redaction.
 
 ## Terminal context selection
 

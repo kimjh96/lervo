@@ -5,9 +5,9 @@
 import {
   TURN_JUDGMENT_PENDING_MS,
   type TurnJudgmentAfterHold,
-  type TurnJudgmentEntry,
   type TurnJudgmentUncheckedReason,
-} from "@lervo/repository-knowledge-runtime";
+} from "./owner-rule-turn-judgment-entry.js";
+import type { TurnJudgmentEntry } from "./owner-rule-turn-judgments.js";
 
 /**
  * Why no judgment reached a held turn's correction: the reason its second `Stop` recorded, or

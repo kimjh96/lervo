@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-08
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) ("A violation is sent back in the same turn"), [ADR-0753](0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md) (which violations the next `Stop` takes, and Visible), [ADR-0747](../../../coordination/work-records/0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md) ("The turn is held once"), [ADR-0731](../../../coordination/work-records/0731-name-the-record-behind-every-next-step-at-turn-end.md) ("Amendment: a held turn does not write its message again"), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md), [next steps](../../../../specifications/knowledge/work-records/next-steps.md), [names](../../../../specifications/knowledge/work-records/names.md), [operating attention report contract](../../../../specifications/execution/operating-attention/report-contract.md) (`owner_rule_violated`)
-Amended by: [ADR-0878](0878-end-a-held-turn-with-no-words-after-its-actions.md) (the closing text allows no line after the actions)
+Amended by: [ADR-0878](0878-end-a-held-turn-with-no-words-after-its-actions.md) (the closing text allows no line after the actions), [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (a language break goes back at the next tool call), [ADR-0945](0945-count-what-both-paths-sent-back-and-what-followed.md) (what its item counts)
 Related: pli_958c364791589567f660e58c, pli_6319f80412670bce663a0ef2, pli_bc479ac6c76fb5d5cb92d161
 
 ## Context
@@ -42,7 +42,7 @@ The cause: the `Stop` hook holds only after the message is shown, yet each kind 
 
 ### A language break is counted, never held
 
-A rule placed in `every_reply` that fixes the conversation language (`fixedLanguage` in the rule set) is counted only. Its violations are judged and recorded as before. No hold takes them: not the turn's own first `Stop`, and not the session's next first `Stop` under ADR-0753. A turn that broke only that rule ends without a hold.
+A rule placed in `every_reply` that fixes the conversation language (`fixedLanguage` in the rule set) never holds a turn. Its violations are judged and recorded as before, and since ADR-0854 they go back at the session's next tool call. No hold takes them: not the turn's own first `Stop`, and not the session's next first `Stop` under ADR-0753. A turn that broke only that rule ends without a hold.
 
 - **The same test everywhere.** The hold reads `fixedLanguage` from the turn's rules. `lervo knowledge rules violations` and the `owner_rule_violated` attention item read it from the same built set.
 - **The rules cannot be read.** The report and the attention item then show no violation as counted, and the report says that a language break may show as awaiting a hold that never comes. The hold already does not run when the rules cannot be read.
@@ -52,7 +52,7 @@ A rule placed in `every_reply` that fixes the conversation language (`fixedLangu
 
 - `lervo knowledge rules violations` shows a counted violation as `counted, not held` or `after the turn was held; counted, not held`, never as `not held yet`, and never as held or put right when its turn was held for another rule. Its JSON gives `countedRules` at the top and `counted` on each violation, and `held`, `holdAwaited`, `putRight`, and `correctionUnchecked` are false or null for a counted one.
 - The command and the attention read let every read settle before they answer. With `Promise.all`, a refusal for an unreadable judgment record returned while the rule set build still wrote `delivery/repository-rules.json` under the state directory.
-- `owner_rule_violated` for a counted rule carries `counted: true` and counts no turn in `sentBack`. Its instruction says that the rule's breaks are counted and never held, and asks the agent to keep it in the turns ahead. The attention line prints `counted, not held` in place of the sent-back counts.
+- `owner_rule_violated` for a counted rule carries `counted: true`, and its `sentBack` counts only what went back at a tool call (ADR-0945). Its instruction says that the rule's breaks never hold a turn, and asks the agent to keep it in the turns ahead. The attention line prints `never held` in place of the turns held.
 
 ### A contract test guards the rule
 
@@ -62,5 +62,5 @@ A rule placed in `every_reply` that fixes the conversation language (`fixedLangu
 
 - A held turn never shows the same message twice in the conversation.
 - About 85% of the last day's holds for owner rules came from language breaks. Those turns now end without a hold, and their breaks reach the agent through the repeat line from the second turn and `owner_rule_repeated` from the third ([ADR-0744](../0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md)), which already count every confirmed violation.
-- A language break no longer gets a correction to judge, so `putRight` never reads for it. Whether the next turns keep the language is read from the counts.
+- A language break gets no correction at a `Stop` to judge. What its session's next judged words did is read from its send-back at a tool call (ADR-0945).
 - A future hold kind that asks for a message again fails the contract test before it ships.
