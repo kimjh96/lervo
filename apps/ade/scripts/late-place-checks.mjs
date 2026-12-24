@@ -21,10 +21,12 @@ const CODE_ROOMS = {
   "to its start": 100,
 };
 /**
- * Frames the browser's scrolling gets to take the code where a check puts it. A wheel sent sooner
- * finds the code still at its start, so it scrolls the list and rightly ends the following.
+ * Frames the code must stand still before a check reads its place or wheels again. The browser
+ * scrolls on after a wheel or a write is sent: WebKit on Linux takes a wheel over two frames. A
+ * wheel sent sooner can find the code at its start, where it scrolls the list and rightly ends the
+ * following.
  */
-const FRAMES_TO_PUT = 3;
+const FRAMES_AT_REST = 3;
 /** How far up the reader scrolls on each frame, in px, and on how many. */
 const SCROLLED_UP = { step: 1, frames: 40 };
 
@@ -128,6 +130,23 @@ const wheelUpToWhereItWas = (page) =>
     return { moved, grew: log.scrollHeight - length, took: log.scrollTop - before };
   });
 
+/** Puts `code` at `back`, unless that is null, and answers where it stands once it is at rest. */
+const restsAt = (code, back) =>
+  code.evaluate(
+    async (element, [back, frames]) => {
+      if (back !== null) element.scrollLeft = back;
+      let place = element.scrollLeft;
+      for (let still = 0; still < frames; still += 1) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        if (element.scrollLeft === place) continue;
+        place = element.scrollLeft;
+        still = -1;
+      }
+      return place;
+    },
+    [back, FRAMES_AT_REST],
+  );
+
 /**
  * Swipes wide code inside the list, scrolled by `room`, back toward its start and no further, again
  * and again while `change` happens at the live end and old places are told. The wheel is the
@@ -147,11 +166,11 @@ const changeWhileSwiped = async (page, change, room) => {
     holder.style.cssText = "position: sticky; z-index: 1; top: 200px; height: 0";
     holder.append(code);
     document.querySelector('[role="log"]').prepend(holder);
-    code.scrollLeft = room;
   }, room);
   const code = page.locator("#wide-code");
-  const stands = () => code.evaluate((element) => element.scrollLeft);
-  assert.equal(await stands(), room, "the code does not stand where it is swiped from");
+  const putBack = async () =>
+    assert.equal(await restsAt(code, room), room, "the code is not where it is swiped from");
+  await putBack();
   await code.hover();
   let changing = true;
   const changed = changeWhileToldLate(page, change, null).finally(() => (changing = false));
@@ -160,18 +179,11 @@ const changeWhileSwiped = async (page, change, room) => {
   while (changing) {
     for (let left = room; changing && left > 0; left += SWIPE.x)
       await page.mouse.wheel(SWIPE.x, SWIPE.y);
-    const left = await stands();
+    const left = await restsAt(code, null);
     swiped = room - left;
     if (left > 0) continue;
     starts += 1;
-    await code.evaluate(
-      async (element, [back, frames]) => {
-        element.scrollLeft = back;
-        for (let passed = 0; passed < frames; passed += 1)
-          await new Promise((resolve) => requestAnimationFrame(resolve));
-      },
-      [room, FRAMES_TO_PUT],
-    );
+    await putBack();
   }
   return { ...(await changed), swiped, starts };
 };
