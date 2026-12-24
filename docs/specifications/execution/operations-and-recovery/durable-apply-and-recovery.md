@@ -15,6 +15,7 @@ A person can save a file while the transaction moves or publishes it. `applyDura
 - After a recorded write, the originals are compared once more before they are deleted. An editor that had a file open writes there, so such a save goes back to its place.
 - If the place already holds another save, both are kept. The older one goes to `.lervo/state/knowledge/kept-save-*/`, outside the transaction, so later writes are not blocked. It keeps its repository path under that folder. The error names the file. Its code is `knowledge_finalization_failed` after a recorded write and `knowledge_rollback_failed` after an undone one.
 - The error is told once, and only to whoever ran that write or recovery. The [`knowledge_save_kept`](../operating-attention/report-contract.md) attention item reads the folders instead (`packages/repository-knowledge/src/kept-saves.ts`), so it names the save to the owner also after a second recovery and after background convergence, until the owner deletes the kept file.
+- Before a save is placed in its folder, `.lervo-kept-save.json` is written there with the save's repository path. The list names only that path, so a file that another program adds, such as Finder's `.DS_Store`, is not taken for a save. When that record is missing or unreadable, the list names every file in the folder, because hiding a save would be worse.
 
 Recovery of an interrupted transaction follows the same rule, also when an earlier recovery was cut off. Outputs are compared with the plan before the write is recorded. Recovery of a recorded write therefore does not refuse when an output differs later: that difference is a person's save, and it stays. If an original is neither in the transaction folder nor in its place, recovery stops with `knowledge_rollback_failed` and keeps the transaction.
 
@@ -28,6 +29,8 @@ A settled transaction ends with one rename: its folder moves from `materializati
 
 - Before the rename, the whole transaction is there with its journal, and recovery settles it again.
 - After the rename, no transaction is there, so no write is blocked. The next clean-up deletes what is left of the finished folder.
+
+A write is prepared in a `.materialization-preparing-*` folder, which one rename turns into the transaction. A write killed before that rename leaves the folder, and it blocks nothing. The clean-up of the next write or recovery deletes it. That clean-up holds the repository's exclusive source gate, so no live write owns the folder.
 
 The journal is read and replaced by `packages/repository-knowledge/src/materialization-journal.ts`. Parent folders are created and pruned by `packages/repository-knowledge/src/safe-parent-directories.ts`.
 

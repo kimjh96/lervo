@@ -172,7 +172,7 @@
     },
     {
       "path": "packages/repository-knowledge/src/durable-apply.ts",
-      "contentHash": "sha256:29f3c19b6b9887baffcffe2b0d0e377cb9f0a9662b344a344173bbfda2c0deb3",
+      "contentHash": "sha256:4e9ce54b9a58abb6e6cd31b9e1e2ff8f4df751ea0ba5ac4153d2b3ffba4e7878",
       "responsibility": "Durable knowledge filesystem transaction",
       "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing, kept-saves the saves with no free place, and transaction-disposal the clean-up. Apply snapshots operations, byte payloads and the document permit before acquiring its source gate; recovery captures the same root used for its gate. Receipt interpretation stays with the caller; no provider or artifact policy enters the transaction.",
       "disposition": "cohesive"

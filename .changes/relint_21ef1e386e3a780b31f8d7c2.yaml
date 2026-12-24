@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_21ef1e386e3a780b31f8d7c2"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Remove the folder that a killed knowledge write left while preparing, and list only the save itself in a kept-save folder."
