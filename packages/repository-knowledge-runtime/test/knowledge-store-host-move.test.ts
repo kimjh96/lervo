@@ -1,0 +1,200 @@
+// The host half of the knowledge store move (ADR-0933): a repository's rules and knowledge reach
+// the store without a forge, a remote, or one changed repository byte.
+import { rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { afterEach, expect, it } from "vitest";
+
+import { knowledgeCleanupPending } from "../src/knowledge-store-cleanup-pending.js";
+import {
+  automaticKnowledgeMoveHold,
+  moveKnowledgeToHostStore,
+} from "../src/knowledge-store-host-move.js";
+import type { KnowledgeStoreMigrationForge } from "../src/knowledge-store-migration-forge.js";
+import { restoreKnowledgeStoreMigration } from "../src/knowledge-store-migration-restore.js";
+import {
+  applyKnowledgeStoreMigration,
+  knowledgeStoreMigrationStatus,
+} from "../src/knowledge-store-migration.js";
+import { listKnowledgeRules } from "../src/knowledge-store-reads.js";
+import {
+  extra,
+  extraPath,
+  fixture,
+  git,
+  mergePull,
+  publicationPullRequest,
+  removeKnowledgeStoreMigrationFixtures,
+  ruleId,
+  rulePath,
+  ruleText,
+  write,
+  type Fixture,
+} from "./knowledge-store-migration-fixture.js";
+
+afterEach(removeKnowledgeStoreMigrationFixtures);
+
+/** A host where `gh` is not signed in: every question to the forge fails. */
+const noForge = new Proxy({} as KnowledgeStoreMigrationForge, {
+  get: (_target, name) => async () => {
+    throw new Error(`the forge was asked for ${String(name)}`);
+  },
+});
+
+const offline = (made: Fixture) => ({ ...made.context, forge: noForge });
+
+function repositoryState({ checkout, remote }: Fixture) {
+  return {
+    status: git(checkout, "status", "--porcelain", "--untracked-files=all"),
+    refs: git(checkout, "for-each-ref", "refs/heads"),
+    remoteRefs: git(remote, "for-each-ref"),
+  };
+}
+
+const ruleIds = async ({ storage, checkout }: Fixture) =>
+  (await listKnowledgeRules(storage, checkout)).rules.map((rule) => rule.ruleId);
+
+const authority = ({ storage }: Fixture) => knowledgeStoreMigrationStatus(storage).authority;
+
+it("moves the knowledge to the store without a forge or a changed repository byte", async () => {
+  const made = await fixture();
+  const before = repositoryState(made);
+  const moved = await moveKnowledgeToHostStore(offline(made));
+  expect(moved).toMatchObject({ imported: true, movedItemCount: 4 });
+  expect(moved.verification.checks.filter((check) => check.result !== "passed")).toEqual([]);
+  expect(authority(made)).toBe("store");
+  expect(await ruleIds(made)).toEqual([ruleId]);
+  expect(repositoryState(made)).toEqual(before);
+  expect(await knowledgeCleanupPending(made.storage, made.checkout)).toBe(true);
+});
+
+it("leaves the cleanup to a later apply, pending until its pull request merges", async () => {
+  const made = await fixture();
+  const moved = await moveKnowledgeToHostStore(offline(made));
+  const applied = await applyKnowledgeStoreMigration(made.context);
+  expect(applied).toMatchObject({ planId: moved.planId, imported: false });
+  expect(applied.cleanupPullRequest).not.toBeNull();
+  expect(await knowledgeCleanupPending(made.storage, made.checkout)).toBe(true);
+  mergePull(made, made.forge.pulls.at(-1)!.head);
+  expect(await knowledgeCleanupPending(made.storage, made.checkout)).toBe(false);
+});
+
+it("imports an open publication pull request and leaves it open", async () => {
+  const made = await fixture();
+  await publicationPullRequest(made);
+  const moved = await moveKnowledgeToHostStore(made.context);
+  expect(moved.movedItemCount).toBe(5);
+  expect((await ruleIds(made)).sort()).toEqual([ruleId, extra].sort());
+  expect(made.forge.closed).toEqual([]);
+});
+
+it("moves nothing while a publication branch exists that no forge can explain", async () => {
+  const made = await fixture();
+  await publicationPullRequest(made);
+  await expect(moveKnowledgeToHostStore(offline(made))).rejects.toThrow("openPullRequests");
+  expect(authority(made)).toBe("repository");
+});
+
+it("moves a repository with no remote and its own branch name", async () => {
+  const made = await fixture();
+  git(made.checkout, "remote", "remove", "origin");
+  git(made.checkout, "branch", "--move", "main", "work");
+  expect(await moveKnowledgeToHostStore(offline(made))).toMatchObject({ movedItemCount: 4 });
+  expect(await ruleIds(made)).toEqual([ruleId]);
+});
+
+it.each(["no remote", "an empty remote"])(
+  "gives a repository without a commit and with %s an empty store",
+  async (kind) => {
+    const made = await fixture();
+    git(made.checkout, "update-ref", "-d", "refs/heads/main");
+    git(made.checkout, "rm", "-r", "--quiet", "--cached", ".");
+    for (const path of ["docs", ".lervo/knowledge/document-normalizations"])
+      await rm(join(made.checkout, path), { recursive: true });
+    await rm(join(made.checkout, ".lervo/knowledge/source-lineage"), { recursive: true });
+    await rm(join(made.checkout, ".lervo/knowledge/history-acceptance.json"));
+    if (kind === "no remote") git(made.checkout, "remote", "remove", "origin");
+    else {
+      git(made.remote, "update-ref", "-d", "refs/heads/main");
+      git(made.checkout, "update-ref", "-d", "refs/remotes/origin/main");
+    }
+    expect(await moveKnowledgeToHostStore(offline(made))).toMatchObject({ movedItemCount: 0 });
+    expect(authority(made)).toBe("store");
+  },
+);
+
+const checkoutOnly: [string, (made: Fixture) => Promise<string>][] = [
+  [
+    "a new rule nobody committed",
+    async ({ checkout }) => {
+      await write(checkout, extraPath, ruleText.replaceAll(ruleId, extra));
+      return extraPath;
+    },
+  ],
+  [
+    "a rule edited but not committed",
+    async ({ checkout }) => {
+      await writeFile(join(checkout, rulePath), ruleText.replace("two", "three"));
+      return rulePath;
+    },
+  ],
+  [
+    "a rule deleted but not committed",
+    async ({ checkout }) => {
+      await rm(join(checkout, rulePath));
+      return rulePath;
+    },
+  ],
+  [
+    "a rule committed only on the checked-out branch",
+    async ({ checkout }) => {
+      git(checkout, "checkout", "--quiet", "-b", "topic");
+      await write(checkout, extraPath, ruleText.replaceAll(ruleId, extra));
+      git(checkout, "add", "-A");
+      git(checkout, "commit", "--quiet", "-m", "docs: a rule on a topic branch");
+      return extraPath;
+    },
+  ],
+];
+
+it.each(checkoutOnly)("moves nothing while the checkout holds %s", async (_name, change) => {
+  const made = await fixture();
+  const path = await change(made);
+  await expect(moveKnowledgeToHostStore(offline(made))).rejects.toMatchObject({
+    code: "knowledge_store_migration_blocked",
+    blockers: [{ code: "knowledge_store_migration_checkout_differs", path }],
+  });
+  expect(authority(made)).toBe("repository");
+});
+
+it("never moves by itself what the owner restored or another host's store holds", async () => {
+  const made = await fixture();
+  expect(await automaticKnowledgeMoveHold(made.storage, made.checkout)).toBeNull();
+  const { planId } = await moveKnowledgeToHostStore(offline(made));
+  await restoreKnowledgeStoreMigration(offline(made), { planId });
+  expect(authority(made)).toBe("repository");
+  expect(await automaticKnowledgeMoveHold(made.storage, made.checkout)).toBe(
+    "knowledge_store_restored",
+  );
+});
+
+it("leaves a fresh host's empty store to a restore from backup", async () => {
+  const made = await fixture();
+  await write(
+    made.checkout,
+    ".lervo/knowledge/policy.yaml",
+    `${git(made.checkout, "show", "HEAD:.lervo/knowledge/policy.yaml")}knowledge:\n  authority: store\n`,
+  );
+  expect(await automaticKnowledgeMoveHold(made.storage, made.checkout)).toBe(
+    "knowledge_store_empty_host",
+  );
+});
+
+it("asks the forge about a restore whose cleanup may exist", async () => {
+  const made = await fixture();
+  const { planId } = await applyKnowledgeStoreMigration(made.context);
+  await expect(restoreKnowledgeStoreMigration(offline(made), { planId })).rejects.toThrow(
+    "pullRequest",
+  );
+  expect(authority(made)).toBe("store");
+});

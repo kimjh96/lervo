@@ -156,6 +156,11 @@ export function repositoryPolicyKnowledgeAuthority(policy: unknown): RepositoryK
   return authority === "store" ? "store" : "repository";
 }
 
+/** The `knowledge.authority` a policy file's text names, such as one read from a branch. */
+export function policyTextKnowledgeAuthority(policyText: string): RepositoryKnowledgeAuthority {
+  return repositoryPolicyKnowledgeAuthority(parse(policyText));
+}
+
 /**
  * The policy text with `knowledge.authority` set, changing only that line or adding the section,
  * so every other byte the owner wrote stays as it is.
@@ -184,7 +189,7 @@ export function withPolicyKnowledgeAuthority(
 
 /** The policy text naming `repository` authority where it names `store`; otherwise unchanged. */
 export function withoutPolicyStoreAuthority(policyText: string): string {
-  return repositoryPolicyKnowledgeAuthority(parse(policyText)) === "store"
+  return policyTextKnowledgeAuthority(policyText) === "store"
     ? withPolicyKnowledgeAuthority(policyText, "repository")
     : policyText;
 }

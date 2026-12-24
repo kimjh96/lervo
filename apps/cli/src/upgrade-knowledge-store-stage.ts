@@ -7,7 +7,7 @@ import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   applyKnowledgeStoreMigration,
   ghKnowledgeStoreMigrationForge,
-  knowledgeLocalCleanupPending,
+  knowledgeCleanupPending,
   knowledgeStoreMigrationGate,
   knowledgeStoreMigrationStatus,
   planKnowledgeStoreMigration,
@@ -132,7 +132,7 @@ export async function inspectKnowledgeStoreStage(
         return movedStage(
           status,
           requested,
-          await knowledgeLocalCleanupPending(context.storage, context.repositoryRoot),
+          await knowledgeCleanupPending(context.storage, context.repositoryRoot),
         );
       const idle = { requested, authority: "repository" as const, planId: null, blockers: [] };
       if (!requested)

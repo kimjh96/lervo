@@ -12,8 +12,8 @@ import { restoreKnowledgeStoreMigration } from "../src/knowledge-store-migration
 import {
   applyKnowledgeStoreMigration,
   planKnowledgeStoreMigration,
-  verifyKnowledgeStoreMigration,
 } from "../src/knowledge-store-migration.js";
+import { verifyKnowledgeStoreMigration } from "../src/knowledge-store-migration-verify.js";
 import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
 import {
   knowledgeStoreEmptyHost,

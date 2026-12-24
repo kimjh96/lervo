@@ -124,13 +124,21 @@ export {
   applyKnowledgeStoreMigration,
   knowledgeStoreMigrationStatus,
   planKnowledgeStoreMigration,
-  verifyKnowledgeStoreMigration,
   type KnowledgeStoreMigrationApplyResult,
   type KnowledgeStoreMigrationPlanResult,
-  type KnowledgeStoreMigrationVerifyResult,
 } from "./knowledge-store-migration.js";
+export {
+  verifyKnowledgeStoreMigration,
+  type KnowledgeStoreMigrationVerifyResult,
+} from "./knowledge-store-migration-verify.js";
+export {
+  automaticKnowledgeMoveHold,
+  moveKnowledgeToHostStore,
+  type AutomaticKnowledgeMoveHold,
+  type KnowledgeHostMoveResult,
+} from "./knowledge-store-host-move.js";
 export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
-export { knowledgeLocalCleanupPending } from "./knowledge-store-migration-cleanup-local.js";
+export { knowledgeCleanupPending } from "./knowledge-store-cleanup-pending.js";
 export {
   checkKnowledgeStoreMigrationBackup,
   knowledgeStoreBackupWhole,

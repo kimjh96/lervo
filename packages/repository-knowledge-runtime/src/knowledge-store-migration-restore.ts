@@ -15,7 +15,6 @@ import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-c
 import { retireKnowledgeStoreView } from "./knowledge-store-view-convergence.js";
 import {
   knowledgeCleanupBranch,
-  knowledgeRestoreBranch,
   reopenImportedPublicationPullRequests,
 } from "./knowledge-store-migration-cleanup-pull.js";
 import {
@@ -36,6 +35,7 @@ import {
   knowledgeChangedSinceApply,
   type KnowledgeRestoreNotCarried,
 } from "./knowledge-store-migration-restore-carry.js";
+import { knowledgeRestorePullRequests } from "./knowledge-store-migration-restore-forge.js";
 import { backedUpFiles, restoreMissingFiles } from "./knowledge-store-migration-restore-files.js";
 import {
   advanceKnowledgeRestorePullRequests,
@@ -215,15 +215,19 @@ async function restoreOnce(
     });
   }
   const cleanupBranch = knowledgeCleanupBranch(options.planId, cycle);
-  const cleanup = await context.forge.pullRequest(cleanupBranch);
   // Once a restore pull request is open or merged, its branch or the base may hold what the store
   // has since taken back, so only the pull requests' comparison can say the restore is done.
-  const restorePull = await context.forge.pullRequest(
-    knowledgeRestoreBranch(options.planId, cycle),
-  );
+  const {
+    cleanup,
+    restore: restorePull,
+    forgeAnswered,
+  } = await knowledgeRestorePullRequests(context, plan, cycle);
   const restoreUnderway = restorePull?.state === "open" || restorePull?.state === "merged";
   if (cleanup?.state !== "merged" && !restoreUnderway && !carriesAnything(carry)) {
-    if ((await closeCleanup(context.forge, cleanupBranch, plan.planId)) === "cleanup_merged")
+    if (
+      forgeAnswered &&
+      (await closeCleanup(context.forge, cleanupBranch, plan.planId)) === "cleanup_merged"
+    )
       return "cleanup_merged";
     return finish(
       await restoreMissingFiles(context.repositoryRoot, await backedUpFiles(context, plan)),
