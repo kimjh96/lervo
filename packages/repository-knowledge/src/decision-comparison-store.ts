@@ -25,6 +25,7 @@ import { integer, optionalText, text, type Row } from "./relation-web-store-rows
 // quoted statements and the reason of each pair, never a whole record. Hooks write requests while
 // the worker writes answers, so every change is one statement or one transaction.
 
+export { DecisionComparisonRestartError } from "./decision-comparison-database.js";
 export type {
   DecisionComparison,
   DecisionComparisonRequest,
@@ -52,7 +53,8 @@ export class DecisionComparisonStore {
   /**
    * Runs one statement. One that finds the file damaged still fails, because an empty new store
    * would read as "nothing differs"; the file is started again for the next store opened, and this
-   * one takes no more statements, which would reach the replaced file and be lost.
+   * one takes no more statements, which would reach the replaced file and be lost. A file that
+   * could not be started again fails with that reason, and the next store that meets it tries again.
    */
   private statement<Result>(use: () => Result): Result {
     try {
@@ -60,11 +62,7 @@ export class DecisionComparisonStore {
     } catch (error) {
       if (this.open && isSqliteUnusableFile(error)) {
         this.close();
-        try {
-          this.restart();
-        } catch {
-          // The damaged file stays, so the next store that meets the damage tries again.
-        }
+        this.restart();
       }
       throw error;
     }

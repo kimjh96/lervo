@@ -333,9 +333,18 @@ describe("after the store was started again (ADR-0930)", () => {
     };
     database.close();
     await writeFile(path, (await readFile(path)).fill(0x5a, pageSize));
+    // A directory in the lock's place stops the restart; the push names what stopped it.
+    const lock = `${path}.restart-lock`;
+    await rm(lock, { force: true });
+    await mkdir(lock);
+    const stopped = await before(root, "git push origin limit");
+    expect(stopped).toContain("[decision_comparison_unreadable]");
+    expect(stopped).toMatch(/\[decision_comparison_restart_failed\]: EISDIR/u);
+    await rm(lock, { recursive: true });
     const met = await before(root, "git push origin limit");
     expect(met).toContain("[decision_comparison_unreadable]");
     expect(met).not.toContain(RESTARTED);
+    expect(met).not.toContain("decision_comparison_restart_failed");
     const next = await before(root, "git push origin limit");
     expect(next).toContain(WAITING);
     expect(next).toContain(RESTARTED);

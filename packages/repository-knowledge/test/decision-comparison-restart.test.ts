@@ -187,3 +187,22 @@ it("keeps the file another process started when a second one meets the old damag
   expect(last.restartedAt()).toBe(FIRST.toISOString());
   expect(last.requests().map(({ path }) => path)).toEqual(["docs/kept.md"]);
 });
+
+it("says why a damaged file could not be started again, and the next store starts it", async () => {
+  const { root, path } = await damagedStore(pageOf("request"));
+  const damaged = await readFile(path);
+  const store = openDecisionComparisonStore(root, "existing", { now: FIRST })!;
+  effects.stopAfter = effects.done.length + 1;
+  expect(thrownBy(() => store.requests())).toMatchObject({
+    code: "decision_comparison_restart_failed",
+    reason: "stopped",
+    message: expect.stringContaining("damaged") as string,
+  });
+  effects.stopAfter = Infinity;
+  expect(await readFile(path)).toEqual(damaged);
+  const met = openDecisionComparisonStore(root, "existing", { now: NEXT })!;
+  expect(thrownBy(() => met.requests())).toEqual(corrupt);
+  const next = openDecisionComparisonStore(root, "existing", { now: NEXT })!;
+  onTestFinished(() => next.close());
+  expect(next.restartedAt()).toBe(NEXT.toISOString());
+});
