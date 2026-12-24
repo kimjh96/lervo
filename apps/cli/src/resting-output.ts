@@ -34,7 +34,7 @@ export interface PlaceOutput {
 export interface PlaceLook {
   /** The last sign of use: what Git or a tool last wrote in the place. */
   readonly usedAt: number;
-  /** The directories a tool marked as its own, or a tag covers (ADR-0925), unmeasured. */
+  /** The directories a tool marked as its own, or tags cover (ADR-0926), unmeasured. */
   readonly marked: readonly Omit<PlaceOutput, "bytes">[];
 }
 

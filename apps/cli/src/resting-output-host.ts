@@ -99,7 +99,7 @@ async function writtenAt(directory: string): Promise<number> {
 
 /**
  * The last sign of use of one worktree, and its output: each directory a tool marked, or that holds
- * only what a tag covered at the same path in this repository.
+ * only what tags covered at the same path in this repository.
  */
 async function lookAt(worktree: string): Promise<PlaceLook> {
   const git = await gitDirectory(worktree);
