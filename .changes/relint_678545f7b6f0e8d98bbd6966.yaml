@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_678545f7b6f0e8d98bbd6966"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Look again an hour after a pass over resting build output failed, instead of waiting for the next session to end."
