@@ -9,13 +9,18 @@ const hit = (path: string) =>
 const order = (
   ranked: readonly string[],
   canon: Partial<TaskCanon>,
-  options: { unranked?: readonly string[]; limit?: number } = {},
+  options: {
+    unranked?: readonly string[];
+    limit?: number;
+    requested?: readonly string[];
+  } = {},
 ) =>
   rankWithTaskCanon(
     ranked.map(hit),
     { named: [], nearby: [], ...canon },
     (path) => (options.unranked?.includes(path) ? hit(path) : undefined),
     options.limit ?? 20,
+    options.requested,
   ).map((item) => item.path);
 
 const index = (entries: Record<string, string[]>): GoverningIndex => {
@@ -128,4 +133,17 @@ it("leaves out a nearby document the query may not return, and lists each docume
 
 it("keeps the ranked list unchanged without canon", () => {
   expect(order(["b.md", "a.md"], {})).toEqual(["b.md", "a.md"]);
+});
+
+it("puts every document the request names first, and canon fills the first five with them", () => {
+  const named = ["g1.md", "g2.md", "r2.md"].map((path) => ({ path, weight: 1 }));
+  const requested = ["r1.md", "r2.md", "r3.md", "r4.md"];
+  const unranked = [...requested, "g1.md", "g2.md"];
+  expect(order(["a.md", "g2.md"], { named }, { unranked, requested })).toEqual([
+    ...requested,
+    "g2.md",
+    "a.md",
+  ]);
+  const six = ["r1.md", "r2.md", "r3.md", "r4.md", "r5.md", "r6.md"];
+  expect(order(["a.md"], { named }, { unranked: six, requested: six })).toEqual([...six, "a.md"]);
 });

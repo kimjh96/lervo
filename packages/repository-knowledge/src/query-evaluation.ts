@@ -1,4 +1,5 @@
 import { queryTargetsHistory } from "./historical-documents.js";
+import { documentsNamedIn } from "./named-documents.js";
 import { rankWithTaskCanon, type TaskCanon } from "./task-canon.js";
 import type {
   KnowledgeQueryHit,
@@ -95,6 +96,11 @@ export interface KnowledgeQueryInput {
   limit?: number;
   /** The canonical documents that name the task's target paths (ADR-0556, ADR-0903). */
   canon?: TaskCanon;
+  /**
+   * The request as it was written, before `query` was cut to the search bounds. The documents it
+   * names come first, however long it is (ADR-0929).
+   */
+  request?: string;
 }
 
 /** How deep the search ranks when canon joins it, so a shorter page is ordered the same way. */
@@ -108,7 +114,14 @@ export function evaluateKnowledgeQuery(
   const rankedHits: KnowledgeQueryHit[] = [];
   const leftOut = new Set(data.ranker?.leftOut);
   const canon = input.canon ?? NO_CANON;
-  const joinsCanon = canon.named.length + canon.nearby.length > 0;
+  const requested =
+    input.request === undefined
+      ? []
+      : documentsNamedIn(
+          input.request,
+          data.entries.map((entry) => entry.hit.path),
+        );
+  const joinsCanon = requested.length + canon.named.length + canon.nearby.length > 0;
   const rankedLimit = Math.max(input.limit ?? 20, joinsCanon ? CANON_RANKED_DEPTH : 0);
   const queryTerms = terms(input.query);
   // Historical documents are excluded from default retrieval and labelled when history is asked.
@@ -202,6 +215,6 @@ export function evaluateKnowledgeQuery(
         }),
     sourceSnapshotId: data.sourceSnapshotId,
     impactReportId: data.impactReportId,
-    hits: rankWithTaskCanon(selectedHits, canon, unrankedHit, input.limit ?? 20),
+    hits: rankWithTaskCanon(selectedHits, canon, unrankedHit, input.limit ?? 20, requested),
   };
 }

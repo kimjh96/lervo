@@ -13,6 +13,7 @@ import {
 import { inspectOperatingAttention } from "./operating-attention-inspection.js";
 import { readHealthEventHistoryIncrementally } from "./repository-health-events.js";
 import { recordUnshownStops, unshownEndedStops } from "./knowledge-stop-unshown-attention.js";
+import { observeHealthFreshnessSource } from "./repository-health-freshness-source.js";
 import { healthLayoutPlan } from "./repository-health-layout.js";
 import { projectLearnedNotice } from "./learned-notice-projection.js";
 import { refreshLinkWeb } from "./link-web-projection.js";
@@ -37,7 +38,6 @@ import {
   publishRepositoryHealth,
 } from "./repository-health-publication.js";
 import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
-import { observeRepositoryHead } from "./workstream-repository-head.js";
 import { unknownRepositoryHealth } from "./repository-health-reader.js";
 
 async function state<T>(root: string, path: string): Promise<T | null> {
@@ -87,8 +87,8 @@ export async function prefetchRepositoryHealth(
   const storage = await openReadOnlyProjectStorage(root);
   let failure: Error | null = null;
   try {
+    const freshnessSource = await observeHealthFreshnessSource(root, now);
     const [
-      head,
       resident,
       maintenance,
       continuity,
@@ -104,7 +104,6 @@ export async function prefetchRepositoryHealth(
       nodeHealth,
       lifecycle,
     ] = await Promise.all([
-      observeRepositoryHead(root, now),
       inspectKnowledgeResidentHealth(root, now).catch(() => null),
       // The last cycle's record alone expires while the resident waits for other repositories.
       reobserveConvergence(storage, movedAt, now).catch(() => null),
@@ -120,9 +119,9 @@ export async function prefetchRepositoryHealth(
               },
         )
         .catch(() => null),
-      readRecordedDocumentStalenessReport(root).catch(() => null),
+      readRecordedDocumentStalenessReport(freshnessSource.root).catch(() => null),
       state<NonNullable<HealthProjectionSources["freshnessCycle"]>>(
-        root,
+        freshnessSource.root,
         ".lervo/state/knowledge/freshness-cycle.json",
       ),
       state<{ lastCycleAt: string | null }>(
@@ -141,7 +140,7 @@ export async function prefetchRepositoryHealth(
         ".lervo/state/node-runtime-health.json",
       ),
       // ADR-0562: health reads the recorded shadow lifecycle and never evaluates it.
-      readRecordedDocumentLifecycleSummary(root).catch(() => null),
+      readRecordedDocumentLifecycleSummary(freshnessSource.root).catch(() => null),
     ]);
     let history: HealthProjectionSources["history"] = null;
     try {
@@ -152,7 +151,8 @@ export async function prefetchRepositoryHealth(
     const projection = projectRepositoryHealth({
       now,
       repositoryRevision: snapshot.revision,
-      headRevision: head?.commit ?? null,
+      freshnessSource,
+      headRevision: freshnessSource.head,
       resident,
       maintenance,
       continuity,
