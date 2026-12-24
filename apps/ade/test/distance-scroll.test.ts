@@ -39,10 +39,12 @@ function scrolledList(told: number, at = told) {
   } as unknown as List;
   const scroll = distanceScroll();
   const heard: number[] = [];
-  const stop = scroll.observeElementOffset(list, (offset) => {
-    list.scrollOffset = offset;
-    heard.push(offset);
-  });
+  const observe = () =>
+    scroll.observeElementOffset(list, (offset) => {
+      list.scrollOffset = offset;
+      heard.push(offset);
+    });
+  let stop = observe();
   return {
     /** As the list writes a row's change of height: from the place it keeps, which it then moves. */
     adjust: (by: number) => {
@@ -55,9 +57,16 @@ function scrolledList(told: number, at = told) {
       element.scrollTop = offset;
       element.dispatchEvent(new Event("scroll"));
     },
-    shorten: (end: number) => (element.scrollHeight = end + VIEW),
+    endAt: (end: number) => (element.scrollHeight = end + VIEW),
     /** The browser holds the element at its end, short of what was written. */
     holdAt: (end: number) => (place = end),
+    /** The list lets go of the element and takes it again, knowing where it stands by then. */
+    attachAgain: () => {
+      stop?.();
+      element.scrollTop = place;
+      list.scrollOffset = place;
+      stop = observe();
+    },
     place: () => place,
     heard,
     stop: () => stop?.(),
@@ -117,7 +126,7 @@ it("writes a third time from where the writes before it end", () => {
 it("takes the end of a list that became shorter than the write as told", () => {
   const list = scrolledList(0);
   list.write(166_000);
-  list.shorten(82_262);
+  list.endAt(82_262);
   list.tell(82_262);
   expect(list.heard).toEqual([82_262]);
   list.write(82_000);
@@ -129,7 +138,7 @@ it("takes a place at the end of a write to a part of a pixel as told", () => {
   // The list became shorter, so the place from before the write counts as the end too.
   const list = scrolledList(100_000);
   list.write(79_999.6);
-  list.shorten(80_000);
+  list.endAt(80_000);
   list.tell(80_000);
   expect(list.heard).toEqual([80_000]);
   list.stop();
@@ -138,7 +147,7 @@ it("takes a place at the end of a write to a part of a pixel as told", () => {
 /** The view grew at the end: the browser holds it at 43,473, and a wheel has taken it up 34. */
 function grownAtTheEnd() {
   const list = scrolledList(43_600, 43_439);
-  list.shorten(43_473);
+  list.endAt(43_473);
   return list;
 }
 
@@ -165,9 +174,36 @@ it("takes what was told past the end off every write of the place the list keeps
   list.stop();
 });
 
+it("takes off what the place told was past the end, though the list grew before the next write", () => {
+  const list = grownAtTheEnd();
+  list.adjust(-200);
+  list.endAt(43_523);
+  list.adjust(-10);
+  expect(list.place()).toBe(43_229);
+  list.stop();
+});
+
+it("takes nothing more off once a new place is told", () => {
+  const list = grownAtTheEnd();
+  list.adjust(-200);
+  list.tell(43_239);
+  list.adjust(-10);
+  expect(list.place()).toBe(43_229);
+  list.stop();
+});
+
+it("takes nothing more off once the list is attached again", () => {
+  const list = grownAtTheEnd();
+  list.adjust(-200);
+  list.attachAgain();
+  list.adjust(-10);
+  expect(list.place()).toBe(43_229);
+  list.stop();
+});
+
 it("keeps a row's growth the element is not tall enough for yet", () => {
   const list = scrolledList(14_810);
-  list.shorten(14_810);
+  list.endAt(14_810);
   list.adjust(40);
   list.holdAt(14_810);
   list.adjust(-15);
