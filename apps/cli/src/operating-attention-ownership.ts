@@ -123,6 +123,7 @@ export function attributeOperatingAttention(
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));
       break;
     case "git_index_lock_stale":
+    case "knowledge_save_kept":
     case "agent_memory_unattributed":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":

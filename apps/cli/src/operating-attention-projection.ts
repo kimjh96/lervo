@@ -38,6 +38,7 @@ import {
 import { heldEffectAttentionItems, type HeldEffect } from "./held-effect-debt.js";
 import { knowledgeProposalAttentionItems } from "./knowledge-proposal-attention.js";
 import { gitIndexLockAttentionItems } from "./git-index-lock-attention.js";
+import { keptSaveAttentionItems, type KeptSaves } from "./kept-save-attention.js";
 import { agentMemoryStepAttentionItems } from "./agent-memory-step-attention.js";
 import { knowledgeObserverAttentionItems } from "./knowledge-observer-attention.js";
 import { turnSettlementAttentionItems } from "./turn-settlement-attention.js";
@@ -172,6 +173,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   knowledgeProposals?: Parameters<typeof knowledgeProposalAttentionItems>[0];
   /** A Git index lock no Git command holds; every Lervo commit fails until the owner removes it. */
   staleGitIndexLock?: StaleGitIndexLock | null;
+  /** Older saves Lervo kept beside a newer one; null when unreadable. */
+  keptSaves?: KeptSaves | null;
   /** Hosted workspaces whose worktree path holds what the repository does not list. */
   foreignWorktrees?: readonly ForeignWorktree[] | null;
   /** ADR-0687: Git hook paths where Lervo installed nothing, leaving the user's arrangement. */
@@ -257,6 +260,7 @@ export function createOperatingAttentionReport(
         ...heldEffectAttentionItems(input.heldEffects ?? []),
         ...knowledgeProposalAttentionItems(input.knowledgeProposals),
         ...gitIndexLockAttentionItems(input.staleGitIndexLock),
+        ...keptSaveAttentionItems(input.keptSaves),
         ...foreignWorktreeAttentionItems(input.foreignWorktrees),
         ...skippedGitHookAttentionItems(input.skippedGitHooks),
         ...structuralConceptAttentionItems(input.structuralConceptsNearBound),

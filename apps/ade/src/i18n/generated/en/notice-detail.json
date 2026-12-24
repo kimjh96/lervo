@@ -195,6 +195,44 @@
       "value": ")."
     }
   ],
+  "connection.notice.attention.knowledge_save_kept.detail": [
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "name"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": " was saved twice while Lervo was writing it, and the newer save is in place. Compare it with "
+    },
+    {
+      "type": 8,
+      "value": "mono",
+      "children": [
+        {
+          "type": 1,
+          "value": "path"
+        }
+      ]
+    },
+    {
+      "type": 0,
+      "value": ", keep what you need, then delete the older file ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
   "connection.notice.attention.launch_records_set_aside.detail": [
     {
       "type": 0,

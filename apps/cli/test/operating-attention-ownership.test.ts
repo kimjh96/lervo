@@ -209,6 +209,15 @@ describe("attention authority at consequential effects", () => {
       ageSeconds: 3600,
       since: healthNow.toISOString(),
     },
+    knowledge_save_kept: {
+      ...base,
+      kind: "knowledge_save_kept",
+      state: "action_required",
+      itemId: "knowledge_save_kept:.lervo/state/knowledge/kept-save-abc123/docs/guide.md",
+      path: ".lervo/state/knowledge/kept-save-abc123/docs/guide.md",
+      savedPath: "docs/guide.md",
+      since: healthNow.toISOString(),
+    },
     work_records_unmoved: {
       ...base,
       kind: "work_records_unmoved",
@@ -752,6 +761,8 @@ describe("attention authority at consequential effects", () => {
     ["held_effect", "capability installer", false],
     // Lervo never deletes a lock in the owner's repository, so removing it is the owner's step.
     ["git_index_lock_stale", "owner", true],
+    // Only the person knows which of their two texts they need.
+    ["knowledge_save_kept", "owner", true],
     // Each start of the core moves what has not moved yet.
     ["work_records_unmoved", "room resident", false],
     // No agent is known, so only the owner can look at the launch records.
