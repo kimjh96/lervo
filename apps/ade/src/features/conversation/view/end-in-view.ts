@@ -109,9 +109,16 @@ export function useEndInView(input: {
       if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
       onAtEnd(rests(element));
     };
+    const turned = ({ deltaY }: WheelEvent) => {
+      if (deltaY < 0) reader.turnedUp();
+    };
     onAtEnd(rests(element));
+    element.addEventListener("wheel", turned, { passive: true });
     element.addEventListener("scroll", scrolled, { passive: true });
-    return () => element.removeEventListener("scroll", scrolled);
+    return () => {
+      element.removeEventListener("wheel", turned);
+      element.removeEventListener("scroll", scrolled);
+    };
   }, [scroller, virtualizer, reader, rests, onAtEnd, settled]);
   useEffect(() => {
     const element = scroller.current;

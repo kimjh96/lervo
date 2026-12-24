@@ -52,6 +52,7 @@ describe("readersScroll", () => {
       element,
       write: (distance: number) => write(distance, {}, list as Parameters<Write>[2]),
       hear: () => reader.heard(element as HTMLElement),
+      turnUp: () => reader.turnedUp(),
       wentUp: () => reader.wentUp(element as HTMLElement),
       place: () => reader.placeOf(element as HTMLElement),
       /** The list grows by `by` px and is written to its new end. */
@@ -151,6 +152,23 @@ describe("readersScroll", () => {
     expect(wentUp()).toBe(false);
     nextFrame();
     expect(wentUp()).toBe(true);
+  });
+
+  it("takes a place the view was moved from as the reader's once the wheel turned up", () => {
+    const { element, follow, turnUp, wentUp, place } = atEnd();
+    follow(34);
+    turnUp();
+    element.scrollTop = END;
+    expect(wentUp()).toBe(true);
+    expect(place()).toBe(END);
+  });
+
+  it("reads past the places of the list's moves after the wheel turned up", () => {
+    const { element, follow, turnUp, wentUp } = atEnd();
+    turnUp();
+    follow(34);
+    element.scrollTop = END;
+    expect(wentUp()).toBe(false);
   });
 
   it("counts those frames again from a scroll that still tells the old place", () => {

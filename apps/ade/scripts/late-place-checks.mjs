@@ -2,7 +2,7 @@
 // which can tell once more the place the list just moved the view from. Playwright's WebKit does not
 // scroll so, so these checks tell the page that place themselves, a frame after each of the list's
 // writes. Taken for a reader's scroll up, it ended the following for good (pli_e70f1bdd).
-/* global document, Element, requestAnimationFrame -- handed to the page */
+/* global document, Element, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
 /** How far above its end the view may stand and still follow it, as `END_PX` of the list. */
@@ -79,9 +79,54 @@ const changeWhileToldLate = (page, change, up) =>
     [change, up],
   );
 
+/**
+ * Turns the wheel up by exactly as much as a growing reply just moved the view, then lets the reply
+ * grow again. Answers how far that growth moved the view the reader had scrolled.
+ */
+const wheelUpToWhereItWas = (page) =>
+  page.evaluate(async () => {
+    const log = document.querySelector('[role="log"]');
+    const { arrive, grow } = globalThis.__mainArea;
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const frames = async (count) => {
+      for (let passed = 0; passed < count; passed += 1) await frame();
+    };
+    const REPLY = 50_000;
+    /** Grows the reply, and waits for the frame that shows it. */
+    const growAndShow = async () => {
+      const length = log.scrollHeight;
+      grow(REPLY);
+      for (let waited = 0; waited < 60 && log.scrollHeight === length; waited += 1) await frame();
+    };
+    arrive("growing", REPLY);
+    await frames(30);
+    const before = log.scrollTop;
+    await growAndShow();
+    // The list ends its own scroll once its end has held still for two frames.
+    await frames(2);
+    const moved = log.scrollTop - before;
+    log.dispatchEvent(new WheelEvent("wheel", { deltaY: -moved, bubbles: true }));
+    log.scrollTop = before;
+    // The scroll is heard before the next frame's callbacks.
+    await frame();
+    const length = log.scrollHeight;
+    await growAndShow();
+    await frames(10);
+    return { moved, grew: log.scrollHeight - length, took: log.scrollTop - before };
+  });
+
 /** Each check by its name; `open` shows a conversation at rest at its end. */
-export const latePlaceChecks = (theme, open) =>
-  Object.entries(CHANGES).flatMap(([what, change]) => [
+export const latePlaceChecks = (theme, open) => [
+  [
+    `a wheel up by as much as the list just moved leaves the live end, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const { moved, grew, took } = await wheelUpToWhereItWas(page);
+      assert.ok(moved > END_PX && grew > 0, `${theme}: the reply moved ${moved} px, grew ${grew}`);
+      assert.equal(took, 0, `${theme}: the reply took the reader ${took} px down`);
+    },
+  ],
+  ...Object.entries(CHANGES).flatMap(([what, change]) => [
     [
       `the view keeps its live end under ${what} while the page tells old places, in ${theme}`,
       async (page) => {
@@ -105,4 +150,5 @@ export const latePlaceChecks = (theme, open) =>
         );
       },
     ],
-  ]);
+  ]),
+];
