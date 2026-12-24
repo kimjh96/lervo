@@ -1,6 +1,8 @@
 // What branch a `git push` or a detached switch names (Lervo ADE coordination, "Branch claims"):
 // the adapter's words resolved with Git plumbing in the statement's directory, never by running
 // the push itself or reaching a remote.
+import { readdir } from "node:fs/promises";
+
 import type { HostedBranchTarget } from "@lervo/adapter-contract";
 
 import { commitAt, headAtPush, namesHead, type Git, type PushHead } from "./branch-claim-head.js";
@@ -122,14 +124,23 @@ function branch(
   };
 }
 
+/**
+ * Whether an earlier statement may still make the repository a push in `directory` runs in: none
+ * is there, or the directory is empty. Git makes a worktree or clone only in a new or empty
+ * directory, and until then an empty one inside a worktree answers with the outer repository.
+ */
+async function repositoryMayBeMade(git: Git, directory: string): Promise<boolean> {
+  if ((await git(["rev-parse", "--git-dir"])) === null) return true;
+  return (await readdir(directory).catch(() => [])).length === 0;
+}
+
 /** A push's branch: its destination, or its source's own name when it names none. */
 async function resolvePush(
   target: HostedBranchTarget,
   signal: AbortSignal | undefined,
 ): Promise<BranchResolution> {
   const git = gitIn(target.directory, signal);
-  // No repository there now: an earlier statement may make the folder, so nothing here is known.
-  if ((await git(["rev-parse", "--git-dir"])) === null)
+  if (await repositoryMayBeMade(git, target.directory))
     return { kind: "unresolved", operand: target.operand };
   const headNow = () => headAtPush((directory) => gitIn(directory, signal), target);
   if (target.source === null && target.destination === null)
@@ -149,10 +160,15 @@ async function resolvePush(
     const name = branchName(target.destination);
     return name === null ? NONE : branch(target, remote, name, sourceCommit);
   }
-  if (sourceCommit === null) return NONE;
   if (head !== null && (target.source === "HEAD" || target.source === "@")) {
     if (head.branch === undefined) return { kind: "unresolved", operand: target.operand };
     return head.branch === null ? NONE : branch(target, remote, head.branch, sourceCommit);
+  }
+  if (sourceCommit === null) {
+    // Git finds no such source yet: an earlier statement may make the branch of that name. Where
+    // it makes a tag, or nothing and Git refuses the push, the claim costs nothing.
+    const name = branchName(target.source);
+    return name === null ? NONE : branch(target, remote, name, null);
   }
   const full = await git(["rev-parse", "--symbolic-full-name", target.source]);
   if (full === null || !full.startsWith(HEADS)) return NONE;

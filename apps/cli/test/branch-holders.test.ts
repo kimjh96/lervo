@@ -270,10 +270,9 @@ describe("resolveBranchTarget", () => {
     expect(await resolved(target(clone, { remote: null }))).toBe("origin/topic");
   });
 
-  it("claims nothing for a tag, a missing source's own name, or a push Git would refuse", async () => {
+  it("claims nothing for a tag or a push Git would refuse", async () => {
     await git(a, "tag", "v1");
     expect(await resolved(target(a, { source: "v1" }))).toBe("none");
-    expect(await resolved(target(a, { source: "no-such-ref" }))).toBe("none");
     await git(c, "switch", "-q", "--detach");
     try {
       expect(await resolved(target(c, { remote: null }))).toBe("none");
@@ -282,15 +281,23 @@ describe("resolveBranchTarget", () => {
     }
   });
 
+  it("claims the own name of a source an earlier statement may make", async () => {
+    for (const source of ["no-such-ref", "refs/heads/no-such-ref"])
+      expect(await resolved(target(a, { source })), source).toBe("origin/no-such-ref");
+    expect(await resolved(target(a, { source: "refs/tags/no-such-tag" }))).toBe("none");
+  });
+
   it("claims the destination of a source an earlier statement may make", async () => {
     const value = target(a, { source: "no-such-ref", destination: "lervo/x" });
     expect(await resolved(value)).toBe("origin/lervo/x");
   });
 
-  it("cannot tell what a push from a folder with no repository writes", async () => {
+  it("cannot tell what a push writes from a folder that may still become a repository", async () => {
     const empty = resolve(root, "empty");
-    await mkdir(empty);
-    for (const directory of [empty, resolve(root, "not-made-yet")])
+    // Git answers here with the outer worktree until a worktree or clone is made in it.
+    const inside = resolve(a, "empty-inside");
+    await Promise.all([mkdir(empty), mkdir(inside)]);
+    for (const directory of [empty, inside, resolve(root, "not-made-yet")])
       for (const fields of [
         { remote: null },
         { source: "HEAD", destination: "lervo/a" },

@@ -298,6 +298,25 @@ describe("a push after a switch in the same command", () => {
     await git(app.first.worktree, "branch", "-q", `--set-upstream-to=origin/${logFormat}`);
   });
 
+  it("refuses a push by name of a held branch the same command makes", async () => {
+    for (const command of [
+      `git checkout -b ${theirs} origin/${theirs} && git push origin ${theirs}`,
+      `git switch -c ${theirs} origin/${theirs} && git push -u origin ${theirs}`,
+      `git checkout ${theirs} && git push origin ${theirs}`,
+      `git branch ${theirs} origin/${theirs} && git push origin ${theirs}`,
+      `git fetch origin ${theirs}:${theirs} && git push origin ${theirs}`,
+    ])
+      expect(denial(await bash(app.second, command)), command).toContain(theirs);
+  });
+
+  it("allows a push by name of a new branch or tag the same command makes", async () => {
+    for (const command of [
+      "git checkout -b brand-new && git push -u origin brand-new",
+      "git tag v9 && git push origin v9",
+    ])
+      expect(denial(await bash(app.second, command)), command).toBeNull();
+  });
+
   it("refuses it when another conversation holds the branch it moved to", async () => {
     for (const command of [
       `git checkout ${theirs} && git push`,
