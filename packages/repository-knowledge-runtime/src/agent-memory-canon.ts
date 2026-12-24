@@ -22,6 +22,7 @@ import {
   type StoredAgentMemory,
 } from "./agent-memory-store.js";
 import {
+  agentMemoryCanonHeld,
   agentMemoryCanonKey,
   agentMemoryCanonMissing,
   agentMemoryCanonRuleKey,
@@ -152,7 +153,7 @@ async function settle(
   ruleIds: string[] | null,
 ): Promise<void> {
   const { state, result, now } = cycle;
-  const held = (stored.entry.heldAgainstCanon ?? null) !== null;
+  const held = agentMemoryCanonHeld(stored);
   const hold =
     ruleIds === null
       ? null
@@ -196,7 +197,9 @@ async function takeVerdict(
   }
   noteAgentMemoryCanonConsistent(state, item.key, asked);
   delete state.failed[item.key];
-  item.missing = agentMemoryCanonMissing(state, item.key, new Set(rules.keys())) ?? [];
+  const inForce = new Set(rules.keys());
+  const held = agentMemoryCanonHeld(item.stored);
+  item.missing = agentMemoryCanonMissing(state, item.key, held, inForce) ?? [];
   if (item.missing.length > 0) return true;
   if (cycle.whole) await settle(cycle, item, null);
   return false;

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -557,6 +557,102 @@ describe("what the check against canon asks (ADR-0693)", () => {
     expect(
       (await readAgentMemory(storage, agentId)).entries[0]?.entry.heldAgainstCanon ?? null,
     ).toBeNull();
+  });
+
+  const holds = async (storage: ProjectStorage) =>
+    (await readAgentMemory(storage, agentId)).entries.map(
+      (stored) => stored.entry.heldAgainstCanon?.ruleIds ?? null,
+    );
+
+  it("asks again, marked until then, once the rule that held an entry comes back", async () => {
+    const storage = await project();
+    await record(storage, {});
+    judge(() => []);
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    await writeRule(storage, second, "Never merge with a merge commit.");
+    judge(() => [second]);
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    await rm(resolve(storage.paths.repositoryRoot, `docs/instructions/generated/${second}.md`));
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    expect(await holds(storage)).toEqual([null]);
+    await writeRule(storage, second, "Never merge with a merge commit.");
+    answer("deferred");
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    expect([...(await unsettled(storage)).values()]).toEqual(["not_checked_yet"]);
+    judge(() => [second]);
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      held: 1,
+    });
+    expect(await holds(storage)).toEqual([[second]]);
+  });
+
+  it("holds entries again, and keeps what agreed, after a cycle that read no rule", async () => {
+    const storage = await project();
+    for (const name of ["a", "b", "c"]) await record(storage, { subject: `merge/${name}` });
+    judge((name) => (name === "merge/a" ? [] : [ruleId]));
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    const folder = resolve(storage.paths.repositoryRoot, "docs/instructions/generated");
+    await rename(folder, `${folder}.away`);
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    expect(await holds(storage)).toEqual([null, null, null]);
+    await rename(`${folder}.away`, folder);
+    expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
+      held: 2,
+    });
+    // The entry that agreed is not asked about again.
+    expect(governed).toHaveBeenCalledTimes(5);
+    expect([...(await unsettled(storage)).values()]).toEqual([]);
+  });
+
+  it.each(["during", "after"])(
+    "asks again when the agent wrote the same text back %s the check",
+    async (when) => {
+      const storage = await project();
+      await record(storage, {});
+      const rewrite = async () => {
+        await record(storage, { text: "Something else.", recordedAt: "2026-12-01T12:30:00.000Z" });
+        await record(storage, { recordedAt: "2026-12-01T12:31:00.000Z" });
+      };
+      judge(() => [ruleId]);
+      if (when === "during")
+        governed.mockImplementationOnce(async () => {
+          await rewrite();
+          const value = one("contradicts", [ruleId]);
+          return { status: "assessed", provider: "claude", value, usage: null };
+        });
+      await checkAgentMemoryAgainstCanon(context(storage), storage);
+      if (when === "after") await rewrite();
+      expect(await holds(storage)).toEqual([null]);
+      expect([...(await unsettled(storage)).values()]).toEqual(["not_checked_yet"]);
+      await checkAgentMemoryAgainstCanon(context(storage), storage);
+      expect(await holds(storage)).toEqual([[ruleId]]);
+    },
+  );
+
+  it("records only rules in force, once for entries judged against the same ones", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    await record(storage, { subject: "merge/a" });
+    judge(() => []);
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    await writeRule(storage, second, "Name the branch after the work.");
+    await record(storage, { subject: "merge/b" });
+    // Only one of the two is brought up to date before the added rule changes.
+    governed.mockImplementationOnce(async () => ({
+      status: "assessed",
+      provider: "claude",
+      value: one("consistent", []),
+      usage: null,
+    }));
+    governed.mockResolvedValueOnce({ status: "deferred", reason: "knowledge_provider_paused" });
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    expect(Object.keys((await readAgentMemoryCanonState(root)).sets)).toHaveLength(2);
+    await writeRule(storage, second, "Name the branch after its agent.");
+    answer("deferred");
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    const state = await readAgentMemoryCanonState(root);
+    expect(Object.values(state.sets)).toHaveLength(1);
+    expect(state.rules?.keys).toEqual(expect.arrayContaining(Object.values(state.sets)[0]!));
   });
 
   it("asks the newest entry first, and a dormant one last", async () => {

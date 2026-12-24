@@ -18,8 +18,8 @@ const STATE_ROOT = ".lervo/state/knowledge/agent-memory";
 const STATE_FILE = "canon-checks.json";
 const STATE_SCHEMA_VERSION = 3;
 /**
- * The state keeps only the keys of current entries, so it grows with the store's entries, never
- * with history; its own reader allows this much.
+ * The state keeps only the keys of current entries and of rules in force, so it grows with those,
+ * never with history; its own reader allows this much.
  */
 const STATE_BYTES = 4 * 1024 * 1024;
 /** Enough of a digest to name an entry, a rule, or a set of rules within one project's state. */
@@ -45,7 +45,7 @@ export type AgentMemoryCanonUnchecked =
 interface AgentMemoryCanonJudged {
   /** The rules it was judged consistent with, by the ID of their set in `sets`. */
   with: string;
-  /** The rules that decide it differently, by key, once a check said so. */
+  /** The rules that decide it differently, by key. It settles the entry only while it is held. */
   against?: string[];
 }
 
@@ -156,17 +156,32 @@ export function noteAgentMemoryCanonAgainst(
   state.judged[key]!.against = [...ruleKeys];
 }
 
+export const agentMemoryCanonHeld = ({ entry }: Pick<CanonStored, "entry">): boolean =>
+  (entry.heldAgainstCanon ?? null) !== null;
+
 /**
- * The rules in force an entry still has to be judged against. `null` once a rule still in force
- * decides it differently: that settles it whatever the other rules say.
+ * Whether a rule still in force decides the entry differently and the entry is held for it. The
+ * judgment alone settles nothing: a hold can go while the judgment stays, when its rule went and
+ * came back or the agent wrote the same text again, and the entry would then pass as checked.
+ */
+const contradicted = (
+  judged: AgentMemoryCanonJudged | undefined,
+  held: boolean,
+  inForce: ReadonlySet<string>,
+): boolean => held && judged?.against?.some((rule) => inForce.has(rule)) === true;
+
+/**
+ * The rules in force an entry still has to be judged against. `null` while it is held for a rule
+ * still in force: that settles it whatever the other rules say.
  */
 export function agentMemoryCanonMissing(
   state: AgentMemoryCanonState,
   key: string,
+  held: boolean,
   inForce: ReadonlySet<string>,
 ): string[] | null {
   const judged = state.judged[key];
-  if (judged?.against?.some((rule) => inForce.has(rule)) === true) return null;
+  if (contradicted(judged, held, inForce)) return null;
   const seen = new Set(state.sets[judged?.with ?? ""] ?? []);
   return [...inForce].filter((rule) => !seen.has(rule));
 }
@@ -194,20 +209,20 @@ export async function agentMemoryCanonUnchecked(
     covers.set(id, all);
     return all;
   };
-  const why = (key: string): AgentMemoryCanonUnchecked | null => {
+  const why = (key: string, held: boolean): AgentMemoryCanonUnchecked | null => {
     if (state.unreadable === true) return "state_unreadable";
     // With no rule in force there is nothing to be judged against.
     if (rules !== null && inForce.size === 0) return rules.gap;
     const judged = state.judged[key];
     if (rules !== null && judged !== undefined) {
-      if (judged.against?.some((rule) => inForce.has(rule)) === true) return null;
+      if (contradicted(judged, held, inForce)) return null;
       if (covered(judged.with)) return rules.gap;
     }
     return state.failed[key] === undefined ? "not_checked_yet" : "check_failed";
   };
   const unchecked = new Map<string, AgentMemoryCanonUnchecked>();
   for (const stored of entries) {
-    const reason = why(agentMemoryCanonKey(stored));
+    const reason = why(agentMemoryCanonKey(stored), agentMemoryCanonHeld(stored));
     if (reason !== null) unchecked.set(stored.itemId, reason);
   }
   return unchecked;
@@ -219,25 +234,55 @@ interface CanonStored {
   entry: AgentMemoryEntry;
 }
 
+/** Narrows every set to the rules in force; sets that become the same are kept once. */
+function withRulesInForce(
+  judged: Record<string, AgentMemoryCanonJudged>,
+  sets: Record<string, string[]>,
+  inForce: ReadonlySet<string>,
+): Pick<AgentMemoryCanonState, "judged" | "sets"> {
+  const kept: Record<string, string[]> = {};
+  const renamed = new Map<string, string>();
+  const narrowed = (id: string): string => {
+    const known = renamed.get(id);
+    if (known !== undefined) return known;
+    const keys = (sets[id] ?? []).filter((rule) => inForce.has(rule));
+    const next = keyOf(keys);
+    kept[next] = keys;
+    renamed.set(id, next);
+    return next;
+  };
+  const entries = Object.entries(judged).map(([key, item]) => [
+    key,
+    { ...item, with: narrowed(item.with) },
+  ]);
+  return { judged: Object.fromEntries(entries), sets: kept };
+}
+
 /**
  * Writes the state with only the entries in `current`, the keys of today's entries: a key of an
- * old text can never be read again. `null` keeps every entry.
+ * old text can never be read again. Rules no longer in force go the same way, unless none is in
+ * force: nothing is judged then, so nothing grows, and rules that come back find their judgments.
+ * `null` keeps every entry and every rule.
  */
 export async function writeAgentMemoryCanonState(
   root: string,
   state: AgentMemoryCanonState,
   current: ReadonlySet<string> | null,
 ): Promise<void> {
-  const keep = <T>(record: Record<string, T>, held: ReadonlySet<string> | null) =>
-    held === null
+  const keep = <T>(record: Record<string, T>) =>
+    current === null
       ? record
-      : Object.fromEntries(Object.entries(record).filter(([key]) => held.has(key)));
-  const judged = keep(state.judged, current);
+      : Object.fromEntries(Object.entries(record).filter(([key]) => current.has(key)));
+  const inForce = new Set(state.rules?.keys ?? []);
+  const { judged, sets } =
+    current === null || inForce.size === 0
+      ? { judged: keep(state.judged), sets: state.sets }
+      : withRulesInForce(keep(state.judged), state.sets, inForce);
   await writePrivate(root, STATE_ROOT, STATE_FILE, {
     schemaVersion: STATE_SCHEMA_VERSION,
     judged,
-    failed: keep(state.failed, current),
-    sets: keep(state.sets, new Set(Object.values(judged).map((item) => item.with))),
+    failed: keep(state.failed),
+    sets,
     rules: state.rules,
   });
 }

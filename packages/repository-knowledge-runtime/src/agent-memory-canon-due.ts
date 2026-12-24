@@ -1,4 +1,5 @@
 import {
+  agentMemoryCanonHeld,
   agentMemoryCanonKey,
   agentMemoryCanonMissing,
   type AgentMemoryCanonState,
@@ -41,8 +42,8 @@ export function agentMemoryCanonDue(
     const key = agentMemoryCanonKey(stored);
     const failed = state.failed[key];
     if (failed !== undefined && Date.parse(failed.retryAt) > now.getTime()) return [];
-    const missing = agentMemoryCanonMissing(state, key, inForce);
-    const held = (stored.entry.heldAgainstCanon ?? null) !== null;
+    const held = agentMemoryCanonHeld(stored);
+    const missing = agentMemoryCanonMissing(state, key, held, inForce);
     return missing === null || (missing.length === 0 && !held) ? [] : [{ stored, key, missing }];
   });
   const dormant = (item: AgentMemoryCanonDue) =>

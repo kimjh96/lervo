@@ -21,7 +21,7 @@ From 2026-12-16 to 12-23 the check made 1 to 51 calls a day in a project. Adding
 ## Decision
 
 1. **Every kind is checked.** Delivery, `show`, and `recall` mark any entry that is not settled. No caller decides by kind.
-2. **A verdict is kept by rule.** The record keeps the rules each entry was judged against. A changed or new rule is asked about alone. A rule that is gone asks nothing, and releases what only it held.
+2. **A verdict is kept by rule.** The record keeps the rules each entry was judged against. A changed or new rule is asked about alone. A rule that is gone asks nothing, and releases what only it held; the record forgets it, so one that comes back is asked about again. A contradiction settles an entry only while the entry is held.
 3. **One call judges one entry.** Several to a call was measured and refused; see below. A cycle makes at most eight calls, what two entries against four parts of the rules took before.
 4. **A call without a clear verdict judges nothing.** The entry stays marked and returns after a growing wait.
 5. **Entries that reach an agent go first:** the newest first, dormant ones last.
@@ -52,9 +52,10 @@ Twelve against one, so they are held. Contradictions the check missed were not c
 ## Consequences
 
 - Every entry is checked again once after the upgrade, since the earlier record names no rules. Until then more lines carry the mark, now on `result` and `commitment` entries too.
+- An earlier build never looks at `result` entries, so after a rollback it does not release one this build held.
 - A rule change costs one call for each entry, not one for each entry and part, and keeps every other verdict.
 - **The check does not catch up.** It runs after the judgment of turns and yields to the owner's work, so it made at most 51 calls a day, enough for 17 entries at three calls each. In lervo, 446 entries were last written on 2026-12-23. Most entries therefore stay marked as not checked. The mark is true; the pace is not solved here.
 
 ## Verification
 
-Tests cover each kind, a changed rule, a rule that is gone, no rule at all, a failed call, the order, the bound on a cycle, a rule past the cap, an unreadable rule, a deferral, and an earlier or damaged record. How many entries are settled, and how many are held by kind, is counted on the installed build; until then it is unknown.
+Tests cover each kind, a changed rule, a rule that is gone, one that comes back, a cycle that read no rule, a text written back, no rule at all, a failed call, the order, the bound on a cycle, a rule past the cap, an unreadable rule, a deferral, and an earlier or damaged record. How many entries are settled, and how many are held by kind, is counted on the installed build; until then it is unknown.
