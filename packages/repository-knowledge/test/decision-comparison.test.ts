@@ -1,6 +1,8 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -221,6 +223,15 @@ describe("what a checkout is told (ADR-0930)", () => {
   });
 });
 
+const UNREADABLE = "not a database, but long enough to be read as one ".repeat(40);
+const storePath = (root: string) => join(root, ".lervo/state/decision-comparisons.sqlite");
+async function unreadableStore() {
+  const root = await evidenceRoot();
+  await mkdir(join(root, ".lervo/state"), { recursive: true });
+  await writeFile(storePath(root), UNREADABLE);
+  return { root, path: storePath(root) };
+}
+
 describe("the comparison store (ADR-0930)", () => {
   it("tells one pair once, and again after the older record changed", async () => {
     const { store, pair } = await comparedStore();
@@ -318,12 +329,49 @@ describe("the comparison store (ADR-0930)", () => {
     expect(store.requests("/checkout").map(({ blob }) => blob)).toEqual(["b2"]);
   });
 
+  it("leaves an unreadable file alone while another process replaces it", async () => {
+    const { root, path } = await unreadableStore();
+    const lock = new DatabaseSync(`${path}.restart-lock`);
+    onTestFinished(() => lock.close());
+    lock.exec("BEGIN IMMEDIATE");
+    const open = () => openDecisionComparisonStore(root, "create", { ...opened, lockWaitMs: 1 });
+    expect(open).toThrow("locked");
+    expect(await readFile(path, "utf8")).toBe(UNREADABLE);
+    lock.exec("ROLLBACK");
+    const store = open()!;
+    onTestFinished(() => store.close());
+    expect(store.restartedAt()).toBe(AT);
+  });
+
+  it("keeps what another process asked for while this one waited to replace the file", async () => {
+    const { root, path } = await unreadableStore();
+    const other = await evidenceRoot();
+    const started = openDecisionComparisonStore(other, "create", opened)!;
+    started.request({ checkout: "/other", path: NEWER, blob: "b1", requestedAt: AT });
+    started.close();
+    // The worker holds the lock, and puts its own store in place while this thread waits.
+    const worker = new Worker(
+      `const { workerData: w, parentPort } = require("node:worker_threads");
+       const lock = new (require("node:sqlite").DatabaseSync)(w.path + ".restart-lock");
+       lock.exec("BEGIN IMMEDIATE");
+       parentPort.postMessage("held");
+       setTimeout(() => { require("node:fs").copyFileSync(w.from, w.path); lock.close(); }, 200);`,
+      { eval: true, workerData: { path, from: storePath(other) } },
+    );
+    onTestFinished(async () => void (await worker.terminate()));
+    await once(worker, "message");
+    const store = openDecisionComparisonStore(root, "create", { ...opened, lockWaitMs: 10_000 })!;
+    onTestFinished(() => store.close());
+    expect(store.requests("/other")).toHaveLength(1);
+    expect(store.restartedAt()).toBeNull();
+  });
+
   it("starts an unreadable file again, and refuses another version's store unchanged", async () => {
     const root = await evidenceRoot();
     expect(openDecisionComparisonStore(root, "existing", opened)).toBeNull();
     openDecisionComparisonStore(root, "create", opened)!.close();
-    const path = join(root, ".lervo/state/decision-comparisons.sqlite");
-    await writeFile(path, "not a database, but long enough to be read as one ".repeat(40));
+    const path = storePath(root);
+    await writeFile(path, UNREADABLE);
     const again = openDecisionComparisonStore(root, "existing", opened)!;
     expect(again.comparisons()).toEqual([]);
     expect(again.restartedAt()).toBe(AT);

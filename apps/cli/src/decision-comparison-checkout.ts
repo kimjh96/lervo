@@ -11,6 +11,7 @@ import {
   decisionDifferenceText,
   decisionRestartText,
   decisionUnknownText,
+  decisionUnlistedText,
   decisionWaitingText,
   documentAdr,
   openDecisionComparisonStore,
@@ -116,6 +117,16 @@ export async function requestDecisionComparisons(input: {
         lockWaitMs: left(),
       })!;
       try {
+        // First what earlier commits asked for: once this commit's own records are requested, the
+        // store cannot tell that a restart had lost the answers to them. It takes at most half of the
+        // time left, so that a slow list does not cost the request itself.
+        await restoreDecisionRequests({
+          store,
+          checkout: executionRoot,
+          upTo: "committed",
+          now: input.now,
+          timeoutMs: Math.ceil(left() / 2),
+        });
         const requestedAt = input.now.toISOString();
         for (const [path, blob] of blobs)
           store.request({ checkout: executionRoot, path, blob, requestedAt });
@@ -129,19 +140,30 @@ export async function requestDecisionComparisons(input: {
   }
 }
 
+/** `unlisted`: after a restart Git could not say which records the checkout added or changed. */
+export type DecisionRequestsState = "known" | "unlisted";
+
 /**
  * After a restart, asks again for the decision records this checkout added or changed, once: the
- * store no longer knows that they were asked about.
+ * store no longer knows that they were asked about. A commit passes `committed`, because its own
+ * staged records may never have been asked about before.
  */
 export async function restoreDecisionRequests(input: {
   store: DecisionComparisonStore;
   checkout: string;
+  upTo: "committed" | "staged";
   now: Date;
   timeoutMs?: number;
-}): Promise<void> {
-  const { store, checkout, now } = input;
-  if (store.restartedAt() === null || store.lostRequests(checkout) !== null) return;
-  const changed = await checkoutChangedDocuments(checkout, input.timeoutMs);
+}): Promise<DecisionRequestsState> {
+  const { store, checkout, upTo, now } = input;
+  if (store.restartedAt() === null || store.lostRequests(checkout) !== null) return "known";
+  let changed: Awaited<ReturnType<typeof checkoutChangedDocuments>>;
+  try {
+    changed = await checkoutChangedDocuments(checkout, upTo, input.timeoutMs);
+  } catch {
+    // What the store holds by now can still be shown, and the next read tries again.
+    return "unlisted";
+  }
   const decisions = new Set(
     decisionPaths(
       checkout,
@@ -153,9 +175,11 @@ export async function restoreDecisionRequests(input: {
     .filter(({ path }) => decisions.has(path))
     .map(({ path, blob }) => ({ checkout, path, blob, requestedAt }));
   store.restore(checkout, entries);
+  return "known";
 }
 
 interface CheckoutRead extends CheckoutDecisionComparisons {
+  requests: DecisionRequestsState;
   store: DecisionComparisonStore;
   checkout: string;
 }
@@ -180,8 +204,15 @@ async function readCheckout<T>(
   try {
     const checkout = roots.executionRoot;
     const read = (path: string) => checkoutText(checkout, path);
-    await restoreDecisionRequests({ store, checkout, now, timeoutMs: left() });
-    return use({ ...checkoutDecisionComparisons({ store, checkout, read }), store, checkout });
+    const requests = await restoreDecisionRequests({
+      store,
+      checkout,
+      upTo: "staged",
+      now,
+      timeoutMs: left(),
+    });
+    const comparisons = checkoutDecisionComparisons({ store, checkout, read });
+    return use({ ...comparisons, requests, store, checkout });
   } finally {
     store.close();
   }
@@ -239,12 +270,13 @@ function decisionStateText(workingDirectory: string, now: Date): Promise<string 
     readCheckout(
       { workingDirectory, now },
       deadline,
-      ({ differences, unknown, waiting, restartedAt }) =>
+      ({ differences, unknown, waiting, requests, restartedAt }) =>
         stateText(
           [
             decisionDifferenceText(differences),
             decisionUnknownText(unknown),
             decisionWaitingText(waiting),
+            requests === "unlisted" ? decisionUnlistedText() : null,
           ],
           restartedAt,
         ),
