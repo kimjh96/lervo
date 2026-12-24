@@ -39,6 +39,7 @@ import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLine
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import type { ViewMove } from "../../src/ports/view-moves";
+import { growJoined, join, RowReads, rowsTaken } from "./joined-agent";
 
 /** The words the harness shows; a harness has no catalog of its own. */
 const TITLE = "Fix the flaky test";
@@ -187,6 +188,7 @@ function Workspace(props: { working: boolean }) {
     <MainView background="native">
       <PaneHeader title={TITLE} />
       <div className={pane.pane}>
+        <RowReads />
         <ToolLinesProvider conversation={CONVERSATION}>
           <Conversation
             onLoadEarlier={nothing}
@@ -303,11 +305,11 @@ function arrive(kind: Arrival, at: number): void {
   useConversationStore.setState({ window: next.window, arrived: next.arrived });
 }
 
-/** Adds a sentence to the growing reply that arrived `at`, as a delta of the session host does. */
-function grow(at: number): void {
+/** Adds `text` to the growing reply that arrived `at`, as a delta of the session host does. */
+function grow(at: number, text = words(at)): void {
   const itemId = `live_${at}`;
   useConversationStore.setState(({ window, grownAt }) => ({
-    window: applyDelta(window, itemId, words(at)),
+    window: applyDelta(window, itemId, text),
     grownAt: { ...grownAt, [itemId]: performance.now() },
   }));
 }
@@ -315,5 +317,5 @@ function grow(at: number): void {
 /** The moves recorded since the last call. */
 const takeMoves = (): ViewMove[] => moves.splice(0);
 
-const page = { show, deliver, arrive, grow, takeMoves };
+const page = { show, deliver, arrive, grow, join, growJoined, rowsTaken, takeMoves };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;

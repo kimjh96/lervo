@@ -13,10 +13,10 @@
 // the line stood 15 px under tool lines but 30 px under a reply, and the dock's own space.12 then
 // left 11.81 and 12.36 px, a room the conversation has nowhere else (pli_ddb19275).
 //
-// And it runs the live end's checks (`live-end-checks.mjs`), the list's layer checks
-// (`list-layer-checks.mjs`), the check that a view that left leaves memory too
-// (`left-view-checks.mjs`), and the checks of the record of the view's moves
-// (`view-move-checks.mjs`).
+// And it runs the live end's checks (`live-end-checks.mjs`), the growing text's checks
+// (`grown-text-checks.mjs`), the list's layer checks (`list-layer-checks.mjs`), the check that a
+// view that left leaves memory too (`left-view-checks.mjs`), and the checks of the record of the
+// view's moves (`view-move-checks.mjs`).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
 //   node scripts/check-main-area.mjs
@@ -26,6 +26,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { grownTextChecks } from "./grown-text-checks.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { leftViewChecks } from "./left-view-checks.mjs";
 import { listLayerChecks } from "./list-layer-checks.mjs";
@@ -307,6 +308,7 @@ const checks = Object.fromEntries(
     ],
     ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, (page) => show(page, ENDED, theme)),
+    ...grownTextChecks(theme, (page) => show(page, ENDED, theme)),
     ...viewMoveChecks(theme, (page) => show(page, ENDED, theme)),
     ...leftViewChecks(theme, (page, messages) => show(page, messages, theme, "tools")),
     [
