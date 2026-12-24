@@ -17,6 +17,11 @@ interface RoomStore {
    * (`<session>:<item>`), so they enter as the lead's do; each is forgotten once it has entered.
    */
   readonly arrived: ReadonlySet<string>;
+  /**
+   * When the joined agents' newest streamed text reached the page, by room ID, so its pace counts
+   * from its arrival and not from the frame that showed it.
+   */
+  readonly grownAt: Readonly<Record<string, number>>;
 }
 
 /** The open conversation's agents beyond its lead (Lervo ADE rooms, "The ADE"). */
@@ -25,4 +30,5 @@ export const useRoomStore = create<RoomStore>(() => ({
   members: {},
   unrouted: null,
   arrived: new Set(),
+  grownAt: {},
 }));

@@ -3,6 +3,7 @@ import type { HostMessage } from "@lervo/session-host-contract";
 
 import { failureCode, RequestFailure, type SessionHost } from "../../../ports";
 import { forgetArrivals, useWorkspaceStore, withoutArrivals } from "../../workspaces/model";
+import { DeltaBuffer } from "./deltas";
 import { PageReader } from "./page-reader";
 import type { MemberLane } from "./room";
 import { useRoomStore } from "./room-store";
@@ -36,6 +37,8 @@ export class RoomMembers {
   /** The sessions being attached or read now. */
   private readonly loading = new Set<string>();
   private readonly pages: PageReader;
+  /** Every lane's streamed text, by room ID (`<session>:<item>`), so one frame updates them once. */
+  private readonly deltas: DeltaBuffer;
   private closed = false;
 
   constructor(
@@ -48,8 +51,11 @@ export class RoomMembers {
     private readonly follows: boolean,
     /** Whether the session host reached now can name a page's sequence. */
     pagesNameSequence: () => boolean,
+    /** Runs `run` in the next frame, where streamed text reaches the lanes, as the lead's does. */
+    nextFrame: (run: () => void) => void = (run) => requestAnimationFrame(run),
   ) {
-    this.pages = new PageReader(client, pagesNameSequence);
+    this.deltas = new DeltaBuffer((deltas, arrived) => this.grow(deltas, arrived), nextFrame);
+    this.pages = new PageReader(client, pagesNameSequence, () => this.deltas.release());
     useRoomStore.setState({ leadAgentId, members: {}, unrouted: null });
     this.unsubscribe.push(
       this.client.onMessage((message) => this.receive(message)),
@@ -79,7 +85,13 @@ export class RoomMembers {
     for (const unsubscribe of this.unsubscribe.splice(0)) unsubscribe();
     for (const sessionId of this.members.keys())
       void this.client.send({ kind: "session.detach", sessionId }).catch(() => undefined);
-    useRoomStore.setState({ leadAgentId: null, members: {}, unrouted: null, arrived: new Set() });
+    useRoomStore.setState({
+      leadAgentId: null,
+      members: {},
+      unrouted: null,
+      arrived: new Set(),
+      grownAt: {},
+    });
   }
 
   /** Makes `member` the agent's one followed session, dropping the lane of any older one. */
@@ -183,11 +195,9 @@ export class RoomMembers {
       this.pages.hear(message);
     if (message.kind === "session.resync_required") void this.load(member);
     else if (message.kind === "conversation.delta")
-      this.lane(member, (lane) => ({
-        ...lane,
-        window: applyDelta(lane.window, message.itemId, message.append),
-      }));
+      this.deltas.add(`${member.sessionId}:${message.itemId}`, message.append);
     else if (message.kind === "conversation.appended") {
+      this.deltas.release();
       const known = new Set(
         useRoomStore.getState().members[member.sessionId]?.window.items.map((item) => item.itemId),
       );
@@ -198,6 +208,23 @@ export class RoomMembers {
           .map((item) => `${member.sessionId}:${item.itemId}`),
       );
     }
+  }
+
+  /** Adds a frame's streamed text to the lanes it belongs to, in one update of the store. */
+  private grow(deltas: ReadonlyMap<string, string>, arrived: ReadonlyMap<string, number>): void {
+    if (this.closed) return;
+    const members = { ...useRoomStore.getState().members };
+    for (const [roomItemId, text] of deltas) {
+      const split = roomItemId.indexOf(":");
+      const sessionId = roomItemId.slice(0, split);
+      const lane = members[sessionId];
+      if (lane === undefined || !this.members.has(sessionId)) continue;
+      members[sessionId] = {
+        ...lane,
+        window: applyDelta(lane.window, roomItemId.slice(split + 1), text),
+      };
+    }
+    useRoomStore.setState({ members, grownAt: Object.fromEntries(arrived) });
   }
 
   /** Marks a joined agent's new items as arriving, as the lead's are, until they have entered. */

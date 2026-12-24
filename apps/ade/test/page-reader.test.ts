@@ -208,17 +208,30 @@ describe("a conversation opened while its reply grows", () => {
 });
 
 describe("a joined agent's lane opened while its reply grows", () => {
-  it("shows text sent after the page was read, and no text twice", async () => {
-    const session = host();
-    const room = new RoomMembers(session.client, "agt_lead", true, () => true);
-    room.follow({ agentId: "agt_1", sessionId: SESSION });
-    await settle();
-    expect(session.asked).toMatchObject([{ withSequence: true }]);
-    session.say(delta(2, "el"));
-    session.say(delta(3, "lo"));
-    session.answer(page([item(2, "Hel", "streaming")], { throughSequence: 2 }));
-    await settle();
-    expect(texts(useRoomStore.getState().members[SESSION]?.window.items)).toEqual(["Hello"]);
-    room.close();
-  });
+  for (const frame of ["before", "after"] as const)
+    it(`shows text sent after the page was read, and no text twice, with the frame ${frame} the page`, async () => {
+      const session = host();
+      const frames: (() => void)[] = [];
+      const runFrames = () => {
+        for (const run of frames.splice(0)) run();
+      };
+      const room = new RoomMembers(
+        session.client,
+        "agt_lead",
+        true,
+        () => true,
+        (run) => frames.push(run),
+      );
+      room.follow({ agentId: "agt_1", sessionId: SESSION });
+      await settle();
+      expect(session.asked).toMatchObject([{ withSequence: true }]);
+      session.say(delta(2, "el"));
+      session.say(delta(3, "lo"));
+      if (frame === "before") runFrames();
+      session.answer(page([item(2, "Hel", "streaming")], { throughSequence: 2 }));
+      await settle();
+      runFrames();
+      expect(texts(useRoomStore.getState().members[SESSION]?.window.items)).toEqual(["Hello"]);
+      room.close();
+    });
 });

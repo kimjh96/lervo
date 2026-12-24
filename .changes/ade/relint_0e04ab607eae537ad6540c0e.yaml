@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0e04ab607eae537ad6540c0e"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Text from several agents writing at once reaches the conversation once a frame, so fewer frames are dropped"
