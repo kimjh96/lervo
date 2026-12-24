@@ -1,8 +1,6 @@
-import { MODEL_PROVIDERS } from "@lervo/execution-contract";
 import { openProjectStorage } from "@lervo/project-storage";
 import { defaultRepositoryRegistryPath, registerRepository } from "@lervo/repository-registry";
 import {
-  adoptDefaultContinuityPolicy,
   defaultConvergenceContinuityPolicyPath,
   knowledgeResidentHoldReason,
   loadConvergenceDelegation,
@@ -11,9 +9,8 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { errorCode } from "./command-error-output.js";
-import { noticeEffect } from "./effect-notice.js";
+import { adoptDefaultHostPolicy } from "./default-host-policy-adoption.js";
 import { activateLocalEventWriter } from "./event-writer-activation-stage.js";
-import { defaultHostedProvider } from "./hosted-session-adapters.js";
 import { createKnowledgeConvergenceContinuity } from "./knowledge-convergence-ownership.js";
 import {
   onboardHostResidentService,
@@ -35,19 +32,10 @@ export interface KnowledgeContinuityOnboarding {
   hostService: HostServiceOnboarding | null;
 }
 
-/** Plans the revocation of the host policy; the host resident then stops for every project. */
-export const STOP_KNOWLEDGE_UPKEEP = "lervo knowledge convergence delegation renewal-policy revoke";
-
 type Reading = ConvergenceContinuityPolicyReading;
 
 const policyState = (reading: Reading): "active" | "absent" | "revoked" | "invalid" =>
   reading.status === "loaded" ? reading.policy.state : reading.status;
-
-/** The background providers a default policy allows, the one a conversation starts with first. */
-const defaultProviders = () => [
-  ...MODEL_PROVIDERS.filter((provider) => provider === defaultHostedProvider),
-  ...MODEL_PROVIDERS.filter((provider) => provider !== defaultHostedProvider),
-];
 
 /**
  * ADR-0939: a host without a policy file adopts the default one for its first project. A checkout
@@ -60,23 +48,8 @@ async function hostPolicy(
 ): Promise<KnowledgeContinuityOnboarding["policy"]> {
   if (current.status !== "absent" || (await loadConvergenceDelegation(root)) !== null)
     return policyState(current);
-  const adopted = await adoptDefaultContinuityPolicy({
-    path,
-    providers: defaultProviders(),
-    now: new Date(),
-  });
-  if (policyState(adopted) !== "active" || adopted.status !== "loaded") return policyState(adopted);
-  await noticeEffect({
-    repositoryRoot: root,
-    effect: "start_knowledge_upkeep",
-    subject: adopted.policy.policyId,
-    targets: ["host continuity policy", "host knowledge service"],
-    reason: "This host had no continuity policy, so background knowledge upkeep could not start.",
-    reviewers: [],
-    verdict: "deterministic",
-    undo: `${STOP_KNOWLEDGE_UPKEEP}, then again with --apply <policy-id>`,
-  });
-  return "adopted";
+  const { adopted, reading } = await adoptDefaultHostPolicy({ path, noticeRoot: root });
+  return adopted ? "adopted" : policyState(reading);
 }
 
 /** Derives the owner-host configuration and seeds or renews the delegation, once, now. */

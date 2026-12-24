@@ -1,7 +1,5 @@
-import {
-  STOP_KNOWLEDGE_UPKEEP,
-  type KnowledgeContinuityOnboarding,
-} from "./knowledge-continuity-onboarding.js";
+import { STOP_KNOWLEDGE_UPKEEP } from "./default-host-policy-adoption.js";
+import type { KnowledgeContinuityOnboarding } from "./knowledge-continuity-onboarding.js";
 
 /** The lines `lervo init` and `lervo repository register` print for background upkeep. */
 export function knowledgeContinuityText(result: KnowledgeContinuityOnboarding): string {

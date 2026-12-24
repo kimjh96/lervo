@@ -32,7 +32,11 @@ describe("upgrade stage dependency policy", () => {
   });
 
   it("orders event writer activation after the hook runtime and Node stages apply", () => {
-    expect(upgradeStageDependencies.host_service).toEqual([]);
+    // ADR-0939: a policy adopted first never defers the host service, which then looks again.
+    expect(upgradeStageDependencies.host_service).toEqual([
+      { stage: "knowledge_upkeep", requires: "ordered_after" },
+    ]);
+    expect(deferringPrerequisite("host_service", { knowledge_upkeep: "safe_apply" })).toBeNull();
     const terminal = deferringPrerequisite("event_writer", {
       terminal_integration: "safe_apply",
       node: "current",
@@ -66,6 +70,7 @@ describe("upgrade stage dependency policy", () => {
       node: "deferred",
       event_writer: "deferred",
       knowledge_store: "current",
+      knowledge_upkeep: "current",
       host_service: "safe_apply",
       replica_service: "deferred",
       event_writer_backup_retention: "deferred",
@@ -76,6 +81,11 @@ describe("upgrade stage dependency policy", () => {
     expect(applicableUpgradeStages({ ...dispositions, workforce: "safe_apply" })).toEqual([
       "workforce",
       "terminal_integration",
+      "host_service",
+    ]);
+    expect(applicableUpgradeStages({ ...dispositions, knowledge_upkeep: "safe_apply" })).toEqual([
+      "terminal_integration",
+      "knowledge_upkeep",
       "host_service",
     ]);
   });

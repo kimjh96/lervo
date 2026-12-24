@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-24
-Amends: [ADR-0469](../sync/0469-keep-background-knowledge-continuous-on-every-host.md) (a host without a reviewed delegation, what a revoked policy stops, default onboarding), [ADR-0470](../../operations/services/0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md) (who installs the host resident service first)
+Amends: [ADR-0469](../sync/0469-keep-background-knowledge-continuous-on-every-host.md) (a host without a reviewed delegation, what a revoked policy stops, default onboarding), [ADR-0470](../../operations/services/0470-admit-every-knowledge-resident-and-run-one-host-resident-service.md) (who installs the host resident service first), [ADR-0214](../../operations/services/0214-bounded-repository-upgrade-orchestration.md) (a `knowledge_upkeep` stage before `host_service`)
 Clarifies: [ADR-0709](../conversations/agent-organization/team-staffing/0709-let-onboarding-hire-no-agent.md) (whose agents "no agent" means)
 Applies: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (reversible effect, notice)
 Related: [ADR-0935](../../knowledge/store/move/0935-keep-a-projects-knowledge-in-the-store-from-its-start.md) (the store such a project starts with), [ADR-0643](../../execution/orchestration/0643-record-which-agents-are-lervos-own.md) (which agents are Lervo's own)
@@ -31,6 +31,16 @@ Revoking the policy was also a weak way back. It stopped renewal and seeding, bu
 
 `lervo project add` makes a new project's first commit after onboarding, so the commit holds the default verification suite that seeding writes.
 
+### Hosts that already have projects
+
+`lervo upgrade --apply` gives such a host the same default policy, in a `knowledge_upkeep` stage that runs before `host_service`.
+
+- It applies only when there is no policy file, at least one project is registered, and no registered checkout has a delegation in force. A delegation in force keeps decision 2: the next onboarding or reconciliation derives the policy from it. An expired delegation chooses nothing any more, so it does not hold the default back.
+- Every other case leaves the policy as it is, and the plan names the reason: `continuity_policy_active`, `continuity_policy_revoked`, `continuity_policy_invalid`, `continuity_policy_path_unavailable`, `delegation_supplies_policy`, `no_registered_project`, `no_project_to_start`, or `host_registry_unreadable`. None of them blocks the upgrade, because the other stages do not need the policy.
+- Apply looks again right before it writes, and never replaces a file that appeared since the plan. It then inspects the host service again, because the policy enrolls projects the plan did not count.
+- The receipt and the effect notice say that upkeep started and name the command that stops it.
+- The policy belongs to the host, so a repository on hold does not prevent the stage.
+
 ### Whose agents onboarding may create
 
 ADR-0709 says that a new project starts with no agents. It removed a developer the owner never asked for. Seeding creates one agent, the Knowledge Steward, which the delegation names as its accountable parent. Its origin is `lervo`: it is outside the team, its headcount, and the sidebar. A new project still starts with no team agent.
@@ -39,7 +49,10 @@ ADR-0709 says that a new project starts with no agents. It removed a developer t
 
 - Upkeep starts with a new user's first project and spends that person's own provider quota, within the limits above and ADR-0469's budgets.
 - A host whose owner revoked the policy stops its reviewed delegations too. Such an owner can install a policy again with `--no-template-seeding` and `--no-peer-seeding`, which serves the delegated projects and seeds no other.
-- An older host with registered projects and no policy gets one only when its next project is added. `lervo upgrade --apply` does not adopt it yet.
+- An older host with registered projects and no policy gets one at its next `lervo upgrade --apply`, or when its next project is added.
+- A host whose only delegations are revoked or unreadable gets no policy from an upgrade: someone stopped upkeep there, or nobody can tell. Adding a project still brings it.
+- A delegation in force whose parent agent is gone supplies no policy either. Such a host waits until that delegation expires, and the next upgrade then adopts the default.
+- The notice of an upgrade's adoption is kept in the checkout the upgrade ran in, not in every registered project.
 - A clone that tracks a delegation whose parent agent is not on this host is not seeded again. It keeps the finding it had.
 
 ## Rejected alternatives
@@ -52,5 +65,6 @@ ADR-0709 says that a new project starts with no agents. It removed a developer t
 
 - `packages/repository-knowledge-runtime/test/default-continuity-policy.test.ts`: the default's limits, and a revoked or unreadable file that stays as it is.
 - `apps/cli/test/knowledge-continuity-onboarding.test.ts`: a first project, the next one, a checkout with its own delegation, a revoked or invalid policy, a project the host cannot register, and a failing service.
+- `apps/cli/test/upgrade-knowledge-upkeep-stage.test.ts`: an upgrade that adopts the policy and then installs the service, also from a repository on hold; a revoked or invalid policy, a delegation in force, an expired or unreadable one, no project, and an unreadable registry.
 - `apps/cli/test/knowledge-host-service-onboarding.test.ts`: installs once, only reports a stopped service, and stays out of another home's or state's service manager.
 - In the installed product: a first project on a Mac account that never ran Lervo gets its first upkeep cycle without a command. This is not measured yet.

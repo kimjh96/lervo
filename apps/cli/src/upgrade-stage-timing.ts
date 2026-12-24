@@ -20,6 +20,7 @@ export type UpgradeTimedStage =
   | "event_writer"
   | "knowledge_store"
   | "work_ledger_fold"
+  | "knowledge_upkeep"
   | "host_service"
   | "replica_service"
   | "event_writer_backup_retention"
