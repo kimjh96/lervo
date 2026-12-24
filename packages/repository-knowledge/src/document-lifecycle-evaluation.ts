@@ -1,4 +1,8 @@
-import type { DocumentFreshnessAssessmentV1 } from "./document-freshness-assessment.js";
+import {
+  documentFreshnessDependencyObjectsMatch,
+  documentFreshnessDependencyPaths,
+  type DocumentFreshnessAssessmentV1,
+} from "./document-freshness-assessment.js";
 import type { DocumentLifecycleGitPort } from "./document-lifecycle-git.js";
 import {
   DOCUMENT_LIFECYCLE_CADENCE_DAYS,
@@ -109,14 +113,16 @@ async function matchingAssessments(
       input.web.documents.get(assessment.documentPath)?.contentHash === assessment.documentHash,
   );
   const lookups = new Set(
-    candidates.flatMap((item) => item.dependency.objects.map((object) => `${head}:${object.path}`)),
+    candidates.flatMap((item) =>
+      documentFreshnessDependencyPaths(item.dependency).map((path) => `${head}:${path}`),
+    ),
   );
   const objects = await input.git.objectNames([...lookups].sort(compare));
   const matching = new Map<string, DocumentFreshnessAssessmentV1>();
   for (const assessment of candidates)
     if (
-      assessment.dependency.objects.every(
-        (object) => objects.get(`${head}:${object.path}`) === object.objectName,
+      documentFreshnessDependencyObjectsMatch(assessment.dependency, (path) =>
+        objects.get(`${head}:${path}`),
       )
     )
       matching.set(assessment.documentPath, assessment);

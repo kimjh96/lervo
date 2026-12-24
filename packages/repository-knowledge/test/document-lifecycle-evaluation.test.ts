@@ -218,6 +218,34 @@ describe("document lifecycle evaluation (ADR-0562)", () => {
     });
   });
 
+  it("settles by an assessment only while a directory it refers to exists", async () => {
+    const contents = documents(0);
+    const assessment = {
+      documentPath: "docs/guide.md",
+      documentHash: relationContentHash(guide),
+      assessedRevision: HEAD,
+      outcome: "verified_no_change",
+      dependency: {
+        objects: [{ path: "src/loop.ts", objectName: "a".repeat(40) }],
+        directories: ["docs/decisions"],
+      },
+    } as unknown as DocumentFreshnessAssessmentV1;
+    const state = async (directory: Record<string, string>) =>
+      (
+        await evaluate(
+          contents,
+          git({
+            changedLines: ["export function runCycle(state) {"],
+            objects: { [`${HEAD}:src/loop.ts`]: "a".repeat(40), ...directory },
+          }),
+          emptyDocumentLifecycleRecord(),
+          [assessment],
+        )
+      ).entries.get("docs/guide.md")?.state;
+    expect(await state({ [`${HEAD}:docs/decisions`]: "b".repeat(40) })).toBe("refreshed");
+    expect(await state({})).toBe("suspect");
+  });
+
   it("keeps an unavailable baseline suspect and unknown, and drops it from the record", async () => {
     const contents = documents(0);
     const evaluation = await evaluate(contents, git({ changesFail: true }));

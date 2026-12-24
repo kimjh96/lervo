@@ -280,6 +280,54 @@ it("preserves reader-first activation and rejects applying changed evidence", as
   expect(await freshnessDependenciesCurrent(f.root, witness!)).toBe(false);
 });
 
+it("keeps a witness current when a directory the document only links gains a file", async () => {
+  const f = await setup();
+  await f.write("docs/decisions/0001-first.md", "# First\n");
+  await f.write("src/runtime.ts", "export const alive = true;\n");
+  await f.write(
+    "docs/specs/runtime.md",
+    "# Runtime\n\nThe runtime of `src/runtime.ts` stays alive.\n\nSee [decisions](../decisions/).\n",
+  );
+  await f.commit("document the runtime");
+  await f.write("src/runtime.ts", "export const alive = true;\nexport const count = 2;\n");
+  await f.commit("add a counter");
+  await f.queueSuspicion("docs/specs/runtime.md", "src/runtime.ts");
+  const observed = await observeDocumentFreshnessFindings({
+    repositoryRoot: f.root,
+    now: new Date(testNow()),
+  });
+  if (observed.status !== "observed") throw new Error("Finding observation unavailable");
+  const finding = observed.findings.find((item) => item.documentPath === "docs/specs/runtime.md")!;
+  const witness = (await captureFreshnessDependencies({ root: f.root, finding, evidence: [] }))!;
+  expect(witness.directories).toEqual(["docs/decisions"]);
+
+  await f.write("docs/decisions/0002-second.md", "# Second\n");
+  expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(true);
+  await f.commit("record a second decision");
+  expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(true);
+
+  await f.remove("docs/decisions");
+  await f.commit("remove the decisions");
+  expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(false);
+});
+
+it("keeps the content of a directory that is itself a changed path in the witness", async () => {
+  const f = await setup();
+  const observed = await history(f, true);
+  const finding = {
+    ...observed,
+    connectedPathChanges: observed.connectedPathChanges.map((change) => ({
+      ...change,
+      path: "src",
+    })),
+  };
+  const witness = (await captureFreshnessDependencies({ root: f.root, finding, evidence: [] }))!;
+  expect(witness.directories).toBeUndefined();
+  await f.write("src/other.ts", "export {};\n");
+  await f.commit("add another source");
+  expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(false);
+});
+
 it("supersedes a legacy owner-authority candidate for regeneration and keeps an applied one", async () => {
   ownership.managed.add("docs/specs/runtime.md");
   const f = await setup();

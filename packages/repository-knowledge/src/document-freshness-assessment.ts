@@ -18,6 +18,11 @@ export interface DocumentFreshnessDependencyWitness {
   verificationContractHash: string;
   referenceDigest: string;
   objects: Array<{ path: string; objectName: string | null }>;
+  /**
+   * ADR-0943: directories the document only refers to. The reference holds while the directory
+   * exists, so its content is not a dependency. Left out when there is none.
+   */
+  directories?: string[];
   evidence: Array<{ path: string; hash: string }>;
 }
 
@@ -33,6 +38,27 @@ export interface DocumentFreshnessAssessmentV1 {
   reviewerIdentity: string;
   verificationContractHash: string;
   outcome: "verified_no_change";
+}
+
+/** The most paths one witness binds, over its objects and directories together. */
+export const MAXIMUM_FRESHNESS_DEPENDENCY_PATHS = 256;
+
+/** Every path whose Git object the witness needs to be compared again. */
+export function documentFreshnessDependencyPaths(
+  witness: DocumentFreshnessDependencyWitness,
+): string[] {
+  return [...witness.objects.map((object) => object.path), ...(witness.directories ?? [])];
+}
+
+/** One rule for every reader: bound objects are the same, and referenced directories still exist. */
+export function documentFreshnessDependencyObjectsMatch(
+  witness: DocumentFreshnessDependencyWitness,
+  objectName: (path: string) => string | null | undefined,
+): boolean {
+  return (
+    witness.objects.every((object) => objectName(object.path) === object.objectName) &&
+    (witness.directories ?? []).every((path) => (objectName(path) ?? null) !== null)
+  );
 }
 
 export function documentFreshnessDependencyDigest(
@@ -85,16 +111,14 @@ export function documentFreshnessAssessmentMatches(input: {
     a.dependency.verificationContractHash === DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT &&
     a.dependencyDigest === documentFreshnessDependencyDigest(a.dependency) &&
     a.reviewerIdentity.length > 0 &&
-    a.dependency.objects.length <= 256 &&
+    documentFreshnessDependencyPaths(a.dependency).length <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
     Date.parse(a.assessedAt) <= input.now.getTime() &&
     input.now.getTime() - Date.parse(a.assessedAt) < 365 * 86_400_000 &&
     input.connectedPaths.every((path) =>
       a.dependency.objects.some((object) => object.path === path),
     ) &&
-    a.dependency.objects.every(
-      (object) =>
-        input.objects.has(`${input.revision}:${object.path}`) &&
-        input.objects.get(`${input.revision}:${object.path}`) === object.objectName,
+    documentFreshnessDependencyObjectsMatch(a.dependency, (path) =>
+      input.objects.get(`${input.revision}:${path}`),
     )
   );
 }
