@@ -7,10 +7,10 @@
 /* global document, Element, getComputedStyle, MutationObserver -- handed to the page */
 import assert from "node:assert/strict";
 
+import { goneOnceSettled } from "./page-settle.mjs";
+
 const LIST = "#mention-suggestions";
 const FIELD = "textarea";
-/** Longer than the closing and the overlay's fallback, so a list that stays has stayed. */
-const GONE_MS = 1500;
 
 /**
  * Records the animation the list's style gives it, by name, when the list joins the page and when
@@ -65,9 +65,7 @@ async function opened(page) {
  * the menu's style takes no closing motion, and its closing never ends on its own.
  */
 async function closed(page, how) {
-  await page
-    .waitForSelector(LIST, { state: "detached", timeout: GONE_MS })
-    .catch(() => assert.fail(`the list stayed after ${how}`));
+  await goneOnceSettled(page, LIST, how);
   const names = await listAnimations(page);
   for (const motion of ["lervo-glass-open", "lervo-glass-close"])
     assert.ok(names.includes(motion), `no ${motion} around ${how}: ${JSON.stringify(names)}`);

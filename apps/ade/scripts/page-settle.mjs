@@ -3,6 +3,7 @@
 // unsettled on a loaded runner: 800 ms let a view still rise into place, 3 px low (#1451, CI run
 // 48008348747). Settling is therefore counted in what the page still has to do, never in time.
 /* global document, requestAnimationFrame -- handed to the page */
+import assert from "node:assert/strict";
 
 /** Frames in a row with nothing left to do, the frames a list takes to place itself at its end. */
 const QUIET_FRAMES = 10;
@@ -80,4 +81,16 @@ export async function settle(page) {
   );
   if (left.length > 0)
     throw new Error(`the page has not settled after ${SETTLE_LIMIT_MS} ms: ${left.join(", ")}`);
+}
+
+/**
+ * Asserts that nothing `selector` matches is left once the page has settled after `how`. A leaving
+ * takes its element off the page in the frame that ends it, so a page that draws slowly keeps the
+ * element longer without holding on to it: a limit of 1.5 s of real time failed a refusal that
+ * left by itself as soon as the page drew again (pli_111c8df7). One that stays while nothing moves
+ * and nothing is due stays for good.
+ */
+export async function goneOnceSettled(page, selector, how) {
+  await settle(page);
+  assert.equal(await page.locator(selector).count(), 0, `${selector} stayed after ${how}`);
 }
