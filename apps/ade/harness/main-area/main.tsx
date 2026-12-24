@@ -119,6 +119,8 @@ const held = holdConversationStore();
 
 /** Counts a message the person sent, as the reply card does; the conversation goes to its end. */
 let countSend: () => void = nothing;
+/** What comes right after the conversation asked to go to its end, before it has gone there. */
+let sentLands: () => void = nothing;
 
 /** Answers every use of it with itself, and does nothing. */
 const quiet: unknown = new Proxy(() => "", {
@@ -143,6 +145,11 @@ function Workspace(props: { working: boolean }) {
   useEffect(() => {
     countSend = () => setSends((count) => count + 1);
   }, []);
+  // An effect here runs after the conversation's own of the same count.
+  useEffect(() => {
+    sentLands();
+    sentLands = nothing;
+  }, [sends]);
   return (
     <MainView background="native">
       <PaneHeader title={TITLE} />
@@ -344,6 +351,12 @@ function send(at: number): void {
   countSend();
 }
 
+/** Sends a message that arrives between the jump's start and the commit that goes to the end. */
+function sendAtOnce(at: number): void {
+  sentLands = () => arrive("message", at);
+  countSend();
+}
+
 /** Adds a sentence to the growing reply that arrived `at`, as a delta of the session host does. */
 function grow(at: number): void {
   const itemId = `live_${at}`;
@@ -375,6 +388,7 @@ const page = {
   repeatGrowing,
   arrive,
   send,
+  sendAtOnce,
   grow,
   join,
   joinPages,

@@ -294,7 +294,7 @@ export function Conversation(props: {
                       item={item}
                       at={row.index}
                       aside={row.index < flowFrom}
-                      measure={row.index < 0 ? list.measure : virtualizer.measureElement}
+                      measure={row.index < 0 ? list.measureWaiting : list.measure}
                       marks={rowMarks(window.items, row.index + behind, over)}
                       arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
                       live={live}

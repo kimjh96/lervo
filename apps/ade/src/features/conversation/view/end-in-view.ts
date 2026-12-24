@@ -1,0 +1,171 @@
+import type { ConversationItem } from "@lervo/session-host-contract";
+import type { Virtualizer } from "@tanstack/react-virtual";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+
+import { endOf, type ReadersScroll, standsAtEnd } from "./live-end";
+
+/**
+ * Keeps the live end in view: a view that stands there goes to the end of whatever changes its
+ * rows, the room the dock covers, or its own height, as when the window is resized. It goes there
+ * in the commit or the frame of the change, before that paints. A change that leaves the list as
+ * long as it was, such as a reply's new words before they are measured, asks for no scroll; the
+ * growth does once it is measured. It goes to the end, not on by as much as the row grew: a scroll
+ * rests on whole pixels and a line has a fraction of one, so a reply that grew a line at a time fell
+ * behind by each fraction until the view no longer stood at the end (pli_d0c17226).
+ *
+ * It is judged by where the element stood just before the change, against the list laid out then.
+ * The page that brings the live end lands below a reader who had come to the end of the pages
+ * loaded, and leaves them where they read. A scroll moves the element before its event is heard, so
+ * judged by the last event, a reply that grew each frame took every scroll up back to the end.
+ *
+ * A reader who scrolls up leaves the end with the first pixel, while the scroll runs
+ * (`readersScroll`): an arriving row makes the list longer each frame, so one followed for the
+ * reach of `END_PX` was taken back to the end each frame before they were out of it. Their scroll
+ * also ends the one to the end still under way, which goes on for as long as the end moves. Where
+ * the scroll comes to rest within that reach, the view stands at the end again.
+ *
+ * It also tells at each scroll whether the view stands at the end, by the same judgment: a reader
+ * leaves the end by scrolling away from it, never by rows that grew under them. Rows measured as a
+ * conversation opens made the list longer before the view followed, and the scroll heard between
+ * showed "Jump to latest" at the end for about 0.2 s (pli_9713a311).
+ *
+ * Returns whether the list has settled: the virtualizer has the rows at the end measured and the
+ * view at the end they make (`showsItsEnd`), which takes it a few frames from the first rows'
+ * estimates. Until then every change goes to the end and no scroll is the reader's. A reader who
+ * takes the scroll over meanwhile settles it where they are.
+ *
+ * It is read at each commit, not only told by the virtualizer: that answers once the end has held
+ * still for two frames, so a conversation opened on a reply that grew each frame stayed hidden for
+ * as long as the reply grew (pli_4b6e6082).
+ */
+export function useEndInView(input: {
+  scroller: RefObject<HTMLDivElement | null>;
+  virtualizer: Virtualizer<HTMLDivElement, Element>;
+  /** What the reader scrolled, apart from what the list wrote. */
+  reader: ReadersScroll;
+  /** Whether the window's last row is the conversation's. */
+  reachesEnd: boolean;
+  rows: readonly ConversationItem[];
+  endRoom: number;
+  onAtEnd: (atEnd: boolean) => void;
+}): boolean {
+  const { scroller, virtualizer, reader, reachesEnd, rows, endRoom, onAtEnd } = input;
+  const [settled, setSettled] = useState(false);
+  const length = virtualizer.getTotalSize();
+  /**
+   * The list as last laid out: the length that commit gave it, not one that rows measured since
+   * then make, and the end the view last had to stand at, which is the farthest its element
+   * scrolled at the height the observer last answered. A commit can come
+   * between a new height and the observer's word of it, or between a row's growth and the
+   * virtualizer's following it, and the end there is one the view has not gone to yet.
+   */
+  const laidOut = useRef({ length: 0, end: 0 });
+  const heard = useRef(0);
+  const stood = useRef(true);
+  const rests = useCallback(
+    (element: HTMLElement) =>
+      standsAtEnd(element.scrollTop, Math.min(laidOut.current.end, endOf(element))),
+    [],
+  );
+  const follows = useCallback(
+    (element: HTMLElement) => {
+      if (!rests(element) || (virtualizer.isScrolling && reader.wentUp(element))) return false;
+      reader.standsAt(element.scrollTop);
+      return true;
+    },
+    [rests, virtualizer, reader],
+  );
+  const goes = useRef(0);
+  const goToEnd = useCallback(() => {
+    goes.current += 1;
+    const go = goes.current;
+    // One that a later one replaced has settled nothing, nor has one made before any row.
+    const onSettled = () => {
+      if (go === goes.current && virtualizer.options.count > 0) setSettled(true);
+    };
+    virtualizer.scrollToEnd({ onSettled });
+  }, [virtualizer]);
+  const changed = useEffectEvent(() => {
+    const longer = virtualizer.getTotalSize() !== laidOut.current.length;
+    if (!settled || (stood.current && longer)) goToEnd();
+  });
+  useLayoutEffect(() => {
+    if (scroller.current !== null) changed();
+  }, [scroller, rows, endRoom, length]);
+  useEffect(() => {
+    const element = scroller.current;
+    if (element === null || !settled) return;
+    const scrolled = () => {
+      if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
+      onAtEnd(rests(element));
+    };
+    onAtEnd(rests(element));
+    element.addEventListener("scroll", scrolled, { passive: true });
+    return () => element.removeEventListener("scroll", scrolled);
+  }, [scroller, virtualizer, reader, rests, onAtEnd, settled]);
+  useEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    const observer = new ResizeObserver(() => {
+      if (reachesEnd && follows(element)) goToEnd();
+      heard.current = element.clientHeight;
+      laidOut.current.end = endOf(element);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [scroller, goToEnd, follows, reachesEnd]);
+  // Read from the layout each commit made, so the list shows before that commit paints.
+  const laid = useEffectEvent((element: HTMLElement) => {
+    if (!settled && showsItsEnd(virtualizer, element)) setSettled(true);
+  });
+  useLayoutEffect(() => {
+    // Only a commit's layout tells it, and it settles once.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (scroller.current !== null) laid(scroller.current);
+  });
+  // Last, and after every commit, so the effects above judge by the layout before theirs.
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (element === null) return;
+    const end = element.scrollHeight - heard.current;
+    const behind = stood.current && !standsAtEnd(element.scrollTop, end);
+    laidOut.current = {
+      length,
+      end: behind ? Math.min(laidOut.current.end, end) : end,
+    };
+    // Rows that grow under a reader who left the end are heard by no scroll.
+    if (settled && !stood.current) onAtEnd(rests(element));
+    // A cleanup runs before the next commit's refs and effects, so before anything there scrolls.
+    return () => {
+      stood.current = reachesEnd && follows(element);
+    };
+  });
+  return settled;
+}
+
+/**
+ * Whether the view shows the list's end as it is: at the end of the length the list knows now, with
+ * the rows from the view's top to the last one mounted and measured, so none stands at an estimate.
+ */
+function showsItsEnd(
+  virtualizer: Virtualizer<HTMLDivElement, Element>,
+  element: HTMLElement,
+): boolean {
+  const rows = virtualizer.getVirtualItems();
+  const first = rows[0];
+  return (
+    first !== undefined &&
+    (first.index === 0 || first.start <= element.scrollTop) &&
+    rows.at(-1)?.index === virtualizer.options.count - 1 &&
+    rows.every(({ key }) => virtualizer.itemSizeCache.has(key)) &&
+    standsAtEnd(element.scrollTop, virtualizer.getTotalSize() - element.clientHeight)
+  );
+}

@@ -3,7 +3,7 @@
 // already there only rises, by what arrived, and never comes back down. ADE 0.27.12 held the dock's
 // room in the newest row, so each arrival threw the view that far up and dropped it back a frame
 // later (pli_7a1de43e).
-/* global document, IntersectionObserver, requestAnimationFrame -- handed to the page */
+/* global document, IntersectionObserver, MutationObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 export const ROWS = '[role="log"] [data-index]:not([data-aside])';
@@ -151,6 +151,65 @@ const holdArrival = (page, kind) =>
     [kind, ROWS, HELD_AT],
   );
 
+/**
+ * How long after the reply's last scroll a row arrives, in ms: the scroll to the end is over by
+ * then, and the virtualizer still takes the list for one that scrolls, which it does for 150 ms.
+ */
+const JUST_SCROLLED = { from: 80, to: 130 };
+/** How often a reply grows at most for one frame to fall in that time, on a machine with few. */
+const SCROLLS = 20;
+
+/**
+ * Lets a reply grow, and brings a tall one within `JUST_SCROLLED` of the scroll that followed it.
+ * Answers how much shorter the list was ever laid out from one commit to the next since then, how
+ * much longer it became, and how long after the scroll the row came: null when no frame fell there.
+ */
+const arriveJustScrolled = (page) =>
+  page.evaluate(
+    ([within, scrolls, growths, after]) =>
+      new Promise((resolve) => {
+        const { arrive, grow } = globalThis.__mainArea;
+        const end = document.querySelector("[data-list-end]");
+        const length = () => Number(/([\d.]+)px/.exec(end.style.insetBlockEnd)[1]);
+        let scrolled = null;
+        let grown = 0;
+        const again = () => {
+          scrolled = null;
+          grown += 1;
+          grow(10_000);
+        };
+        const log = document.querySelector('[role="log"]');
+        log.addEventListener("scroll", () => (scrolled = performance.now()));
+        const follow = (since) => {
+          const started = length();
+          let last = started;
+          let shorter = 0;
+          new MutationObserver(() => {
+            shorter = Math.max(shorter, last - length());
+            last = length();
+          }).observe(end, { attributes: true, attributeFilter: ["style"] });
+          arrive("growing", 10_001);
+          for (let count = 0; count < growths; count += 1) grow(10_001);
+          setTimeout(() => resolve({ since, shorter, longer: last - started }), after);
+        };
+        const frame = () => {
+          const since = scrolled === null ? 0 : performance.now() - scrolled;
+          if (since >= within.from && since <= within.to) return follow(since);
+          if (since > within.to) {
+            if (grown === scrolls) return resolve({ since: null });
+            again();
+          }
+          requestAnimationFrame(frame);
+        };
+        arrive("growing", 10_000);
+        setTimeout(() => {
+          again();
+          requestAnimationFrame(frame);
+        }, after);
+      }),
+    [JUST_SCROLLED, SCROLLS, LONG_GROWTH, FOLLOWED_MS],
+  );
+
 /** Each check of what arrives by its name; `open` shows a conversation at rest at its end. */
 export const arrivalChecks = (theme, open) => [
   ...Object.entries(PACES).map(([pace, everyMs]) => [
@@ -193,6 +252,20 @@ export const arrivalChecks = (theme, open) => [
       const worst = down.filter(({ px }) => px > DOWN_TOLERANCE);
       assert.deepEqual(worst, [], `${theme}: rows came down in ${frames} frames`);
       assert.ok(rose > 200, `${theme}: the arrivals raised the rows ${rose} px`);
+    },
+  ],
+  [
+    `a tall reply that arrives just after a scroll never makes the list shorter, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const { since, shorter, longer } = await arriveJustScrolled(page);
+      assert.ok(
+        since !== null,
+        `${theme}: no frame fell just after a scroll, so nothing was judged`,
+      );
+      const told = `${theme}, ${Math.round(since)} ms after a scroll`;
+      assert.ok(longer > 200, `${told}: the reply made the list only ${longer} px longer`);
+      assert.ok(shorter <= DOWN_TOLERANCE, `${told}: the list went ${shorter} px back`);
     },
   ],
 ];

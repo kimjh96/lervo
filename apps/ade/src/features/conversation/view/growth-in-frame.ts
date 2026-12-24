@@ -1,3 +1,4 @@
+import { movesItsSpace } from "@lervo/ui";
 import type { Virtualizer } from "@tanstack/react-virtual";
 import { useReducer, useRef } from "react";
 import { flushSync } from "react-dom";
@@ -19,6 +20,18 @@ export const laidOutHeight = (element: Element) =>
 export function measureNow(list: List, index: number): void {
   const element = list.elementsCache.get(list.options.getItemKey(index));
   if (element !== undefined) list.resizeItem(index, laidOutHeight(element));
+}
+
+/**
+ * Takes a row as it mounts, and `null` as one leaves. The virtualizer leaves a row that mounts while
+ * the reader scrolls, or within 150 ms of any scroll, to the browser's word of its height. A row that
+ * opens its space stands at nothing by then, and its estimate is of its whole height: the list went
+ * that far down and came back (pli_8a5ecaca). So one is measured with the commit that mounts it.
+ */
+export function measureMounted(list: List, node: HTMLDivElement | null): void {
+  list.measureElement(node);
+  if (node === null || !movesItsSpace(node)) return;
+  list.resizeItem(list.indexFromElement(node), list.options.measureElement(node, undefined, list));
 }
 
 /**
