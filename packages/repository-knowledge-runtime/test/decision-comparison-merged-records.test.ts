@@ -134,6 +134,40 @@ describe("which branch counts as merged (ADR-0930)", () => {
   });
 });
 
+describe("which remote's copy counts (ADR-0930)", () => {
+  /** Two remotes; only `merged` holds the new record. The local branch follows `followed`. */
+  async function remotes(merged: string, followed: string, all: readonly string[]) {
+    const run = await setup({ [OLDER]: olderRecord });
+    const { git, ask, base } = repository(run);
+    for (const remote of all) {
+      git("remote", "add", remote, "https://example.invalid/repository.git");
+      git("update-ref", `refs/remotes/${remote}/${base}`, "HEAD");
+    }
+    git("branch", "-q", `--set-upstream-to=${followed}/${base}`);
+    await run.f.write(NEWER, newerRecord);
+    await run.f.commit("docs: limit the wait");
+    git("update-ref", `refs/remotes/${merged}/${base}`, "HEAD");
+    await ask(NEWER, newerRecord);
+    return { run, git, base };
+  }
+  const open = async (run: Setup) => {
+    const step = await run.turn("requested");
+    return { step, requests: inStore(run.root, (store) => store.requests()).length };
+  };
+
+  it("reads origin's copy, not the one the local branch follows", async () => {
+    const all = ["origin", "fork"];
+    expect((await open((await remotes("fork", "fork", all)).run)).requests).toBe(1);
+    expect((await open((await remotes("origin", "fork", all)).run)).requests).toBe(0);
+  });
+
+  it("reads the copy that is left once the one the local branch follows is gone", async () => {
+    const { run, git, base } = await remotes("fork", "upstream", ["fork", "upstream"]);
+    git("update-ref", "-d", `refs/remotes/upstream/${base}`);
+    expect(await open(run)).toMatchObject({ step: { status: "completed" }, requests: 0 });
+  });
+});
+
 describe("two drafts that merge one after the other (ADR-0930)", () => {
   const OTHER = "docs/specs/decisions/0003-other.md";
   const other = record("0003", "Other", NEWER_WORDS);

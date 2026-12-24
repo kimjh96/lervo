@@ -13,6 +13,7 @@ import {
   compactEffectBackups,
   effectBackupKeptUntil,
   effectBackupUndoCommand,
+  releaseEffectBackup,
   restoreEffectBackup,
   sealEffectBackup,
   takeEffectBackup,
@@ -23,7 +24,8 @@ import {
 /**
  * Where a command-run effect left its change. `working_tree`: in the checkout, for whoever ran the
  * command to commit, with the backup that undoes it. `store_view`: in a knowledge store view,
- * whose harvest carries it (ADR-0687).
+ * whose harvest carries it (ADR-0687). `rebuildable`: only generated files Git ignores changed, so
+ * there is nothing to commit and no copy is kept (ADR-0933).
  */
 export type WorkingTreeEffect =
   | {
@@ -34,7 +36,18 @@ export type WorkingTreeEffect =
       /** Backups that still take their full size, because shrinking them failed (ADR-0916). */
       uncompactedBackups?: UncompactedBackup[];
     }
+  | {
+      status: "rebuildable";
+      changedPaths: string[];
+      uncompactedBackups?: UncompactedBackup[];
+    }
   | { status: "store_view" };
+
+/**
+ * How long an effect's backup stays. `announced`: for the retention window, because the notice
+ * names its undo. `until_applied`: only while the effect runs, to put a failed one back.
+ */
+export type EffectBackupStay = "announced" | "until_applied";
 
 /** The owner holds the repository; a command applies nothing either (ADR-0561). */
 export async function assertNoOwnerHold(repositoryRoot: string, planId: string): Promise<void> {
@@ -75,6 +88,8 @@ export async function applyWorkingTreeEffect<T>(input: {
   notice: Omit<KnowledgeEffectNotice, "crossCheck"> & { crossCheck?: string };
   /** The document moves of a layout effect, which a restore of its backup records as reverted. */
   layoutMoves?: readonly BackedUpLayoutMove[];
+  /** `announced` when absent. */
+  backupStay?: EffectBackupStay;
   apply(): Promise<T>;
 }): Promise<{ receipt: T; effect: WorkingTreeEffect; undo: string | null }> {
   const { repositoryRoot, notice } = input;
@@ -114,15 +129,32 @@ export async function applyWorkingTreeEffect<T>(input: {
   }
   await sealEffectBackup(repositoryRoot, backup);
   // The effect is applied and its undo works, so a backup that cannot shrink is only reported.
-  const uncompactedBackups = await compactEffectBackups(repositoryRoot);
+  // Older backups may shrink against this one's copies, so it is released only after the pass.
+  const uncompacted = await compactEffectBackups(repositoryRoot);
+  const changedPaths = [...new Set(input.paths)].sort();
+  if (
+    input.backupStay === "until_applied" &&
+    (await releaseEffectBackup(repositoryRoot, backup.backupId))
+  ) {
+    const others = uncompacted.filter(({ backupId }) => backupId !== backup.backupId);
+    return {
+      receipt,
+      effect: {
+        status: "rebuildable",
+        changedPaths,
+        ...(others.length === 0 ? {} : { uncompactedBackups: others }),
+      },
+      undo: null,
+    };
+  }
   return {
     receipt,
     effect: {
       status: "working_tree",
-      changedPaths: [...new Set(input.paths)].sort(),
+      changedPaths,
       backupId: backup.backupId,
       keptUntil: effectBackupKeptUntil(now),
-      ...(uncompactedBackups.length === 0 ? {} : { uncompactedBackups }),
+      ...(uncompacted.length === 0 ? {} : { uncompactedBackups: uncompacted }),
     },
     undo: effectBackupUndoCommand(backup.backupId),
   };
@@ -132,10 +164,15 @@ export async function applyWorkingTreeEffect<T>(input: {
 export function workingTreeEffectLine(effect: WorkingTreeEffect, undo: string | null): string {
   if (effect.status === "store_view")
     return "Applied in the knowledge store view; harvest carries the change.";
-  const lines = [
-    `Left ${effect.changedPaths.length} changed paths in the working tree for you to commit.`,
-    `Undo: ${undo} (kept until ${effect.keptUntil})`,
-  ];
+  const lines =
+    effect.status === "rebuildable"
+      ? [
+          `Rebuilt ${effect.changedPaths.length} generated files that Git ignores. There is nothing to commit, and no copy is kept.`,
+        ]
+      : [
+          `Left ${effect.changedPaths.length} changed paths in the working tree for you to commit.`,
+          `Undo: ${undo} (kept until ${effect.keptUntil})`,
+        ];
   const uncompacted = effect.uncompactedBackups ?? [];
   if (uncompacted.length > 0) {
     const codes = [...new Set(uncompacted.map(({ code }) => code))].join(", ");

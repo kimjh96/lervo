@@ -22,7 +22,7 @@ import { pruneBackups } from "./effect-backup-retention.js";
 
 export type { BackedUpLayoutMove } from "./effect-backup-manifest.js";
 export { compactEffectBackups, type UncompactedBackup } from "./effect-backup-compaction.js";
-export { effectBackupKeptUntil } from "./effect-backup-retention.js";
+export { effectBackupKeptUntil, releaseEffectBackup } from "./effect-backup-retention.js";
 
 export interface EffectBackup {
   backupId: string;

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f54b5c828d30fab365d67e0d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A project with no knowledge files can move its knowledge to the Lervo store."

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_ab8822919991cff0dd4df771"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Refreshing generated knowledge files no longer leaves a 30-day backup copy, and other generated refreshes now name their undo"

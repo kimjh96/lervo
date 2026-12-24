@@ -8,8 +8,15 @@ use lervo_session_core::ports::CoreReport;
 use lervo_session_protocol::core_link::CoreLinkCodec;
 use serde_json::{Map, Value, json};
 
+#[cfg(unix)]
+use programs::{install, install_stand_in};
+
 use super::{Followed, Link, LinkError, Route};
 use crate::sinks::Sinks;
+
+#[cfg(unix)]
+#[path = "../../tests/programs/mod.rs"]
+mod programs;
 
 fn list() -> Map<String, Value> {
     let Value::Object(request) = json!({
@@ -28,11 +35,7 @@ async fn keeps_a_pinned_request_off_a_draining_process_but_serves_its_holders() 
     let directory = std::env::temp_dir().join(format!("lervo-link-pinned-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let program = directory.join("lervo");
-    std::fs::copy(
-        format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR")),
-        &program,
-    )
-    .unwrap();
+    install_stand_in(&program);
     let sinks = Arc::new(Sinks::default());
     let reported = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&reported);
@@ -52,7 +55,7 @@ async fn keeps_a_pinned_request_off_a_draining_process_but_serves_its_holders() 
     let upgrade = || {
         let mut text = std::fs::read_to_string(&program).unwrap();
         text.push_str("# upgraded\n");
-        std::fs::write(&program, text).unwrap();
+        install(&program, &text);
     };
     upgrade();
     assert!(matches!(
