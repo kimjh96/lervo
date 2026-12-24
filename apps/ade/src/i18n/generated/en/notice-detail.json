@@ -142,7 +142,7 @@
   "connection.notice.attention.git_index_lock_stale.detail": [
     {
       "type": 0,
-      "value": "Lervo sees no Git command running, but another program may use the lock. Close every editor, container, and computer that uses this repository, then delete "
+      "value": "Lervo sees no program using the lock, but one it cannot see may. Close every editor, container, and computer that uses this repository, then delete "
     },
     {
       "type": 8,
