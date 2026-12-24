@@ -238,6 +238,11 @@ describe("resolveBranchTarget", () => {
     expect(await resolved(target(b, { source: "HEAD", destination: "refs/heads/lervo/x" }))).toBe(
       "origin/lervo/x",
     );
+    // Git completes `heads/<name>` to the remote's `refs/heads/<name>`.
+    expect(await resolved(target(b, { source: "HEAD", destination: "heads/lervo/a" }))).toBe(
+      "origin/lervo/a",
+    );
+    expect(await resolved(target(b, { destination: "heads/lervo/a" }))).toBe("origin/lervo/a");
     expect(await resolved(target(a, { source: "HEAD" }))).toBe("origin/lervo/a");
     expect(await resolved(target(b, { source: "lervo/a" }))).toBe("origin/lervo/a");
     expect(await resolved(target(b, { destination: "lervo/a" }))).toBe("origin/lervo/a");
@@ -282,7 +287,7 @@ describe("resolveBranchTarget", () => {
   });
 
   it("claims the own name of a source an earlier statement may make", async () => {
-    for (const source of ["no-such-ref", "refs/heads/no-such-ref"])
+    for (const source of ["no-such-ref", "heads/no-such-ref", "refs/heads/no-such-ref"])
       expect(await resolved(target(a, { source })), source).toBe("origin/no-such-ref");
     expect(await resolved(target(a, { source: "refs/tags/no-such-tag" }))).toBe("none");
   });
