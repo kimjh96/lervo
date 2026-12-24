@@ -210,8 +210,13 @@ describe("a conversation opened while its reply grows", () => {
 describe("a joined agent's lane opened while its reply grows", () => {
   it("shows text sent after the page was read, and no text twice", async () => {
     const session = host();
-    const room = new RoomMembers(session.client, "agt_lead", true, () => true);
-    room.follow({ agentId: "agt_1", sessionId: SESSION });
+    const room = new RoomMembers(
+      session.client,
+      "agt_lead",
+      () => true,
+      () => true,
+    );
+    room.follow([{ agentId: "agt_1", sessionId: SESSION }]);
     await settle();
     expect(session.asked).toMatchObject([{ withSequence: true }]);
     session.say(delta(2, "el"));

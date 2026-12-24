@@ -1,9 +1,9 @@
 // The conversation's agents beyond its lead, as the conversation view uses them (Lervo ADE rooms).
-import { useEffect, useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 
 import type { ApplicationCommands, SessionHost } from "../../../ports";
 import { useAgentStore } from "../../agents";
-import { useAskHostKnows, useHostKnows } from "../../connection";
+import { useAskHostKnows } from "../../connection";
 import { useWorkspaceStore } from "../../workspaces";
 import { mentionablesOf } from "../model/mentionables";
 import { RoomMembers } from "../model/room-members";
@@ -28,6 +28,11 @@ export function useRoom(input: {
   const coreRooms = useWorkspaceStore(
     (store) => store.advertisedCommands?.includes("room.route") === true,
   );
+  // Until the core says what it knows, as at launch, the joined agents the list names are read, so
+  // the conversation opens with their rows instead of taking them in between its own.
+  const followsMembers = useWorkspaceStore(
+    ({ advertisedCommands: known }) => known === null || known.includes("room.route"),
+  );
   const workspace = useWorkspaceStore((store) =>
     store.workspaces.find((candidate) => candidate.workspaceId === workspaceId),
   );
@@ -48,23 +53,37 @@ export function useRoom(input: {
     .map((session) => `${session.agentId}=${session.sessionId}`)
     .join(",");
   const room = useRef<RoomMembers | null>(null);
-  const follows = useHostKnows("follows");
+  const follows = useAskHostKnows("follows");
   const pagesNameSequence = useAskHostKnows("pageSequence");
-  useEffect(() => {
-    if (workspaceId === null || sessionId === null || !coreRooms) return;
+  // Both run before paint: the conversation knows whose pages it opens with before it first shows.
+  useLayoutEffect(() => {
+    if (workspaceId === null || sessionId === null || !followsMembers) return;
     const created = new RoomMembers(host, leadAgentId, follows, pagesNameSequence);
     room.current = created;
     return () => {
       created.close();
       if (room.current === created) room.current = null;
     };
-  }, [host, workspaceId, sessionId, coreRooms, leadAgentId, follows, pagesNameSequence]);
-  useEffect(() => {
-    for (const pair of memberKey === "" ? [] : memberKey.split(",")) {
-      const [agentId = "", memberSession = ""] = pair.split("=");
-      room.current?.follow({ agentId, sessionId: memberSession });
-    }
-  }, [memberKey, room]);
+  }, [host, workspaceId, sessionId, followsMembers, leadAgentId, follows, pagesNameSequence]);
+  // A room created again follows the same agents again, so this names what creates one too.
+  useLayoutEffect(() => {
+    const members = memberKey === "" ? [] : memberKey.split(",");
+    room.current?.follow(
+      members.map((pair) => {
+        const [agentId = "", memberSession = ""] = pair.split("=");
+        return { agentId, sessionId: memberSession };
+      }),
+    );
+  }, [
+    memberKey,
+    host,
+    workspaceId,
+    sessionId,
+    followsMembers,
+    leadAgentId,
+    follows,
+    pagesNameSequence,
+  ]);
 
   // The agents stand stopped in a loop until it resumes or the owner's next turn (Lervo ADE rooms,
   // "Bounds").

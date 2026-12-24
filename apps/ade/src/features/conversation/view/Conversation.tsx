@@ -18,6 +18,7 @@ import { mentionJudgments } from "../model/mention-judgments";
 import { namedChanges, type RoomView, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
+import { emptyWindow } from "../model/window";
 import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
 import { Questions, type QuestionsView } from "./questions-context";
@@ -39,11 +40,17 @@ import { useBoxHeight } from "./box-height";
 import { useOver } from "./shown-rows";
 import { useViewMoves } from "./view-moves";
 
-/** A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). */
-function useTimeline() {
-  const lead = useConversationStore((store) => store.window);
+/** The lanes of a conversation that shows none of its rows yet. */
+const NO_LANES = {};
+
+/**
+ * A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). One that
+ * still opens has no rows until each session it opens with is read.
+ */
+function useTimeline(opening: boolean) {
+  const lead = useConversationStore((store) => (opening ? emptyWindow : store.window));
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
-  const members = useRoomStore((store) => store.members);
+  const members = useRoomStore((store) => (opening ? NO_LANES : store.members));
   const listed = useAgentStore(useShallow((store) => store.agents.map((agent) => agent.agentId)));
   const view = useMemo(() => {
     const view = roomView(lead, leadAgentId, Object.values(members));
@@ -178,6 +185,8 @@ export function SpeakerPlace(props: {
  * order instead of staying reachable while unseen.
  */
 export function Conversation(props: {
+  /** Whether the sessions it opens with are still being read, so it shows no row yet. */
+  opening?: boolean | undefined;
   onLoadEarlier: () => void;
   /** Reads the earlier page that failed again; its line offers it only when it can succeed. */
   onRetryEarlier: () => void;
@@ -199,7 +208,7 @@ export function Conversation(props: {
   /** Counts the messages the person sent; each returns the view to the end, where it lands. */
   sends?: number | undefined;
 }) {
-  const room = useTimeline();
+  const room = useTimeline(props.opening === true);
   const scroller = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
   const { window } = room;

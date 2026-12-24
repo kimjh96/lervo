@@ -17,6 +17,11 @@ interface RoomStore {
    * (`<session>:<item>`), so they enter as the lead's do; each is forgotten once it has entered.
    */
   readonly arrived: ReadonlySet<string>;
+  /**
+   * The sessions of the agents that had joined when the conversation opened and whose first read
+   * has not ended; the conversation shows once none is left (`stillOpens`).
+   */
+  readonly opening: ReadonlySet<string>;
 }
 
 /** The open conversation's agents beyond its lead (Lervo ADE rooms, "The ADE"). */
@@ -25,4 +30,5 @@ export const useRoomStore = create<RoomStore>(() => ({
   members: {},
   unrouted: null,
   arrived: new Set(),
+  opening: new Set(),
 }));

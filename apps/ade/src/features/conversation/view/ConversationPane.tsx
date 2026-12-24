@@ -7,6 +7,7 @@ import type { BackgroundLine } from "../model/background-line";
 import type { LineAgent } from "../model/working-line";
 import { sentImages } from "../model/images";
 import type { MessageNumbering, ReplyOutcome } from "../model/reply-sending";
+import { useStillOpens } from "../model/opening";
 import { NO_SESSION, shownSession } from "../model/shown-session";
 import type { ConversationSource } from "../model/source";
 import { useConversationStore } from "../model/store";
@@ -77,11 +78,9 @@ export function ConversationPane(props: {
   const intl = useIntl();
   const { source } = props;
   const error = useConversationStore((store) => store.error);
-  const opening = useConversationStore(
-    (store) => store.sessionId === null && store.window.items.length === 0 && store.error === null,
-  );
+  const opening = useStillOpens();
   // The view keeps state by item id, so it shows each session's items from nothing.
-  const conversation = useShownSession();
+  const conversation = useShownSession(opening);
   // Opening before paint replaces the previous conversation's window before it can show.
   useLayoutEffect(() => {
     void source.open();
@@ -132,6 +131,7 @@ export function ConversationPane(props: {
                 // this key: reopened content shows without motion (ADE motion).
                 // eslint-disable-next-line lervo-ade-motion/declared-motion
                 key={conversation}
+                opening={opening}
                 onLoadEarlier={() => void source.loadEarlier()}
                 onRetryEarlier={() => void source.retryEarlier()}
                 onLoadLater={() => void source.loadLater()}
@@ -207,9 +207,12 @@ function WorkingRow(props: {
   );
 }
 
-/** The key of the conversation the window shows (`shownSession`), as each window lands. */
-function useShownSession(): number {
-  const sessionId = useConversationStore((store) => store.sessionId);
+/**
+ * The key of the conversation the window shows (`shownSession`), as each window lands. One that
+ * still opens shows no session's rows yet, so its view starts with all of them.
+ */
+function useShownSession(opening: boolean): number {
+  const sessionId = useConversationStore((store) => (opening ? null : store.sessionId));
   const [shown, setShown] = useState(NO_SESSION);
   const next = shownSession(shown, sessionId);
   if (next !== shown) setShown(next);

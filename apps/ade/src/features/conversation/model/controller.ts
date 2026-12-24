@@ -18,12 +18,13 @@ import {
 import { appendLive } from "./live-append";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
 import { openFailed, openStep, type Shown } from "./open-failure";
+import { stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
 import { RecentWindows } from "./recent";
 import { type MessageNumbering, sendReply } from "./reply-sending";
 import type { ConversationSource } from "./source";
 import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
-import { type ConversationStoreHold, holdConversationStore, useConversationStore } from "./store";
+import { holdConversationStore, NOT_HELD, useConversationStore } from "./store";
 import {
   applyAppended,
   applyDelta,
@@ -55,13 +56,6 @@ export interface SessionTarget {
 
 /** The windows of conversations closed recently, shared by every controller. */
 const recentWindows = new RecentWindows();
-
-/** The hold of a controller that has not opened, whose writes land nowhere. */
-const NOT_HELD: ConversationStoreHold = {
-  holds: () => false,
-  set: () => undefined,
-  release: () => undefined,
-};
 
 /**
  * Shows one workspace's native conversation. It attaches to the session, loads the newest page,
@@ -106,22 +100,18 @@ export class ConversationController implements ConversationSource {
   }
 
   /**
-   * Shows the conversation and attaches to its session. A conversation seen recently shows its
-   * last window at once, and the newest page replaces it when it arrives.
+   * Opens the conversation and attaches to its session. It shows once its newest page is read, not
+   * with the window it had when it last closed: the page would replace those rows under the reader.
    */
   async open(): Promise<void> {
     performance.mark("lervo:conversation-open");
     const first = this.target.firstMessage;
-    const recent = first === undefined ? this.recent.get(this.target.sessionId) : undefined;
-    // A recent window holds rows the live session sent when it was last open.
-    const resumes = recent !== undefined && recent.items.length > 0;
-    if (resumes) this.shown = "live";
     this.hold = holdConversationStore();
     this.hold.set({
-      sessionId: resumes ? this.target.sessionId : null,
+      sessionId: null,
       window:
         first === undefined
-          ? (recent ?? emptyWindow)
+          ? emptyWindow
           : standInWindow(first, Date.now(), this.target.firstImages),
       loadingEarlier: false,
       earlierFailure: null,
@@ -233,12 +223,12 @@ export class ConversationController implements ConversationSource {
   }
 
   /**
-   * Whether someone already watches what the session says: its live page showed, or the
-   * conversation starts here with the message just sent. Until then an item is part of what opens,
-   * such as the growing reply an attach repeats, and shows with the page instead of arriving.
+   * Whether someone already watches what the session says: the conversation shows its live page, or
+   * starts here with the message just sent. Until then an item is part of what opens, such as the
+   * growing reply an attach repeats, and shows with the page instead of arriving.
    */
   private get watched(): boolean {
-    return this.live || this.target.firstMessage !== undefined;
+    return this.target.firstMessage !== undefined || (this.live && !stillOpens());
   }
 
   /** Attaches and loads the newest page, opening the session first when it does not run. */
@@ -256,7 +246,7 @@ export class ConversationController implements ConversationSource {
       await this.attachAndLoad();
     } catch (failure) {
       if (!(failure instanceof RequestFailure) || failure.code !== "session_not_found") {
-        this.hold.set({ error: openFailed(failure, openStep(this.shown)) });
+        this.showFailure(failure);
         return;
       }
       try {
@@ -264,9 +254,31 @@ export class ConversationController implements ConversationSource {
         await this.openSession();
         await this.attachAndLoad();
       } catch (reopening) {
-        this.hold.set({ error: openFailed(reopening, openStep(this.shown)) });
+        this.showFailure(reopening);
       }
     }
+  }
+
+  /**
+   * Shows that the open failed, over the rows the conversation has: those it already shows, or else
+   * the ones its live session sent when it was last open.
+   */
+  private showFailure(failure: unknown): void {
+    const recent =
+      this.shown === "nothing" && this.target.firstMessage === undefined
+        ? this.recent.get(this.target.sessionId)
+        : undefined;
+    if (recent !== undefined) this.shown = "live";
+    const error = openFailed(failure, openStep(this.shown));
+    this.hold.set(({ window }) =>
+      recent === undefined
+        ? { error }
+        : {
+            sessionId: this.target.sessionId,
+            window: applyAppended(recent, window.items),
+            error,
+          },
+    );
   }
 
   /**
@@ -299,7 +311,7 @@ export class ConversationController implements ConversationSource {
     const state = useConversationStore.getState();
     // Attaching again to the session it already shows (a reconnect, a resync, a send that
     // reopened it) keeps the window, so the reader's place and earlier pages stay.
-    const again = this.live && state.sessionId === this.sessionId;
+    const again = this.shown === "live" && state.sessionId === this.sessionId;
     this.live = true;
     this.shown = "live";
     const current = state.window;

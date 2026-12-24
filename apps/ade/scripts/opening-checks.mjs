@@ -122,6 +122,65 @@ const openWhileBusy = (page, theme, messages, kind) =>
     [theme, messages, kind, BUSY_MS],
   );
 
+/** The agents that had joined the conversation opened. */
+const JOINED = 2;
+/** How long each part of what it opens with stands before the next lands, in ms. */
+const PART_MS = 80;
+
+/**
+ * Opens a conversation that others had joined, whose attach repeats a growing reply before the
+ * lead's page and then theirs land. Answers, for each frame that shows rows, how many the list has
+ * and where each row in the view stands in it.
+ */
+const openByPart = (page, theme, messages) =>
+  page.evaluate(
+    ([mode, joined, parts, stands, until]) =>
+      new Promise((done) => {
+        const frames = [];
+        const start = performance.now();
+        globalThis.__mainArea.open(mode, joined);
+        let landed = null;
+        // Each part lands after a frame painted without it, however slow the machine is.
+        const land = async () => {
+          for (const [call, ...given] of parts) {
+            await new Promise((after) => setTimeout(after, stands));
+            await new Promise((painted) =>
+              requestAnimationFrame(() => requestAnimationFrame(painted)),
+            );
+            globalThis.__mainArea[call](...given);
+          }
+          landed = performance.now();
+        };
+        void land();
+        const read = () => {
+          const log = document.querySelector('main [role="log"]');
+          const list = log?.firstElementChild;
+          const rows = [...(list?.querySelectorAll("[data-index]") ?? [])];
+          if (rows.length > 0 && getComputedStyle(list).visibility !== "hidden") {
+            const view = log.getBoundingClientRect();
+            const inView = rows
+              .map((row) => [+row.dataset.index, row.getBoundingClientRect()])
+              .filter(([, box]) => box.bottom > view.top && box.top < view.bottom);
+            frames.push({
+              at: Math.round(performance.now() - start),
+              rows: Math.max(...rows.map((row) => +row.dataset.index)) + 1,
+              tops: inView.map(([index, box]) => [index, box.top - view.top]),
+            });
+          }
+          if (landed !== null && performance.now() - landed > until) done(frames);
+          else requestAnimationFrame(read);
+        };
+        requestAnimationFrame(read);
+      }),
+    [
+      theme,
+      JOINED,
+      [["repeatGrowing"], ["deliverPage", messages], ["joinPages", JOINED]],
+      PART_MS,
+      FOLLOWED_MS,
+    ],
+  );
+
 /** The pages of a full window (`MAX_WINDOW_ITEMS`), and the agents whose pages join at once. */
 const FULL_PAGES = 6;
 const JOINING = 5;
@@ -189,6 +248,29 @@ const mountMany = (page, theme, [[view, ...shown], [bring, ...given]]) =>
   );
 
 export const openingChecks = (theme, messages) => [
+  [
+    `a conversation that others had joined shows once, with every page it opens with, in ${theme}`,
+    async (page) => {
+      const frames = await openByPart(page, theme, messages);
+      const rest = frames.at(-1);
+      assert.ok(rest !== undefined, `${theme}: the conversation never showed`);
+      const places = new Map(rest.tops);
+      const early = frames.filter((frame) => frame.rows !== rest.rows);
+      assert.equal(
+        early.length,
+        0,
+        `${theme}: ${early.length} frames show ${early[0]?.rows} of ${rest.rows} rows, from ${early[0]?.at} ms`,
+      );
+      const moved = frames.filter(({ tops }) =>
+        tops.some(([index, top]) => Math.abs(top - (places.get(index) ?? Infinity)) > 1),
+      );
+      assert.equal(
+        moved.length,
+        0,
+        `${theme}: a row shows away from its place in ${moved.length} frames, from ${moved[0]?.at} ms`,
+      );
+    },
+  ],
   ...Object.entries(BUSY).flatMap(([what, kind]) =>
     [1, messages].map((count) => [
       `a conversation of ${count} messages opened while ${what} each frame shows at its end, in ${theme}`,

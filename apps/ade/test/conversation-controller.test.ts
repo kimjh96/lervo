@@ -714,6 +714,28 @@ describe("the conversation controller", () => {
     controller.close();
   });
 
+  // The rows of the last visit showed until the newest page replaced them, which moved what was
+  // read by up to 3,092 px in the owner's log (pli_36f9d5bb).
+  it("shows its newest page first, never the rows of the last visit before it", async () => {
+    const host = await scriptedHost();
+    const recent = new RecentWindows();
+    recent.remember("ses_new", { items: [item(0, "Seen")], hasEarlier: false, hasLater: false });
+    const shown: string[][] = [];
+    const stop = useConversationStore.subscribe(({ sessionId, window }) => {
+      if (sessionId === "ses_new") shown.push(window.items.map((entry) => entry.itemId));
+    });
+    const controller = new ConversationController(
+      host.client,
+      { pagesNameSequence: () => false, workspaceId: "wsp_1", sessionId: "ses_new" },
+      () => undefined,
+      recent,
+    );
+    await controller.open();
+    expect(shown[0]).toEqual(["i1", "i2"]);
+    stop();
+    controller.close();
+  });
+
   // A session that did not run showed the rows its index saved, and failing to start it read
   // "could not open this conversation" over them (pli_1e55e429).
   it("names a resume that failed over the rows a stopped session saved", async () => {

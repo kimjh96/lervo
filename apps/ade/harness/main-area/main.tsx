@@ -55,6 +55,7 @@ import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import type { ViewMove } from "../../src/ports/view-moves";
 
 import { type Ending, endingOf, itemsOf, read, words } from "./conversation-items";
+import { awaitJoined, join, joinPages } from "./joined-agents";
 import { loadEarlier, pagesRead, readBack, readWhole } from "./read-back";
 
 /** The words the harness shows; a harness has no catalog of its own. */
@@ -234,7 +235,7 @@ function show(
   later = false,
 ): void {
   document.documentElement.dataset.theme = theme;
-  useRoomStore.setState({ leadAgentId: null, members: {} });
+  useRoomStore.setState({ leadAgentId: null, members: {}, opening: new Set() });
   index = view === "start" ? [] : windowOf(view, ending).items;
   if (view !== "start")
     useConversationStore.setState({
@@ -264,10 +265,14 @@ function render(view: string, content: ReactNode): void {
   });
 }
 
-/** Opens a conversation in the app's own pane, in `theme`; `deliver` brings its first window. */
-function open(theme: "light" | "dark"): void {
+/**
+ * Opens a conversation in the app's own pane, in `theme`; `deliver` brings its first window. With
+ * `joined`, that many agents had joined it, whose pages `joinPages` brings.
+ */
+function open(theme: "light" | "dark", joined = 0): void {
   document.documentElement.dataset.theme = theme;
   earlierAsked = 0;
+  awaitJoined(joined);
   useConversationStore.setState({ sessionId: null, window: windowOf(0), arrived: new Set() });
   render("opening", <Opening />);
 }
@@ -280,6 +285,19 @@ function deliver(messages: number, ending?: Ending): void {
       window: windowOf(messages, ending),
     }),
   );
+}
+
+/** Repeats the reply still growing, as an attach does before the newest page is read. */
+function repeatGrowing(): void {
+  const reply: ConversationItem = {
+    kind: "agent_message",
+    itemId: "item_growing",
+    createdAtMs: 1,
+    state: "streaming",
+    text: words(1),
+  };
+  const window = { items: [reply], hasEarlier: false, hasLater: false };
+  flushSync(() => useConversationStore.setState({ window }));
 }
 
 /** Brings the newest page of a conversation `open` opened, which has earlier ones. */
@@ -334,41 +352,6 @@ function grow(at: number): void {
   }));
 }
 
-/** The agent whose session leads the conversation, once others join it. */
-const LEAD = "agt_lead";
-/** Another agent of the conversation, whose session the room shows with the lead's. */
-const MEMBER = { agentId: "agt_member", sessionId: "ses_member" };
-
-/**
- * Brings a reply another agent of the conversation wrote `at`, which may be before the rows already
- * there: `roomView` orders every session's items by when they were made.
- */
-function join(at: number): void {
-  const reply: ConversationItem = {
-    kind: "agent_message",
-    itemId: `item_${at}`,
-    createdAtMs: at,
-    state: "complete",
-    text: words(1),
-  };
-  const lane = { ...MEMBER, window: { items: [reply], hasEarlier: false, hasLater: false } };
-  useRoomStore.setState({ members: { [MEMBER.sessionId]: lane } });
-}
-
-/**
- * Brings a page of each of `agents` other agents at once, their items between those already there.
- * The lead's items then name their speaker where it changes, as in a room.
- */
-function joinPages(agents: number): void {
-  const members = Array.from({ length: agents }, (_, at) => {
-    const sessionId = `${MEMBER.sessionId}_${at}`;
-    const items = itemsOf(PAGE_ITEMS).map((item) => ({ ...item, itemId: `${at}_${item.itemId}` }));
-    const window = { items, hasEarlier: false, hasLater: false };
-    return [sessionId, { agentId: `${MEMBER.agentId}_${at}`, sessionId, window }] as const;
-  });
-  useRoomStore.setState({ leadAgentId: LEAD, members: Object.fromEntries(members) });
-}
-
 /** Holds the conversation's first `messages` items, with later ones left to load when `hasLater`. */
 function hold(messages: number, hasLater: boolean): void {
   useConversationStore.setState({ window: { ...windowOf(messages), hasLater } });
@@ -388,6 +371,7 @@ const page = {
   asked,
   deliver,
   deliverPage,
+  repeatGrowing,
   arrive,
   send,
   grow,
