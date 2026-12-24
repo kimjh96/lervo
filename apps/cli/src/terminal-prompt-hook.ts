@@ -28,6 +28,7 @@ import { recordPreparedTerminalContext } from "./terminal-turn-observation.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
 import { promptKnowledge } from "./terminal-session-knowledge.js";
 import { endedWithEveryReplyRules, everyReplyEndingFor } from "./terminal-every-reply-rules.js";
+import { transcriptLengthBefore } from "./terminal-knowledge-observation-wait.js";
 import { recordPromptRuleForms } from "./terminal-prompt-rule-forms.js";
 import { deliverPromptMemory } from "./terminal-memory-delivery.js";
 import { proposalContextAtPrompt } from "./terminal-proposal-gate.js";
@@ -201,6 +202,8 @@ export async function prepareAndRecordTerminalPrompt({
   const transcript = await terminalTranscriptPosition(provider, transcriptPath);
   const transcriptAbsent =
     transcript === null ? await absentTerminalTranscript(provider, transcriptPath) : null;
+  const transcriptLength =
+    transcriptPath === undefined ? 0 : await transcriptLengthBefore(transcriptPath);
   const context = await endedPromptContext(
     { root, executionRoot, occurredAt },
     () =>
@@ -296,6 +299,8 @@ export async function prepareAndRecordTerminalPrompt({
     providerSessionId,
     occurredAt,
     environment,
+    transcript:
+      transcriptPath === undefined ? null : { path: transcriptPath, offset: transcriptLength },
   });
   // A turn this prompt replaced without a Stop, or one an earlier worker never settled.
   await launchTerminalTurnSettlements(root, executionRoot ?? root).catch(() => false);
@@ -311,12 +316,15 @@ async function recordPromptContextShown(
     providerSessionId,
     occurredAt,
     environment,
+    transcript,
   }: {
     root: string;
     provider: TerminalIntegrationProvider;
     providerSessionId: string;
     occurredAt: string;
     environment: NodeJS.ProcessEnv;
+    /** The session's transcript and its size before the answer. */
+    transcript: { path: string; offset: number } | null;
   },
 ): Promise<void> {
   const governance = context.governance;
@@ -335,6 +343,7 @@ async function recordPromptContextShown(
     agentId: context.sessionAgentId ?? null,
     ending: context.everyReply ?? null,
     occurredAt,
+    transcript,
   }).catch(() => undefined);
 }
 

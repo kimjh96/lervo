@@ -4,7 +4,9 @@ import {
   claudeKnowledge,
   claudeKnowledgeToolCalls,
   claudeModelContexts,
+  claudeModelReplied,
   claudeNamedPaths,
+  claudePromptContexts,
   claudeTurnCall,
 } from "../src/knowledge-reading.js";
 
@@ -215,6 +217,35 @@ describe("Claude Code model contexts (ADR-0687)", () => {
     expect(claudeModelContexts(lines)).toEqual([
       "Read this rule first.\nPreToolUse:Bash hook error: x",
     ]);
+  });
+});
+
+describe("what Claude Code recorded for a prompt (ADR-0931)", () => {
+  it("tells the contexts a prompt's hooks gave from every other hook's", () => {
+    const context = (hookEvent: string | undefined, content: unknown) =>
+      JSON.stringify({
+        type: "attachment",
+        attachment: { type: "hook_additional_context", hookEvent, content },
+      });
+    const lines = [
+      context("UserPromptSubmit", ["A", 1, "B"]),
+      context("UserPromptSubmit", "C"),
+      context("SessionStart", ["D"]),
+      context("PreToolUse", ["E"]),
+      context(undefined, ["F"]),
+    ];
+    expect(claudePromptContexts(lines)).toEqual(["A", "B", "C"]);
+    expect(claudeModelContexts(lines)).toEqual(["A", "B", "C", "D", "E", "F"]);
+  });
+
+  it("finds a reply only in a message of the session's own model", () => {
+    const replied = (record: unknown) => claudeModelReplied(["", JSON.stringify(record)]);
+    expect(replied({ type: "assistant", message: { content: [] } })).toBe(true);
+    expect(replied({ type: "assistant", isSidechain: false })).toBe(true);
+    expect(replied({ type: "assistant", isSidechain: true })).toBe(false);
+    expect(replied({ type: "user", message: { role: "assistant" } })).toBe(false);
+    expect(replied(null)).toBe(false);
+    expect(claudeModelReplied(['not json, but says "assistant"'])).toBe(false);
   });
 });
 
