@@ -21,6 +21,11 @@ export interface PendingKnowledgeObservation {
   toolUseId?: string;
   /** Each loaded rule and the content hash of the text delivered. */
   rules: { ruleId: string; contentHash: string }[];
+  /**
+   * The rules for every reply that ended the answer in full (ADR-0931). They are observed as `rules`
+   * are, but the session never counts them as delivered, so one not shown is not sent again.
+   */
+  endingRules?: { ruleId: string; contentHash: string }[];
   /** Each loaded memory entry, its content hash, and whether its subject or text went (ADR-0693). */
   memory?: { itemId: string; contentHash: string; form: "subject" | "text" }[];
 }
@@ -87,7 +92,8 @@ export async function keepPendingKnowledgeObservation(
   target: KnowledgeObservationTarget,
   pending: PendingKnowledgeObservation,
 ): Promise<boolean> {
-  if (pending.rules.length === 0 && (pending.memory?.length ?? 0) === 0) return false;
+  const items = [pending.rules, pending.endingRules ?? [], pending.memory ?? []];
+  if (items.every(({ length }) => length === 0)) return false;
   const directory = (await pendingDirectory(root, true))!;
   const at = Date.parse(pending.deliveredAt);
   const path = resolve(directory, `${String(at).padStart(15, "0")}-${randomUUID()}.json`);
@@ -118,6 +124,10 @@ export async function keepPendingKnowledgeObservation(
   return true;
 }
 
+const isRuleList = (value: unknown): boolean =>
+  Array.isArray(value) &&
+  value.every((rule) => typeof rule?.ruleId === "string" && typeof rule.contentHash === "string");
+
 function isPending(value: unknown): value is PendingKnowledgeObservation {
   const entry = value as Partial<PendingKnowledgeObservation> | null | undefined;
   return (
@@ -127,10 +137,8 @@ function isPending(value: unknown): value is PendingKnowledgeObservation {
     !Number.isNaN(Date.parse(entry.deliveredAt)) &&
     Number.isSafeInteger(entry.transcriptOffset) &&
     (entry.toolUseId === undefined || typeof entry.toolUseId === "string") &&
-    Array.isArray(entry.rules) &&
-    entry.rules.every(
-      (rule) => typeof rule?.ruleId === "string" && typeof rule.contentHash === "string",
-    ) &&
+    isRuleList(entry.rules) &&
+    (entry.endingRules === undefined || isRuleList(entry.endingRules)) &&
     (entry.memory === undefined ||
       (Array.isArray(entry.memory) &&
         entry.memory.every(

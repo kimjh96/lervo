@@ -149,6 +149,50 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     ]);
   });
 
+  it("settles a prompt's ending at a hook context after it, not at the prompt's line (ADR-0931)", () => {
+    const rule = { ruleId: "rule_a", contentHash: "sha256:a" };
+    const pending = {
+      turnDigest: `sha256:${"a".repeat(64)}`,
+      version: 2,
+      deliveredAt: "2026-12-22T00:00:00.000Z",
+      transcriptOffset: 10,
+      rules: [] as (typeof rule)[],
+      endingRules: [rule],
+    };
+    const settle = (contexts: { at: number; text: string }[], entry = pending, hours = 0) =>
+      settleKnowledgeObservations({
+        pending: [entry],
+        transcript: { end: 9999, contexts, answered: new Set() },
+        current: {
+          rules: new Map([["rule_a", { contentHash: "sha256:a", text: "# A\n\nAlpha body.\n" }]]),
+          memory: new Map(),
+        },
+        now: new Date(Date.UTC(2026, 11, 22, hours, 1)),
+      }).map(({ observed, unknown }) => ({ observed, unknown }));
+    const whole = "Owner rule rule_a:\n# A\n\nAlpha body.";
+    // The transcript grew, but the last ending it shows is the prompt before this one's.
+    expect(settle([{ at: 9, text: whole }])).toEqual([]);
+    expect(settle([{ at: 9, text: whole }], pending, 24)).toEqual([
+      { observed: [], unknown: ["rule_a"] },
+    ]);
+    expect(settle([{ at: 10, text: whole }])).toEqual([{ observed: ["rule_a"], unknown: [] }]);
+    expect(settle([{ at: 10, text: "# A\n\nAlpha" }])).toEqual([
+      { observed: [], unknown: ["rule_a"] },
+    ]);
+    // One rule both loaded and in the ending has one outcome, observed when either text was shown.
+    const both = {
+      ...pending,
+      rules: [{ ...rule, contentHash: "sha256:old" }],
+    };
+    expect(settle([{ at: 10, text: whole }], both)).toEqual([
+      { observed: ["rule_a"], unknown: [] },
+    ]);
+    const reversed = { ...both, rules: [rule], endingRules: both.rules };
+    expect(settle([{ at: 10, text: whole }], reversed)).toEqual([
+      { observed: ["rule_a"], unknown: [] },
+    ]);
+  });
+
   it("observes a pre-tool delivery from the session's transcript, once", async () => {
     const root = await repository();
     const transcriptPath = resolve(

@@ -70,7 +70,8 @@ export function toolAnswerRecorder(
     delivery: TerminalDeliveryRecord,
     of: readonly TerminalKnowledgeCall[],
   ): Promise<TerminalKnowledgeSession> => {
-    const carried = recorded ? [] : (ending?.ruleForms ?? []);
+    const { ruleForms: carried, fullRules: endingRules } =
+      recorded || ending === null ? { ruleForms: [], fullRules: [] } : ending;
     const session = recorded
       ? delivery.session
       : { ...delivery.session, everyReplyRecorded: digest! };
@@ -79,6 +80,7 @@ export function toolAnswerRecorder(
       ...delivery,
       session,
       ruleForms: [...(delivery.ruleForms ?? []), ...carried],
+      endingRules,
       callKinds: kinds(of),
     });
   };

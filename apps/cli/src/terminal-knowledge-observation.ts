@@ -57,8 +57,10 @@ interface SettledObservation {
  * Which pending deliveries can be settled, and for each the rules the transcript shows. One made
  * for a call is settled once the transcript records that call's result, which no text given for the
  * call follows; one made for no call, once the transcript grew past it; either after a day without
- * that. A rule is observed only when its text, as delivered, appears whole in context the model
- * received after the delivery; a rule whose text changed since cannot be matched and stays unknown.
+ * that. One that ends a prompt's answer waits for a hook context after it, since the prompt's own
+ * line is written before the answer's (ADR-0931). A rule is observed only when its text, as
+ * delivered, appears whole in context the model received after the delivery; a rule whose text
+ * changed since cannot be matched and stays unknown.
  */
 export function settleKnowledgeObservations(input: {
   pending: readonly PendingKnowledgeObservation[];
@@ -68,11 +70,13 @@ export function settleKnowledgeObservations(input: {
   now: Date;
 }): SettledObservation[] {
   const { transcript, current } = input;
-  const passed = ({ toolUseId, transcriptOffset }: PendingKnowledgeObservation): boolean =>
-    transcript !== null &&
-    (toolUseId === undefined
-      ? transcript.end > transcriptOffset
-      : transcript.answered.has(toolUseId));
+  const passed = (entry: PendingKnowledgeObservation): boolean => {
+    if (transcript === null) return false;
+    if (entry.toolUseId !== undefined) return transcript.answered.has(entry.toolUseId);
+    return entry.endingRules === undefined
+      ? transcript.end > entry.transcriptOffset
+      : transcript.contexts.some(({ at }) => at >= entry.transcriptOffset);
+  };
   return input.pending
     .filter((entry) => passed(entry) || waitedOut(entry.deliveredAt, input.now))
     .map((entry) => {
@@ -88,11 +92,15 @@ export function settleKnowledgeObservations(input: {
         observedMemory: [],
         unknownMemory: [],
       };
-      for (const { ruleId, contentHash } of entry.rules) {
+      // A rule both loaded and in the ending is recorded once, observed when either was shown.
+      const rules = new Map<string, boolean>();
+      for (const { ruleId, contentHash } of [...entry.rules, ...(entry.endingRules ?? [])]) {
         const rule = current.rules.get(ruleId);
         const text = rule?.contentHash === contentHash ? rule.text.trim() : null;
-        (shown(text) ? settled.observed : settled.unknown).push(ruleId);
+        rules.set(ruleId, rules.get(ruleId) === true || shown(text));
       }
+      for (const [ruleId, found] of rules)
+        (found ? settled.observed : settled.unknown).push(ruleId);
       // A memory entry is observed when what was delivered, its subject line or its text, appears.
       for (const { itemId, contentHash, form } of entry.memory ?? []) {
         const item = current.memory.get(itemId);
