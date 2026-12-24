@@ -79,7 +79,7 @@ A session receives each of its open pieces of work as one current state, folded 
 
 `lervo work done --problem <reason>` also keeps the reason as a lesson of the work's author ([ADR-0885](../../../decisions/knowledge/store/agent-memory/0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md)), with `origin: observed` and kind `feedback`:
 
-`lervo work return --reason <text>` keeps its reason the same way, for the worker whose result goes back ([ADR-0895](../../../decisions/knowledge/store/agent-memory/0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md)). A return of a result needs `--reason` unless it names a `--commit`, which asks for another look at a fix.
+`lervo work return <item-id> --reason <text>` keeps its reason the same way, for the worker whose result goes back ([ADR-0895](../../../decisions/knowledge/store/agent-memory/0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md)). A return of a result needs `--reason` unless it names a `--commit`, which asks for another look at a fix.
 
 - **Whose:** the worker of the record the review names, or the agent that asked for the review when it names none. A reviewer never gets one of its own, and an owner has no memory.
 - **Text:** the reviewer's words, after the commit judged. A reason over one entry's bound becomes up to four entries, split at sentence ends, each with its place; the last says how many characters were not kept.
