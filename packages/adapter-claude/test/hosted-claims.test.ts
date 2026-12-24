@@ -166,7 +166,11 @@ describe("what a Claude Code tool call writes", () => {
       ["(cd sub && cat > a <<'EOF'\ntext )\nEOF\n)\ntouch b", at("sub/a", "b")],
       ["cd sub && (cd ~/x; ls) && touch b", at("sub/b")],
       ["{ cd ~/x; touch a; }; touch b", []],
-      ["if cd sub; then touch x; fi; touch a", at("sub/a")],
+      ["if cd sub; then touch x; fi; touch a", at("sub/x", "sub/a")],
+      ["({ cd ~/x; touch a; }); touch b", at("b")],
+      ["({ cd sub; touch a; }); touch b", at("sub/a", "b")],
+      ["(if cd ~/x; then touch a; fi); touch b", at("b")],
+      ["(touch a); for x in 1; do rm b; done", at("a", "b")],
       ["echo '(cd sub' && touch a", at("a")],
     ] as const)
       expect(files(command), command).toEqual(expected);

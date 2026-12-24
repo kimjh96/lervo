@@ -96,6 +96,8 @@ describe("the branches a git push writes", () => {
       "cd ~/x && git push origin HEAD:lervo/x",
       "cd ~/x && git -C sub push",
       "(cd ~/x && git push origin HEAD:lervo/x)",
+      "({ cd ~/x; git push origin HEAD:lervo/x; })",
+      "(if cd ~/x; then git push origin HEAD:lervo/x; fi)",
     ]) {
       const found = branches(command);
       expect(found.length, command).toBeGreaterThan(0);
@@ -116,6 +118,16 @@ describe("the branches a git push writes", () => {
       expect(branches(command), command).toMatchObject([
         { directory: "/w/other", resolvable: true },
       ]);
+  });
+
+  it("reads a push straight after a bracket or a reserved word", () => {
+    for (const command of [
+      "(git push origin HEAD:lervo/x)",
+      "({ git push origin HEAD:lervo/x; })",
+      "if true; then git push origin HEAD:lervo/x; fi",
+      "if ! git push origin HEAD:lervo/x; then ls; fi",
+    ])
+      expect(one(command), command).toMatchObject({ destination: "lervo/x", resolvable: true });
   });
 
   it("claims no branch for a tag push", () => {
@@ -160,6 +172,15 @@ describe("the branches a detached switch or checkout moves to", () => {
     expect(branches("(cd ~/x && ls); git switch --detach origin/lervo/x")).toMatchObject([
       { operation: "detach", directory: cwd, resolvable: true },
     ]);
+  });
+
+  it("claims no branch for a detach onto a start point the shell expands", () => {
+    for (const command of [
+      'git switch --detach "$START"',
+      "git checkout origin/$B",
+      "for c in a b; do git checkout -q --detach $c; done",
+    ])
+      expect(branches(command), command).toEqual([]);
   });
 
   it("claims no branch for paths, a new branch, or a plain switch", () => {

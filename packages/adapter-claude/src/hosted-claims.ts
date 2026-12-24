@@ -285,14 +285,14 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
         add(operand, directories[inner - outer] ?? null, "file");
       }
     }
-    const [name, ...operands] = shellWordsFromCommand(words);
-    if (name === "cd") {
-      const moved = movedDirectory(operands, directory);
+    const invoked = shellWordsFromCommand(words);
+    if (invoked[0] === "cd") {
+      const moved = movedDirectory(invoked.slice(1), directory);
       if (moved === null) undetected = true;
       directories[inner] = moved;
     } else {
-      for (const { operand, kind } of written(words)) add(operand, directory, kind);
-      branches.push(...gitBranchTargets(words, directory, workingDirectory));
+      for (const { operand, kind } of written(invoked)) add(operand, directory, kind);
+      branches.push(...gitBranchTargets(invoked, directory, workingDirectory));
     }
     directories.length -= closed.length;
   }

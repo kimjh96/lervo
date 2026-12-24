@@ -36,9 +36,9 @@ export interface HostedBranchTarget {
   /** A push's destination as written, or null when it follows the source or the upstream. */
   readonly destination: string | null;
   /**
-   * False when the command's target cannot be read without running it: a shell expansion, a
-   * directory that cannot be read, a pattern refspec, or a push of every branch, such as `--all`
-   * or `--mirror`.
+   * False when a push's target cannot be read without running it: a shell expansion, a directory
+   * that cannot be read, a pattern refspec, or a push of every branch, such as `--all` or
+   * `--mirror`. A detach that cannot be read has no target, since it writes no branch.
    */
   readonly resolvable: boolean;
   /** The shell words the target was read from, for a refusal to show. */

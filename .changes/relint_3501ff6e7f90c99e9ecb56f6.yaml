@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3501ff6e7f90c99e9ecb56f6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A cd, a write, or a git push straight after a bracket or a word such as then is read like any other, and checking out a commit a variable names is no longer refused"

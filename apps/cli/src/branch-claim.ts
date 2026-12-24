@@ -161,7 +161,7 @@ export async function decideBranchClaim(
         null,
         "branch_unresolved",
         null,
-        unresolvedBranchMessage(target.operation, resolution.operand),
+        unresolvedBranchMessage(resolution.operand),
       );
     if (resolution.kind === "none") continue;
     const { claimed } = resolution;

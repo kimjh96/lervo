@@ -242,10 +242,19 @@ describe("what holds nothing", () => {
       ).toBeNull();
   });
 
-  it("asks for the start point of a detach it cannot read, never for a push", async () => {
-    const reason = denial(await bash(app.second, 'git switch --detach "$START"'));
-    expect(reason).toContain("git switch --detach origin/<branch>");
-    expect(reason).not.toContain("push");
+  it("allows a detach onto a start point it cannot read, and still judges a push from it", async () => {
+    const detach = 'for c in a b; do git checkout -q --detach "$c"; done';
+    expect(await bash(app.second, detach)).toBe("");
+    const push = `if git switch --detach "$S"; then git push origin HEAD:${logFormat}; fi`;
+    expect(denial(await bash(app.second, push))).toContain(logFormat);
+  });
+
+  it("refuses a push after a cd it cannot read behind a bracket", async () => {
+    for (const command of [
+      "({ cd ~/o; git push origin HEAD:mine; })",
+      "(if cd ~/o; then git push origin HEAD:mine; fi)",
+    ])
+      expect(denial(await bash(app.second, command)), command).toContain("git -C /path push");
   });
 });
 

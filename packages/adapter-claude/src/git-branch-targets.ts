@@ -168,9 +168,9 @@ function pushTargets(call: GitCall): HostedBranchTarget[] {
 }
 
 /**
- * The start point a detached switch or checkout moves to, or none for any other form. In a
- * repository Lervo cannot tell it names none either: a detach writes no branch, and a push made
- * from it is read as its own statement.
+ * The start point a detached switch or checkout moves to, or none for any other form. One the
+ * shell expands, or one in a repository Lervo cannot tell, names none either: a detach writes no
+ * branch, and a push made from it is read as its own statement.
  */
 function detachTargets(call: GitCall): HostedBranchTarget[] {
   if (!call.known) return [];
@@ -187,6 +187,7 @@ function detachTargets(call: GitCall): HostedBranchTarget[] {
   }
   if (!detach || positional.length !== 1) return [];
   const start = positional[0]!;
+  if (expands(start)) return [];
   return [
     {
       operation: "detach",
@@ -194,7 +195,7 @@ function detachTargets(call: GitCall): HostedBranchTarget[] {
       remote: null,
       source: start,
       destination: null,
-      resolvable: !expands(start),
+      resolvable: true,
       operand: start,
     },
   ];
