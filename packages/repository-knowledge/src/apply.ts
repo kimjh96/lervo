@@ -1,10 +1,10 @@
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
 
 import { sha256 } from "./integrity.js";
 import { createKnowledgeMigrationPlan } from "./compiler.js";
+import { createGuardedFileSwap } from "./guarded-file-swap.js";
 import type {
-  KnowledgeFileOperation,
   KnowledgeMigrationOperation,
   KnowledgeMaterializationReceipt,
   KnowledgeMigrationPlan,
@@ -156,11 +156,22 @@ export async function applyKnowledgeMigrationPlan(
   const stagingParent = resolve(root, ".lervo/state/knowledge");
   await mkdir(stagingParent, { recursive: true });
   const staging = await mkdtemp(resolve(stagingParent, "apply-"));
-  const installed: Array<{
-    operation: KnowledgeMigrationOperation;
-    target: string;
-    backup: string | null;
-  }> = [];
+  const files = createGuardedFileSwap(resolve(staging, "aside"));
+  /** Deletes what the write set aside. The folder stays when it still holds someone's save. */
+  const finish = async (failure: "knowledge_finalization_failed" | "knowledge_rollback_failed") => {
+    const kept = await files.discardTaken();
+    if (kept.length > 0)
+      throw new RepositoryKnowledgeError(
+        failure,
+        `Two saves reached one file while Lervo was writing it. The file holds the newer one, and the other is kept: ${kept
+          .map(({ path, keptAt }) => `${path} at ${relative(root, keptAt)}`)
+          .join(", ")}.`,
+      );
+    await rm(staging, { recursive: true, force: true });
+    await pruneEmptyParents(root, stagingParent);
+    for (const operation of changed)
+      await pruneEmptyParents(root, dirname(targetPath(root, operation.path)));
+  };
   const receipt: KnowledgeMaterializationReceipt = {
     schemaVersion: 1,
     type: "knowledge.materialization.applied",
@@ -197,119 +208,29 @@ export async function applyKnowledgeMigrationPlan(
     for (const operation of changed) {
       const target = targetPath(root, operation.path);
       await assertSafeParent(root, target);
-      if (operation.action !== "delete") await mkdir(dirname(target), { recursive: true });
-      const staged = operation.action === "delete" ? null : resolve(staging, "new", operation.path);
-      let backup: string | null = null;
-      if (operation.action === "update" || operation.action === "delete") {
-        backup = resolve(staging, "backup", operation.path);
-        await mkdir(dirname(backup), { recursive: true });
-        await rename(target, backup);
-      }
-      try {
-        if (staged !== null) await rename(staged, target);
-      } catch (error) {
-        if (backup !== null) await rename(backup, target).catch(() => undefined);
-        throw error;
-      }
-      installed.push({ operation, target, backup });
+      await files.swap({
+        path: operation.path,
+        target,
+        expectedHash:
+          operation.action === "create" ? null : (operation.expectedCurrentHash ?? null),
+        next:
+          operation.action === "delete"
+            ? null
+            : { staged: resolve(staging, "new", operation.path), hash: operation.desiredHash },
+      });
     }
+    await files.assertTakenUnchanged();
     await recordApplied(receipt);
-    for (const operation of changed.filter((item) => item.action === "delete")) {
-      let parent = dirname(targetPath(root, operation.path));
-      while (parent !== root && relative(root, parent) !== ".lervo") {
-        try {
-          await rmdir(parent);
-        } catch {
-          break;
-        }
-        parent = dirname(parent);
-      }
-    }
   } catch (error) {
-    for (const item of installed.reverse()) {
-      await rm(item.target, { force: true });
-      if (item.backup !== null) await rename(item.backup, item.target).catch(() => undefined);
-      else await pruneEmptyParents(root, dirname(item.target));
-    }
+    await files.undo();
+    await finish("knowledge_rollback_failed");
     throw error instanceof RepositoryKnowledgeError
       ? error
       : new RepositoryKnowledgeError(
           "knowledge_apply_failed",
           error instanceof Error ? error.message : String(error),
         );
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-    await pruneEmptyParents(root, stagingParent);
   }
-
+  await finish("knowledge_finalization_failed");
   return receipt;
-}
-
-export async function applyKnowledgeFileOperations<T>(input: {
-  repositoryRoot: string;
-  operations: KnowledgeFileOperation[];
-  receipt: T;
-  recordApplied: (receipt: T) => void | Promise<void>;
-}): Promise<T> {
-  const root = resolve(input.repositoryRoot);
-  for (const operation of input.operations) await preflight(root, operation);
-  const changed = input.operations.filter(
-    (operation) => operation.action === "create" || operation.action === "update",
-  );
-  const stagingParent = resolve(root, ".lervo/state/knowledge");
-  await mkdir(stagingParent, { recursive: true });
-  const staging = await mkdtemp(resolve(stagingParent, "apply-"));
-  const installed: Array<{
-    operation: KnowledgeFileOperation;
-    target: string;
-    backup: string | null;
-  }> = [];
-  try {
-    for (const operation of changed) {
-      if (operation.content === undefined)
-        throw new RepositoryKnowledgeError(
-          "knowledge_plan_stale",
-          `${operation.path} has no content to apply.`,
-        );
-      const staged = resolve(staging, "new", operation.path);
-      await mkdir(dirname(staged), { recursive: true });
-      await writeFile(staged, operation.content, { encoding: "utf8", flag: "wx" });
-    }
-    for (const operation of changed) {
-      const target = targetPath(root, operation.path);
-      await assertSafeParent(root, target);
-      await mkdir(dirname(target), { recursive: true });
-      const staged = resolve(staging, "new", operation.path);
-      let backup: string | null = null;
-      if (operation.action === "update") {
-        backup = resolve(staging, "backup", operation.path);
-        await mkdir(dirname(backup), { recursive: true });
-        await rename(target, backup);
-      }
-      try {
-        await rename(staged, target);
-      } catch (error) {
-        if (backup !== null) await rename(backup, target).catch(() => undefined);
-        throw error;
-      }
-      installed.push({ operation, target, backup });
-    }
-    await input.recordApplied(input.receipt);
-    return input.receipt;
-  } catch (error) {
-    for (const item of installed.reverse()) {
-      await rm(item.target, { force: true });
-      if (item.backup !== null) await rename(item.backup, item.target).catch(() => undefined);
-      else await pruneEmptyParents(root, dirname(item.target));
-    }
-    throw error instanceof RepositoryKnowledgeError
-      ? error
-      : new RepositoryKnowledgeError(
-          "knowledge_apply_failed",
-          error instanceof Error ? error.message : String(error),
-        );
-  } finally {
-    await rm(staging, { recursive: true, force: true });
-    await pruneEmptyParents(root, stagingParent);
-  }
 }
