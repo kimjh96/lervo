@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_915dee46b260988fb8bcc22d"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge status and the health section now show the end of what a failed verification command printed, so the cause of a stop is visible next to its next step."
