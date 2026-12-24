@@ -7,6 +7,7 @@ import {
   instructionCaptureAssessmentInstruction,
   instructionCaptureRequest,
   canonicalJson,
+  KNOWLEDGE_TURN_QUANTUM_SPENT,
   sanitizePracticeText,
   type InstructionCaptureRequestInput,
 } from "@lervo/repository-knowledge";
@@ -38,7 +39,19 @@ export interface InstructionCaptureContext {
   liveWorkPending(): Promise<boolean>;
   now(): Date;
   providerQuantum?: { remaining: number };
+  /** Told each governed call that was put off, by its stage and reason; the cycle counts them. */
+  noteDeferredCall?(stage: string, reason: GovernedCallDeferral): void;
 }
+
+/** Why a governed call was put off instead of answered or failed. */
+export type GovernedCallDeferral =
+  | "knowledge_authority_unavailable"
+  | "knowledge_capacity_unavailable"
+  | "knowledge_foreground_yield"
+  | "knowledge_provider_paused"
+  /** The cycle's owner-turn work already spent its provider call (ADR-0881). */
+  | typeof KNOWLEDGE_TURN_QUANTUM_SPENT
+  | "provider_not_admitted";
 
 export type InstructionCaptureAssessmentCall =
   | {
@@ -51,12 +64,7 @@ export type InstructionCaptureAssessmentCall =
   | {
       status: "deferred";
       attempted?: boolean;
-      reason:
-        | "knowledge_authority_unavailable"
-        | "knowledge_capacity_unavailable"
-        | "knowledge_foreground_yield"
-        | "knowledge_provider_paused"
-        | "provider_not_admitted";
+      reason: GovernedCallDeferral;
     };
 
 /**
@@ -206,10 +214,7 @@ export async function runGovernedCaptureCall(
  * when what it read needs no call, releases the admission and sends nothing (pli_d7c085ae).
  */
 export function runGovernedCaptureCallOnAdmission<Unneeded extends null = never>(
-  input: Omit<GovernedCall, "call"> & {
-    call: GovernedCallTerms;
-    prepare(): Promise<PreparedCallInputs | Unneeded>;
-  },
+  input: PreparedGovernedCall<Unneeded>,
 ): Promise<InstructionCaptureAssessmentCall | Unneeded> {
   return runPreparedGovernedCall(input);
 }
@@ -220,15 +225,29 @@ interface GovernedCall {
   systemPrompt: string;
 }
 
+type PreparedGovernedCall<Unneeded extends null> = Omit<GovernedCall, "call"> & {
+  call: GovernedCallTerms;
+  prepare(): Promise<PreparedCallInputs | Unneeded>;
+};
+
+/**
+ * Every governed call passes here, so a deferral is told to the cycle whatever its stage does with
+ * the answer: most stages only wait for the next cycle and would lose the reason.
+ */
+async function runPreparedGovernedCall<Unneeded extends null = never>(
+  input: PreparedGovernedCall<Unneeded>,
+): Promise<InstructionCaptureAssessmentCall | Unneeded> {
+  const call = await admitAndCall(input);
+  if (call?.status === "deferred") input.context.noteDeferredCall?.(input.call.stage, call.reason);
+  return call;
+}
+
 /**
  * The governed call for inputs that cost a repository read: `prepare` runs only once the call is
  * admitted, so a call deferred for the foreground or for capacity reads nothing (pli_97862789).
  */
-async function runPreparedGovernedCall<Unneeded extends null = never>(
-  input: Omit<GovernedCall, "call"> & {
-    call: GovernedCallTerms;
-    prepare(): Promise<PreparedCallInputs | Unneeded>;
-  },
+async function admitAndCall<Unneeded extends null>(
+  input: PreparedGovernedCall<Unneeded>,
 ): Promise<InstructionCaptureAssessmentCall | Unneeded> {
   const purpose = outsideSharePurpose(input.call);
   const outsideQuantum = purpose !== undefined;
@@ -237,7 +256,7 @@ async function runPreparedGovernedCall<Unneeded extends null = never>(
     input.context.providerQuantum !== undefined &&
     input.context.providerQuantum.remaining <= 0
   )
-    return { status: "deferred", reason: "knowledge_capacity_unavailable" };
+    return { status: "deferred", reason: KNOWLEDGE_TURN_QUANTUM_SPENT };
   let context;
   try {
     context = await admittedBackgroundContext(input.context);
