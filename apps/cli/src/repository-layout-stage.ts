@@ -185,7 +185,7 @@ export async function runRepositoryLayoutStage(input: {
       // ADR-0708: a generated-only layout refresh is backed up and stays in the working tree too.
       const generated = await applyGeneratedEffect({
         repositoryRoot: layout.repositoryRoot,
-        paths: lifecycleChangedPaths(layout),
+        plan: layout,
         layoutMoves: layout.moves,
         notice: {
           effect: "repository_layout",

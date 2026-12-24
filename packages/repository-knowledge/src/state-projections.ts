@@ -79,6 +79,7 @@ async function deleteOperation(root: string, path: string): Promise<KnowledgeFil
     mediaType: "application/json",
     expectedCurrentHash: currentHash,
     desiredHash: sha256("lervo:absent\n"),
+    replacesLervoBytes: true,
     reason: "superseded_unbounded_derived_state",
   };
 }

@@ -37,10 +37,19 @@ const backups = (): string => resolve(resolveProjectPaths(root).data, "backups")
 const kept = async (): Promise<string[]> =>
   (await readdir(backups())).filter((name) => name.startsWith("lbk_"));
 
-function refresh(contents: Record<string, string>, extra: { fail?: boolean } = {}) {
+function refresh(
+  contents: Record<string, string>,
+  extra: { fail?: boolean; edited?: readonly string[] } = {},
+) {
   return applyGeneratedEffect({
     repositoryRoot: root,
-    paths: Object.keys(contents),
+    plan: {
+      operations: Object.keys(contents).map((path) => ({
+        path,
+        action: "update",
+        ...(extra.edited?.includes(path) ? {} : { replacesLervoBytes: true as const }),
+      })),
+    },
     notice: { effect: "knowledge_migration", planId: "kplan_fixture", reason: "fixture" },
     apply: async () => {
       expect(await kept()).not.toEqual([]);
@@ -77,6 +86,15 @@ it("keeps and names the undo when a path is not a rebuildable output", async () 
   expect(generatedEffectLine(result)).toContain(result.undo);
   await restoreEffectBackup({ repositoryRoot: root, backupId: backupId! });
   expect([await read(INVENTORY), await read(SHARED)]).toEqual(["old", "mine"]);
+});
+
+it("keeps the undo when the plan does not know one file's bytes as Lervo's own", async () => {
+  await write({ [PAGE]: "old, and a note" });
+  const result = await refresh({ [INVENTORY]: "new", [PAGE]: "new" }, { edited: [PAGE] });
+  const [backupId] = await kept();
+  expect(result.undo).toBe(`lervo state restore ${backupId}`);
+  await restoreEffectBackup({ repositoryRoot: root, backupId: backupId! });
+  expect([await read(INVENTORY), await read(PAGE)]).toEqual(["old", "old, and a note"]);
 });
 
 it("keeps the undo when Git tracks a generated page, which may hold someone's edit", async () => {

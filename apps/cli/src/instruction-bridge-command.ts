@@ -42,14 +42,13 @@ async function applyBridgeEffect<T>(input: {
   apply(): Promise<T>;
 }): Promise<{ receipt: T; lines: string[]; notice: object }> {
   const { repositoryRoot, plan, apply } = input;
-  const paths = lifecycleChangedPaths(plan);
   if (plan.status === "review_required") {
     const { receipt, report } = await applyCrossCheckedEffect({
       crossCheckPlan: input.crossCheckPlan,
       repositoryRoot,
       ...(input.provider === undefined ? {} : { provider: input.provider }),
       plan,
-      paths,
+      paths: lifecycleChangedPaths(plan),
       notice: {
         effect: "instruction_bridge",
         planId: plan.planId,
@@ -62,7 +61,7 @@ async function applyBridgeEffect<T>(input: {
   // ADR-0708: a generated-only bridge refresh stays in the working tree as well.
   const generated = await applyGeneratedEffect({
     repositoryRoot,
-    paths,
+    plan,
     notice: {
       effect: "instruction_bridge",
       planId: plan.planId,

@@ -16,7 +16,6 @@ import {
   type KnowledgeMaterializationReceipt,
 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
-import { lifecycleChangedPaths } from "@lervo/repository-knowledge-runtime";
 import { applyGeneratedEffect, generatedEffectLine } from "./generated-effect.js";
 import { assertNoOwnerHold } from "./working-tree-effect.js";
 import { planKnowledgeMigrationRouting } from "./knowledge-migration-routing.js";
@@ -349,7 +348,7 @@ export async function runKnowledgeMigration(input: {
       // ADR-0708: generated knowledge outputs stay in the working tree for whoever ran the command.
       applied = await applyGeneratedEffect({
         repositoryRoot: plan.repositoryRoot,
-        paths: lifecycleChangedPaths(plan),
+        plan,
         notice: {
           effect: "knowledge_migration",
           planId: plan.planId,
