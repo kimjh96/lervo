@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_05d1c68993178fc084c34a8a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the ignore rule for generated knowledge pages in their own folder, so knowledge maintenance no longer waits on a repository's own .gitignore"
