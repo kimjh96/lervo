@@ -36,14 +36,19 @@ One recording costs about 17 s of CPU in this repository. A repository that chan
 - Coordinates that cannot be read match no entry, so the entry is shown as `earlier`.
 - A failed background recording keeps the earlier entry and its time on display. The resident tries again after an hour.
 - A recording during which the repository changed describes no single state, so it is discarded and the earlier entry stays. The resident tries again at the first refresh at least ten minutes later. A repository that changes during every recording therefore costs at most six recordings an hour, about 100 s of CPU in this repository.
-- A recorded time in the future tells no age, so the entry counts as due. The attempt limits above still apply.
+- A recorded time in the future tells no age, so the repository's entry counts as due. The attempt limits above still apply.
 - A materialization transaction in progress still makes the lifecycle `unavailable`.
 
 ## Consequences
 
 - After a commit, attention costs about what it costs without one. The knowledge lifecycle no longer adds a repository scan to a command.
-- While a resident runs, an entry that no longer matches is replaced at the first refresh after it is an hour old. An unchanged repository is refreshed every 15 minutes (ADR-0595), so the usual limit is about an hour and a quarter. A held repository is refreshed once an hour (ADR-0561), so its limit is about two hours.
-- There is no fixed upper limit. Each discarded recording adds 10 to 25 minutes, a failed one adds an hour, and without a resident nothing replaces the entry. The report always gives the time it was recorded.
+- While a resident runs, an entry that no longer matches is replaced at the first refresh after it is an hour old. An unchanged repository is refreshed every 15 minutes (ADR-0595), so the usual limit is about an hour and a quarter. A held repository is refreshed once an hour (ADR-0595), so its usual limit is about two hours.
+- There is no fixed upper limit. The report always gives the time the entry was recorded. These add to its age:
+  - A discarded recording adds 10 to 25 minutes. In a held repository it adds about an hour, because the next refresh comes only then.
+  - A failed recording adds an hour, and up to one more refresh interval.
+  - A refresh that finds another repository's scan running skips the recording, which then waits for the next refresh.
+  - Without a resident, nothing replaces the entry.
+- A recorded time in the future is corrected only for the repository's own entry, which the resident writes again. A linked worktree's own entry with such a time counts as newer than the repository's, so attention there keeps showing it until that time passes or the worktree records again.
 
 ## Verification
 
