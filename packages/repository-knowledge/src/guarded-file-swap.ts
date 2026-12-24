@@ -1,7 +1,7 @@
-import { link, lstat, mkdir, readFile, rename, rm, unlink } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { mkdir, rm } from "node:fs/promises";
+import { resolve } from "node:path";
 
-import { sha256 } from "./integrity.js";
+import { fileHash, moveAside, placeIfFree } from "./file-placement.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
 /** One file to write, replace, or delete. A null hash means that no file is there. */
@@ -18,41 +18,6 @@ interface TakenFile {
   target: string;
   file: string;
   hash: string;
-}
-
-function isCode(error: unknown, ...codes: string[]): boolean {
-  return codes.includes((error as NodeJS.ErrnoException).code ?? "");
-}
-
-/** The hash of a regular file, null when nothing is there, and "other" for a link or a folder. */
-async function hashOf(path: string): Promise<string | null> {
-  try {
-    if (!(await lstat(path)).isFile()) return "other";
-    return sha256(await readFile(path));
-  } catch (error) {
-    if (isCode(error, "ENOENT")) return null;
-    throw error;
-  }
-}
-
-/** Moves a file to a free place. Answers false, and moves nothing, when the place is taken. */
-async function placeIfFree(from: string, to: string): Promise<boolean> {
-  await mkdir(dirname(to), { recursive: true });
-  if ((await lstat(from)).isFile()) {
-    try {
-      // A hard link never replaces a file, so a save that arrived first stays.
-      await link(from, to);
-      await unlink(from);
-      return true;
-    } catch (error) {
-      if (isCode(error, "EEXIST")) return false;
-      if (!isCode(error, "EPERM", "ENOTSUP", "EOPNOTSUPP", "ENOSYS", "EMLINK")) throw error;
-    }
-  }
-  // A link, a folder, or a disk without hard links: look first, then move.
-  if ((await hashOf(to)) !== null) return false;
-  await rename(from, to);
-  return true;
 }
 
 function changed(path: string): RepositoryKnowledgeError {
@@ -73,20 +38,15 @@ export function createGuardedFileSwap(asideFolder: string) {
   const placed = new Map<string, string>();
   let count = 0;
 
-  const isUnchanged = async (item: TakenFile) => (await hashOf(item.file)) === item.hash;
+  const isUnchanged = async (item: TakenFile) => (await fileHash(item.file)) === item.hash;
 
   /** Takes the target out when it holds the expected bytes. Answers null when it does not. */
   async function take(path: string, target: string, hash: string): Promise<TakenFile | null> {
-    if ((await hashOf(target)) !== hash) return null;
+    if ((await fileHash(target)) !== hash) return null;
     await mkdir(asideFolder, { recursive: true });
     const item = { path, target, file: resolve(asideFolder, String(count)), hash };
     count += 1;
-    try {
-      await rename(target, item.file);
-    } catch (error) {
-      if (isCode(error, "ENOENT")) return null;
-      throw error;
-    }
+    if (!(await moveAside(target, item.file))) return null;
     taken.push(item);
     placed.delete(target);
     return item;
