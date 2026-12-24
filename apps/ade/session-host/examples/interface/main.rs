@@ -5,7 +5,8 @@
 //! `cargo run --release -p lervo-session-host --example interface -- serve <state-dir>` seeds a
 //! native conversation of 100,000 items and serves until SIGINT or SIGTERM. The shell reaches it
 //! with `LERVO_SESSION_HOST_DIR=<state-dir>`. Served `without-provider` after the state directory,
-//! it refuses every open with `provider_cli_unavailable`. The scripted core lists four workspaces:
+//! it refuses every open with `provider_cli_unavailable`; served `with-team`, it lists two agents,
+//! so the reply card's `@` offers them. The scripted core lists four workspaces:
 //!
 //! - `wks_history`, a native conversation over the seeded items;
 //! - `wks_stream`, a native conversation whose provider streams timestamped deltas after each
@@ -20,6 +21,7 @@ mod core;
 mod decoder;
 mod providers;
 mod seed;
+mod team;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -30,12 +32,16 @@ use lervo_session_transport::handshake::HostIdentity;
 use lervo_session_transport::token::create_private_directory;
 
 use crate::core::{HISTORY_SESSION, InterfaceCore, Provider};
+use crate::team::Team;
 
 /// Items in the seeded conversation.
 const HISTORY_ITEMS: u64 = 100_000;
-const USAGE: &str = "usage: interface serve <state-dir> [without-provider] | emit | echo";
+const USAGE: &str =
+    "usage: interface serve <state-dir> [without-provider | with-team] | emit | echo";
 /// The argument after the state directory that serves a core whose provider is missing.
 const WITHOUT_PROVIDER: &str = "without-provider";
+/// The argument after the state directory that serves a core with a team, for mention checks.
+const WITH_TEAM: &str = "with-team";
 
 fn main() -> ExitCode {
     let mut arguments = std::env::args().skip(1);
@@ -46,9 +52,14 @@ fn main() -> ExitCode {
     ) {
         (Some("emit"), None, None) => providers::emit(),
         (Some("echo"), None, None) => providers::echo(),
-        (Some("serve"), Some(root), None) => serve(PathBuf::from(root), Provider::Present),
+        (Some("serve"), Some(root), None) => {
+            serve(PathBuf::from(root), Provider::Present, Team::None)
+        }
         (Some("serve"), Some(root), Some(WITHOUT_PROVIDER)) => {
-            serve(PathBuf::from(root), Provider::Missing)
+            serve(PathBuf::from(root), Provider::Missing, Team::None)
+        }
+        (Some("serve"), Some(root), Some(WITH_TEAM)) => {
+            serve(PathBuf::from(root), Provider::Present, Team::Hired)
         }
         _ => {
             eprintln!("{USAGE}");
@@ -57,7 +68,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn serve(root: PathBuf, provider: Provider) -> ExitCode {
+fn serve(root: PathBuf, provider: Provider, team: Team) -> ExitCode {
     let layout = Layout::at(root);
     let seeded = create_private_directory(&layout.root)
         .map_err(|error| error.to_string())
@@ -83,7 +94,7 @@ fn serve(root: PathBuf, provider: Provider) -> ExitCode {
     };
     match runtime.block_on(run(
         &layout,
-        InterfaceCore::new(provider),
+        InterfaceCore::new(provider, team),
         identity,
         shutdown(),
     )) {
