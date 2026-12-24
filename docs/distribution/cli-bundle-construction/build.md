@@ -10,12 +10,15 @@ The versioned requirements below are supported by ADR-0503, ADR-0215 and ADR-050
 
 `dist/bin.js` imports that module only after it checks its arguments: `lervo work wait-runner <directory>`, the detached runner a run wait starts, runs from `dist/bin.js` alone and never loads the runtime, so each runner holds about 16 MiB instead of 108 ([waits](../../specifications/knowledge/work-records/waits.md), pli_0a33418a). The build fails when `dist/bin.js` exceeds `CLI_ENTRY_MAXIMUM_BYTES` in `apps/cli/scripts/wait-runner-budget.mjs`, so an import that pulls the runtime into the entry is refused at build time.
 
-| Source entrypoint                   | CLI package output           |
-| ----------------------------------- | ---------------------------- |
-| `apps/cli/src/bin.ts`               | `dist/bin.js`                |
-| `apps/cli/src/terminal-hook-bin.ts` | `dist/terminal-hook.js`      |
-| `apps/node-runtime/src/bin.ts`      | `dist/node-runtime.js`       |
-| Internal CLI/Node composition       | `dist/repository-runtime.js` |
+For `lervo knowledge gate`, `dist/bin.js` imports `dist/repository-runtime-knowledge-gate.js` instead. Lervo's Git hooks wait two seconds for that command at every commit and push, and loading the whole runtime took a large part of them (pli_a46381fb). The member is a separate minified bundle of `apps/cli/src/knowledge-gate-entry.ts`: it repeats the code it shares with the runtime, because a shared chunk would also hold what only other commands use. Its bytes are in the runtime inventory. The build fails when it exceeds `KNOWLEDGE_GATE_MEMBER_MAXIMUM_BYTES` in `scripts/distribution/lib/repository-runtime-bundle.mjs`, so an import that pulls the CLI into the gate is refused too. The `lervo-node` package has no such member.
+
+| Source entrypoint                      | CLI package output                          |
+| -------------------------------------- | ------------------------------------------- |
+| `apps/cli/src/bin.ts`                  | `dist/bin.js`                               |
+| `apps/cli/src/terminal-hook-bin.ts`    | `dist/terminal-hook.js`                     |
+| `apps/node-runtime/src/bin.ts`         | `dist/node-runtime.js`                      |
+| Internal CLI/Node composition          | `dist/repository-runtime.js`                |
+| `apps/cli/src/knowledge-gate-entry.ts` | `dist/repository-runtime-knowledge-gate.js` |
 
 The executable and main runtime builds bundle for Node with target `node22.13`, emit ESM, prefer `module` before `main`, omit legal comments, and use silent esbuild logging. Each adds a banner creating a local `require` through `node:module`'s `createRequire(import.meta.url)` and registers `nodeSqliteBundlePlugin`. The plugin's internal behavior is outside this script's evidence.
 

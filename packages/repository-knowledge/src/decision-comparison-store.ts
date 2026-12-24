@@ -1,7 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { isSqliteUnusableFile } from "@lervo/sqlite-connection";
+
 import {
   openDecisionComparisonDatabase,
+  restartDecisionComparisonDatabase,
   type DecisionComparisonOpening,
 } from "./decision-comparison-database.js";
 import {
@@ -22,6 +25,7 @@ import { integer, optionalText, text, type Row } from "./relation-web-store-rows
 // quoted statements and the reason of each pair, never a whole record. Hooks write requests while
 // the worker writes answers, so every change is one statement or one transaction.
 
+export { DecisionComparisonRestartError } from "./decision-comparison-database.js";
 export type {
   DecisionComparison,
   DecisionComparisonRequest,
@@ -32,28 +36,56 @@ export type {
 } from "./decision-comparison-rows.js";
 
 export class DecisionComparisonStore {
-  constructor(private readonly database: DatabaseSync) {}
+  private open = true;
+
+  /** `restart` replaces the file once a statement found that it is damaged. */
+  constructor(
+    private readonly database: DatabaseSync,
+    private readonly restart: () => void,
+  ) {}
 
   close(): void {
+    if (!this.open) return;
+    this.open = false;
     this.database.close();
   }
 
-  private all(sql: string, ...values: (string | number | null)[]): Row[] {
-    return this.database.prepare(sql).all(...values) as Row[];
+  /**
+   * Runs one statement. One that finds the file damaged still fails, because an empty new store
+   * would read as "nothing differs"; the file is started again for the next store opened, and this
+   * one takes no more statements, which would reach the replaced file and be lost. A file that
+   * could not be started again fails with that reason, and the next store that meets it tries again.
+   */
+  private statement<Result>(use: () => Result): Result {
+    try {
+      return use();
+    } catch (error) {
+      if (this.open && isSqliteUnusableFile(error)) {
+        this.close();
+        this.restart();
+      }
+      throw error;
+    }
   }
 
-  private run(sql: string, ...values: (string | number | null)[]): void {
-    this.database.prepare(sql).run(...values);
+  private all(sql: string, ...values: (string | number | null)[]): Row[] {
+    return this.statement(() => this.database.prepare(sql).all(...values) as Row[]);
+  }
+
+  /** Returns how many rows the statement changed. */
+  private run(sql: string, ...values: (string | number | null)[]): number {
+    return this.statement(() => Number(this.database.prepare(sql).run(...values).changes));
   }
 
   private transaction<Result>(use: () => Result): Result {
-    this.database.exec("BEGIN IMMEDIATE");
+    this.statement(() => this.database.exec("BEGIN IMMEDIATE"));
     try {
       const result = use();
-      this.database.exec("COMMIT");
+      this.statement(() => this.database.exec("COMMIT"));
       return result;
     } catch (error) {
-      this.database.exec("ROLLBACK");
+      // Closing a damaged file already ended its transaction.
+      if (this.open) this.database.exec("ROLLBACK");
       throw error;
     }
   }
@@ -159,18 +191,14 @@ export class DecisionComparisonStore {
 
   /** Marks a pair as shown once; false when another turn showed it first. */
   tell(record: string, older: string, at: string): boolean {
-    const { changes } = this.database
-      .prepare("UPDATE pair SET told_at = ? WHERE record = ? AND older = ? AND told_at IS NULL")
-      .run(at, record, older);
-    return Number(changes) > 0;
+    const sql = "UPDATE pair SET told_at = ? WHERE record = ? AND older = ? AND told_at IS NULL";
+    return this.run(sql, at, record, older) > 0;
   }
 
   /** The same for a record no pair of which could be asked about. */
   tellRecord(record: string, at: string): boolean {
-    const { changes } = this.database
-      .prepare("UPDATE comparison SET told_at = ? WHERE record = ? AND told_at IS NULL")
-      .run(at, record);
-    return Number(changes) > 0;
+    const sql = "UPDATE comparison SET told_at = ? WHERE record = ? AND told_at IS NULL";
+    return this.run(sql, at, record) > 0;
   }
 
   /** When an unusable file was replaced by this one, which lost what it held; else null. */
@@ -187,12 +215,11 @@ export class DecisionComparisonStore {
     return this.transaction(() => {
       const before = this.lostRequests(checkout);
       if (before !== null) return before;
-      const insert = this.database.prepare(
-        "INSERT INTO request VALUES (?, ?, ?, ?) ON CONFLICT(checkout, path) DO NOTHING",
-      );
+      const insert =
+        "INSERT INTO request VALUES (?, ?, ?, ?) ON CONFLICT(checkout, path) DO NOTHING";
       let lost = 0;
       for (const { path, blob, requestedAt } of entries)
-        lost += Number(insert.run(checkout, path, blob, requestedAt).changes);
+        lost += this.run(insert, checkout, path, blob, requestedAt);
       this.run("INSERT INTO restored VALUES (?, ?, NULL)", checkout, lost);
       return lost;
     });
@@ -206,12 +233,9 @@ export class DecisionComparisonStore {
 
   /** Marks a checkout's loss as named at a `Stop`; false when it lost nothing or was told before. */
   tellRestart(checkout: string, at: string): boolean {
-    const { changes } = this.database
-      .prepare(
-        "UPDATE restored SET told_at = ? WHERE checkout = ? AND lost > 0 AND told_at IS NULL",
-      )
-      .run(at, checkout);
-    return Number(changes) > 0;
+    const sql =
+      "UPDATE restored SET told_at = ? WHERE checkout = ? AND lost > 0 AND told_at IS NULL";
+    return this.run(sql, at, checkout) > 0;
   }
 
   keep(entry: KeptDecisionPair): void {
@@ -317,5 +341,8 @@ export function openDecisionComparisonStore(
   options: DecisionComparisonOpening,
 ): DecisionComparisonStore | null {
   const database = openDecisionComparisonDatabase(evidenceRoot, mode, options);
-  return database === null ? null : new DecisionComparisonStore(database);
+  if (database === null) return null;
+  return new DecisionComparisonStore(database, () =>
+    restartDecisionComparisonDatabase(evidenceRoot, options),
+  );
 }

@@ -8,6 +8,7 @@ import {
 } from "./repository-source-classification.js";
 import { extractUnits, wholeSourceUnit } from "./repository-source-units.js";
 import { observedOnlySource } from "./scan-retention.js";
+import { scanSnapshotIds } from "./scan-snapshot-ids.js";
 import type { RepositoryKnowledgeScan, RepositorySource } from "./types.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -23,32 +24,7 @@ export function serializableScan(scan: RepositoryKnowledgeScan): RepositoryKnowl
  * batch of projections computes them once at the end instead of once per changed source.
  */
 function withSnapshotIds(scan: RepositoryKnowledgeScan): RepositoryKnowledgeScan {
-  const snapshotMaterials = scan.sources.map(({ content: _content, ...item }) => item);
-  const contentSnapshotMaterials = snapshotMaterials.filter(
-    (item) =>
-      item.kind !== "revision_metadata" &&
-      item.kind !== "verification_result" &&
-      item.kind !== "execution_event",
-  );
-  const contentUnitVersions = scan.units
-    .filter(
-      (item) =>
-        item.unitKind !== "revision" &&
-        item.unitKind !== "verification" &&
-        item.unitKind !== "event",
-    )
-    .map((item) => item.unitVersionId);
-  return {
-    ...scan,
-    snapshotId: stableId("ksnap", {
-      sources: snapshotMaterials,
-      units: scan.units.map((item) => item.unitVersionId),
-    }),
-    contentSnapshotId: stableId("ksnap", {
-      sources: contentSnapshotMaterials,
-      units: contentUnitVersions,
-    }),
-  };
+  return { ...scan, ...scanSnapshotIds(scan) };
 }
 
 export function relocateRepositoryKnowledgeScanSource(input: {
@@ -180,31 +156,9 @@ export function splitRepositoryKnowledgeScanSource(input: {
       left.unitId.localeCompare(right.unitId) ||
       left.unitVersionId.localeCompare(right.unitVersionId),
   );
-  const snapshotMaterials = sources.map(({ content: _content, ...item }) => item);
-  const contentSnapshotMaterials = snapshotMaterials.filter(
-    (item) =>
-      item.kind !== "revision_metadata" &&
-      item.kind !== "verification_result" &&
-      item.kind !== "execution_event",
-  );
-  const contentUnitVersions = units
-    .filter(
-      (item) =>
-        item.unitKind !== "revision" &&
-        item.unitKind !== "verification" &&
-        item.unitKind !== "event",
-    )
-    .map((item) => item.unitVersionId);
   return {
     ...input.scan,
-    snapshotId: stableId("ksnap", {
-      sources: snapshotMaterials,
-      units: units.map((item) => item.unitVersionId),
-    }),
-    contentSnapshotId: stableId("ksnap", {
-      sources: contentSnapshotMaterials,
-      units: contentUnitVersions,
-    }),
+    ...scanSnapshotIds({ sources, units }),
     inventoryCoverage: {
       ...input.scan.inventoryCoverage,
       included: input.scan.inventoryCoverage.included + 1,
@@ -359,31 +313,9 @@ export function mergeRepositoryKnowledgeScanSources(input: {
       left.unitId.localeCompare(right.unitId) ||
       left.unitVersionId.localeCompare(right.unitVersionId),
   );
-  const snapshotMaterials = sources.map(({ content: _content, ...item }) => item);
-  const contentSnapshotMaterials = snapshotMaterials.filter(
-    (item) =>
-      item.kind !== "revision_metadata" &&
-      item.kind !== "verification_result" &&
-      item.kind !== "execution_event",
-  );
-  const contentUnitVersions = units
-    .filter(
-      (item) =>
-        item.unitKind !== "revision" &&
-        item.unitKind !== "verification" &&
-        item.unitKind !== "event",
-    )
-    .map((item) => item.unitVersionId);
   return {
     ...input.scan,
-    snapshotId: stableId("ksnap", {
-      sources: snapshotMaterials,
-      units: units.map((item) => item.unitVersionId),
-    }),
-    contentSnapshotId: stableId("ksnap", {
-      sources: contentSnapshotMaterials,
-      units: contentUnitVersions,
-    }),
+    ...scanSnapshotIds({ sources, units }),
     inventoryCoverage: {
       ...input.scan.inventoryCoverage,
       included: input.scan.inventoryCoverage.included - 1,

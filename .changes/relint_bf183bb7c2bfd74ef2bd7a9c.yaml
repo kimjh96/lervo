@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bf183bb7c2bfd74ef2bd7a9c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Name an abandoned Git index lock even while unrelated Git processes run, by asking which program has the lock open."

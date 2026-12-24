@@ -3,6 +3,7 @@
 Status: `accepted`  
 Date: 2026-12-23  
 Amends: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (how a backup keeps the bytes its undo needs)  
+Amended by: [ADR-0933](0933-keep-no-copy-of-a-refresh-that-lervo-can-rebuild.md) (which effects keep a backup after they end)  
 Related: [ADR-0708](../../knowledge/store/0708-remove-pre-store-knowledge-code-and-keep-only-the-one-way-move.md) (command-run effects stay in the working tree with a backup), pli_8cbfb68afc0d8efd5f50fa75
 
 ## Context

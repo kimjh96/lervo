@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_0915fca110ce341a96eb2204"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Use less processor time and memory while an agent works, by drawing its breathing ring apart from the rest of the window"

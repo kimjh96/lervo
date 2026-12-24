@@ -41,7 +41,7 @@ export interface CheckoutDecisionComparisons {
   differences: UndeclaredDecisionDifference[];
   unknown: UnknownDecisionComparison[];
   waiting: WaitingDecisionComparison[];
-  /** When the store lost what it knew about this checkout; null when it lost nothing of it. */
+  /** When the store lost what it knew about this checkout, or may have; null when it did not. */
   restartedAt: string | null;
 }
 
@@ -135,7 +135,7 @@ export function checkoutDecisionComparisons(input: {
     differences: [],
     unknown: [],
     waiting: [],
-    restartedAt: (store.lostRequests(checkout) ?? 0) > 0 ? store.restartedAt() : null,
+    restartedAt: store.lostRequests(checkout) === 0 ? null : store.restartedAt(),
   };
   const requests = store.requests(checkout);
   if (requests.length === 0) return result;
@@ -197,6 +197,11 @@ export function decisionDifferenceText(
 /** Why a finding is gone or not there yet, and why a pair an agent kept is shown again. */
 export function decisionRestartText(restartedAt: string): string {
   return `Lervo could not read its earlier comparisons and started them again at ${restartedAt} [decision_comparison_restarted]. It compares this checkout's decision records again, and until then what it had found about them is not shown; a pair kept before that has to be kept again.`;
+}
+
+/** After a restart, when Git could not say which records the checkout has to ask about again. */
+export function decisionUnlistedText(): string {
+  return "Lervo could not list the decision records this checkout added or changed, so it could not ask for their comparison again [decision_comparison_unlisted]. Whether a record not named here differs from older ones is unknown; the next commit that changes a record asks for it.";
 }
 
 /** The comparisons that ended without an answer, or null; none of them is known to agree. */

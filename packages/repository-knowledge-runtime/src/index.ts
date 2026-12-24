@@ -635,7 +635,11 @@ export {
   prepareLifecyclePlanCrossCheck,
 } from "./lifecycle-plan-review-input.js";
 export { readWorkerProviderSelection } from "./provider-cli-selection.js";
-export { lifecycleChangedPaths } from "./lifecycle-plan-scope.js";
+export {
+  changesOnlyRebuildableBytes,
+  lifecycleChangedPaths,
+  type LifecycleOperations,
+} from "./lifecycle-plan-scope.js";
 export {
   checkoutOnBaseBranch,
   gitVisiblePaths,
