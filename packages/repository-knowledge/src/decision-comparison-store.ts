@@ -1,34 +1,15 @@
-import { chmodSync, closeSync, constants, existsSync, mkdirSync, openSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import {
-  isSqliteUnusableFile,
-  openSqliteDatabase,
-  SQLITE_BUSY_TIMEOUT_MS,
-} from "@lervo/sqlite-connection";
-
 import type { DecisionFinding } from "./decision-comparison-contract.js";
+import {
+  openDecisionComparisonDatabase,
+  type DecisionComparisonOpening,
+} from "./decision-comparison-database.js";
 import { integer, optionalText, text, type Row } from "./relation-web-store-rows.js";
 
-/**
- * ADR-0930: what was asked, answered, and settled about new decision records, private under the
- * evidence root that every worktree of the repository shares. It holds the two quoted statements
- * and the reason of each pair, never a whole record. Hooks write requests while the worker writes
- * answers, so every change is one statement or one transaction.
- */
-const STATE_PATH = ".lervo/state/decision-comparisons.sqlite";
-const SCHEMA_VERSION = 1;
-
-const tables = [
-  "CREATE TABLE request(checkout TEXT NOT NULL, path TEXT NOT NULL, blob TEXT NOT NULL, requested_at TEXT NOT NULL, PRIMARY KEY(checkout, path))",
-  "CREATE TABLE comparison(record TEXT PRIMARY KEY, path TEXT NOT NULL, picked_at TEXT, left_out INTEGER NOT NULL, calls INTEGER NOT NULL, tokens INTEGER NOT NULL, unmeasured_calls INTEGER NOT NULL, failures INTEGER NOT NULL, reason TEXT, retry_at TEXT, updated_at TEXT NOT NULL, told_at TEXT)",
-  "CREATE TABLE pair(record TEXT NOT NULL, older TEXT NOT NULL, older_hash TEXT NOT NULL, state TEXT NOT NULL, older_quote TEXT NOT NULL, new_quote TEXT NOT NULL, why TEXT NOT NULL, told_at TEXT, PRIMARY KEY(record, older))",
-  "CREATE TABLE kept(older TEXT NOT NULL, older_quote TEXT NOT NULL, new_quote TEXT NOT NULL, record_path TEXT NOT NULL, reason TEXT NOT NULL, kept_at TEXT NOT NULL, PRIMARY KEY(older, older_quote, new_quote))",
-  "CREATE TABLE decision_text(path TEXT PRIMARY KEY, content_hash TEXT NOT NULL, decision_hash TEXT NOT NULL)",
-  "CREATE TABLE restart(at TEXT NOT NULL)",
-  "CREATE TABLE call_day(day TEXT NOT NULL, lane TEXT NOT NULL, calls INTEGER NOT NULL, PRIMARY KEY(day, lane))",
-];
+// ADR-0930: what was asked, answered, and settled about new decision records. It holds the two
+// quoted statements and the reason of each pair, never a whole record. Hooks write requests while
+// the worker writes answers, so every change is one statement or one transaction.
 
 /** One new or changed decision record a checkout asked about; the blob is in the shared objects. */
 export interface DecisionComparisonRequest {
@@ -83,11 +64,6 @@ export interface KeptDecisionPair {
   recordPath: string;
   reason: string;
   keptAt: string;
-}
-
-/** The store was written by another version of Lervo; it is left as it is and not read. */
-export class DecisionComparisonStoreError extends Error {
-  readonly code = "decision_comparison_store_version";
 }
 
 const comparisonOf = (row: Row): DecisionComparison => ({
@@ -272,10 +248,6 @@ export class DecisionComparisonStore {
     return row === undefined ? null : optionalText(row, "at");
   }
 
-  noteRestart(at: string): void {
-    this.run("INSERT INTO restart VALUES (?)", at);
-  }
-
   keep(entry: KeptDecisionPair): void {
     this.run(
       "INSERT OR REPLACE INTO kept VALUES (?, ?, ?, ?, ?, ?)",
@@ -342,59 +314,12 @@ export class DecisionComparisonStore {
   }
 }
 
-function openDatabase(path: string, busyTimeoutMs: number): DatabaseSync {
-  closeSync(
-    openSync(path, constants.O_CREAT | constants.O_RDWR | (constants.O_NOFOLLOW ?? 0), 0o600),
-  );
-  chmodSync(path, 0o600);
-  const database = openSqliteDatabase(path, { busyTimeoutMs });
-  const storedVersion = () =>
-    integer(database.prepare("PRAGMA user_version").get() as Row, "user_version");
-  try {
-    // A turn end only reads, so a store that has its tables is opened without the write lock.
-    if (storedVersion() === SCHEMA_VERSION) return database;
-    database.exec("BEGIN IMMEDIATE");
-    const version = storedVersion();
-    if (version === 0) {
-      for (const table of tables) database.exec(table);
-      database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
-    } else if (version !== SCHEMA_VERSION)
-      throw new DecisionComparisonStoreError(`decision comparison store has version ${version}`);
-    database.exec("COMMIT");
-    return database;
-  } catch (error) {
-    database.close();
-    throw error;
-  }
-}
-
-/**
- * Opens the store of one evidence root. `existing` returns null without creating one. A file that
- * holds no usable database is started again: its comparisons are made again, and an answer an agent
- * gave to keep a pair is lost, so that pair is shown once more. The new store says when that
- * happened. A store of another version is left alone and refused.
- */
+/** Opens the store of one evidence root; `existing` returns null without creating one. */
 export function openDecisionComparisonStore(
   evidenceRoot: string,
   mode: "existing" | "create",
-  options: {
-    now: Date;
-    /** How long a statement waits, without yielding, for another process's lock. */
-    lockWaitMs?: number;
-  },
+  options: DecisionComparisonOpening,
 ): DecisionComparisonStore | null {
-  const lockWaitMs = options.lockWaitMs ?? SQLITE_BUSY_TIMEOUT_MS;
-  const path = join(evidenceRoot, STATE_PATH);
-  if (mode === "existing" && !existsSync(path)) return null;
-  mkdirSync(dirname(path), { recursive: true });
-  try {
-    return new DecisionComparisonStore(openDatabase(path, lockWaitMs));
-  } catch (error) {
-    if (!isSqliteUnusableFile(error)) throw error;
-    for (const suffix of ["", "-journal", "-wal", "-shm"])
-      rmSync(`${path}${suffix}`, { force: true });
-    const store = new DecisionComparisonStore(openDatabase(path, lockWaitMs));
-    store.noteRestart(options.now.toISOString());
-    return store;
-  }
+  const database = openDecisionComparisonDatabase(evidenceRoot, mode, options);
+  return database === null ? null : new DecisionComparisonStore(database);
 }

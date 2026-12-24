@@ -24,7 +24,7 @@ An answer that differs must quote both records word for word; otherwise the pair
 
 A request ends when its decision is merged, its checkout or its object is gone, or it is 30 days old. When Git cannot run, the request stays.
 
-`packages/repository-knowledge/src/decision-comparison-store.ts` owns the private state in `.lervo/state/decision-comparisons.sqlite`, and notes when it had to start an unusable file again.
+`packages/repository-knowledge/src/decision-comparison-store.ts` reads and writes the private state. `packages/repository-knowledge/src/decision-comparison-database.ts` owns its file, `.lervo/state/decision-comparisons.sqlite`, and notes when it had to start an unusable one again.
 
 ## Where the agent sees it
 
