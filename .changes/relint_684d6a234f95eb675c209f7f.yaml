@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_684d6a234f95eb675c209f7f"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep the record of memory checks bounded while an owner rule cannot be read."
