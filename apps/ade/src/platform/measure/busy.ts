@@ -11,9 +11,24 @@ const BUSY_MS = 45_000;
 /** A message each half second; the scripted provider answers each with itself, so two rows. */
 const SEND_INTERVAL_MS = 500;
 
-/** What the newest mounted row says. */
+/** What the newest row that shows something says; a turn's end is a row that draws nothing. */
 function newestText(log: HTMLElement): string {
-  return [...log.querySelectorAll("[data-index]")].at(-1)?.textContent ?? "";
+  return [...log.querySelectorAll("[data-index]:not([data-silent])")].at(-1)?.textContent ?? "";
+}
+
+/** The failure of a last message that never showed, with what the window held in its place. */
+function notShown(sent: number, field: HTMLTextAreaElement, log: HTMLElement): string {
+  const said = document.querySelector('main [role="alert"]')?.textContent ?? "";
+  const held = {
+    sent,
+    newest: newestText(log).slice(0, 80),
+    field: field.value,
+    fieldInPage: field.isConnected,
+    logInPage: log.isConnected,
+    fromEndPx: Math.round(log.scrollHeight - log.clientHeight - log.scrollTop),
+    alert: said,
+  };
+  return `measure_message_not_shown: ${JSON.stringify(held)}`;
 }
 
 export async function busyConversation(): Promise<Report> {
@@ -31,6 +46,10 @@ export async function busyConversation(): Promise<Report> {
     await new Promise((resolve) => setTimeout(resolve, SEND_INTERVAL_MS));
   }
   // The newest row names the last message, or the rows did not arrive and the figures prove nothing.
-  await waitFor(() => (newestText(log).includes(`Message ${String(sent)} `) ? true : null));
+  await waitFor(() => (newestText(log).includes(`Message ${String(sent)} `) ? true : null)).catch(
+    () => {
+      throw new Error(notShown(sent, field, log));
+    },
+  );
   return { messagesSent: sent, busyMs: BUSY_MS };
 }
