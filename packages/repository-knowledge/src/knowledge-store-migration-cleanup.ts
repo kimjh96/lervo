@@ -1,6 +1,5 @@
-// The repository text the move and its readers share (migration.md "Cleanup pull request" and
-// "Prettier"): the store authority in the repository policy for readers without a store, and the
-// frozen list an earlier cleanup left in `.prettierignore`. Pure text in and out.
+// The repository text the move and its readers share (migration.md "Prettier"): the frozen list an
+// earlier cleanup left in `.prettierignore`. Pure text in and out.
 import { posix } from "node:path";
 
 import { parse } from "yaml";
@@ -145,53 +144,6 @@ export function withKnowledgeFrozenListHash(
     prettierignore,
     entries.map((entry) => (entry.path === path ? { path, contentHash } : entry)),
   );
-}
-
-export type RepositoryKnowledgeAuthority = "repository" | "store";
-
-/** The `knowledge.authority` the repository policy names; `repository` when it names none. */
-export function repositoryPolicyKnowledgeAuthority(policy: unknown): RepositoryKnowledgeAuthority {
-  const authority = (policy as { knowledge?: { authority?: unknown } } | null)?.knowledge
-    ?.authority;
-  return authority === "store" ? "store" : "repository";
-}
-
-/** The `knowledge.authority` a policy file's text names, such as one read from a branch. */
-export function policyTextKnowledgeAuthority(policyText: string): RepositoryKnowledgeAuthority {
-  return repositoryPolicyKnowledgeAuthority(parse(policyText));
-}
-
-/**
- * The policy text with `knowledge.authority` set, changing only that line or adding the section,
- * so every other byte the owner wrote stays as it is.
- */
-export function withPolicyKnowledgeAuthority(
-  policyText: string,
-  authority: RepositoryKnowledgeAuthority,
-): string {
-  const lines = policyText.split("\n");
-  const section = lines.findIndex((line) => /^knowledge:\s*$/u.test(line));
-  if (section >= 0) {
-    for (let index = section + 1; index < lines.length; index += 1) {
-      const line = lines[index]!;
-      if (line !== "" && !/^\s/u.test(line)) break;
-      if (/^\s+authority:/u.test(line)) {
-        lines[index] = `  authority: ${authority}`;
-        return lines.join("\n");
-      }
-    }
-    lines.splice(section + 1, 0, `  authority: ${authority}`);
-    return lines.join("\n");
-  }
-  const base = policyText.endsWith("\n") ? policyText : `${policyText}\n`;
-  return `${base}knowledge:\n  authority: ${authority}\n`;
-}
-
-/** The policy text naming `repository` authority where it names `store`; otherwise unchanged. */
-export function withoutPolicyStoreAuthority(policyText: string): string {
-  return policyTextKnowledgeAuthority(policyText) === "store"
-    ? withPolicyKnowledgeAuthority(policyText, "repository")
-    : policyText;
 }
 
 /**
