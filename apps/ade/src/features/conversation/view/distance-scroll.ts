@@ -5,6 +5,9 @@ type List = Virtualizer<HTMLDivElement, Element>;
 /** How many frames a write can take to reach the thread that scrolls. */
 const FRAMES_TO_ARRIVE = 2;
 
+/** The element rests on whole pixels, so once it has a write it stands nearer than this to its end. */
+const REST_PX = 1;
+
 /**
  * How the list writes its scroll and reads it back, as two of the virtualizer's options.
  *
@@ -29,7 +32,14 @@ const FRAMES_TO_ARRIVE = 2;
  * end, and the page still tells the old place, past it. A distance is counted from inside the ends
  * then too. Counted from the place told, it took off once more what the browser had: 127 px up as a
  * reader wheeled up from the end of a window just widened (pli_6fff4077). The list is still told the
- * place past the end, since the virtualizer holds its writes there.
+ * place past the end, since the virtualizer holds its writes there. So the place it writes can be that
+ * one with a row's change of height beside it, and is taken inside the ends as well: with only the
+ * start inside, such a write came out 127 px too far down (pli_5924fcb1).
+ *
+ * A place that is where the last write ends has that write, whatever the places before it are. The
+ * element rests on whole pixels, so a write to a part of a pixel is told a little off, and in a list
+ * that became shorter the place from before counts as the end too, which is then nearer by that part.
+ * Taken for that place, it got the distance twice, and the rows went down and up (pli_8a5ecaca).
  *
  * A second write can come before the thread has the first, as when a message is sent just after a
  * page landed. A place is then read with the distance of each write it does not have yet.
@@ -54,6 +64,7 @@ export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeE
     const last = writes.at(-1);
     if (last === undefined) return told;
     let nearest = Math.abs(told - inside(last.from + last.distance));
+    if (nearest < REST_PX) return told;
     let place = told;
     let toCome = 0;
     for (const { from, distance } of writes.toReversed()) {
@@ -69,7 +80,7 @@ export function distanceScroll(): Pick<List["options"], "scrollToFn" | "observeE
     scrollToFn: (offset, { adjustments = 0, behavior = "auto" }, { scrollElement }) => {
       if (scrollElement === null) return;
       const from = insideEnds(placeOf(scrollElement.scrollTop, scrollElement), scrollElement);
-      const distance = offset + adjustments - from;
+      const distance = insideEnds(offset, scrollElement) + adjustments - from;
       scrollElement.scrollBy({ top: distance, behavior });
       if (behavior === "smooth" || Math.abs(distance) <= scrollElement.clientHeight) return;
       const write = { from, distance };

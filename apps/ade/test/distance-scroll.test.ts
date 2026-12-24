@@ -108,17 +108,46 @@ it("takes the end of a list that became shorter than the write as told", () => {
   list.shorten(82_262);
   list.tell(82_262);
   expect(list.heard).toEqual([82_262]);
-  list.write(82_352);
-  expect(list.place()).toBe(166_090);
+  list.write(82_000);
+  expect(list.place()).toBe(165_738);
   list.stop();
 });
 
-it("writes from the new end when the page still tells a place past it", () => {
-  // The view grew at the end: the browser holds it at 43,473, and a wheel has taken it up 34.
+it("takes a place at the end of a write to a part of a pixel as told", () => {
+  // The list became shorter, so the place from before the write counts as the end too.
+  const list = scrolledList(100_000);
+  list.write(79_999.6);
+  list.shorten(80_000);
+  list.tell(80_000);
+  expect(list.heard).toEqual([80_000]);
+  list.stop();
+});
+
+/** The view grew at the end: the browser holds it at 43,473, and a wheel has taken it up 34. */
+function grownAtTheEnd() {
   const list = scrolledList(43_600, 43_439);
   list.shorten(43_473);
+  return list;
+}
+
+it.each([
+  { what: "the new end", offset: 43_473, adjustments: 0, place: 43_439 },
+  { what: "the place told", offset: 43_600, adjustments: 0, place: 43_439 },
+  { what: "a row above that got shorter", offset: 43_600, adjustments: -23, place: 43_416 },
+  { what: "a row above that got taller", offset: 43_600, adjustments: 20, place: 43_459 },
+])(
+  "keeps the reader's place past the end when the list writes $what",
+  ({ offset, adjustments, place }) => {
+    const list = grownAtTheEnd();
+    list.write(offset, adjustments);
+    expect(list.place()).toBe(place);
+    list.stop();
+  },
+);
+
+it("tells the list the place past the end as it is", () => {
+  const list = grownAtTheEnd();
   list.write(43_473);
-  expect(list.place()).toBe(43_439);
   list.tell(43_600);
   expect(list.heard).toEqual([43_600]);
   list.stop();
