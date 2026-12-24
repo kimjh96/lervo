@@ -52,10 +52,11 @@ const ACTIONS = new Set<KnowledgeGateAction>(["commit", "push"]);
 export const GATE_WORK_UNTIL_MS = GATE_SECONDS * 1_000 - 500;
 
 /**
- * How much longer than the document check's list the rule check may wait for Git: to the end of the
- * hook's wait, since a rule change found by then is still held.
+ * How long the rule check may wait for Git before it is ended as hung. Far past the hook's wait,
+ * never near it: a Git that is only slow must still answer, because the late result is the one
+ * record that names a rule change that ran (ADR-0855).
  */
-const RULE_CHECK_EXTRA_MS = GATE_SECONDS * 1_000 - GATE_WORK_UNTIL_MS;
+const RULE_CHECK_GIT_HANG_MS = 30_000;
 
 interface GateArguments {
   readonly action: KnowledgeGateAction;
@@ -121,8 +122,8 @@ export async function runKnowledgeGate(
       ),
     );
   // The document check's list, started beside the first work that waits on Git. A list nobody
-  // awaits, such as that of a commit the rule check holds, fails no check. Git ends with the gate's
-  // own limit, so a list that hangs never keeps the gate running after the hook let the commit go.
+  // awaits, such as that of a commit the rule check holds, fails no check. This Git ends with the
+  // document check's limit: a list that comes later is of no use to it.
   const gitUntil = until ?? performance.now() + GATE_WORK_UNTIL_MS;
   const staged =
     action === "commit"
@@ -166,7 +167,7 @@ export async function runKnowledgeGate(
       const deletion = await heldOwnerRuleDeletion(
         workingDirectory,
         environment,
-        gitUntil + RULE_CHECK_EXTRA_MS,
+        performance.now() + RULE_CHECK_GIT_HANG_MS,
       );
       if (deletion !== null) return await holdOrRecordLate(deletion, claim);
     }
