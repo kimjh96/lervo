@@ -38,6 +38,14 @@ export interface ConversationWindow {
    * (Bora, pli_e1334151).
    */
   readonly arrivedLater?: string;
+  /**
+   * Whether a window that reached the live end is being attached to again, until its newest page is
+   * read. The session went on meanwhile, and an attach repeats only the item still growing, so a new
+   * item is not known to follow the last one here. It is not joined: it is kept as `arrivedLater`,
+   * and the newest page brings it with the items before it (`applyLatest`), or the later page does
+   * when that read fails (`applyAttachFailed`).
+   */
+  readonly attaching?: true;
 }
 
 export const emptyWindow: ConversationWindow = { items: [], hasEarlier: false, hasLater: false };
@@ -90,6 +98,7 @@ export function applyPage(
       items: page.items.map(shownItem),
       hasEarlier: page.hasEarlier,
       hasLater: page.hasLater,
+      ...(window.attaching === true ? { attaching: true } : {}),
     });
   const edge = side === "before" ? window.items[0] : window.items.at(-1);
   if (edge?.itemId !== anchor) return window;
@@ -130,22 +139,51 @@ function afterPage(
 }
 
 /**
+ * Marks that the window's session is being attached to again, until `applyLatest`. An empty window
+ * has no row a new item could wrongly follow, and one with more later joins none anyway.
+ */
+export function applyAttaching(window: ConversationWindow): ConversationWindow {
+  return window.items.length === 0 || window.hasLater ? window : { ...window, attaching: true };
+}
+
+/**
+ * Applies that the attach's newest page was not read. An item that arrived meanwhile is past a gap,
+ * so the window says more exists later, and the next later page fills the gap. The window goes on
+ * waiting for the newest page, which the next item asks for again.
+ */
+export function applyAttachFailed(window: ConversationWindow): ConversationWindow {
+  if (window.attaching !== true || window.arrivedLater === undefined) return window;
+  return { ...window, hasLater: true };
+}
+
+/**
  * Applies the newest page to a window the same session already shows, as after a reconnect, a
  * resync, or a send that reopened the session. The window keeps what it holds, so the reader's
  * rows, earlier pages, and measured heights stay: known items are replaced, and a window that
- * reaches the live end takes only the items after its last one. When the page no longer holds
- * that last item, the items between are not known yet, so the window keeps its end and says
- * more exists later, which the next page after it fills. A window reading history only replaces
- * what it knows.
+ * reached the live end takes the items after its last one. When the page no longer holds that last
+ * item, the items between are not known yet, so the window keeps its end and says more exists
+ * later, which the next page after it fills. It says so too while the page leaves out an item that
+ * arrived (`arrivedLater`). A window reading history only replaces what it knows.
  */
 export function applyLatest(window: ConversationWindow, page: Page): ConversationWindow {
   const last = window.items.at(-1);
   if (last === undefined) return applyPage(window, page, "latest");
   const { items } = replaceKnown(window.items, page.items);
-  if (window.hasLater) return { ...window, items };
+  if (window.hasLater && window.attaching !== true) return { ...window, items };
+  const { attaching: _read, arrivedLater, ...rest } = window;
+  const waiting =
+    arrivedLater !== undefined && !page.items.some((item) => item.itemId === arrivedLater);
   const joined = page.items.findIndex((item) => item.itemId === last.itemId);
-  if (joined === -1) return { ...window, items, hasLater: page.items.length > 0 };
-  const next = atLiveEnd(window, items, page.items.slice(joined + 1).map(shownItem));
+  if (joined === -1)
+    return {
+      ...rest,
+      items,
+      hasLater: window.hasLater || waiting || page.items.length > 0,
+      ...(arrivedLater === undefined ? {} : { arrivedLater }),
+    };
+  const after = page.items.slice(joined + 1).map(shownItem);
+  const next = atLiveEnd({ ...rest, hasLater: false }, items, after);
+  if (waiting) return { ...next, hasLater: true, arrivedLater };
   return page.hasLater ? { ...next, hasLater: true } : next;
 }
 
@@ -178,11 +216,12 @@ export function applyReaderAtLiveEnd(
 
 /**
  * The one rule for items that arrive at the live end, live or with the newest page: they join a
- * window that reaches the live end, and otherwise the window already says more exists later, so
- * they arrive with the next later page. While the reader is away (`readBack`), they join only up to
- * the bound and the window then says more exists later: the window drops none of the rows the
- * reader reads, so it takes no more than it can hold. The window keeps the newest item it does not
- * take (`arrivedLater`), so a later page read before it arrived cannot end the window short of it.
+ * window that reaches the live end, unless they are not known to follow its last item
+ * (`attaching`). A window that says more exists later gets them with the next later page. While the
+ * reader is away (`readBack`), they join only up to the bound and the window then says more exists
+ * later: the window drops none of the rows the reader reads, so it takes no more than it can hold.
+ * The window keeps the newest item it does not take (`arrivedLater`), so a later page read before
+ * it arrived cannot end the window short of it.
  */
 function atLiveEnd(
   window: ConversationWindow,
@@ -191,7 +230,8 @@ function atLiveEnd(
 ): ConversationWindow {
   const newest = fresh.at(-1);
   if (newest === undefined) return { ...window, items };
-  if (window.hasLater) return { ...window, items, arrivedLater: newest.itemId };
+  if (window.hasLater || window.attaching === true)
+    return { ...window, items, arrivedLater: newest.itemId };
   if (window.readBack !== true) return trim({ ...window, items: [...items, ...fresh] });
   const room = Math.max(0, MAX_WINDOW_ITEMS - items.length);
   if (fresh.length <= room) return { ...window, items: [...items, ...fresh] };

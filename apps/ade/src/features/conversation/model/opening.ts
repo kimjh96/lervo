@@ -8,25 +8,29 @@ type Conversation = Pick<
 >;
 
 /**
- * Whether the conversation still waits for its lead session's rows. The stand-in of work just sent
- * is already what it shows, and an open that failed waits for nothing.
+ * Whether the conversation shows nothing yet: its lead session's rows are not read. The stand-in of
+ * work just sent is already what it shows.
  */
-export function waitsForLead({ sessionId, window, error }: Conversation): boolean {
-  return sessionId === null && error === null && window.items[0]?.itemId !== FIRST_MESSAGE_ID;
+export function showsNothing({ sessionId, window }: Conversation): boolean {
+  return sessionId === null && window.items[0]?.itemId !== FIRST_MESSAGE_ID;
+}
+
+function opens(conversation: Conversation, joining: boolean): boolean {
+  return conversation.error === null && (showsNothing(conversation) || joining);
 }
 
 /**
  * Whether the conversation still opens: its lead's rows, or those of the agents that had joined it
  * when it opened, are not read yet. Until then it shows none of them, so its first paint is final
- * (ADE motion, rule 5), and what a session says meanwhile is part of what opens, not an arrival.
+ * (ADE motion, rule 5), and what a session says meanwhile is part of what opens, not an arrival. An
+ * open that failed shows that at once.
  */
 export function stillOpens(): boolean {
-  return waitsForLead(useConversationStore.getState()) || useRoomStore.getState().opening.size > 0;
+  return opens(useConversationStore.getState(), useRoomStore.getState().opening.size > 0);
 }
 
 /** `stillOpens` for the view. */
 export function useStillOpens(): boolean {
-  const waits = useConversationStore(waitsForLead);
   const joining = useRoomStore((store) => store.opening.size > 0);
-  return waits || joining;
+  return useConversationStore((store) => opens(store, joining));
 }

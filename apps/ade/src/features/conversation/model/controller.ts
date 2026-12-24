@@ -17,6 +17,7 @@ import {
 } from "./history-reads";
 import { appendLive } from "./live-append";
 import { checkSentMessage, readSentMessage, readSessionImage } from "./message-reads";
+import { OneAtATime } from "./one-at-a-time";
 import { openFailed, openStep, type Shown } from "./open-failure";
 import { stillOpens } from "./opening";
 import { PageReader } from "./page-reader";
@@ -27,6 +28,8 @@ import { FIRST_MESSAGE_ID, standInWindow } from "./stand-in";
 import { holdConversationStore, NOT_HELD, useConversationStore } from "./store";
 import {
   applyAppended,
+  applyAttachFailed,
+  applyAttaching,
   applyDelta,
   applyLatest,
   applyReaderAtLiveEnd,
@@ -73,10 +76,14 @@ export class ConversationController implements ConversationSource {
   /** What the conversation shows, which names the step a failed open says it could not do. */
   private shown: Shown = "nothing";
   private closed = false;
-  /** The open under way, which another reason to open joins instead of running beside it. */
-  private opening: Promise<void> | null = null;
-  /** Whether a reason to open came while an open ran, so one more runs after it. */
-  private openAgain = false;
+  /**
+   * The open: attaches and loads the newest page. A reconnect or a resync during it runs one more
+   * after it, so two opens never race to show the conversation or its failure.
+   */
+  private readonly opening = new OneAtATime(
+    () => this.openOnce(),
+    () => this.closed,
+  );
   /** The newest sequence this session's items reached; an item an attach repeats is not news. */
   private heard = 0;
   /** The store while this conversation is open; a write after another opened lands nowhere. */
@@ -124,10 +131,10 @@ export class ConversationController implements ConversationSource {
     this.unsubscribe.push(this.client.onMessage((message) => this.receive(message)));
     this.unsubscribe.push(
       this.client.onState((state) => {
-        if (state === "connected") void this.load();
+        if (state === "connected") void this.opening.run();
       }),
     );
-    await this.load();
+    await this.opening.run();
   }
 
   close(): void {
@@ -200,29 +207,6 @@ export class ConversationController implements ConversationSource {
   }
 
   /**
-   * Attaches and loads the newest page. One open runs at a time: a reconnect or a resync during an
-   * open runs one more after it, so two opens never race to show the conversation or its failure.
-   */
-  private load(): Promise<void> {
-    if (this.opening !== null) {
-      this.openAgain = true;
-      return this.opening;
-    }
-    const run = async () => {
-      try {
-        do {
-          this.openAgain = false;
-          await this.openOnce();
-        } while (this.openAgain && !this.closed);
-      } finally {
-        this.opening = null;
-      }
-    };
-    this.opening = run();
-    return this.opening;
-  }
-
-  /**
    * Whether someone already watches what the session says: the conversation shows its live page, or
    * starts here with the message just sent. Until then an item is part of what opens, such as the
    * growing reply an attach repeats, and shows with the page instead of arriving.
@@ -272,12 +256,20 @@ export class ConversationController implements ConversationSource {
     const error = openFailed(failure, openStep(this.shown));
     this.hold.set(({ window }) =>
       recent === undefined
-        ? { error }
+        ? { window: applyAttachFailed(window), error }
         : {
             sessionId: this.target.sessionId,
-            window: applyAppended(recent, window.items),
+            // What arrived since is not known to follow the rows of the last visit.
+            window: applyAttachFailed(applyAppended(applyAttaching(recent), window.items)),
             error,
           },
+    );
+  }
+
+  /** Lets no item join the rows shown until the newest page tells that it follows them. */
+  private attaching(): void {
+    this.hold.set(({ window }) =>
+      window.items[0]?.itemId === FIRST_MESSAGE_ID ? {} : { window: applyAttaching(window) },
     );
   }
 
@@ -298,6 +290,7 @@ export class ConversationController implements ConversationSource {
   }
 
   private async attachAndLoad(): Promise<void> {
+    this.attaching();
     await this.client.post({ kind: "session.attach", sessionId: this.sessionId, afterSequence: 0 });
     // `lervo:` marks time each step of opening a conversation for the interface harness.
     performance.mark("lervo:conversation-attached");
@@ -361,15 +354,16 @@ export class ConversationController implements ConversationSource {
   private reopenOnNews(sequence: number): void {
     const news = sequence > this.heard;
     this.heard = Math.max(this.heard, sequence);
-    if (!news || this.opening !== null || this.closed) return;
-    if (useConversationStore.getState().error !== null) void this.load();
+    if (!news || this.opening.running || this.closed) return;
+    if (useConversationStore.getState().error !== null) void this.opening.run();
   }
 
   private receive(message: HostMessage): void {
     if (!("sessionId" in message) || message.sessionId !== this.sessionId) return;
     // This client fell behind and the session host dropped its queue: attach and load again.
     if (message.kind === "session.resync_required") {
-      void this.load();
+      this.attaching();
+      void this.opening.run();
       return;
     }
     if (message.kind !== "conversation.delta" && message.kind !== "conversation.appended") return;
