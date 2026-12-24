@@ -1,6 +1,6 @@
-// What a commit has staged, read once for every check the commit gate runs. Each Git process costs
-// the gate a fork and an index read inside the hook's two seconds, and the checks ran them one after
-// another (pli_a46381fb).
+// What a commit has staged, for the checks the commit gate runs. Each Git process costs the gate a
+// fork and an index read inside the hook's two seconds, so the checks list beside each other, never
+// one after another (pli_a46381fb).
 import { promisify } from "node:util";
 
 import { execFile } from "@lervo/bounded-process";
@@ -15,10 +15,15 @@ export interface StagedChange {
   readonly path: string;
 }
 
-/** Every staged change, a rename as its deletion and addition; Git that cannot list them throws. */
+/**
+ * Every staged change, or those in `folder` of the repository, a rename as its deletion and
+ * addition. Throws when Git cannot list them or the list is larger than the bound, so a check that
+ * must hold whatever else a commit stages lists its own folder.
+ */
 export async function readStagedChanges(
   workingDirectory: string,
   environment: NodeJS.ProcessEnv,
+  folder?: string,
 ): Promise<StagedChange[]> {
   const { stdout } = await execute(
     "git",
@@ -26,6 +31,7 @@ export async function readStagedChanges(
       ...["-C", workingDirectory, "diff", "--cached", "--name-status", "-z", "--no-renames"],
       // `diff.relative` would hide what a commit started in a folder stages elsewhere.
       "--no-relative",
+      ...(folder === undefined ? [] : ["--", `:(top,literal)${folder}`]),
     ],
     { env: environment, maxBuffer: STAGED_CHANGES_MAX_BUFFER },
   );

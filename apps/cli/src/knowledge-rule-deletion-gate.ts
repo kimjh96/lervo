@@ -8,7 +8,7 @@ import { promisify } from "node:util";
 
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "@lervo/repository-knowledge";
 
-import { readStagedChanges, type StagedChange } from "./knowledge-staged-changes.js";
+import { readStagedChanges } from "./knowledge-staged-changes.js";
 import { PROVIDER_SESSION_VARIABLES } from "./terminal-open-turns.js";
 
 const execute = promisify(execFile);
@@ -26,18 +26,22 @@ function aiSession(environment: NodeJS.ProcessEnv): boolean {
 
 /**
  * The reason to hold a commit that adds, changes, or deletes owner rules without the owner's
- * words, or null to let it run. A rule moved out of its folder counts as deleted. `staged` is what
- * the commit holds when the caller already reads it.
+ * words, or null to let it run. A rule moved out of its folder counts as deleted. Only the rules'
+ * folder is listed, so nothing else a commit stages, however much, keeps a rule change from being
+ * seen.
  */
 export async function heldOwnerRuleDeletion(
   workingDirectory: string,
   environment: NodeJS.ProcessEnv,
-  staged?: Promise<readonly StagedChange[]>,
 ): Promise<string | null> {
   if (!aiSession(environment)) return null;
   const git = async (args: string[]) =>
     (await execute("git", ["-C", workingDirectory, ...args], { env: environment })).stdout;
-  const changes = await (staged ?? readStagedChanges(workingDirectory, environment));
+  const changes = await readStagedChanges(
+    workingDirectory,
+    environment,
+    GENERATED_DURABLE_INSTRUCTION_DIRECTORY,
+  );
   const changed = changes.flatMap(({ status, path }) =>
     RULE_CHANGE.test(status) ? (RULE_FILE.exec(path)?.[1] ?? []) : [],
   );

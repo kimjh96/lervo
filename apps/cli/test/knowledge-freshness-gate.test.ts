@@ -284,32 +284,50 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect([await starts(root), await starts(linked)]).toEqual([[second], [first]]);
   });
 
-  it("lists what is staged once for the rule check and the freshness check (pli_a46381fb)", async () => {
-    const root = await stagedCodeChange();
-    const shim = await mkdtemp(resolve(tmpdir(), "lervo-gate-git-"));
-    roots.push(shim);
-    const calls = resolve(shim, "calls");
+  /** Runs the commit gate with a Git that runs `script` first, in an AI's session. */
+  async function gateWithGit(root: string, script: (folder: string) => string) {
+    const folder = await mkdtemp(resolve(tmpdir(), "lervo-gate-git-"));
+    roots.push(folder);
     const git = execFileSync("/usr/bin/which", ["git"], { encoding: "utf8" }).trim();
-    await writeFile(
-      resolve(shim, "git"),
-      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${calls}'\nexec '${git}' "$@"\n`,
-      { mode: 0o755 },
-    );
-    const path = `${shim}:${process.env.PATH}`;
+    await writeFile(resolve(folder, "git"), `#!/bin/sh\n${script(folder)}\nexec '${git}' "$@"\n`, {
+      mode: 0o755,
+    });
+    const path = `${folder}:${process.env.PATH}`;
     vi.stubEnv("PATH", path);
     const run = io(root);
     try {
-      // An AI's session, so the owner-rule check reads what is staged as well.
       const session = { ...environment, PATH: path, CLAUDE_CODE_SESSION_ID: "session-1" };
       expect(await runKnowledgeGate(["--action", "commit"], run.io, session)).toBe(0);
     } finally {
       vi.unstubAllEnvs();
     }
-    expect(run.err()).toContain("docs/architecture/system.md:3");
-    const listings = (await readFile(calls, "utf8"))
+    return { folder, err: run.err() };
+  }
+
+  it("lists what is staged once, and the rules' folder for the rule check (pli_a46381fb)", async () => {
+    const root = await stagedCodeChange();
+    const { folder, err } = await gateWithGit(root, (at) => `printf '%s\\n' "$*" >> '${at}/calls'`);
+    expect(err).toContain("docs/architecture/system.md:3");
+    const listings = (await readFile(resolve(folder, "calls"), "utf8"))
       .split("\n")
       .filter((call) => / diff /u.test(call));
-    expect(listings).toHaveLength(1);
+    expect(listings).toHaveLength(2);
+    expect(listings.filter((call) => call.includes("docs/instructions/generated"))).toHaveLength(1);
+  });
+
+  it("stops waiting for a Git that does not list the staged paths, and records the miss", async () => {
+    const root = await stagedCodeChange();
+    // The whole list ends only once the gate has returned; the rule check's own list is not held up.
+    const { folder, err } = await gateWithGit(
+      root,
+      (at) =>
+        `case "$*" in *instructions/generated*) ;; *" diff --cached "*) while [ -d '${at}' ] && [ ! -e '${at}/returned' ]; do sleep 0.05; done ;; esac`,
+    );
+    await writeFile(resolve(folder, "returned"), "");
+    expect(err).toContain("Lervo could not check documents for this commit");
+    expect(await readDocumentFreshnessUncheckedChanges(root)).toMatchObject([
+      { enforcementPoint: "commit_gate", failedStep: "staged_paths" },
+    ]);
   });
 
   it("lists the staged paths when less than a second is left", async () => {

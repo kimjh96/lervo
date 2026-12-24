@@ -95,8 +95,8 @@ export async function runKnowledgeGate(
         `Lervo could not remove old check claims (knowledge_check_claims_unremoved, ${(error as Error).name}); the next gate tries again.\n`,
       ),
     );
-  // Both commit checks read what is staged, so Git lists it once, beside the first work that waits
-  // on Git. A list nobody awaits, such as one a person's commit fails to read, fails no check.
+  // The document check's list, started beside the first work that waits on Git. A list nobody
+  // awaits, such as that of a commit the rule check holds, fails no check.
   const staged = action === "commit" ? readStagedChanges(workingDirectory, environment) : undefined;
   staged?.catch(() => undefined);
   let roots: TerminalRoots | undefined;
@@ -121,7 +121,7 @@ export async function runKnowledgeGate(
     const resolving = resolveTerminalRoots(workingDirectory);
     resolving.catch(() => undefined);
     if (action === "commit") {
-      const deletion = await heldOwnerRuleDeletion(workingDirectory, environment, staged);
+      const deletion = await heldOwnerRuleDeletion(workingDirectory, environment);
       if (deletion !== null) return await holdOrRecordLate(deletion, claim);
     }
     roots = await resolving;
