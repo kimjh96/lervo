@@ -17,7 +17,7 @@ import {
   standsAtStart,
   WHEEL_GAP_MS,
   WHEEL_PX,
-  WHEELS_MOST,
+  wheelsUntil,
 } from "./history-reader.mjs";
 
 /** The window's sizes before and after it is made narrower, so most rows break into more lines. */
@@ -66,14 +66,12 @@ const jumpsTo = (page, share) =>
     view.scrollTop = Math.round((view.scrollHeight - view.clientHeight) * at);
   }, share);
 
-/** Wheels up until `arrived` answers so, or `most` times. */
-async function wheelsUp(page, arrived, most = WHEELS_MOST) {
-  for (let wheels = 0; wheels < most; wheels += 1) {
-    if (await arrived()) return true;
+/** Wheels up `wheels` times. */
+async function wheelsUp(page, wheels) {
+  for (let wheel = 0; wheel < wheels; wheel += 1) {
     await page.mouse.wheel(0, -WHEEL_PX);
     await page.waitForTimeout(WHEEL_GAP_MS);
   }
-  return arrived();
 }
 
 /** That no row went back up since `followRows`, and that the list stayed as long as it was. */
@@ -110,11 +108,12 @@ const landsAtNewWidth = (settle) => [
     await landed(page);
     await settle(page);
     await measured(page);
-    await wheelsUp(page, async () => (await indexInView(page)) <= READ_FROM);
+    const start = await wheelsUntil(page, async () => (await indexInView(page)) <= READ_FROM);
+    assert.ok(start.reached, `the reader stopped before row ${READ_FROM}`);
     await settle(page);
     await measured(page);
     await followRows(page);
-    await wheelsUp(page, () => false, READ_WHEELS);
+    await wheelsUp(page, READ_WHEELS);
     await movedNoRow(page);
   },
 ];
@@ -150,7 +149,8 @@ const readsAtNewWidth = (settle, from, goes) => [
     await measured(page);
     await measuredAgain(page);
     await followRows(page);
-    assert.ok(await wheelsUp(page, () => standsAtStart(page)), "the reader is not at the start");
+    const { reached, wheels } = await wheelsUntil(page, () => standsAtStart(page));
+    assert.ok(reached, `the reader stopped before the start after ${wheels} wheels`);
     await movedNoRow(page);
   },
 ];
@@ -175,7 +175,7 @@ const jumpsAtNewWidth = (settle) => [
     await measured(page);
     await measuredAgain(page);
     await followRows(page);
-    await wheelsUp(page, () => false, READ_WHEELS);
+    await wheelsUp(page, READ_WHEELS);
     await movedNoRow(page);
   },
 ];
@@ -184,8 +184,12 @@ const jumpsAtNewWidth = (settle) => [
 export const resizeChecks = (settle) => [
   landsAtNewWidth(settle),
   readsAtNewWidth(settle, "the live end", () => true),
-  readsAtNewWidth(settle, "partway up", (page) =>
-    wheelsUp(page, async () => (await indexInView(page)) <= PARTWAY_ROW),
-  ),
+  readsAtNewWidth(settle, "partway up", async (page) => {
+    const { reached } = await wheelsUntil(
+      page,
+      async () => (await indexInView(page)) <= PARTWAY_ROW,
+    );
+    return reached;
+  }),
   jumpsAtNewWidth(settle),
 ];
