@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_d8b036625de25ae0e5aa5086"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Name the lesson comparison command in the conversation's quiet line."

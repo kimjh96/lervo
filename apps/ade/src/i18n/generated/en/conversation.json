@@ -2804,6 +2804,12 @@
       "value": "Withdrew an owner rule candidate"
     }
   ],
+  "lervo.command.knowledge.lessonComparison": [
+    {
+      "type": 0,
+      "value": "Worked on the lesson comparison trial"
+    }
+  ],
   "lervo.command.knowledge.lint": [
     {
       "type": 0,
