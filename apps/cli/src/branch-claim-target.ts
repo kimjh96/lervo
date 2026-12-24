@@ -41,11 +41,18 @@ function gitIn(directory: string, signal?: AbortSignal): Git {
 }
 
 const HEADS = "refs/heads/";
+/** The short form Git completes to {@link HEADS} when the remote has that branch. */
+const SHORT_HEADS = "heads/";
 
-/** A destination's branch name, or null for a ref outside `refs/heads/`, such as a tag. */
+/**
+ * A destination's branch name, or null for a ref outside `refs/heads/`, such as a tag. Git sends
+ * `heads/<name>` to the remote's branch `<name>`. Where the remote has none it writes a branch
+ * called `heads/<name>`, which is still read as `<name>` because no remote is asked.
+ */
 function branchName(destination: string): string | null {
   if (destination === "") return null;
   if (destination.startsWith(HEADS)) return destination.slice(HEADS.length) || null;
+  if (destination.startsWith(SHORT_HEADS)) return destination.slice(SHORT_HEADS.length) || null;
   if (destination.startsWith("refs/") || destination === "HEAD") return null;
   return destination;
 }

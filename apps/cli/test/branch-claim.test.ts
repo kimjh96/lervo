@@ -103,10 +103,13 @@ describe("a branch another live conversation holds", () => {
     for (const command of [
       `git push origin HEAD:${logFormat}`,
       `git push origin HEAD:refs/heads/${logFormat}`,
+      `git push origin HEAD:heads/${logFormat}`,
       `git push --force origin HEAD:${logFormat}`,
       `git push origin +HEAD:${logFormat}`,
       `git push --force-with-lease origin HEAD:${logFormat}`,
       `git push origin --delete ${logFormat}`,
+      `git push origin --delete heads/${logFormat}`,
+      `git push origin :heads/${logFormat}`,
     ]) {
       const reason = denial(await bash(app.second, command));
       expect(reason, command).toContain("Lervo stopped this push.");
