@@ -1,6 +1,8 @@
 // The `knowledge.authority` a repository's policy file names, for readers without a store
 // (migration.md "Repository authority"). Pure text in and out. The file belongs to the repository's
 // owner, so a change finds its place by YAML structure and leaves every other byte as written.
+import { isDeepStrictEqual } from "node:util";
+
 import { isMap, isScalar, parse, parseDocument, type YAMLMap } from "yaml";
 
 import { RepositoryKnowledgeError } from "./types.js";
@@ -14,9 +16,24 @@ export function repositoryPolicyKnowledgeAuthority(policy: unknown): RepositoryK
   return authority === "store" ? "store" : "repository";
 }
 
+/** The policy a text holds. Text that is no YAML fails by name, with the file and what to do. */
+function readPolicyText(policyText: string): unknown {
+  try {
+    return parse(policyText);
+  } catch (error) {
+    const reason = (error as Error).message.split("\n")[0]!.replace(/:$/u, ".");
+    throw new RepositoryKnowledgeError(
+      "knowledge_source_unsafe",
+      `.lervo/knowledge/policy.yaml is not valid YAML, so Lervo cannot tell where this repository's knowledge lives and left the file as it is. ${reason} Correct the file in the checkout and on the base branch, then run the command again.`,
+      undefined,
+      { cause: error },
+    );
+  }
+}
+
 /** The `knowledge.authority` a policy file's text names, such as one read from a branch. */
 export function policyTextKnowledgeAuthority(policyText: string): RepositoryKnowledgeAuthority {
-  return repositoryPolicyKnowledgeAuthority(parse(policyText));
+  return repositoryPolicyKnowledgeAuthority(readPolicyText(policyText));
 }
 
 /** One replacement of `policyText[start, end)`. */
@@ -87,33 +104,54 @@ function authoritySplice(policyText: string, authority: string): Splice | null {
   return { start: at, end: at, text: `\n  authority: ${authority}` };
 }
 
-/** Whether the text reads as valid YAML that names exactly this authority. */
-function names(policyText: string, authority: RepositoryKnowledgeAuthority): boolean {
+/** Whether a policy names exactly this authority. */
+function names(policy: unknown, authority: RepositoryKnowledgeAuthority): boolean {
+  return (
+    (policy as { knowledge?: { authority?: unknown } } | null)?.knowledge?.authority === authority
+  );
+}
+
+/** A policy's values without the authority; an alias counts as its own value where it stands. */
+function besidesAuthority(policy: unknown): unknown {
+  const copy = JSON.parse(JSON.stringify(policy ?? {})) as { knowledge?: unknown };
+  const { authority: _authority, ...section } = (copy.knowledge ?? {}) as Record<string, unknown>;
+  return { ...copy, knowledge: section };
+}
+
+/** Whether the changed text reads as the same policy with only the authority set. */
+function changesOnlyAuthority(
+  before: unknown,
+  changedText: string,
+  authority: RepositoryKnowledgeAuthority,
+): boolean {
+  let changed: unknown;
   try {
-    return (
-      (parse(policyText) as { knowledge?: { authority?: unknown } } | null)?.knowledge
-        ?.authority === authority
-    );
+    changed = parse(changedText);
   } catch {
     return false;
   }
+  return (
+    names(changed, authority) &&
+    isDeepStrictEqual(besidesAuthority(before), besidesAuthority(changed))
+  );
 }
 
 /**
  * The policy text with `knowledge.authority` set, changing only that value or adding it, so every
  * other byte the owner wrote, comments included, stays as it is. The result is read back before it
  * is returned: a text it cannot change that way throws, so no caller writes a policy that names
- * something else or no longer parses.
+ * something else, no longer parses, or means something else where an alias repeats the value.
  */
 export function withPolicyKnowledgeAuthority(
   policyText: string,
   authority: RepositoryKnowledgeAuthority,
 ): string {
-  if (names(policyText, authority)) return policyText;
+  const policy = readPolicyText(policyText);
+  if (names(policy, authority)) return policyText;
   const splice = authoritySplice(policyText, authority);
   if (splice !== null) {
     const changed = policyText.slice(0, splice.start) + splice.text + policyText.slice(splice.end);
-    if (names(changed, authority)) return changed;
+    if (changesOnlyAuthority(policy, changed, authority)) return changed;
   }
   throw new RepositoryKnowledgeError(
     "knowledge_policy_authority_unwritable",

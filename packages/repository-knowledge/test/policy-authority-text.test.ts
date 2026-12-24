@@ -58,13 +58,29 @@ describe("the authority in a policy file's text", () => {
   });
 
   it.each([
-    ["text that is not valid YAML", "knowledge:\n  authority: store\nknowledge:\n  note: x\n"],
     ["a list", "- knowledge\n"],
     ["a section that is a word", "knowledge: store\n"],
     ["a flow document with no section", "{ schemaVersion: 1 }\n"],
+    ["a section another key repeats", "knowledge: &ours\n  authority: store\nother: *ours\n"],
+    ["a value another key repeats", "knowledge:\n  authority: &where store\nother: *where\n"],
   ])("refuses %s by name instead of returning a policy that reads otherwise", (_name, text) => {
     expect(() => withPolicyKnowledgeAuthority(text, "repository")).toThrow(
       expect.objectContaining({ code: "knowledge_policy_authority_unwritable" }),
+    );
+  });
+
+  it.each([
+    ["reading the authority", policyTextKnowledgeAuthority],
+    ["returning it", withoutPolicyStoreAuthority],
+    ["setting it", (text: string) => withPolicyKnowledgeAuthority(text, "store")],
+  ])("names the file that is not valid YAML when %s", (_name, act) => {
+    expect(() => act("knowledge:\n  authority: store\nknowledge:\n  note: x\n")).toThrow(
+      expect.objectContaining({
+        code: "knowledge_source_unsafe",
+        message: expect.stringMatching(
+          /^\.lervo\/knowledge\/policy\.yaml is not valid YAML.*at line 3, column 1\. Correct the file/u,
+        ) as string,
+      }),
     );
   });
 });
