@@ -139,7 +139,7 @@ function namedNobodyLine(
   const said = named.map((agentId) => `\`@${names.get(agentId) ?? agentId}\``);
   const list =
     said.length < 3 ? said.join(" and ") : `${said.slice(0, -1).join(", ")}, and ${said.at(-1)}`;
-  return `${list} called nobody: no work links you, and a name asks nothing. Give work with \`lervo work assign\`, or send it on a record with \`lervo work return\`.`;
+  return `${list} called nobody: no work links you, and a name asks nothing. Give work with \`lervo work assign\`, or send it on a record with \`lervo work return <item-id>\`.`;
 }
 
 export async function terminalWorkContext(
@@ -199,13 +199,13 @@ export async function terminalWorkContext(
       ...(forOwner.length === 0
         ? []
         : [
-            "Waiting for the owner; take up what the owner's message answers with `lervo work return`:",
+            "Waiting for the owner; take up what the owner's message answers with `lervo work return <item-id>`:",
             ...lines(forOwner, (record) => ownerHint(record)),
           ]),
       ...(ownerHeld.length === 0
         ? []
         : [
-            "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done <item-id>`, `lervo work return --reason <text>`, or `lervo work drop`:",
+            "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done <item-id>`, `lervo work return <item-id> --reason <text>`, or `lervo work drop <item-id>`:",
             ...lines(ownerHeld, (record) => ownerHint(record, questions)),
           ]),
     ],

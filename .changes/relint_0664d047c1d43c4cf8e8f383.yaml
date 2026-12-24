@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_0664d047c1d43c4cf8e8f383"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Every text that tells an agent to send work back or drop it with lervo work return or lervo work drop now names the record, so the shown command is no longer refused."
