@@ -19,8 +19,8 @@ use crate::diagnostics::{Diagnostics, Field};
 const SETTLE: Duration = Duration::from_millis(500);
 /// How long a row of looks waits between two of them.
 const BETWEEN_LOOKS: Duration = Duration::from_millis(250);
-/// How long a provider with background work says nothing before what runs then is noted: a command
-/// of its turn may run, and the background work would hide whose its leftovers are.
+/// How long a provider says nothing before what runs then is noted: a command may run, and what
+/// else the provider keeps running would hide whose its leftovers are.
 const QUIET: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
@@ -42,8 +42,6 @@ pub(super) struct Known {
     due: Arc<AtomicBool>,
     /// A row of looks runs.
     looking: Arc<AtomicBool>,
-    /// The provider holds background work.
-    background: Arc<AtomicBool>,
     /// The provider said something since the quiet was last waited for.
     said: Arc<AtomicBool>,
     /// The quiet is waited for.
@@ -59,7 +57,6 @@ impl Known {
             state: Arc::default(),
             due: Arc::default(),
             looking: Arc::default(),
-            background: Arc::default(),
             said: Arc::default(),
             listening: Arc::default(),
         }
@@ -75,12 +72,9 @@ impl Known {
         }
     }
 
-    /// The provider said something. Without background work, a command's leftovers are told apart
-    /// by its end alone, and nothing is noted.
+    /// The provider said something: once it is quiet, a command may run. This waits for no word of
+    /// background work, because a provider also keeps helpers running that it never tells of.
     pub(super) fn said(&self) {
-        if !self.background.load(Ordering::SeqCst) {
-            return;
-        }
         self.said.store(true, Ordering::SeqCst);
         if !self.listening.swap(true, Ordering::SeqCst) {
             tokio::spawn(self.clone().note_once_quiet());
@@ -112,10 +106,8 @@ impl Known {
         let _ = noted.await;
     }
 
-    /// The provider's background work changed: a command of it may have ended. It holds some now,
-    /// or none.
-    pub(super) fn background_changed(&self, some: bool) {
-        self.background.store(some, Ordering::SeqCst);
+    /// The provider's background work changed: a command of it may have ended.
+    pub(super) fn background_changed(&self) {
         self.command_ended();
     }
 

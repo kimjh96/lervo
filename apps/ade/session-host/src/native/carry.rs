@@ -83,7 +83,7 @@ impl<D: StreamDecoder> Native<D> {
             self.fanout.change(SessionEvent::TurnStarted);
         }
         if let Some(CarriedBackground { tasks, unconfirmed }) = carried.background {
-            self.known.background_changed(!tasks.is_empty());
+            self.known.background_changed();
             self.fanout.signal(|signals| signals.background(tasks));
             if unconfirmed {
                 self.fanout.signal(|signals| signals.reopened(true));
