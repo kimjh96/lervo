@@ -22,6 +22,8 @@ So a turn whose only full rules were these could never leave `not_observed_yet`.
 
 **A prompt's ending waits for a hook context.** Claude Code writes the prompt's own line before the context its hooks gave. Growth alone would settle the delivery before its context is written. It is settled once the transcript holds a hook context after the place where it stood before the answer, or after a day.
 
+**The session's next prompt ends what can show it.** Only a context between this prompt's place and the next prompt's shows this one's rules. Without that end, a prompt whose context never came would read as `observed` from the next prompt's context, which carries the same rules. Once the transcript reaches the next prompt's place with no context between the two, the rules are `unknown`, without waiting a day. The next prompt is the first later one of the same session and transcript that waits to be observed. Its hook leaves the waiting file before it answers, so the observer lists the waiting files again after it reads the transcript, and every context it read has its prompt in that list. Only a prompt's ending has this end: a tool call's delivery is settled at its result, and a session start's context can be written after the first prompt's place.
+
 **That place is the file's size before the prompt hook makes its context.** The prompt hook and the recorder use one function for it. A transcript that does not exist yet starts at 0.
 
 **What went by title is not observed.** A tool answer names these rules by title, and a title is not the rule.
@@ -35,16 +37,19 @@ So a turn whose only full rules were these could never leave `not_observed_yet`.
 - **Put the ending's rules in `loadedRuleIds`.** Each prompt would then count as a load, so the used share would fall with no change in use, and the session would treat the rules as delivered once.
 - **Stop counting an ending as a full delivery in the turn's report.** The turns would leave `not_observed_yet` by saying less, though the rules were sent in full.
 - **Settle a prompt when the transcript grows.** The prompt's own line would make its rules `unknown`.
+- **Let any later context settle a prompt.** In three days of transcripts, 1 of 1,044 prompts had no hook context and 7 had only another program's. Each such turn would read as having received the rules.
 - **Treat an unreadable transcript position as 0.** The text of an earlier prompt would then stand for this one's.
 
 ## Consequences
 
 - Each prompt that ends with these rules writes one small file, which the next observer run removes. The limit of 2,048 per checkout is unchanged.
 - Another program's prompt hook can write its context before Lervo's. An observer that runs between the two records Lervo's rules as `unknown`. How often this happens is not measured.
+- A next prompt that left no waiting file ends nothing: its file could not be written, it did not read, or that prompt carried no such rule in full. A failed write is kept as the `delivery` step of `knowledge_observer_failed`. If the prompt before it also lost its context, a still later prompt's context can then show its rules. How often both happen is not measured.
+- A run that settles a prompt lists the waiting files a second time for each transcript with a waiting prompt.
 - The second tool hook group, `--every-reply`, records no delivery, so nothing of it is observed.
 - After a rollback, an older observer does not know `endingRules`. It settles a prompt's waiting file with an observation that names no rule.
 
 ## Verification
 
-- **Tests.** `every-reply-observation.test.ts` goes through the hooks for a prompt, a tool answer, and a session start. It covers rules shown, rules cut off, titles only, unchanged usage counts, a provider that cannot be read, and a hook with no transcript. `terminal-knowledge-observation.test.ts` covers what settles an ending and a rule in both lists, `terminal-knowledge-pending-observations.test.ts` the waiting file, and `knowledge-every-reply-rules.test.ts` which rules an ending carries in full. Each of 9 mutations of these decisions fails at least one test.
+- **Tests.** `every-reply-observation.test.ts` goes through the hooks for a prompt, a tool answer, and a session start. It covers rules shown, rules cut off, a prompt whose context never came before the next prompt's, a prompt that comes while the transcript is read, another session's prompt, titles only, unchanged usage counts, a provider that cannot be read, and a hook with no transcript. `terminal-knowledge-observation.test.ts` covers what settles an ending, where the next prompt ends it, and a rule in both lists, `terminal-knowledge-pending-observations.test.ts` the waiting file, and `knowledge-every-reply-rules.test.ts` which rules an ending carries in full. Each of 17 mutations of these decisions fails at least one test.
 - **Installed day.** After a release that carries this record, count one day's turns by reason as before, against 365 `not_observed_yet` of 943 and the 351 of this cause.

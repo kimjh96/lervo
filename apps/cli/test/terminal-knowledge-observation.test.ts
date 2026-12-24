@@ -24,6 +24,7 @@ import { withKnowledgeObserver } from "../src/terminal-knowledge-observer-lock.j
 import {
   keepPendingKnowledgeObservation,
   listPendingKnowledgeObservations,
+  type PendingKnowledgeObservation,
 } from "../src/terminal-knowledge-pending-observations.js";
 import { promptKnowledge } from "../src/terminal-session-knowledge.js";
 import {
@@ -104,6 +105,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     const settle = (end: number | null, now: string) =>
       settleKnowledgeObservations({
         pending: [pending],
+        prompts: [],
         transcript: end === null ? null : { end, contexts, answered: new Set() },
         current: { rules: currentRules, memory: new Map() },
         now: new Date(now),
@@ -138,6 +140,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     const settle = (answered: string[], now = "2026-12-22T00:01:00.000Z") =>
       settleKnowledgeObservations({
         pending: [pending],
+        prompts: [],
         transcript: { end: 9999, contexts: [], answered: new Set(answered) },
         current: { rules: new Map(), memory: new Map() },
         now: new Date(now),
@@ -162,6 +165,7 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     const settle = (contexts: { at: number; text: string }[], entry = pending, hours = 0) =>
       settleKnowledgeObservations({
         pending: [entry],
+        prompts: [entry],
         transcript: { end: 9999, contexts, answered: new Set() },
         current: {
           rules: new Map([["rule_a", { contentHash: "sha256:a", text: "# A\n\nAlpha body.\n" }]]),
@@ -191,6 +195,68 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     expect(settle([{ at: 10, text: whole }], reversed)).toEqual([
       { observed: ["rule_a"], unknown: [] },
     ]);
+  });
+
+  it("shows a prompt's ending only by what came before the next prompt (ADR-0931)", () => {
+    const rule = { ruleId: "rule_a", contentHash: "sha256:a" };
+    const whole = "Owner rule rule_a:\n# A\n\nAlpha body.";
+    const prompt = (minute: number, transcriptOffset: number) => ({
+      turnDigest: `sha256:${String(minute).repeat(64)}`,
+      version: 2,
+      deliveredAt: `2026-12-22T00:0${minute}:00.000Z`,
+      transcriptOffset,
+      rules: [] as (typeof rule)[],
+      endingRules: [rule],
+    });
+    const settle = (
+      pending: PendingKnowledgeObservation[],
+      prompts: PendingKnowledgeObservation[],
+      end: number,
+      at: number[],
+    ) =>
+      settleKnowledgeObservations({
+        pending,
+        prompts,
+        transcript: { end, contexts: at.map((x) => ({ at: x, text: whole })), answered: new Set() },
+        current: {
+          rules: new Map([["rule_a", { contentHash: "sha256:a", text: "# A\n\nAlpha body.\n" }]]),
+          memory: new Map(),
+        },
+        now: new Date("2026-12-22T00:09:00.000Z"),
+      }).map(({ pending: { transcriptOffset }, observed }) => [transcriptOffset, observed.length]);
+    const [first, second] = [prompt(1, 10), prompt(2, 50)];
+    const two = [first, second];
+    // Each prompt has its own context.
+    expect(settle(two, two, 99, [20, 60])).toEqual([
+      [10, 1],
+      [50, 1],
+    ]);
+    // The first prompt's never came: the second one's says nothing of it.
+    expect(settle(two, two, 99, [50])).toEqual([
+      [10, 0],
+      [50, 1],
+    ]);
+    // The transcript reached the second prompt, so the first is settled without waiting a day.
+    expect(settle(two, two, 50, [])).toEqual([[10, 0]]);
+    expect(settle(two, two, 49, [])).toEqual([]);
+    // A prompt that came while the transcript was read ends the first one's too.
+    expect(settle([first], two, 99, [60])).toEqual([[10, 0]]);
+    // Two prompts at one place: nothing lies between them.
+    const same = [first, prompt(2, 10)];
+    expect(settle(same, same, 99, [20])).toEqual([
+      [10, 0],
+      [10, 1],
+    ]);
+    // A delivery that is no prompt's ending neither ends a prompt's nor is ended by one.
+    const { endingRules: _ending, ...loaded } = { ...prompt(1, 10), rules: [rule] };
+    expect(settle([loaded], two, 99, [60])).toEqual([[10, 1]]);
+    expect(
+      settle([first], [first, { ...loaded, deliveredAt: second.deliveredAt }], 99, [20]),
+    ).toEqual([[10, 1]]);
+    const call = { ...prompt(1, 10), toolUseId: "toolu_a" };
+    expect(
+      settle([first], [first, { ...call, deliveredAt: second.deliveredAt }], 99, [20]),
+    ).toEqual([[10, 1]]);
   });
 
   it("observes a pre-tool delivery from the session's transcript, once", async () => {
