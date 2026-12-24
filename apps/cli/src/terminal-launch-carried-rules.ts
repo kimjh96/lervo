@@ -44,7 +44,8 @@ interface LaunchInput {
   record: (delivery: TerminalDeliveryRecord) => Promise<TerminalKnowledgeSession>;
 }
 
-const nothing = (session: TerminalKnowledgeSession): LaunchCarriedRules => ({
+/** A delivery the launch's evidence changes nothing of. */
+export const launchCarriedNothing = (session: TerminalKnowledgeSession): LaunchCarriedRules => ({
   session,
   notice: null,
   told: async () => undefined,
@@ -68,7 +69,7 @@ export function noLongerApplies(
 /** Applies the launch's evidence to a delivery; without matching evidence it changes nothing. */
 export async function applyLaunchCarriedRules(input: LaunchInput): Promise<LaunchCarriedRules> {
   const evidence = await readSessionPromptEvidence(input).catch(() => null);
-  if (evidence === null) return nothing(input.session);
+  if (evidence === null) return launchCarriedNothing(input.session);
   const current = new Map(input.rules.rules.map((rule) => [rule.ruleId, rule]));
   const carried = evidence.rules.filter((rule) => {
     const now = current.get(rule.ruleId);
@@ -100,7 +101,7 @@ export async function applyLaunchCarriedRules(input: LaunchInput): Promise<Launc
     });
   }
   const retired = evidence.rules.filter((rule) => noLongerApplies(input.rules, rule.ruleId));
-  if (retired.length === 0) return { ...nothing(session) };
+  if (retired.length === 0) return launchCarriedNothing(session);
   const untold = retired.filter((rule) => !evidence.told.includes(rule.ruleId));
   const successors = await successorsOf(input.storage, untold, current);
   return {

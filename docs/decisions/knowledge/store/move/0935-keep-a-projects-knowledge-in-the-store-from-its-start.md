@@ -33,7 +33,7 @@ The command was also more than such a project needs. It moves the knowledge and 
 - A new project keeps and delivers the owner's rules from its first conversation, and an older one from its next routine upgrade.
 - A repository can stay for a long time with its knowledge in the store and the old files still in Git. Lint names that state (`knowledge_authority_pending`), and an edit to such a file changes nothing that Lervo delivers.
 - A folder outside Git still has no move, so it keeps no owner rule. `lervo init` and `lervo upgrade` name that code until it is a repository.
-- Background upkeep also needs a continuity policy on the host. A host that never had one gets none from this decision.
+- Background upkeep also needs a continuity policy on the host. A host that never had one gets none from this decision; [ADR-0939](../../../coordination/hosts/0939-start-knowledge-upkeep-with-a-hosts-first-project.md) gives it one with its first project.
 
 ## Rejected alternatives
 

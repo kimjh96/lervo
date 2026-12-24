@@ -29,6 +29,7 @@ import {
 } from "./terminal-knowledge-pending-observations.js";
 import { endsPrompt, pairPromptContexts } from "./terminal-knowledge-prompt-contexts.js";
 import {
+  knowledgeSubagentKey,
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
@@ -132,7 +133,9 @@ const waitedOut = (deliveredAt: string | number, now: Date): boolean =>
   now.getTime() - new Date(deliveredAt).getTime() >= MAXIMUM_OBSERVATION_WAIT_MS;
 
 const transcriptKey = (entry: WaitingKnowledgeObservation): string =>
-  [entry.provider, entry.providerSessionId, entry.transcriptPath].join("\0");
+  [entry.provider, entry.providerSessionId, entry.subagentId ?? "", entry.transcriptPath].join(
+    "\0",
+  );
 
 /**
  * The prompts of the transcript `waiting` shares: those in it, and those that wait now. A prompt's
@@ -152,7 +155,7 @@ async function promptsOf(
   return [...waiting, ...came].map(({ pending }) => pending).filter(endsPrompt);
 }
 
-/** The waiting deliveries of each session's transcript, which one read settles together. */
+/** The waiting deliveries of each context's transcript, which one read settles together. */
 function byTranscript(
   waiting: readonly WaitingKnowledgeObservation[],
 ): WaitingKnowledgeObservation[][] {
@@ -165,7 +168,7 @@ function byTranscript(
 }
 
 /**
- * Settles one transcript's waiting deliveries. The record comes first, then the session's delivered
+ * Settles one transcript's waiting deliveries. The record comes first, then the context's delivered
  * set, then the waiting files, so a run that fails between them leaves the delivery to the next
  * one. A transcript that does not read is thrown after the deliveries that waited a day are settled.
  */
@@ -176,7 +179,7 @@ async function observeTranscript(
   current: CurrentKnowledge,
   now: Date,
 ): Promise<void> {
-  const { provider, providerSessionId, transcriptPath } = waiting[0]!;
+  const { provider, providerSessionId, subagentId, transcriptPath } = waiting[0]!;
   const reading = knowledgeReading(provider);
   const modelContexts = reading?.modelContexts;
   let failure: { error: unknown } | null = null;
@@ -202,11 +205,23 @@ async function observeTranscript(
   const done = settled.map((entry) => ({ entry, name: names.get(entry.pending)! }));
   for (const { entry, name } of done) record(entry, name);
   if (settled.length > 0) {
-    const session = await readTerminalKnowledgeSession(evidenceRoot, provider, providerSessionId);
+    const subagentKey = subagentId === undefined ? null : knowledgeSubagentKey(subagentId);
+    const session = await readTerminalKnowledgeSession(
+      evidenceRoot,
+      provider,
+      providerSessionId,
+      subagentKey,
+    );
     // What the transcript did not show leaves the delivered set, so the next delivery sends it again.
     const repaired = withoutUnobservedDeliveries(session, settled).session;
     if (repaired !== session)
-      await writeTerminalKnowledgeSession(evidenceRoot, provider, providerSessionId, repaired);
+      await writeTerminalKnowledgeSession(
+        evidenceRoot,
+        provider,
+        providerSessionId,
+        repaired,
+        subagentKey,
+      );
     await removePendingKnowledgeObservations(
       evidenceRoot,
       done.map(({ name }) => name),

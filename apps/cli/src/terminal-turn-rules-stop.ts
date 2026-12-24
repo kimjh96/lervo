@@ -11,6 +11,7 @@ import { writesByHeldRules } from "./terminal-held-rules.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import {
   readTerminalKnowledgeSession,
+  subagentKnowledgeKeys,
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
@@ -82,17 +83,41 @@ async function lateWriteLines(
   }
 }
 
-/** Counts what the turn's shell commands wrote; a look that cannot finish counts one unchecked. */
+/**
+ * Counts what the turn's shell commands wrote, the session's own and its subagents', each judged
+ * by what its own context held (ADR-0941). The contexts share one time limit.
+ */
 async function countTurnWrites(turn: StoppedTurn): Promise<void> {
+  const deadline = performance.now() + TURN_WRITES_LOOK_MS;
   const roots = await resolveTerminalRoots(turn.workingDirectory);
+  const subagents = await subagentKnowledgeKeys(
+    roots.evidenceRoot,
+    turn.provider,
+    turn.providerSessionId,
+  );
+  for (const subagentKey of [null, ...subagents])
+    // One context that cannot be counted leaves the others counted.
+    await countContextWrites(turn, roots, subagentKey, deadline).catch(() => undefined);
+}
+
+/** Counts one context's writes; a look that cannot finish counts one unchecked. */
+async function countContextWrites(
+  turn: StoppedTurn,
+  roots: { evidenceRoot: string; executionRoot: string },
+  subagentKey: string | null,
+  deadline: number,
+): Promise<void> {
   const read = () =>
-    readTerminalKnowledgeSession(roots.evidenceRoot, turn.provider, turn.providerSessionId);
+    readTerminalKnowledgeSession(
+      roots.evidenceRoot,
+      turn.provider,
+      turn.providerSessionId,
+      subagentKey,
+    );
   const session = await read();
   if (session.unprovenWrites === undefined && session.committedElsewhere === undefined) return;
-  const lines = await withinTerminalDeadline(
-    performance.now() + TURN_WRITES_LOOK_MS,
-    "turn_writes",
-    () => lateWriteLines(turn, roots, session),
+  const lines = await withinTerminalDeadline(deadline, "turn_writes", () =>
+    lateWriteLines(turn, roots, session),
   ).catch(() => [
     uncheckedWriteLine({
       calls: [{ kind: "write" }],
@@ -115,6 +140,7 @@ async function countTurnWrites(turn: StoppedTurn): Promise<void> {
     turn.provider,
     turn.providerSessionId,
     kept,
+    subagentKey,
   );
 }
 

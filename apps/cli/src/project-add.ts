@@ -271,8 +271,6 @@ async function adopt(root: string, name: string, created?: { displayName: string
     registryPath: defaultRepositoryRegistryPath(),
     repositoryRoot: root,
   });
-  const firstCommit =
-    created === undefined ? false : await commitFirst(registration.repositoryRoot);
   // A project that already had Lervo, such as a clone, skipped `lervo init`. Its skills are
   // packaged here, so its knowledge stages need no `lervo upgrade` first. A failure leaves the
   // stage to `lervo upgrade --apply`, which reports it as pending.
@@ -285,7 +283,10 @@ async function adopt(root: string, name: string, created?: { displayName: string
   await onboardKnowledgeContinuity({
     repositoryRoot: registration.repositoryRoot,
     register: false,
-  }).catch(() => undefined);
+  });
+  // Last, so the first commit holds what onboarding wrote, such as the default verification suite.
+  const firstCommit =
+    created === undefined ? false : await commitFirst(registration.repositoryRoot);
   return { registration, gitInitialized, lervoInitialized, firstCommit };
 }
 

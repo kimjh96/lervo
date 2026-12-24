@@ -1669,7 +1669,7 @@ apps/ade/src/i18n/generated/
 /docs/roadmap/knowledge/autonomous-background-convergence/acceptance/integration.md
 # sha256:2b372a8ca808a8d244d394e6fece4e4794fd6071792e8670595fc3c6e2389d45
 /docs/roadmap/knowledge/autonomous-background-convergence/acceptance/integration/cross-host-ownership.md
-# sha256:ee39a7636c7cca1fe58d054b91d45de8054bfaf81d836c7e5bf88a4cd62d1922
+# sha256:ce944745cf7c876235487188323d28f76941a5d68dc2fa12f8ad1cea969a559c
 /docs/roadmap/knowledge/autonomous-background-convergence/acceptance/integration/fleet-continuity.md
 # sha256:8b5e0ab3d7675e92531fd0cd17dfb0e87bd22a742cc3b0aa711aa3b0084f6883
 /docs/roadmap/knowledge/autonomous-background-convergence/acceptance/integration/owner-publication.md
@@ -2665,7 +2665,7 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/runtime/change-intake/v4-reviewer.md
 # sha256:4450415f0d9dee7795c1b650c5b9eddcc615922f98ad4f81c428d7dd8a99f061
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers.md
-# sha256:197b711e8973383eb5833b0770a3e2aceca2ecd6530680f578a259e2deb8b9c6
+# sha256:5510676c5d21c12909b4bba6de6df920755bda791e3a046a4a5230c9bf184c2c
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/delegation.md
 # sha256:3ccd36376761ffaaf7af9e991e85426a4301647d89b026a2f4cfd015fe19c924
 /docs/specs/background-knowledge-convergence/runtime/cli-wrappers/detached-launch.md

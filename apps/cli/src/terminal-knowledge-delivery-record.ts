@@ -81,6 +81,8 @@ export function knowledgeDeliveryRecorder(
     evidenceRoot: string;
     provider: TerminalIntegrationProvider;
     providerSessionId: string;
+    /** The subagent whose context the text goes to, when it is not the session's own. */
+    subagentId?: string;
     occasion: string;
     agentId: string | null;
     now: Date;
@@ -122,6 +124,7 @@ export function knowledgeDeliveryRecorder(
         {
           provider: input.provider,
           providerSessionId: input.providerSessionId,
+          ...(input.subagentId === undefined ? {} : { subagentId: input.subagentId }),
           transcriptPath,
         },
         {
@@ -144,7 +147,11 @@ export function knowledgeDeliveryRecorder(
       {
         ...delivery,
         ...(memorySelection === undefined ? {} : { memorySelection }),
-        ...(contextStartedAt === undefined ? {} : { contextStartedAt }),
+        // The record names no subagent, and its reader takes the latest start for the session's own
+        // context, so a subagent's start is left out (ADR-0941).
+        ...(contextStartedAt === undefined || input.subagentId !== undefined
+          ? {}
+          : { contextStartedAt }),
         sessionDigest: sha256(input.providerSessionId),
         agentId: input.agentId,
         adapter: input.provider,
