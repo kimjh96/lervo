@@ -20,7 +20,7 @@ import {
 /**
  * Marks as delivered what the context already holds. A subagent's context has neither the session
  * start's parts nor the launch's system prompt, so nothing counts as held there, and the evidence
- * stays for the session's own next call (ADR-0940).
+ * stays for the session's own next call (ADR-0941).
  */
 export async function applyCarriedRules(
   delivery: {

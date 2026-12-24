@@ -277,7 +277,7 @@ async function launchCarried(
 /**
  * A session start's base block, or, for a part handler, its part of the rules (ADR-0719). Inside a
  * subagent no part handler answers: its evidence would count the rules as given to the session,
- * and the subagent's own calls bring them (ADR-0940).
+ * and the subagent's own calls bring them (ADR-0941).
  */
 export async function answerAnySessionStart(
   rulePart: number | null,

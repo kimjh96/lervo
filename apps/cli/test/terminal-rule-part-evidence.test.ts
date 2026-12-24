@@ -93,7 +93,7 @@ describe("rule part evidence (ADR-0719)", () => {
     });
   });
 
-  it("leaves no rule of a subagent's start to a part, which answers the session alone (ADR-0940)", async () => {
+  it("leaves no rule of a subagent's start to a part, which answers the session alone (ADR-0941)", async () => {
     const root = await withParts();
     const answer = await sessionStart(root, "compact", {
       agent_id: "sub-1",

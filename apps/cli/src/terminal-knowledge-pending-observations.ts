@@ -34,7 +34,7 @@ export interface PendingKnowledgeObservation {
 export interface KnowledgeObservationTarget {
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
-  /** The subagent whose context the text went to, when it is not the session's own (ADR-0940). */
+  /** The subagent whose context the text went to, when it is not the session's own (ADR-0941). */
   subagentId?: string;
   transcriptPath: string;
 }

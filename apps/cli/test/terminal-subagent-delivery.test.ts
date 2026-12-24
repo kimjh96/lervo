@@ -1,11 +1,14 @@
-// ADR-0940: a subagent works in a context of its own, so what its session was told is not what it
+// ADR-0941: a subagent works in a context of its own, so what its session was told is not what it
 // was told. Each context has its own delivered set, start, and turn-end count, and neither changes
 // the other's.
-import { appendFile, mkdir, readdir, utimes, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, utimes, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
+import { sha256 } from "@lervo/repository-knowledge";
 import { describe, expect, it, vi } from "vitest";
 
+import { hostedLaunchRecordsPath, recordHostedLaunch } from "../src/hosted-launch-records.js";
+import { checkKnowledgeAction } from "../src/knowledge-gate-check.js";
 import { readSessionCheckpoints } from "../src/session-checkpoint.js";
 import { writeSessionPromptEvidence } from "../src/session-prompt-evidence.js";
 import {
@@ -83,7 +86,7 @@ async function requiredHash(root: string): Promise<string> {
   return set!.rules.find((rule) => rule.ruleId === required)!.contentHash;
 }
 
-describe("a subagent's tool calls (ADR-0940)", () => {
+describe("a subagent's tool calls (ADR-0941)", () => {
   it("bring each context the rules it lacks, once, and leave the others' sets alone", async () => {
     const root = await repository();
     expect(await read(root)).toContain(whole(pathRule));
@@ -188,7 +191,63 @@ describe("a subagent's tool calls (ADR-0940)", () => {
   });
 });
 
-describe("a start or compaction inside a subagent (ADR-0940)", () => {
+describe("a Git hook's check, which knows the session and not the context (ADR-0941)", () => {
+  const gitHook = (root: string) =>
+    checkKnowledgeAction({
+      workingDirectory: root,
+      action: "commit",
+      enforcementPoint: "git_hook",
+      environment: {
+        LERVO_USER_STATE_DIRECTORY: process.env.LERVO_USER_STATE_DIRECTORY!,
+        CLAUDE_CODE_SESSION_ID: "session-1",
+      },
+      now: new Date(),
+    });
+
+  /** The session holds the path rule, whose text then changes to one that names 300 lines. */
+  async function changedRule(): Promise<string> {
+    const root = await repository();
+    await recordHostedLaunch(hostedLaunchRecordsPath(), {
+      schemaVersion: 1,
+      workspaceId: `wsp_${"e".repeat(24)}`,
+      sessionId: "session-1",
+      provider: "claude",
+      projectId: "prj_knowledgedeliv1",
+      branch: "lervo/x",
+      conversationMode: "cli",
+      argumentDigest: sha256("arguments"),
+      settingsDigest: null,
+      mcpConfigDigest: null,
+      preparedAt: "2026-12-01T08:00:00.000Z",
+      agentId: `agt_${"d".repeat(24)}`,
+    });
+    await sessionStart(root, "startup");
+    expect(await read(root)).toContain(whole(pathRule));
+    const file = resolve(root, `docs/instructions/generated/${pathRule}.md`);
+    const text = await readFile(file, "utf8");
+    await writeFile(file, `${text}\nKeep each CLI module under 300 lines.\n`);
+    return root;
+  }
+
+  it("leaves a change it told while a subagent may have run it for the session's next call", async () => {
+    const root = await changedRule();
+    await read(root, sub);
+    const before = await state(root);
+    const held = await gitHook(root);
+    expect(held).toMatchObject({ outcome: "held" });
+    expect(held.reason).toContain("300 lines");
+    expect(await state(root)).toEqual(before);
+    expect(await read(root)).toContain("300 lines");
+  });
+
+  it("keeps the change as told when the session has no subagent", async () => {
+    const root = await changedRule();
+    expect((await gitHook(root)).reason).toContain("300 lines");
+    expect(await read(root)).not.toContain("300 lines");
+  });
+});
+
+describe("a start or compaction inside a subagent (ADR-0941)", () => {
   it("empties and fills only that subagent's set, and names no start of the session", async () => {
     // From this schema a delivery names when its context started.
     const root = await repository(31);
@@ -250,7 +309,7 @@ describe("a start or compaction inside a subagent (ADR-0940)", () => {
   });
 });
 
-describe("what a subagent's commands wrote, at the end of the turn (ADR-0940)", () => {
+describe("what a subagent's commands wrote, at the end of the turn (ADR-0941)", () => {
   const checks = async (root: string) => {
     await observeTerminalKnowledgeDeliveries(root, new Date());
     return storeEvents(root, "knowledge.turn.rules_checked");

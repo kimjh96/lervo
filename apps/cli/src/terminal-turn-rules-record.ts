@@ -260,7 +260,7 @@ async function endSubagentTurns(input: {
  * with no observable compaction starts the prompt from an empty delivered set, and its tool calls
  * bring the rules again. Files a command of the ended turn may have written, which no look accounted
  * for, count as one unchecked write of that turn (ADR-0886), and one for each subagent that left
- * some (ADR-0940).
+ * some (ADR-0941).
  */
 export async function startPromptTurn(input: {
   evidenceRoot: string;

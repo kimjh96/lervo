@@ -85,7 +85,7 @@ async function lateWriteLines(
 
 /**
  * Counts what the turn's shell commands wrote, the session's own and its subagents', each judged
- * by what its own context held (ADR-0940). The contexts share one time limit.
+ * by what its own context held (ADR-0941). The contexts share one time limit.
  */
 async function countTurnWrites(turn: StoppedTurn): Promise<void> {
   const deadline = performance.now() + TURN_WRITES_LOOK_MS;

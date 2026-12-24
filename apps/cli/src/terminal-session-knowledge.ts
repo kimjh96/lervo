@@ -60,7 +60,7 @@ function sessionStartKnowledgeFailure(error: unknown): string {
  * A source after which the model no longer holds earlier deliveries empties the session's
  * delivered set first; a provider without a reading declares no source, so every start empties it.
  * A start inside a subagent empties and fills that subagent's set, and no part handler carries
- * rules for it (ADR-0940).
+ * rules for it (ADR-0941).
  */
 export async function sessionStartKnowledge(input: {
   evidenceRoot: string;

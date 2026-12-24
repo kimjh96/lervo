@@ -77,7 +77,7 @@ export async function takeSessionCheckpoint(
 
 /**
  * `PreCompact` answers nothing; it only writes where the session stands. A subagent's compaction
- * says nothing about that, so it writes nothing (ADR-0940).
+ * says nothing about that, so it writes nothing (ADR-0941).
  */
 export async function answerPreCompact(
   io: CliIo,

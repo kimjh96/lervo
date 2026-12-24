@@ -2,7 +2,7 @@
 // session"): host-private files beside the session epochs, keyed by the session's digest, emptied
 // when the provider's context no longer holds what was delivered, and pruned so a long-lived host
 // never grows them. A subagent works in a context of its own, so it has a file of its own beside
-// its session's (ADR-0940). The state itself is `terminal-knowledge-session-state.ts`.
+// its session's (ADR-0941). The state itself is `terminal-knowledge-session-state.ts`.
 import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 

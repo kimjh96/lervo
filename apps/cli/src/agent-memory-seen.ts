@@ -8,6 +8,7 @@ import type {
 
 import {
   readTerminalKnowledgeSession,
+  subagentKnowledgeKeys,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 
@@ -19,21 +20,31 @@ export interface MemorySession {
   readonly providerSessionId: string;
 }
 
-/** Per item, the content hashes the session saw: shown by a command, and delivered by a hook. */
+/** Per item, the content hashes the session saw. */
 export interface SeenMemory {
+  /** Shown by a command, which knows its session and not which of its contexts ran it. */
   readonly shown: Readonly<Record<string, string>>;
-  readonly delivered: Readonly<Record<string, string>>;
+  /** Delivered by a hook: one set for the session's own context, then one for each subagent. */
+  readonly delivered: readonly Readonly<Record<string, string>>[];
 }
 
-export const NOTHING_SEEN: SeenMemory = { shown: {}, delivered: {} };
+export const NOTHING_SEEN: SeenMemory = { shown: {}, delivered: [] };
 
+/**
+ * What any context of the session saw. A command cannot tell which of them runs it (ADR-0941), so
+ * a text one of them was given is one the session saw.
+ */
 export async function readSeenMemory(root: string, session: MemorySession): Promise<SeenMemory> {
-  const state = await readTerminalKnowledgeSession(
-    root,
-    session.provider,
-    session.providerSessionId,
-  );
-  return { shown: state.memoryShown ?? {}, delivered: state.delivered };
+  const { provider, providerSessionId } = session;
+  const subagents = await subagentKnowledgeKeys(root, provider, providerSessionId);
+  const [own, ...others] = await Promise.all([
+    readTerminalKnowledgeSession(root, provider, providerSessionId),
+    ...subagents.map((key) => readTerminalKnowledgeSession(root, provider, providerSessionId, key)),
+  ]);
+  return {
+    shown: own.memoryShown ?? {},
+    delivered: [own, ...others].map((state) => state.delivered),
+  };
 }
 
 /**
@@ -41,7 +52,7 @@ export async function readSeenMemory(root: string, session: MemorySession): Prom
  * version it saw, else null, which reads as "the session saw none".
  */
 export function writeBase(seen: SeenMemory, itemId: string, current: string | null): string | null {
-  const versions = [seen.shown[itemId], seen.delivered[itemId]].filter(
+  const versions = [seen.shown[itemId], ...seen.delivered.map((context) => context[itemId])].filter(
     // A handed-over subject line is delivered as `subject:…`, never a version of the text.
     (hash): hash is string => hash?.startsWith("sha256:") === true,
   );

@@ -73,7 +73,7 @@ it("reads which subagent made a tool call, and none for the session's own agent"
   expect(call({ agent_id: 7 })).not.toHaveProperty("subagentId");
 });
 
-it("reads which subagent a start or a compaction runs in (ADR-0940)", () => {
+it("reads which subagent a start or a compaction runs in (ADR-0941)", () => {
   for (const event of [
     { hook_event_name: "SessionStart", source: "compact" },
     { hook_event_name: "PreCompact", trigger: "auto" },

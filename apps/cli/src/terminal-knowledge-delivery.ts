@@ -64,7 +64,7 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
   providerSessionId: string;
   /**
    * The subagent whose context the answer goes to, when it is not the session's own: that context
-   * holds only what was delivered to it, so its state is apart from the session's (ADR-0940).
+   * holds only what was delivered to it, so its state is apart from the session's (ADR-0941).
    */
   subagentId?: string;
   calls: readonly TerminalKnowledgeCall[];

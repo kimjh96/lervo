@@ -1,4 +1,4 @@
-// ADR-0940: a session start or compaction that runs inside a subagent. Its context is not the
+// ADR-0941: a session start or compaction that runs inside a subagent. Its context is not the
 // session's: it holds neither what the session was told nor the session's own work, so the start
 // answers for the subagent alone and leaves the session's state, epoch, and checkpoint as they are.
 import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";

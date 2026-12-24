@@ -66,7 +66,7 @@ export interface ParsedSessionStartInput {
   event: "SessionStart";
   providerSessionId: string;
   source: "startup" | "resume" | "clear" | "compact";
-  /** The subagent the start runs inside, whose context is not the session's (ADR-0940). */
+  /** The subagent the start runs inside, whose context is not the session's (ADR-0941). */
   subagentId?: string;
   /** The provider transcript, whose size marks where this start's base block will appear. */
   transcriptPath?: string;
@@ -80,7 +80,7 @@ export interface ParsedPreCompactInput {
   event: "PreCompact";
   providerSessionId: string;
   trigger: "manual" | "auto";
-  /** The subagent whose context is compacted, when it is not the session's own (ADR-0940). */
+  /** The subagent whose context is compacted, when it is not the session's own (ADR-0941). */
   subagentId?: string;
   transcriptPath?: string;
 }

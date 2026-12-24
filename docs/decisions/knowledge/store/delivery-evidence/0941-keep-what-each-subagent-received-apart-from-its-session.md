@@ -1,4 +1,4 @@
-# ADR-0940: Keep what each subagent received apart from its session
+# ADR-0941: Keep what each subagent received apart from its session
 
 Status: `accepted`
 Decision date: 2026-12-24
@@ -43,6 +43,13 @@ A compaction inside a subagent empties only that subagent's state. The start ans
 
 A delivery made for a subagent waits on that subagent's transcript. A text found missing there leaves that subagent's state alone.
 
+### A command or a Git hook does not claim to know the context
+
+Their environment names the session and not the subagent. Each takes the reading that loses nothing:
+
+- When a Git hook's check or a claim tells an agent about a changed rule, the session's state records it as told only if the session has had no subagent. Otherwise the text may have reached the subagent alone, so the main context still gets the change at its next tool call. The check's own answer does not depend on this record: an action stays held until the version is acknowledged (`apps/cli/src/knowledge-gate-check.ts`).
+- A memory write is built on the version that any context of the session was given. This keeps "the version the session saw" as it was when all contexts shared one set, so a subagent's correction replaces the text it was given instead of standing beside it (`apps/cli/src/agent-memory-seen.ts`).
+
 ## Measured effect
 
 The hook time was measured in process on 2026-12-24 at a load average of 16 to 19. It is not an installed figure.
@@ -79,7 +86,9 @@ Counted over one full day after install, by the same script, `lervo` and `axli` 
 
 ## Consequences
 
-- Whether the provider names the subagent in `SessionStart` and `PreCompact`, and whose transcript it names there, is not proven yet. The SDK types place the field on every hook input, while the public hook reference names only tool events. If a compaction inside a subagent does not name it, the subagent's state would keep rules its context lost, and the main context's state would be emptied as before. A probe must settle this before the change is merged.
+- The provider names the subagent when it compacts. In one run of Claude Code 2.1.354 on 2026-12-24, with one automatic compaction inside a subagent, `PreCompact`, `SessionStart` (`compact`), and `PostCompact` all carried the `agent_id` of that subagent's tool calls, with the main session's `session_id` and `transcript_path`. A compaction by hand, other versions, and Codex subagents are unknown. Where a compaction names no subagent, that subagent's state keeps rules its context lost, and the session's own state is emptied, as before.
+- In a session that has had a subagent, a change a Git hook tells the main context can be told to it once more at its next tool call. The subagent's file stays after the subagent ends, so this lasts for the session.
+- One context can replace a memory entry that only another context of its session was given. The knowledge store keeps the earlier version.
 - A forked subagent inherits the main context, so it receives those rules once more.
 - The rules for every reply reach a subagent by title only, because no prompt hook runs in it (ADR-0822).
 - An acknowledgement still covers the session and its subagents together. A subagent's first call takes the version then in force as its baseline.
@@ -89,6 +98,8 @@ Counted over one full day after install, by the same script, `lervo` and `axli` 
 ## Verification
 
 - `apps/cli/test/terminal-subagent-delivery.test.ts`: what each context is given; the launch's and parts' evidence left for the session; a commit's look, in the session's own and another checkout, whichever context calls first; a text a subagent's transcript never showed; a start, a part, and a compaction inside a subagent; the end of a turn; and the files kept of each kind.
+- The same file: a change a Git hook's check told, with and without a subagent in the session.
+- `apps/cli/test/agent-memory-command.test.ts` and `apps/cli/test/work-learned.test.ts`: a write on a version the session, its subagent, or neither was given.
 - `apps/cli/test/terminal-hook-input.test.ts`: which subagent a start or a compaction names.
 - `apps/cli/test/terminal-rule-part-evidence.test.ts`: the parts beside a subagent's start.
 - `packages/adapter-claude/test/knowledge-reading.test.ts`: a transcript path that is already the subagent's.
