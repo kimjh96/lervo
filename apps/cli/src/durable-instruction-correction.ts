@@ -62,6 +62,10 @@ const NEXT_STEPS: Readonly<Record<string, string>> = {
     "The words gave a rule that was ended before, and words said earlier never bring one back. The rule named in corrects stays in force as it is; to state the ended rule again, quote what the owner says now.",
   restated_rule_not_in_force:
     "The rule named in corrects went out of force before the correction was applied, so nothing was put in force. lervo knowledge rules lists the rules that are.",
+  later_owner_words_kept:
+    "The owner said something later that this rule would replace or contradict, and later words win. The rules in force stay as they are.",
+  later_owner_words_unchecked:
+    "The owner stated another rule while this correction was on its way, and its check did not compare the two, so nothing was put in force. Submit the correction again to have them compared.",
   owner_words_not_found:
     "To correct a rule in force from older words, name it in corrects and quote the words kept beside it: lervo knowledge rules show <rule-id> lists them.",
 };

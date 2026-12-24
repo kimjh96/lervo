@@ -6,6 +6,7 @@ import {
   type CitedSectionText,
   type DurableInstructionCatalogInspection,
   type DurableInstructionPlan,
+  type DurableInstructionRestatedWords,
   type GroundedDurableInstruction,
   type InstructionCaptureAssessment,
 } from "@lervo/repository-knowledge";
@@ -62,6 +63,8 @@ export async function storeCheckedInstruction(input: {
   quotes: string[];
   /** The path of the rule this one restates (ADR-0809); the apply replaces it whatever its title. */
   restates?: string;
+  /** With `restates`: when its words were said, and the later rules the check compared (ADR-0938). */
+  restatedWords?: DurableInstructionRestatedWords;
 }): Promise<"instruction_candidate"> {
   const { assessment, capture, catalog, plan, instruction, checked, turns, sections } = input;
   const root = input.context.storage.paths.repositoryRoot;
@@ -81,6 +84,7 @@ export async function storeCheckedInstruction(input: {
       // Why each other held rule stays; the apply records it in the rule's version (ADR-0782).
       checkedKept: checked?.kept ?? [],
       ...(input.restates === undefined ? {} : { restates: input.restates }),
+      ...(input.restatedWords === undefined ? {} : { restatedWords: input.restatedWords }),
     }),
   });
   await recordRuleSource(root, {

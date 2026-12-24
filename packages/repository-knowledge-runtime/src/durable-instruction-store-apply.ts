@@ -103,10 +103,9 @@ export async function applyDurableInstructionByRoute(input: {
   )
     throw new Error("The durable-instruction materialization plan is stale.");
   const { repositoryRoot } = input;
-  const { restates } = candidate;
-  const stop = await restatementStop({ repositoryRoot, restates, plan, store });
+  const stop = await restatementStop({ repositoryRoot, candidate, plan, store });
   if (stop !== null) return { status: "stopped", planId: plan.planId, stop, store };
-  const restatesRuleId = generatedRuleIdOf(restates ?? "");
+  const restatesRuleId = generatedRuleIdOf(candidate.restates ?? "");
   // Even the same text stated again publishes when it changes the rule's state, as when the
   // owner names a dormant rule.
   const decision = await writeOwnerKnowledgeRule(input.storage, {

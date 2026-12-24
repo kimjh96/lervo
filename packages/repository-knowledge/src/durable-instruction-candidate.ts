@@ -1,4 +1,8 @@
 import type { GroundedDurableInstruction, DurableInstructionPlan } from "./durable-instruction.js";
+import {
+  validRestatedWords,
+  type DurableInstructionRestatedWords,
+} from "./durable-instruction-restated-words.js";
 import { sha256, stableId } from "./integrity.js";
 import {
   validKnowledgeRuleHeldKept,
@@ -56,6 +60,8 @@ export interface DurableInstructionCandidate {
    * text need not name that rule, so the apply reads here what it replaces, as planning did.
    */
   restates?: string;
+  /** Present only with `restates`; a candidate stored before ADR-0938 recorded it has none. */
+  restatedWords?: DurableInstructionRestatedWords;
 }
 
 export interface DurableInstructionCandidateInspection extends DurableInstructionCandidate {
@@ -64,7 +70,8 @@ export interface DurableInstructionCandidateInspection extends DurableInstructio
 }
 
 export const durableInstructionCandidateId = /^kinstruction_[a-f0-9]{24}$/u;
-export const maximumDurableInstructionCandidateBytes = 16 * 1024;
+/** Room for the rule's text and for every rule the check may have been given. */
+export const maximumDurableInstructionCandidateBytes = 32 * 1024;
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 const SNAPSHOT_ID = /^ksnap_[a-f0-9]{24}$/u;
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
@@ -81,6 +88,7 @@ const optionalCandidateKeys = [
   "checkedSupersedes",
   "checkedKept",
   "restates",
+  "restatedWords",
 ] as const;
 
 function exactKeys(
@@ -147,6 +155,8 @@ function validRestates(candidate: DurableInstructionCandidate): boolean {
 function validOptionalCandidateFields(candidate: DurableInstructionCandidate): boolean {
   return (
     validRestates(candidate) &&
+    (candidate.restatedWords === undefined ||
+      (candidate.restates !== undefined && validRestatedWords(candidate.restatedWords))) &&
     validCheckedSupersedes(candidate) &&
     validCheckedKept(candidate) &&
     (candidate.instructionCatalogDigest === undefined ||
@@ -314,6 +324,7 @@ export function createDurableInstructionCandidate(input: {
   checkedSupersedes?: readonly DurableInstructionCheckedSupersede[];
   checkedKept?: readonly KnowledgeRuleHeldKept[];
   restates?: string;
+  restatedWords?: DurableInstructionRestatedWords;
 }): DurableInstructionCandidate {
   const operation = input.plan.operations[0];
   if (
@@ -366,5 +377,6 @@ export function createDurableInstructionCandidate(input: {
       ? {}
       : { checkedKept: input.checkedKept.map((entry) => ({ ...entry })) }),
     ...(input.restates === undefined ? {} : { restates: input.restates }),
+    ...(input.restatedWords === undefined ? {} : { restatedWords: input.restatedWords }),
   };
 }

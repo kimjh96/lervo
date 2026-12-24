@@ -168,6 +168,7 @@ export async function groundPlanAndCheck(
   if (stop !== null) return { result: await stoppedCorrection({ ...input, proposed }, plan, stop) };
   const later = await laterWordsKept({ ...input, proposed }, plan);
   if (later !== null) return { result: later };
+  const laterRules = await laterRuleTexts(input, catalogRuleTexts(catalog));
   const fidelity = await checkFidelity({
     provider: input.provider,
     owner: input.owner,
@@ -178,11 +179,11 @@ export async function groundPlanAndCheck(
       store?.readRule ?? generatedRuleReader(input.repositoryRoot),
       catalogRuleTexts(catalog),
     ),
-    laterRules: await laterRuleTexts(input, catalogRuleTexts(catalog)),
+    laterRules,
     citedSections: cited,
     services: input.services,
   });
-  if (!("reasonId" in fidelity)) return { instruction, plan, proposed, fidelity };
+  if (!("reasonId" in fidelity)) return { instruction, plan, proposed, fidelity, laterRules };
   const reasonIds = [...plan.reasonIds, fidelity.reasonId, ...(fidelity.checkReasonIds ?? [])];
   const again = restateAgain(quoted && refused === null, fidelity, {
     text: ruleText(instruction),

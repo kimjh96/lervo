@@ -23,7 +23,7 @@ Finding the words was not enough. A rule replaces another only when its text nam
 
 4. **The check judges the correction against the words.** It receives the present rule as `corrects`, not in `replaces`: the owner's words need not mean to end a rule that came from them. When the two rules share a clause, `amends` lists the clauses that change (ADR-0707). The check disagrees with `correction_unbacked` when a change states, drops, softens, or strengthens something the words do not support. It disagrees with `correction_drops_earlier_words` when the present rule had itself replaced an earlier one, and the correction loses a clause that may rest on the earlier rule's words.
 
-5. **The words keep their time.** The correction is dated by the messages in the source, so a rule the owner stated later still wins. A correction that conflicts with one is held with `later_owner_words_kept`, and the rule stays as it is.
+5. **The words keep their time.** The correction is dated by the messages in the source, so a rule the owner stated later still wins. A correction that conflicts with one is held with `later_owner_words_kept`, and the rule stays as it is. The owner can also say more while a checked correction waits, so each apply compares the times again (decision 9).
 
 6. **Only the named rule is replaced.** Whatever rules the classifier lists are ignored. The candidate carries `restates`, the path of the replaced rule, and the apply reads it there. The restatement of ADR-0809 now records the same field, which removes its defect. A candidate is valid only when `restates` is a generated rule, is not its own target, and is listed in the instruction's `replaces`.
 
@@ -37,7 +37,13 @@ Finding the words was not enough. A rule replaces another only when its text nam
 
 8. **The new rule keeps the old rule's source.** Its words, messages, and times are copied unchanged. A sentence that both texts contain keeps its label. A new sentence is the owner's only when it is in the kept words. Cited sections are kept as well, unless the request names others.
 
-9. **A waiting candidate is asked again at each apply.** An apply can wait, such as for a branch or a pending commit, while the owner retires the rule or another correction replaces it. Each apply plans again on the rules as they are. A candidate with `restates` is settled without a rule when the rule it restates is no longer in force (`restated_rule_not_in_force`) or when its own rule was ended meanwhile (`restates_inactive_rule`). It leaves the queue, and an effect notice says why. An intake that meets this reports `not_stored`. Its source is forgotten, unless another waiting candidate or a dormant rule still needs it. When the store changes between that plan and the write, the writer refuses with `knowledge_write_raced`; the candidate stays queued and the next cycle plans it again.
+9. **A waiting candidate is asked again at each apply.** An apply can wait, such as for a branch or a pending commit, while the owner retires the rule or another correction replaces it. Each apply plans again on the rules as they are. A candidate with `restates` is settled without a rule when the rule it restates is no longer in force (`restated_rule_not_in_force`) or when its own rule was ended meanwhile (`restates_inactive_rule`). It is also settled without a rule when later words stand against it:
+   - `later_owner_words_kept`: the owner has since stated a rule it would replace in later words, such as the restated rule itself, ended and then said again.
+   - `later_owner_words_unchecked`: a rule the owner stated after the correction's words is in force or dormant, and the check of this correction was not given it. Whether the two conflict is then unknown, and unknown never passes. The agent submits the correction again, and its new check reads that rule.
+
+   The candidate therefore keeps `restatedWords`: `saidAt`, the time of its words, and `checkedLater`, the IDs of the later rules whose text the check was given. A list of IDs is used rather than the time of the check, because a rule said before the check may itself have been waiting then. When the same correction is checked again while it waits, the newer record, with what that check was given, takes the older one's place in the store; in files both wait, and the correction comes into force once, whichever is taken first.
+
+   A candidate settled in any of these ways leaves the queue, and an effect notice says why. An intake that meets this reports `not_stored`. Its source is forgotten, unless another waiting candidate or a dormant rule still needs it. When the store changes between that plan and the write, the writer refuses with `knowledge_write_raced`; the candidate stays queued and the next cycle plans it again.
 
 ## Options left out
 
@@ -48,8 +54,10 @@ Finding the words was not enough. A rule replaces another only when its text nam
 
 ## States, privacy, and failure meaning
 
-- New request field `corrects`, new candidate field `restates` (a generated-rule path), and new check-request field `corrects` (`path`, `text`). The new reasons are those listed above. An apply can now answer `not_applied` with a `reasonId`. The new effect notice is `owner_rule_restatement_not_applied`; it carries the candidate, both rule IDs, and the reason, never rule text. There is no new event.
-- The owner's words stay in the private source and in the transient provider requests, as at intake. The candidate, events, and exports carry only a rule path.
+- New request field `corrects`, new candidate fields `restates` (a generated-rule path) and `restatedWords` (a time or null, and at most 256 rule IDs; valid only with `restates`), and new check-request field `corrects` (`path`, `text`). The new reasons are those listed above. An apply can now answer `not_applied` with a `reasonId`. The new effect notice is `owner_rule_restatement_not_applied`; it carries the candidate, both rule IDs, and the reason, never rule text. There is no new event.
+- The owner's words stay in the private source and in the transient provider requests, as at intake. The candidate carries only a rule path, rule IDs, and a time; events and exports carry only a rule path.
+- A candidate record may be 32 KiB instead of the 16 KiB of ADR-0376, because 256 rule IDs beside a rule's text can pass 16 KiB.
+- A candidate stored without `restatedWords` takes the time from its rule's source, and no later rule counts as checked.
 - A refusal changes nothing. A source that is missing, or cannot be read, has no words a quote can be found in, and is refused with `owner_words_not_found`.
 
 ## Consequences
@@ -57,16 +65,21 @@ Finding the words was not enough. A rule replaces another only when its text nam
 - A rule that misstates the owner can be corrected at any age, without asking the owner to repeat it.
 - A rule with no kept words still needs new words from the owner. On this Mac that was 16 of 68 rules.
 - In files, a rule ended earlier is recognised only by its commits. Outside Git, in a shallow clone, or on a branch that never held it, such a rule counts as new.
+- The store's record of ended rules is not in the files. After knowledge is restored from the store to files, a rule that was ended in the store and never committed as a file counts as new, so a correction whose words give that rule's text brings it back.
+- When more rules were stated after the words than the check can be given, at most 256 with text that fits the catalog, a correction is not applied. It gives `later_owner_words_unchecked` each time, and the rule needs new words from the owner.
+- A rule the owner states again while it is in force keeps the source and the time of its first words, because intake stores nothing for a rule that is already current. A correction from those first words therefore still replaces it.
+- An ordinary waiting rule, which replaces nothing by `restates`, is still not compared again at its apply.
 - The check remains one model's judgment. This decision makes an error correctable; it does not make the check miss fewer.
 
 ## Verification
 
-- `knowledge-durable-instruction-correction.test.ts`: a correction from month-old words in a repository and in the knowledge store, the words refused for any other rule, a hold for later words, the reasons for each stop, and no background queue.
-- `durable-instruction-amendment.test.ts`: the check's request carries the corrected rule and the clauses that change against it.
-- `instruction-capture-contract.test.ts`: a candidate refuses a `restates` that is no generated rule, is its own target, or is not listed as replaced.
-- `knowledge-durable-instruction-waiting-correction.test.ts`, in a repository and in the store: a waiting correction whose rule was retired, corrected by another, or whose own rule was ended is settled without a rule; a correction that gives an ended rule is held; the source is kept only when still needed.
-- `knowledge-rule-conflict-supersede.test.ts`: the store's writer refuses a restatement when the rules changed after its plan.
-- `instruction-capture-stage.test.ts`: a restatement with another title replaces the old rule, one that gives an ended rule is held, and one settled without a rule marks the rule it restates.
-- `instruction-candidate-owner-apply.test.ts`: when the commit of such a replacement fails, the next apply commits the old rule's deletion and does not restore the rule.
+- `apps/cli/test/knowledge-durable-instruction-correction.test.ts`: a correction from month-old words in a repository and in the knowledge store, the words refused for any other rule, a hold for later words, the reasons for each stop, and no background queue.
+- `packages/repository-knowledge/test/durable-instruction-amendment.test.ts`: the check's request carries the corrected rule and the clauses that change against it.
+- `packages/repository-knowledge/test/instruction-capture-contract.test.ts`: a candidate refuses a `restates` that is no generated rule, is its own target, or is not listed as replaced, and a `restatedWords` that is malformed, too long, or beside no `restates`.
+- `knowledge-durable-instruction-waiting-correction.test.ts`, in a repository and in the store: a waiting correction whose rule was retired, corrected by another, stated again in later words, or whose own rule was ended is settled without a rule; so is one beside a later rule its check was not given, while one whose check was given it is applied; a correction that gives an ended rule is held; the source is kept only when still needed.
+- `apps/cli/test/owner-rule-correction-fixture.ts`: the rules, kept words, and stand-in answers the correction tests share.
+- `apps/cli/test/knowledge-rule-conflict-supersede.test.ts`: the store's writer refuses a restatement when the rules changed after its plan.
+- `packages/repository-knowledge-runtime/test/instruction-capture-stage.test.ts`: a restatement with another title replaces the old rule, one that gives an ended rule is held, and one settled without a rule marks the rule it restates.
+- `apps/cli/test/instruction-candidate-owner-apply.test.ts`: when the commit of such a replacement fails, the next apply commits the old rule's deletion and does not restore the rule.
 
 In the installed product, the measure is whether a rule whose words are older than seven days is corrected through intake.

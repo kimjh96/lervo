@@ -13,9 +13,11 @@ import {
   readStoreInstructionPlanning,
   recordCorrectedRuleSource,
   recordRuleSource,
+  restatedWordsOf,
 } from "@lervo/repository-knowledge-runtime";
 
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
+import { ownerSaidAt } from "./durable-instruction-fidelity.js";
 import { checkIntakeHeldReplacements, heldAfterApply } from "./durable-instruction-held-check.js";
 import {
   groundPlanAndCheck,
@@ -90,7 +92,7 @@ export async function intakeDurableInstruction(
     if ("refused" in step) step = await groundPlanAndCheck(context, step.refused);
     if ("result" in step) return step.result;
     if ("refused" in step) throw new Error("A restated owner rule is checked at most twice.");
-    const { instruction, plan, proposed, fidelity } = step;
+    const { instruction, plan, proposed, fidelity, laterRules } = step;
     const { corrects } = input.owner;
     stored = {
       ...EMPTY_INTAKE_RESULT,
@@ -158,7 +160,12 @@ export async function intakeDurableInstruction(
         instructionCatalogDigest: catalogDigest(catalog),
         checkedSupersedes: held.supersedes,
         checkedKept: held.kept,
-        ...(corrects === undefined ? {} : { restates: corrects.path }),
+        ...(corrects === undefined
+          ? {}
+          : {
+              restates: corrects.path,
+              restatedWords: restatedWordsOf(ownerSaidAt(input.owner), laterRules),
+            }),
       }),
     });
     await recordIntakeSource(input, candidate.ruleId, instruction);

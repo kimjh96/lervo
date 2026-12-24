@@ -34,7 +34,7 @@ import {
   findOwnerTurns,
   recordOwnerTurn,
 } from "../src/instruction-capture-owner-turn.js";
-import { readRuleSource } from "../src/instruction-capture-rule-source.js";
+import { newestSaidAt, readRuleSource } from "../src/instruction-capture-rule-source.js";
 import {
   divergedCitedRules,
   residentRestatesDivergedRule,
@@ -2144,6 +2144,47 @@ describe("restating an owner rule whose cited section diverged (ADR-0809)", () =
     expect(await generatedRuleReader(f.root)(ruleAt(oldRuleId))).not.toBeNull();
     expect(await divergedReasons(f, oldRuleId)).toContain(
       "restatement_held_restates_inactive_rule",
+    );
+  });
+
+  it("does not apply a waiting restatement beside a rule its check never saw (ADR-0938)", async () => {
+    const { f, oldRuleId } = await citedRule();
+    await f.plan([
+      {
+        ownerTurn: OWNER,
+        crossCheck: "agree",
+        response: rule("Give each change two reviews", "Every change gets two reviews."),
+      },
+    ]);
+    await f.cycle();
+    const [waiting] = await listDurableInstructionCandidates(f.root);
+    // The time is that of the rule's own words, not of the restatement.
+    const words = await readRuleSource(f.root, oldRuleId);
+    expect(waiting!.restatedWords).toEqual({
+      saidAt: newestSaidAt(words!.messages),
+      checkedLater: [],
+    });
+    const later = "Name every branch by its role.";
+    await f.plan([
+      { ownerTurn: later, crossCheck: "agree", response: rule("Branch names", later) },
+    ]);
+    await f.enqueue({ ownerTurn: later });
+    await f.cycle();
+    const apply = (candidateId: string) =>
+      applyDurableInstructionCandidate({ repositoryRoot: f.root, candidateId, now: new Date() });
+    const newer = (await listDurableInstructionCandidates(f.root)).find(
+      ({ candidateId }) => candidateId !== waiting!.candidateId,
+    );
+    await apply(newer!.candidateId);
+
+    expect(await apply(waiting!.candidateId)).toMatchObject({
+      status: "not_applied",
+      reasonId: "later_owner_words_unchecked",
+    });
+    expect(await generatedRuleReader(f.root)(ruleAt(oldRuleId))).not.toBeNull();
+    expect(await generatedRuleReader(f.root)(ruleAt(waiting!.ruleId))).toBeNull();
+    expect(await divergedReasons(f, oldRuleId)).toContain(
+      "restatement_held_later_owner_words_unchecked",
     );
   });
 

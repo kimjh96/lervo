@@ -30,8 +30,9 @@ The correction replaces the named rule, whatever its title, and no other. It kee
 | `correction_not_queued`       | `not_stored` | Grounding or the check could not run; background retry cannot keep the corrected rule, so submit again |
 | `restates_inactive_rule`      | `held`       | The words gave a rule that was ended before; only new words of the owner's bring one back              |
 | `restated_rule_not_in_force`  | `not_stored` | The rule named in `corrects` went out of force before the correction was applied                       |
+| `later_owner_words_unchecked` | `not_stored` | The owner stated a rule later that the check was not given; submit again to have them compared         |
 
-A correction that waits to be applied is asked again at each apply. When the rule it corrects is no longer in force, or its own rule was ended meanwhile, it leaves the queue without a rule, and the effect notice `owner_rule_restatement_not_applied` gives the reason. `packages/repository-knowledge-runtime/src/durable-instruction-restatement-stop.ts` decides this for files and for the store.
+A correction that waits to be applied is asked again at each apply. When the rule it corrects is no longer in force, or its own rule was ended meanwhile, it leaves the queue without a rule. The same happens with `later_owner_words_kept` when the owner stated a rule it would replace again in later words, and with `later_owner_words_unchecked` when a later rule is in force or dormant that its check was not given. The candidate's `restatedWords` keeps the time of its words and the IDs of the later rules the check was given. In each case the effect notice `owner_rule_restatement_not_applied` gives the reason. `packages/repository-knowledge-runtime/src/durable-instruction-restatement-stop.ts` decides this for files and for the store.
 
 A quote the source does not hold, or a rule with no source on this Mac, is held with `owner_words_not_found` or `owner_words_partial`, as for any other quote.
 

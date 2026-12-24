@@ -17,6 +17,10 @@ import {
   validateDurableInstructionCandidate,
 } from "../src/durable-instruction-candidate.js";
 import {
+  listDurableInstructionCandidates,
+  storeDurableInstructionCandidate,
+} from "../src/durable-instruction-candidate-store.js";
+import {
   createDurableInstructionPlan,
   type GroundedDurableInstruction,
 } from "../src/durable-instruction.js";
@@ -559,6 +563,55 @@ describe("practice field isolation (ADR-0543)", () => {
       expect(() =>
         validateDurableInstructionCandidate({ ...candidate, restates: invalid }),
       ).toThrow("The durable-instruction candidate record is invalid.");
+    // What the check knew of later words is kept only for a restatement, as a time and rule IDs.
+    const later = `rule_${"8".repeat(24)}`;
+    const restatedWords = { saidAt: "2026-12-01T00:00:00.000Z", checkedLater: [later] };
+    const { restates: _restates, ...restatingNothing } = candidate;
+    // Checked again on the same sources, the candidate takes the newer record.
+    const store = (digit: string, words: typeof restatedWords) =>
+      storeDurableInstructionCandidate({
+        repositoryRoot: root,
+        candidate: {
+          ...candidate,
+          instructionCatalogDigest: `sha256:${digit.repeat(64)}`,
+          restatedWords: words,
+        },
+      });
+    await store("1", { ...restatedWords, checkedLater: [] });
+    await store("2", restatedWords);
+    expect(
+      (await listDurableInstructionCandidates(root)).map((entry) => entry.restatedWords),
+    ).toEqual([restatedWords]);
+    expect(
+      validateDurableInstructionCandidate({ ...candidate, restatedWords }).restatedWords,
+    ).toEqual(restatedWords);
+    expect(
+      validateDurableInstructionCandidate({
+        ...candidate,
+        restatedWords: { saidAt: null, checkedLater: [] },
+      }).restatedWords?.saidAt,
+    ).toBeNull();
+    for (const invalid of [
+      { ...candidate, restatedWords: null },
+      { ...candidate, restatedWords: { ...restatedWords, saidAt: "yesterday" } },
+      { ...candidate, restatedWords: { ...restatedWords, words: "Decide." } },
+      { ...candidate, restatedWords: { ...restatedWords, checkedLater: [later, later] } },
+      { ...candidate, restatedWords: { ...restatedWords, checkedLater: [path("8")] } },
+      {
+        ...candidate,
+        restatedWords: {
+          ...restatedWords,
+          checkedLater: Array.from(
+            { length: 257 },
+            (_, index) => `rule_${index.toString(16).padStart(24, "0")}`,
+          ),
+        },
+      },
+      { ...restatingNothing, restatedWords },
+    ])
+      expect(() => validateDurableInstructionCandidate(invalid)).toThrow(
+        "The durable-instruction candidate record is invalid.",
+      );
     // A rule cannot restate itself, even when its instruction lists it.
     expect(() =>
       validateDurableInstructionCandidate({

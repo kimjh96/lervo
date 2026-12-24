@@ -515,7 +515,7 @@ export {
   type KnowledgeSupersessionEntry,
   type KnowledgeSupersessionReconciliation,
 } from "./knowledge-supersession-ledger.js";
-export { ruleOutOfForce } from "./durable-instruction-restatement-stop.js";
+export { restatedWordsOf, ruleOutOfForce } from "./durable-instruction-restatement-stop.js";
 export {
   applyDurableInstructionCandidate,
   InstructionApplyNotOnBaseError,

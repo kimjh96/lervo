@@ -1,9 +1,12 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { readEffectNotices } from "@lervo/project";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
+import {
+  listDurableInstructionCandidates,
+  type DurableInstructionCandidateInspection,
+} from "@lervo/repository-knowledge";
 import {
   changeKnowledgeRule,
   readRuleSource,
@@ -14,6 +17,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { applyDurableInstructionCandidate } from "../src/durable-instruction-apply.js";
 import { applyStoredInstructionCandidates } from "../src/durable-instruction-auto-apply.js";
+import { correctionNextSteps } from "../src/durable-instruction-correction.js";
 import { runCli } from "../src/main.js";
 import {
   committedRepository,
@@ -75,6 +79,13 @@ beforeEach(() => {
 });
 
 const SECOND = instruction("Every decision is the agent's", "The agent decides everything.");
+
+/** What the owner says while a correction waits. */
+const NEWER_WORDS = "You decide the product, only the product.";
+const NEWER = instruction(
+  "Ask before other decisions",
+  "Ask the owner before every decision that is not about the product.",
+);
 
 const correct = (root: string, ruleId: string, rule = CORRECTED) =>
   intake(root, { request: REQUEST, ownerWords: [FIRST_SENTENCE], corrects: ruleId }, rule);
@@ -176,6 +187,140 @@ describe.each([
     expect(await inForce(root, second.result!.ruleId!)).toBe(true);
     expect(await readRuleSource(root, second.result!.ruleId!)).not.toBeNull();
     expect(await listDurableInstructionCandidates(root)).toEqual([]);
+  });
+
+  it("keeps the rule the owner stated again while its correction waited", async () => {
+    const root = await repository();
+    const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+    const corrected = await waitingCorrection(root, narrow);
+    await retire(root, narrow);
+    expect(await storedRule(root, NEWER_WORDS, NARROW, LATER)).toBe(narrow);
+
+    expect(await applyWaiting(root)).toMatchObject({ applied: 0, deferred: 0 });
+
+    expect(await inForce(root, narrow)).toBe(true);
+    expect(await inForce(root, corrected)).toBe(false);
+    expect(await listDurableInstructionCandidates(root)).toEqual([]);
+    expect((await stoppedNotices(root)).map((notice) => notice.reason)).toEqual([
+      expect.stringContaining("later_owner_words_kept"),
+    ]);
+  });
+
+  it("does not put a waiting correction beside a newer rule its check never saw", async () => {
+    const root = await repository();
+    const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+    const corrected = await waitingCorrection(root, narrow);
+    const newer = await storedRule(root, NEWER_WORDS, NEWER, LATER);
+
+    expect(await applyWaiting(root)).toMatchObject({ applied: 0, deferred: 0 });
+
+    expect(await inForce(root, narrow)).toBe(true);
+    expect(await inForce(root, newer)).toBe(true);
+    expect(await inForce(root, corrected)).toBe(false);
+    expect(await stoppedNotices(root)).toEqual([
+      expect.objectContaining({
+        reason: expect.stringContaining("later_owner_words_unchecked"),
+        undo: expect.stringContaining("correct the rule again"),
+      }),
+    ]);
+
+    // Submitted again, its check is given the newer rule, so the correction may come in force.
+    const again = await correct(root, narrow);
+    expect(again.checked[0]).toMatchObject({
+      laterRules: [expect.objectContaining({ path: pathOf(newer) })],
+    });
+    expect(again.result, again.stderr).toMatchObject({ status: "applied", ruleId: corrected });
+  });
+
+  it("applies a waiting correction whose check was given every later rule", async () => {
+    const root = await repository();
+    const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+    const newer = await storedRule(root, NEWER_WORDS, NEWER, LATER);
+    const corrected = await waitingCorrection(root, narrow);
+    expect(await listDurableInstructionCandidates(root)).toEqual([
+      expect.objectContaining({
+        restatedWords: { saidAt: LONG_AGO.toISOString(), checkedLater: [newer] },
+      }),
+    ]);
+
+    expect(await applyWaiting(root)).toMatchObject({ applied: 1, deferred: 0 });
+
+    expect(await inForce(root, corrected)).toBe(true);
+    expect(await inForce(root, newer)).toBe(true);
+    expect(await stoppedNotices(root)).toEqual([]);
+  });
+
+  it("puts a correction in force once when it was submitted again while it waited", async () => {
+    const root = await repository();
+    const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+    const corrected = await waitingCorrection(root, narrow);
+    const newer = await storedRule(root, NEWER_WORDS, NEWER, LATER);
+
+    expect(await waitingCorrection(root, narrow)).toBe(corrected);
+
+    // The first check was not given the newer rule; the second was, and its record is kept.
+    const waiting = await listDurableInstructionCandidates(root);
+    expect(waiting.map((candidate) => candidate.restatedWords?.checkedLater)).toContainEqual([
+      newer,
+    ]);
+    // Files keep both records, in an order of their own; whichever is second changes nothing.
+    expect((await applyWaiting(root)).applied).toBeGreaterThan(0);
+    expect(await listDurableInstructionCandidates(root)).toEqual([]);
+    expect(await inForce(root, corrected)).toBe(true);
+    expect(await inForce(root, narrow)).toBe(false);
+    expect(await inForce(root, newer)).toBe(true);
+    expect(await readRuleSource(root, corrected)).not.toBeNull();
+  });
+
+  it("applies past a later rule that was ended before the apply", async () => {
+    const root = await repository();
+    const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+    const corrected = await waitingCorrection(root, narrow);
+    await retire(root, await storedRule(root, NEWER_WORDS, NEWER, LATER));
+
+    expect(await applyWaiting(root)).toMatchObject({ applied: 1, deferred: 0 });
+    expect(await inForce(root, corrected)).toBe(true);
+  });
+
+  it("counts no later rule as checked for a candidate that does not say", async () => {
+    const root = await repository();
+    const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+    const newer = await storedRule(root, NEWER_WORDS, NEWER, LATER);
+    const corrected = await waitingCorrection(root, narrow);
+    // As a version before the record existed stored it.
+    const [{ candidateHash: _hash, artifactPath, restatedWords: _words, ...stored }] =
+      (await listDurableInstructionCandidates(root)) as [DurableInstructionCandidateInspection];
+    await writeFile(resolve(root, artifactPath), `${JSON.stringify(stored)}\n`);
+
+    expect(await applyWaiting(root)).toMatchObject({ applied: 0, deferred: 0 });
+
+    expect(await inForce(root, corrected)).toBe(false);
+    expect(await inForce(root, narrow)).toBe(true);
+    expect(await inForce(root, newer)).toBe(true);
+    expect((await stoppedNotices(root)).map((notice) => notice.reason)).toEqual([
+      expect.stringContaining("later_owner_words_unchecked"),
+    ]);
+  });
+
+  it("does not store a correction when the owner states a rule during its check", async () => {
+    const root = await repository();
+    const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+    const late = await intake(
+      root,
+      { request: REQUEST, ownerWords: [FIRST_SENTENCE], corrects: narrow },
+      CORRECTED,
+      async () => {
+        await storedRule(root, NEWER_WORDS, NEWER, LATER);
+        return { verdict: "agree", reasonIds: [] };
+      },
+    );
+    expect(late.result, late.stderr).toMatchObject({
+      status: "not_stored",
+      ruleId: null,
+      reasonIds: expect.arrayContaining(["later_owner_words_unchecked"]),
+    });
+    expect(correctionNextSteps(late.result!.reasonIds)).toContain("Submit the correction again");
+    expect(await inForce(root, narrow)).toBe(true);
   });
 
   it("settles a waiting correction whose own rule was ended meanwhile", async () => {

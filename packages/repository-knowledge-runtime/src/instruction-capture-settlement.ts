@@ -10,7 +10,7 @@ import {
 } from "@lervo/repository-knowledge";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { readStoreInstructionPlanning, storePlanReaders } from "./instruction-store-planning.js";
-import { ruleOutOfForce } from "./durable-instruction-restatement-stop.js";
+import { restatedWordsOf, ruleOutOfForce } from "./durable-instruction-restatement-stop.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import { holdOwnerRule } from "./instruction-capture-held-rule.js";
 import {
@@ -225,7 +225,9 @@ async function materializeInstruction(input: {
     turns,
     sections,
     quotes: restates?.source?.ownerWords ?? [],
-    ...(restates === null ? {} : { restates: restates.path }),
+    ...(restates === null
+      ? {}
+      : { restates: restates.path, restatedWords: restatedWordsOf(saidAt, check.laterRules) }),
   });
 }
 

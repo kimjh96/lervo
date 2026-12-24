@@ -19,7 +19,13 @@ import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
 export const INSTRUCTION_CROSS_CHECK_STAGE = "instruction_cross_check";
 
 export type CapturedInstructionCrossCheck =
-  | { status: "agree" | "disagree"; reasonIds: string[]; tokens: number }
+  | {
+      status: "agree" | "disagree";
+      reasonIds: string[];
+      tokens: number;
+      /** The later rules whose text the check was given. */
+      laterRules: Array<{ path: string }>;
+    }
   | Extract<InstructionCaptureAssessmentCall, { status: "deferred" | "failed" }>;
 
 function exchangeOwnerText(capture: QueuedInstructionCapture): { ownerText: string } {
@@ -106,5 +112,6 @@ export async function crossCheckCapturedInstruction(input: {
     status: verdict.verdict === "agree" ? "agree" : "disagree",
     reasonIds: verdict.reasonIds,
     tokens: call.usage?.totalTokens ?? 0,
+    laterRules: laterRules.map(({ path }) => ({ path })),
   };
 }
