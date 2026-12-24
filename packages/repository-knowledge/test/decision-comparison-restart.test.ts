@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 
@@ -79,4 +80,20 @@ it("does not read what the unusable file left beside it, or an unfinished next d
   expect((await readdir(dirname(path))).some((name) => /restarting|-journal/u.test(name))).toBe(
     false,
   );
+});
+
+it("does not read the write-ahead log another process still holds for the unusable file", async () => {
+  const { root, path } = await unreadableStore();
+  await rm(path);
+  const holder = new DatabaseSync(path);
+  onTestFinished(() => holder.close());
+  holder.exec("PRAGMA journal_mode = WAL; CREATE TABLE held(value TEXT)");
+  holder.exec("INSERT INTO held VALUES ('a'); PRAGMA wal_checkpoint(TRUNCATE)");
+  // The log now holds a page of the table but not the first page, so the file stays unusable.
+  holder.exec("UPDATE held SET value = 'b'");
+  await writeFile(path, "not a database ".repeat(300));
+  const store = openDecisionComparisonStore(root, "create", { now: FIRST })!;
+  onTestFinished(() => store.close());
+  expect(store.restartedAt()).toBe(FIRST.toISOString());
+  expect(store.requests()).toEqual([]);
 });
