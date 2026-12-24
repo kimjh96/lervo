@@ -5,11 +5,12 @@ import { promisify } from "node:util";
 
 import { afterEach, expect, it, vi } from "vitest";
 
-import { discoverConvergenceBaseline } from "../src/baseline.js";
+import { cycleScopedConvergenceDiscovery, discoverConvergenceBaseline } from "../src/baseline.js";
 import { convergenceDelegationPlanHash, type ConvergenceDelegation } from "../src/delegation.js";
 import { verifyConvergenceLifecycle } from "../src/lifecycle-final.js";
 import { nextLifecyclePlan } from "../src/lifecycle-next-plan.js";
 import { prepareConvergenceLifecycle } from "../src/lifecycle-prefix.js";
+import { convergenceRepositoryDigest } from "../src/source-fingerprint.js";
 import { fixture } from "./fixture.js";
 import { settleReviewedPlans } from "./settled-repository-fixture.js";
 import { obligationInput, seamContext, workforceSeam } from "./stage-seam-fixture.js";
@@ -143,4 +144,22 @@ it("finishes a pass that was killed after it wrote the ignore file", async () =>
     "lervo:generated",
   );
   expect(await git(f.root, "status", "--porcelain", "-uall")).toBe("");
+});
+
+it("wakes a cycle for a page a person replaced, whose discovery shows it to Git", async () => {
+  const f = await repository("docs/knowledge");
+  await pass(f);
+  const settled = await convergenceRepositoryDigest(f.root);
+  await writeFile(resolve(f.root, "docs/knowledge/index.md"), "# My own index\n");
+  expect(await git(f.root, "status", "--porcelain", "-uall")).toBe("");
+  const woken = await convergenceRepositoryDigest(f.root);
+  expect(woken).not.toBe(settled);
+
+  // The page still blocks the plan, so the discovery stops as before; it shows the page first.
+  const discover = () => cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
+  await expect(discover()).rejects.toMatchObject({ code: "knowledge_reconciliation_conflict" });
+  expect(await git(f.root, "status", "--porcelain", "-uall")).toBe("?? docs/knowledge/index.md\n");
+  const shown = await convergenceRepositoryDigest(f.root);
+  await expect(discover()).rejects.toMatchObject({ code: "knowledge_reconciliation_conflict" });
+  expect(await convergenceRepositoryDigest(f.root)).toBe(shown);
 });

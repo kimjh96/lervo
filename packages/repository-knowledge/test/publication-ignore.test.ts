@@ -12,6 +12,8 @@ import {
   createRepositoryLayoutMigrationPlan,
   defaultRepositoryKnowledgePolicy,
   lintRepositoryKnowledge,
+  personHeldPublicationPages,
+  showPersonHeldPublicationPages,
 } from "../src/index.js";
 import { publicationIgnoreHeader } from "../src/structural-publication-ownership.js";
 import { structuralManifestPath } from "../src/structural-projection.js";
@@ -166,4 +168,68 @@ it("takes over the pages recorded under another spelling of the same folder", as
   expect(
     next.operations.filter(({ path, action }) => path.includes("docs/") && action !== "unchanged"),
   ).toEqual([]);
+});
+
+const PAGE = "docs/knowledge/index.md";
+const OWNER_PAGE = "# My own index\n";
+
+it("shows Git a page a person replaced, though it blocks the plan", async () => {
+  const root = await repository();
+  git(root, "switch", "-q", "-c", "other");
+  await put(root, PAGE, "# Other branch\n");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "track the page");
+  git(root, "switch", "-q", "main");
+  await publish(root);
+  await put(root, PAGE, OWNER_PAGE);
+  expect((await plan(root)).status).toBe("blocked");
+  expect(visible(root, "docs/knowledge")).toEqual([]);
+
+  expect(await showPersonHeldPublicationPages(root)).toEqual(["/index.md"]);
+  expect(visible(root, "docs/knowledge")).toEqual([`?? ${PAGE}`]);
+  expect(() => git(root, "switch", "-q", "other")).toThrow();
+  expect(await readFile(resolve(root, PAGE), "utf8")).toBe(OWNER_PAGE);
+  // The next generation lists what the check left, so the two never undo each other.
+  expect(await ignoreOperation(root)).toMatchObject({ action: "unchanged" });
+  expect(await showPersonHeldPublicationPages(root)).toEqual([]);
+
+  await rm(resolve(root, PAGE));
+  await publish(root);
+  expect(visible(root, "docs/knowledge")).toEqual([]);
+});
+
+it("shows a page a person replaced with a link", async () => {
+  const root = await repository();
+  await publish(root);
+  await rm(resolve(root, PAGE));
+  await symlink("../../README.md", resolve(root, PAGE));
+  expect(await showPersonHeldPublicationPages(root)).toEqual(["/index.md"]);
+  expect(visible(root, "docs/knowledge")).toEqual([`?? ${PAGE}`]);
+});
+
+it("keeps the list for pages that are Lervo's or missing, and for a person's ignore file", async () => {
+  const root = await repository();
+  expect(await showPersonHeldPublicationPages(root)).toEqual([]);
+  await publish(root);
+  await rm(resolve(root, PAGE));
+  expect(await showPersonHeldPublicationPages(root)).toEqual([]);
+
+  await put(root, PAGE, OWNER_PAGE);
+  await put(root, IGNORE_FILE, "/index.md\n");
+  expect(await showPersonHeldPublicationPages(root)).toEqual([]);
+  expect(await readFile(resolve(root, IGNORE_FILE), "utf8")).toBe("/index.md\n");
+});
+
+it("leaves the list to the next check while a materialization holds it", async () => {
+  const root = await repository();
+  await publish(root);
+  await put(root, PAGE, OWNER_PAGE);
+  const marker = resolve(root, ".lervo/state/knowledge/materialization-transaction");
+  await mkdir(marker, { recursive: true });
+  await writeFile(resolve(marker, "journal.json"), "{}");
+  expect(await showPersonHeldPublicationPages(root)).toEqual([]);
+  expect(await personHeldPublicationPages(root)).toEqual(["/index.md"]);
+
+  await rm(marker, { recursive: true });
+  expect(await showPersonHeldPublicationPages(root)).toEqual(["/index.md"]);
 });
