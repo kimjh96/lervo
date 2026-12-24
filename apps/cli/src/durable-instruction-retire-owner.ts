@@ -10,10 +10,11 @@ import {
   sha256,
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
-import { findOwnerTurns } from "@lervo/repository-knowledge-runtime";
+import { findOwnerTurns, ownerQuoteRefusal } from "@lervo/repository-knowledge-runtime";
 
 import { CommandFailure } from "./command-error-output.js";
 import type { CrossCheckDurableInstruction } from "./durable-instruction-cross-check.js";
+import { quoteRefusalSentence } from "./durable-instruction-owner-words.js";
 import type { TerminalConfirmation } from "./terminal-confirmation.js";
 
 /** What the cross-check is asked to agree to: that the owner's words end the rule. */
@@ -70,11 +71,10 @@ export async function confirmOwnerRetires(input: {
     );
   }
   const turns = await findOwnerTurns(input.repositoryRoot, input.ownerWords, input.now);
-  if (turns === null)
-    throw new CommandFailure(
-      "owner_words_not_found",
-      "The quoted words are in no message the owner sent in the app in the last seven days. Nothing changed.",
-    );
+  if (turns === null) {
+    const reasonId = await ownerQuoteRefusal(input.repositoryRoot, input.ownerWords, input.now);
+    throw new CommandFailure(reasonId, `${quoteRefusalSentence(reasonId)} Nothing changed.`);
+  }
   if (input.provider === undefined || input.crossCheck === undefined)
     throw new Error("Retiring with the owner's words requires --provider codex or claude.");
   const title = /^# (.+)$/mu.exec(text)?.[1]?.trim() ?? input.ruleId;

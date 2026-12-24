@@ -16,7 +16,7 @@ import {
 import type { IntakeEnforcementReport } from "./durable-instruction-enforcement.js";
 import type { HeldReplacementKept } from "./durable-instruction-held-check.js";
 import { ownerSaidAt } from "./durable-instruction-fidelity.js";
-import type { OwnerRuleWords } from "./durable-instruction-owner-words.js";
+import type { OwnerRuleWords, OwnerWordsRefusal } from "./durable-instruction-owner-words.js";
 
 /**
  * ADR-0561 intake outcomes. `applied` and `current`: the rule is in place. `stored`: the rule is
@@ -119,12 +119,13 @@ export async function laterWordsKept(
 
 /**
  * The request names no words of the owner's, so it is no owner rule. Without quotes the agent only
- * has to add them; a quote no kept turn holds may be a rule the owner did state, so it stays held.
+ * has to add them; a quote no kept turn holds, or holds only in part, may be a rule the owner did
+ * state, so it stays held.
  */
 export async function refusedDurableInstruction(input: {
   repositoryRoot: string;
   request: string;
-  reasonId: "owner_words_missing" | "owner_words_not_found";
+  reasonId: OwnerWordsRefusal;
   now: Date;
 }): Promise<DurableInstructionIntakeResult> {
   return input.reasonId === "owner_words_missing"

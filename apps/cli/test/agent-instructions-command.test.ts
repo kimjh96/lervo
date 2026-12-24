@@ -7,6 +7,7 @@ import { resolve } from "node:path";
 import { AGENT_DEFAULTS_PATH, listAgents, registerAgent } from "@lervo/agent-workforce";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
+import { recordOwnerTurn } from "@lervo/repository-knowledge-runtime";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -14,6 +15,7 @@ import {
   runAgentInstructionsCommand,
   type InstructionPorts,
 } from "../src/agent-instructions-command.js";
+import { resolveOwnerRuleSource } from "../src/durable-instruction-owner-words.js";
 import type { CliIo } from "../src/types.js";
 
 const roots: string[] = [];
@@ -200,6 +202,41 @@ describe("lervo agent instructions (pli_713c2e93)", () => {
         ports(["Something else the owner said."]),
       ),
     ).rejects.toMatchObject({ code: "owner_words_not_found" });
+    // A quote cut short names its own reason and what to quote instead (pli_c1eaebe1).
+    await recordOwnerTurn(root, {
+      turn: "Never approve without reading the diff.",
+      precedingAgentTurn: null,
+      now: new Date("2026-12-03T05:30:00.000Z"),
+    });
+    const checked: CrossCheckCall[] = [];
+    const quoting = (words: string) =>
+      runAgentInstructionsCommand(
+        [
+          "add",
+          "--agent",
+          agent.agentId,
+          "--kind",
+          "habit",
+          "--owner-words",
+          words,
+          "--provider",
+          "claude",
+          "--revision",
+          `${before}`,
+          "--write",
+        ],
+        io(root).value,
+        { ...ports([], null, [], checked), ownerSource: resolveOwnerRuleSource },
+      );
+    await expect(quoting("approve without reading the diff.")).rejects.toMatchObject({
+      code: "owner_words_partial",
+      message: expect.stringContaining("Quote the whole sentence"),
+    });
+    await expect(quoting("Merge at once.")).rejects.toMatchObject({
+      code: "owner_words_not_found",
+      message: expect.stringContaining("in no message the owner sent"),
+    });
+    expect(checked).toEqual([]);
     expect(await revision()).toBe(before);
     expect((await listAgents(root))[0]!.instructions).toBeUndefined();
     // A person at a terminal who says yes may state one; the question names the agent and the words.

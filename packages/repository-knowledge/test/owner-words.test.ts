@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { OMITTED_OWNER_TEXT, ownerSaid, ownerWordsExcerpt } from "../src/owner-words.js";
+import {
+  OMITTED_OWNER_TEXT,
+  ownerSaid,
+  ownerSaidOnlyPart,
+  ownerWordsExcerpt,
+} from "../src/owner-words.js";
 
 describe("what the owner said", () => {
   const turn =
@@ -56,6 +61,32 @@ describe("what the owner said", () => {
   it("holds a short turn as a whole, without punctuation", () => {
     expect(ownerSaid("그대로진행해요", "그대로진행해요")).toBe(true);
     expect(ownerSaid("회의록이 왜 아직도 공유되지 않았죠?", "회의록이 왜 아직도")).toBe(false);
+  });
+});
+
+describe("a quote cut short (pli_c1eaebe1)", () => {
+  const team = ["Yuna"];
+  const message =
+    "@Yuna 회의록은 매주 금요일까지 정리해서 공유해요. 초안은 영어로 써요.\n1. 로그는 지워요";
+
+  it.each([
+    "매주 금요일까지 정리해서 공유해요.",
+    "정리해서 공유해요. 초안은",
+    "초안은\n영어로",
+    "써요. 로그는",
+  ])("tells the part %j of what the owner said", (quote) => {
+    expect(ownerSaid(message, quote, team)).toBe(false);
+    expect(ownerSaidOnlyPart(message, quote, team)).toBe(true);
+  });
+
+  it.each([
+    ["words never said", "회의록은 매달 공유해요."],
+    ["said words in another order", "공유해요 정리해서"],
+    ["a piece of a word", "의록은 매주"],
+    ["no words", " . "],
+    ["a whole sentence, which is no part", "초안은 영어로 써요."],
+  ])("does not take %s for a part", (_name, quote) => {
+    expect(ownerSaidOnlyPart(message, quote, team)).toBe(false);
   });
 });
 

@@ -13,7 +13,11 @@ import {
   crossCheckDurableInstruction,
   type CrossCheckDurableInstruction,
 } from "./durable-instruction-cross-check.js";
-import { resolveOwnerRuleSource, type OwnerRuleWords } from "./durable-instruction-owner-words.js";
+import {
+  quoteRefusalSentence,
+  resolveOwnerRuleSource,
+  type OwnerRuleWords,
+} from "./durable-instruction-owner-words.js";
 import { terminalConfirmation, type TerminalConfirmation } from "./terminal-confirmation.js";
 
 /** How the command finds the owner's words, checks them, and asks a person; tests give their own. */
@@ -165,7 +169,7 @@ export async function ownersWords(
   if (source.status === "refused")
     throw new CommandFailure(
       source.reasonId,
-      "The quoted words are in no message the owner sent in the app in the last seven days. Nothing changed.",
+      `${quoteRefusalSentence(source.reasonId)} Nothing changed.`,
     );
   await crossCheck(change, source.words, provider, ports);
   const turns = source.words.turns;
