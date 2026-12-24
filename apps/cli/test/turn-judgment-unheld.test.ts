@@ -12,7 +12,7 @@ import {
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
 import { unheldCandidates, unheldTurns } from "../src/turn-judgment-hold.js";
 import { turnJudgmentAtStop } from "../src/turn-judgment-stop.js";
-import { ownerRuleViolatedItems } from "../src/turn-judgment-attention.js";
+import { ownerRuleViolatedItems } from "../src/owner-rule-violated-attention.js";
 import {
   formatRuleViolations,
   ruleViolationsReport,
@@ -113,9 +113,13 @@ describe("a violation no hold reached (ADR-0753)", () => {
     expect(reason).toContain("Resident found English.");
     expect(reason).toContain(`your message 1 of an earlier turn that ended at ${resident.at}`);
     expect(reason).toContain(RULE.text);
-    expect(own).toMatchObject({ held: true, violations: [] });
+    expect(own).toMatchObject({ held: true, heldFor: [], violations: [] });
     expect(own.heldBy).toBeUndefined();
-    expect(byKey(resident.turnKey)).toMatchObject({ held: true, heldBy: own.turnKey });
+    expect(byKey(resident.turnKey)).toMatchObject({
+      held: true,
+      heldBy: own.turnKey,
+      heldFor: [RULE.ruleId],
+    });
     closeMarker();
     transcript.lines.push(assistant("m2", "앞선 턴의 영어를 고쳤어요."));
     await turnJudgmentAtReenteredStop(input, ports);
@@ -310,7 +314,8 @@ describe("what a turn wrote after it was held, and an entry its own second Stop 
     expect(reason).not.toContain('"Held English."');
     const marked = byKey(held.turnKey);
     expect(marked.heldBy).toBeUndefined();
-    expect(marked.afterHold).toMatchObject({ heldBy: own.turnKey });
+    expect(marked.afterHold).toMatchObject({ heldBy: own.turnKey, heldFor: [RULE.ruleId] });
+    expect(marked.heldFor).toBeUndefined();
     const after = report([marked, own], now).violations;
     expect(after.map((item) => [item.found, item.held])).toEqual([
       ["first_stop", true],
@@ -381,11 +386,14 @@ describe("what a turn wrote after it was held, and an entry its own second Stop 
       status: "judged",
       violations: [],
       heldBy: own.turnKey,
+      heldFor: [],
     });
     expect(
       report(entries, now).violations.filter((item) => item.found === "first_stop"),
     ).toMatchObject([{ quote: "Found at the second Stop.", held: true, putRight: false }]);
-    expect(ownerRuleViolatedItems(entries, now)).toMatchObject([{ sentBack: 1, putRight: 0 }]);
+    expect(ownerRuleViolatedItems(entries, now, [], { records: [], unreadable: 0 })).toMatchObject([
+      { sentBack: 1, putRight: 0 },
+    ]);
   });
 });
 
@@ -433,6 +441,7 @@ describe("a break of the conversation language, counted and never held (ADR-0770
       [LANGUAGE.ruleId, OTHER.ruleId].sort(),
     );
     expect(own!.held).toBe(true);
+    expect(own!.heldFor).toEqual([OTHER.ruleId]);
   });
 
   it("leaves an unheld language break to the count, and never lets it take a hold's place", async () => {
@@ -442,7 +451,11 @@ describe("a break of the conversation language, counted and never held (ADR-0770
     const second = judged("turn-second", "Second English.", { at: minutesBefore(20) });
     const todo = judged("turn-todo", null, {
       at: minutesBefore(10),
-      violations: [violation("TODO here.", OTHER.ruleId), violation("And English.")],
+      violations: [
+        violation("TODO here.", OTHER.ruleId),
+        violation("TODO there.", OTHER.ruleId),
+        violation("And English."),
+      ],
     });
     const later = { turnKey: "turn-later", sessionDigest: first.sessionDigest };
     const entries = [first, second, todo];
@@ -457,7 +470,7 @@ describe("a break of the conversation language, counted and never held (ADR-0770
     expect(reason).not.toContain("English.");
     expect(byKey(first.turnKey).held).toBeUndefined();
     expect(byKey(second.turnKey).held).toBeUndefined();
-    expect(byKey(todo.turnKey)).toMatchObject({ held: true });
+    expect(byKey(todo.turnKey)).toMatchObject({ held: true, heldFor: [OTHER.ruleId] });
     expect(counted([first]).violations).toMatchObject([{ counted: true, holdAwaited: false }]);
   });
 
@@ -571,7 +584,10 @@ describe("a break of the conversation language, counted and never held (ADR-0770
   it("marks an unheld turn's language break unheld when a hold takes only what it wrote after", async () => {
     // Its own break is the language rule's; its second Stop found a TODO it wrote after.
     const rejudged = judged("turn-rejudged", "English first.", {
-      afterHold: { status: "judged", violations: [violation("TODO after.", OTHER.ruleId)] },
+      afterHold: {
+        status: "judged",
+        violations: [violation("TODO after.", OTHER.ruleId), violation("English after.")],
+      },
     });
     const { reason, own, byKey } = await nextStop([rejudged], undefined, [LANGUAGE]);
     expect(reason).toContain('"TODO after."');
@@ -579,15 +595,43 @@ describe("a break of the conversation language, counted and never held (ADR-0770
     const marked = byKey(rejudged.turnKey);
     expect(marked.held).toBeUndefined();
     expect(marked.heldBy).toBeUndefined();
-    expect(marked.afterHold).toMatchObject({ heldBy: own.turnKey });
+    expect(marked.afterHold).toMatchObject({
+      heldBy: own.turnKey,
+      heldFor: [OTHER.ruleId],
+    });
+  });
+
+  it("shows as held only the rules the hold named", () => {
+    // Neither rule is counted only, as when a send-back at a tool call took the other break.
+    const entry = judged("turn-held", null, {
+      held: true,
+      heldFor: [OTHER.ruleId],
+      violations: [violation("TODO here.", OTHER.ruleId), violation("English here.")],
+      afterHold: {
+        status: "judged",
+        heldBy: "turn-later",
+        heldFor: [LANGUAGE.ruleId],
+        violations: [violation("TODO after.", OTHER.ruleId), violation("English after.")],
+      },
+    });
+    expect(report([entry], now).violations.map(({ quote, held }) => [quote, held])).toEqual([
+      ["TODO here.", true],
+      ["English here.", false],
+      ["TODO after.", false],
+      ["English after.", true],
+    ]);
   });
 
   it("never counts a language break as sent back on the attention line", () => {
     const held = judged("turn-held", null, {
       held: true,
+      heldFor: [OTHER.ruleId],
       violations: [violation("TODO here.", OTHER.ruleId), violation("And English.")],
     });
-    const items = ownerRuleViolatedItems([held], now, [LANGUAGE.ruleId]);
+    const items = ownerRuleViolatedItems([held], now, [LANGUAGE.ruleId], {
+      records: [],
+      unreadable: 0,
+    });
     expect(items.map((item) => [item.ruleId, item.sentBack, item.counted])).toEqual(
       [
         [LANGUAGE.ruleId, 0, true],

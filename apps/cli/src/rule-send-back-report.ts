@@ -2,10 +2,12 @@
 // shows it beside the turn judgments: each break sent back, with its rule and words, whether a
 // tool call delivered it, and what the session's next judged words did; and the words no line
 // check read, counted instead of passed.
-import type { RuleSendBack, RuleSendBackRecord } from "@lervo/repository-knowledge-runtime";
-
-/** What became of a send-back: not yet delivered, or delivered and what followed. */
-export type SendBackState = "undelivered" | RuleSendBack["outcome"];
+import {
+  sendBackState,
+  type RuleSendBack,
+  type SendBackRead,
+  type SendBackState,
+} from "@lervo/repository-knowledge-runtime";
 
 export interface SendBackSummary {
   /** Sessions whose record changed in the period. */
@@ -24,13 +26,7 @@ export interface SendBackSummary {
   }[];
 }
 
-const stateOf = (item: RuleSendBack): SendBackState =>
-  item.deliveredAt === undefined ? "undelivered" : item.outcome;
-
-export function sendBackSummary(
-  read: { records: readonly RuleSendBackRecord[]; unreadable: number },
-  since: Date,
-): SendBackSummary {
+export function sendBackSummary(read: SendBackRead, since: Date): SendBackSummary {
   const states = { undelivered: 0, pending: 0, kept: 0, broken_again: 0 };
   const unchecked = { stretches: 0, bytes: 0 };
   const sendBacks: SendBackSummary["sendBacks"] = [];
@@ -39,7 +35,7 @@ export function sendBackSummary(
     unchecked.bytes += record.unchecked.bytes;
     for (const item of record.sendBacks) {
       if (Date.parse(item.foundAt) < since.getTime()) continue;
-      const state = stateOf(item);
+      const state = sendBackState(item);
       states[state] += 1;
       sendBacks.push({
         at: item.foundAt,

@@ -22,12 +22,11 @@ import { readRuleDeliveries } from "./rule-delivery-reads.js";
 import { ruleDeliverySection } from "./rule-delivery-section.js";
 import { readActionCheckRecords } from "./owner-rule-action-check-reads.js";
 import { ghOwnerRuleCiForge, recordOwnerRuleCiResults } from "./owner-rule-ci-results.js";
+import { readOwnerRuleDayReport, readReportedRules } from "./owner-rule-day-report.js";
 import {
-  readOwnerRuleDayReport,
-  readReportedRules,
   runOwnerRuleDayReportCycle,
   type OwnerRuleDayReportCycleResult,
-} from "./owner-rule-day-report.js";
+} from "./owner-rule-day-report-cycle.js";
 import {
   runOwnerRuleDenialEffectCycle,
   type OwnerRuleDenialEffectCycleResult,
@@ -36,6 +35,8 @@ import {
   runOwnerRuleRepeatCycle,
   type OwnerRuleRepeatCycleResult,
 } from "./owner-rule-repeat-cycle.js";
+import { ruleSendBackSection } from "./owner-rule-send-back-section.js";
+import { readSendBackRecords } from "./owner-rule-send-back-store.js";
 import {
   drainOwnerRuleTurnRejudges,
   type OwnerRuleTurnRejudgeDrainResult,
@@ -176,6 +177,8 @@ export async function runOwnerTurnCaptureWork(input: {
           earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
           scan: (window) => readRuleDeliveries(root, window),
         }),
+      sendBacks: (day, entries) =>
+        ruleSendBackSection({ day, entries, read: (since) => readSendBackRecords(root, since) }),
     });
   }).catch((): OwnerTurnCaptureWorkResult["ruleReport"] => ({ status: "unavailable" }));
   // ADR-0744: no provider call; it writes rule profiles, so only the host that applies the rules.

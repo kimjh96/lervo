@@ -733,17 +733,37 @@ export {
   type RepositoryRuleSetFile,
 } from "./repository-rule-set-file.js";
 export {
+  runOwnerRuleDayReportCycle,
+  type OwnerRuleDayReportCycleResult,
+} from "./owner-rule-day-report-cycle.js";
+export {
+  ruleSendBackCounts,
+  sendBackState,
+  type HeldRuleCounts,
+  type NextCallRuleCounts,
+  type RuleSendBackCounts,
+  type RuleSendBackRow,
+  type SendBackRead,
+  type SendBackState,
+} from "./owner-rule-send-back-counts.js";
+export { ruleSendBackSection } from "./owner-rule-send-back-section.js";
+export {
+  correctedRule,
+  heldCorrection,
+  sentBackRuleIds,
+  uncheckedCorrections,
+  type UncheckedCorrectionReason,
+} from "./turn-judgment-correction.js";
+export {
   ownerRuleDayReport,
   ownerRuleDayReportPath,
   readOwnerRuleDayReport,
   ownerRuleReportDay,
   readReportedRules,
   reportedRuleInForce,
-  runOwnerRuleDayReportCycle,
   OWNER_RULE_REPORTS_DIRECTORY,
   OWNER_RULE_REPORT_RETENTION_DAYS,
   type OwnerRuleDayReport,
-  type OwnerRuleDayReportCycleResult,
   type OwnerRuleDayReportPoint,
   type OwnerRuleDayReportPointResults,
   type OwnerRuleDayReportRow,

@@ -10,15 +10,15 @@ import {
   readUnrecordedTurnJudgments,
   TURN_JUDGMENT_RECORD_PATH,
   TURN_TRANSCRIPT_BYTES,
+  uncheckedCorrections,
   writeTurnJudgments,
 } from "@lervo/repository-knowledge-runtime";
 
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
 import { judgeWholeTurn, turnJudgmentAtStop } from "../src/turn-judgment-stop.js";
 import { TURN_JUDGMENT_HANDLER_LIMIT_MS } from "../src/turn-judgment-time.js";
-import { ownerRuleViolatedItems } from "../src/turn-judgment-attention.js";
+import { ownerRuleViolatedItems } from "../src/owner-rule-violated-attention.js";
 import { ruleViolationsReport } from "../src/knowledge-rule-violations-command.js";
-import { uncheckedCorrections } from "../src/turn-judgment-correction.js";
 
 import {
   assistant,
@@ -193,7 +193,7 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
       at: now.toISOString(),
     });
     // Never "held, put right": the turn's words after the hold were not decided.
-    expect(ownerRuleViolatedItems(entries, now)).toMatchObject([
+    expect(ownerRuleViolatedItems(entries, now, [], { records: [], unreadable: 0 })).toMatchObject([
       { count: 1, sentBack: 1, putRight: 0 },
     ]);
   });
@@ -559,7 +559,9 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     expect(entries[0]!.violations).toMatchObject([
       { ruleId: RULE.ruleId, kind: "message", index: 0, quote: "Now" },
     ]);
-    expect(ownerRuleViolatedItems(entries, now)).toMatchObject([{ ruleId: RULE.ruleId, count: 1 }]);
+    expect(ownerRuleViolatedItems(entries, now, [], { records: [], unreadable: 0 })).toMatchObject([
+      { ruleId: RULE.ruleId, count: 1 },
+    ]);
   });
 
   it("writes no event: a confirmed violation raises no rule's weight", async () => {
@@ -752,9 +754,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
         at: later.toISOString(),
       },
     ]);
-    expect(ownerRuleViolatedItems(entries, later)).toMatchObject([
-      { count: 1, sentBack: 1, putRight: 1 },
-    ]);
+    expect(
+      ownerRuleViolatedItems(entries, later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([{ count: 1, sentBack: 1, putRight: 1 }]);
   });
 
   it("names and marks no clean earlier turn the resident judged with the turn it holds", async () => {
@@ -853,7 +855,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       status: "judged",
       violations: [{ quote: "Still English." }],
     });
-    expect(ownerRuleViolatedItems([named!, holding!], later)).toMatchObject([{ count: 2 }]);
+    expect(
+      ownerRuleViolatedItems([named!, holding!], later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([{ count: 2 }]);
     const report = ruleViolationsReport({
       entries: [named!, holding!],
       unrecorded: 0,
@@ -883,7 +887,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       status: "judged",
       violations: [{ quote: "Still English." }],
     });
-    expect(ownerRuleViolatedItems([named!, holding!], later)).toMatchObject([{ count: 2 }]);
+    expect(
+      ownerRuleViolatedItems([named!, holding!], later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([{ count: 2 }]);
   });
 
   it("confirms a message again once when the turn is longer than a judgment reads", async () => {
@@ -942,9 +948,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       status: "judged",
       violations: [{ quote: "Still English." }],
     });
-    expect(ownerRuleViolatedItems([named!, own!], later)).toMatchObject([
-      { count: 2, sentBack: 1, putRight: 0 },
-    ]);
+    expect(
+      ownerRuleViolatedItems([named!, own!], later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([{ count: 2, sentBack: 1, putRight: 0 }]);
     const report = ruleViolationsReport({
       entries: [named!, own!],
       unrecorded: 0,
@@ -981,9 +987,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
         at: later.toISOString(),
       },
     ]);
-    expect(ownerRuleViolatedItems(entries, later)).toMatchObject([
-      { count: 1, sentBack: 1, putRight: 0 },
-    ]);
+    expect(
+      ownerRuleViolatedItems(entries, later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([{ count: 1, sentBack: 1, putRight: 0 }]);
   });
 
   it("records each entry's correction from its own rules when the turn holds two", async () => {
@@ -1026,7 +1032,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       status: "judged",
       violations: [{ ruleId: OTHER.ruleId, quote: "TODO 남았어요." }],
     });
-    expect(ownerRuleViolatedItems([named!, own!], later)).toMatchObject([
+    expect(
+      ownerRuleViolatedItems([named!, own!], later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([
       { ruleId: OTHER.ruleId, count: 1, sentBack: 0, putRight: 0 },
       { ruleId: RULE.ruleId, count: 1, sentBack: 1, putRight: 1 },
     ]);
@@ -1113,8 +1121,8 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       { status: "unchecked", reason: "transcript_unreadable", violations: [], by: own!.turnKey },
       { status: "unchecked", reason: "transcript_unreadable", violations: [] },
     ]);
-    expect(ownerRuleViolatedItems(entries, later)).toMatchObject([
-      { count: 1, sentBack: 1, putRight: 0 },
-    ]);
+    expect(
+      ownerRuleViolatedItems(entries, later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([{ count: 1, sentBack: 1, putRight: 0 }]);
   });
 });

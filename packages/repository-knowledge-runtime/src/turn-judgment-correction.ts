@@ -5,9 +5,9 @@
 import {
   TURN_JUDGMENT_PENDING_MS,
   type TurnJudgmentAfterHold,
-  type TurnJudgmentEntry,
   type TurnJudgmentUncheckedReason,
-} from "@lervo/repository-knowledge-runtime";
+} from "./owner-rule-turn-judgment-entry.js";
+import type { TurnJudgmentEntry } from "./owner-rule-turn-judgments.js";
 
 /**
  * Why no judgment reached a held turn's correction: the reason its second `Stop` recorded, or
@@ -37,6 +37,26 @@ export function heldCorrection(
 export const correctedRule = (correction: TurnJudgmentAfterHold | undefined, ruleId: string) =>
   correction?.status === "judged" &&
   !correction.violations.some((violation) => violation.ruleId === ruleId);
+
+/**
+ * The rules the turn of `entry` was sent back for (ADR-0945): those its hold named in it, or, when
+ * the hold named only what earlier turns broke, those it named in their entries. An entry written
+ * before holds recorded their rules names every rule it broke.
+ */
+export function sentBackRuleIds(
+  entry: TurnJudgmentEntry,
+  entries: readonly TurnJudgmentEntry[],
+): string[] {
+  const own = entry.heldFor ?? entry.violations.map((violation) => violation.ruleId);
+  const named =
+    own.length > 0
+      ? own
+      : entries.flatMap((other) => [
+          ...(other.heldBy === entry.turnKey ? (other.heldFor ?? []) : []),
+          ...(other.afterHold?.heldBy === entry.turnKey ? (other.afterHold.heldFor ?? []) : []),
+        ]);
+  return [...new Set(named)].sort();
+}
 
 /**
  * Each held entry whose correction no judgment reached, with its reason. An entry's `afterHold` is

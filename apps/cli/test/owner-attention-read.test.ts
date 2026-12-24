@@ -62,7 +62,10 @@ afterEach(async () => {
 });
 
 it("names the next step a person takes, and leaves out what an agent does", async () => {
-  const unchecked = ruleComplianceUncheckedItems([], [{ at: now.toISOString() }], now);
+  const unchecked = ruleComplianceUncheckedItems([], [{ at: now.toISOString() }], now, {
+    records: [],
+    unreadable: 0,
+  });
   expect(unchecked).toHaveLength(1);
   const result = await using({
     agents: raises(...unchecked),
