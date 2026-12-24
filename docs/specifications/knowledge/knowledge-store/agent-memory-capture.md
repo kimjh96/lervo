@@ -20,6 +20,8 @@ ADR-0726 ranks this first: after compaction or a new session, the agent continue
 
 A Codex session's transcript is not decoded here, so its checkpoint keeps only the last message its `Stop` hook gave. `PreCompact` is registered for Claude only.
 
+A subagent has no checkpoint of its own. A `PreCompact` or a `SessionStart` that names a subagent writes and restores none, and leaves the session's as it is ([ADR-0940](../../../decisions/knowledge/store/delivery-evidence/0940-keep-what-each-subagent-received-apart-from-its-session.md)).
+
 **Whether a session is live.** One signal decides it everywhere: a session is live while its `SessionEnd` has not been recorded and its last checkpoint is under two hours old. A hosted session's `SessionEnd` hook marks its checkpoint ended; a later checkpoint of the same session, as on resume, makes it live again. A session that ended without `SessionEnd`, such as a crash, stops counting as live two hours after its last checkpoint.
 
 **Readers first.** The installed CLI runs a repository's hooks, so `PreCompact` is registered in a repository's own `.claude/settings.json` only after a release that reads it is installed. Until then, hosted sessions written by that release add it themselves, and `lervo upgrade` adds it to a repository.
