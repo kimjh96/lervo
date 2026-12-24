@@ -214,6 +214,23 @@ describe("knowledge store restore", { timeout: 20_000 }, () => {
     );
   });
 
+  it("names a checkout's policy that does not read, and finishes once it does", async () => {
+    const { context, storage, checkout } = await fixture();
+    const policy = join(checkout, ".lervo/knowledge/policy.yaml");
+    const before = await readFile(policy, "utf8");
+    const { planId } = await moveKnowledgeToHostStore(context);
+    const broken = `${before}knowledge:\n  authority: store\nknowledge: [\n`;
+    await writeFile(policy, broken);
+    await expect(restoreKnowledgeStoreMigration(context, { planId })).rejects.toMatchObject({
+      code: "knowledge_source_unsafe",
+      message: expect.stringContaining(".lervo/knowledge/policy.yaml is not valid YAML") as string,
+    });
+    expect(await readFile(policy, "utf8")).toBe(broken);
+    expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe("store");
+    await writeFile(policy, before);
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe("restored");
+  });
+
   it("follows up a merged restore whose base names the store since it was opened", async () => {
     const setup = await fixture();
     const { context, storage, checkout, remote } = setup;
