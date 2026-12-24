@@ -56,7 +56,6 @@ import { nonOwnerCapturePending } from "../src/non-owner-cycle.js";
 import { writeConvergenceOwnerFence } from "../src/convergence-owner-fence.js";
 import { CONVERGENCE_OWNER_HOST_PATH } from "../src/convergence-owner-host.js";
 import { capturePlanItem, readPlanLedger } from "../src/plan-ledger-store.js";
-import { classifyResidentCycle } from "../src/resident-cycle.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { admittedBackgroundContext } from "../src/background-provider.js";
 import { fixture } from "./fixture.js";
@@ -1727,8 +1726,7 @@ describe("owner-turn capture off the base branch (ADR-0610)", () => {
     });
     // What owner-turn work did is in the cycle's result, so the host log shows it (pli_0411f564).
     expect(cycle).toMatchObject({
-      status: "busy",
-      reason: "repository_not_on_base",
+      status: "processed",
       ownerTurns: { instructionCapture: { status: "completed", assessedCount: 1 } },
     });
     // The turn was assessed and its rule stored, so it is not lost while the owner stays off base.
@@ -1742,7 +1740,7 @@ describe("owner-turn capture off the base branch (ADR-0610)", () => {
     expect((await execute("git", ["-C", f.root, "status", "--porcelain"])).stdout).toBe(status);
   }, 60_000);
 
-  it("waits the same way while the base branch holds the owner's own commit (ADR-0704)", async () => {
+  it("runs the same cycle while the base branch holds the owner's own commit (ADR-0704)", async () => {
     const f = await captureFixture();
     const git = (...args: string[]) => execute("git", ["-C", f.root, ...args]);
     await git("update-ref", "refs/remotes/origin/main", "HEAD");
@@ -1769,11 +1767,9 @@ describe("owner-turn capture off the base branch (ADR-0610)", () => {
       liveWorkPending: async () => false,
     });
     expect(cycle).toMatchObject({
-      status: "busy",
-      reason: "repository_base_has_other_commits",
+      status: "processed",
       ownerTurns: { agentMemory: { status: expect.any(String) } },
     });
-    expect(classifyResidentCycle(cycle, Date.now())).toBe("waiting");
     expect((await git("rev-parse", "HEAD")).stdout).toBe(head);
   }, 60_000);
 });

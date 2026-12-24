@@ -1,6 +1,5 @@
 import { readRepositoryHold } from "@lervo/repository-registry";
 import { fullCycleRetentionSlice } from "./full-cycle-retention-slice.js";
-import { checkoutBaseHold } from "./checkout-base-branch.js";
 import { runDecisionComparisonStep } from "./decision-comparison-step.js";
 import { runDocumentUpkeep } from "./document-upkeep.js";
 import { runPracticeLearningCycle } from "./practice-stage.js";
@@ -235,14 +234,6 @@ async function runKnowledgeWorkerCycle(
         providerQuantum: ownerTurnQuantum,
       }),
     );
-  // ADR-0610, ADR-0704: every later stage can write or commit here, so the cycle stops off the base
-  // branch or on the owner's commits there. Owner-turn capture writes no repository bytes, so it
-  // still runs: its queue holds 32 turns for a day, and an owner who stays off base must not lose
-  // their rules or the plan items those turns carry. Every other stage stays due until then. Each
-  // of its parts keeps its own failure in the result, which the cycle returns as every cycle does.
-  const offBase = await checkoutBaseHold(root);
-  if (offBase !== null)
-    return { status: "busy", reason: `repository_${offBase}`, ownerTurns: await ownerTurnWork() };
   // ADR-0660: under this host's retention turn, so the host-wide pace holds in full cycles too.
   await fullCycleRetentionSlice(input, liveWorkPending, signal, boundaries.at);
   const owner = input.owner === undefined ? null : await input.owner();

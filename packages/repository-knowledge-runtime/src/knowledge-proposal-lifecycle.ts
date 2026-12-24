@@ -19,11 +19,10 @@ import {
   recordKnowledgeStoreEvent,
   writeKnowledge,
 } from "./knowledge-store.js";
-import { baseBranchRef } from "./checkout-base-branch.js";
+import { storedProposalBaseRef } from "./document-proposal-base.js";
 import { knowledgeStoreEventId } from "./knowledge-store-event-identity.js";
 import { KnowledgeStoreError } from "./knowledge-store-writability.js";
-import { readKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-records.js";
-import { committedFiles, revision, viewGit } from "./knowledge-store-view-git.js";
+import { committedFiles, revision } from "./knowledge-store-view-git.js";
 
 /** A proposal left unapplied this long raises `knowledge_proposal_aged` (delivery.md). */
 export const KNOWLEDGE_PROPOSAL_AGE_MS = 7 * 24 * 60 * 60_000;
@@ -52,67 +51,6 @@ function storedAt(ledger: KnowledgeStoreLedger, itemId: string): string {
   );
 }
 
-/**
- * A checkout with an `origin` whose default branch Lervo cannot read. Its own `HEAD` may be a
- * feature branch, so no proposal is judged landed or pending there (pli_60389301, rule_71ba2fb3).
- */
-export class DocumentProposalBaseUnresolved extends Error {
-  readonly code = "proposal_base_ref_unresolved";
-  constructor() {
-    super(
-      "origin names no default branch in this checkout, so no proposal can be judged landed; `git remote set-head origin --auto` records it",
-    );
-  }
-}
-
-/**
- * The branch a proposal's pull request lands on: the default branch the checkout's `origin` names
- * (`origin/HEAD`, else `origin/main` or `origin/master`), or `HEAD` in a checkout with no
- * `origin`, whose own history is its base. A proposal is pending while this branch still holds its
- * base, and settled once this branch holds its bytes, so a pull request abandoned before it lands
- * takes no proposal with it. An `origin` with none of those branches throws
- * `DocumentProposalBaseUnresolved` rather than read a feature branch as the base.
- */
-export async function documentProposalBaseRef(
-  checkoutRoot: string,
-  /** The store moved under a plan read from the checkout's own branch (pli_b0304b57). */
-  ownBranch = false,
-): Promise<string> {
-  const ownBase = (remoteRef: string) =>
-    ownBranch ? localBase(checkoutRoot, remoteRef) : Promise.resolve(remoteRef);
-  const named = await viewGit(
-    checkoutRoot,
-    ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
-    "base",
-  ).then(
-    (output) => output.toString("utf8").trim(),
-    () => "",
-  );
-  if (named !== "" && (await revision(checkoutRoot, named)) !== null) return ownBase(named);
-  for (const branch of ["refs/remotes/origin/main", "refs/remotes/origin/master"])
-    if ((await revision(checkoutRoot, branch)) !== null) return ownBase(branch);
-  const origin = await viewGit(checkoutRoot, ["config", "--get", "remote.origin.url"], "base").then(
-    () => true,
-    () => false,
-  );
-  if (origin) throw new DocumentProposalBaseUnresolved();
-  return "HEAD";
-}
-
-/** The local branch instead of origin's, when it holds commits origin lacks (pli_b0304b57). */
-async function localBase(checkoutRoot: string, remoteRef: string): Promise<string> {
-  const branch = remoteRef.slice("refs/remotes/origin/".length);
-  return (await baseBranchRef(checkoutRoot, branch))?.ref ?? remoteRef;
-}
-
-async function movedFromOwnBranch(storage: KnowledgeStoreStorage): Promise<boolean> {
-  const ledger = readKnowledgeStore(storage);
-  const planId = ledger.appliedPlans.get(storage.manifest.projectId);
-  const record = planId === undefined ? undefined : ledger.migrations.get(planId);
-  if (record === undefined) return false;
-  return (await readKnowledgeStoreMigrationPlan(storage, record)).baseSource === "local";
-}
-
 /** The bytes `paths` hold at `ref`; an absent path, or a ref that names no commit, is missing. */
 export async function committedDocuments(
   checkoutRoot: string,
@@ -138,7 +76,7 @@ export async function inspectDocumentProposals(
   const proposals = await readDocumentProposals(storage, ledger);
   // A repository whose store moved from its own unpushed branch lands proposals there; any other
   // lands them only once origin holds them, so an unpushed commit settles nothing.
-  const baseRef = await documentProposalBaseRef(checkoutRoot, await movedFromOwnBranch(storage));
+  const baseRef = await storedProposalBaseRef(checkoutRoot, storage);
   const committed = await committedDocuments(
     checkoutRoot,
     proposals.map((proposal) => proposal.path),

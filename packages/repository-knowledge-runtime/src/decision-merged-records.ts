@@ -23,7 +23,7 @@ import {
 
 import { repositoryBaseBranch } from "./checkout-base-branch.js";
 import { readRevisionFiles } from "./knowledge-output-format-scope.js";
-import { documentProposalBaseRef } from "./knowledge-proposal-lifecycle.js";
+import { documentProposalBaseRef } from "./document-proposal-base.js";
 
 const execute = promisify(execFile);
 const GIT_TIMEOUT_MS = 20_000;
