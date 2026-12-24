@@ -136,6 +136,19 @@ it("takes the end of a list that became shorter than the write as told", () => {
   list.stop();
 });
 
+it("writes the rest of a write the end cut off once the list is longer", () => {
+  const list = scrolledList(4_258);
+  list.endAt(4_282);
+  list.write(8_937);
+  list.holdAt(4_282);
+  list.tell(4_282);
+  list.endAt(8_937);
+  list.write(8_937);
+  expect(list.place()).toBe(8_937);
+  expect(list.heard).toEqual([4_282]);
+  list.stop();
+});
+
 it("takes a place at the end of a write to a part of a pixel as told", () => {
   // The list became shorter, so the place from before the write counts as the end too.
   const list = scrolledList(100_000);

@@ -42,6 +42,11 @@ type List = Virtualizer<HTMLDivElement, Element>;
  * that became shorter the place from before counts as the end too, which is then nearer by that part.
  * Taken for that place, it got the distance twice, and the rows went down and up (pli_8a5ecaca).
  *
+ * A write goes no farther than the end as it is when it is made, so only that part is still to come.
+ * The virtualizer can write in the commit before the list is as long as it wrote for, and write
+ * again once it is. With the part cut off counted as still to come, that second write came out as
+ * 0 px: a reader back at the live end of a growing reply stood a page above it (pli_47d28d90).
+ *
  * A second write can come before the thread has the first, as when a message is sent just after a
  * page landed. A place is then read with the distance of each write it does not have yet.
  *
@@ -108,9 +113,11 @@ export function distanceScroll(
       const keptPastEnd = offset === scrollOffset ? (pastEnd?.by ?? 0) : 0;
       const distance = offset - keptPastEnd + adjustments - stands;
       scrollElement.scrollBy({ top: distance, behavior });
-      if (pastEnd !== null) pastEnd = { ...pastEnd, stands: inside(stands + distance) };
-      if (behavior === "smooth" || Math.abs(distance) <= scrollElement.clientHeight) return;
-      const write = { from: stands, distance };
+      const ends = inside(stands + distance);
+      if (pastEnd !== null) pastEnd = { ...pastEnd, stands: ends };
+      const moves = ends - stands;
+      if (behavior === "smooth" || Math.abs(moves) <= scrollElement.clientHeight) return;
+      const write = { from: stands, distance: moves };
       writes = [...writes, write];
       afterFrames(FRAMES_TO_ARRIVE, () => {
         writes = writes.filter((each) => each !== write);

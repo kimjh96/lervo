@@ -36,6 +36,7 @@ import { openingChecks } from "./opening-checks.mjs";
 import { MEASURING_LIMIT_MS, settle, watchTimers } from "./page-settle.mjs";
 import { readingChecks } from "./reading-checks.mjs";
 import { resizeChecks } from "./resize-checks.mjs";
+import { returnedEndChecks } from "./returned-end-checks.mjs";
 import { viewMoveChecks } from "./view-move-checks.mjs";
 
 const HEIGHT = 700;
@@ -312,6 +313,7 @@ const checks = Object.fromEntries([
     ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, ENDED, (page) => show(page, ENDED, theme)),
     ...latePlaceChecks(theme, (page) => show(page, ENDED, theme)),
+    ...returnedEndChecks(theme, (page) => show(page, ENDED, theme)),
     ...viewMoveChecks(theme, (page) => show(page, ENDED, theme)),
     ...leftViewChecks(theme, (page, messages) => show(page, messages, theme, "tools")),
     [
