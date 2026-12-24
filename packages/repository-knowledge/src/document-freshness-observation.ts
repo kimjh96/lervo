@@ -32,6 +32,7 @@ import { neverTrackedReferenceTargets } from "./document-freshness-reference-his
 import { recordDocumentLifecycle } from "./document-lifecycle-observation.js";
 import {
   documentFreshnessReferences,
+  freshnessReferenceMayBeNeverTracked,
   freshnessReferenceMissing,
   markNeverTrackedReferences,
 } from "./document-freshness-references.js";
@@ -295,13 +296,13 @@ export async function observeDocumentFreshnessFindings(input: {
       references: documentFreshnessReferences({ path, content, oracle }),
     });
   }
-  // ADR-0558: one history lookup for every absent path mention in this observation.
+  // ADR-0558: one history lookup for every absent target in this observation that may need it.
   const neverTracked = await neverTrackedReferenceTargets({
     root,
     head,
     targets: documents.flatMap((document) =>
       document.references
-        .filter((reference) => !reference.resolved && reference.kind === "path_mention")
+        .filter(freshnessReferenceMayBeNeverTracked)
         .map((reference) => reference.target),
     ),
   });

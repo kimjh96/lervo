@@ -170,6 +170,65 @@ describe("never-tracked reference targets (ADR-0558)", () => {
     expect(references.map(freshnessReferenceMissing)).toEqual([false, true]);
   });
 
+  it("reads a never-tracked link from the root of another place as outside the repository", () => {
+    const content = [
+      "# Review",
+      "",
+      "[state.py:133](/Users/someone/orca/argo/collector/data/state.py:133) is wrong.",
+      "[gone](/tools/old/run.sh), [typo](/docs/typo.md), [page](/missing.md),",
+      "and [beside](../elsewhere/state.py).",
+      "",
+    ].join("\n");
+    const outside = "Users/someone/orca/argo/collector/data/state.py:133";
+    const oracle = { ...absentOracle, topLevel: (segment: string) => segment === "docs" };
+    // History answers for every target but the removed one, so only the written form tells them apart.
+    const neverTracked = new Set([outside, "docs/typo.md", "missing.md", "elsewhere/state.py"]);
+    const input = { path: "docs/review.md", content, oracle, neverTracked };
+    expect(
+      documentFreshnessReferences(input)
+        .filter(freshnessReferenceMissing)
+        .map((reference) => reference.target),
+    ).toEqual(["tools/old/run.sh", "docs/typo.md", "missing.md", "elsewhere/state.py"]);
+    // An edit elsewhere in the document may keep the outside link it already had.
+    expect(unresolvedDocumentReferences(input).map((reference) => reference.target)).toEqual([
+      "tools/old/run.sh",
+      "docs/typo.md",
+      "missing.md",
+      "elsewhere/state.py",
+    ]);
+  });
+
+  it("keeps a target missing when one of its links is written inside the repository", () => {
+    const references = documentFreshnessReferences({
+      path: "docs/review.md",
+      content: "[a](/elsewhere/state.py) and [b](../elsewhere/state.py)\n",
+      oracle: { ...absentOracle, topLevel: () => false },
+      neverTracked: new Set(["elsewhere/state.py"]),
+    });
+    expect(references.map(freshnessReferenceMissing)).toEqual([true]);
+  });
+
+  it("observes no finding for a document whose only absent links lead outside", async () => {
+    const { root } = await repository();
+    await applyInitPlan(await createInitPlan({ root, projectId: "prj_outsidelinks" }));
+    await put(
+      root,
+      "docs/review.md",
+      "# Review\n\nSee [state](/Users/someone/argo/data/state.py:133).\n",
+    );
+    await put(root, "docs/broken.md", "# Broken\n\nSee [run](/tools/old/run.sh).\n");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "review notes");
+    const observed = await observeDocumentFreshnessFindings({
+      repositoryRoot: root,
+      now: new Date("2026-11-02T00:00:00.000Z"),
+    });
+    expect(observed.findings.map((finding) => finding.documentPath)).toContain("docs/broken.md");
+    expect(observed.findings.map((finding) => finding.documentPath)).not.toContain(
+      "docs/review.md",
+    );
+  });
+
   it("raises no stale reason for a never-tracked mention but keeps it for a removed one", () => {
     const finding = (neverTracked: Set<string>) =>
       documentFreshnessFinding({

@@ -36,8 +36,13 @@ export interface DocumentFreshnessReference {
   symbol: string | null;
   resolved: boolean;
   /**
-   * ADR-0558: true for an unresolved path mention whose target no commit reachable from HEAD ever
-   * contained, such as an example or fixture name. It was never removed, so it is not stale.
+   * ADR-0944: an unresolved link that names a place outside the repository. Present only when true,
+   * so every other finding keeps its digest.
+   */
+  outside?: true;
+  /**
+   * ADR-0558: true for an unresolved path mention or `outside` link whose target no commit
+   * reachable from HEAD ever contained. It was never removed, so it is not stale.
    */
   neverTracked: boolean;
 }
