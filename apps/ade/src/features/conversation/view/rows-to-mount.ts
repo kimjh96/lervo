@@ -1,5 +1,7 @@
 import { defaultRangeExtractor, type Range } from "@tanstack/react-virtual";
 
+/** How many rows mount past each edge of the view. */
+export const OVERSCAN_ROWS = 8;
 /** How many rows are measured aside in one frame, few enough to leave the frame on time. */
 export const ROWS_A_FRAME = 4;
 

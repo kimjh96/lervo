@@ -47,6 +47,16 @@ const GENTLE_FRAMES = 30;
 /** Pages the window lets go of at least half of once the view goes to the live end. */
 const FAR_PAGES = 14;
 const FAR_WHEEL_PX = 1200;
+/**
+ * A reader who scrolls farther in a frame than a view, through pages that land soon after the list
+ * asks: the history's pages, how long each takes, and how many the list opens with.
+ */
+const FAST_READING = [6, 60, 1.5, "Done."];
+const FAST_PX = 2400;
+/** The most of the view's top that shows no row there, in px: the room over the first row, 86. */
+const ROOM_MOST = 100;
+/** How long that reader may stand at the top with no page asked for or landing, in ms. */
+const STALLED_MS = 1500;
 /** How long the view is followed as it goes there from the history's first row, in ms. */
 const JUMP_MS = 1000;
 
@@ -90,6 +100,64 @@ const landsAtRest = (settle) => [
     await page.waitForTimeout(FOLLOWED_MS);
     const { back } = await page.evaluate(() => globalThis.__readSeen);
     assert.ok(Math.max(0, ...back) <= BACK_TOLERANCE, `rows went back up ${back.join(", ")} px`);
+  },
+];
+
+/** Scrolls up in every frame, and follows the view at the top until the first page is there or none comes. */
+const readFast = (page) =>
+  page.evaluate(
+    ([rows, px, room, stalled]) =>
+      new Promise((resolve) => {
+        const view = document.querySelector('[role="log"]');
+        const seen = { whole: false, frames: 0, empty: [] };
+        let shown = false;
+        let length = 0;
+        let since = performance.now();
+        const frame = () => {
+          const top = view.getBoundingClientRect().top;
+          const first = Math.min(
+            view.clientHeight,
+            ...[...document.querySelectorAll(rows)].map(
+              (row) => row.getBoundingClientRect().top - top,
+            ),
+          );
+          // The frame that takes the reader there can show no row: none is mounted so far away.
+          if (first <= room) shown = true;
+          else if (shown && view.scrollTop === 0) seen.empty.push(Math.round(first));
+          seen.frames += 1;
+          if (view.scrollHeight !== length) since = performance.now();
+          length = view.scrollHeight;
+          seen.whole = globalThis.__mainArea.readWhole() && view.scrollTop === 0;
+          if (seen.whole || performance.now() - since > stalled) return resolve(seen);
+          view.scrollBy(0, -px);
+          requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }),
+    [ROWS, FAST_PX, ROOM_MOST, STALLED_MS],
+  );
+
+/**
+ * A page lands in parts near the top, and the last can be shorter than such a frame's scroll. The
+ * list then stood at the place it had written while the view stood at the top, asked for no page,
+ * and heard of no scroll again: 13 of 40 real wheels stopped there (pli_e6211574).
+ */
+const readsToStart = (settle) => [
+  "a reader who scrolls past each part of a page as it lands comes to the start, with rows at the top",
+  async (page) => {
+    await page.evaluate((shown) => globalThis.__mainArea.show(shown, "light"), SHOWN_FIRST);
+    await settle(page);
+    await page.evaluate((history) => globalThis.__mainArea.readBack(...history), FAST_READING);
+    await settle(page);
+    await measured(page);
+    const { whole, frames, empty } = await readFast(page);
+    const { asked, come } = await page.evaluate(() => globalThis.__mainArea.pagesRead());
+    assert.ok(whole, `the reader stopped at the top after ${come} of ${asked} pages asked for`);
+    assert.equal(
+      empty.length,
+      0,
+      `${empty.length} of ${frames} frames showed no row in the top ${empty.join(", ")} px`,
+    );
   },
 ];
 
@@ -202,5 +270,5 @@ export function readingChecks(settle) {
         },
       ]),
   );
-  return [...readings, landsAtRest(settle), goesFar(settle)];
+  return [...readings, landsAtRest(settle), readsToStart(settle), goesFar(settle)];
 }

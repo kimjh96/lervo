@@ -123,6 +123,38 @@ it("takes the old place as told once the write has had its frames", () => {
   list.stop();
 });
 
+it("tells the place again as it is once the write has had its frames, with no scroll heard", () => {
+  const list = scrolledList(0);
+  list.write(2_077);
+  list.tell(2_077);
+  list.tell(0);
+  nextFrame();
+  nextFrame();
+  expect(list.heard).toEqual([2_077, 2_077]);
+  nextFrame();
+  expect(list.heard).toEqual([2_077, 2_077, 0]);
+  list.stop();
+});
+
+it("tells nothing again once the place told was the element's, or the list let go of it", () => {
+  const there = scrolledList(0);
+  there.write(2_077);
+  there.tell(2_077);
+  nextFrame();
+  nextFrame();
+  nextFrame();
+  expect(there.heard).toEqual([2_077]);
+  there.stop();
+  const gone = scrolledList(0);
+  gone.write(2_077);
+  gone.tell(0);
+  gone.stop();
+  nextFrame();
+  nextFrame();
+  nextFrame();
+  expect(gone.heard).toEqual([2_077]);
+});
+
 it("takes every place as told after a write no farther than the view", () => {
   const list = scrolledList(1_000);
   list.write(1_000 + VIEW);

@@ -20,7 +20,7 @@ import { useEdges } from "./page-edges";
 import { usePageLanding, type WaitingRow } from "./page-landing";
 import { estimatedRowHeight } from "./row-estimate";
 import { rowRoom } from "./row-marks";
-import { firstInFlow } from "./rows-to-mount";
+import { firstInFlow, OVERSCAN_ROWS } from "./rows-to-mount";
 import type { useViewMoves } from "./view-moves";
 import { useViewWidth } from "./view-width";
 
@@ -37,8 +37,6 @@ type ListRow = Pick<VirtualItem, "key" | "index" | "start"> | WaitingRow;
 
 /** The key of the conversation's first row. */
 const FIRST_ROW = "first-row";
-/** How many rows mount past each edge of the view. */
-const OVERSCAN_ROWS = 8;
 
 /**
  * The conversation's virtualized list, in reading order from the top. The virtualizer's own chat
@@ -170,10 +168,8 @@ export function useConversationList<W extends ShownWindow>(input: {
     above.committed(heights, virtualizer.getVirtualItems(), flowFrom);
   });
   useLayoutEffect(() => {
-    const element = scroller.current;
-    if (element === null) return;
-    const rests = !virtualizer.isScrolling;
-    landing.committed(rests, virtualizer.scrollOffset ?? 0, element.clientHeight);
+    const first = virtualizer.getVirtualItemForOffset(virtualizer.scrollOffset ?? 0);
+    landing.committed(!virtualizer.isScrolling, first?.index ?? 0);
   });
   const placed = usePlacement(count > 0, settled, input.continues, input.arriving);
   useEdges(scroller, virtualizer, input, window, settled && !landing.waits);

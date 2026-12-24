@@ -25,10 +25,15 @@ const BOTH_EDGES: { readonly earlier: boolean; readonly later: boolean } = {
 const NO_ITEMS: readonly ConversationItem[] = [];
 
 /**
- * Asks at each scroll for the page at either edge the view is within reach of. A page that lands can
- * show no row, as one inside a turn longer than a page, so the list asks again at each edge the
- * window grows at; an edge the window only dropped items from asks for nothing, so a window within
- * reach of both edges does not trade one edge's page for the other's without end (`grownEdges`).
+ * Asks at each scroll, and as the scroll comes to rest, for the page at either edge the view is
+ * within reach of. At a scroll's own event the list can still take the reader for further down
+ * (`distanceScroll`), and one who wheels on at the top moves nothing, so no event follows; at rest
+ * the list knows where the view stands (pli_e6211574).
+ *
+ * A page that lands can show no row, as one inside a turn longer than a page, so the list asks
+ * again at each edge the window grows at; an edge the window only dropped items from asks for
+ * nothing, so a window within reach of both edges does not trade one edge's page for the other's
+ * without end (`grownEdges`).
  *
  * It asks only while `ready`: once a page that waits to land has landed (`usePageLanding`), and once
  * the list has settled at its end. Until then its offset is the top it starts at,
@@ -58,6 +63,11 @@ export function useEdges(
     element.addEventListener("scroll", scrolled, { passive: true });
     return () => element.removeEventListener("scroll", scrolled);
   }, [scroller]);
+  const rests = !virtualizer.isScrolling;
+  useEffect(() => {
+    const element = scroller.current;
+    if (element !== null && rests) load(element);
+  }, [scroller, rests]);
   const [grown, setGrown] = useState({ items: NO_ITEMS, edges: BOTH_EDGES });
   if (grown.items !== window.items)
     setGrown({ items: window.items, edges: grownEdges(grown.items, window.items) });

@@ -17,7 +17,8 @@ export const loadEarlier = () => bringEarlier?.();
 
 /**
  * Puts the newest `loaded` pages of `length` pages of history in the conversation shown, each earlier
- * one landing `lateMs` after the list asks for it. Every page ends with a reply, `closing` if given.
+ * one landing `lateMs` after the list asks for it. With a part of a page loaded, the oldest page is as
+ * short as the rest of it. Every page ends with a reply, `closing` if given.
  */
 export function readBack(length: number, lateMs: number, loaded = 1, closing?: string): void {
   const history = historyOf(length * PAGE_ITEMS, closing);
@@ -37,11 +38,12 @@ export function readBack(length: number, lateMs: number, loaded = 1, closing?: s
     setTimeout(() => {
       reading = false;
       pages = { ...pages, come: pages.come + 1 };
-      first -= PAGE_ITEMS;
+      const next = first;
+      first = Math.max(0, first - PAGE_ITEMS);
       useConversationStore.setState(({ window }) => ({
         window: {
           ...window,
-          items: [...history.slice(first, first + PAGE_ITEMS), ...window.items],
+          items: [...history.slice(first, next), ...window.items],
           hasEarlier: first > 0,
         },
       }));
