@@ -209,16 +209,24 @@ const goesFar = (settle) => [
   },
 ];
 
-/** The keys that go to the end of what scrolls; Playwright names the command key of either system. */
-const END_KEYS = ["End", "ControlOrMeta+ArrowDown"];
+/**
+ * The keys that go to the end of what scrolls. The command modifier is the one the app takes, as the
+ * page tells it: Playwright's WebKit names a Mac to the page on Linux too, where Playwright's own
+ * `ControlOrMeta` presses Control.
+ */
+const END_KEYS = {
+  End: () => "End",
+  "The command modifier and Down": (modifier) =>
+    `${modifier === "command" ? "Meta" : "Control"}+ArrowDown`,
+};
 
 /**
  * Agents join while the reader is far up, and the measured rows below then name their speaker. Left
  * to WebKit, the key's own scroll ended at the first of them the list corrected (pli_a3a0f8c9).
  */
 const goesToEndByKey = (settle) =>
-  END_KEYS.map((key) => [
-    `${key} pressed far up a full window that other agents joined goes to the live end`,
+  Object.entries(END_KEYS).map(([name, keyFor]) => [
+    `${name} pressed far up a full window that other agents joined goes to the live end`,
     async (page) => {
       await page.evaluate((shown) => globalThis.__mainArea.show(shown, "light"), SHOWN_FIRST);
       await settle(page);
@@ -235,7 +243,8 @@ const goesToEndByKey = (settle) =>
       await settle(page);
       await measured(page);
       await page.locator('[role="log"]').focus();
-      await page.keyboard.press(key);
+      const modifier = await page.evaluate(() => globalThis.__mainArea.commandModifier);
+      await page.keyboard.press(keyFor(modifier));
       await page.waitForTimeout(JUMP_MS);
       const fromEnd = await page.evaluate(() => {
         const view = document.querySelector('[role="log"]');

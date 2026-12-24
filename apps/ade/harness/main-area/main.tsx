@@ -53,6 +53,7 @@ import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLine
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
 import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import type { ViewMove } from "../../src/ports/view-moves";
+import { commandModifier } from "../../src/platform/keyboard";
 
 import { type Ending, endingOf, itemsOf, read, words } from "./conversation-items";
 import { awaitJoined, join, joinPages } from "./joined-agents";
@@ -379,5 +380,6 @@ const page = {
   joinPages,
   hold,
   takeMoves,
+  commandModifier,
 };
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;
