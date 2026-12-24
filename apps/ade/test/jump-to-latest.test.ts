@@ -14,8 +14,7 @@ const NO_MODIFIER = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: f
 /** Presses `key` in a conversation, and tells how often it jumped and whether WebKit was held back. */
 async function press(key: string, modifiers = {}, taken = false) {
   const scroller = new EventTarget();
-  const latest = Promise.resolve(true);
-  const showLatest = vi.fn(() => latest);
+  const showLatest = () => Promise.resolve(true);
   const follow = vi.fn();
   const Log = () => {
     useJumpToLatest({ current: scroller as HTMLElement }, 0, showLatest, follow);
@@ -28,9 +27,8 @@ async function press(key: string, modifiers = {}, taken = false) {
   if (taken) event.preventDefault();
   scroller.dispatchEvent(event);
   await act(async () => root.unmount());
-  for (const [read] of follow.mock.calls) expect(read).toBe(latest);
-  expect(follow).toHaveBeenCalledTimes(showLatest.mock.calls.length);
-  return { jumps: showLatest.mock.calls.length, prevented: event.defaultPrevented };
+  for (const [read] of follow.mock.calls) expect(read).toBe(showLatest);
+  return { jumps: follow.mock.calls.length, prevented: event.defaultPrevented };
 }
 
 it("makes the jump itself on the keys that go to the end", async () => {

@@ -1,12 +1,13 @@
 import { type RefObject, useEffect, useEffectEvent } from "react";
 
 import { isCommandKey } from "../../../platform/keyboard";
+import type { ShowLatest } from "./conversation-list";
 
 /**
  * The jump to the conversation's end: it shows the latest window and follows it. It also runs
  * each time `sends` grows, since a message the person sends lands at the end, so the view goes
- * there even when they had scrolled up to read (ADE motion, "Following the stream"). The jump
- * waits on the read of the newest page, which resolves whether the window reaches the live end.
+ * there even when they had scrolled up to read (ADE motion, "Following the stream"). The list
+ * makes the jump, and has `showLatest` read the newest page when its window ends before that.
  *
  * The keys that go to the end of what scrolls make the same jump. Left to WebKit, they start a
  * scroll of its own to the end of the rows loaded, and any scroll the list writes meanwhile ends it
@@ -15,11 +16,11 @@ import { isCommandKey } from "../../../platform/keyboard";
 export function useJumpToLatest(
   scroller: RefObject<HTMLElement | null>,
   sends: number,
-  showLatest: () => Promise<boolean>,
-  follow: (read: Promise<boolean>) => void,
+  showLatest: ShowLatest,
+  follow: (showLatest: ShowLatest) => void,
 ): () => void {
   const jump = () => {
-    follow(showLatest());
+    follow(showLatest);
   };
   const jumpToSent = useEffectEvent(jump);
   useEffect(() => {

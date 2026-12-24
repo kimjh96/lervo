@@ -1,10 +1,11 @@
 // The live end's checks in the main area harness: what arrives there (`live-end-arrivals.mjs`), what
-// joins or lands away from it, a dock and a window that change size, a reply that grows slowly, and
-// a reader who leaves the end or sends a message from far above it.
+// joins or lands away from it, a dock and a window that change size, a reply that grows slowly, a
+// reader who leaves the end, and a message sent from far above it (`live-end-sends.mjs`).
 /* global document, IntersectionObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
 import { arrivalChecks, DOWN_TOLERANCE, FOLLOWED_MS, ROWS } from "./live-end-arrivals.mjs";
+import { sendChecks } from "./live-end-sends.mjs";
 
 /**
  * Follows one row for `FOLLOWED_MS` while `change`, a call of the harness's page and its
@@ -157,16 +158,88 @@ const growSlowly = (page) =>
     [SLOW_REPLY, SLOW_GROWTH_MS, SLOW_GROWTHS],
   );
 
-/** Wheels up from the live end by `step` px at a time while its reply grows every frame. */
-const wheelUpWhileGrowing = async (page, step) => {
+/** Notes in each frame, from the first that shows the view gone up, how far it was taken back down. */
+const watchPulls = (page) =>
+  page.evaluate(() => {
+    const log = document.querySelector('[role="log"]');
+    const pulls = [];
+    globalThis.__pulls = pulls;
+    let top = log.scrollTop;
+    let left = false;
+    const watch = () => {
+      if (globalThis.__pulls !== pulls) return;
+      if (log.scrollTop < top) left = true;
+      else if (left && log.scrollTop > top) pulls.push(log.scrollTop - top);
+      top = log.scrollTop;
+      requestAnimationFrame(watch);
+    };
+    watch();
+  });
+
+/**
+ * Wheels up from the live end by `step` px at a time. Answers each time the view was taken back
+ * down meanwhile, in px.
+ */
+const wheelUp = async (page, step, times = WHEEL_STEPS) => {
   const { x, y, width, height } = await page.locator('[role="log"]').boundingBox();
   await page.mouse.move(x + width / 2, y + height / 2);
-  return whileGrowing(page, async () => {
-    for (let sent = 0; sent < WHEEL_STEPS; sent += 1) {
-      await page.mouse.wheel(0, -step);
-      await page.waitForTimeout(16);
-    }
+  await watchPulls(page);
+  for (let sent = 0; sent < times; sent += 1) {
+    await page.mouse.wheel(0, -step);
+    await page.waitForTimeout(16);
+  }
+  return page.evaluate(() => {
+    const pulls = globalThis.__pulls;
+    globalThis.__pulls = null;
+    return pulls;
   });
+};
+
+/**
+ * Scrolls up by the least a scroll can be, one px between each two frames. Wheels sent to the page
+ * reach it several at a time, and those together leave the end's own reach at once. Answers each
+ * time the view was taken back down meanwhile, in px.
+ */
+const creepUp = (page) =>
+  page.evaluate(
+    (steps) =>
+      new Promise((resolve) => {
+        const log = document.querySelector('[role="log"]');
+        const pulls = [];
+        const afterFrame = new MessageChannel();
+        let left = steps;
+        let top = Infinity;
+        afterFrame.port1.onmessage = () => {
+          if (log.scrollTop > top) pulls.push(log.scrollTop - top);
+          if (left === 0) return resolve(pulls);
+          left -= 1;
+          log.scrollTop -= 1;
+          top = log.scrollTop;
+          requestAnimationFrame(() => afterFrame.port2.postMessage(null));
+        };
+        requestAnimationFrame(() => afterFrame.port2.postMessage(null));
+      }),
+    WHEEL_STEPS,
+  );
+
+/** How far up a reader's hand moves the view as it rests there: within the end's own reach. */
+const NUDGE_PX = 2;
+
+/**
+ * Moves the view up by `NUDGE_PX`, lets the scroll come to rest, and brings a message. Answers how
+ * far above the end the view stands before it and after.
+ */
+const arriveAfterNudge = async (page) => {
+  const above = () =>
+    page
+      .locator('[role="log"]')
+      .evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
+  await wheelUp(page, NUDGE_PX, 1);
+  await page.waitForTimeout(FOLLOWED_MS);
+  const nudged = await above();
+  await page.evaluate((at) => globalThis.__mainArea.arrive("message", at), 10_000);
+  await page.waitForTimeout(FOLLOWED_MS);
+  return { nudged, rest: await above() };
 };
 
 /** How a window is made shorter: each height, as much shorter than it was, in px. */
@@ -185,39 +258,6 @@ const shortenWhileGrowing = (page) => {
 
 /** How far above the end a reader reads back, in px. */
 const READING_BACK = 900;
-
-/** A conversation longer than the window keeps (`MAX_WINDOW_ITEMS`), so what is read back fills it. */
-const FULL = 900;
-const PAGES_UP_PX = 600;
-const PAGES_UP = 12;
-
-/**
- * Reads several pages up a full window, then sends a message.
- * Answers whether it shows above the dock, and how far above the end the view rests.
- */
-const sendFromAbove = async (page, theme) => {
-  await page.evaluate(([items, shown]) => globalThis.__mainArea.show(items, shown), [FULL, theme]);
-  const list = page.locator('[role="log"]');
-  const { x, y, width, height } = await list.boundingBox();
-  await page.mouse.move(x + width / 2, y + height / 2);
-  for (let sent = 0; sent < PAGES_UP; sent += 1) {
-    await page.mouse.wheel(0, -PAGES_UP_PX);
-    await page.waitForTimeout(40);
-  }
-  await page.waitForTimeout(FOLLOWED_MS);
-  const above = () => list.evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop);
-  const read = await above();
-  await page.evaluate((at) => globalThis.__mainArea.send(at), 10_000);
-  await page.waitForTimeout(FOLLOWED_MS);
-  const shows = await page.evaluate((rows) => {
-    const sent = [...document.querySelectorAll(rows)].find((row) =>
-      row.textContent.includes("Message 10000"),
-    );
-    const dock = document.querySelector("textarea").getBoundingClientRect().top;
-    return sent !== undefined && sent.getBoundingClientRect().bottom <= dock;
-  }, ROWS);
-  return { read, rest: await above(), shows };
-};
 
 /** Each check by its name; `open` shows the conversation of `count` items at rest at its end. */
 export const liveEndChecks = (theme, count, open) => [
@@ -253,11 +293,39 @@ export const liveEndChecks = (theme, count, open) => [
     `a reader who wheels up ${step} px at a time leaves a reply that grows each frame, in ${theme}`,
     async (page) => {
       await open(page);
-      const above = await wheelUpWhileGrowing(page, step);
+      let pulls = [];
+      const above = await whileGrowing(page, async () => {
+        pulls = await wheelUp(page, step);
+      });
       const wheeled = step * WHEEL_STEPS;
+      assert.deepEqual(pulls, [], `${theme}: the view was taken back down, in px`);
       assert.ok(above >= wheeled, `${theme}: ${above} px above the end after ${wheeled} px up`);
     },
   ]),
+  [
+    `a reader who scrolls up 1 px a frame leaves a reply that grows each frame, in ${theme}`,
+    async (page) => {
+      await open(page);
+      let pulls = [];
+      const above = await whileGrowing(page, async () => {
+        pulls = await creepUp(page);
+      });
+      assert.deepEqual(pulls, [], `${theme}: the view was taken back down, in px`);
+      assert.ok(
+        above >= WHEEL_STEPS,
+        `${theme}: ${above} px above the end after ${WHEEL_STEPS} up`,
+      );
+    },
+  ],
+  [
+    `a view nudged up ${NUDGE_PX} px at the live end follows it again once at rest, in ${theme}`,
+    async (page) => {
+      await open(page);
+      const { nudged, rest } = await arriveAfterNudge(page);
+      assert.ok(nudged >= NUDGE_PX, `${theme}: the wheel left the view ${nudged} px above the end`);
+      assert.ok(rest < 1, `${theme}: the view rests ${rest} px above the end`);
+    },
+  ],
   [
     `a window made shorter while a reply grows each frame keeps the end in view, in ${theme}`,
     async (page) => {
@@ -266,15 +334,7 @@ export const liveEndChecks = (theme, count, open) => [
       assert.ok(above <= 1, `${theme}: the view rests ${above} px above the end`);
     },
   ],
-  [
-    `a message sent from several pages up a full window shows at the end, in ${theme}`,
-    async (page) => {
-      const { read, rest, shows } = await sendFromAbove(page, theme);
-      assert.ok(read > 3_000, `${theme}: the reader stood ${read} px above the end`);
-      assert.ok(shows, `${theme}: the sent message is out of view, ${rest} px above the end`);
-      assert.ok(rest < 1, `${theme}: the view rests ${rest} px above the end`);
-    },
-  ],
+  ...sendChecks(theme),
   [
     `another agent's reply that joins below a reader leaves the row they read, in ${theme}`,
     async (page) => {
