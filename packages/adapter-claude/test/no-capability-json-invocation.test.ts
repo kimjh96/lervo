@@ -50,6 +50,7 @@ function structured(result: Record<string, unknown>, override: Record<string, un
 
 describeNoCapabilityJsonStrategyContract(strategy, {
   completed: (result) => structured(result),
+  completedModelIds: ["fixture"],
   usedTool: (result) => structured(result, { permission_denials: [{ tool_name: "Bash" }] }),
   nativeFailureEvent: { type: "result", is_error: true, error: { message: "quota" } },
   successEvent: { type: "result", is_error: false },
@@ -113,6 +114,16 @@ describe("Claude no-capability JSON runs", () => {
       contextWindow: 200000,
     });
     expect(strategy.parseRun(structured({ ok: true }, { modelUsage: {} })).usage).toBeNull();
+  });
+
+  it("names every model the run counted tokens for, and none when it counted for none", () => {
+    const models = (modelUsage: unknown) =>
+      strategy.parseRun(structured({ ok: true }, { modelUsage })).observedModelIds;
+    expect(models({ "claude-opus-5-6": {}, "claude-haiku-5-5": {} })).toEqual([
+      "claude-haiku-5-5",
+      "claude-opus-5-6",
+    ]);
+    for (const none of [{}, undefined, null, ["claude-opus-5-6"]]) expect(models(none)).toEqual([]);
   });
 
   it.each([

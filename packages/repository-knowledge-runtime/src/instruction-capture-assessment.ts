@@ -14,6 +14,7 @@ import {
 import {
   createNoCapabilityProviderJsonRunner,
   KnowledgeProviderAvailabilityError,
+  type ProviderJsonAnswerSource,
   type ProviderJsonUsage,
 } from "@lervo/repository-knowledge-compiler";
 
@@ -59,6 +60,8 @@ export type InstructionCaptureAssessmentCall =
       provider: "codex" | "claude";
       value: unknown;
       usage: ProviderJsonUsage | null;
+      /** Who answered, when the runner observed it. */
+      source?: ProviderJsonAnswerSource;
     }
   | { status: "failed" }
   | {
@@ -279,7 +282,11 @@ async function admitAndCall<Unneeded extends null>(
       sourceRevision: inputs.sourceRevision,
       admissionObservationHash: admission.observationHash,
     };
-    let result: { value: unknown; usage: ProviderJsonUsage | null };
+    let result: {
+      value: unknown;
+      usage: ProviderJsonUsage | null;
+      source?: ProviderJsonAnswerSource;
+    };
     try {
       called = true;
       if (!outsideQuantum && context.providerQuantum !== undefined)
@@ -308,6 +315,7 @@ async function admitAndCall<Unneeded extends null>(
       provider: context.provider,
       value: result.value,
       usage: result.usage,
+      ...(result.source === undefined ? {} : { source: result.source }),
     };
   } finally {
     await admission.release(called ? undefined : { unused: true });

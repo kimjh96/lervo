@@ -48,6 +48,7 @@ export function knowledgeRuleScopeWrite(
     mapScheme: 2 as const,
     actionScheme: 2 as const,
     evidenceRefs: derived.evidenceRefs,
+    answeredBy: derived.answeredBy,
     inputsDigest: derived.inputsDigest,
     by: "lervo" as const,
     decidedAt: now.toISOString(),
