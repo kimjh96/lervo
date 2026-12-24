@@ -30,6 +30,14 @@ describe("the subshells a statement opens and closes", () => {
   it("finds a command after reserved words and subshells", () => {
     expect(shellWordsFromCommand(["then", "((cd", "a"])).toEqual(["cd", "a"]);
     expect(shellWordsFromCommand(["("])).toEqual([]);
+    // The `(` and the reserved word after it are one word.
+    expect(shellWordsFromCommand(["({", "cd", "a"])).toEqual(["cd", "a"]);
+    expect(shellWordsFromCommand(["((if", "!", "(cd", "a"])).toEqual(["cd", "a"]);
+    expect(subshells("(if (ls); then pwd; fi)")).toEqual([
+      { words: ["(if", "(ls"], opened: 2, closed: [2] },
+      { words: ["then", "pwd"], opened: undefined, closed: undefined },
+      { words: ["fi"], opened: undefined, closed: [1] },
+    ]);
   });
 });
 

@@ -147,14 +147,14 @@ function startsExpansion(command: string, at: number): boolean {
 }
 
 /**
- * Words that keep the next in a command's place, where `(` opens a subshell: a reserved word, or
- * `(` itself; and `time`'s `-p`.
+ * Words that keep the next in a command's place, where `(` opens a subshell: a reserved word, with
+ * any subshell's `(` before it, as in `({` and `(if`; `(` itself; and `time`'s `-p`.
  */
-const LEADS_COMMAND = /^(?:!|time|-p|if|then|else|elif|do|while|until|\{|\(+)$/u;
+const LEADS_COMMAND = /^(?:\(+|\(*(?:!|time|-p|if|then|else|elif|do|while|until|\{))$/u;
 
 /**
  * A statement's words from its command on, without the reserved words and the subshell `(`s before
- * it: `(cd` and `then cd` both start with `cd`.
+ * it: `(cd`, `then cd`, and `({ cd` all start with `cd`.
  */
 export function shellWordsFromCommand(words: readonly string[]): string[] {
   const first = words.findIndex((word) => !LEADS_COMMAND.test(word));

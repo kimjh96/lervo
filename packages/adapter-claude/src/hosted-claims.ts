@@ -9,6 +9,7 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import {
   HOOK_NO_ANSWER,
   type HostedBranchTarget,
+  type HostedHeadMove,
   type HostedClaimAnswering,
   type HostedClaimDecision,
   type HostedWriteIntent,
@@ -17,7 +18,7 @@ import {
 } from "@lervo/adapter-contract";
 import { shellStatements, shellWordsFromCommand } from "@lervo/adapter-contract/shell";
 
-import { gitBranchTargets } from "./git-branch-targets.js";
+import { gitBranchTargets, gitHeadMove } from "./git-branch-targets.js";
 
 const FILE_TOOLS: Readonly<Record<string, "file_path" | "notebook_path">> = {
   Edit: "file_path",
@@ -247,6 +248,8 @@ function movedDirectory(operands: readonly string[], directory: string | null): 
 function shellIntent(command: string, workingDirectory: string): HostedWriteIntent {
   const writeTargets: HostedWriteTarget[] = [];
   const branches: HostedBranchTarget[] = [];
+  // A switch is on disk, so it outlasts the subshell it runs in.
+  const headMoves: HostedHeadMove[] = [];
   // The directory of the shell and of each subshell open inside it, innermost last.
   const directories: (string | null)[] = [workingDirectory];
   let undetected = false;
@@ -285,14 +288,16 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
         add(operand, directories[inner - outer] ?? null, "file");
       }
     }
-    const [name, ...operands] = shellWordsFromCommand(words);
-    if (name === "cd") {
-      const moved = movedDirectory(operands, directory);
+    const invoked = shellWordsFromCommand(words);
+    if (invoked[0] === "cd") {
+      const moved = movedDirectory(invoked.slice(1), directory);
       if (moved === null) undetected = true;
       directories[inner] = moved;
     } else {
-      for (const { operand, kind } of written(words)) add(operand, directory, kind);
-      branches.push(...gitBranchTargets(words, directory, workingDirectory));
+      for (const { operand, kind } of written(invoked)) add(operand, directory, kind);
+      branches.push(...gitBranchTargets(invoked, directory, workingDirectory, headMoves));
+      const move = gitHeadMove(invoked, directory, workingDirectory);
+      if (move !== null) headMoves.push(move);
     }
     directories.length -= closed.length;
   }
