@@ -2,7 +2,10 @@
 // knowledge work there. Lervo moves such a repository by itself (ADR-0935); this names one it could
 // not move yet and the step that ends the wait, so its missing rules and upkeep are never silent.
 import type { KnowledgeConvergenceContinuityAttentionItemV1 } from "@lervo/application-contract";
-import { loadRepositoryKnowledgeAuthority } from "@lervo/repository-knowledge";
+import {
+  loadRepositoryKnowledgeAuthority,
+  RepositoryKnowledgeError,
+} from "@lervo/repository-knowledge";
 import { KNOWLEDGE_STORE_MIGRATION_PENDING } from "@lervo/repository-knowledge-runtime";
 
 import { storeRecordedAuthority, storeRecordsMove } from "./knowledge-host-authority.js";
@@ -16,14 +19,17 @@ const MOVE_COMMAND = "lervo upgrade --apply";
  * Whether owner rules and background knowledge work wait for this repository's move: its store does
  * not hold the authority. A policy that says `store` changes that only over a store that recorded no
  * move, an empty host, which `knowledge_store_empty_host` reports; over a restored one the policy is
- * out of date, and the knowledge still waits.
+ * out of date, and the knowledge still waits. A policy that does not read names no store, so the
+ * knowledge waits there too; a store that does not read throws.
  */
 export async function knowledgeStoreMovePending(root: string): Promise<boolean> {
   if ((await storeRecordedAuthority(root)) === "store") return false;
-  return (
-    (await loadRepositoryKnowledgeAuthority(root)) === "repository" ||
-    (await storeRecordsMove(root))
-  );
+  if (await storeRecordsMove(root)) return true;
+  const policy = await loadRepositoryKnowledgeAuthority(root).catch((error: unknown) => {
+    if (error instanceof RepositoryKnowledgeError) return "unreadable" as const;
+    throw error;
+  });
+  return policy !== "store";
 }
 
 export function knowledgeStoreMoveAttentionItem(): KnowledgeConvergenceContinuityAttentionItemV1 {

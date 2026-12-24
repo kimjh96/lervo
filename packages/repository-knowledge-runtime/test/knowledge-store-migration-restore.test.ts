@@ -197,6 +197,47 @@ describe("knowledge store restore", { timeout: 20_000 }, () => {
     expect(forge.pulls).toEqual([]);
   });
 
+  it("keeps the comments of the checkout's policy", async () => {
+    const { context, checkout } = await fixture();
+    const policy = join(checkout, ".lervo/knowledge/policy.yaml");
+    const commented = `${await readFile(policy, "utf8")}knowledge: # where our rules live\n  authority: store\n`;
+    const { planId } = await moveKnowledgeToHostStore(context);
+    await writeFile(policy, commented);
+    git(checkout, "commit", "--quiet", "-am", "chore: start in the store");
+    git(checkout, "push", "--quiet", "origin", "main");
+    expect(await restoreKnowledgeStoreMigration(context, { planId })).toMatchObject({
+      state: "restored",
+      returnedPolicy: true,
+    });
+    expect(await readFile(policy, "utf8")).toBe(
+      commented.replace("authority: store", "authority: repository"),
+    );
+  });
+
+  it("follows up a merged restore whose base names the store since it was opened", async () => {
+    const setup = await fixture();
+    const { context, storage, checkout, remote } = setup;
+    const policy = ".lervo/knowledge/policy.yaml";
+    const before = await readFile(join(checkout, policy), "utf8");
+    const { planId } = await moveKnowledgeToHostStore(context);
+    await storeWrite(storage, "owner", [
+      { itemId: stated, kind: "owner_rule", bytes: statedText(0) },
+    ]);
+    const branch = `lervo/knowledge-store-restore-${planId}`;
+    await restoreKnowledgeStoreMigration(context, { planId });
+    await write(checkout, policy, withPolicyKnowledgeAuthority(before, "store"));
+    git(checkout, "commit", "--quiet", "-am", "chore: start in the store");
+    git(checkout, "push", "--quiet", "origin", "main");
+    mergePull(setup, branch);
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
+      "restore_opened",
+    );
+    expect(policyTextKnowledgeAuthority(remoteFile(remote, `${branch}-carry`, policy)!)).toBe(
+      "repository",
+    );
+    expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe("store");
+  });
+
   it("puts a rule stated while the restore pull request is open on its branch", async () => {
     const { context, storage, forge, remote } = await fixture();
     const { planId } = await applyKnowledgeStoreMigration(context);

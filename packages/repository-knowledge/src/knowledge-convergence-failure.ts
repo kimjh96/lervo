@@ -190,6 +190,7 @@ export function normalizedConvergenceFailure(error: unknown): string {
     // ADR-0604: stale normalization regeneration did not converge; attention, never retried.
     "normalization_candidate_stale_repeated",
     "knowledge_source_unsafe",
+    "knowledge_policy_authority_unwritable",
     "knowledge_unit_extraction_failed",
     "knowledge_rollback_failed",
     "knowledge_apply_failed",

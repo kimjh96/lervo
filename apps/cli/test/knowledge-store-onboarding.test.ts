@@ -91,6 +91,15 @@ describe("a project's knowledge at its start", () => {
     expect(await knowledgeStoreMovePending(root)).toBe(true);
   });
 
+  it("still waits for the move where the policy does not read", async () => {
+    const root = await project();
+    await write(root, ".lervo/knowledge/policy.yaml", `${await policy(root)}knowledge: [\n`);
+    await expect(loadRepositoryKnowledgeAuthority(root)).rejects.toMatchObject({
+      code: "knowledge_source_unsafe",
+    });
+    expect(await knowledgeStoreMovePending(root)).toBe(true);
+  });
+
   it("moves knowledge a project already has and leaves its files alone", async () => {
     const root = await project();
     await write(root, rulePath, ruleText);
