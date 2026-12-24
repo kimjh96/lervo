@@ -51,7 +51,7 @@ Since [ADR-0694](../../../../decisions/coordination/hosts/0694-retire-the-hub-an
 }
 ```
 
-An adopted policy has authority `{ "kind": "owner_instruction", "reference": "ADR-0469" }` and the scope of the reviewed delegation it was adopted from. A host without a policy file whose first project has no delegation adopts the default policy instead, with reference `ADR-0939` ([ADR-0939](../../../../decisions/coordination/hosts/0939-start-knowledge-upkeep-with-a-hosts-first-project.md)).
+An adopted policy has authority `{ "kind": "owner_instruction", "reference": "ADR-0469" }` and the scope of the reviewed delegation it was adopted from. A host without a policy file whose first project has no delegation adopts the default policy instead, and so does `lervo upgrade --apply` on a host with projects where no delegation is in force, with reference `ADR-0939` ([ADR-0939](../../../../decisions/coordination/hosts/0939-start-knowledge-upkeep-with-a-hosts-first-project.md)).
 
 ## Reconciliation
 

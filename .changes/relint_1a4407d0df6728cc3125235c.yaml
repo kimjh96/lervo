@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_1a4407d0df6728cc3125235c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "lervo upgrade --apply starts background knowledge upkeep on a host that has projects and no knowledge policy; a policy that exists or was turned off stays as it is."
