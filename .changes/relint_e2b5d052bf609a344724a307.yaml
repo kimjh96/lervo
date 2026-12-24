@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e2b5d052bf609a344724a307"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "`lervo application attention` no longer inspects the whole repository after a commit or file change. It shows the last recorded knowledge lifecycle, marked `earlier` with the time it was recorded, and the background service records it again at most once an hour."
