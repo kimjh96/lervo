@@ -51,6 +51,8 @@ export interface DocumentFreshnessQueueHealth {
   resident: ResidentFreshnessCheck;
   /** Sets dropped since the store began; null when unknown, as when it could not be read. */
   droppedSetCount: number | null;
+  /** Suspicions still open in them; null when unknown, as when an older store did not say. */
+  droppedOpenSuspicionCount: number | null;
   /**
    * Changes a gate or the resident could not check, kept for the turn end or the resident. Null,
    * like the counts below, when the store that keeps them could not be read.
@@ -109,6 +111,7 @@ export async function queuedLivingSuspicions(
     health: {
       resident,
       droppedSetCount: store.droppedSetCount,
+      droppedOpenSuspicionCount: store.droppedOpenSuspicionCount,
       uncheckedCount: kept?.length ?? null,
       lastUncheckedAt:
         kept

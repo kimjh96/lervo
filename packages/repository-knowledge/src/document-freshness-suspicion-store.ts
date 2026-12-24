@@ -13,15 +13,13 @@ import {
   type DocumentFreshnessSuspicionSetV1,
   type DocumentFreshnessSuspicionSettlement,
 } from "./document-freshness-suspicion-queue.js";
+import { retainDocumentFreshnessSuspicionSets } from "./document-freshness-suspicion-retention.js";
 import {
   validDocumentFreshnessSuspicionSet,
   validDocumentFreshnessTime,
 } from "./document-freshness-suspicion-validation.js";
 
 const SETS_PATH = `${DOCUMENT_FRESHNESS_SUSPICION_ROOT}/sets.json`;
-/** Bounded retention: at most this many sets, and fully settled sets only for this long. */
-const MAXIMUM_SUSPICION_SETS = 512;
-const SETTLED_RETENTION_MILLISECONDS = 30 * 24 * 60 * 60 * 1000;
 export { MAXIMUM_CHECKED_COMMITS } from "./document-freshness-suspicion-validation.js";
 /**
  * The stored sets and what the store lost. Only a store that does not exist yet reads as zero; an
@@ -36,9 +34,14 @@ export interface DocumentFreshnessSuspicionStore {
   unreadable: SuspicionFileUnreadable | null;
   /**
    * Sets dropped since the store began, for capacity or because they could not be read; expired
-   * settled sets are not counted.
+   * answered sets are not counted.
    */
   droppedSetCount: number | null;
+  /**
+   * Suspicions that were open in the dropped sets, so nothing asks about them any more. Null when
+   * sets were dropped and what they held is unknown.
+   */
+  droppedOpenSuspicionCount: number | null;
   lastDroppedAt: string | null;
 }
 
@@ -49,22 +52,32 @@ export async function readDocumentFreshnessSuspicionStore(
     sets: [],
     unreadable,
     droppedSetCount: null,
+    droppedOpenSuspicionCount: null,
     lastDroppedAt: null,
   });
   const file = await readSuspicionFile(root, SETS_PATH);
   if (file.status === "absent")
-    return { sets: [], unreadable: null, droppedSetCount: 0, lastDroppedAt: null };
+    return {
+      sets: [],
+      unreadable: null,
+      droppedSetCount: 0,
+      droppedOpenSuspicionCount: 0,
+      lastDroppedAt: null,
+    };
   if (file.status === "unreadable") return unknown(file.reason);
   const value = file.value as Record<string, unknown> | null;
   if (value?.schemaVersion !== 1 || !Array.isArray(value.sets)) return unknown("content_invalid");
   const sets = value.sets.filter(validDocumentFreshnessSuspicionSet);
+  const unread = value.sets.length - sets.length;
+  const droppedSetCount = addToCount(storedCount(value.droppedSetCount), unread);
+  // A set this version cannot read may hold open suspicions, and an older version did not count.
+  const openUnknown =
+    unread > 0 || (value.droppedOpenSuspicionCount === undefined && droppedSetCount !== 0);
   return {
     sets,
     unreadable: null,
-    droppedSetCount: addToCount(
-      storedCount(value.droppedSetCount),
-      value.sets.length - sets.length,
-    ),
+    droppedSetCount,
+    droppedOpenSuspicionCount: openUnknown ? null : storedCount(value.droppedOpenSuspicionCount),
     lastDroppedAt: validDocumentFreshnessTime(value.lastDroppedAt) ? value.lastDroppedAt : null,
   };
 }
@@ -76,47 +89,11 @@ export async function readDocumentFreshnessSuspicionSets(
   return (await readDocumentFreshnessSuspicionStore(root)).sets;
 }
 
-function fullySettled(set: DocumentFreshnessSuspicionSetV1): boolean {
-  return set.documents.every(
-    (document) =>
-      document.settlement !== null &&
-      document.settlement.settlement !== "unresolved" &&
-      document.settlement.settlement !== "queued",
-  );
-}
-
-/**
- * Newest first: settled sets expire after their retention, and the store keeps at most
- * `MAXIMUM_SUSPICION_SETS`. Past the bound, the oldest settled sets go before any open one, and
- * every set dropped for capacity is counted, never lost silently.
- */
-export function retainDocumentFreshnessSuspicionSets(
-  sets: readonly DocumentFreshnessSuspicionSetV1[],
-  now: Date,
-): { kept: DocumentFreshnessSuspicionSetV1[]; dropped: number } {
-  const live = [...sets]
-    .sort((left, right) => (left.occurredAt < right.occurredAt ? 1 : -1))
-    .filter(
-      (set) =>
-        !fullySettled(set) ||
-        now.getTime() - Date.parse(set.occurredAt) <= SETTLED_RETENTION_MILLISECONDS,
-    );
-  if (live.length <= MAXIMUM_SUSPICION_SETS) return { kept: live, dropped: 0 };
-  const open = live.filter((set) => !fullySettled(set));
-  const settled = live.filter(fullySettled);
-  const keptOpen = open.slice(0, MAXIMUM_SUSPICION_SETS);
-  const keptSettled = settled.slice(0, MAXIMUM_SUSPICION_SETS - keptOpen.length);
-  const kept = [...keptOpen, ...keptSettled].sort((left, right) =>
-    left.occurredAt < right.occurredAt ? 1 : -1,
-  );
-  return { kept, dropped: live.length - kept.length };
-}
-
 /**
  * Replaces the stored sets with `update(current)`, bounded by retention, under the store lock.
  * Returns the kept sets and how many this write dropped for capacity. A store that could not be
  * read now may be whole, so it is kept and the update fails; a damaged one is kept beside the new
- * store, whose drop count stays unknown.
+ * store, whose drop counts stay unknown.
  */
 export async function updateDocumentFreshnessSuspicionSets(
   root: string,
@@ -131,7 +108,7 @@ export async function updateDocumentFreshnessSuspicionSets(
       throw Object.assign(new Error("The suspicion sets could not be read."), {
         code: "freshness_suspicions_unreadable",
       });
-    const { kept, dropped } = retainDocumentFreshnessSuspicionSets(
+    const { kept, dropped, droppedOpenSuspicions } = retainDocumentFreshnessSuspicionSets(
       (await update(store.sets)).filter(validDocumentFreshnessSuspicionSet),
       now,
     );
@@ -140,6 +117,7 @@ export async function updateDocumentFreshnessSuspicionSets(
       schemaVersion: 1,
       sets: kept,
       droppedSetCount: addToCount(store.droppedSetCount, dropped),
+      droppedOpenSuspicionCount: addToCount(store.droppedOpenSuspicionCount, droppedOpenSuspicions),
       lastDroppedAt: dropped > 0 ? now.toISOString() : store.lastDroppedAt,
     });
     return { sets: kept, dropped };
