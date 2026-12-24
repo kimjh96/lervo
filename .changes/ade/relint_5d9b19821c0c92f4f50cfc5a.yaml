@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_5d9b19821c0c92f4f50cfc5a"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Opening the app draws the Lervo mark in a picture of the mark's size instead of the window's, so the interface's memory peaks lower at launch; the mark looks and fades as before."

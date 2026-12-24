@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cf407bfafb239d48769bf2da"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A measuring run whose report is too large ends at once with that reason, instead of waiting as if the app never finished"
