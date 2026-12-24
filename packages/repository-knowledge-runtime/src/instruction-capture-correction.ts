@@ -11,6 +11,7 @@ import {
 
 import { teamAgentNames, type OwnerQuoteRefusal } from "./instruction-capture-owner-turn.js";
 import { readRuleSource, type RuleSource } from "./instruction-capture-rule-source.js";
+import { restatedOwnerWords } from "./instruction-capture-rule-restated.js";
 import { readStoreInstructionPlanning } from "./instruction-store-planning.js";
 
 /** The rule a correction states again, with the owner's words kept beside it. */
@@ -21,11 +22,16 @@ export interface CorrectedRule {
   source: RuleSource;
 }
 
-export type RuleCorrectionRefusal = OwnerQuoteRefusal | "corrected_rule_not_in_force";
+export type RuleCorrectionRefusal =
+  | OwnerQuoteRefusal
+  | "corrected_rule_not_in_force"
+  /** The owner stated the rule again since the quoted words, and later words win. */
+  | "newest_owner_words_not_quoted";
 
 /**
  * The rule in force that `quotes` may correct: every quote is a whole sentence of the words kept
- * beside that rule. A rule this Mac keeps no words for has none a quote can be found in.
+ * beside that rule, and one is of the owner's newest statement of it. A rule this Mac keeps no words
+ * for has none a quote can be found in.
  */
 export async function findCorrectedRule(
   root: string,
@@ -41,10 +47,15 @@ export async function findCorrectedRule(
   const source = await readRuleSource(root, ruleId);
   if (source === null) return { status: "refused", reasonId: "owner_words_not_found" };
   const addressees = await teamAgentNames(root);
-  const missing = quotes.filter(
-    (quote) => !source.ownerWords.some((words) => ownerSaid(words, quote, addressees)),
-  );
-  if (missing.length === 0) return { status: "found", rule: { ruleId, path, text, source } };
+  const saidIn = (kept: readonly string[], quote: string) =>
+    kept.some((words) => ownerSaid(words, quote, addressees));
+  const missing = quotes.filter((quote) => !saidIn(source.ownerWords, quote));
+  if (missing.length === 0) {
+    const newest = restatedOwnerWords(source);
+    return newest !== null && !quotes.some((quote) => saidIn(newest, quote))
+      ? { status: "refused", reasonId: "newest_owner_words_not_quoted" }
+      : { status: "found", rule: { ruleId, path, text, source } };
+  }
   const onlyPart = missing.every((quote) =>
     source.ownerWords.some((words) => ownerSaidOnlyPart(words, quote, addressees)),
   );

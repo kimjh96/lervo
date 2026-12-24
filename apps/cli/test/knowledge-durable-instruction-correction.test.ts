@@ -2,6 +2,7 @@ import { readRuleSource, readStoreInstructionPlanning } from "@lervo/repository-
 import { describe, expect, it } from "vitest";
 
 import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
+import { runCli } from "../src/main.js";
 import {
   CORRECTED,
   correctionScene,
@@ -91,6 +92,57 @@ describe("correcting an owner rule from the words kept beside it (ADR-0938)", ()
     });
     expect(again.checked).toEqual([]);
   });
+
+  it.each([
+    ["the repository", fileRepository],
+    ["the knowledge store", storeRepository],
+  ])(
+    "corrects a rule in %s stated again only from the newest words",
+    async (_place, repository) => {
+      const root = await repository();
+      const narrow = await storedRule(root, WORDS, NARROW, LONG_AGO);
+      const newest = "You decide what the product does.";
+      expect(await storedRule(root, newest, NARROW, LATER, "current")).toBe(narrow);
+      const before = await readRuleSource(root, narrow);
+
+      const older = await intake(
+        root,
+        { request: REQUEST, ownerWords: [FIRST_SENTENCE], corrects: narrow },
+        CORRECTED,
+      );
+      expect(older.result, older.stderr).toMatchObject({
+        status: "not_stored",
+        ruleId: null,
+        reasonIds: ["newest_owner_words_not_quoted"],
+      });
+      expect(older.checked).toEqual([]);
+      expect(formatIntake(older.result!, null)).toContain("Quote a sentence of the newest words");
+      expect(await readRuleSource(root, narrow)).toEqual(before);
+      const shown: string[] = [];
+      await runCli(["knowledge", "rules", "show", narrow], {
+        cwd: root,
+        stdout: (message) => shown.push(message),
+        stderr: () => {},
+      });
+      expect(shown.join("")).toMatch(
+        /Stated again \(sent in the app, [^)]+\):\n> You decide what/u,
+      );
+
+      // The check still gets every kept word, and the new rule is dated by the newest.
+      const corrected = await intake(
+        root,
+        { request: REQUEST, ownerWords: [newest], corrects: narrow },
+        CORRECTED,
+      );
+      expect(corrected.result, corrected.stderr).toMatchObject({ status: "applied" });
+      expect(corrected.checked[0]!.ownerText).toBe(`${WORDS}\n\n${newest}`);
+      const after = await readRuleSource(root, corrected.result!.ruleId!);
+      expect(after!.messages.map((message) => message.saidAt)).toEqual([
+        LONG_AGO.toISOString(),
+        LATER.toISOString(),
+      ]);
+    },
+  );
 
   it("takes the words kept beside a rule for that rule only", async () => {
     const root = await fileRepository();
