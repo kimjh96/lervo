@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_737fae626ebbab0f8ffa4993"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Name every kept save even when the record in one kept-save folder cannot be opened."
