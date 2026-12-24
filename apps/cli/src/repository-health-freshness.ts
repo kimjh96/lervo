@@ -1,3 +1,5 @@
+import { posix, sep } from "node:path";
+
 import type {
   RepositoryHealthDocumentLifecycleV1,
   RepositoryHealthProjectionV1,
@@ -42,10 +44,17 @@ export interface HealthFreshnessCycleSource {
 const DAY = 86_400_000;
 /** ADR-0716 section 6: findings waiting this long with no cycle mean the stage stalled. */
 const STALL_MILLISECONDS = 6 * 60 * 60 * 1000;
-const SOURCES = [
+/** The state was read in a view whose evaluation is of an older revision than the checkout's HEAD. */
+const VIEW_BEHIND = "freshness_view_behind_head";
+const STATE_FILES = [
   ".lervo/state/knowledge/document-staleness.json",
   ".lervo/state/knowledge/freshness-cycle.json",
 ];
+
+/** The two state files, named from the checkout by the directory they were read in. */
+function stateFiles(directory: string): string[] {
+  return STATE_FILES.map((path) => posix.join(directory.split(sep).join(posix.sep), path));
+}
 
 function current(at: string | null, now: Date): boolean {
   const elapsed = now.getTime() - Date.parse(at ?? "");
@@ -97,8 +106,13 @@ export function expireHealthFreshness(measure: Measure, now: Date): Measure {
     if (v.suspicionQueue !== undefined) v.suspicionQueue = null;
     v.cycleObservedAt = v.cycleValidUntil = null;
   }
+  // Why the evaluation was refused stays true at each later expiry.
+  const viewBehind = measure.reason === VIEW_BEHIND;
   if (!evaluation && !cycle)
-    return unknownHealthMeasure("freshness_sources_missing_or_stale", SOURCES);
+    return unknownHealthMeasure(
+      viewBehind ? VIEW_BEHIND : "freshness_sources_missing_or_stale",
+      measure.source,
+    );
   const times = [v.evaluationObservedAt, v.cycleObservedAt].filter(
     (at): at is string => at !== null,
   );
@@ -106,7 +120,7 @@ export function expireHealthFreshness(measure: Measure, now: Date): Measure {
     value: v,
     observedAt: times.sort().at(-1)!,
     validUntil: new Date(Math.max(...times.map((at) => Date.parse(at) + DAY))).toISOString(),
-    source: SOURCES,
+    source: measure.source,
     coverage: evaluation && cycle ? "complete" : "partial",
     // ADR-0716: the staleness report is no longer what the stage acts on, so only the cycle and
     // its suspicion queue decide a gap.
@@ -123,7 +137,9 @@ export function expireHealthFreshness(measure: Measure, now: Date): Measure {
         ? null
         : evaluation
           ? "freshness_cycle_missing_or_stale"
-          : "freshness_evaluation_missing_or_stale",
+          : viewBehind
+            ? VIEW_BEHIND
+            : "freshness_evaluation_missing_or_stale",
   };
 }
 
@@ -191,7 +207,9 @@ function queueHealth(cycle: HealthFreshnessCycleSource, now: Date): SuspicionQue
 
 export function projectHealthFreshness(input: HealthProjectionSources): Measure {
   const report = input.staleness;
+  const viewBehind = input.freshnessSource?.viewBehind === true;
   const evaluation =
+    !viewBehind &&
     report?.status === "observed" &&
     report.currentRevision === input.headRevision &&
     report.counts &&
@@ -210,7 +228,10 @@ export function projectHealthFreshness(input: HealthProjectionSources): Measure 
       : null;
   return expireHealthFreshness(
     {
-      ...unknownHealthMeasure("freshness_sources_missing_or_stale", SOURCES),
+      ...unknownHealthMeasure(
+        viewBehind ? VIEW_BEHIND : "freshness_sources_missing_or_stale",
+        stateFiles(input.freshnessSource?.directory ?? ""),
+      ),
       value: {
         // ADR-0887: only the stage's findings are stale; the evaluation counts verification due.
         stale: cycle?.summary.staleCount ?? null,
