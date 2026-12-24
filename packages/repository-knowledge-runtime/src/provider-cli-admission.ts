@@ -16,7 +16,11 @@ import {
 } from "./provider-cli-detection.js";
 import { detectProviderCliPaths } from "./provider-cli-detection.js";
 import { observeProviderCli, type ProviderCliIdentification } from "./provider-cli-identity.js";
-import { readProviderCliCache, readProviderCliOverrides } from "./provider-cli-store.js";
+import {
+  providerCliCacheDirectory,
+  readProviderCliCache,
+  readProviderCliOverrides,
+} from "./provider-cli-store.js";
 export const PROVIDER_CLI_REFRESH_MS = 60_000;
 import { PROVIDER_CLI_STATE_PATH, providerCliProjection } from "./provider-cli-projection.js";
 export { PROVIDER_CLI_STATE_PATH } from "./provider-cli-projection.js";
@@ -55,7 +59,7 @@ export async function resolveAdmittedProviderCli(
   if (input.admissionMode === "cached") return admitProviderCli(input);
   const directory =
     input.directory ??
-    resolve((input.ports ?? defaultProviderCliDetectionPorts()).home, ".lervo/state/provider-clis");
+    providerCliCacheDirectory((input.ports ?? defaultProviderCliDetectionPorts()).home);
   return withProviderCliCacheLock(directory, () => admitProviderCli({ ...input, directory }));
 }
 
@@ -107,7 +111,7 @@ function unprobed(
 async function admitProviderCli(input: ResolveProviderCliInput) {
   const ports = input.ports ?? defaultProviderCliDetectionPorts();
   const now = input.now ?? new Date();
-  const directory = input.directory ?? resolve(ports.home, ".lervo/state/provider-clis");
+  const directory = input.directory ?? providerCliCacheDirectory(ports.home);
   const prior = await readProviderCliCache(directory);
   const fresh =
     prior !== null &&
