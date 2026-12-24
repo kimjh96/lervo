@@ -59,7 +59,7 @@ const FRAMES_TOLD = 2 * FRAMES_TO_ARRIVE;
  *
  * Place alone cannot tell it from a reader who scrolls up by exactly as much as the list just
  * moved. A wheel that turns the list up does, so it ends the reading past until the list moves the
- * view again. One that a block inside the list takes says nothing of the list (`wheelIsLists`).
+ * view again. One that a block inside the list takes says nothing of the list (`wheelTaker`).
  * While a row opened, the list left a place each frame, and a slow wheel up met one in 33 of 80
  * runs (pli_841d6118). Without a wheel they leave the end with their next scroll, or once those
  * frames have passed. Any other scroll up is theirs from its first pixel.

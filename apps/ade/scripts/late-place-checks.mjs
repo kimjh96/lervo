@@ -14,8 +14,17 @@ const CHANGES = {
 };
 /** A swipe along wide code, in px a wheel event: sideways, with the slight rise a hand can give it. */
 const SWIPE = { x: -20, y: -1 };
-/** Wide code scrolled this far has room for every swipe of a check. */
-const CODE_ROOM_PX = 15_000;
+/** How far wide code is scrolled when it is swiped back, in px, by where the swipe leaves it. */
+const CODE_ROOMS = {
+  "with room left": 15_000,
+  // Whole wheels of `SWIPE`, so the last one brings the code exactly to its start.
+  "to its start": 100,
+};
+/**
+ * Frames the browser's scrolling gets to take the code where a check puts it. A wheel sent sooner
+ * finds the code still at its start, so it scrolls the list and rightly ends the following.
+ */
+const FRAMES_TO_PUT = 3;
 /** How far up the reader scrolls on each frame, in px, and on how many. */
 const SCROLLED_UP = { step: 1, frames: 40 };
 
@@ -120,17 +129,18 @@ const wheelUpToWhereItWas = (page) =>
   });
 
 /**
- * Swipes along wide code inside the list for as long as `change` happens at the live end and old
- * places are told. The wheel is the browser's own, so the browser says what it scrolls. Answers as
- * `changeWhileToldLate`, with how far the code went.
+ * Swipes wide code inside the list, scrolled by `room`, back toward its start and no further, again
+ * and again while `change` happens at the live end and old places are told. The wheel is the
+ * browser's own, so the browser says what it scrolls. Answers as `changeWhileToldLate`, with how
+ * often the code came to its start, and how far the last swipe took it.
  */
-const changeWhileSwiped = async (page, change) => {
+const changeWhileSwiped = async (page, change, room) => {
   await page.evaluate((room) => {
     const code = document.createElement("pre");
     code.id = "wide-code";
     code.style.cssText = "position: absolute; margin: 0; width: 500px; overflow-x: auto;";
     const line = document.createElement("span");
-    line.style.cssText = `display: block; height: 160px; width: ${2 * room}px`;
+    line.style.cssText = `display: block; height: 160px; width: calc(100% + ${room}px)`;
     code.append(line);
     // Stands in the view wherever the list scrolls, and takes no room there.
     const holder = document.createElement("div");
@@ -138,15 +148,32 @@ const changeWhileSwiped = async (page, change) => {
     holder.append(code);
     document.querySelector('[role="log"]').prepend(holder);
     code.scrollLeft = room;
-  }, CODE_ROOM_PX);
+  }, room);
   const code = page.locator("#wide-code");
+  const stands = () => code.evaluate((element) => element.scrollLeft);
+  assert.equal(await stands(), room, "the code does not stand where it is swiped from");
   await code.hover();
   let changing = true;
   const changed = changeWhileToldLate(page, change, null).finally(() => (changing = false));
-  while (changing) await page.mouse.wheel(SWIPE.x, SWIPE.y);
-  const { tellings, above, follows } = await changed;
-  const swiped = CODE_ROOM_PX - (await code.evaluate((element) => element.scrollLeft));
-  return { tellings, above, follows, swiped };
+  let swiped = 0;
+  let starts = 0;
+  while (changing) {
+    for (let left = room; changing && left > 0; left += SWIPE.x)
+      await page.mouse.wheel(SWIPE.x, SWIPE.y);
+    const left = await stands();
+    swiped = room - left;
+    if (left > 0) continue;
+    starts += 1;
+    await code.evaluate(
+      async (element, [back, frames]) => {
+        element.scrollLeft = back;
+        for (let passed = 0; passed < frames; passed += 1)
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+      },
+      [room, FRAMES_TO_PUT],
+    );
+  }
+  return { ...(await changed), swiped, starts };
 };
 
 /** Each check by its name; `open` shows a conversation at rest at its end. */
@@ -173,19 +200,28 @@ export const latePlaceChecks = (theme, open) => [
         );
       },
     ],
-    [
-      `a swipe along wide code keeps the live end under ${what} while the page tells old places, in ${theme}`,
+    ...Object.entries(CODE_ROOMS).map(([where, room]) => [
+      `a swipe along wide code, ${where}, keeps the live end under ${what} while the page tells old places, in ${theme}`,
       async (page) => {
         await open(page);
-        const { tellings, above, follows, swiped } = await changeWhileSwiped(page, change);
+        const { tellings, above, follows, swiped, starts } = await changeWhileSwiped(
+          page,
+          change,
+          room,
+        );
         assert.ok(tellings > 0, `${theme}: no old place was told`);
         assert.ok(swiped > 0, `${theme}: the swipe did not move the code`);
+        assert.equal(
+          starts > 0,
+          where === "to its start",
+          `${theme}: at its start ${starts} times`,
+        );
         assert.ok(
           follows && above <= END_PX,
           `${theme}: the view stands ${above} px above its end after a swipe of ${swiped} px`,
         );
       },
-    ],
+    ]),
     [
       `a reader who scrolls up slowly leaves ${what} while the page tells old places, in ${theme}`,
       async (page) => {
