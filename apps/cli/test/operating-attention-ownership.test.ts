@@ -367,6 +367,7 @@ describe("attention authority at consequential effects", () => {
       newestAt: healthNow.toISOString(),
       newestQuote: "Now the diffs.",
       sentBack: 3,
+      heldUnnamed: 0,
       putRight: 1,
       brokenAgain: 1,
       notKnown: 1,

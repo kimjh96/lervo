@@ -35,7 +35,7 @@ export function ruleSendBackLines(section: OwnerRuleDayReport["sendBacks"]): str
     `${HEADING}, by rule:`,
     ...section.rules.flatMap(({ ruleId, held, nextCall }) => [
       `  ${ruleId}`,
-      `    at the turn's end: ${counted(held.sentBack, "turn")} · ${followed(held)}`,
+      `    at the turn's end: ${counted(held.sentBack, "turn")} · ${followed(held)}${held.unnamed === 0 ? "" : ` · ${held.unnamed} more held, for which rule not recorded`}`,
       `    at the next tool call: ${counted(nextCall.sentBack, "break")} · ${followed(nextCall)} · not yet delivered ${nextCall.undelivered} · ${nextCall.foundOnlyByLineCheck} in no turn judgment`,
     ]),
     ...short,

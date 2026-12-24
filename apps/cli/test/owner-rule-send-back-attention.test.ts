@@ -86,12 +86,14 @@ const heldPutRight = entry({
   turnKey: "turn-held",
   violations: [violation],
   held: true,
+  heldFor: [RULE],
   afterHold: { status: "judged", violations: [] },
 });
 const heldUnjudged = entry({
   turnKey: "turn-unjudged",
   violations: [violation],
   held: true,
+  heldFor: [RULE],
   afterHold: { status: "unchecked", reason: "budget", violations: [] },
 });
 
@@ -134,6 +136,42 @@ describe("owner_rule_violated counts both paths (ADR-0945)", () => {
     );
   });
 
+  it("says a rule sent back at a tool call was held only when the hold named it", () => {
+    const sent = { ...violation, ruleId: "rule_sent", at: 10 };
+    const turn = entry({
+      violations: [violation, sent],
+      held: true,
+      heldFor: [RULE],
+      afterHold: { status: "unchecked", reason: "budget", violations: [] },
+    });
+    for (const records of [read([]), read([], 1), null]) {
+      const items = ownerRuleViolatedItems([turn], now, [], records);
+      expect(items.find((each) => each.ruleId === "rule_sent")).toMatchObject({
+        count: 1,
+        sentBack: 0,
+        putRight: 0,
+        correctionUnchecked: 0,
+        heldUnnamed: 0,
+      });
+      expect(items.find((each) => each.ruleId === RULE)).toMatchObject({
+        sentBack: 1,
+        correctionUnchecked: 1,
+      });
+    }
+  });
+
+  it("shows a hold that did not record its rules as unknown, never as put right", () => {
+    const { heldFor: _heldFor, ...older } = heldPutRight;
+    const [found] = ownerRuleViolatedItems([older], now, [], read(delivered("kept", 2)));
+    expect(found).toMatchObject({ sentBack: 2, putRight: 2, heldUnnamed: 1 });
+    expect(ownerRuleSendBackSummary(found!)).toBe(
+      "sent back 2 or more (turn end 0, next call 2), put right 2, broken again 0, not known 0, 1 more held at a turn end, for which rule not recorded",
+    );
+    // A language rule never holds a turn, so nothing about it is unknown.
+    const [counted] = ownerRuleViolatedItems([older], now, [RULE], read([]));
+    expect(counted).toMatchObject({ sentBack: 0, heldUnnamed: 0 });
+  });
+
   it("shows a break only the line check found, and never as a confirmed one", () => {
     const [found, ...others] = ownerRuleViolatedItems(
       [entry()],
@@ -160,7 +198,7 @@ describe("owner_rule_violated counts both paths (ADR-0945)", () => {
 
   it("counts a language rule's breaks at a tool call, and no hold of it", () => {
     const [found] = ownerRuleViolatedItems(
-      [heldPutRight],
+      [{ ...heldPutRight, heldFor: [] }],
       now,
       [RULE],
       read(delivered("broken_again", 2)),

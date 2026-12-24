@@ -46,6 +46,7 @@ describe("turn judgment attention (ADR-0738)", () => {
         at: hoursAgo(3),
         violations: [violation("Now the diffs.")],
         held: true,
+        heldFor: ["rule_c57d"],
         afterHold: { status: "judged", violations: [] },
       }),
       entry({
@@ -198,7 +199,12 @@ describe("turn judgment attention (ADR-0738)", () => {
 describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
   const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
   const held = (overrides: Partial<TurnJudgmentEntry>) =>
-    entry({ violations: [violation("Now the diffs.")], held: true, ...overrides });
+    entry({
+      violations: [violation("Now the diffs.")],
+      held: true,
+      heldFor: [violation("Now the diffs.").ruleId],
+      ...overrides,
+    });
   // Held for budget, for an unreadable transcript, and with no second `Stop` record although a
   // later turn of the session ended; one is put right, and one's later turn is still in its `Stop`.
   const entries = [
@@ -269,6 +275,45 @@ describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
         unreadable: 0,
       }),
     ).toEqual([]);
+  });
+
+  it("names only the rules the hold named, and an earlier turn's when it named no own", () => {
+    const missed: TurnJudgmentEntry["afterHold"] = {
+      status: "unchecked",
+      reason: "budget",
+      violations: [],
+    };
+    const both = [violation("Now the diffs."), { ...violation("TODO."), ruleId: "rule_todo" }];
+    const own = held({ violations: both, heldFor: ["rule_todo"], afterHold: missed });
+    const correctionsOf = (items: TurnJudgmentEntry[]) =>
+      ruleComplianceUncheckedItems(items, [], now, { records: [], unreadable: 0 })[0]!.corrections;
+    expect(correctionsOf([own]).map((item) => item.ruleIds)).toEqual([["rule_todo"]]);
+    // The turn broke a rule its hold did not name; it was held for what two earlier turns broke.
+    const holder = held({ turnKey: "turn:holder", heldFor: [], afterHold: missed });
+    const earlier = held({
+      turnKey: "turn:earlier",
+      heldBy: "turn:holder",
+      violations: both,
+      heldFor: ["rule_todo"],
+      afterHold: { status: "judged", violations: [] },
+    });
+    const after = held({
+      turnKey: "turn:after",
+      afterHold: {
+        status: "judged",
+        violations: both,
+        heldBy: "turn:holder",
+        heldFor: ["rule_after"],
+      },
+    });
+    expect(correctionsOf([holder, earlier, after]).map((item) => item.ruleIds)).toEqual([
+      ["rule_after", "rule_todo"],
+    ]);
+    // An entry written before holds recorded their rules names every rule it broke.
+    const { heldFor: _heldFor, ...before } = own;
+    expect(correctionsOf([before]).map((item) => item.ruleIds)).toEqual([
+      ["rule_c57d", "rule_todo"],
+    ]);
   });
 
   it("waits for the second Stop of the turn that held an earlier entry", () => {

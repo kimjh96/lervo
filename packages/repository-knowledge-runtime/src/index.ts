@@ -749,6 +749,7 @@ export { ruleSendBackSection } from "./owner-rule-send-back-section.js";
 export {
   correctedRule,
   heldCorrection,
+  sentBackRuleIds,
   uncheckedCorrections,
   type UncheckedCorrectionReason,
 } from "./turn-judgment-correction.js";

@@ -35,7 +35,6 @@ const groupKey = (agentId: string | null, ruleId: string) => `${agentId ?? ""}\0
 function judgedViolations(
   entries: readonly TurnJudgmentEntry[],
   now: Date,
-  counted: ReadonlySet<string>,
 ): Map<string, JudgedViolations> {
   const groups = new Map<string, JudgedViolations>();
   const unjudgedCorrections = uncheckedCorrections(entries, now);
@@ -61,11 +60,7 @@ function judgedViolations(
       // Entries read oldest first, so the last one written is the newest.
       group.quote = ofRule.at(-1)!.quote;
       group.session = entry.session ?? null;
-      if (
-        !counted.has(ruleId) &&
-        entry.violations.some((violation) => violation.ruleId === ruleId) &&
-        unjudgedCorrections.has(entry)
-      )
+      if (entry.heldFor?.includes(ruleId) === true && unjudgedCorrections.has(entry))
         group.correctionUnchecked += 1;
       groups.set(key, group);
     }
@@ -110,13 +105,10 @@ export function ownerRuleViolatedItems(
   sendBacks: SendBackRead | null,
 ): OwnerRuleViolatedAttentionItemV1[] {
   const counted = new Set(countedRules);
-  const judged = judgedViolations(entries, now, counted);
-  const counts = ruleSendBackCounts(
-    sendBacks ?? { records: [], unreadable: 0 },
-    entries,
-    { from: new Date(now.getTime() - DAY_MS) },
-    counted,
-  );
+  const judged = judgedViolations(entries, now);
+  const counts = ruleSendBackCounts(sendBacks ?? { records: [], unreadable: 0 }, entries, {
+    from: new Date(now.getTime() - DAY_MS),
+  });
   const sent = new Map<string, RuleSendBackRow>();
   const groups = new Map<string, { agentId: string | null; ruleId: string }>(judged);
   for (const row of counts.rows) {
@@ -155,6 +147,8 @@ export function ownerRuleViolatedItems(
         putRight: held.putRight + nextCall.putRight,
         brokenAgain: held.brokenAgain + nextCall.brokenAgain,
         notKnown: held.notKnown + nextCall.notKnown,
+        // No hold names a counted rule, so an entry that does not say its rules hides none of it.
+        heldUnnamed: counted.has(group.ruleId) ? 0 : held.unnamed,
         correctionUnchecked: violations?.correctionUnchecked ?? 0,
         atNextCall: sendBacks === null ? null : nextCall,
         ...(counted.has(group.ruleId) ? { counted: true as const } : {}),
@@ -164,7 +158,7 @@ export function ownerRuleViolatedItems(
 }
 
 const NOTHING_SENT_BACK: Pick<RuleSendBackRow, "held" | "nextCall"> = {
-  held: { sentBack: 0, putRight: 0, brokenAgain: 0, notKnown: 0 },
+  held: { sentBack: 0, putRight: 0, brokenAgain: 0, notKnown: 0, unnamed: 0 },
   nextCall: {
     sentBack: 0,
     putRight: 0,

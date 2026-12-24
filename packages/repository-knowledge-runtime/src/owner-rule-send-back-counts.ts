@@ -5,12 +5,15 @@
 // never put right.
 import {
   MAXIMUM_SEND_BACKS,
-  sendBackCarries,
   type RuleSendBack,
   type RuleSendBackRecord,
 } from "./owner-rule-send-back-record.js";
 import { MAXIMUM_SEND_BACK_SESSIONS } from "./owner-rule-send-back-store.js";
-import type { TurnJudgmentEntry, TurnJudgmentViolation } from "./owner-rule-turn-judgments.js";
+import type {
+  TurnJudgmentAfterHold,
+  TurnJudgmentEntry,
+  TurnJudgmentViolation,
+} from "./owner-rule-turn-judgments.js";
 import { correctedRule, heldCorrection } from "./turn-judgment-correction.js";
 
 /** What became of a send-back: not yet delivered, or delivered and what followed. */
@@ -19,13 +22,18 @@ export type SendBackState = "undelivered" | RuleSendBack["outcome"];
 export const sendBackState = (item: RuleSendBack): SendBackState =>
   item.deliveredAt === undefined ? "undelivered" : item.outcome;
 
-/** Turns a `Stop` kept open for the rule, and what they wrote after. */
+/** Turns a `Stop` kept open for the rule, as its hold recorded, and what they wrote after. */
 export interface HeldRuleCounts {
   sentBack: number;
   putRight: number;
   brokenAgain: number;
   /** No judgment has reached what the turn wrote after. */
   notKnown: number;
+  /**
+   * Turns that broke the rule and were held, whose entry does not say for which rules; not in
+   * `sentBack`, since the rule may have gone back at a tool call instead.
+   */
+  unnamed: number;
 }
 
 /** Breaks sent back at the session's next tool call, and what its next judged words did. */
@@ -96,28 +104,50 @@ function agentOf(entries: readonly TurnJudgmentEntry[]): (item: RuleSendBack) =>
   };
 }
 
+/** The rules one hold named in one entry, and what the holding turn wrote after. */
+interface NamedHold {
+  ruleIds: Set<string>;
+  correction: TurnJudgmentAfterHold | undefined;
+}
+
 /**
- * Whether the break went back at a tool call instead of the hold: a send-back was recorded on the
- * same turn's words, as for a rule a `Stop` never holds (ADR-0770), or one carried it before the
- * hold. An entry does not say which of its rules held the turn, so this reads it from the records.
+ * The holds that named what `entry` records, and the rules it may have been held for without
+ * saying so. The first `Stop` may name the entry's own violations and a later one what it wrote
+ * after (ADR-0753); a single hold that named both counts each rule once. A mark written before
+ * holds recorded their rules says none, and nothing else tells them: the send-back records are
+ * bounded and may not read, so a missing one never means that a rule held the turn.
  */
-function sentInstead(
-  items: readonly RuleSendBack[],
+function holdsOf(
   entry: TurnJudgmentEntry,
-  violation: TurnJudgmentViolation,
-  heldAt: number,
-): boolean {
-  return items.some((item) => {
-    if (item.ruleId !== violation.ruleId) return false;
-    if (item.turn?.key === entry.turnKey && item.turn.part === "turn") return true;
-    const place = {
-      path: entry.transcript?.path,
-      turn: { key: entry.turnKey, part: "turn" as const },
-    };
-    if (!sendBackCarries(item, violation, place)) return false;
-    const carriedAt = item.at === violation.at ? item.foundAt : item.deliveredAt;
-    return carriedAt !== undefined && Date.parse(carriedAt) <= heldAt;
-  });
+  byTurn: ReadonlyMap<string, TurnJudgmentEntry>,
+): { named: NamedHold[]; unnamed: Set<string> } {
+  const named = new Map<string, NamedHold>();
+  const unnamed = new Set<string>();
+  const take = (
+    holder: string,
+    heldFor: readonly string[] | undefined,
+    violations: readonly TurnJudgmentViolation[],
+    correction: TurnJudgmentAfterHold | undefined,
+  ) => {
+    if (heldFor === undefined) {
+      for (const { ruleId } of violations) unnamed.add(ruleId);
+      return;
+    }
+    const hold = named.get(holder) ?? { ruleIds: new Set<string>(), correction };
+    for (const ruleId of heldFor) hold.ruleIds.add(ruleId);
+    named.set(holder, hold);
+  };
+  if (entry.held === true)
+    take(
+      entry.heldBy ?? entry.turnKey,
+      entry.heldFor,
+      entry.violations,
+      heldCorrection(entry, byTurn),
+    );
+  const after = entry.afterHold;
+  if (after?.heldBy !== undefined)
+    take(after.heldBy, after.heldFor, after.violations, byTurn.get(after.heldBy)?.afterHold);
+  return { named: [...named.values()], unnamed };
 }
 
 /** Whether a turn judgment confirmed the same break: its rule at its place in the transcript. */
@@ -154,14 +184,12 @@ function mayBeCut(read: SendBackRead, from: Date): boolean {
 /**
  * The period's send-backs per agent and rule. `entries` is the whole judgment record: a hold is of
  * the period when its turn ended in it, and what followed may be judged on a later turn. `read`
- * holds every record changed since the period began. A rule of `neverHeld` counts no hold, which
- * matters only where its send-backs were not recorded.
+ * holds every record changed since the period began.
  */
 export function ruleSendBackCounts(
   read: SendBackRead,
   entries: readonly TurnJudgmentEntry[],
   period: SendBackPeriod,
-  neverHeld: ReadonlySet<string> = new Set(),
 ): RuleSendBackCounts {
   const rows = new Map<string, RuleSendBackRow>();
   const row = (agent: SendBackAgent, ruleId: string): RuleSendBackRow => {
@@ -169,7 +197,7 @@ export function ruleSendBackCounts(
     const found = rows.get(key) ?? {
       agent,
       ruleId,
-      held: { sentBack: 0, putRight: 0, brokenAgain: 0, notKnown: 0 },
+      held: { sentBack: 0, putRight: 0, brokenAgain: 0, notKnown: 0, unnamed: 0 },
       nextCall: {
         sentBack: 0,
         putRight: 0,
@@ -187,24 +215,21 @@ export function ruleSendBackCounts(
   const items = read.records.flatMap((record) => record.sendBacks);
   const byTurn = new Map(entries.map((entry) => [entry.turnKey, entry]));
   for (const entry of entries) {
-    if (entry.held !== true || !inPeriod(entry.at, period)) continue;
-    const holder = (entry.heldBy === undefined ? undefined : byTurn.get(entry.heldBy)) ?? entry;
-    const heldRules = new Set(
-      entry.violations
-        .filter((item) => !neverHeld.has(item.ruleId))
-        .filter((item) => !sentInstead(items, entry, item, Date.parse(holder.at)))
-        .map((item) => item.ruleId),
-    );
-    const correction = heldCorrection(entry, byTurn);
-    for (const ruleId of heldRules) {
-      const { held } = row({ status: "known", agentId: entry.agentId }, ruleId);
-      held.sentBack += 1;
-      if (correctedRule(correction, ruleId)) held.putRight += 1;
-      // An unfinished judgment keeps the breaks it confirmed, so the rule was broken again.
-      else if (correction?.violations.some((item) => item.ruleId === ruleId) === true)
-        held.brokenAgain += 1;
-      else held.notKnown += 1;
-    }
+    if (!inPeriod(entry.at, period)) continue;
+    const { named, unnamed } = holdsOf(entry, byTurn);
+    const heldOf = (ruleId: string) =>
+      row({ status: "known", agentId: entry.agentId }, ruleId).held;
+    for (const ruleId of unnamed) heldOf(ruleId).unnamed += 1;
+    for (const { ruleIds, correction } of named)
+      for (const ruleId of ruleIds) {
+        const held = heldOf(ruleId);
+        held.sentBack += 1;
+        if (correctedRule(correction, ruleId)) held.putRight += 1;
+        // An unfinished judgment keeps the breaks it confirmed, so the rule was broken again.
+        else if (correction?.violations.some((item) => item.ruleId === ruleId) === true)
+          held.brokenAgain += 1;
+        else held.notKnown += 1;
+      }
   }
   const agent = agentOf(entries);
   const judged = judgedBreaks(entries);

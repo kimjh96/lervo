@@ -4,7 +4,7 @@ import { ruleSendBackLines } from "../src/knowledge-rule-send-back-lines.js";
 
 const RULE = {
   ruleId: "rule_a",
-  held: { sentBack: 1, putRight: 1, brokenAgain: 0, notKnown: 0 },
+  held: { sentBack: 1, putRight: 1, brokenAgain: 0, notKnown: 0, unnamed: 0 },
   nextCall: {
     sentBack: 9,
     putRight: 4,
@@ -24,6 +24,13 @@ describe("the day report's send-back lines (ADR-0945)", () => {
       "    at the turn's end: 1 turn · put right 1 · broken again 0 · not known 0",
       "    at the next tool call: 9 breaks · put right 4 · broken again 2 · not known 3 · not yet delivered 5 · 6 in no turn judgment",
     ]);
+  });
+
+  it("name the held turns whose rules were not recorded", () => {
+    const older = { ...RULE, held: { ...RULE.held, unnamed: 2 } };
+    expect(ruleSendBackLines({ ...read, rules: [older] })[2]).toBe(
+      "    at the turn's end: 1 turn · put right 1 · broken again 0 · not known 0 · 2 more held, for which rule not recorded",
+    );
   });
 
   it("say what is missing beside the counts, and beside an empty day", () => {

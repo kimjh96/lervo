@@ -74,6 +74,8 @@ export interface TurnJudgmentAfterHold {
    * whether they were put right (ADR-0753).
    */
   heldBy?: string;
+  /** The rules of these violations that hold named, each once (ADR-0945); absent as on an entry. */
+  heldFor?: string[];
   /** The holder's own: what its second `Stop` read, and when, for the resident (ADR-0764). */
   transcript?: { path: string; start: number; end: number };
   at?: string;
@@ -129,6 +131,12 @@ export interface TurnJudgmentEntry {
    * counted on that turn's entry, never on this one (ADR-0744).
    */
   heldBy?: string;
+  /**
+   * The rules of the entry's own violations its hold named, each once, written with `held`
+   * (ADR-0945). Empty when the turn was kept open only for an earlier turn's violations. Absent on
+   * a held entry written before it was recorded, so which rules held that turn is not known.
+   */
+  heldFor?: string[];
   afterHold?: TurnJudgmentAfterHold;
 }
 
@@ -146,11 +154,17 @@ export function entryOf(value: unknown): TurnJudgmentEntry | null {
     !Array.isArray(value.rules) ||
     !Array.isArray(value.violations) ||
     typeof value.sessionDigest !== "string" ||
-    (value.session !== undefined && !isSession(value.session))
+    (value.session !== undefined && !isSession(value.session)) ||
+    !isHeldFor(value.heldFor) ||
+    (isRecord(value.afterHold) && !isHeldFor(value.afterHold.heldFor))
   )
     return null;
   return value as unknown as TurnJudgmentEntry;
 }
+
+const isHeldFor = (value: unknown): value is string[] | undefined =>
+  value === undefined ||
+  (Array.isArray(value) && value.every((ruleId) => typeof ruleId === "string"));
 
 const isSession = (value: unknown): value is TurnJudgmentSession =>
   isRecord(value) &&

@@ -148,7 +148,8 @@ export function ruleViolationsReport(input: {
       // An entry held for another rule is marked `held`, yet its hold never named a counted
       // break, so that break was neither held nor put right.
       const isCounted = counted.has(violation.ruleId);
-      const held = entry.held === true && !isCounted;
+      // The entry says which rules its hold named (ADR-0945); one written before does not.
+      const held = entry.held === true && (entry.heldFor?.includes(violation.ruleId) ?? !isCounted);
       violations.push({
         at: entry.at,
         agentId: entry.agentId,
@@ -178,7 +179,9 @@ export function ruleViolationsReport(input: {
         index: violation.index,
         quote: violation.quote,
         found: "after_hold",
-        held: afterHold!.heldBy !== undefined && !counted.has(violation.ruleId),
+        held:
+          afterHold!.heldBy !== undefined &&
+          (afterHold!.heldFor?.includes(violation.ruleId) ?? !counted.has(violation.ruleId)),
         counted: counted.has(violation.ruleId),
         holdAwaited:
           afterHold!.heldBy === undefined && !counted.has(violation.ruleId) && awaited(entry),

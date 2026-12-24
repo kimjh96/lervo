@@ -45,6 +45,10 @@ export function languageRules(
 const holdable = (violations: readonly Violation[], countedOnly: CountedOnly, at: ViolationPlace) =>
   violations.filter((violation) => !countedOnly(violation, at));
 
+const ruleIdsOf = (violations: readonly Violation[]): string[] => [
+  ...new Set(violations.map((violation) => violation.ruleId)),
+];
+
 /** Where an entry's own violations, or those after its hold, were recorded. */
 export function violationPlace(
   entry: TurnJudgmentEntry,
@@ -125,7 +129,8 @@ export function unheldTurns(
 /**
  * An unheld entry as a hold that names it writes it: marked `held` by the holding turn for its
  * own violations, and its `afterHold` marked held by it too, so that turn's correction speaks for
- * both. An `afterHold` already there was the entry's own turn's, written before this hold.
+ * both. An `afterHold` already there was the entry's own turn's, written before this hold. Each
+ * mark says which rules the hold named (ADR-0945).
  */
 function markUnheld(
   entry: TurnJudgmentEntry,
@@ -136,11 +141,17 @@ function markUnheld(
   const turn = unheld.turn.length > 0;
   return {
     ...entry,
-    ...(turn ? { held: true as const, heldBy: holder } : {}),
+    ...(turn ? { held: true as const, heldBy: holder, heldFor: ruleIdsOf(unheld.turn) } : {}),
     ...(entry.afterHold !== undefined &&
     entry.afterHold.heldBy === undefined &&
     (turn || unheld.afterHold.length > 0)
-      ? { afterHold: { ...entry.afterHold, heldBy: holder } }
+      ? {
+          afterHold: {
+            ...entry.afterHold,
+            heldBy: holder,
+            heldFor: ruleIdsOf(unheld.afterHold),
+          },
+        }
       : {}),
   };
 }
@@ -171,15 +182,11 @@ export async function recordAndHold(
 ): Promise<string | null> {
   const { own, unheld, ruleText, countedOnly, hold } = judged;
   // A counted violation is never held: a turn that broke only those is recorded with no hold.
+  const ownNamed = (item: TurnJudgmentEntry) =>
+    holdable(item.violations, countedOnly, violationPlace(item, "turn"));
   const named = (item: TurnJudgmentEntry): HeldTurnViolations[] => {
     if (item.turnKey === own.turnKey)
-      return [
-        {
-          earlierTurnEndedAt: null,
-          violations: holdable(item.violations, countedOnly, violationPlace(item, "turn")),
-          ruleText,
-        },
-      ];
+      return [{ earlierTurnEndedAt: null, violations: ownNamed(item), ruleText }];
     const { turn, afterHold } = unheldViolations(item, countedOnly);
     return [
       { earlierTurnEndedAt: item.at, violations: turn, ruleText },
@@ -197,7 +204,7 @@ export async function recordAndHold(
       // second `Stop` finds it; each earlier entry the hold names records the turn that held it.
       return taken.map((item) =>
         item.turnKey === own.turnKey
-          ? { ...item, held: true as const }
+          ? { ...item, held: true as const, heldFor: ruleIdsOf(ownNamed(item)) }
           : markUnheld(item, own.turnKey, countedOnly),
       );
     },

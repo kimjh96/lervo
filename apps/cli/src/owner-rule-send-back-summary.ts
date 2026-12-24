@@ -14,10 +14,13 @@ export function ownerRuleSendBackSummary(item: OwnerRuleViolatedAttentionItemV1)
     `next call ${atNextCall?.sentBack ?? "unknown"}`,
   ].join(", ");
   return [
-    `sent back ${item.sentBack}${atNextCall === null ? " or more" : ""} (${paths})`,
+    `sent back ${item.sentBack}${atNextCall === null || item.heldUnnamed > 0 ? " or more" : ""} (${paths})`,
     `put right ${item.putRight}`,
     `broken again ${item.brokenAgain}`,
     `not known ${item.notKnown}`,
+    ...(item.heldUnnamed === 0
+      ? []
+      : [`${item.heldUnnamed} more held at a turn end, for which rule not recorded`]),
     ...(atNextCall === null || atNextCall.undelivered === 0
       ? []
       : [`${atNextCall.undelivered} not yet delivered`]),

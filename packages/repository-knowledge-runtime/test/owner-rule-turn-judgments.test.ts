@@ -219,6 +219,17 @@ describe("the turn judgment record (ADR-0738)", () => {
         }),
         "entry",
       ],
+      // Rules a hold named that are no list of rule IDs would be counted as none (ADR-0945).
+      [JSON.stringify({ schemaVersion: 1, entries: [{ ...entry("t4"), heldFor: 7 }] }), "entry"],
+      [
+        JSON.stringify({
+          schemaVersion: 1,
+          entries: [
+            { ...entry("t5"), afterHold: { status: "judged", violations: [], heldFor: [7] } },
+          ],
+        }),
+        "entry",
+      ],
     ] as const;
     for (const [text, reason] of cases) {
       await writeFile(file, text);

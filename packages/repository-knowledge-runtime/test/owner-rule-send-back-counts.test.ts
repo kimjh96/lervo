@@ -160,6 +160,7 @@ describe("ruleSendBackCounts at a held Stop", () => {
     entry({
       turnKey: key,
       held: true,
+      heldFor: [RULE],
       ...(afterHold === undefined ? {} : { afterHold }),
     });
 
@@ -181,57 +182,116 @@ describe("ruleSendBackCounts at a held Stop", () => {
       ],
       { from, to },
     );
-    expect(rowOf(rows)!.held).toEqual({ sentBack: 9, putRight: 3, brokenAgain: 2, notKnown: 4 });
-  });
-
-  it("counts no hold for a rule whose break went back at a tool call instead", () => {
-    const entries = [
-      entry({ held: true, violations: [violation(RULE, 10), violation(OTHER, 20)] }),
-    ];
-    const rows = (sendBacks: RuleSendBack[]) =>
-      ruleSendBackCounts(read(sendBacks), entries, { from, to }).rows;
-    // The hold named RULE; OTHER, which no Stop holds, was recorded on the same turn's words.
-    const sent = rows([item({ ruleId: OTHER, at: 20, turn: { key: "turn-1", part: "turn" } })]);
-    expect(rowOf(sent)!.held.sentBack).toBe(1);
-    expect(rowOf(sent, noel, OTHER)).toMatchObject({
-      held: { sentBack: 0 },
-      nextCall: { undelivered: 1 },
+    expect(rowOf(rows)!.held).toEqual({
+      sentBack: 9,
+      putRight: 3,
+      brokenAgain: 2,
+      notKnown: 4,
+      unnamed: 0,
     });
-    // What the turn wrote after the hold is another break.
-    const after = rows([
-      item({ ruleId: OTHER, at: 150, turn: { key: "turn-1", part: "after_hold" } }),
-    ]);
-    expect(rowOf(after, noel, OTHER)!.held.sentBack).toBe(1);
   });
 
-  it("counts the hold unless the line check had carried the break when the turn ended", () => {
-    const entries = [entry({ held: true, violations: [violation(RULE, 10)] })];
-    const heldCount = (sendBack: RuleSendBack) =>
-      rowOf(ruleSendBackCounts(read([sendBack]), entries, { from, to }).rows)!.held.sentBack;
-    const line = (fields: Partial<RuleSendBack>) => item({ source: "line_check", ...fields });
-    // The same words, found before the Stop at 09:00, and only after it.
-    expect(heldCount(line({ at: 10, foundAt: at("08:59") }))).toBe(0);
-    expect(heldCount(line({ at: 10, foundAt: at("09:01") }))).toBe(1);
-    // Earlier words, whose delivery after place 10 told the agent of the rule before the Stop.
-    const earlier = { at: 5, foundAt: at("08:50"), deliveredOffset: 50 };
-    expect(heldCount(line({ ...earlier, deliveredAt: at("08:58") }))).toBe(0);
-    expect(heldCount(line({ ...earlier, deliveredAt: at("09:02") }))).toBe(1);
-  });
-
-  it("reads the time of the hold from the turn that held an earlier one", () => {
+  it("counts only the rules the hold recorded, however the send-back records read", () => {
+    // OTHER had gone back at a tool call, so the hold did not name it.
     const entries = [
-      entry({ held: true, heldBy: "turn-2", violations: [violation(RULE, 10)] }),
-      entry({ turnKey: "turn-2", at: at("09:30"), held: true, violations: [] }),
+      entry({
+        held: true,
+        heldFor: [RULE],
+        violations: [violation(RULE, 350), violation(OTHER, 10)],
+        afterHold: { status: "judged", violations: [] },
+      }),
     ];
-    const found = item({ source: "line_check", at: 10, foundAt: at("09:10") });
-    const { rows } = ruleSendBackCounts(read([found]), entries, { from, to });
-    expect(rowOf(rows)!.held.sentBack).toBe(0);
+    const sent = read([item({ ...delivered, ruleId: OTHER, at: 10 })]);
+    for (const records of [sent, { records: [], unreadable: 1 }, NOTHING]) {
+      const { rows } = ruleSendBackCounts(records, entries, { from, to });
+      expect(rowOf(rows)!.held).toMatchObject({ sentBack: 1, putRight: 1, unnamed: 0 });
+      expect(rowOf(rows, noel, OTHER)?.held.sentBack ?? 0).toBe(0);
+      expect(rowOf(rows, noel, OTHER)?.held.putRight ?? 0).toBe(0);
+    }
   });
 
-  it("counts no hold of a rule that never holds a turn", () => {
-    const entries = [entry({ held: true, violations: [violation(), violation(OTHER)] })];
-    const { rows } = ruleSendBackCounts(NOTHING, entries, { from, to }, new Set([OTHER]));
-    expect(rows.map((row) => row.ruleId)).toEqual([RULE]);
+  it("counts a rule once however many of its breaks the hold named", () => {
+    const entries = [
+      entry({ held: true, heldFor: [RULE], violations: [violation(RULE, 1), violation(RULE, 2)] }),
+    ];
+    const { rows } = ruleSendBackCounts(NOTHING, entries, { from, to });
+    expect(rowOf(rows)!.held).toMatchObject({ sentBack: 1, notKnown: 1 });
+  });
+
+  it("does not guess the rules of a hold that did not record them", () => {
+    const entries = [
+      entry({
+        held: true,
+        violations: [violation(), violation(), violation(OTHER)],
+        afterHold: { status: "judged", violations: [] },
+      }),
+      entry({
+        turnKey: "turn-2",
+        violations: [],
+        afterHold: { status: "judged", violations: [violation()], heldBy: "gone" },
+      }),
+    ];
+    const { rows } = ruleSendBackCounts(NOTHING, entries, { from, to });
+    const none = { sentBack: 0, putRight: 0, brokenAgain: 0, notKnown: 0 };
+    expect(rowOf(rows)!.held).toEqual({ ...none, unnamed: 2 });
+    expect(rowOf(rows, noel, OTHER)!.held).toEqual({ ...none, unnamed: 1 });
+  });
+
+  it("counts nothing for a turn held only for an earlier one, and the earlier by its holder", () => {
+    const entries = [
+      entry({ held: true, heldBy: "turn-2", heldFor: [RULE] }),
+      entry({ turnKey: "turn-2", held: true, heldFor: [], violations: [violation(OTHER)] }),
+    ];
+    const { rows } = ruleSendBackCounts(NOTHING, entries, { from, to });
+    expect(rowOf(rows)!.held).toMatchObject({ sentBack: 1, notKnown: 1 });
+    expect(rowOf(rows, noel, OTHER)).toBeUndefined();
+  });
+
+  it("counts a later hold for words after the first one, by that holder's correction", () => {
+    const first = {
+      held: true as const,
+      heldFor: [RULE],
+      afterHold: {
+        status: "judged" as const,
+        violations: [violation()],
+        heldBy: "turn-2",
+        heldFor: [RULE],
+      },
+    };
+    const holder = entry({
+      turnKey: "turn-2",
+      held: true,
+      heldFor: [],
+      violations: [],
+      afterHold: { status: "judged", violations: [] },
+    });
+    // The first hold's correction broke the rule again; the second hold's put it right.
+    const apart = ruleSendBackCounts(NOTHING, [entry(first), holder], { from, to }).rows;
+    expect(rowOf(apart)!.held).toMatchObject({ sentBack: 2, putRight: 1, brokenAgain: 1 });
+    // One hold that named both the turn's own words and those after counts the rule once.
+    const both = [entry({ ...first, heldBy: "turn-2" }), holder];
+    const together = ruleSendBackCounts(NOTHING, both, { from, to }).rows;
+    expect(rowOf(together)!.held).toMatchObject({ sentBack: 1, putRight: 1, brokenAgain: 0 });
+    // It may name one rule in the turn's own words and another in those after: both count.
+    const split = [
+      entry({
+        held: true,
+        heldBy: "turn-2",
+        heldFor: [RULE],
+        afterHold: {
+          status: "judged",
+          violations: [violation(OTHER)],
+          heldBy: "turn-2",
+          heldFor: [OTHER],
+        },
+      }),
+      holder,
+    ];
+    const { rows } = ruleSendBackCounts(NOTHING, split, { from, to });
+    expect(rows.map((row) => [row.ruleId, row.held.sentBack]).sort()).toEqual([
+      [OTHER, 1],
+      [RULE, 1],
+    ]);
   });
 });
 
@@ -244,7 +304,7 @@ describe("the period and the bounds of ruleSendBackCounts", () => {
       item({ foundAt: "2026-12-21T00:00:00.000Z" }),
     ];
     const entries = ["2026-12-19T23:59:59.999Z", from.toISOString(), to.toISOString()].map(
-      (time, index) => entry({ turnKey: `turn-${index}`, at: time, held: true }),
+      (time, index) => entry({ turnKey: `turn-${index}`, at: time, held: true, heldFor: [RULE] }),
     );
     const day = ruleSendBackCounts(read(sendBacks), entries, { from, to }).rows[0]!;
     expect([day.nextCall.undelivered, day.held.sentBack]).toEqual([2, 1]);
@@ -277,8 +337,16 @@ describe("ruleSendBackSection", () => {
     const section = await ruleSendBackSection({
       day: "2026-12-20",
       entries: [
-        entry({ held: true }),
-        entry({ turnKey: "turn-2", agentId: "agt_sena", held: true, transcript: null }),
+        // Held for RULE; no Stop holds for the language rule it broke too (ADR-0770).
+        entry({ held: true, heldFor: [RULE], violations: [violation(), violation(OTHER)] }),
+        entry({
+          turnKey: "turn-2",
+          agentId: "agt_sena",
+          held: true,
+          heldFor: [RULE],
+          transcript: null,
+        }),
+        entry({ turnKey: "turn-3", held: true }),
       ],
       read: async (start) => {
         since.push(start);
@@ -299,10 +367,14 @@ describe("ruleSendBackSection", () => {
       unreadable: 3,
       mayBeCut: false,
       rules: [
-        { ruleId: OTHER, nextCall: { sentBack: 0, undelivered: 1 } },
+        {
+          ruleId: OTHER,
+          held: { sentBack: 0, putRight: 0, unnamed: 0 },
+          nextCall: { sentBack: 0, undelivered: 1 },
+        },
         {
           ruleId: RULE,
-          held: { sentBack: 2, notKnown: 2 },
+          held: { sentBack: 2, notKnown: 2, unnamed: 1 },
           nextCall: { sentBack: 2, putRight: 1, notKnown: 1, undelivered: 0 },
         },
       ],

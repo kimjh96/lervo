@@ -48,6 +48,11 @@ export interface OwnerRuleViolatedAttentionItemV1 extends OperatingAttentionItem
   putRight: number;
   brokenAgain: number;
   notKnown: number;
+  /**
+   * Held turns that broke the rule and whose entry, written before holds recorded their rules, does
+   * not say for which one; not in `sentBack`, which is then a lower bound.
+   */
+  heldUnnamed: number;
   /** Of `notKnown`, held turns whose correction no judgment will reach. */
   correctionUnchecked: number;
   /** The part sent back at a tool call; null when its records could not be read, so unknown. */

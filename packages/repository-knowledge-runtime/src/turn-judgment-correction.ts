@@ -39,6 +39,26 @@ export const correctedRule = (correction: TurnJudgmentAfterHold | undefined, rul
   !correction.violations.some((violation) => violation.ruleId === ruleId);
 
 /**
+ * The rules the turn of `entry` was sent back for (ADR-0945): those its hold named in it, or, when
+ * the hold named only what earlier turns broke, those it named in their entries. An entry written
+ * before holds recorded their rules names every rule it broke.
+ */
+export function sentBackRuleIds(
+  entry: TurnJudgmentEntry,
+  entries: readonly TurnJudgmentEntry[],
+): string[] {
+  const own = entry.heldFor ?? entry.violations.map((violation) => violation.ruleId);
+  const named =
+    own.length > 0
+      ? own
+      : entries.flatMap((other) => [
+          ...(other.heldBy === entry.turnKey ? (other.heldFor ?? []) : []),
+          ...(other.afterHold?.heldBy === entry.turnKey ? (other.afterHold.heldFor ?? []) : []),
+        ]);
+  return [...new Set(named)].sort();
+}
+
+/**
  * Each held entry whose correction no judgment reached, with its reason. An entry's `afterHold` is
  * written by the second `Stop` of the turn that held it: the turn its `heldBy` names, or its own.
  * Without one, it counts only once that `Stop` is over: a later turn of the session than the

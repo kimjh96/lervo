@@ -16,6 +16,7 @@ import {
   readTurnJudgmentRecord,
   readUnrecordedTurnJudgments,
   ruleSendBackCounts,
+  sentBackRuleIds,
   TURN_JUDGMENT_RECORD_PATH,
   turnAwaitsResident,
   turnJudgmentUnjudgedAt,
@@ -116,7 +117,7 @@ export function ruleComplianceUncheckedItems(
     .map(([entry, reason]) => ({
       at: entry.at,
       agentId: entry.agentId,
-      ruleIds: [...new Set(entry.violations.map((violation) => violation.ruleId))].sort(),
+      ruleIds: sentBackRuleIds(entry, entries),
       reason,
     }))
     .sort((left, right) => right.at.localeCompare(left.at));
