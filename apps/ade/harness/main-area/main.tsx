@@ -56,7 +56,7 @@ import type { ViewMove } from "../../src/ports/view-moves";
 import { commandModifier } from "../../src/platform/keyboard";
 
 import { type Ending, endingOf, itemsOf, read, words } from "./conversation-items";
-import { awaitJoined, join, joinPages } from "./joined-agents";
+import { awaitJoined, joinedAgents } from "./joined-agents";
 import { loadEarlier, pagesRead, readBack, readWhole } from "./read-back";
 
 /** The words the harness shows; a harness has no catalog of its own. */
@@ -390,8 +390,7 @@ const page = {
   send,
   sendAtOnce,
   grow,
-  join,
-  joinPages,
+  ...joinedAgents,
   hold,
   takeMoves,
   commandModifier,

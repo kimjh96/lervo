@@ -4,8 +4,16 @@ import { moveSpace } from "../src/motion/space";
 
 /** A row 40 px tall whose content the test resizes, with the browser's parts the move uses. */
 function openingRow(grows: boolean) {
-  const child = {};
-  const page = { natural: 40, frames: [] as Keyframe[], told: () => {}, next: () => {} };
+  class Part {}
+  const child = new Part();
+  const watched = new Set<unknown>();
+  const page = {
+    natural: 40,
+    frames: [] as Keyframe[],
+    told: () => {},
+    joined: (_: Part) => {},
+    next: () => {},
+  };
   const ends = new Map<string, (() => void)[]>();
   const animation = {
     playState: "running",
@@ -23,6 +31,19 @@ function openingRow(grows: boolean) {
     class {
       constructor(told: () => void) {
         page.told = told;
+      }
+      observe(part: unknown) {
+        watched.add(part);
+      }
+      disconnect = disconnected;
+    },
+  );
+  vi.stubGlobal("Element", Part);
+  vi.stubGlobal(
+    "MutationObserver",
+    class {
+      constructor(changed: (changes: { addedNodes: unknown[] }[]) => void) {
+        page.joined = (part) => changed([{ addedNodes: [{}, part] }]);
       }
       observe() {}
       disconnect = disconnected;
@@ -47,7 +68,19 @@ function openingRow(grows: boolean) {
     grows,
   });
   const heights = () => page.frames.map(({ height }) => height);
-  return { page, animation, disconnected, heights };
+  return {
+    page,
+    animation,
+    child,
+    watched,
+    join: () => {
+      const part = new Part();
+      page.joined(part);
+      return part;
+    },
+    disconnected,
+    heights,
+  };
 }
 
 describe("content that changes its size while its space opens", () => {
@@ -68,6 +101,13 @@ describe("content that changes its size while its space opens", () => {
     }
   });
 
+  it("watches what joins while the space opens, beside what was there from the start", () => {
+    const { child, watched, join } = openingRow(true);
+    expect([...watched]).toEqual([child]);
+    const part = join();
+    expect([...watched]).toEqual([child, part]);
+  });
+
   it("leaves a move that ended, and one that does not open, as they are", () => {
     const ended = openingRow(true);
     ended.page.natural = 64;
@@ -75,7 +115,7 @@ describe("content that changes its size while its space opens", () => {
     ended.animation.cancel();
     ended.page.next();
     expect(ended.heights()).toEqual(["0px", "40px"]);
-    expect(ended.disconnected).toHaveBeenCalled();
+    expect(ended.disconnected).toHaveBeenCalledTimes(2);
 
     const closing = openingRow(false);
     closing.page.natural = 64;

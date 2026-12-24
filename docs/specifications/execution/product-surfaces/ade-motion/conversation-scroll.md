@@ -103,7 +103,7 @@ One more came with the row that opens its space as it arrives, and was found in 
 
 12. **A reply that grew while its row opened stepped by all of that growth at once.** The opening read the height to open to once, as the row mounted, and clipped the row until it ended. What the reply grew by in those 200 ms was hidden until the opening ended, and then showed in one frame: 132 px in 4 of 4 runs. On the page of `check-main-area.mjs`, with the opening held halfway while the reply grew by 8 sentences, the row stood 94 px tall at the end of the opening and 611 px in the next frame.
 
-An opening now adds what its content grew by to the whole move, both to where it comes from and to where it goes (`onContentResize` in `packages/ui/src/motion/content-growth.ts`). Growth shows in the frame after it is measured, as it does in a row that is already open, and the opening keeps its clock.
+An opening now adds what its content grew by to the whole move, both to where it comes from and to where it goes (`onContentResize` in `packages/ui/src/motion/content-growth.ts`). Growth shows in the frame after it is measured, as it does in a row that is already open, and the opening keeps its clock. What joins the row while it opens is watched from then on, too. When another agent's item lands just before a reply that is opening, the reply's row gains a line that names its speaker; only what the row held as the opening began was watched at first, so that line showed all at once at the end (pli_f0b04699).
 
 ## What the whole list as a layer costs
 

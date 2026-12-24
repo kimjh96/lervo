@@ -6,6 +6,8 @@
 /* global document, IntersectionObserver, MutationObserver, requestAnimationFrame -- handed to the page */
 import assert from "node:assert/strict";
 
+import { settle } from "./page-settle.mjs";
+
 export const ROWS = '[role="log"] [data-index]:not([data-aside])';
 
 /** What arrives at the live end, in turn. */
@@ -151,19 +153,35 @@ const holdArrival = (page, kind) =>
     [kind, ROWS, HELD_AT],
   );
 
-/** How many sentences a reply grows by while its row opens. */
-const GROWN_WHILE_OPENING = 8;
+/**
+ * What makes a reply's row taller while it opens, the least it must add to judge, in px, and what
+ * the page needs first.
+ */
+const TALLER_WHILE_OPENING = {
+  // The reply was there from the start of the opening, and grows by 8 sentences.
+  "a reply that grows": {
+    first: [],
+    calls: Array.from({ length: 8 }, () => ["grow", 10_000]),
+    least: 40,
+  },
+  // Another agent's item lands before the reply, whose speaker line then joins the row (pli_f0b04699).
+  "a speaker line that joins a reply": {
+    first: [["nameAgents"]],
+    calls: [["join", 9_999]],
+    least: 15,
+  },
+};
 
 /**
- * Brings a reply to the live end, holds its entrance halfway, lets the reply grow there, and then
- * lets the entrance end. Answers how tall the row stood before and after it grew, at the entrance's
- * last moment, and once the entrance was over.
+ * Brings a reply to the live end, holds its entrance halfway, makes its row taller there with
+ * `calls`, and then lets the entrance end. Answers how tall the row stood before and after that, at
+ * the entrance's last moment, and once the entrance was over.
  */
-const growWhileOpening = (page) =>
+const tallerWhileOpening = (page, calls) =>
   page.evaluate(
-    async ([rows, growths]) => {
+    async ([rows, changes]) => {
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-      const { arrive, grow } = globalThis.__mainArea;
+      const { arrive } = globalThis.__mainArea;
       const newest = () =>
         [...document.querySelectorAll(rows)].reduce((last, row) =>
           Number(row.dataset.index) > Number(last.dataset.index) ? row : last,
@@ -190,7 +208,7 @@ const growWhileOpening = (page) =>
       at(0.5);
       await settled();
       const before = height();
-      for (let grown = 0; grown < growths; grown += 1) grow(10_000);
+      for (const [call, ...given] of changes) globalThis.__mainArea[call](...given);
       await settled();
       const grown = height();
       at(0.999);
@@ -201,7 +219,7 @@ const growWhileOpening = (page) =>
       await frame();
       return { moves: moves.length, before, grown, ending, after: height() };
     },
-    [ROWS, GROWN_WHILE_OPENING],
+    [ROWS, calls],
   );
 
 /**
@@ -296,21 +314,25 @@ export const arrivalChecks = (theme, open) => [
         );
     },
   ]),
-  [
-    `a reply that grows while its row opens shows its growth then, not as the opening ends, in ${theme}`,
+  ...Object.entries(TALLER_WHILE_OPENING).map(([what, { first, calls, least }]) => [
+    `${what} while its row opens shows then, not as the opening ends, in ${theme}`,
     async (page) => {
       await open(page);
-      const { moves, before, grown, ending, after } = await growWhileOpening(page);
+      await page.evaluate((named) => {
+        for (const [call, ...given] of named) globalThis.__mainArea[call](...given);
+      }, first);
+      await settle(page);
+      const { moves, before, grown, ending, after } = await tallerWhileOpening(page, calls);
       const told = `${theme}: ${JSON.stringify({ before, grown, ending, after })}`;
       assert.ok(moves > 0, `${told}: the row arrived without an entrance`);
-      assert.ok(after - before > 40, `${told}: the reply grew too little to judge`);
-      assert.ok(grown - before > 20, `${told}: the opening row kept its growth back`);
+      assert.ok(after - before > least, `${told}: the row grew too little to judge`);
+      assert.ok(grown - before > least / 2, `${told}: the opening row kept its growth back`);
       assert.ok(
         Math.abs(after - ending) <= DOWN_TOLERANCE,
         `${told}: the row changed its height in the frame its opening ended`,
       );
     },
-  ],
+  ]),
   [
     `a reply that grows by a long text only raises the tool line under it, in ${theme}`,
     async (page) => {
