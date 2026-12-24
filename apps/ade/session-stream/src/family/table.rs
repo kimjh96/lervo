@@ -11,6 +11,8 @@ pub(super) struct Process {
     /// When it started, which tells it from a later one with the same number.
     pub(super) started: String,
     pub(super) ended: bool,
+    /// The file name the system keeps of the program it runs, which a new title does not change.
+    pub(super) program: String,
     /// The kernel session it is in, named by the process that leads or led it.
     pub(super) session: Option<u32>,
     pub(super) mark: Mark,
@@ -37,7 +39,8 @@ const BACKGROUND: &str = "LERVO_BACKGROUND=1";
 /// The variable that names the run of a session, which everything its provider starts inherits.
 pub(crate) const RUN: &str = "LERVO_SESSION_TAG";
 
-/// The lines of `ps -o pid=,ppid=,pgid=,stat=,lstart=`; `lstart` is five words.
+/// The lines of `ps -o pid=,ppid=,pgid=,stat=,lstart=,ucomm=`; `lstart` is five words, and a
+/// program's name may be more than one.
 pub(super) fn parse(text: &str) -> Table {
     text.lines()
         .filter_map(|line| {
@@ -46,12 +49,14 @@ pub(super) fn parse(text: &str) -> Table {
             let parent = words.next()?.parse().ok()?;
             let group = words.next()?.parse().ok()?;
             let ended = words.next()?.starts_with('Z');
-            let started: Vec<&str> = words.take(5).collect();
+            let started: Vec<&str> = words.by_ref().take(5).collect();
+            let program: Vec<&str> = words.collect();
             let process = Process {
                 parent,
                 group,
                 started: started.join(" "),
                 ended,
+                program: program.join(" "),
                 session: None,
                 mark: Mark::Unreadable,
                 run: None,
@@ -63,7 +68,7 @@ pub(super) fn parse(text: &str) -> Table {
 
 fn ps() -> Option<String> {
     let output = Command::new("/bin/ps")
-        .args(["-ax", "-o", "pid=,ppid=,pgid=,stat=,lstart="])
+        .args(["-ax", "-o", "pid=,ppid=,pgid=,stat=,lstart=,ucomm="])
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -171,9 +176,10 @@ mod tests {
 
     #[test]
     fn reads_a_line_of_the_table() {
-        let table = parse("  21 20 21 S Wed Dec  2 20:02:00 2026\n");
+        let table = parse("  21 20 21 S Wed Dec  2 20:02:00 2026     Test Runner\n");
         let process = &table[&21];
         assert_eq!((process.parent, process.group), (20, 21));
+        assert_eq!(process.program, "Test Runner");
         assert_eq!(process.started, "Wed Dec 2 20:02:00 2026");
         assert!(!process.ended);
         assert!(parse("7 1 7 Z Wed Dec  2 20:00:00 2026")[&7].ended);
