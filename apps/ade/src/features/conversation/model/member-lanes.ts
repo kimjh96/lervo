@@ -1,0 +1,103 @@
+// The joined agents' lanes, and when the open conversation shows them.
+import type { MemberLane } from "./room";
+import { useRoomStore } from "./room-store";
+import { applyDelta, emptyWindow } from "./window";
+
+/** One agent's session in the conversation. */
+export interface RoomMember {
+  readonly agentId: string;
+  readonly sessionId: string;
+}
+
+/** How long lanes that were read wait for the ones still being read: the time a switch may take. */
+const TOGETHER_WITHIN_MS = 300;
+
+/**
+ * Holds each joined agent's lane, and shows the lanes that a conversation opens with together. Every
+ * update of the shown lanes builds the conversation's whole timeline again, and one update for each
+ * of ten agents made 92 to 159 MB of script memory at every opening (pli_6e4f7888). A slow agent
+ * holds the others back for a bounded time, and a lane that shows never waits.
+ */
+export class MemberLanes {
+  private lanes: Readonly<Record<string, MemberLane>> = {};
+  /** The sessions whose first page is still being read. */
+  private readonly unread = new Set<string>();
+  private wait: ReturnType<typeof setTimeout> | undefined;
+
+  /** The lane's window now, shown or not yet. */
+  windowOf(sessionId: string): MemberLane["window"] | undefined {
+    return this.lanes[sessionId]?.window;
+  }
+
+  /** Whether the conversation shows the lane. */
+  shows(sessionId: string): boolean {
+    return useRoomStore.getState().members[sessionId] !== undefined;
+  }
+
+  /** Expects the first page of a session's lane, which the lanes read before it wait for. */
+  expect(sessionId: string): void {
+    this.unread.add(sessionId);
+  }
+
+  /** Takes the session's first page as read, or as one that could not be. */
+  read(sessionId: string): void {
+    this.unread.delete(sessionId);
+  }
+
+  update(member: RoomMember, change: (lane: MemberLane) => MemberLane): void {
+    const { sessionId } = member;
+    const lane = this.lanes[sessionId] ?? { ...member, window: emptyWindow };
+    this.lanes = { ...this.lanes, [sessionId]: change(lane) };
+    if (this.shows(sessionId)) this.show();
+    else this.showTogether();
+  }
+
+  /** Adds a frame's streamed text to the lanes it belongs to, in one update. */
+  grow(deltas: ReadonlyMap<string, string>, arrived: ReadonlyMap<string, number>): void {
+    const lanes = { ...this.lanes };
+    let shown = false;
+    for (const [roomItemId, text] of deltas) {
+      const split = roomItemId.indexOf(":");
+      const sessionId = roomItemId.slice(0, split);
+      const lane = lanes[sessionId];
+      if (lane === undefined) continue;
+      lanes[sessionId] = {
+        ...lane,
+        window: applyDelta(lane.window, roomItemId.slice(split + 1), text),
+      };
+      shown ||= this.shows(sessionId);
+    }
+    this.lanes = lanes;
+    if (shown) this.show({ grownAt: Object.fromEntries(arrived) });
+  }
+
+  /** Drops the lanes of sessions the conversation no longer follows. */
+  drop(sessionIds: readonly string[]): void {
+    const lanes = { ...this.lanes };
+    for (const sessionId of sessionIds) {
+      delete lanes[sessionId];
+      this.unread.delete(sessionId);
+    }
+    this.lanes = lanes;
+    this.show();
+  }
+
+  close(): void {
+    clearTimeout(this.wait);
+    this.wait = undefined;
+    this.unread.clear();
+    this.lanes = {};
+  }
+
+  /** Shows the lanes once none is being read, or once they have waited long enough. */
+  private showTogether(): void {
+    if (this.unread.size === 0) this.show();
+    else this.wait ??= setTimeout(() => this.show(), TOGETHER_WITHIN_MS);
+  }
+
+  private show(grown: { readonly grownAt?: Readonly<Record<string, number>> } = {}): void {
+    clearTimeout(this.wait);
+    this.wait = undefined;
+    useRoomStore.setState({ members: this.lanes, ...grown });
+  }
+}

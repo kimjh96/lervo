@@ -23,4 +23,16 @@ describe("a shell command's closed tool line", () => {
     expect(commandSummary("   ")).toBeNull();
     expect(commandSummary(`"$HOME/bin/tool" run`)).toBe("tool run");
   });
+
+  it("reads quotes across separators, and one that never closes to the line's end", () => {
+    expect(commandSummary(`cd "/a && b"; git commit -m "one; two"`)).toBe("git commit");
+    expect(commandSummary(`X='a;b' node run`)).toBe("node run");
+    expect(commandSummary(`cd /repo && echo "never closed && git status`)).toBe("echo");
+    expect(commandSummary(`git status || "`)).toBe("git status");
+  });
+
+  it("names the program of a long script from its first parts", () => {
+    const script = `cd /repo\npython3 - <<'EOF'\n${"value = 'a; b'\n".repeat(20_000)}EOF`;
+    expect(commandSummary(script)).toBe("python3");
+  });
 });
