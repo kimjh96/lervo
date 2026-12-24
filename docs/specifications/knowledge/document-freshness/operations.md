@@ -64,7 +64,7 @@ Five attempts with zero verified candidates in one day put generation on a zero-
 - `lervo knowledge freshness suspects|confirm`: the open suspicions and the agent's confirmation, under the [change-time checks contract](change-time-checks.md#agent-commands).
 - `lervo knowledge decisions [keep]`: undeclared differences between decision records, under the [decision record comparison contract](decision-comparison.md#commands).
 
-`status` also lists Lervo debt with reason, age, attempts, and retry time, the active zero-success hold, the resident check's outcome, unchecked changes, dropped suspicion sets, and the summary set with each document's margin. Before any cycle wrote the state it reads (`lastCycleAt` null), its text form says `Lervo debt not observed: no cycle ran here` instead of a count, because no debt was observed, which is not the same as none.
+`status` also lists Lervo debt with reason, age, attempts, and retry time, the active zero-success hold, the resident check's outcome, unchecked changes, dropped suspicion sets with the open suspicions lost in them, and the summary set with each document's margin. Before any cycle wrote the state it reads (`lastCycleAt` null), its text form says `Lervo debt not observed: no cycle ran here` instead of a count, because no debt was observed, which is not the same as none.
 
 Attention items appear in `lervo application attention` and the cached retrieval prompt path under the [operating attention report contract](../../execution/operating-attention/report-contract.md#document-freshness). `apps/cli/src/document-freshness-attention.ts` builds them from the freshness state. None requires user action or blocks (ADR-0561):
 

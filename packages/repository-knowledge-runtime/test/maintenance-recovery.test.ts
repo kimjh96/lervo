@@ -528,6 +528,7 @@ it("finds the document a commit's path change makes suspect at the next cycle (A
   const health = {
     resident: { status: "checked", suspicionSetIds: [expect.stringMatching(/^kfsus_/u)] },
     droppedSetCount: 0,
+    droppedOpenSuspicionCount: 0,
     uncheckedCount: 0,
     lastUncheckedAt: null,
     residentUncheckedCount: 0,
