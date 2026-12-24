@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f4e82056d14649e0abb09300"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Let the busy conversation's memory check read the newest message, so it judges the memory instead of stopping."
