@@ -24,6 +24,17 @@ const TALLER = (px) => `[data-index]::after { content: ""; display: block; heigh
 /** Past the wait's 300 ms, the dwell's 800 ms, and a fade, from the opening on. */
 const FOLLOWED_MS = 1500;
 
+/**
+ * Where a row belongs, from its `place` in the last frame and how far the list's end then stood
+ * `off` the view's. A scroll rests on whole pixels, so that frame is itself up to half a pixel off:
+ * judged by it as it stood, a frame half a pixel off the other way was 1.01 px off (Linux CI,
+ * `3a88c4ae9`; 2 of 80 openings in Verdana, 0.53 px and 0.48 px the other way).
+ */
+const belongs = (theme, place, off) => {
+  assert.ok(Math.abs(off) <= 1, `${theme}: the list's end rests ${off} px from the view's`);
+  return place - off;
+};
+
 /** Opens a conversation, brings its window after `afterMs`, and reads every frame. */
 const followOpening = (page, theme, messages, afterMs) =>
   page.evaluate(
@@ -36,7 +47,8 @@ const followOpening = (page, theme, messages, afterMs) =>
           return opacity;
         };
         const most = (elements) => Math.max(0, ...elements.map(painted));
-        // Where the last row ends in the view, once the list shows; null before.
+        // Where the last row ends in the view, once the list shows, and how far the list's end then
+        // stands from the view's; null before.
         const end = () => {
           const list = document.querySelector('main [role="log"] > *');
           const rows = [...(list?.querySelectorAll("[data-index]") ?? [])];
@@ -45,7 +57,11 @@ const followOpening = (page, theme, messages, afterMs) =>
           const last = rows.reduce((a, b) => (+a.dataset.index > +b.dataset.index ? a : b));
           const log = list.parentElement;
           // In the view, which rises as it fades in: that is its entrance, not a wrong place.
-          return last.getBoundingClientRect().bottom - log.getBoundingClientRect().top;
+          const view = log.getBoundingClientRect();
+          return {
+            place: last.getBoundingClientRect().bottom - view.top,
+            off: list.querySelector("[data-list-end]").getBoundingClientRect().bottom - view.bottom,
+          };
         };
         const start = performance.now();
         const frames = [];
@@ -164,6 +180,8 @@ const openByPart = (page, theme, messages) =>
             frames.push({
               at: Math.round(performance.now() - start),
               rows: Math.max(...rows.map((row) => +row.dataset.index)) + 1,
+              off:
+                list.querySelector("[data-list-end]").getBoundingClientRect().bottom - view.bottom,
               tops: inView.map(([index, box]) => [index, box.top - view.top]),
             });
           }
@@ -254,20 +272,22 @@ export const openingChecks = (theme, messages) => [
       const frames = await openByPart(page, theme, messages);
       const rest = frames.at(-1);
       assert.ok(rest !== undefined, `${theme}: the conversation never showed`);
-      const places = new Map(rest.tops);
+      const places = new Map(
+        rest.tops.map(([index, top]) => [index, belongs(theme, top, rest.off)]),
+      );
       const early = frames.filter((frame) => frame.rows !== rest.rows);
       assert.equal(
         early.length,
         0,
         `${theme}: ${early.length} frames show ${early[0]?.rows} of ${rest.rows} rows, from ${early[0]?.at} ms`,
       );
-      const moved = frames.filter(({ tops }) =>
-        tops.some(([index, top]) => Math.abs(top - (places.get(index) ?? Infinity)) > 1),
-      );
+      const off = ({ tops }) =>
+        Math.max(0, ...tops.map(([index, top]) => Math.abs(top - (places.get(index) ?? Infinity))));
+      const moved = frames.filter((frame) => off(frame) > 1);
       assert.equal(
         moved.length,
         0,
-        `${theme}: a row shows away from its place in ${moved.length} frames, from ${moved[0]?.at} ms`,
+        `${theme}: a row shows away from its place in ${moved.length} frames, by ${Math.max(0, ...moved.map(off)).toFixed(2)} px at most, from ${moved[0]?.at} ms`,
       );
     },
   ],
@@ -317,13 +337,14 @@ export const openingChecks = (theme, messages) => [
         `${theme}: "Jump to latest" shows at the end in ${jump.length} frames, from ${jump[0]?.at} ms`,
       );
       const shown = after.filter((frame) => frame.end !== null);
-      const rest = shown.at(-1)?.end;
-      assert.ok(rest !== undefined, `${theme}: the conversation never showed`);
-      const off = shown.filter((frame) => Math.abs(frame.end - rest) > 1);
+      const last = shown.at(-1)?.end;
+      assert.ok(last !== undefined, `${theme}: the conversation never showed`);
+      const rest = belongs(theme, last.place, last.off);
+      const off = shown.filter((frame) => Math.abs(frame.end.place - rest) > 1);
       assert.equal(
         off.length,
         0,
-        `${theme}: the newest row shows away from its place in ${off.length} frames, by ${Math.round((off[0]?.end ?? rest) - rest)} px at ${off[0]?.at} ms`,
+        `${theme}: the newest row shows away from its place in ${off.length} frames, by ${Math.round((off[0]?.end.place ?? rest) - rest)} px at ${off[0]?.at} ms`,
       );
       assert.equal(
         await page.evaluate(() => globalThis.__mainArea.asked()),
