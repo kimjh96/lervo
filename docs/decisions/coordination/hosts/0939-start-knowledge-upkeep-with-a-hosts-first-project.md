@@ -9,11 +9,11 @@ Related: [ADR-0935](../../knowledge/store/move/0935-keep-a-projects-knowledge-in
 
 ## Context
 
-Background knowledge upkeep needs three things on a host: a continuity policy, a delegation in the project, and the host resident service. ADR-0469 adopts a policy from the first delegation someone reviewed, and "a host without a reviewed delegation adopts nothing". That rule was written for hosts that already had one. A person who installs Lervo for the first time has no delegation, never sees that word, and so gets no policy, no seeded delegation, and no service. `lervo init` returned no result for such a host and printed nothing.
+Background knowledge upkeep needs three things on a host: a continuity policy, a delegation in the project, and the host resident service. ADR-0469 adopts a policy from the first delegation someone reviewed, and "a host without a reviewed delegation adopts nothing". That rule was written for hosts that already had one. A first-time user has no delegation, never sees that word, and so gets no policy, no seeded delegation, and no service. `lervo init` returned no result for such a host and printed nothing.
 
 On 2026-12-24, a project started on CLI 0.105.15 in an isolated home had no upkeep. ADR-0935 gives that project its store, and its last consequence names this gap.
 
-The owner's rule on this is that background knowledge maintenance, including for new projects, runs automatically on the Mac in standalone mode.
+The owner's rule is that background knowledge maintenance, including for new projects, runs automatically on the Mac in standalone mode.
 
 Revoking the policy was also a weak way back. It stopped renewal and seeding, but the resident went on serving a project until its delegation expired, up to 30 days later.
 
@@ -57,7 +57,7 @@ ADR-0709 says that a new project starts with no agents. It removed a developer t
 
 ## Rejected alternatives
 
-- **Print the install command.** It derives the policy from a reviewed delegation, which is what a new host lacks. It would also ask every new user for a step with no decision in it.
+- **Print the install command.** It derives the policy from a reviewed delegation, which a new host lacks. It would also ask every new user for a step with no decision in it.
 - **Seed without a policy.** Nothing would then hold the limits, and nothing would be there to revoke.
 - **Let the revoked policy's delegations run out.** The undo of an automatic effect must stop that effect.
 
