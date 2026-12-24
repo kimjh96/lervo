@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0860](0860-hold-a-shell-statement-lervo-does-not-model-as-a-possible-write-for-the-rules-for-editing.md) (a possible write no longer holds a call, and its second stage), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action)
-Amended by: [ADR-0908](0908-check-a-file-against-the-rules-held-when-it-was-written.md) (a file is checked against the rules held when it was written, and an emptied context brings the turn's rules back)
+Amended by: [ADR-0908](0908-check-a-file-against-the-rules-held-when-it-was-written.md) (a file is checked against the rules held when it was written, and an emptied context brings the turn's rules back), [ADR-0936](0936-look-at-the-checkout-a-commit-runs-in.md) (a commit is looked at in the checkout it runs in)
 Related: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [ADR-0853](../0853-record-what-each-rule-delivery-carried-and-for-which-call.md), [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md), [ADR-0823](../0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md)
 
 ## Context
@@ -100,7 +100,7 @@ From schema 31 every emptied context has a `session_start` record, so the second
 - A commit that lacks both its own rules and rules for its files is held more than once.
 - Not seen: ignored files, and a write that lands after the look and before the commit's own run. A deletion is seen only at a commit or once committed.
 - Not seen either: a commit whose committer date is set before the first unproven write, because the log is read by that date, and a commit `HEAD` never was at, such as one made with `git commit-tree` and put on another branch with `git update-ref`. No record names their files.
-- Lervo looks at the session's own checkout. `git -C <another checkout> commit` is held for the commit's rules, but the files it takes there are not looked at, and no record says so.
+- Lervo looked only at the session's own checkout. [ADR-0936](0936-look-at-the-checkout-a-commit-runs-in.md) looks at another checkout of the project when a commit runs there.
 - A file another process wrote in the same checkout counts as the session's. Parallel hooks of one session can lose `unprovenWrites`; the commit still looks.
 - A read that writes through its own expression (`awk '{print > "f"}'`, `find -delete`) sets no unproven write. The commit sees its files.
 - A rule counted held at `Stop` may have arrived after the write. The record cannot tell for a file written through the shell.

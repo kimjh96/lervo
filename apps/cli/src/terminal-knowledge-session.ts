@@ -2,7 +2,7 @@
 // session"): host-private state beside the session epochs, keyed by the session's digest, emptied
 // when the provider's context no longer holds it, and pruned so a long-lived host never grows it.
 import { lstat, mkdir, readdir, readFile, rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 
 import { replaceFile } from "@lervo/filesystem-durability";
 import {
@@ -64,6 +64,11 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    */
   unprovenWrites?: UnprovenWrites;
   /**
+   * Set when a command that ran committed in another directory what no look could name before
+   * (ADR-0936); ended by the next call's look there, or with the turn.
+   */
+  committedElsewhere?: CommittedElsewhere;
+  /**
    * What the session held before each time its context was emptied while `unprovenWrites` was set,
    * oldest first, so a file written then is checked against it (ADR-0908); goes with that field.
    */
@@ -82,6 +87,13 @@ export interface UnprovenWrites {
   lookedAt?: string;
   /** Set when such a command also commits, so the next call looks whatever rules are awaited. */
   committed?: true;
+}
+
+export interface CommittedElsewhere {
+  /** When the first such command was about to run. */
+  since: string;
+  /** The absolute directories its commits ran in, as the command named them. */
+  directories: readonly string[];
 }
 
 export interface KnowledgeSessionBaseline {
@@ -213,6 +225,19 @@ function unprovenWritesField(value: unknown): { unprovenWrites?: UnprovenWrites 
   };
 }
 
+function committedElsewhereField(value: unknown): { committedElsewhere?: CommittedElsewhere } {
+  const committed = value as Partial<CommittedElsewhere> | null | undefined;
+  if (typeof committed !== "object" || committed === null || !isTime(committed.since)) return {};
+  if (!Array.isArray(committed.directories)) return {};
+  const directories = committed.directories.filter(
+    (directory: unknown): directory is string =>
+      typeof directory === "string" && isAbsolute(directory),
+  );
+  return directories.length === 0
+    ? {}
+    : { committedElsewhere: { since: committed.since, directories } };
+}
+
 function heldBeforeField(value: unknown): { heldBefore?: HeldRules[] } {
   if (!Array.isArray(value)) return {};
   const held = value.flatMap((entry: Partial<HeldRules> | null): HeldRules[] =>
@@ -234,6 +259,7 @@ function enforcementFields(
   | "heldBefore"
   | "replayFailureTold"
   | "unprovenWrites"
+  | "committedElsewhere"
   | "writtenPaths"
   | "writtenRulesDue"
 > {
@@ -263,6 +289,7 @@ function enforcementFields(
       ? { replayFailureTold: parsed.replayFailureTold }
       : {}),
     ...unprovenWritesField(parsed.unprovenWrites),
+    ...committedElsewhereField(parsed.committedElsewhere),
     ...heldBeforeField(parsed.heldBefore),
     ...(parsed.writtenRulesDue === true ? { writtenRulesDue: true as const } : {}),
     ...(writtenPaths.length > 0 ? { writtenPaths } : {}),
