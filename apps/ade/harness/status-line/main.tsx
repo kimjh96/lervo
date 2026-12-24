@@ -94,7 +94,7 @@ Element.prototype.animate = function (this: Element, ...args: Parameters<Element
   return run;
 };
 
-/** Moves the line's clock to `now` and tells the components of each move that ended in time. */
+/** Moves the motions to `now` and tells the components of each move that ended in time. */
 function step(now: number) {
   tick(now);
   for (const each of heard.splice(0)) {
@@ -112,6 +112,18 @@ async function settle() {
       channel.port1.onmessage = () => done();
       channel.port2.postMessage(null);
     });
+}
+
+/**
+ * Moves the line's clock to `now`, once the page did what the timers up to `now` queued. A timer
+ * only queues React's render, and a loaded runner starts the driver's next call before that render
+ * comes: the dot then stopped or started its breath after the clock had moved instead of before,
+ * so the breath stood 16 ms along from there to the end of the scene (pli_faf07358).
+ */
+async function advance(now: number) {
+  await settle();
+  step(now);
+  await settle();
 }
 
 /**
@@ -172,10 +184,7 @@ async function sendMotionEvents() {
  * page runs its queued tasks after each part.
  */
 async function frame(name: string, steps: readonly number[], now: number, moved: boolean) {
-  if (moved) {
-    step(now);
-    await settle();
-  }
+  if (moved) await advance(now);
   for (const index of steps) {
     show(name, index);
     await settle();
@@ -357,6 +366,6 @@ function read() {
   late(frames: number) {
     lateFrames = frames;
   },
-  tick: step,
+  tick: advance,
   frame,
 };
