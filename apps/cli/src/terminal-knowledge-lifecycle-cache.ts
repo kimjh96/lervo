@@ -31,6 +31,12 @@ export interface TerminalKnowledgeLifecycleCacheEntry {
   advisories: LifecycleIssue[];
 }
 
+/** A recorded entry as a report shows it: what it found, when, and whether it is this revision's. */
+export interface RecordedKnowledgeLifecycle extends TerminalKnowledgeLifecycleCacheEntry {
+  recordedAt: Date;
+  current: boolean;
+}
+
 const CACHE_PATH = ".lervo/state/terminal-integration/knowledge-lifecycle-cache.json";
 const MAXIMUM_CACHE_BYTES = 64 * 1024;
 const MAXIMUM_PROJECTION_COORDINATE_BYTES = 512 * 1024;
@@ -143,45 +149,78 @@ export async function readTerminalKnowledgeLifecycleCache(input: {
   return (await readTerminalKnowledgeLifecycleCacheEntry(input))?.issues ?? null;
 }
 
-/**
- * The entry for this revision and knowledge projection. The fresh inspection passes the
- * supplemental sources it read and gets an entry only for exactly those. A cached reader, such as
- * the health projection, passes `as_recorded`: those sources include the execution events, which
- * change with every hook and cost a full traversal to read, so it takes the entry the last fresh
- * inspection wrote for this revision, whatever sources that one read (pli_cbab9134).
- */
-export async function readTerminalKnowledgeLifecycleCacheEntry(input: {
-  root: string;
-  repositoryRevision: string;
-  supplementalSources: RepositorySupplementalSource[] | "as_recorded";
-}): Promise<TerminalKnowledgeLifecycleCacheEntry | null> {
+/** Coordinates that cannot be read match no entry, so a reader treats them as a miss. */
+async function readableCoordinates(input: Parameters<typeof cacheCoordinates>[0]) {
+  return cacheCoordinates(input).catch(() => null);
+}
+
+/** The stored entry and when it was written, or null when there is none that can be read. */
+async function readStoredCache(
+  root: string,
+): Promise<{ cache: TerminalKnowledgeLifecycleCache; recordedAt: Date } | null> {
   try {
-    const target = resolve(input.root, CACHE_PATH);
+    const target = resolve(root, CACHE_PATH);
     const stats = await lstat(target);
     if (!stats.isFile() || stats.isSymbolicLink() || stats.size > MAXIMUM_CACHE_BYTES) return null;
     const cache = validateCache(JSON.parse(await readFile(target, "utf8")));
-    if (cache === null) return null;
-    const expected = await cacheCoordinates({
-      ...input,
-      supplementalSources:
-        input.supplementalSources === "as_recorded" ? [] : input.supplementalSources,
-    });
-    if (expected === null) return null;
-    const sourcesMatch =
-      input.supplementalSources === "as_recorded" ||
-      cache.supplementalSourcesDigest === expected.supplementalSourcesDigest;
-    if (
-      cache.cliVersion !== expected.cliVersion ||
-      cache.repositoryRevision !== expected.repositoryRevision ||
-      !sourcesMatch ||
-      cache.knowledgeProjectionDigest !== expected.knowledgeProjectionDigest
-    ) {
-      return null;
-    }
-    return { issues: cache.issues, advisories: cache.advisories ?? [] };
+    return cache === null ? null : { cache, recordedAt: stats.mtime };
   } catch {
     return null;
   }
+}
+
+/** The entry for exactly this revision, knowledge projection, CLI version, and these sources. */
+export async function readTerminalKnowledgeLifecycleCacheEntry(input: {
+  root: string;
+  repositoryRevision: string;
+  supplementalSources: RepositorySupplementalSource[];
+}): Promise<TerminalKnowledgeLifecycleCacheEntry | null> {
+  const stored = await readStoredCache(input.root);
+  if (stored === null) return null;
+  const expected = await readableCoordinates(input);
+  if (
+    expected === null ||
+    stored.cache.supplementalSourcesDigest !== expected.supplementalSourcesDigest ||
+    !sameRepositoryState(stored.cache, expected)
+  )
+    return null;
+  return { issues: stored.cache.issues, advisories: stored.cache.advisories ?? [] };
+}
+
+function sameRepositoryState(
+  cache: TerminalKnowledgeLifecycleCache,
+  expected: Pick<
+    TerminalKnowledgeLifecycleCache,
+    "cliVersion" | "repositoryRevision" | "knowledgeProjectionDigest"
+  >,
+): boolean {
+  return (
+    cache.cliVersion === expected.cliVersion &&
+    cache.repositoryRevision === expected.repositoryRevision &&
+    cache.knowledgeProjectionDigest === expected.knowledgeProjectionDigest
+  );
+}
+
+/**
+ * The last entry a complete inspection recorded in this checkout, for a reader that only reports
+ * (ADR-0923). `current` tells whether it describes this revision, knowledge projection, and CLI
+ * version; an entry that does not is still returned, with when it was recorded. The execution
+ * events it read are never compared: they change with every hook and cost a full traversal to read
+ * (ADR-0776).
+ */
+export async function readRecordedKnowledgeLifecycle(input: {
+  root: string;
+  repositoryRevision: string;
+}): Promise<RecordedKnowledgeLifecycle | null> {
+  const stored = await readStoredCache(input.root);
+  if (stored === null) return null;
+  const expected = await readableCoordinates({ ...input, supplementalSources: [] });
+  return {
+    issues: stored.cache.issues,
+    advisories: stored.cache.advisories ?? [],
+    recordedAt: stored.recordedAt,
+    current: expected !== null && sameRepositoryState(stored.cache, expected),
+  };
 }
 
 export async function writeTerminalKnowledgeLifecycleCache(input: {

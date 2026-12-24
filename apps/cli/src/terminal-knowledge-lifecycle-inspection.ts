@@ -23,8 +23,10 @@ import { captureTerminalRepositorySnapshot } from "./terminal-repository-snapsho
 
 import type { TerminalLifecycleInspection } from "./terminal-hook-contract.js";
 import {
+  readRecordedKnowledgeLifecycle,
   readTerminalKnowledgeLifecycleCacheEntry,
   writeTerminalKnowledgeLifecycleCache,
+  type RecordedKnowledgeLifecycle,
   type TerminalKnowledgeLifecycleCacheEntry,
 } from "./terminal-knowledge-lifecycle-cache.js";
 
@@ -274,22 +276,39 @@ interface TerminalRepositoryKnowledgeInput {
 }
 
 /**
- * The entry the last complete inspection recorded for this revision and knowledge projection,
- * whatever execution events it read, or null when there is none (ADR-0776). Matching the recorded
- * execution events exactly costs a verified traversal of the whole event log, and every hook
- * appends to it, so operating attention reads this before it inspects anything.
+ * The last lifecycle a complete inspection recorded, for operating attention (ADR-0923): the
+ * checkout's own entry when it describes this revision, otherwise the newer of the checkout's and
+ * the repository's. The resident keeps only the repository's entry fresh, and a linked worktree
+ * has no resident. Null only when neither was ever recorded.
  */
 export async function readRecordedTerminalRepositoryKnowledge(
-  input: Omit<TerminalRepositoryKnowledgeInput, "supplementalSources">,
-): Promise<TerminalKnowledgeLifecycleCacheEntry | null> {
+  input: Omit<TerminalRepositoryKnowledgeInput, "supplementalSources"> & {
+    /** The registered repository; the checkout itself unless the checkout is a linked worktree. */
+    repositoryRoot: string;
+  },
+): Promise<RecordedKnowledgeLifecycle | null> {
   await (input.materialization ?? terminalHookKnowledgeMaterializationSettlement(input.root)).run(
     () => assertNoKnowledgeMaterializationTransaction({ repositoryRoot: input.root }),
   );
-  return readTerminalKnowledgeLifecycleCacheEntry({
-    root: input.root,
-    repositoryRevision: input.repositoryRevision,
-    supplementalSources: "as_recorded",
-  });
+  const { root, repositoryRoot, repositoryRevision } = input;
+  const own = await readRecordedKnowledgeLifecycle({ root, repositoryRevision });
+  if (own?.current === true || repositoryRoot === root) return own;
+  const shared = await readRecordedKnowledgeLifecycle({ root: repositoryRoot, repositoryRevision });
+  if (own === null || shared === null) return own ?? shared;
+  return shared.current || shared.recordedAt > own.recordedAt ? shared : own;
+}
+
+/**
+ * Records the lifecycle of the repository's present bytes for the readers above. The resident runs
+ * it away from every command. It reads no execution events, as the resident's own currency
+ * inspection does not, because collecting them walks the whole event log; a gate that needs them
+ * still inspects for itself.
+ */
+export async function recordRepositoryKnowledgeLifecycle(
+  root: string,
+  repositoryRevision: string,
+): Promise<void> {
+  await inspectTerminalRepositoryKnowledge({ root, repositoryRevision, supplementalSources: [] });
 }
 
 /** Lifecycle gates only; drift advisories never block a turn, declaration, or checkpoint. */

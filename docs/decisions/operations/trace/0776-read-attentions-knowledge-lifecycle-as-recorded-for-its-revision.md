@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-08
+Amended by: [ADR-0923](0923-show-the-last-recorded-knowledge-lifecycle-and-record-it-in-the-background.md) (without an entry for its revision, attention shows the last recorded one and the resident records it again)
 Amends: [ADR-0356](0356-reuse-exact-terminal-knowledge-lifecycle-inspections.md) (who may reuse an entry without an exact source match)
 Related: [ADR-0361](../../execution/applications/0361-project-operating-attention-without-new-authority.md), [ADR-0554](../../execution/verification/0554-bound-what-a-reader-retains-never-history-length.md), `pli_1f913751`, `pli_c3d43d7c`, `pli_cbab9134`
 
