@@ -10,8 +10,9 @@ import { canonicalJson, sha256 } from "@lervo/repository-knowledge";
 
 import { CONVERGENCE_DELEGATION_PATH } from "./delegation-contract.js";
 import { loadConvergenceDelegation } from "./delegation.js";
-import { knowledgeStoreViewHead } from "./document-proposal-base.js";
+import { holdsKnowledgeSetup, knowledgeStoreViewHead } from "./document-proposal-base.js";
 import {
+  KNOWLEDGE_POLICY_PATH,
   knowledgeStoreViewBase,
   writeKnowledgeStoreViewBase,
 } from "./knowledge-store-view-base.js";
@@ -23,6 +24,19 @@ import {
   type KnowledgeStoreViewRegistration,
 } from "./knowledge-store-view-location.js";
 import { recordVerificationBase } from "./verification-base.js";
+
+/**
+ * No branch the view may start from holds the repository's Lervo setup, such as before the first
+ * commit of it. Upkeep reads committed files only, so there is nothing to build a view on yet.
+ */
+export class KnowledgeStoreViewSetupUncommitted extends Error {
+  readonly code = "knowledge_store_view_setup_uncommitted";
+  constructor(commit: string) {
+    super(
+      `The base branch at ${commit.slice(0, 12)} has no ${KNOWLEDGE_POLICY_PATH}, so knowledge upkeep has no setup to run with; commit the .lervo files there and the next cycle starts it.`,
+    );
+  }
+}
 
 async function register(
   location: KnowledgeStoreViewLocation,
@@ -92,6 +106,8 @@ export async function syncKnowledgeStoreView(
   const location = knowledgeStoreViewLocation(await realpath(checkoutRoot));
   const head = await knowledgeStoreViewHead(location.checkoutRoot, storage);
   if (head === null) throw new Error("The checkout has no commit to build a convergence view on.");
+  if (!(await holdsKnowledgeSetup(location.checkoutRoot, head)))
+    throw new KnowledgeStoreViewSetupUncommitted(head);
   const base = await knowledgeStoreViewBase(location.checkoutRoot, storage, head);
   const registration = await readKnowledgeStoreViewRegistration(location);
   const exists = await viewExists(location);
