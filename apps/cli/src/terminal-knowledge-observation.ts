@@ -27,6 +27,7 @@ import {
   type PendingKnowledgeObservation,
   type WaitingKnowledgeObservation,
 } from "./terminal-knowledge-pending-observations.js";
+import { endsPrompt, pairPromptContexts } from "./terminal-knowledge-prompt-contexts.js";
 import {
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
@@ -57,15 +58,14 @@ interface SettledObservation {
  * Which pending deliveries can be settled, and for each the rules the transcript shows. One made
  * for a call is settled once the transcript records that call's result, which no text given for the
  * call follows; one made for no call, once the transcript grew past it; either after a day without
- * that. One that ends a prompt's answer waits for a hook context after it, since the prompt's own
- * line is written before the answer's, and nothing from the session's next prompt on shows it
- * (ADR-0931). A rule is observed only when its text, as
+ * that. One that ends a prompt's answer is shown only by the one context paired with it, and is
+ * settled once the model answered that prompt or a later one (ADR-0931). A rule is observed only when its text, as
  * delivered, appears whole in context the model received after the delivery; a rule whose text
  * changed since cannot be matched and stays unknown.
  */
 export function settleKnowledgeObservations(input: {
   pending: readonly PendingKnowledgeObservation[];
-  /** The transcript's prompts, listed after it was read, so each context it holds has its prompt. */
+  /** The transcript's prompts, those of `pending` and any that came while it was read. */
   prompts: readonly PendingKnowledgeObservation[];
   /** Null when the transcript did not read. */
   transcript: TranscriptContexts | null;
@@ -73,25 +73,33 @@ export function settleKnowledgeObservations(input: {
   now: Date;
 }): SettledObservation[] {
   const { transcript, current } = input;
-  const contextsOf = (entry: PendingKnowledgeObservation) => {
-    const end = nextPromptOffset(entry, input.prompts);
-    return (transcript?.contexts ?? []).filter(
-      ({ at }) => at >= entry.transcriptOffset && at < end,
-    );
+  const ruleText = ({ ruleId, contentHash }: { ruleId: string; contentHash: string }) => {
+    const rule = current.rules.get(ruleId);
+    return rule?.contentHash === contentHash ? rule.text.trim() : null;
+  };
+  const paired = pairPromptContexts(input.prompts, transcript, (entry, context) =>
+    (entry.endingRules ?? []).some((rule) => {
+      const text = ruleText(rule);
+      return text !== null && context.includes(text);
+    }),
+  );
+  const contextsOf = (entry: PendingKnowledgeObservation): string[] => {
+    if (endsPrompt(entry)) return [paired.contexts.get(entry) ?? []].flat();
+    return (transcript?.contexts ?? [])
+      .filter(({ at }) => at >= entry.transcriptOffset)
+      .map(({ text }) => text);
   };
   const passed = (entry: PendingKnowledgeObservation): boolean => {
     if (transcript === null) return false;
     if (entry.toolUseId !== undefined) return transcript.answered.has(entry.toolUseId);
-    return endsPrompt(entry)
-      ? contextsOf(entry).length > 0 || transcript.end >= nextPromptOffset(entry, input.prompts)
-      : transcript.end > entry.transcriptOffset;
+    return endsPrompt(entry) ? paired.answered.has(entry) : transcript.end > entry.transcriptOffset;
   };
   return input.pending
     .filter((entry) => passed(entry) || waitedOut(entry.deliveredAt, input.now))
     .map((entry) => {
       const contexts = contextsOf(entry);
       const shown = (text: string | null) =>
-        text !== null && contexts.some((context) => context.text.includes(text));
+        text !== null && contexts.some((context) => context.includes(text));
       const settled: SettledObservation = {
         pending: entry,
         observed: [],
@@ -101,11 +109,8 @@ export function settleKnowledgeObservations(input: {
       };
       // A rule both loaded and in the ending is recorded once, observed when either was shown.
       const rules = new Map<string, boolean>();
-      for (const { ruleId, contentHash } of [...entry.rules, ...(entry.endingRules ?? [])]) {
-        const rule = current.rules.get(ruleId);
-        const text = rule?.contentHash === contentHash ? rule.text.trim() : null;
-        rules.set(ruleId, rules.get(ruleId) === true || shown(text));
-      }
+      for (const rule of [...entry.rules, ...(entry.endingRules ?? [])])
+        rules.set(rule.ruleId, rules.get(rule.ruleId) === true || shown(ruleText(rule)));
       for (const [ruleId, found] of rules)
         (found ? settled.observed : settled.unknown).push(ruleId);
       // A memory entry is observed when what was delivered, its subject line or its text, appears.
@@ -123,27 +128,6 @@ export function settleKnowledgeObservations(input: {
     });
 }
 
-/** Whether a delivery is a prompt's ending: one made for no call that carries the ending's rules. */
-const endsPrompt = (entry: PendingKnowledgeObservation): boolean =>
-  entry.endingRules !== undefined && entry.toolUseId === undefined;
-
-/**
- * Where the prompt after a prompt's ending begins, which ends what can show that ending. Any other
- * delivery has no such end, nor has the last prompt.
- */
-function nextPromptOffset(
-  entry: PendingKnowledgeObservation,
-  prompts: readonly PendingKnowledgeObservation[],
-): number {
-  if (!endsPrompt(entry)) return Number.POSITIVE_INFINITY;
-  const madeAt = Date.parse(entry.deliveredAt);
-  return Math.min(
-    ...prompts
-      .filter((prompt) => endsPrompt(prompt) && Date.parse(prompt.deliveredAt) > madeAt)
-      .map(({ transcriptOffset }) => transcriptOffset),
-  );
-}
-
 const waitedOut = (deliveredAt: string | number, now: Date): boolean =>
   now.getTime() - new Date(deliveredAt).getTime() >= MAXIMUM_OBSERVATION_WAIT_MS;
 
@@ -151,8 +135,9 @@ const transcriptKey = (entry: WaitingKnowledgeObservation): string =>
   [entry.provider, entry.providerSessionId, entry.transcriptPath].join("\0");
 
 /**
- * The prompts that wait on the transcript `waiting` shares. A prompt's hook leaves its file before
- * it answers, so a list read after the transcript names the prompt of every context in it.
+ * The prompts of the transcript `waiting` shares: those in it, and those that wait now. A prompt's
+ * hook leaves its file before it answers, so with a list read after the transcript, every context
+ * in it has its prompt here.
  */
 async function promptsOf(
   evidenceRoot: string,
@@ -160,9 +145,11 @@ async function promptsOf(
 ): Promise<PendingKnowledgeObservation[]> {
   if (!waiting.some(({ pending }) => endsPrompt(pending))) return [];
   const key = transcriptKey(waiting[0]!);
-  return (await listPendingKnowledgeObservations(evidenceRoot)).waiting
-    .filter((entry) => transcriptKey(entry) === key && endsPrompt(entry.pending))
-    .map(({ pending }) => pending);
+  const known = new Set(waiting.map(({ name }) => name));
+  const came = (await listPendingKnowledgeObservations(evidenceRoot)).waiting.filter(
+    (entry) => transcriptKey(entry) === key && !known.has(entry.name),
+  );
+  return [...waiting, ...came].map(({ pending }) => pending).filter(endsPrompt);
 }
 
 /** The waiting deliveries of each session's transcript, which one read settles together. */
@@ -190,7 +177,8 @@ async function observeTranscript(
   now: Date,
 ): Promise<void> {
   const { provider, providerSessionId, transcriptPath } = waiting[0]!;
-  const { modelContexts, answeredCalls } = knowledgeReading(provider) ?? {};
+  const reading = knowledgeReading(provider);
+  const modelContexts = reading?.modelContexts;
   let failure: { error: unknown } | null = null;
   const transcript =
     modelContexts === undefined
@@ -198,7 +186,7 @@ async function observeTranscript(
       : await readTranscriptContexts(
           transcriptPath,
           Math.min(...waiting.map(({ pending }) => pending.transcriptOffset)),
-          { modelContexts, ...(answeredCalls === undefined ? {} : { answeredCalls }) },
+          { ...reading, modelContexts },
         ).catch((error: unknown) => {
           failure = { error };
           return null;

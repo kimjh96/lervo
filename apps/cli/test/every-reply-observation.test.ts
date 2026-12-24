@@ -22,6 +22,8 @@ import { recordPromptRuleForms } from "../src/terminal-prompt-rule-forms.js";
 import {
   contextRecord,
   otherRecord,
+  promptContextRecord,
+  replyRecord,
   resultRecord,
   shownCall,
   transcript,
@@ -86,6 +88,9 @@ const prompt = async (root: string, transcriptPath: string, session = {}): Promi
       ...session,
     })
   ).hookSpecificOutput!.additionalContext!;
+/** A prompt whose hook gave `context`, and the model's reply to it. */
+const shownPrompt = (context: string) =>
+  `${otherRecord}${promptContextRecord(context)}${replyRecord}`;
 const waiting = async (root: string) =>
   (await listPendingKnowledgeObservations(root)).waiting.map(({ pending }) => pending);
 const observed = async (root: string) =>
@@ -105,13 +110,13 @@ const endingDigest = async (root: string) =>
     )
     .at(-1)!.turnDigest;
 
-it("observes the rules that end a prompt, once the transcript shows a context after it", async () => {
+it("observes the rules that end a prompt, once the model has answered it", async () => {
   const root = await checkout([ruleId]);
   const path = await transcript();
   await sessionStart(root, "startup");
   const first = await prompt(root, path);
   expect(first).toContain(EVERY_REPLY_RULES_HEADING);
-  await appendFile(path, `${otherRecord}${contextRecord(first)}`);
+  await appendFile(path, shownPrompt(first));
   await observeTerminalKnowledgeDeliveries(root);
   const before = (await observed(root)).length;
 
@@ -126,15 +131,44 @@ it("observes the rules that end a prompt, once the transcript shows a context af
       endingRules: [{ ruleId, contentHash: expect.any(String) }],
     }),
   ]);
-  // The provider writes the prompt's own line first; an observer that runs then settles nothing.
+  // The provider writes the prompt's own line first, then the context, then the reply.
   await appendFile(path, otherRecord);
   expect(await observeTerminalKnowledgeDeliveries(root)).toBe(0);
-  await appendFile(path, contextRecord(second));
+  await appendFile(path, promptContextRecord(second));
+  expect(await observeTerminalKnowledgeDeliveries(root)).toBe(0);
+  await appendFile(path, replyRecord);
   expect(await observeTerminalKnowledgeDeliveries(root)).toBe(1);
   expect((await observed(root)).slice(before)).toEqual([
     { turnDigest: digest, observedRuleIds: [ruleId], unknownRuleIds: [] },
   ]);
   expect(await waiting(root)).toEqual([]);
+});
+
+it("observes each of the prompts queued while a tool ran, whose contexts came together", async () => {
+  const root = await checkout([ruleId]);
+  const path = await transcript();
+  await sessionStart(root, "startup");
+  await appendFile(path, shownPrompt(await prompt(root, path)));
+  await observeTerminalKnowledgeDeliveries(root);
+
+  // Every hook answers before any context is written, and the first one saw a shorter transcript.
+  const texts: string[] = [];
+  const digests: unknown[] = [];
+  for (let queued = 0; queued < 4; queued += 1) {
+    texts.push(await prompt(root, path));
+    digests.push(await endingDigest(root));
+    if (queued === 0) await appendFile(path, otherRecord);
+  }
+  // An observer that reads between two of the contexts settles none of them.
+  await appendFile(path, texts.slice(0, 2).map(promptContextRecord).join(""));
+  expect(await observeTerminalKnowledgeDeliveries(root)).toBe(0);
+  await appendFile(path, `${texts.slice(2).map(promptContextRecord).join("")}${replyRecord}`);
+  expect(await observeTerminalKnowledgeDeliveries(root)).toBe(4);
+  const found = await observed(root);
+  for (const digest of digests)
+    expect(found.filter(({ turnDigest }) => turnDigest === digest)).toEqual([
+      { turnDigest: digest, observedRuleIds: [ruleId], unknownRuleIds: [] },
+    ]);
 });
 
 it("records a prompt's rule the context cut off as unknown, and sends nothing again for it", async () => {
@@ -144,10 +178,15 @@ it("records a prompt's rule the context cut off as unknown, and sends nothing ag
   const held = (await readTerminalKnowledgeSession(root, "claude", "session-1")).delivered;
   expect(held).toHaveProperty(ruleId);
   const text = await prompt(root, path);
-  await appendFile(path, `${otherRecord}${contextRecord(text.slice(0, -10))}`);
+  const cut = await endingDigest(root);
+  await appendFile(path, shownPrompt(text.slice(0, -10)));
+  await observeTerminalKnowledgeDeliveries(root);
+  // Nothing pairs with it, so it waits until a later prompt was answered.
+  expect((await waiting(root)).map(({ turnDigest }) => turnDigest)).toContain(cut);
+  await appendFile(path, shownPrompt(await prompt(root, path)));
   await observeTerminalKnowledgeDeliveries(root);
   expect(await observed(root)).toContainEqual({
-    turnDigest: await endingDigest(root),
+    turnDigest: cut,
     observedRuleIds: [],
     unknownRuleIds: [ruleId],
   });
@@ -161,13 +200,14 @@ it("takes nothing of the next prompt's context for a prompt whose own never came
   await sessionStart(root, "startup");
   await prompt(root, path);
   const lost = await endingDigest(root);
-  await appendFile(path, `${otherRecord}${otherRecord}`);
+  // The model answered it with another program's context alone.
+  await appendFile(path, shownPrompt("Another program's words."));
   await observeTerminalKnowledgeDeliveries(root);
   expect((await waiting(root)).map(({ turnDigest }) => turnDigest)).toContain(lost);
 
   const next = await prompt(root, path);
   const digest = await endingDigest(root);
-  await appendFile(path, `${otherRecord}${contextRecord(next)}`);
+  await appendFile(path, shownPrompt(next));
   await observeTerminalKnowledgeDeliveries(root);
   const found = await observed(root);
   expect(found).toContainEqual({ turnDigest: lost, observedRuleIds: [], unknownRuleIds: [ruleId] });
@@ -179,34 +219,41 @@ it("takes nothing of the next prompt's context for a prompt whose own never came
   expect(await waiting(root)).toEqual([]);
 });
 
-it("reads the prompts after the transcript, so one that came meanwhile ends the last", async () => {
+it("reads the prompts after the transcript, so one that came meanwhile keeps its context", async () => {
   const root = await checkout([ruleId]);
   const path = await transcript();
   await sessionStart(root, "startup");
   await prompt(root, path);
   const lost = await endingDigest(root);
-  await appendFile(path, otherRecord);
+  await appendFile(path, `${otherRecord}${replyRecord}`);
   // The next prompt's hook answers between the observer's list and its read of the transcript.
   duringRead.next = async () => {
-    await appendFile(path, `${otherRecord}${contextRecord(await prompt(root, path))}`);
+    await appendFile(path, shownPrompt(await prompt(root, path)));
   };
   await observeTerminalKnowledgeDeliveries(root);
   expect(duringRead.next).toBeNull();
   expect((await observed(root)).filter(({ turnDigest }) => turnDigest === lost)).toEqual([
     { turnDigest: lost, observedRuleIds: [], unknownRuleIds: [ruleId] },
   ]);
-  // The one that came meanwhile waits for the next run.
+  // The one that came meanwhile waits for the next run, which finds its context.
+  const came = await endingDigest(root);
   expect(await waiting(root)).toHaveLength(1);
+  await observeTerminalKnowledgeDeliveries(root);
+  expect(await observed(root)).toContainEqual({
+    turnDigest: came,
+    observedRuleIds: [ruleId],
+    unknownRuleIds: [],
+  });
 });
 
-it("ends a prompt's context at no other session's prompt", async () => {
+it("gives a prompt's context to no other session's prompt", async () => {
   const root = await checkout([ruleId]);
   const path = await transcript();
   await sessionStart(root, "startup");
   await appendFile(path, otherRecord);
   const text = await prompt(root, path);
   const digest = await endingDigest(root);
-  await appendFile(path, `${otherRecord}${contextRecord(text)}`);
+  await appendFile(path, shownPrompt(text));
   // Another session's later prompt, whose own transcript is shorter.
   await prompt(root, await transcript(), { session_id: "session-2" });
   await observeTerminalKnowledgeDeliveries(root);
@@ -294,7 +341,10 @@ it("observes the rules a session start carried", async () => {
   const root = await checkout([ruleId]);
   const path = await transcript();
   const start = await sessionStart(root, "startup", { transcript_path: path });
-  await appendFile(path, contextRecord(start.hookSpecificOutput!.additionalContext!));
+  await appendFile(
+    path,
+    contextRecord(start.hookSpecificOutput!.additionalContext!, "SessionStart"),
+  );
   await observeTerminalKnowledgeDeliveries(root);
   const found = (await observed(root)).flatMap(({ observedRuleIds }) => observedRuleIds);
   expect(found).toEqual([ruleId]);
@@ -314,7 +364,7 @@ it("leaves the rule usage counts as they were when an ending is observed", async
   };
   const before = await usage();
   expect(before.byRule).toHaveProperty(ruleId);
-  await appendFile(path, `${otherRecord}${contextRecord(await prompt(root, path))}`);
+  await appendFile(path, shownPrompt(await prompt(root, path)));
   expect(await observeTerminalKnowledgeDeliveries(root)).toBeGreaterThan(0);
   expect(await usage()).toEqual(before);
 });

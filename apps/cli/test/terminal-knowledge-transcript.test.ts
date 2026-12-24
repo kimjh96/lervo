@@ -15,6 +15,8 @@ const marked = (mark: string) => (lines: readonly string[]) =>
 const reading = { modelContexts: marked("+"), answeredCalls: marked("=") };
 const read = (path: string, start = 0) => readTranscriptContexts(path, start, reading);
 const answered = new Set<string>();
+/** What a transcript with no call answered, no prompt's context, and no reply shows. */
+const none = { answered, promptContexts: [], repliedAt: null };
 const file = async (content: string) => {
   const path = resolve(await mkdtemp(resolve(tmpdir(), "lervo-transcript-")), "session.jsonl");
   await writeFile(path, content);
@@ -25,7 +27,7 @@ it("gives each context the byte its line starts at, from the start on", async ()
   // Bytes, not characters: the first line's text is longer in UTF-8.
   const path = await file("+규칙\nother\n+b\n");
   expect(await read(path)).toEqual({
-    answered,
+    ...none,
     end: 17,
     contexts: [
       { at: 0, text: "규칙" },
@@ -33,16 +35,16 @@ it("gives each context the byte its line starts at, from the start on", async ()
     ],
   });
   expect(await read(path, 8)).toMatchObject({ contexts: [{ at: 14, text: "b" }] });
-  expect(await read(path, 17)).toEqual({ answered, end: 17, contexts: [] });
+  expect(await read(path, 17)).toEqual({ ...none, end: 17, contexts: [] });
   // A transcript replaced by a shorter one holds nothing after the start.
-  expect(await read(path, 99)).toEqual({ answered, end: 99, contexts: [] });
+  expect(await read(path, 99)).toEqual({ ...none, end: 99, contexts: [] });
 });
 
 it("leaves a line still being written to the next read", async () => {
   const path = await file("+a\n+hal");
-  expect(await read(path)).toEqual({ answered, end: 3, contexts: [{ at: 0, text: "a" }] });
+  expect(await read(path)).toEqual({ ...none, end: 3, contexts: [{ at: 0, text: "a" }] });
   await appendFile(path, "f\n");
-  expect(await read(path, 3)).toEqual({ answered, end: 9, contexts: [{ at: 3, text: "half" }] });
+  expect(await read(path, 3)).toEqual({ ...none, end: 9, contexts: [{ at: 3, text: "half" }] });
 });
 
 it("reads on past 16 MiB, through a line that crosses the bound", async () => {
@@ -53,6 +55,7 @@ it("reads on past 16 MiB, through a line that crosses the bound", async () => {
   const path = await file(`=one\n${filler}${crossing}+last\n=two\n`);
   const at = Buffer.byteLength(`=one\n${filler}`);
   expect(await read(path)).toEqual({
+    ...none,
     answered: new Set(["one", "two"]),
     end: at + Buffer.byteLength(crossing) + 11,
     contexts: [
@@ -77,4 +80,31 @@ it("answers no call for a provider whose reading names none", async () => {
   const path = await file("=one\n+a\n");
   const { modelContexts } = reading;
   expect(await readTranscriptContexts(path, 0, { modelContexts })).toMatchObject({ answered });
+});
+
+it("tells a prompt's contexts from the others, and where the model last replied", async () => {
+  const path = await file("+a\n?b\n!\n+c\n?d\n!\nother\n");
+  const contexts = (lines: readonly string[]) => [...marked("+")(lines), ...marked("?")(lines)];
+  const shown = (start: number) =>
+    readTranscriptContexts(path, start, {
+      modelContexts: contexts,
+      promptContexts: marked("?"),
+      modelReplied: (lines) => lines.includes("!"),
+    });
+  expect(await shown(0)).toEqual({
+    answered,
+    end: 22,
+    contexts: [
+      { at: 0, text: "a" },
+      { at: 3, text: "b" },
+      { at: 8, text: "c" },
+      { at: 11, text: "d" },
+    ],
+    promptContexts: [
+      { at: 3, text: "b" },
+      { at: 11, text: "d" },
+    ],
+    repliedAt: 14,
+  });
+  expect(await shown(16)).toMatchObject({ promptContexts: [], repliedAt: null });
 });

@@ -106,7 +106,10 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
       settleKnowledgeObservations({
         pending: [pending],
         prompts: [],
-        transcript: end === null ? null : { end, contexts, answered: new Set() },
+        transcript:
+          end === null
+            ? null
+            : { end, contexts, promptContexts: [], repliedAt: null, answered: new Set() },
         current: { rules: currentRules, memory: new Map() },
         now: new Date(now),
       });
@@ -141,7 +144,13 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
       settleKnowledgeObservations({
         pending: [pending],
         prompts: [],
-        transcript: { end: 9999, contexts: [], answered: new Set(answered) },
+        transcript: {
+          end: 9999,
+          contexts: [],
+          promptContexts: [],
+          repliedAt: null,
+          answered: new Set(answered),
+        },
         current: { rules: new Map(), memory: new Map() },
         now: new Date(now),
       });
@@ -152,111 +161,127 @@ describe("observing which delivered rules reached the model (ADR-0687)", () => {
     ]);
   });
 
-  it("settles a prompt's ending at a hook context after it, not at the prompt's line (ADR-0931)", () => {
-    const rule = { ruleId: "rule_a", contentHash: "sha256:a" };
-    const pending = {
-      turnDigest: `sha256:${"a".repeat(64)}`,
-      version: 2,
-      deliveredAt: "2026-12-22T00:00:00.000Z",
-      transcriptOffset: 10,
-      rules: [] as (typeof rule)[],
-      endingRules: [rule],
-    };
-    const settle = (contexts: { at: number; text: string }[], entry = pending, hours = 0) =>
-      settleKnowledgeObservations({
-        pending: [entry],
-        prompts: [entry],
-        transcript: { end: 9999, contexts, answered: new Set() },
-        current: {
-          rules: new Map([["rule_a", { contentHash: "sha256:a", text: "# A\n\nAlpha body.\n" }]]),
-          memory: new Map(),
-        },
-        now: new Date(Date.UTC(2026, 11, 22, hours, 1)),
-      }).map(({ observed, unknown }) => ({ observed, unknown }));
-    const whole = "Owner rule rule_a:\n# A\n\nAlpha body.";
-    // The transcript grew, but the last ending it shows is the prompt before this one's.
-    expect(settle([{ at: 9, text: whole }])).toEqual([]);
-    expect(settle([{ at: 9, text: whole }], pending, 24)).toEqual([
-      { observed: [], unknown: ["rule_a"] },
-    ]);
-    expect(settle([{ at: 10, text: whole }])).toEqual([{ observed: ["rule_a"], unknown: [] }]);
-    expect(settle([{ at: 10, text: "# A\n\nAlpha" }])).toEqual([
-      { observed: [], unknown: ["rule_a"] },
-    ]);
-    // One rule both loaded and in the ending has one outcome, observed when either text was shown.
-    const both = {
-      ...pending,
-      rules: [{ ...rule, contentHash: "sha256:old" }],
-    };
-    expect(settle([{ at: 10, text: whole }], both)).toEqual([
-      { observed: ["rule_a"], unknown: [] },
-    ]);
-    const reversed = { ...both, rules: [rule], endingRules: both.rules };
-    expect(settle([{ at: 10, text: whole }], reversed)).toEqual([
-      { observed: ["rule_a"], unknown: [] },
-    ]);
-  });
-
-  it("shows a prompt's ending only by what came before the next prompt (ADR-0931)", () => {
+  describe("a prompt's ending (ADR-0931)", () => {
     const rule = { ruleId: "rule_a", contentHash: "sha256:a" };
     const whole = "Owner rule rule_a:\n# A\n\nAlpha body.";
-    const prompt = (minute: number, transcriptOffset: number) => ({
+    const prompt = (minute: number, transcriptOffset: number): PendingKnowledgeObservation => ({
       turnDigest: `sha256:${String(minute).repeat(64)}`,
       version: 2,
       deliveredAt: `2026-12-22T00:0${minute}:00.000Z`,
       transcriptOffset,
-      rules: [] as (typeof rule)[],
+      rules: [],
       endingRules: [rule],
     });
+    /** Each settled prompt's place and whether its rule was observed. */
     const settle = (
       pending: PendingKnowledgeObservation[],
-      prompts: PendingKnowledgeObservation[],
-      end: number,
-      at: number[],
+      promptContexts: { at: number; text: string }[],
+      repliedAt: number | null,
+      { prompts = pending, now = "2026-12-22T00:09:00.000Z" } = {},
     ) =>
       settleKnowledgeObservations({
         pending,
         prompts,
-        transcript: { end, contexts: at.map((x) => ({ at: x, text: whole })), answered: new Set() },
+        transcript: {
+          end: 9999,
+          contexts: promptContexts,
+          promptContexts,
+          repliedAt,
+          answered: new Set(),
+        },
         current: {
           rules: new Map([["rule_a", { contentHash: "sha256:a", text: "# A\n\nAlpha body.\n" }]]),
           memory: new Map(),
         },
-        now: new Date("2026-12-22T00:09:00.000Z"),
-      }).map(({ pending: { transcriptOffset }, observed }) => [transcriptOffset, observed.length]);
+        now: new Date(now),
+      }).map(({ pending: { transcriptOffset }, observed, unknown }) => {
+        expect([...observed, ...unknown]).toEqual(["rule_a"]);
+        return [transcriptOffset, observed.length];
+      });
+    const at = (...places: number[]) => places.map((place) => ({ at: place, text: whole }));
     const [first, second] = [prompt(1, 10), prompt(2, 50)];
-    const two = [first, second];
-    // Each prompt has its own context.
-    expect(settle(two, two, 99, [20, 60])).toEqual([
-      [10, 1],
-      [50, 1],
-    ]);
-    // The first prompt's never came: the second one's says nothing of it.
-    expect(settle(two, two, 99, [50])).toEqual([
-      [10, 0],
-      [50, 1],
-    ]);
-    // The transcript reached the second prompt, so the first is settled without waiting a day.
-    expect(settle(two, two, 50, [])).toEqual([[10, 0]]);
-    expect(settle(two, two, 49, [])).toEqual([]);
-    // A prompt that came while the transcript was read ends the first one's too.
-    expect(settle([first], two, 99, [60])).toEqual([[10, 0]]);
-    // Two prompts at one place: nothing lies between them.
-    const same = [first, prompt(2, 10)];
-    expect(settle(same, same, 99, [20])).toEqual([
-      [10, 0],
-      [10, 1],
-    ]);
-    // A delivery that is no prompt's ending neither ends a prompt's nor is ended by one.
-    const { endingRules: _ending, ...loaded } = { ...prompt(1, 10), rules: [rule] };
-    expect(settle([loaded], two, 99, [60])).toEqual([[10, 1]]);
-    expect(
-      settle([first], [first, { ...loaded, deliveredAt: second.deliveredAt }], 99, [20]),
-    ).toEqual([[10, 1]]);
-    const call = { ...prompt(1, 10), toolUseId: "toolu_a" };
-    expect(
-      settle([first], [first, { ...call, deliveredAt: second.deliveredAt }], 99, [20]),
-    ).toEqual([[10, 1]]);
+
+    it("is settled once the model replied after its context, or after a day", () => {
+      expect(settle([first], at(10), 11)).toEqual([[10, 1]]);
+      expect(settle([first], at(10), 9)).toEqual([]);
+      expect(settle([first], at(10), null)).toEqual([]);
+      // The only context is an earlier prompt's, whatever the model wrote since.
+      expect(settle([first], at(9), 99)).toEqual([]);
+      const day = { now: "2026-12-23T00:01:00.000Z" };
+      expect(settle([first], at(9), 99, day)).toEqual([[10, 0]]);
+      expect(settle([first], at(10), null, day)).toEqual([[10, 1]]);
+      // A context without the whole rule is not its context.
+      expect(settle([first], [{ at: 10, text: "# A\n\nAlpha" }], 99)).toEqual([]);
+    });
+
+    it("takes one context, and no two prompts take the same", () => {
+      const two = [first, second];
+      expect(settle(two, at(20, 60), 70)).toEqual([
+        [10, 1],
+        [50, 1],
+      ]);
+      // The first one's never came: the second one's says nothing of it.
+      expect(settle(two, at(60), 70)).toEqual([
+        [10, 0],
+        [50, 1],
+      ]);
+      // Only the first was answered.
+      expect(settle(two, at(20), 30)).toEqual([[10, 1]]);
+      expect(settle(two, at(20, 60), 30)).toEqual([[10, 1]]);
+      // A prompt that came while the transcript was read keeps its own.
+      expect(settle([first], at(60), 70, { prompts: two })).toEqual([[10, 0]]);
+      // Another program's context, before or after, takes no prompt.
+      const other = (place: number) => ({ at: place, text: "Another program's words." });
+      expect(settle(two, [other(15), ...at(20), other(55), ...at(60), other(65)], 70)).toEqual([
+        [10, 1],
+        [50, 1],
+      ]);
+    });
+
+    it("is found for prompts queued together, whose contexts all follow the last one's place", () => {
+      const queued = [prompt(1, 10), prompt(2, 50), prompt(3, 50), prompt(4, 50)];
+      const listed = [queued[2]!, queued[0]!, queued[3]!, queued[1]!];
+      const outcome = (places: number[]) =>
+        settle(listed, at(...places), 99)
+          .map(([, count]) => count)
+          .reduce((sum, count) => sum! + count!, 0);
+      expect(outcome([60, 63, 66, 69])).toBe(4);
+      // One is missing: as many are observed as contexts came, and the last prompt has one.
+      expect(outcome([60, 63, 66])).toBe(3);
+      expect(settle([queued[3]!, queued[1]!], at(60), 99, { prompts: listed })).toEqual([
+        [50, 1],
+        [50, 0],
+      ]);
+    });
+
+    it("pairs contexts in the order of their prompts", () => {
+      const changed = {
+        ...prompt(3, 50),
+        endingRules: [{ ruleId: "rule_a", contentHash: "sha256:old" }],
+      };
+      // The last prompt's rule changed since, so the last context can only be an earlier one's.
+      expect(settle([first, second, changed], at(60, 63), 99)).toEqual([
+        [10, 1],
+        [50, 1],
+      ]);
+    });
+
+    it("has nothing to do with a delivery that is no prompt's ending", () => {
+      const { endingRules: _ending, ...loaded } = { ...prompt(2, 10), rules: [rule] };
+      const call = { ...prompt(2, 10), toolUseId: "toolu_a" };
+      expect(settle([loaded], at(60), null, { prompts: [first, second] })).toEqual([[10, 1]]);
+      for (const other of [loaded, call])
+        expect(settle([first], at(20), 30, { prompts: [first, other] })).toEqual([[10, 1]]);
+    });
+
+    it("gives a rule both loaded and in the ending one outcome, observed when either was shown", () => {
+      const old = { ...rule, contentHash: "sha256:old" };
+      expect(settle([{ ...first, rules: [old] }], at(20), 30)).toEqual([[10, 1]]);
+      const day = { now: "2026-12-23T00:01:00.000Z" };
+      expect(
+        settle([{ ...first, rules: [rule], endingRules: [rule, old] }], at(20), 30, day),
+      ).toEqual([[10, 1]]);
+    });
   });
 
   it("observes a pre-tool delivery from the session's transcript, once", async () => {
