@@ -25,7 +25,9 @@ pub struct Frame {
     /// When the frame was due, since the scroll began.
     pub at_ms: f64,
     /// How long the app's main thread left the display waiting for it: from when the frame before
-    /// was due until the thread came to this one. In time it is near 0.
+    /// was due until the thread came to this one. The display link may call a free thread up to a
+    /// refresh after the one it names, by about the same time all through a scroll, so only a rise
+    /// above the scroll's median shows a busy thread.
     pub late_ms: f64,
     /// Where the scrolled page stood, in points.
     pub top: f64,
@@ -38,7 +40,8 @@ pub struct Frame {
 }
 
 /// Tells how late the main thread comes to each frame. A display link drops the refreshes a busy
-/// thread missed and names only the newest, whose own time therefore never shows the delay.
+/// thread missed and names only the newest, whose own time therefore never shows the delay. What the
+/// link itself adds to every frame stays in: see `Frame::late_ms`.
 #[derive(Default)]
 pub(crate) struct Refreshes {
     due_before: Option<f64>,
