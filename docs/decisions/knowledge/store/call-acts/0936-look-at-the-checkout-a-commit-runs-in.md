@@ -80,7 +80,7 @@ Measured over one full UTC day after install, `lervo` and `axli` apart, with the
 
 ## Consequences
 
-- When one command writes and commits, the rules for its paths come after the commit, as ADR-0886 already says for the session's own checkout.
+- When one command writes and commits, the rules for its paths come after the commit, as ADR-0886 already says for the session's own checkout. The next call takes that look once here too; ADR-0886 counts the commands that still ran then.
 - A commit in a directory only the shell knows is taken as the session's own: `cd "$DIR"`, `git -C "$DIR"`, `pushd <dir>`, and `(cd <dir> && git commit)`. No rule for that checkout's files comes, and nothing records the miss. A pattern count of the same day's calls finds 1 of 213 in `axli` and 23 of 486 in `lervo`; those read in `lervo` were mostly temporary repositories. `cd -- <dir>` is read as a directory named `--`, so it counts one unchecked write and brings no rule for the files.
 - In an `unknown` place only rules scoped to the edit action hold the commit. A rule scoped by path alone comes with the next call, once the directory can be read.
 - In 2 of the 32 the session already held the rule, so this decision alone does not reach 0. A subagent shared its session's record of delivered rules when this was decided; ADR-0940 gives it its own.
