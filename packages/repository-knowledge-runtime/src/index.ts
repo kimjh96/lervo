@@ -448,6 +448,7 @@ export {
   type CorrectedRule,
   type RuleCorrectionRefusal,
 } from "./instruction-capture-correction.js";
+export { keepRestatedOwnerWords, restatedOwnerWords } from "./instruction-capture-rule-restated.js";
 export {
   citingRuleSources,
   forgetRuleSource,

@@ -835,6 +835,94 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
     ]);
   });
 
+  describe("an owner rule stated again while it is in force (ADR-0938)", () => {
+    const FIRST = "Never push on Fridays.";
+    const AGAIN = "As I said before, never push on Fridays.";
+    const checksOf = async (f: Awaited<ReturnType<typeof captureFixture>>, ownerTurn: string) =>
+      (await f.calls()).filter(
+        (call) =>
+          call.task === "durable_instruction_cross_check" &&
+          call.ownerTurnDigest === digest(ownerTurn),
+      );
+
+    /** Runs one cycle that stores no candidate, and gives how many turns it closed as covered. */
+    const coveredBy = async (f: Awaited<ReturnType<typeof captureFixture>>) => {
+      const before = new Set(f.events.list({ limit: 1_000 }).map(({ eventId }) => eventId));
+      expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 0 });
+      const [completed] = f
+        .eventsOf("knowledge.instruction_capture.cycle.completed")
+        .filter(({ eventId }) => !before.has(eventId));
+      return (completed!.payload as { coveredCount: number }).coveredCount;
+    };
+
+    /** A rule in force from its first words, and the owner's words that state it again planned. */
+    async function ruleInForce(crossCheck: "agree" | "disagree") {
+      const f = await captureFixture();
+      const response = {
+        schemaVersion: 1,
+        captureClass: "durable_instruction",
+        durableInstruction: canonicalRule("No Friday pushes", FIRST),
+        decision: null,
+        reasonIds: [],
+      };
+      await f.plan([
+        { ownerTurn: FIRST, crossCheck: "agree", response },
+        { ownerTurn: AGAIN, crossCheck, response },
+      ]);
+      await f.enqueue({ ownerTurn: FIRST });
+      expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 1 });
+      const [stored] = await listDurableInstructionCandidates(f.root);
+      await applyDurableInstructionCandidate({
+        repositoryRoot: f.root,
+        candidateId: stored!.candidateId,
+        now: new Date(),
+      });
+      const source = await readRuleSource(f.root, stored!.ruleId);
+      return { f, ruleId: stored!.ruleId, source: source! };
+    }
+
+    it("keeps the newest words and their time beside the first ones", async () => {
+      const { f, ruleId, source } = await ruleInForce("agree");
+      await f.enqueue({ ownerTurn: AGAIN });
+      expect(await coveredBy(f)).toBe(1);
+      expect(await checksOf(f, AGAIN)).toHaveLength(1);
+      const kept = (await readRuleSource(f.root, ruleId))!;
+      expect(kept.ownerWords).toEqual([...source.ownerWords, AGAIN]);
+      expect(kept.messages.map(({ statedAgain }) => statedAgain)).toEqual([undefined, "beside"]);
+      expect(newestSaidAt(kept.messages)! > newestSaidAt(source.messages)!).toBe(true);
+      expect(kept.sentences).toEqual(source.sentences);
+    });
+
+    it("adds nothing when the check does not agree that the words say the rule", async () => {
+      const { f, ruleId, source } = await ruleInForce("disagree");
+      await f.enqueue({ ownerTurn: AGAIN });
+      // The first disagreement asks once more, as for a new rule; the second is held.
+      expect(await f.cycle()).toMatchObject({ assessedCount: 0 });
+      expect(await coveredBy(f)).toBe(0);
+      expect(await checksOf(f, AGAIN)).toHaveLength(2);
+      expect((await readInstructionCaptureState(f.root)).held).toEqual([
+        expect.objectContaining({ kind: "cross_check_disagreement", title: "No Friday pushes" }),
+      ]);
+      expect(await readRuleSource(f.root, ruleId)).toEqual(source);
+    });
+
+    it("asks no check for words said before the ones the source holds", async () => {
+      const { f, ruleId, source } = await ruleInForce("agree");
+      await enqueueInstructionCapture({
+        repositoryRoot: f.root,
+        source: "terminal_prompt",
+        provider: "claude",
+        ownerTurn: AGAIN,
+        precedingAgentTurn: null,
+        messageId: `msg_${"6".repeat(24)}`,
+        now: new Date(Date.now() - 3_600_000),
+      });
+      expect(await coveredBy(f)).toBe(1);
+      expect(await checksOf(f, AGAIN)).toEqual([]);
+      expect(await readRuleSource(f.root, ruleId)).toEqual(source);
+    });
+  });
+
   // Monday's words, queued on Thursday by promote or a late intake, are not Thursday's words.
   it.each([
     ["when the owner sent it", true],
