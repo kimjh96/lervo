@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0729](../0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md) (where `edit` arrives, and which acts a rule about a decision governs), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action), [rule lifecycle](../../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope)
-Amended by: [ADR-0860](0860-hold-a-shell-statement-lervo-does-not-model-as-a-possible-write-for-the-rules-for-editing.md) (a shell statement Lervo does not model selects the rules for editing as a possible write)
+Amended by: [ADR-0860](0860-hold-a-shell-statement-lervo-does-not-model-as-a-possible-write-for-the-rules-for-editing.md) (a shell statement Lervo does not model selects the rules for editing as a possible write), [ADR-0936](0936-look-at-the-checkout-a-commit-runs-in.md) (the rules for editing also come at the call after a commit in another checkout)
 Related: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [ADR-0823](../0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md)
 
 ## Context

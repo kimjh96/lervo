@@ -270,6 +270,8 @@ describe("which Claude Code calls were answered, and where (ADR-0900)", () => {
   it("names a subagent's transcript beside its session's, and none for another name", () => {
     const of = claudeKnowledge.subagentTranscript!;
     expect(of("/p/3b1f.jsonl", "a1-b_2")).toBe("/p/3b1f/subagents/agent-a1-b_2.jsonl");
+    // A hook inside the subagent may name its own transcript already.
+    expect(of("/p/3b1f/subagents/agent-a1.jsonl", "a1")).toBe("/p/3b1f/subagents/agent-a1.jsonl");
     expect(of("/p/3b1f.txt", "a1")).toBeNull();
     expect(of("/p/3b1f.jsonl", "../a1")).toBeNull();
     expect(of("/p/3b1f.jsonl", "")).toBeNull();

@@ -1,0 +1,94 @@
+# ADR-0940: Keep what each subagent received apart from its session
+
+Status: `accepted`
+Decision date: 2026-12-24
+Amends: [ADR-0719](../0719-deliver-every-repository-wide-owner-rule-in-full-from-a-set-built-once.md) (a session start's parts count for the session alone), [ADR-0728](../0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md) (the launch's rules count for the session alone), [ADR-0853](../0853-record-what-each-rule-delivery-carried-and-for-which-call.md) (a subagent's records name no `contextStartedAt`), [ADR-0936](../call-acts/0936-look-at-the-checkout-a-commit-runs-in.md) (a subagent no longer shares its session's record of delivered rules), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#once-per-session)
+Related: [ADR-0822](../0822-end-tool-answers-with-the-every-reply-rules-by-title.md), [ADR-0886](../call-acts/0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md), [ADR-0900](0900-settle-every-delivery-that-waits-to-be-observed.md), [ADR-0908](../call-acts/0908-check-a-file-against-the-rules-held-when-it-was-written.md), [ADR-0919](0919-answer-a-session-start-with-whole-sections-within-the-providers-limit.md), pli_4cd314aacd7c58b13c14ceeb
+
+## Context
+
+A subagent starts with a context of its own. Its hooks report the main session's ID, and the delivered set was keyed by that ID alone, so a rule the main context had received was never given to the subagent. Three paths in the code did this:
+
+- The main context and all its subagents read and wrote one delivered set.
+- The rules a launch carries in the system prompt, and those a session start's part handlers print, were marked as delivered for whichever context called next. A subagent does not receive the session's system prompt.
+- A start after a subagent's compaction dropped the subagent's ID. It emptied the main context's set and gave the subagent the main context's restored work.
+
+One day of transcripts, 2026-12-23T13:00Z to 2026-12-24T13:00Z, shows how often a subagent committed without a rule. One count is one `git commit` call and one owner rule whose scope covers a file it committed.
+
+| `axli` subagent commits, by rule scope | In the context | Only the session had it | Neither |
+| -------------------------------------- | -------------- | ----------------------- | ------- |
+| Rules for editing                      | 64             | 157                     | 10      |
+| Rules for a path                       | 40             | 144                     | 119     |
+| Rules for every action                 | 0              | 483                     | 0       |
+
+These are 21 commits by 8 subagents, and each of the 21 lacked at least one narrower rule that its session had. In the main context, 6 of 58 `axli` commits and 2 of 218 `lervo` commits lacked one in the same way. No `lervo` subagent committed that day. No commit was found for 47 `axli` subagent calls, 169 `axli` main calls, and 479 `lervo` main calls, so they are outside the count. Scopes are those of the day the count was made. Whether a missing rule led to a broken rule was not measured.
+
+## Decision
+
+### Each subagent has its own delivery state
+
+The provider's hook input names the subagent that made the call. Lervo keeps that subagent's delivery state in its own file beside the session's, named by the session's key and the subagent's key. A context is given what its own state lacks, a commit is held by what its own context holds, and a look at the checkout belongs to the context that ran the command. The host keeps 256 files of each kind, so many short subagents never remove a session's own state.
+
+A launch's rules and a start's parts count only for the main context. A subagent's call leaves that evidence for the main context's next call.
+
+### A start inside a subagent answers for the subagent
+
+A compaction inside a subagent empties only that subagent's state. The start answers with the repository's base lines and the knowledge that fits, and leaves the session's state, epoch, checkpoint, and turn as they are. A rule-part handler and a `PreCompact` inside a subagent answer nothing.
+
+### The turn's end covers every context
+
+`Stop` looks at what the main context and each subagent may have written, each against its own state, within the one 1.5-second limit there was before. The next prompt counts one unchecked write for each context that no `Stop` accounted for.
+
+### What each context was shown is observed in its own transcript
+
+A delivery made for a subagent waits on that subagent's transcript. A text found missing there leaves that subagent's state alone.
+
+## Measured effect
+
+The hook time was measured in process on 2026-12-24 at a load average of 16 to 19. It is not an installed figure.
+
+| Hook                                       | Runs | p50      | p95      | max        |
+| ------------------------------------------ | ---- | -------- | -------- | ---------- |
+| Tool call, main context                    | 60   | 19.5 ms  | 70.9 ms  | not kept   |
+| Tool call, subagent                        | 60   | 19.2 ms  | 55.0 ms  | not kept   |
+| `Stop` part, no subagent                   | 30   | 1.4 ms   | 10.2 ms  | not kept   |
+| `Stop` part, 8 subagents, none left writes | 30   | 3.2 ms   | 13.7 ms  | not kept   |
+| `Stop` part, 8 subagents, all left writes  | 30   | 418.4 ms | 580.0 ms | 1,007.1 ms |
+| `Stop` part, 64 subagents, 8 left writes   | 30   | 526.1 ms | 632.1 ms | 863.2 ms   |
+| Prompt part, no subagent                   | 30   | 1.6 ms   | 6.7 ms   | not kept   |
+| Prompt part, 8 subagents, all left writes  | 30   | 169.2 ms | 428.0 ms | not kept   |
+
+A subagent now receives the rules for every action too: about 17,500 characters in `lervo` and 24,200 in `axli`, once per context and again after a compaction, over about 5 and 7 answers. Narrower rules add to that as the subagent's calls bring them. The first write of a subagent can be denied once for its rules. These are estimates from the rule texts; the installed figures are unknown.
+
+## Criteria and denominators
+
+Counted over one full day after install, by the same script, `lervo` and `axli` apart. Calls whose commit is not found stay unknown.
+
+| Measure                                                         | Denominator                                         | Before                      | Target         |
+| --------------------------------------------------------------- | --------------------------------------------------- | --------------------------- | -------------- |
+| Subagent commits missing a narrower rule their session received | subagent commits matched to their files             | 21 of 21 (`axli`)           | 0              |
+| The same, by rule                                               | subagent commits and narrower rules that cover them | 301 of 534 (`axli`)         | 0              |
+| Main commits missing a rule only a subagent received            | main commits matched to their files                 | 6 of 58, 2 of 218 (at most) | 0              |
+| Pre-tool hook time, p95                                         | tool calls                                          | reported at install         | 200 ms or less |
+
+## Rejected alternatives
+
+- **Give a subagent every rule at its start.** It would need `SubagentStart`, which Lervo does not register, and would send rules for paths the subagent never touches.
+- **Copy the session's state to each new subagent.** The subagent's context does not hold those texts.
+- **Leave it, and only count it.** All 21 subagent commits of the day were affected.
+
+## Consequences
+
+- Whether the provider names the subagent in `SessionStart` and `PreCompact`, and whose transcript it names there, is not proven yet. The SDK types place the field on every hook input, while the public hook reference names only tool events. If a compaction inside a subagent does not name it, the subagent's state would keep rules its context lost, and the main context's state would be emptied as before. A probe must settle this before the change is merged.
+- A forked subagent inherits the main context, so it receives those rules once more.
+- The rules for every reply reach a subagent by title only, because no prompt hook runs in it (ADR-0822).
+- An acknowledgement still covers the session and its subagents together. A subagent's first call takes the version then in force as its baseline.
+- `knowledge.delivery.recorded` names the session and not the subagent. A reader that asks whether a rule had reached a session before an act still mixes the contexts.
+- When another call of the same context looks while a command that writes and commits still runs, that look is used up. `pli_829b90a3` holds that work.
+
+## Verification
+
+- `apps/cli/test/terminal-subagent-delivery.test.ts`: what each context is given; the launch's and parts' evidence left for the session; a commit's look, in the session's own and another checkout, whichever context calls first; a text a subagent's transcript never showed; a start, a part, and a compaction inside a subagent; the end of a turn; and the files kept of each kind.
+- `apps/cli/test/terminal-hook-input.test.ts`: which subagent a start or a compaction names.
+- `apps/cli/test/terminal-rule-part-evidence.test.ts`: the parts beside a subagent's start.
+- `packages/adapter-claude/test/knowledge-reading.test.ts`: a transcript path that is already the subagent's.

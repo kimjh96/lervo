@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-04
 Amends: [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (delivery of rules with no narrower scope)
-Amended by: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md), [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [ADR-0841](0841-move-the-rule-sets-position-past-versions-that-left-the-rules-unchanged.md)
+Amended by: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md), [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [ADR-0841](0841-move-the-rule-sets-position-past-versions-that-left-the-rules-unchanged.md), [ADR-0940](delivery-evidence/0940-keep-what-each-subagent-received-apart-from-its-session.md) (a start's parts count for the session, not its subagents)
 Related: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [ADR-0677](../../execution/providers/hooks/0677-serve-concurrent-hooks-in-context-server-lanes.md), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md)
 
 ## Context

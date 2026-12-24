@@ -26,6 +26,7 @@ import { answerRulePart } from "./terminal-rule-part-hook.js";
 import { requestOpenTerminalTurnSettlement } from "./terminal-turn-settlement.js";
 import { settleOpenTurnAtCachedPrompt } from "./terminal-cached-base-turn-record.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
+import { answerSubagentStart, startsSubagent } from "./terminal-subagent-start.js";
 import type { CliIo } from "./types.js";
 import { readResumeSections } from "./session-resume-read.js";
 import {
@@ -273,7 +274,11 @@ async function launchCarried(
   };
 }
 
-/** A session start's base block, or, for a part handler, its part of the rules (ADR-0719). */
+/**
+ * A session start's base block, or, for a part handler, its part of the rules (ADR-0719). Inside a
+ * subagent no part handler answers: its evidence would count the rules as given to the session,
+ * and the subagent's own calls bring them (ADR-0940).
+ */
 export async function answerAnySessionStart(
   rulePart: number | null,
   io: CliIo,
@@ -281,7 +286,10 @@ export async function answerAnySessionStart(
   input: ParsedSessionStartInput,
   startedAt: number,
 ): Promise<number> {
-  if (rulePart !== null) await answerRulePart(io, provider, input, rulePart);
+  if (startsSubagent(input)) {
+    if (rulePart === null) await answerSubagentStart(io, provider, input, startedAt);
+    else io.stdout(HOOK_NO_ANSWER);
+  } else if (rulePart !== null) await answerRulePart(io, provider, input, rulePart);
   else await answerSessionStart(io, provider, input, startedAt);
   return 0;
 }

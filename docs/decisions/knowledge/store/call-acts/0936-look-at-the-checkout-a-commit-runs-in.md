@@ -2,7 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-24
-Amends: [ADR-0886](0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md) (a commit is looked at in the checkout it runs in, not only the session's own), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action)
+Amends: [ADR-0886](0886-bring-the-rules-for-editing-at-proven-writes-and-before-the-commit.md) (a commit is looked at in the checkout it runs in, not only the session's own), [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md) (the rules for editing also come at the call after a commit in another checkout), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action)
+Amended by: [ADR-0940](../delivery-evidence/0940-keep-what-each-subagent-received-apart-from-its-session.md) (each subagent has its own record of delivered rules)
 Related: [ADR-0860](0860-hold-a-shell-statement-lervo-does-not-model-as-a-possible-write-for-the-rules-for-editing.md), [ADR-0908](0908-check-a-file-against-the-rules-held-when-it-was-written.md)
 
 ## Context
@@ -82,7 +83,7 @@ Measured over one full UTC day after install, `lervo` and `axli` apart, with the
 - When one command writes and commits, the rules for its paths come after the commit, as ADR-0886 already says for the session's own checkout.
 - A commit in a directory only the shell knows is taken as the session's own: `cd "$DIR"`, `git -C "$DIR"`, `pushd <dir>`, and `(cd <dir> && git commit)`. No rule for that checkout's files comes, and nothing records the miss. A pattern count of the same day's calls finds 1 of 213 in `axli` and 23 of 486 in `lervo`; those read in `lervo` were mostly temporary repositories. `cd -- <dir>` is read as a directory named `--`, so it counts one unchecked write and brings no rule for the files.
 - In an `unknown` place only rules scoped to the edit action hold the commit. A rule scoped by path alone comes with the next call, once the directory can be read.
-- A subagent shares its session's record of delivered rules, in the session's own checkout too. A rule the main context received is not given to the subagent, and its commit is not held. In 2 of the 32 the session already held the rule, so this decision alone does not reach 0. `pli_4cd314aa` holds that work.
+- In 2 of the 32 the session already held the rule, so this decision alone does not reach 0. A subagent shared its session's record of delivered rules when this was decided; ADR-0940 gives it its own.
 - An edit tool's write to a file in another checkout is not held at the write; the commit there is.
 - A file another process committed in that checkout since then counts as the session's.
 - `heldBefore` is kept only with `unprovenWrites`, so a file found through `committedElsewhere` alone is checked against what the session holds now.

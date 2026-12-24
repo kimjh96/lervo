@@ -73,6 +73,19 @@ it("reads which subagent made a tool call, and none for the session's own agent"
   expect(call({ agent_id: 7 })).not.toHaveProperty("subagentId");
 });
 
+it("reads which subagent a start or a compaction runs in (ADR-0940)", () => {
+  for (const event of [
+    { hook_event_name: "SessionStart", source: "compact" },
+    { hook_event_name: "PreCompact", trigger: "auto" },
+  ]) {
+    const of = (fields: Record<string, unknown>) =>
+      parseTerminalHookIngress(JSON.stringify({ session_id: "s", ...event, ...fields }));
+    expect(of({ agent_id: "a1b2" })).toMatchObject({ subagentId: "a1b2" });
+    expect(of({})).not.toHaveProperty("subagentId");
+    expect(of({ agent_id: "" })).not.toHaveProperty("subagentId");
+  }
+});
+
 // Bora on 054859fbb (pli_1e12c735): Codex 0.174.0's hook input, as one `codex exec` run gave it on
 // 2026-12-18. The main thread's calls, spawning and waiting on an agent included, carry no
 // agent_id; the spawned agent's call carries its own with the main session's id.
