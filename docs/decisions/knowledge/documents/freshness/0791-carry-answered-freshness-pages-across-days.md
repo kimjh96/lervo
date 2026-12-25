@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-09
+Amended by: [ADR-0972](0972-keep-answered-freshness-pages-when-the-next-call-waits.md) (answers given before a deferred call are carried too, and answers are reused while the bundle asks the same)
 Amends: [ADR-0754](0754-page-a-freshness-request-by-whole-changed-path-diffs.md) (a paged finding whose cost is over `maximumTokensPerDay` is deferred, and its review starts only when today's budget holds every page), [ADR-0780](0780-page-a-freshness-request-by-the-documents-sections.md) (a finding whose section pages cost more than a day is deferred)
 Related: [ADR-0751](0751-bound-a-freshness-request-by-its-token-budget-before-the-call.md), [ADR-0790](0790-page-one-changed-paths-diff-by-its-hunks.md), [ADR-0604](../../semantics/0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md)
 
@@ -32,9 +33,9 @@ ADR-0754 charges a paged finding one candidate budget per page and checks the wh
 
 ## Limits
 
-- The bundle hash check is required, not defensive (decision 3). A case where only the dependency witness changes and the bundle stays has no test.
+- The bundle hash check is required, not defensive (decision 3). Since ADR-0972 a change in the dependency witness alone keeps the answers.
 - Always asking the last page again is defensive: a run that answered the last page has built the candidate and dropped the entry.
-- When the provider defers a generation call, the answers given that day are not carried. The finding is asked from its first page on the next cycle.
+- When the provider deferred a generation call, the answers given that day were not carried, and the finding was asked from its first page on the next cycle. ADR-0972 carries them.
 
 ## Verification
 
