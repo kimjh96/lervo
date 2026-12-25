@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a01baada39bae3d5685c56d2"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The tests of what a tool server started wait for what the session host saw, not for a time, so a busy computer does not fail them"
