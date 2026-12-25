@@ -105,6 +105,11 @@ describe("ruleSendBackCounts at the next tool call", () => {
       { from, to },
     );
     expect(rowOf(rows)!.nextCall).toMatchObject({ sentBack: 0, undelivered: 1, ruleEnded: 1 });
+    // A Lervo from before the mark denied a call for it all the same.
+    const older = item({ endedAt: at("09:05"), ...delivered, outcome: "kept" });
+    expect(
+      rowOf(ruleSendBackCounts(read([older]), [entry()], { from, to }).rows)!.nextCall,
+    ).toMatchObject({ sentBack: 1, putRight: 1, undelivered: 0, ruleEnded: 0 });
   });
 
   it("names the agent by the turn, then by the one agent of the transcript, else as unknown", () => {

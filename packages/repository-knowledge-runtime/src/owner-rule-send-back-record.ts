@@ -41,7 +41,7 @@ export interface RuleSendBack {
   deliveredOffset?: number;
   /**
    * When a delivery found that the owner had ended its rule (ADR-0955), so no call is denied for
-   * it. Never together with `deliveredAt`.
+   * it. A Lervo from before this field may still deliver it after; then it counts as delivered.
    */
   endedAt?: string;
   outcome: RuleSendBackOutcome;

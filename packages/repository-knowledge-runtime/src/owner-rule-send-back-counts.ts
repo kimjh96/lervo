@@ -23,8 +23,8 @@ import { correctedRule, heldCorrection } from "./turn-judgment-correction.js";
 export type SendBackState = "undelivered" | "rule_ended" | RuleSendBack["outcome"];
 
 export function sendBackState(item: RuleSendBack): SendBackState {
-  if (item.endedAt !== undefined) return "rule_ended";
-  return item.deliveredAt === undefined ? "undelivered" : item.outcome;
+  if (item.deliveredAt !== undefined) return item.outcome;
+  return item.endedAt === undefined ? "undelivered" : "rule_ended";
 }
 
 /** Turns a `Stop` kept open for the rule, as its hold recorded, and what they wrote after. */

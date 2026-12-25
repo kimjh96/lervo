@@ -81,7 +81,7 @@ describe("the send-back store (ADR-0854)", () => {
     expect(await readSendBackRecords(at, new Date(0))).toEqual({ records: [], unreadable: 1 });
   });
 
-  it("reads a send-back its rule's end kept back, and refuses one both ended and delivered", async () => {
+  it("reads a send-back its rule's end kept back, also once an older Lervo delivered it", async () => {
     const at = await root();
     await sendBackJudgedWords(at, session, judged());
     const file = join(directory(at), (await readdir(directory(at)))[0]!);
@@ -94,12 +94,13 @@ describe("the send-back store (ADR-0854)", () => {
     const endedAt = now.toISOString();
     await write({ endedAt });
     expect((await readSendBackRecord(at, session))?.sendBacks).toMatchObject([{ endedAt }]);
-    for (const broken of [{ endedAt: 1 }, { endedAt, deliveredAt: endedAt, deliveredOffset: 1 }]) {
-      await write(broken);
-      await expect(readSendBackRecord(at, session)).rejects.toBeInstanceOf(
-        SendBackRecordUnreadableError,
-      );
-    }
+    const delivered = { endedAt, deliveredAt: endedAt, deliveredOffset: 1 };
+    await write(delivered);
+    expect((await readSendBackRecord(at, session))?.sendBacks).toMatchObject([delivered]);
+    await write({ endedAt: 1 });
+    await expect(readSendBackRecord(at, session)).rejects.toBeInstanceOf(
+      SendBackRecordUnreadableError,
+    );
   });
 
   it("keeps at most its bound of sessions, the least recently changed going first", async () => {
