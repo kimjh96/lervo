@@ -15,7 +15,7 @@ import { measured, type MemorySelectionMeter } from "./terminal-memory-meter.js"
 import type { ShellWrites, ShellWriteStep } from "./terminal-shell-writes.js";
 
 /** One step's delivery, recorded once every step has chosen (ADR-0726). */
-interface ChosenDelivery {
+export interface ChosenDelivery {
   call: TerminalKnowledgeCall;
   delivery: Omit<TerminalDeliveryRecord, "session">;
 }

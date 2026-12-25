@@ -1155,6 +1155,10 @@
     "defaultMessage": "Kept two decisions as they are",
     "description": "What Lervo did when the agent ran `lervo knowledge decisions keep`, as a quiet line in the conversation."
   },
+  "lervo.command.knowledge.duties": {
+    "defaultMessage": "Went through what a rule or lesson asks",
+    "description": "What Lervo did when the agent ran `lervo knowledge duties`, which keeps what the agent wrote about each duty of one owner rule or lesson, or starts, stops, or reports the trial that asks for it, as a quiet line in the conversation."
+  },
   "lervo.command.knowledge.freshness.acknowledge": {
     "defaultMessage": "Acknowledged a freshness review",
     "description": "What Lervo did when the agent ran `lervo knowledge freshness acknowledge`, as a quiet line in the conversation."

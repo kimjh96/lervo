@@ -290,13 +290,10 @@ export {
   coverCall,
   LESSON_COMPARISON_ARMS,
   LESSON_HOLD_STATES,
-  lessonTrialRuns,
-  MAXIMUM_LESSON_TRIAL_DAYS,
   withoutUnsentHold,
   withRefusedAnswer,
   type DraftRelation,
   type LessonComparisonArm,
-  type LessonComparisonTrial,
   type LessonComparisonTurn,
   type LessonHoldState,
 } from "./lesson-comparison.js";
@@ -307,9 +304,29 @@ export {
   startLessonComparisonTrial,
   updateLessonComparisonTurn,
   writeLessonComparisonTrial,
-  type LessonComparisonOutside,
-  type LessonComparisonRead,
 } from "./lesson-comparison-store.js";
+export {
+  DUTY_CHECK_ARMS,
+  placeAnswer,
+  withDuties,
+  withoutUnsentPlace,
+  type DutiesRecorded,
+  type DutyCheckArm,
+  type DutyCheckTurn,
+  type DutyEntry,
+} from "./duty-check.js";
+export { dutyCheckStore } from "./duty-check-store.js";
+export {
+  MAXIMUM_TURN_TRIAL_DAYS,
+  turnTrialRuns,
+  type TurnTrial,
+  type TurnTrialTurn,
+} from "./turn-trial.js";
+export {
+  type TurnTrialOutside,
+  type TurnTrialRead,
+  type TurnTrialStore,
+} from "./turn-trial-store.js";
 export {
   sendBackCarries,
   takeUndelivered,
