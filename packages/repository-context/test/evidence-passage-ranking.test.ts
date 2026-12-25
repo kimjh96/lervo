@@ -1,5 +1,6 @@
 import { documentIdForPath, evidencePassages } from "@lervo/context";
 import { sha256 } from "@lervo/repository-knowledge";
+import { SEARCH_MAX_SOURCES } from "@lervo/search";
 import { expect, it } from "vitest";
 
 import { rankEvidencePassages } from "../src/evidence-passage-ranking.js";
@@ -16,7 +17,7 @@ function document(path: string, text: string) {
 }
 
 const ranked = (query: string, ...documents: ReturnType<typeof document>[]) =>
-  rankEvidencePassages([query], documents).map(({ document: { path }, passage }) => [
+  rankEvidencePassages([query], documents).ranked.map(({ document: { path }, passage }) => [
     path,
     passage.text,
   ]);
@@ -40,6 +41,16 @@ it("ranks a passage that holds a character the search corpus refuses, and shows 
   expect(ranked("lease", document("a.md", "# A\n\nThe\u0007lease.\n"))).toEqual([
     ["a.md", "The\u0007lease."],
   ]);
+});
+
+it("names a document whose passages one search cannot hold beside those before it", () => {
+  const blocks = (count: number) => "lease\n\n".repeat(count);
+  const first = document("first.md", blocks(SEARCH_MAX_SOURCES - 1));
+  const over = document("over.md", blocks(2));
+  const fits = document("fits.md", blocks(1));
+  const { ranked: found, notRanked } = rankEvidencePassages(["lease"], [first, over, fits]);
+  expect(notRanked).toEqual([over]);
+  expect(found.length).toBeGreaterThan(0);
 });
 
 it("ranks nothing when no passage shares a word with the query", () => {

@@ -17,7 +17,7 @@ import { verifiedCurrentWorkstream } from "./workstream-services.js";
  * in full; nothing here chooses rules under a byte budget or in ID order.
  */
 export const DEGRADED_OWNER_RULES_LINE =
-  "Owner rules: this prompt's answer carries none rather than part of them. Every rule that applies to every action still reaches you in full; read them all now with `lervo knowledge rules`.";
+  "Owner rules: this prompt's answer carries none rather than part of them. Every rule that applies to every action still reaches you in full; read them all now with `lervo knowledge rules` and `lervo knowledge rules show <rule-id>`.";
 
 /**
  * A failed prompt hook's base lines: independent local reads; no snapshot, freshness check, quality

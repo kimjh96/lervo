@@ -48,17 +48,18 @@ Each recommended document is split into its passages (`packages/context/src/evid
 
 Each passage carries the full-source hash, byte start/end and its own hash. Strict UTF-8 decoding preserves the BOM and multibyte offsets. Changed source hashes, invalid bytes and oversized sources cannot produce a passage.
 
-The search engine ranks the passages of all recommended documents together, each by its own words under its headings (`packages/repository-context/src/evidence-passage-ranking.ts`), and `packages/repository-context/src/repository-quality-evidence.ts` takes them in that order while they fit ([ADR-0965](../../../decisions/execution/grounding/0965-answer-a-query-with-documents-and-their-best-passages-first.md)). `lervo knowledge query` gives them 12 KiB (`apps/cli/src/knowledge-query-command.ts`).
+The search engine ranks the passages of all recommended documents together, each by its own words under its headings (`packages/repository-context/src/evidence-passage-ranking.ts`), and `packages/repository-context/src/repository-quality-evidence.ts` takes them in that order while they fit ([ADR-0965](../../../decisions/execution/grounding/0965-answer-a-query-with-documents-and-their-best-passages-first.md)). `lervo knowledge query` gives them 20 KiB (`apps/cli/src/knowledge-query-command.ts`), counted as the answer prints them, with the path, the headings, and the line marks (`packages/repository-context/src/evidence-passage-text.ts` owns that form).
 
 The text answer (`apps/cli/src/knowledge-query-output.ts`) prints the count and what the knowledge could not cover, the recommended documents, the passages under one line that says the rest of each document is not shown, then what was not searched, and the owner rules last. Every recommended document either has a passage or is named without one (`pli_51417f79`): `packages/repository-context/src/evidence-omission.ts` owns the reasons. After the passages the answer prints one line per reason, its fixed code first, with the count and up to five paths; `--json` lists all of them in `omittedPassages`, which is `null` when no recommendations were prepared. Naming a document changes neither the selection nor any bound.
 
 | Code                          | Why the document has no exact text                                              |
 | ----------------------------- | ------------------------------------------------------------------------------- |
-| `evidence_over_budget`        | Its best passage exceeds the bytes better passages left; both sizes are given   |
+| `evidence_over_budget`        | Its best passage, with its headings, exceeds the bytes left; both sizes given   |
 | `evidence_source_too_large`   | The file is over the context source bound; both sizes are given                 |
 | `evidence_observation_bound`  | The preparation already holds as many sources or sections as it can             |
 | `evidence_instruction_source` | The document is an instruction source of the same query; this claims no loading |
 | `evidence_rank_limit`         | None of its passages is among the best for the query                            |
+| `evidence_not_ranked`         | One search cannot hold its passages with those of the other documents           |
 | `evidence_not_prepared`       | The preparation produced no plan; the `Context quality` line gives its codes    |
 
 Managed full-document delivery remains a complete superset, not a prefix. Legacy terminal receipts understand only full/prefix documents: section-only passages are not misreported as either. Their legacy loading observation stays unobserved; new section receipt writers belong to the separate protocol rollout.

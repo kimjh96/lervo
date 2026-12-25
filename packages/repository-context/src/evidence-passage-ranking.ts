@@ -23,6 +23,12 @@ export interface RankedPassage {
   passage: EvidencePassage;
 }
 
+/** The passages found, the best one first, and the documents one search had no room to rank. */
+export interface PassageRanking {
+  ranked: RankedPassage[];
+  notRanked: PassageDocument[];
+}
+
 /**
  * The passages of the recommended documents that answer the query best, the best one first. The
  * product's search engine ranks them as it ranks documents, each passage as its own source under
@@ -31,13 +37,14 @@ export interface RankedPassage {
 export function rankEvidencePassages(
   queries: readonly string[],
   documents: readonly PassageDocument[],
-): RankedPassage[] {
-  const ranked = new Map<string, RankedPassage>();
+): PassageRanking {
+  const passageOf = new Map<string, RankedPassage>();
   const groups = documents.map((document) => ({
+    document,
     sources: document.passages.flatMap((passage): SearchSourceInput[] => {
       if (passage.text.length > SEARCH_MAX_SOURCE_CHARACTERS) return [];
       const sourceId = `${document.sourceId}:${passage.byteStart}-${passage.byteEnd}`;
-      ranked.set(sourceId, { document, passage });
+      passageOf.set(sourceId, { document, passage });
       return [
         {
           kind: "verified_knowledge",
@@ -51,13 +58,15 @@ export function rankEvidencePassages(
       ];
     }),
   }));
-  const index = new LexicalV2SearchIndex(
-    searchSourcesWithinCorpus(groups).held.flatMap(({ sources }) => sources),
-  );
+  const { held, leftOut } = searchSourcesWithinCorpus(groups);
+  const index = new LexicalV2SearchIndex(held.flatMap(({ sources }) => sources));
   const found = new Set(
     queries.flatMap((query) =>
       index.search(query, SEARCH_MAX_RESULTS).hits.map(({ source }) => source.sourceId),
     ),
   );
-  return [...found].map((sourceId) => ranked.get(sourceId)!);
+  return {
+    ranked: [...found].map((sourceId) => passageOf.get(sourceId)!),
+    notRanked: leftOut.map(({ document }) => document),
+  };
 }

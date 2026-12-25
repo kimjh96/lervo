@@ -5,10 +5,10 @@ import { ruleFolderRetired } from "./store-owner-rules.js";
 
 type AppliedInstructions = Awaited<ReturnType<typeof prepareAppliedInstructionContext>>;
 
-/** Where to read the full rules: the store's reader once the rule folder is gone. */
+/** Where one rule stands in full: the store's reader once the rule folder is gone. */
 async function whereRulesAre(repositoryRoot: string): Promise<string> {
   return (await ruleFolderRetired(repositoryRoot))
-    ? "with `lervo knowledge rules`, or one with `lervo knowledge rules show <rule-id>`"
+    ? "with `lervo knowledge rules show <rule-id>` (`lervo knowledge rules` lists the IDs)"
     : "in docs/instructions/generated/";
 }
 
@@ -30,9 +30,9 @@ export async function appliedRuleLines(input: {
   const where = await whereRulesAre(input.repositoryRoot);
   if (report.status !== "complete")
     lines.push(
-      `Inspect applicable full rules ${where}; use --path for known targets. Keep conditions and exceptions intact.`,
+      `Inspect each applicable rule in full ${where}; use --path for known targets. Keep conditions and exceptions intact.`,
     );
   if (sections.length === 0) return lines;
   if (!input.inOpenTurn) return [...lines, context];
-  return [...lines, `This session's hooks deliver these rules in full; read them now ${where}.`];
+  return [...lines, `This session's hooks deliver these rules in full; read one again ${where}.`];
 }
