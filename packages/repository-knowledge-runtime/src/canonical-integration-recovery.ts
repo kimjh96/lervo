@@ -115,9 +115,10 @@ export async function inspectRetainedCanonicalIntegration(
   )
     throw new KnowledgeConvergenceRuntimeError("knowledge_effect_uncertain");
   const source = await readWorkspace(root, sealed.workspaceId);
+  // Only an integrated workspace names its attempt, and its record keeps the name and the seal after
+  // retention removed the checkout (ADR-0961).
   if (
-    source?.workspace.state !== "integrated" ||
-    source.workspace.integrationEvidenceId !== attempt.attemptId ||
+    source?.workspace.integrationEvidenceId !== attempt.attemptId ||
     source.workspace.sealedResult?.resultArtifactHash !== sealed.resultHash
   )
     return null;
