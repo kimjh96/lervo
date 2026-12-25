@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-25
-Amends: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (the independent check answers with what it compared, also when it agrees), [ADR-0809](0809-take-an-owner-rules-content-from-cited-canonical-document-sections.md) (a rule judged again keeps that comparison)
-Related: [ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md) (the rule's private source, which a correction reads), [ADR-0953](0953-read-what-the-owner-was-talking-about-before-writing-the-rule.md) (what the check is given), [who said it](../../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md#who-said-it)
+Amends: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (the independent check answers with what it compared, also when it agrees), [ADR-0809](0809-take-an-owner-rules-content-from-cited-canonical-document-sections.md) (a rule judged again keeps that comparison), [ADR-0953](0953-read-what-the-owner-was-talking-about-before-writing-the-rule.md) and [ADR-0954](0954-give-background-capture-what-the-owner-said-before-the-exchange.md) (a rule's private source can hold quotes of the owner's earlier messages; both said that no source carries them)
+Related: [ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md) (the rule's private source, which a correction reads), [who said it](../../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md#who-said-it)
 
 ## Context
 
@@ -32,7 +32,7 @@ On 2026-12-25, two readers compared 52 stored rules with their kept words. They 
 - New field `checks` in `rule-sources/<rule-id>.json`: `occasion`, `checkedAt`, `verdict`, `reasonIds`, and `comparison`. The comparison is `compared`, with `pairs`, `unverifiedPairs`, and `uncomparedRuleText`, or `unknown`, with a `reason`.
 - `comparison_missing`: the answer carried none. `comparison_invalid`: it was not a list. `comparison_unverified`: no pair quotes a text the check was given. `comparison_too_large`: it did not fit the record.
 - A source is read only up to 64 KiB. When a record would pass that, the oldest comparisons are given up first and become `comparison_too_large`. The owner's words are not cut for a comparison.
-- The pairs hold the owner's words. They stay in the private source (0600). No event, rule file, export, or Git object carries them.
+- The pairs hold the owner's words, and a pair that rests on an earlier message quotes that message. The quote stays with the rule after the kept owner turn is gone. Pairs stay in the private source (0600). No event, rule file, export, or Git object carries them.
 - A source without `checks` was written before this decision. It is shown as unknown.
 - Older code ignores `checks`. After a rollback, rules and their sources read as before. Words older code adds to a source leave its `checks` as they were, so a check can be older than the newest words; its time shows that.
 

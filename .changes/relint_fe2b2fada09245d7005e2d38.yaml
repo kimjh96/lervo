@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_fe2b2fada09245d7005e2d38"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Two processes that update who said an owner rule at the same time no longer lose the owner's newer words or the kept rule checks."
