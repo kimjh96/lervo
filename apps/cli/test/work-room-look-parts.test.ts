@@ -6,6 +6,7 @@ import {
   heldWait,
   type WorkAgent,
   type WorkLedger,
+  type WorkMove,
 } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
@@ -127,7 +128,7 @@ class Host {
     now: () => new Date(this.ms).toISOString(),
   } satisfies WorkRoomPorts);
 
-  private fold(root: string, events: Parameters<typeof foldWorkLedger>[0]): void {
+  private fold(root: string, events: Extract<WorkMove, { ok: true }>["events"]): void {
     this.ledgers.set(root, foldWorkLedger(events, this.ledgers.get(root)!));
     if (events.length > 0) this.heads.set(root, (this.moved += 1));
   }

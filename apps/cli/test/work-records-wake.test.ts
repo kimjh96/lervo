@@ -135,7 +135,7 @@ describe("where a repository's work events stand (ADR-0980)", () => {
     const head = new WorkEventHead({
       latest: events.latest,
       list: (query) => {
-        const listed = events.list(query);
+        const listed = events.list(query ?? {});
         if (behind !== null) rows.push(behind);
         behind = null;
         return listed;

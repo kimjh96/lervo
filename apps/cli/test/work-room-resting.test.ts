@@ -28,6 +28,9 @@ const COMMIT = "a".repeat(40);
 const WORK = "pli_000000000000000000000001";
 const HARU: WorkAgent = { kind: "agent", agentId: "agt_haru", workspaceId: "wsp_room" };
 
+type LedgerEvent =
+  Parameters<typeof foldWorkLedger>[0] extends Iterable<infer Event> ? Event : never;
+
 /** One piece of work of Haru, and what it waits for. */
 class Records {
   ledger: WorkLedger = EMPTY_WORK_LEDGER;
@@ -67,7 +70,7 @@ class Records {
               workspaceId: agent.workspaceId,
               deliveryId: "dlv_1",
             },
-          } as Parameters<typeof foldWorkLedger>[0][number],
+          } as LedgerEvent,
         ],
         this.ledger,
       );
@@ -84,7 +87,7 @@ class Records {
   pushed(): this {
     const payload = { itemId: WORK, commit: COMMIT, ref: "refs/heads/x", landedRevision: null };
     this.ledger = foldWorkLedger(
-      [{ type: "plan.work.pushed", payload } as Parameters<typeof foldWorkLedger>[0][number]],
+      [{ type: "plan.work.pushed", payload } as LedgerEvent],
       this.ledger,
     );
     return this;
