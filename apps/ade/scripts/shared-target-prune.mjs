@@ -19,7 +19,7 @@ export const UNIT_UNUSED_MS = 14 * 24 * 60 * 60 * 1000;
 /** The file whose time says when the directory was last pruned. */
 const STAMP = ".lervo-pruned";
 /** The build profiles Cargo keeps in the directory. */
-const PROFILES = ["debug", "release"];
+export const PROFILES = ["debug", "release"];
 
 /** The newest modification time under `path`, without following links. */
 function newestUnder(path) {

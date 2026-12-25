@@ -11,7 +11,10 @@
 // lock and both run (Orin on #1177).
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+
+import { takeOver } from "./shared-target-owner.mjs";
+import { workspaceOf } from "./shared-target.mjs";
 
 /** Set for a command that runs under the lock of this directory, so its own commands do not wait on it. */
 export const HOLDS = "LERVO_SHARED_TARGET_HELD";
@@ -59,10 +62,16 @@ export function runLocked(target, command, args, { env = process.env, waiting } 
 /**
  * Runs the script at `script` again under the lock of the build cache that `env` names, unless it
  * already holds it, and answers its exit code; null means the caller already holds the lock, or no
- * shared cache applies, so it goes on itself.
+ * shared cache applies, so it goes on itself. A caller that goes on under the lock has the cache of
+ * the worktree that `folder` is in, the script's own unless given (`shared-target-owner.mjs`): an
+ * install holds the lock from one worktree and builds in another, so each script asks for its own.
  */
-export function rerunHolding(script, argv, env, target) {
-  if (target === undefined || env[HOLDS] === target) return null;
+export function rerunHolding(script, argv, env, target, folder = dirname(script)) {
+  if (target === undefined) return null;
+  if (env[HOLDS] === target) {
+    takeOver(target, workspaceOf(folder));
+    return null;
+  }
   const run = runLocked(target, process.execPath, [script, ...argv], {
     env,
     waiting: () => process.stderr.write(`Waiting for another worktree's command in ${target}.\n`),
