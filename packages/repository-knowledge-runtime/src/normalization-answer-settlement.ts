@@ -5,6 +5,7 @@ import type {
   KnowledgeConvergenceStageResult,
 } from "@lervo/repository-knowledge";
 
+import { stageAfterNormalizationTurn } from "./assessment-normalization-turns.js";
 import {
   normalizationRejections,
   recordNormalizationAnswerRefusal,
@@ -28,7 +29,7 @@ export function settleRefusedAnswer(
     artifacts: context.storage.artifacts,
     state,
     stage: "normalization_generation",
-    nextStage: "normalization_generation",
+    nextStage: stageAfterNormalizationTurn(state, "normalization_generation"),
     stageData: {
       normalizationBatch: null,
       normalizationRejections: recordNormalizationAnswerRefusal(

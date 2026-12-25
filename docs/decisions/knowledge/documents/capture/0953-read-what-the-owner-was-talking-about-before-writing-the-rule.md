@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-25
-Amended by: [ADR-0954](0954-give-background-capture-what-the-owner-said-before-the-exchange.md) (background capture reads the earlier messages too, and earlier means said earlier)
+Amended by: [ADR-0954](0954-give-background-capture-what-the-owner-said-before-the-exchange.md) (background capture reads the earlier messages too, and earlier means said earlier), [ADR-0959](0959-keep-what-a-rule-check-compared-beside-the-rule.md) (a rule's private source can quote them in what the check compared)
 Amends: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (the independent check finds the subject of the owner's words first, and intake gives it the owner's earlier messages)
 Related: [ADR-0702](0702-capture-an-owner-record-as-one-exchange-and-keep-feature-choices-out-of-rules.md) (background capture already reads a record's messages as one exchange), [ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md) (a correction reads the words kept beside its rule), [ADR-0882](../../../coordination/work-records/0882-carry-the-owners-words-with-handed-work.md) (the kept owner turns), [durable-instruction intake](../../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md#what-the-words-were-about), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md)
 
@@ -36,7 +36,7 @@ Whether the check also needs the earlier messages was not settled: it passed 24 
 ## States, privacy, and failure meaning
 
 - New check-request field `untrustedEarlierTurns` (`ownerTurn`, `precedingAgentTurn`), left out when there is none. New check reason `subject_limit_dropped`, kept like the others as `cross_check.subject_limit_dropped`. There is no new event or stored state.
-- The earlier messages go only to the no-capability provider sessions that already read the owner's words. No event, candidate, or source carries them.
+- The earlier messages go only to the no-capability provider sessions that already read the owner's words. No event or candidate carries them. A rule's private source holds only the parts that a check's comparison quotes ([ADR-0959](0959-keep-what-a-rule-check-compared-beside-the-rule.md)).
 - When no earlier message is kept, or its agent is unknown, the request is as before. Missing context is no failure, and it does not stop a rule.
 
 ## Consequences

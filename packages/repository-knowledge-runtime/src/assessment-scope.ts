@@ -68,6 +68,11 @@ export function rebindAssessmentSources(
   };
 }
 
+/** How many sources of the assessment list this obligation has passed. */
+export function canonicalCursor(state: KnowledgeConvergenceInput): number {
+  return Number(state.stageData.canonicalOffset ?? 0);
+}
+
 /** Sensitive sources stay local, explicit policy exclusions stay visible, and opaque assets retain obligations. */
 export function convergenceAssessmentSources(state: KnowledgeConvergenceInput) {
   const sources = (state.stageData.assessmentSources ??

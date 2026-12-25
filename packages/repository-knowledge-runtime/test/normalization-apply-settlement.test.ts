@@ -59,6 +59,7 @@ vi.mock("@lervo/repository-knowledge", async (load) => ({
   }),
   lintRepositoryKnowledge: async () => ({}),
   applyDocumentNormalizationPlan: async () => {
+    if (world.applyError === null) return { created: [], updated: writes, deleted: [] };
     throw world.applyError;
   },
   inspectConfiguredDocumentNormalization: async () => ({ pendingDocuments: world.pending }),
@@ -118,7 +119,11 @@ interface Settled {
   proof: Record<string, unknown>;
 }
 
-async function apply(stageData: Record<string, unknown> = {}): Promise<Settled> {
+/** `unassessed` leaves the canonical cursor before the last document of the baseline. */
+async function apply(
+  stageData: Record<string, unknown> = {},
+  { unassessed = false } = {},
+): Promise<Settled> {
   const decision = (operationId: string, sourceContentHash: string) => ({
     operationId,
     decision: "approve",
@@ -133,11 +138,13 @@ async function apply(stageData: Record<string, unknown> = {}): Promise<Settled> 
         sources: ["a", "b", "c"].map((name) => ({
           path: `docs/${name}.md`,
           contentHash: `sha256:${name}`,
+          kind: "text",
         })),
       },
       stageData: {
         normalizationBatch: { batchId: "batch", paths: ["docs/a.md", "docs/b.md"] },
         normalizationAcceptedCandidateId: "knorm_1f9ec48430c45c03b588263a",
+        canonicalOffset: unassessed ? 2 : 3,
         normalizationCursor: "docs/0.md",
         normalizationReview: {
           reviewerAgentId: "agt_reviewer",
@@ -268,4 +275,52 @@ describe("a batch another writer holds", () => {
     await expect(apply({ normalizationBatch: batch })).rejects.toBe(refusedClaim);
     expect(world.claims).toBe(1);
   });
+});
+
+describe("the turn after a batch while assessments remain (ADR-0958)", () => {
+  const next = async (stageData: Record<string, unknown> = {}) => ({
+    remaining: (await apply(stageData, { unassessed: true })).nextStage,
+    passed: (await apply(stageData)).nextStage,
+  });
+
+  it("goes to assessment after an applied batch, and otherwise to what is pending", async () => {
+    world.applyError = null;
+    expect(await next()).toEqual({ remaining: "assessment", passed: "normalization_generation" });
+    world.pending = [];
+    expect(await next()).toEqual({ remaining: "assessment", passed: "lifecycle_verification" });
+  });
+
+  it("goes to assessment after a batch nothing approved, or no batch at all", async () => {
+    expect(await next({ normalizationAcceptedCandidateId: null })).toEqual({
+      remaining: "assessment",
+      passed: "normalization_generation",
+    });
+    expect(await next({ normalizationBatch: null })).toEqual({
+      remaining: "assessment",
+      passed: "lifecycle_verification",
+    });
+  });
+
+  it("goes to assessment after a rejected batch and keeps its rejection", async () => {
+    const result = await apply({}, { unassessed: true });
+    expect(result.nextStage).toBe("assessment");
+    expect(result.stageData).toMatchObject({
+      normalizationCursor: "docs/b.md",
+      normalizationRejections: { "docs/a.md": { verification: { attempts: 1 } } },
+    });
+  });
+
+  it.each([
+    ["every document", ["docs/a.md", "docs/b.md", "docs/c.md"], 2],
+    ["only an output", ["docs/a/detail.md"], 1],
+  ])(
+    "leaves a batch before any claim while another writer holds %s",
+    async (_what, held, count) => {
+      world.held = held;
+      const result = await apply({}, { unassessed: true });
+      expect(world.claims).toBe(0);
+      expect(result.nextStage).toBe("assessment");
+      expect(result.proof).toMatchObject({ status: "batch_held", heldPaths: { count } });
+    },
+  );
 });

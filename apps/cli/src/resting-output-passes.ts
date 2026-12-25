@@ -1,5 +1,6 @@
-// When the resident core looks at the output in resting places (ADR-0888): once a place can have come
-// to rest, as a low-priority process of its own, so that reading and removing never holds up the core.
+// When the resident core tidies the places of agents: the finished worktrees inside them (ADR-0964),
+// then the output in those at rest (ADR-0888). It does so once a place can have come to rest, as a
+// low-priority process of its own, so that reading and removing never holds up the core.
 import { spawn } from "node:child_process";
 import { constants, homedir, setPriority } from "node:os";
 
@@ -22,6 +23,8 @@ export function startRestingOutputPass(): Promise<string> {
     const child = spawn(process.execPath, [entry, "application", RESTING_OUTPUT_ACTION], {
       // Outside every worktree, so the pass itself never reads as someone at work in one.
       cwd: homedir(),
+      // A look at a worktree must not write its Git index, whose time says when someone last used it.
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
       stdio: ["ignore", "pipe", "ignore"],
       timeout: MAXIMUM_PASS_MS,
     });

@@ -6,6 +6,11 @@ export interface Closed {
   workspaceId: string;
   projectId: string;
   title: string;
+  /**
+   * What closed are worktrees agents made inside this conversation's place, while the place and the
+   * conversation stay (ADR-0964).
+   */
+  insidePlace?: true;
 }
 
 /** One worktree of a closed conversation, with what brings it back. */
@@ -18,6 +23,8 @@ export interface RemovedWorktree {
   head: string;
   /** The ref that keeps `head` for as long as this. */
   headRef: string;
+  /** When Git made it, which tells it from one made at the same path later (ADR-0964). */
+  madeAt?: string;
   /** Refs that keep the commits only the worktree's reflog reached, for as long. */
   commitRefs?: string[];
   /** Where the files carried out of the worktree are, at their paths in it, for as long. */
@@ -37,7 +44,8 @@ export interface LeftFiles {
 }
 
 /**
- * A conversation that was closed, or whose close stopped in between. Each worktree is added before
+ * A conversation that was closed, or whose close stopped in between, or worktrees closed inside the
+ * place of one that stays. Each worktree is added before
  * it is removed, so a close that dies at any point leaves what brings every removed one back.
  */
 export interface RemovedEntry extends Closed {
@@ -113,6 +121,7 @@ const optionalStrings = (value: unknown) =>
 const isWorktree = (value: unknown) =>
   strings(value, ["repositoryRoot", "path", "head", "headRef"]) &&
   optionalString((value as RemovedWorktree).branch) &&
+  ["undefined", "string"].includes(typeof (value as RemovedWorktree).madeAt) &&
   ["undefined", "string"].includes(typeof (value as RemovedWorktree).lervoFiles) &&
   optionalStrings((value as RemovedWorktree).commitRefs) &&
   optionalStrings((value as RemovedWorktree).earlierFiles);
@@ -123,6 +132,7 @@ const isLeftFiles = (value: unknown) =>
 
 const isRemoved = (value: unknown) =>
   strings(value, ["workspaceId", "projectId", "title", "removedAt"]) &&
+  [undefined, true].includes((value as RemovedEntry).insidePlace) &&
   listOf((value as RemovedEntry).worktrees, isWorktree) &&
   listOf((value as RemovedEntry).restore, (item) => typeof item === "string");
 

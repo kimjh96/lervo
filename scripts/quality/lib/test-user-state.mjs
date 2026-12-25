@@ -1,5 +1,5 @@
-import { mkdtempSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 /**
  * Points `name` at a private directory made below `parent`, never at one the environment brought:
@@ -9,9 +9,57 @@ import { resolve } from "node:path";
  */
 function isolate(parent, name, prefix) {
   const own = `LERVO_TEST_OWN_${name}`;
-  if (process.env[own] !== undefined && process.env[name] === process.env[own]) return;
+  if (process.env[own] !== undefined && process.env[name] === process.env[own]) return null;
   process.env[name] = mkdtempSync(resolve(parent, prefix));
   process.env[own] = process.env[name];
+  return process.env[name];
+}
+
+/**
+ * Lets a login shell in the new home find this Node.js. Background work asks a login shell for its
+ * PATH, and a version manager adds `node` only in the developer's own startup files, which a
+ * private home does not have. zsh reads the first file, the other POSIX shells the second.
+ */
+function writeLoginPath(home) {
+  const directory = dirname(process.execPath).replaceAll("'", `'\\''`);
+  for (const name of [".zprofile", ".profile"])
+    writeFileSync(resolve(home, name), `export PATH='${directory}':"$PATH"\n`);
+}
+
+/**
+ * Gives Git an identity in the new home. A test that commits otherwise needs the one the developer
+ * or the CI job configured, which a private home does not have, and Git then refuses the commit
+ * wherever it cannot make a name up from the host.
+ */
+function writeGitIdentity(home) {
+  writeFileSync(
+    resolve(home, ".gitconfig"),
+    "[user]\n\tname = Lervo test\n\temail = test@lervo.invalid\n[init]\n\tdefaultBranch = main\n",
+  );
+}
+
+const PNPM_FOLDERS = {
+  darwin: { PNPM_HOME: "Library/pnpm", PNPM_CONFIG_CACHE_DIR: "Library/Caches/pnpm" },
+  linux: { PNPM_HOME: ".local/share/pnpm", PNPM_CONFIG_CACHE_DIR: ".cache/pnpm" },
+};
+
+/** Where the tools this repository builds with are installed below a home, unless a variable says. */
+const TOOL_FOLDERS = {
+  RUSTUP_HOME: ".rustup",
+  CARGO_HOME: ".cargo",
+  ...PNPM_FOLDERS[process.platform],
+};
+
+/**
+ * Leaves the build tools their folders of the developer's home. They hold the pnpm version
+ * `packageManager` names, which the first pnpm of an empty home downloads again, and the Rust
+ * toolchain, without which the `cargo` that rustup installs starts nothing.
+ */
+function keepBuildTools(developerHome) {
+  for (const [name, folder] of Object.entries(TOOL_FOLDERS)) {
+    const path = resolve(developerHome, folder);
+    if (process.env[name] === undefined && existsSync(path)) process.env[name] = path;
+  }
 }
 
 /** Gives this test process private Lervo state below `parent`, and no agent's identity. */
@@ -20,6 +68,16 @@ export function isolateTestUserState(parent) {
   // touch the developer's host repository registry, continuity policy, host resident status, or
   // user services. A test that needs another directory stubs its own.
   isolate(parent, "LERVO_USER_STATE_DIRECTORY", "user-state-");
+  // Whatever else a test keeps under the home directory, a presence socket whose state path is too
+  // long for one (ADR-0602) among it, stays in the run too. The name is short because that socket's
+  // own path has a hundred bytes. Windows names the home by another variable and needs no socket.
+  const developerHome = process.env.HOME;
+  const home = isolate(parent, "HOME", "h-");
+  if (home !== null) {
+    writeLoginPath(home);
+    writeGitIdentity(home);
+    if (developerHome !== undefined) keepBuildTools(developerHome);
+  }
   // User capability discovery (ADR-0565) otherwise probes `~/.lervo/capabilities/packages`, so a
   // developer's installed capabilities could change results and the CI ledger records host state.
   isolate(parent, "LERVO_USER_CAPABILITY_ROOT", "user-capabilities-");

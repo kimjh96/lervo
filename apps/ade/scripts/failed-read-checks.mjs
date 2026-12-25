@@ -6,7 +6,7 @@
 /* global document -- handed to the page */
 import assert from "node:assert/strict";
 
-import { assertCardGlass } from "./card-glass-on-page.mjs";
+import { assertGlass } from "./glass-on-page.mjs";
 import { assertGlassNeverFades, assertGlassStays } from "./glass-midway.mjs";
 import { settle } from "./page-settle.mjs";
 
@@ -63,8 +63,10 @@ export const failedReadChecks = (theme, open) => [
       );
       const off = await cardOffCenter(page);
       assert.ok(off <= 1, `${theme}: the card stands ${off} px off the middle of its jump`);
-      // The failure's card and the reply card: the two parts that wear the card glass.
-      await assertCardGlass(page, `a failed jump, ${theme}`, 2);
+      // The failure's card, the jump below it with no pointer on it, and the reply card.
+      await page.mouse.move(0, 0);
+      await settle(page);
+      await assertGlass(page, `a failed jump, ${theme}`, ["card", "pill", "card"]);
       await scrollToStart(page);
       await settle(page);
       const start = await page.locator('[role="log"] [role="alert"]').allTextContents();

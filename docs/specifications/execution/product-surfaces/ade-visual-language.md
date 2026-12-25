@@ -18,21 +18,24 @@ Values here supersede the mockup values where they differ. The glass follows the
 - **In-app overlays.** Short-lived overlays, such as the command palette and menus, may use the same CSS `backdrop-filter` over app content.
 - **Fallbacks.** When the OS asks for reduced transparency or increased contrast, or when the device is in a low-power mode, every glass surface switches to its opaque token.
 
-| Token                 | Dark                  | Light                 |
-| --------------------- | --------------------- | --------------------- |
-| `glass.tint.color`    | `#14161D`             | `#FAFBFD`             |
-| `glass.tint.opacity`  | `0.75`                | `0.60`                |
-| `glass.overlay.blur`  | `12px`, saturate 150% | `12px`, saturate 160% |
-| `glass.overlay.reach` | `3`                   | `3`                   |
-| `glass.backdrop.blur` | `28px`, saturate 150% | `30px`, saturate 160% |
-| `glass.veil.dialog`   | `0.35`                | `0.35`                |
-| `glass.veil.image`    | `0.55`                | `0.55`                |
+| Token                    | Dark                  | Light                 |
+| ------------------------ | --------------------- | --------------------- |
+| `glass.tint.color`       | `#14161D`             | `#FAFBFD`             |
+| `glass.tint.opacity`     | `0.75`                | `0.60`                |
+| `glass.overlay.blur`     | `12px`, saturate 150% | `12px`, saturate 160% |
+| `glass.overlay.reach`    | `3`                   | `3`                   |
+| `glass.overlay.capBlend` | `darken`              | `lighten`             |
+| `glass.backdrop.blur`    | `28px`, saturate 150% | `30px`, saturate 160% |
+| `glass.veil.dialog`      | `0.35`                | `0.35`                |
+| `glass.veil.image`       | `0.55`                | `0.55`                |
 
 The veils set how strongly `glass.tint.color` covers the blurred window behind a dialog and behind the image viewer.
 
 The two blurs do different work. `glass.backdrop.blur` makes the window behind a dialog or the image viewer recede, so it is large. `glass.overlay.blur` sits under a floating glass surface, such as a menu, "Jump to latest", or the reply card, and stays small enough that the lines behind the surface keep their shape. Under a 30 px blur, a line of text, about 24 px tall, averaged into one flat fill, so a menu's body read as an opaque sheet; only its rim, where WebKit's blur has less behind it to average, showed what was behind (owner, 2026-12-06; pli_c16d5b46).
 
-A floating card takes its backdrop from `glass.overlay.reach` blur radii past each edge and is cut back to its shape. WebKit blurs only what lies behind the element itself and stretches the row at its edge outward, so on the card's own box a line of text that the edge crossed was smeared into the card, brighter than the same line inside it. The other glass on the overlay blur, which is the menus, popovers, and floating buttons, still blurs only its own box; its contrast over a line at its edge is unknown.
+Every floating surface takes its backdrop from `glass.overlay.reach` blur radii past each edge and is cut back to its shape. WebKit blurs only what lies behind the element itself and stretches the row at its edge outward, so on the surface's own box a line of text that the edge crossed was smeared into it, brighter than the same line inside it.
+
+A cap, `color.surface.floatingCap`, lies over the glass and under what the surface holds. `glass.overlay.capBlend` lets through nothing brighter than the cap in dark mode (`#383A41`) and nothing darker in light mode (`#E8EAEE`). The cap is about the tone that bright text behind the glass already comes to, so lines of regular text keep their shape, and a bright image behind a surface is held to that tone instead of taking the words under 4.5:1. An image brighter than the cap everywhere shows as that one tone in dark mode, and so do dense lines of semibold text behind a card, whose fill is the lightest: measured in the real app, the mean of the three channels ran from 57 to 59 across a card over regular text, where it had run from 57 to 61 without the cap, and stayed at 59 over semibold text.
 
 ## Reduced transparency
 
@@ -48,6 +51,8 @@ When the platform asks for reduced transparency, these tokens change in both mod
 | `color.surface.floating`     | `color.surface.opaque` |
 | `color.surface.floatingCard` | `color.surface.opaque` |
 
+The cap over the glass keeps its value: the opaque surface is darker than the cap in dark mode and lighter in light mode, so the cap changes nothing there.
+
 ## Color
 
 Each token is semantic. Components use tokens, never raw values.
@@ -60,6 +65,7 @@ Each token is semantic. Components use tokens, never raw values.
 | `color.surface.floating`       | `rgba(30,32,40,0.62)`     | `rgba(255,255,255,0.62)` | Menus, popovers, dialogs, and controls over the conversation                       |
 | `color.surface.startCard`      | `rgba(255,255,255,0.05)`  | `rgba(255,255,255,0.56)` | The start screen's instruction card on the window, with no edge                    |
 | `color.surface.floatingCard`   | `rgba(46,49,60,0.54)`     | `rgba(255,255,255,0.56)` | The floating input card and the question card docked above it, with no edge        |
+| `color.surface.floatingCap`    | `#383A41`                 | `#E8EAEE`                | The tone nothing behind a floating surface passes, whatever image lies there       |
 | `color.surface.selected`       | `rgba(255,255,255,0.08)`  | `rgba(255,255,255,0.85)` | The selected workspace                                                             |
 | `color.surface.hover`          | `rgba(255,255,255,0.048)` | `rgba(255,255,255,0.51)` | A row under the pointer on the window or the sidebar                               |
 | `color.surface.hoverFilled`    | `rgba(255,255,255,0.048)` | `rgba(20,30,50,0.04)`    | A row or control under the pointer on a filled surface, such as an input or a card |
@@ -105,17 +111,29 @@ Ratios use the WCAG 2 relative-luminance formula. On 2026-11-23 the shell ran on
 
 The worst backgrounds are the black backdrop in light mode and the white backdrop in dark mode. Three light colors and the dark tertiary text are slightly darker or lighter than S1.5a's values so that they pass there; the dark tint is stronger than the light one for the same reason. S1.5a's tint of `0.88` had passed a blended estimate but hid the glass that the owner approved.
 
-**Floating cards over the conversation.** On 2026-12-25 the real app showed the reply card and a failure card over lines of dense, semibold Korean text in the primary color, which replaced the conversation's own. The lines stood at 8 places, 3 px apart, so an edge of the card crossed one at some of them. Each ratio is the lowest over the 8 places, in one run in each mode before and two now, for the token's color against the brightest glass (dark) or the darkest (light) inside the failure card. Before is the card whose glass blurred only its own box.
+**Floating cards over the conversation.** On 2026-12-25 the real app showed the reply card and a failure card over lines of dense, semibold Korean text in the primary color, which replaced the conversation's own. The lines stood at 8 places, 3 px apart, so an edge of the card crossed one at some of them. Each ratio is the lowest over the 8 places, in one run in each mode before and two now, for the token's color against the brightest glass (dark) or the darkest (light) inside the failure card. Before is the card whose glass blurred only its own box; past the edge is the card whose glass reached beyond it, not yet capped.
 
-| Token                  | Dark before | Dark now | Light before | Light now | Threshold     |
-| ---------------------- | ----------- | -------- | ------------ | --------- | ------------- |
-| `color.text.primary`   | 6.16        | 9.36     | 11.37        | 14.98     | 4.5 (text)    |
-| `color.text.secondary` | 3.67        | 5.58     | 5.61         | 7.40      | 4.5 (text)    |
-| `color.text.tertiary`  | 3.06        | 4.65     | 5.10         | 6.72      | 4.5 (text)    |
-| `color.status.failed`  | 3.33        | 5.06     | 4.34         | 5.72      | 4.5 (text)    |
-| `color.accent`         | 2.84        | 4.31     | 3.47         | 4.57      | 3.0 (graphic) |
+| Token                  | Dark before | Dark, past the edge | Light before | Light, past the edge | Threshold     |
+| ---------------------- | ----------- | ------------------- | ------------ | -------------------- | ------------- |
+| `color.text.primary`   | 6.16        | 9.36                | 11.37        | 14.98                | 4.5 (text)    |
+| `color.text.secondary` | 3.67        | 5.58                | 5.61         | 7.40                 | 4.5 (text)    |
+| `color.text.tertiary`  | 3.06        | 4.65                | 5.10         | 6.72                 | 4.5 (text)    |
+| `color.status.failed`  | 3.33        | 5.06                | 4.34         | 5.72                 | 4.5 (text)    |
+| `color.accent`         | 2.84        | 4.31                | 3.47         | 4.57                 | 3.0 (graphic) |
 
-On the line of the reply card's placeholder, the tertiary color now reads at 4.64 in dark mode and 6.42 in light mode. The accent colors no text on a floating card. While files are dragged over the window, the card's tint brightens the dark glass, over which the tertiary color reads at 4.25, so the placeholder takes the secondary color, at 5.09, until they leave. A bright image behind a card is not measured.
+On the line of the reply card's placeholder, the tertiary color now reads at 4.64 in dark mode and 6.42 in light mode. The accent colors no text on a floating card. While files are dragged over the window, the card's tint brightens the dark glass, over which the tertiary color reads at 4.25, so the placeholder takes the secondary color, at 5.09, until they leave.
+
+**Every floating surface, over text and images.** On 2026-12-25 the real app, 1280 px wide, showed one surface of each kind, wearing the app's own glass, over lines of dense text, a white image, a black image, and a drawn picture of many tones, in one run in each mode. Before is the build where only the cards' glass reached past the edge and nothing was capped (`ed0478909`); after is every surface on the shared, capped glass (`5335626e9`). Each ratio is the lowest of the text colors (`color.text.primary`, `secondary`, `tertiary`, `link`, and `color.status.failed`) against the worst place inside the surface, which is the tertiary color in dark mode and the failure color in light mode. Before, the link color was not read. Over an image, the ratio is the lowest over the images.
+
+| Surface         | Dark, text: before | after | Dark, image: before | after | Light, text: before | after | Light, image: before | after |
+| --------------- | ------------------ | ----- | ------------------- | ----- | ------------------- | ----- | -------------------- | ----- |
+| Floating button | 4.64               | 5.88  | 1.97                | 4.87  | 4.79                | 5.47  | 2.45                 | 5.46  |
+| Menu            | 4.43               | 5.88  | 1.97                | 4.87  | 4.65                | 5.47  | 2.45                 | 5.46  |
+| Popover         | 4.49               | 5.88  | 1.97                | 4.87  | 4.66                | 5.47  | 2.45                 | 5.46  |
+| Floating card   | 4.92               | 4.94  | 1.38                | 4.87  | 5.35                | 5.46  | 2.03                 | 5.46  |
+| Sheet           | 6.37               | 6.39  | 3.13                | 4.87  | 5.87                | 5.71  | 3.58                 | 5.46  |
+
+A popover wears the menu's glass, so the two share their numbers after. The accent reads at 4.51 or more in dark mode and 4.36 or more in light mode; it colors marks there, which need 3.0. `packages/design-tokens/test/floating-contrast.test.ts` computes each color against the cap and fails when a color falls under its threshold. It also computes a menu's chosen row, where the faint words take the secondary color, 4.56 in dark mode, and the row held down, where they take the primary color, 6.03; the secondary color came to 3.60 there. The floating button's words come to 4.66 under the pointer in the secondary color and 6.03 held down in the primary color, where the secondary color came to 3.60, all in dark mode. These four are computed over the cap and not measured on the screen.
 
 ## Typography
 

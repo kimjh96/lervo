@@ -1,26 +1,25 @@
-/* A floating pill (visual language, "Floating controls"): glass over content, shadowed and with no
-   drawn edge, like every floating surface (ADE craft rules, 1). As a button, it removes the
-   browser's own border. `Presence` with the rise arrival brings it: its
-   glass rises from nothing as its words fade in on their own (craft rules, 14). */
+/* A floating pill (visual language, "Floating controls"), on the shared glass (`glass`), as every
+   floating surface is (ADE craft rules, 1). `Presence` with the rise arrival brings it: its glass
+   rises from nothing as its words fade in on their own (craft rules, 14). */
 .pill {
   padding-block: var(--space-6);
   padding-inline: var(--space-14);
-  border: 0;
-  border-radius: var(--radius-full);
   color: var(--color-text-secondary);
   font: inherit;
   font-size: var(--type-meta-size);
-  background: var(--color-surface-floating);
-  box-shadow: var(--shadow-menu);
-  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
   cursor: pointer;
+}
+
+.pill::before,
+.pill::after {
   transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
 }
 
 /* Under the pointer the glass takes a step of the primary text color, and another while held down
    (ADE design system, "States"). The text color is opaque, so the mix turns opaque with the glass
-   under reduced transparency. */
-.pill:hover {
+   under reduced transparency. The cap takes both steps too, or neither would show over a bright
+   image. */
+.pill:hover::before {
   background: color-mix(
     in srgb,
     var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
@@ -28,7 +27,21 @@
   );
 }
 
+.pill:hover::after {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
+    var(--color-surface-floating-cap)
+  );
+}
+
+/* Held down, the fill comes too near the words' own color, so they take the primary one, as a menu's
+   do (`packages/design-tokens/test/floating-contrast.test.ts`). */
 .pill:active {
+  color: var(--color-text-primary);
+}
+
+.pill:active::before {
   background: color-mix(
     in srgb,
     var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
@@ -36,6 +49,18 @@
       in srgb,
       var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
       var(--color-surface-floating)
+    )
+  );
+}
+
+.pill:active::after {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    color-mix(
+      in srgb,
+      var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
+      var(--color-surface-floating-cap)
     )
   );
 }
