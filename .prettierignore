@@ -2593,7 +2593,7 @@ apps/ade/src/i18n/generated/
 /docs/specifications/execution/resource-and-performance-budgets/managed-resource-accounting.md
 # sha256:ad2a1f79ec5c95d3cf5c81ab3cc2adaa1a59b04f040b9fe45ccf946033aaa0e7
 /docs/specifications/execution/resource-and-performance-budgets/privacy-and-evidence.md
-# sha256:56c34370649b308894159c7a89a289c3624882071e423bf7f60b176101c0ffaa
+# sha256:b92e3eb072752959dabe8937e66c089bacbcd407beb462f362c5526d15902add
 /docs/specifications/execution/semantic-grounding.md
 # sha256:1a112675f1c97a163bcfa33cbc7bebf03f2eaaf2704959a5a48291611a21f476
 /docs/specifications/execution/stage-observation-and-performance.md
@@ -2782,6 +2782,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/repository-knowledge-lifecycle-convergence/branch-and-stage-convergence/canonical-sources-and-projections.md
 # sha256:5f39482ce2d22a66be3dd65432cc4840894fa047f01654b91e88d2f4890ce6ed
 /docs/specs/repository-knowledge-lifecycle-convergence/rewrite-ownership.md
-# sha256:4ee6f449ce97236d66a98d1c700d538dc193116bc9c745c1d1b4db99be205b46
+# sha256:2f20ff9fa883808a9eb4ef1b387b4f23a9337c59a9ac0e7447d1c765ad63f248
 /docs/specs/repository-knowledge-lifecycle-convergence/semantic-durable-rule-intake.md
 # lervo:end knowledge-format-frozen
