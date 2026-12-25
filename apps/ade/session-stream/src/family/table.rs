@@ -1,6 +1,6 @@
 //! The process table as `ps` shows it, with what each process's environment says about it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
 
 /// One line of the process table.
@@ -66,9 +66,12 @@ pub(super) fn parse(text: &str) -> Table {
         .collect()
 }
 
-fn ps() -> Option<String> {
+/// The columns `parse` reads.
+const COLUMNS: &str = "pid=,ppid=,pgid=,stat=,lstart=,ucomm=";
+
+fn ps(columns: &str) -> Option<String> {
     let output = Command::new("/bin/ps")
-        .args(["-ax", "-o", "pid=,ppid=,pgid=,stat=,lstart=,ucomm="])
+        .args(["-ax", "-o", columns])
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -80,7 +83,38 @@ fn ps() -> Option<String> {
 
 /// The process table without the environments, so every process is unreadable.
 pub(super) fn processes() -> Option<Table> {
-    let mut table = parse(&ps()?);
+    with_sessions(parse(&ps(COLUMNS)?))
+}
+
+/// `processes`, with the resident memory of each in bytes, from one reading.
+#[cfg(unix)]
+pub(super) fn processes_with_resident() -> Option<(Table, BTreeMap<u32, u64>)> {
+    let (text, resident) = split_resident(&ps(&format!("rss=,{COLUMNS}"))?);
+    Some((with_sessions(parse(&text))?, resident))
+}
+
+/// Takes the leading column of resident kilobytes off each line `parse` reads.
+#[cfg(unix)]
+fn split_resident(text: &str) -> (String, BTreeMap<u32, u64>) {
+    let (mut lines, mut resident) = (String::new(), BTreeMap::new());
+    for line in text.lines() {
+        let Some((kilobytes, rest)) = line.trim_start().split_once(' ') else {
+            continue;
+        };
+        let pid = rest
+            .split_whitespace()
+            .next()
+            .and_then(|pid| pid.parse().ok());
+        if let (Some(pid), Ok(kilobytes)) = (pid, kilobytes.parse::<u64>()) {
+            resident.insert(pid, kilobytes * 1024);
+        }
+        lines.push_str(rest);
+        lines.push('\n');
+    }
+    (lines, resident)
+}
+
+fn with_sessions(mut table: Table) -> Option<Table> {
     for (pid, process) in &mut table {
         process.session = session(*pid);
     }
@@ -89,7 +123,8 @@ pub(super) fn processes() -> Option<Table> {
 
 pub(super) fn table() -> Option<Table> {
     let mut table = processes()?;
-    read_environments(&mut table);
+    let all = table.keys().copied().collect();
+    read_environments(&mut table, &all);
     Some(table)
 }
 
@@ -105,10 +140,10 @@ fn session(_pid: u32) -> Option<u32> {
     None
 }
 
-/// Reads each environment. Without any, every process is unreadable.
+/// Reads the environment of each of `pids`. One that shows none stays unreadable.
 #[cfg(target_os = "linux")]
-fn read_environments(table: &mut Table) {
-    for (pid, process) in table {
+pub(super) fn read_environments(table: &mut Table, pids: &BTreeSet<u32>) {
+    for (pid, process) in table.iter_mut().filter(|(pid, _)| pids.contains(pid)) {
         let Ok(environment) = std::fs::read(format!("/proc/{pid}/environ")) else {
             continue;
         };
@@ -119,14 +154,15 @@ fn read_environments(table: &mut Table) {
 }
 
 #[cfg(target_os = "macos")]
-fn read_environments(table: &mut Table) {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+pub(super) fn read_environments(table: &mut Table, pids: &BTreeSet<u32>) {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
     let what = ProcessRefreshKind::nothing()
         .with_cmd(UpdateKind::Always)
         .with_environ(UpdateKind::Always);
     let mut system = System::new();
-    system.refresh_processes_specifics(ProcessesToUpdate::All, true, what);
+    let pids: Vec<Pid> = pids.iter().copied().map(Pid::from_u32).collect();
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, what);
     for (pid, shown) in system.processes() {
         let Some(process) = table.get_mut(&pid.as_u32()) else {
             continue;
@@ -143,7 +179,7 @@ fn read_environments(table: &mut Table) {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn read_environments(_table: &mut Table) {}
+pub(super) fn read_environments(_table: &mut Table, _pids: &BTreeSet<u32>) {}
 
 /// Notes what `environment` says of `process`. The kernel of macOS counts a program's arguments
 /// from its start, so one that wrote one title over all of them, as Node does, shows the first of
@@ -172,7 +208,7 @@ fn is_variable(word: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Mark, parse, read_environment};
+    use super::{Mark, parse, read_environment, split_resident};
 
     #[test]
     fn reads_a_line_of_the_table() {
@@ -183,6 +219,14 @@ mod tests {
         assert_eq!(process.started, "Wed Dec 2 20:02:00 2026");
         assert!(!process.ended);
         assert!(parse("7 1 7 Z Wed Dec  2 20:00:00 2026")[&7].ended);
+    }
+
+    #[test]
+    fn takes_the_resident_memory_off_a_line() {
+        let (text, resident) =
+            split_resident("  2048    21 20 21 S Wed Dec  2 20:02:00 2026 node\n");
+        assert_eq!(resident[&21], 2 * 1024 * 1024);
+        assert_eq!(parse(&text)[&21].program, "node");
     }
 
     #[test]

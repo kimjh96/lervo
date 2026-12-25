@@ -2682,8 +2682,6 @@ apps/ade/src/i18n/generated/
 # sha256:e8b3b690cd855b34736a11f41cae24714875bbe783e975179993c0fd1c28b0c1
 # sha256:2f77d9d58596949667c182654208dc9a399d6b64a24d35f44e3013884238b57c
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/rejection-and-integration/integration-preconditions.md
-# sha256:1429b17bc182b7d95bd4c8ee481a293eaa339083cebb10d6708c8f6fca5bb404
-/docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/review-evidence-and-assignments.md
 # sha256:203bf89fc161cda299105d5f8291e5c6e0f5172f337e3cd16c6d6a43ab3baff6
 /docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission.md
 # sha256:9916b4b9f92867c9d63b6db6674e5a9b8db0aeecefc3f9ac65463aa5c909fb3e

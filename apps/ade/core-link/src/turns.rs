@@ -5,6 +5,7 @@ use lervo_session_core::ports::{CoreCall, StopHeard, TurnOutcome, TurnReport};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::json;
 
+use crate::decoder::TurnEnd;
 use crate::link::{LinkError, Route};
 use crate::names::{
     CORE_NOTICES, DECODER_MESSAGE_ID, SESSION_STOPPED, TURNS_ENDED, TURNS_UNWATCH, TURNS_WATCH,
@@ -160,19 +161,23 @@ impl CoreLink {
     }
 
     /// Tells the process that sends turns, or is asked to, that the session's turn no longer runs,
-    /// when the process of `decoded_on` decoded its end. A turn stays on the process it started on
+    /// unless that process decoded its end itself. A turn stays on the process it started on
     /// across a CLI upgrade, so the process that replaced it, which `turns.watch` told that the
     /// turn runs, would otherwise wait for the session's process to end before it starts anything
-    /// for that agent (pli_18bc49f9). The session counts the turn as ended before this, and the
-    /// request is queued under the lock the lists are made under: a `turns.watch` made later does
-    /// not name the turn, and one made earlier reaches the process first.
-    pub(crate) fn tell_turn_ended(&self, session_id: &str, decoded_on: u64) {
+    /// for that agent (pli_18bc49f9). An end that no process read is told to whichever sends turns,
+    /// also when the turn ran on it (pli_c1577541). The session counts the turn as ended before
+    /// this, and the request is queued under the lock the lists are made under: a `turns.watch`
+    /// made later does not name the turn, and one made earlier reaches the process first.
+    pub(crate) fn tell_turn_ended(&self, session_id: &str, end: TurnEnd) {
         let (core, session_id) = (self.clone(), session_id.to_owned());
         tokio::spawn(async move {
             let calls = core.link.calls();
             let lists = calls.sending.read().await;
-            let Some(generation) = calls.watching().filter(|watching| *watching != decoded_on)
-            else {
+            let unheard = |watching: &u64| match end {
+                TurnEnd::DecodedOn(generation) => *watching != generation,
+                TurnEnd::Unread => true,
+            };
+            let Some(generation) = calls.watching().filter(unheard) else {
                 return;
             };
             if !core.advertised_by(generation, TURNS_ENDED) {

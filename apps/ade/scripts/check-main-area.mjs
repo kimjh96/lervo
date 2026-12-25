@@ -91,7 +91,9 @@ const roomAboveLine = (page) =>
 
 /**
  * Where the header, the conversation, and the reply card's field stand, whether the pointer reaches
- * each one's center, and whether anything outside the conversation scrolled.
+ * each one's center, and how far what holds the conversation scrolls when it is pushed. A box that
+ * only hides its overflow still scrolls, to a drag that selects past its edge or to a caret, so a
+ * layer reaching past its bottom would let the whole main area move.
  */
 const read = (page) =>
   page.evaluate(
@@ -114,13 +116,17 @@ const read = (page) =>
           clientHeight: element.clientHeight,
         };
       };
+      const pushed = (element) => {
+        element.scrollTop = element.scrollHeight;
+        return element.scrollTop;
+      };
       return {
         window: innerHeight,
         header: place(header),
         log: place(log),
         field: place(field),
-        main: document.querySelector("main").scrollTop,
-        page: document.scrollingElement.scrollTop,
+        main: pushed(document.querySelector("main")),
+        page: pushed(document.scrollingElement),
       };
     },
     [HEADER, LOG, FIELD],

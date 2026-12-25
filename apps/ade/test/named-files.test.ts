@@ -69,6 +69,7 @@ describe("a file an ADE check names", () => {
     expect(await checkElevation(await emptyRoot())).toEqual([
       gone("packages/ui/src/Sheet/Sheet.module.css", "elevation"),
       gone("packages/ui/src/ImageViewer/ImageViewer.module.css", "elevation"),
+      gone("packages/ui/src/card-glass/card-glass.module.css", "elevation"),
       gone("packages/ui/src/InputCard/InputCard.module.css", "elevation"),
       gone("packages/ui/src/FloatingCard/FloatingCard.module.css", "elevation"),
       gone("packages/ui/src/Overlay/Overlay.module.css", "elevation"),

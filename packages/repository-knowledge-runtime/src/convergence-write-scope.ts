@@ -1,5 +1,9 @@
 // The files one convergence assignment may write, by its role and by the plan it carries.
-import type { WorkforceAgent } from "@lervo/agent-workforce";
+import {
+  coalesceLeaseEntries,
+  MAXIMUM_ASSIGNMENT_EXPECTED_PATHS,
+  type WorkforceAgent,
+} from "@lervo/agent-workforce";
 import { loadRepositoryKnowledgePolicy } from "@lervo/repository-knowledge";
 import { repositoryPathWithinScope } from "@lervo/work-controller";
 
@@ -64,4 +68,28 @@ export function convergenceResponsibilityPaths(input: {
   )
     throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
   return responsibilityPaths;
+}
+
+/**
+ * The paths an assignment claims for the files it changes. A plan is applied whole, and one that
+ * writes the generated knowledge of a repository changes more files than an assignment holds, so
+ * past that bound folders inside the agent's responsibility stand for the files below them. The
+ * claim only grows: the exact files stay with the plan, whose checks read them.
+ * When no folders make them fit, the files are returned and the assignment's creation refuses them.
+ */
+export function convergenceLeasePaths(
+  paths: readonly string[],
+  responsibilityPaths: readonly string[],
+): string[] {
+  const files = [...new Set(paths)].sort();
+  if (files.length <= MAXIMUM_ASSIGNMENT_EXPECTED_PATHS) return files;
+  return (
+    coalesceLeaseEntries({
+      entries: files,
+      limit: MAXIMUM_ASSIGNMENT_EXPECTED_PATHS,
+      // Another holder below a chosen folder makes the claim wait, as it does for a file.
+      isHeld: () => false,
+      responsibilityPaths,
+    }) ?? files
+  );
 }

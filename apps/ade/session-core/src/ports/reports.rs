@@ -92,6 +92,26 @@ pub enum CoreReport {
         /// Why, as a code: the process could not be asked what it takes, or did not take it.
         cause: &'static str,
     },
+    /// No process of the core took the report that a command was ended because of its memory, so
+    /// its agent may not hear why it ended.
+    CommandOutgrewUnreported {
+        session_id: String,
+        /// Why, as `SessionExitUnreported` says it, or that the process does not take the report.
+        cause: &'static str,
+    },
+}
+
+/// A command of a hosted session that the session host ended because of the memory it took.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandOutgrew {
+    pub session_id: String,
+    /// The program of the command that held the most, by its file name.
+    pub program: String,
+    /// What the command took when it was looked at, and what one command may take.
+    pub bytes: u64,
+    pub limit_bytes: u64,
+    /// Whether everything the command ran ended.
+    pub ended: bool,
 }
 
 /// Where a core adapter sends its reports. It must not block: the adapter calls it while it

@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 mod decoder;
 mod reports;
 pub use decoder::{CarriedDecoder, OwnerMessage, StreamDecoder};
-pub use reports::{CoreErrors, CoreReport, CoreReports};
+pub use reports::{CommandOutgrew, CoreErrors, CoreReport, CoreReports};
 
 /// How the user sees a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,6 +262,13 @@ pub trait Core: Send + Sync + 'static {
         _decoder_id: Option<&str>,
         _background: Option<BackgroundCounts>,
     ) -> impl Future<Output = ()> + Send {
+        async {}
+    }
+
+    /// Reports that the session host ended a command of a hosted session because of the memory it
+    /// took (`session.command_outgrew`), so the core can tell its agent why. A core that does not
+    /// take the report ignores it.
+    fn command_outgrew(&self, _outgrew: &CommandOutgrew) -> impl Future<Output = ()> + Send {
         async {}
     }
 

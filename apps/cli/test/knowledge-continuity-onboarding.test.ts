@@ -129,6 +129,18 @@ describe("background knowledge on a host that never had a policy", () => {
     expect(await onboardKnowledgeContinuity(input)).toMatchObject({ policy: "active" });
   }, 60_000);
 
+  it("clears a start left by a run that another policy overtook", async () => {
+    const root = await project();
+    await cutHostUpkeepStart(root);
+    const input = { repositoryRoot: root, register: true, hostService: service() };
+    await onboardKnowledgeContinuity(input);
+    const overtaken = join(state, "knowledge-continuity-start.kcpol_overtaken.json");
+    await writeFile(overtaken, JSON.stringify({ schemaVersion: 1, startedIn: root }));
+    expect(await onboardKnowledgeContinuity(input)).toMatchObject({ policy: "active" });
+    await expect(readFile(overtaken)).rejects.toThrow("ENOENT");
+    expect(await readEffectNotices(root)).toHaveLength(1);
+  }, 60_000);
+
   it("keeps the scope of a delegation the checkout already has", async () => {
     const root = await project();
     const input = { repositoryRoot: root, register: true, hostService: service() };

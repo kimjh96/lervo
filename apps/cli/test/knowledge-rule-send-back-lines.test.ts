@@ -11,6 +11,7 @@ const RULE = {
     brokenAgain: 2,
     notKnown: 3,
     undelivered: 5,
+    ruleEnded: 0,
     foundOnlyByLineCheck: 6,
   },
 };
@@ -31,6 +32,17 @@ describe("the day report's send-back lines (ADR-0945)", () => {
     expect(ruleSendBackLines({ ...read, rules: [older] })[2]).toBe(
       "    at the turn's end: 1 turn · put right 1 · broken again 0 · not known 0 · 2 more held, for which rule not recorded",
     );
+  });
+
+  it("name the breaks a rule's end kept from a tool call, and guess at none in an older report", () => {
+    const ended = { ...RULE, nextCall: { ...RULE.nextCall, ruleEnded: 2 } };
+    expect(ruleSendBackLines({ ...read, rules: [ended] })[3]).toContain(
+      " · not yet delivered 5 · 2 not delivered, their rule ended · 6 in no turn judgment",
+    );
+    const { ruleEnded: _ruleEnded, ...older } = RULE.nextCall;
+    const line = ruleSendBackLines({ ...read, rules: [{ ...RULE, nextCall: older as never }] })[3];
+    expect(line).not.toContain("ended");
+    expect(line).not.toContain("undefined");
   });
 
   it("say what is missing beside the counts, and beside an empty day", () => {

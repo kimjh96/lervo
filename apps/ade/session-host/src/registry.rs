@@ -3,8 +3,10 @@
 //! lock only for these quick lookups and inserts, never across I/O.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use lervo_session_protocol::Identifier;
+use tokio::sync::Notify;
 
 use crate::session::{MAX_RETAINED_ENDED, SessionHandle};
 
@@ -14,6 +16,8 @@ pub(crate) struct Registry {
     pub(crate) channels: HashMap<u32, Identifier>,
     /// The latest session of each workspace.
     pub(crate) workspaces: HashMap<Identifier, Identifier>,
+    /// Told of each session that joins, for whoever waits while none works.
+    pub(crate) joined: Arc<Notify>,
 }
 
 impl Registry {
@@ -61,8 +65,7 @@ impl Registry {
     /// A session of an agent that joined its workspace's conversation. It never becomes the
     /// workspace's session, which stays the lead's (Lervo ADE rooms).
     pub(crate) fn insert_member(&mut self, session: Identifier, handle: SessionHandle) {
-        self.channels.insert(handle.channel, session.clone());
-        self.sessions.insert(session, handle);
+        self.join(session, handle);
     }
 
     pub(crate) fn insert(
@@ -71,8 +74,13 @@ impl Registry {
         session: Identifier,
         handle: SessionHandle,
     ) {
-        self.channels.insert(handle.channel, session.clone());
         self.workspaces.insert(workspace, session.clone());
+        self.join(session, handle);
+    }
+
+    fn join(&mut self, session: Identifier, handle: SessionHandle) {
+        self.channels.insert(handle.channel, session.clone());
         self.sessions.insert(session, handle);
+        self.joined.notify_one();
     }
 }

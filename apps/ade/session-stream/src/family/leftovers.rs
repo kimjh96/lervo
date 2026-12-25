@@ -3,7 +3,8 @@
 //! that did not choose to outlive it. A command runs in a kernel session that its shell leads, so
 //! what it left is what the provider's run started, what no parent ties to the provider any more,
 //! and what has no leader in its kernel session, unless something that still runs under the
-//! provider started that session, or may have. A program that chose to outlive the terminal keeps
+//! provider started that session, or may have. A program is of the run when its environment names
+//! the run, or when it names none and a look saw its kernel session under the provider. A program that chose to outlive the terminal keeps
 //! what it started: only the first of a line of programs is told, and the next one once that ended.
 //! No program is told by its name; its name is only reported.
 
@@ -12,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::commands::{Commands, Whose, reaches, starter};
+use super::commands::{Commands, Whose, child, reaches, starter};
 use super::table::{Mark, Process, Table};
 use super::{Root, background};
 
@@ -105,8 +106,10 @@ pub(super) fn is_daemon(table: &Table, provider: u32, pid: u32) -> bool {
 }
 
 /// What finished commands of `root` left, the daemons they started, and what something that still
-/// runs under it may have started. One nobody can read is theirs when an earlier look `seen` it, or
-/// when it shares its kernel session with one of them, and then it is sorted as that one is. The
+/// runs under it may have started. One that names no run, because it was started without the
+/// conversation's variables or because nobody can read it, is theirs when a look noted its kernel
+/// session. One nobody can read is theirs too when an earlier look `seen` it, or when it shares its
+/// kernel session with one of them, and then it is sorted as that one is. The
 /// kernel session of the provider itself says nothing: the session host and the providers of its
 /// other sessions share it.
 fn leftovers(
@@ -131,8 +134,12 @@ fn leftovers(
     for (pid, process) in &untied {
         let unread = process.mark == Mark::Unreadable;
         let known = unread && seen.get(pid) == Some(&process.started);
+        let ours = match &process.run {
+            Some(run) => *run == root.run,
+            None => known || commands.noted(provider, process.session),
+        };
         // One that is just ending shows no kernel session any more: nothing is known of it.
-        if process.session.is_none() || process.run.as_ref() != Some(&root.run) && !known {
+        if process.session.is_none() || !ours {
             continue;
         }
         match led(table, root.pid, process) {
@@ -188,12 +195,16 @@ fn leftovers(
 #[cfg(unix)]
 impl super::Family {
     /// Notes which child of the running provider `root` each kernel session came from, while
-    /// those children run. It tells and finds nothing, so what the session's end ends stays the
-    /// same. A blocking call.
+    /// those children run. It reads the environments of what runs under the provider and of
+    /// nothing else, which tell what Lervo runs behind the session. It tells and finds nothing,
+    /// so what the session's end ends stays the same. A blocking call.
     pub fn during_command(root: &Root, earlier: Option<Self>) -> Self {
         let mut family = Self::of(root, earlier);
-        if let Some(table) = super::table::processes() {
+        if let Some(mut table) = super::table::processes() {
             family.find_provider(&table);
+            let under = |pid: &u32| child(&table, &family.provider_is, *pid).is_some();
+            let under = table.keys().copied().filter(under).collect();
+            super::table::read_environments(&mut table, &under);
             family.commands.note(&table, &family.provider_is);
         }
         family
@@ -221,9 +232,11 @@ impl super::Family {
 impl super::Family {
     /// Finds which processes in `table` the provider is.
     fn find_provider(&mut self, table: &Table) {
-        self.provider_is =
-            self.looked_for
-                .processes(table, self.provider.pid, super::provider::inputs);
+        let first = self.provider.pid;
+        let found = self
+            .looked_for
+            .processes(table, first, super::provider::inputs);
+        self.provider_is = found.is;
     }
 
     /// Sorts what is left in `table`: what to report, and whom to tell.
@@ -262,7 +275,9 @@ impl super::Family {
             still
         });
         // The end of the session still knows one that only its kernel session gave away.
-        for pid in sorted.left.keys().chain(sorted.started.keys()) {
+        let held = sorted.held.iter().filter(|(_, child)| child.is_some());
+        let held = held.map(|(pid, _)| pid);
+        for pid in sorted.left.keys().chain(sorted.started.keys()).chain(held) {
             self.members.insert(*pid);
             self.seen.insert(*pid, table[pid].started.clone());
         }

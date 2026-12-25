@@ -431,6 +431,26 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("opens a floating card's glass by the same motion that closes it, and moves its shadow only there", () => {
+    const run = (name: string) =>
+      `animation: global(${name}) var(--motion-duration-enter) var(--motion-easing-fade);`;
+    expect(
+      motionViolations(
+        `.card[data-leaving] { ${run("lervo-card-close")} }\n` +
+          `.card[data-leaving]::before { ${run("lervo-card-glass-close")} }`,
+        "x.css",
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        "x.css: glass closes by lervo-card-close but never opens by lervo-card-open",
+        "x.css: glass closes by lervo-card-glass-close but never opens by lervo-card-glass-open",
+      ]),
+    );
+    const lift = "@keyframes lervo-card-open { from { box-shadow: none; } }";
+    expect(motionViolations(lift, SHARED_MOTION)).toEqual([]);
+    expect(motionViolations(lift, "x.css")).not.toEqual([]);
+  });
+
   it("reads the animation a rule runs from the declaration that wins, as CSS does", () => {
     // Each faded glass the check missed while it read a rule's first animation (Bora, pli_cb5beead).
     const glass = "backdrop-filter: blur(var(--glass-overlay-blur));";

@@ -17,6 +17,7 @@ import { openWorkspace } from "./workspace-open-service.js";
 import { WorkspaceTranscripts } from "./workspace-transcript-service.js";
 import { recordHostedTurnUsage } from "./hosted-turn-usage-events.js";
 import { reconcileExitedSession } from "./conversation-turn-reconciliation.js";
+import { recordOutgrownCommand } from "./hosted-outgrown-command.js";
 import { recordHostedSessionExit } from "./hosted-session-exit.js";
 import { readLeftWorktrees } from "./hosted-workspace-left-worktrees.js";
 import { retireHostedWorkspace } from "./hosted-workspace-retire.js";
@@ -97,6 +98,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
       await reconcileExitedSession(sessionId);
     }
   },
+  recordOutgrownCommand: (sessionId, command) => recordOutgrownCommand(sessionId, command),
   recordTurnUsage: (sessionId, accounting, usage) =>
     recordHostedTurnUsage(sessionId, accounting, usage),
 };

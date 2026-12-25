@@ -1,6 +1,6 @@
 //! Where a native session's turn runs, as the decoder follows it (ADE core link, "Turns the core
 //! starts"): the process it holds while only that process can decode what comes next, and the
-//! word that a turn ended on one being replaced.
+//! word that a turn ended which the process that sends turns did not decode.
 
 use lervo_session_core::ports::Decoded;
 use lervo_session_core::status::SessionEvent;
@@ -8,6 +8,15 @@ use lervo_session_core::transcript::Input;
 
 use super::LinkDecoder;
 use crate::link::Pin;
+
+/// Where a turn's end was read.
+#[derive(Clone, Copy)]
+pub(crate) enum TurnEnd {
+    /// The process of this generation decoded it.
+    DecodedOn(u64),
+    /// No process did: the output that may have held it was lost, and the provider stayed quiet.
+    Unread,
+}
 
 impl LinkDecoder {
     /// Follows the turn, the line, the streaming message, and a waiting question through
@@ -19,12 +28,12 @@ impl LinkDecoder {
             match event {
                 Decoded::Status(SessionEvent::TurnStarted) => {
                     self.in_turn = true;
-                    self.ended_on = None;
+                    self.ended = None;
                     self.asking = false;
                 }
                 Decoded::Status(SessionEvent::TurnFinished) => {
                     if self.in_turn {
-                        self.ended_on = Some(self.generation);
+                        self.ended = Some(TurnEnd::DecodedOn(self.generation));
                     }
                     (self.in_turn, self.streaming, self.asking) = (false, false, false);
                 }
@@ -60,13 +69,24 @@ impl LinkDecoder {
         self.in_turn && (self.mid_line || self.streaming || self.asking)
     }
 
-    /// A turn ended on a process being replaced: one that this decoder held for a line, a
-    /// streaming message, or a question when the turn's end came. The process that sends turns
-    /// now was told in `turns.watch` that it runs, and hears of its end only from here
-    /// (pli_18bc49f9).
+    /// Ends the running turn whose end no process read, if one runs, and says so.
+    pub(super) fn end_unread(&mut self) -> Option<Decoded> {
+        if !self.in_turn {
+            return None;
+        }
+        let finished = Decoded::Status(SessionEvent::TurnFinished);
+        self.track(std::slice::from_ref(&finished), Some(false), None);
+        self.ended = Some(TurnEnd::Unread);
+        Some(finished)
+    }
+
+    /// Passes on where the last turn's end was read, once. The process that sends turns now was
+    /// told in `turns.watch` that the turn runs. When the end came on a process being replaced,
+    /// which this decoder held for a line, a streaming message, or a question (pli_18bc49f9), or
+    /// was lost with the turn's output (pli_c1577541), it hears of it only from here.
     pub(super) fn tell_turn_ended(&mut self) {
-        if let Some(generation) = self.ended_on.take() {
-            self.core.tell_turn_ended(&self.session_id, generation);
+        if let Some(end) = self.ended.take() {
+            self.core.tell_turn_ended(&self.session_id, end);
         }
     }
 }

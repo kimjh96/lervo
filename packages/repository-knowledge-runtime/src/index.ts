@@ -309,13 +309,13 @@ export {
   type LessonComparisonRead,
 } from "./lesson-comparison-store.js";
 export {
-  hasUndelivered,
   sendBackCarries,
   takeUndelivered,
   type JudgedWords,
   type RuleSendBack,
   type RuleSendBackRecord,
   type RuleSendBackTurnPart,
+  undeliveredRuleIds,
 } from "./owner-rule-send-back-record.js";
 export {
   readSendBackRecord,
@@ -577,7 +577,7 @@ export {
   type ConvergenceContinuityPolicyReading,
 } from "./continuity-policy-store.js";
 export { adoptDefaultContinuityPolicy } from "./default-continuity-policy.js";
-export { readUntoldContinuityStart, settleContinuityStart } from "./continuity-policy-start.js";
+export { readUntoldContinuityStart, settleContinuityStarts } from "./continuity-policy-start.js";
 export {
   readConvergenceContinuityState,
   type ContinuityPeerSummary,

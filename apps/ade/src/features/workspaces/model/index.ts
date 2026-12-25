@@ -8,6 +8,7 @@ export { bindWorkspaces, reloadWorkspaces, restoreWorkspaces } from "./controlle
 export {
   isRunning,
   runsInBackground,
+  runsTurn,
   sessionsOf,
   turnsRunning,
   visibleStatus,
