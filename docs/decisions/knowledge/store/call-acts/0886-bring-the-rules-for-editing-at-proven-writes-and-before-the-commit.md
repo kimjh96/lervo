@@ -4,6 +4,7 @@ Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0860](0860-hold-a-shell-statement-lervo-does-not-model-as-a-possible-write-for-the-rules-for-editing.md) (a possible write no longer holds a call, and its second stage), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action)
 Amended by: [ADR-0908](0908-check-a-file-against-the-rules-held-when-it-was-written.md) (a file is checked against the rules held when it was written, and an emptied context brings the turn's rules back), [ADR-0936](0936-look-at-the-checkout-a-commit-runs-in.md) (a commit is looked at in the checkout it runs in)
+Amended by: [ADR-0941](../delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md)
 Related: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [ADR-0853](../0853-record-what-each-rule-delivery-carried-and-for-which-call.md), [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md), [ADR-0823](../0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md)
 
 ## Context
