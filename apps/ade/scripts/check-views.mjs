@@ -51,8 +51,9 @@ const cross = (page, view, times = TIMES) =>
       };
       const read = (at) => {
         const glass = [...document.querySelectorAll("[data-glass]")].map((element) => {
-          // A floating card's glass is the layer under what it holds, not the card's own box.
-          const under = element.getAttribute("data-glass") === "card" ? "::before" : null;
+          // A floating surface's glass is the layer under what it holds, not its own box; only the
+          // blur behind a modal is a box of its own.
+          const under = element.getAttribute("data-glass") === "backdrop" ? null : "::before";
           const style = getComputedStyle(element, under);
           const tint = /rgba?\(([^)]*)\)/u.exec(style.backgroundColor)?.[1].split(",") ?? [];
           return {

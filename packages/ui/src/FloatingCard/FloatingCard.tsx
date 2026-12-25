@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 
-import { cardGlassStyles } from "../card-glass";
+import { glassStyles } from "../glass";
 import styles from "./FloatingCard.module.css";
 
 /**
@@ -16,7 +16,7 @@ export function FloatingCard(props: ComponentProps<"section">) {
   return (
     <section
       {...rest}
-      className={[cardGlassStyles.card, styles.card, className].filter(Boolean).join(" ")}
+      className={[glassStyles.card, styles.card, className].filter(Boolean).join(" ")}
       data-glass="card"
     />
   );

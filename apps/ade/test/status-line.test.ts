@@ -452,12 +452,17 @@ describe("the status line's surfaces", () => {
     );
     expect(source).toContain('{ side: "above", gap: sizes.space["8"], withinOpener: true }');
     expect(source).toContain("<Popover");
-    // The list holds only its contents' room; the popover alone draws the glass and its shadow.
+    // The lists hold only their contents' room; the popover alone draws the glass and its shadow.
+    const lists = rule(css("StatusLine.module.css"), "\\.lists");
     const opened = rule(css("StatusLine.module.css"), "\\.opened");
-    expect(opened).toContain("max-height: var(--layout-overlay-max-height);");
-    expect(opened).not.toMatch(
-      /(?:^|[\s;])(?:background|backdrop-filter|box-shadow|border)[a-z-]*:/u,
-    );
+    expect(lists).toContain("max-height: var(--layout-overlay-max-height);");
+    expect(lists).toContain("overflow: auto;");
+    // The glass reaches past the popover, so the popover itself neither clips nor scrolls.
+    expect(opened).not.toMatch(/(?:^|[\s;])(?:overflow|max-height|clip-path|contain)[a-z-]*:/u);
+    for (const part of [opened, lists])
+      expect(part).not.toMatch(
+        /(?:^|[\s;])(?:background|backdrop-filter|box-shadow|border(?!-radius))[a-z-]*:/u,
+      );
   });
 
   it("starts a background task's row under its agent's name (owner, 2026-12-06)", () => {

@@ -39,14 +39,18 @@ function cleanedItem(
   projectId: string,
 ): ConversationsCleanedAttentionItemV1[] {
   const seen = report.acknowledgedAt;
-  const unseen = report.removed
+  const removed = report.removed
     .filter((entry) => entry.projectId === projectId && (seen === null || entry.removedAt > seen))
     .sort((a, b) => b.removedAt.localeCompare(a.removedAt));
+  const unseen = removed.filter((entry) => entry.insidePlace === undefined);
+  const worktrees = removed
+    .filter((entry) => entry.insidePlace === true)
+    .reduce((count, entry) => count + entry.worktrees.length, 0);
   const branches = (report.prunedBranches ?? []).filter(
     (entry) => entry.projectId === projectId && (seen === null || entry.prunedAt > seen),
   );
   const times = [
-    ...unseen.map((entry) => entry.removedAt),
+    ...removed.map((entry) => entry.removedAt),
     ...branches.map((entry) => entry.prunedAt),
   ].sort();
   const [since, last] = [times[0], times.at(-1)];
@@ -57,6 +61,11 @@ function cleanedItem(
       ? ""
       : `${plural(unseen.length, "conversation")} of this project closed, finished or removed by ` +
         "the owner; each is in conversation-cleanup.json for 30 days with the `git worktree add` that brings it back. ";
+  const inside =
+    worktrees === 0
+      ? ""
+      : `Lervo closed ${plural(worktrees, "worktree")} agents made inside their places, whose work ` +
+        "landed; each is in conversation-cleanup.json for 30 days with the `git worktree add` that brings it back. ";
   const pruned =
     branches.length === 0
       ? ""
@@ -73,10 +82,11 @@ function cleanedItem(
       since,
       lastRemovedAt: last,
       ...(branches.length === 0 ? {} : { prunedBranches: branches.length }),
+      ...(worktrees === 0 ? {} : { insideWorktrees: worktrees }),
       actionOwner: "user",
       requiresUserAction: false,
       blocking: false,
-      instruction: `${closed}${pruned}Mention it in the turn report; \`lervo workspace sweep acknowledge\` marks it seen.`,
+      instruction: `${closed}${inside}${pruned}Mention it in the turn report; \`lervo workspace sweep acknowledge\` marks it seen.`,
     },
   ];
 }
@@ -174,6 +184,9 @@ export function conversationCleanupStep(
       waitingSince: item.since,
       recommendation: `Mention the ${[
         ...(item.count === 0 ? [] : [`${item.count} closed conversations`]),
+        ...(item.insideWorktrees === undefined
+          ? []
+          : [`${item.insideWorktrees} closed worktrees inside places`]),
         ...(item.prunedBranches === undefined ? [] : [`${item.prunedBranches} deleted branches`]),
       ].join(" and ")} in the turn report; lervo workspace sweep acknowledge marks them seen`,
     };

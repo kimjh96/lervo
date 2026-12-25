@@ -933,6 +933,23 @@ describe("attention authority at consequential effects", () => {
     });
   });
 
+  it("names the worktrees closed inside places beside the deleted branches", () => {
+    const both = {
+      ...items.conversations_cleaned,
+      count: 0,
+      titles: [],
+      insideWorktrees: 4,
+      prunedBranches: 3,
+    } as OperatingAttentionItemV1;
+    expect(attributeOperatingAttention(both, healthNow)).toMatchObject({
+      attribution: {
+        recommendation: expect.stringMatching(
+          /^Mention the 4 closed worktrees inside places and 3 deleted branches in/u,
+        ),
+      },
+    });
+  });
+
   it("tells what a recovered miss of agent memory lost, as no owner work", () => {
     const recovered = {
       ...items.agent_memory_unattributed,

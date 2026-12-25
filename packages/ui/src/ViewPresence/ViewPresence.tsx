@@ -28,8 +28,8 @@ interface Ghost {
   readonly glass: readonly (readonly [number, Place])[];
   /** The values on screen of what the view's motion still moved, by tree order. */
   readonly moving: Moving;
-  /** The same of a floating card's glass, the layer under what the card holds. */
-  readonly movingUnder: Moving;
+  /** The same of the layers a floating surface draws under what it holds, by pseudo-element. */
+  readonly movingUnder: ReadonlyMap<string, Moving>;
 }
 
 /** Values by CSS name, by the place in tree order of the element that shows them. */
@@ -106,20 +106,23 @@ function keepControls(original: Node, copy: Node): void {
  * The values on screen of what a view's motion still moves, by each element's place in tree order:
  * a part still fading in, a glass surface still opening. A copy that left keeps them as its own,
  * so a view cut off as it arrived leaves from where it was instead of flashing whole, and one that
- * had not shown yet leaves unseen (ADE motion, rules 1 and 3). `under` holds those of a layer an
- * element draws under what it holds, such as a floating card's glass, which takes no value inline.
+ * had not shown yet leaves unseen (ADE motion, rules 1 and 3). `under` holds those of the layers
+ * an element draws under what it holds, a floating surface's glass and its cap, each by its
+ * pseudo-element's name, since they take no value inline and move the same properties.
  */
 function movingValues(layer: Element, elements: readonly Element[]) {
   const places = new Map(elements.map((element, index) => [element, index]));
   const own = new Map<number, Record<string, string>>();
-  const under = new Map<number, Record<string, string>>();
+  const under = new Map<string, Map<number, Record<string, string>>>();
   for (const animation of motionsOf(layer, { subtree: true })) {
     const effect = animation.effect;
     if (!(effect instanceof KeyframeEffect) || effect.target === null) continue;
     if (effect.getComputedTiming().iterations === Infinity) continue;
     const index = places.get(effect.target);
     if (index === undefined) continue;
-    const values = pseudoOf(animation) === null ? own : under;
+    const pseudo = pseudoOf(animation);
+    const values = pseudo === null ? own : (under.get(pseudo) ?? new Map());
+    if (pseudo !== null) under.set(pseudo, values);
     values.set(index, { ...values.get(index), ...valuesOnScreen(animation) });
   }
   return { own, under };
@@ -241,8 +244,9 @@ function place(
   const leaving = motionsOf(layer, { subtree: true });
   for (const animation of leaving) {
     const target = (animation.effect as KeyframeEffect | null)?.target ?? null;
-    if (target === null || pseudoOf(animation) === null) continue;
-    const values = ghost.movingUnder.get(elements.indexOf(target));
+    const pseudo = pseudoOf(animation);
+    if (target === null || pseudo === null) continue;
+    const values = ghost.movingUnder.get(pseudo)?.get(elements.indexOf(target));
     if (values !== undefined) leaveFrom(animation, values);
   }
   afterMotion(leaving, left);
