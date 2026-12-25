@@ -85,12 +85,11 @@ async fn refuses_a_working_directory_that_is_not_a_directory() {
 /// kernel session, as a provider runs a command, and prints the number of what it leaves. One that
 /// starts with `exec` runs on, and its own number is printed first.
 const PROVIDER: &str = r#"
-import subprocess, sys, time
+import subprocess, sys
 for command in sys.argv[1:]:
     shell = subprocess.Popen(["/bin/sh", "-c", command], start_new_session=True)
     if command.startswith("exec "):
         print(shell.pid, flush=True)
-        time.sleep(1)
     else:
         shell.wait()
 print("ready", flush=True)
@@ -100,16 +99,17 @@ sys.stdin.read()
 /// A program that writes over its title and its first variables, as Node does.
 const RETITLED: &str = "node -e 'process.title = \"worker\"; setInterval(() => {}, 1000)'";
 
-/// Runs `commands` one after the other behind a provider and answers it with what they printed.
-async fn provider_of(commands: &[String], run: &str) -> (StreamProcess, Vec<u32>) {
+/// Runs `commands` one after the other behind a provider and answers it with the `count` numbers
+/// they print, however slowly their programs start. No other run of the tests shares its `run`.
+async fn provider_of(commands: &[String], count: usize, run: &str) -> (StreamProcess, Vec<u32>) {
     let mut command = shell("");
     command.program = "python3".to_owned();
     command.arguments = vec!["-c".to_owned(), PROVIDER.to_owned()];
     command.arguments.extend_from_slice(commands);
-    command.run = run.to_owned();
+    command.run = format!("{run}{}", std::process::id());
     let mut process = StreamProcess::spawn(&command).unwrap();
     let mut output = String::new();
-    while !output.contains("ready") {
+    while output.lines().count() <= count || !output.ends_with('\n') {
         let chunk = tokio::time::timeout(Duration::from_secs(20), process.output()).await;
         output.push_str(&String::from_utf8(chunk.unwrap().unwrap().unwrap()).unwrap());
     }
@@ -168,8 +168,8 @@ async fn ends_what_a_command_left_and_keeps_what_was_meant_to_stay() {
         format!("python3 -c 'import os, time; os.setsid(); time.sleep(60)' {quiet}"),
         format!("LERVO_BACKGROUND=1 python3 -c 'import time; time.sleep(60)' {quiet}"),
     ];
-    let (mut process, left) = provider_of(&commands, "ses_left:1").await;
-    let (mut other, theirs) = provider_of(&commands[..2], "ses_left:2").await;
+    let (mut process, left) = provider_of(&commands, 5, "ses_left:1").await;
+    let (mut other, theirs) = provider_of(&commands[..2], 2, "ses_left:2").await;
     assert_eq!((left.len(), theirs.len()), (5, 2));
     let (family, ended, outlived, daemons) = after_command(&process).await;
     let kept: Vec<bool> = left.iter().map(|pid| runs(*pid)).collect();
@@ -201,7 +201,7 @@ time.sleep(60)
 #[tokio::test]
 async fn keeps_a_running_commands_server_until_that_command_ends() {
     let commands = [SERVED.to_owned(), "true".to_owned()];
-    let (mut process, left) = provider_of(&commands, "ses_served:1").await;
+    let (mut process, left) = provider_of(&commands, 2, "ses_served:1").await;
     let [command, server] = left[..] else {
         panic!("{left:?}");
     };
@@ -222,6 +222,50 @@ async fn keeps_a_running_commands_server_until_that_command_ends() {
     );
 }
 
+/// A program and one it started, which takes SIGHUP as the system gives it, as Claude Code does.
+/// Both numbers are printed, the starter's first.
+const STARTS_ONE: &str = r#"python3 -c '
+import os, signal, subprocess, time
+ends = "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_DFL); time.sleep(60)"
+started = subprocess.Popen(["python3", "-c", ends])
+os.write(3, (str(os.getpid()) + "\n" + str(started.pid) + "\n").encode())
+time.sleep(60)
+' >/dev/null 2>&1 &"#;
+
+#[tokio::test]
+async fn keeps_what_a_program_that_was_meant_to_stay_started_until_it_ends() {
+    let commands = [format!("{{ nohup {STARTS_ONE} }} 3>&1")];
+    let (mut process, left) = provider_of(&commands, 2, "ses_starter:1").await;
+    let [starter, started] = left[..] else {
+        panic!("{left:?}");
+    };
+    let (family, ended, outlived, _) = after_command(&process).await;
+    let during = (runs(starter), runs(started));
+    kill(starter);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (_, later, ..) = after_another(&process, Some(family)).await;
+    let after = runs(started);
+    kill(started);
+    process.kill().await.unwrap();
+    assert_eq!(during, (true, true), "the work of the starter goes on");
+    assert_eq!((ended, outlived), (vec![], vec![starter]));
+    assert_eq!((later, after), (vec![started], false));
+}
+
+#[tokio::test]
+async fn ends_what_a_leftover_started_once_the_leftover_ended() {
+    let commands = [format!("{{ {STARTS_ONE} }} 3>&1")];
+    let (mut process, left) = provider_of(&commands, 2, "ses_starter:2").await;
+    let (_, ended, outlived, _) = after_command(&process).await;
+    let kept: Vec<bool> = left.iter().map(|pid| runs(*pid)).collect();
+    for pid in &left {
+        kill(*pid);
+    }
+    process.kill().await.unwrap();
+    assert_eq!((kept, outlived), (vec![false, false], vec![]));
+    assert_eq!(ended, left, "the starter first");
+}
+
 /// A tool that runs on and holds a program it started in a kernel session of its own.
 const DETACHED: &str = r#"exec python3 -c '
 import subprocess, time
@@ -232,7 +276,7 @@ time.sleep(60)
 
 #[tokio::test]
 async fn ends_with_its_session_what_a_killed_tool_started_apart() {
-    let (process, left) = provider_of(&[DETACHED.to_owned()], "ses_detached:1").await;
+    let (process, left) = provider_of(&[DETACHED.to_owned()], 2, "ses_detached:1").await;
     let [tool, program] = left[..] else {
         panic!("{left:?}");
     };
