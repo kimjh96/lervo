@@ -52,8 +52,8 @@ interface SessionLaunch {
  *
  * A session that rested with a record has run since it began, so the session it continues is
  * removed first. While that removal fails, or that session still runs, the session resumes instead
- * of rotating, so an agent's place never holds more than one record past the bound. A running session, or one that never ran,
- * keeps what it continues for a later launch.
+ * of rotating, so an agent's place never holds more than one record past the bound. A running
+ * session, or one that never ran, keeps what it continues for a later launch.
  */
 export async function planSessionLaunch(input: SessionLaunch): Promise<SessionLaunchPlan> {
   const { adapter, session, carried } = input;
