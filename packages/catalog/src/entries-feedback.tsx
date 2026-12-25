@@ -1,5 +1,13 @@
 // The catalog's entries for how the interface shows status, waiting, and change.
-import { DisclosureCaret, Mark, StatusDot, StatusRing, Waiting, WorkingLine } from "@lervo/ui";
+import {
+  DisclosureCaret,
+  LineDot,
+  Mark,
+  StatusDot,
+  StatusRing,
+  Waiting,
+  WorkingLine,
+} from "@lervo/ui";
 
 import type { Entry } from "./entries";
 import { PresenceDemo, RisePresenceDemo, ViewPresenceDemo } from "./demos-presence";
@@ -37,6 +45,19 @@ export const feedbackEntries: readonly Entry[] = [
           </StatusRing>
         ),
       },
+    ],
+  },
+  {
+    module: "LineDot",
+    name: "Line dot",
+    purpose:
+      "The dot that starts a status line: blue and breathing while work runs, amber and still while something waits on the person, faint and still while only background work runs.",
+    use: ["The start of a line whose words say the same state"],
+    avoid: ["A state no words beside it say", "A row that needs the person: use Needs-you dot"],
+    variants: [
+      { name: "Working", render: () => <LineDot tone="working" /> },
+      { name: "Needs you", render: () => <LineDot tone="attention" /> },
+      { name: "Background", render: () => <LineDot tone="background" /> },
     ],
   },
   {

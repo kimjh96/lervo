@@ -1,7 +1,7 @@
 # Agent memory performance
 
 Status: `proposed`
-As of: 2026-12-22
+As of: 2026-12-26
 
 This page holds the measures, baselines, and targets that decide whether [ADR-0726](../../../decisions/knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) worked. The baselines come from the owner's Mac on 2026-12-05.
 
@@ -225,6 +225,21 @@ The wall times moved with the host's load across runs, so they do not isolate th
 | 1,000          | 10.2, 42.0 ms       | 0.2, 2.3 ms        |
 | 5,000          | 37.7, 105.6 ms      | 0.8, 1.2 ms        |
 | 20,000         | 273.5, 706.6 ms     | 3.0, 7.6 ms        |
+
+**State of entries a call does not select (pli_34cf6939).** On the installed 0.105.20, 6,326 timed tool hooks on 2026-12-25 took 13.4 ms at p50 and 38.6 ms at p95 wall. `readSessionMemory` read the agent's role, opened the project's store for the plan ledger, and hashed each entry for its check against canon, for every entry that reaches the agent, before the call chose among them. On the owner's store that was 459 of 3,703 entries for Haru. 131 of them had a plan anchor, so every call opened the project's store, and none of those 131 had a scope a tool call can match.
+
+A tool call now asks first which entries it selects, by scope and by what the session was given, and reads the rest of the state for those alone. A call that selects none stops there. The role is read only when a selected entry is a role's lesson, and the project's store is opened only when a selected entry has a plan anchor. A session start still reads the state of every entry, because it ranks them all. The sorted list of entries is also kept while the store's ledger has not moved. The same calls selected the same text before and after. Measured on the owner's store on 2026-12-26 at load 25 to 29, with 40 warm calls after 5 in each run and the two versions alternated three times:
+
+| Measure, 40 warm calls       | Before (three runs) | After (three runs) |
+| ---------------------------- | ------------------- | ------------------ |
+| Selects none, wall p50       | 12.3, 16.8, 16.9 ms | 3.1, 2.6, 2.8 ms   |
+| Selects none, wall p95       | 21.4, 36.9, 35.2 ms | 4.0, 3.6, 4.6 ms   |
+| Selects none, CPU p95        | 15.5, 16.7, 16.0 ms | 4.0, 3.9, 3.8 ms   |
+| Selects 16 entries, wall p50 | 16.8, 18.0, 18.2 ms | 4.9, 4.6, 4.1 ms   |
+| Selects 16 entries, wall p95 | 29.4, 33.1, 59.9 ms | 6.3, 9.2, 5.9 ms   |
+| Selects 16 entries, CPU p95  | 15.2, 15.8, 16.3 ms | 5.5, 5.4, 5.0 ms   |
+
+This is one agent and one store, and a call still compares its paths with every entry's scope, so that step grows with the entries kept. The first read of a fresh process is not changed. The installed product's p95 decides the target, and it is not measured yet.
 
 **Lessons kept beside an earlier text.** At the CI rate, 53 of 1,099 lessons were kept beside an earlier text of the same subject, and the agent's next record merged each of them. In every one, the session's work read none of the paths in the earlier text's scope, so no hook gave it that text, while the lesson's subject, named from the work's directory, was the same. The store keeps both rather than replace a text the session never saw (ADR-0726 decision 5), so this is the intended behavior (pli_6e248d61). The test asserts that a session never got the text of a lesson it kept beside, and that its work read none of that text's paths.
 

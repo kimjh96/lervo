@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { openSqliteDatabase } from "@lervo/sqlite-connection";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { BESIDE_CYCLES_PURPOSE } from "../src/foreground-share.js";
@@ -11,6 +12,8 @@ import {
   knowledgeProviderAdmissionState,
   pauseKnowledgeProvider,
 } from "../src/provider-admission.js";
+
+vi.mock("@lervo/sqlite-connection", { spy: true });
 
 // ADR-0973: the check of agents' memory calls the provider only into a gap, and is counted by none
 // of the calls that turns and cycles make.
@@ -116,6 +119,35 @@ it("ends a call whose release found the database locked, once the lock is gone",
   await vi.waitFor(() => expect(h.rows()).toEqual([]), { timeout: 8_000, interval: 200 });
   const next = await h.beside("/repo/b");
   await next!.release();
+}, 20_000);
+
+it("tries a release again until the lock is gone, and never waits for the lock itself", async () => {
+  const h = await host();
+  const beside = await h.beside("/repo/a");
+  const holder = new DatabaseSync(resolve(h.input.directory, "admission.sqlite"));
+  holder.exec("BEGIN IMMEDIATE");
+  const opens = vi.mocked(openSqliteDatabase);
+  opens.mockClear();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await beside!.release();
+    const retries = () => opens.mock.calls.slice(1);
+    for (const tried of [1, 2, 3]) {
+      await vi.runOnlyPendingTimersAsync();
+      await vi.waitFor(() => expect(retries()).toHaveLength(tried));
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+    }
+    // A statement that waits for the lock blocks the event loop of every repository.
+    expect(retries().map(([, options]) => options?.busyTimeoutMs)).toEqual([0, 0, 0]);
+    expect(h.rows()).toHaveLength(1);
+    holder.exec("ROLLBACK");
+    await vi.runOnlyPendingTimersAsync();
+    await vi.waitFor(() => expect(h.rows()).toEqual([]));
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+    holder.close();
+  }
 }, 20_000);
 
 it("throws any other failure of a release under its own name, and still ends the call", async () => {
