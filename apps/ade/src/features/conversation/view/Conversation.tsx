@@ -20,7 +20,7 @@ import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
-import { queuedReplies } from "../model/turns";
+import { NOTHING_QUEUED, queuedReplies, type QueuedSince } from "../model/turns";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
 import { BackedMention } from "./BackedMention";
@@ -185,8 +185,8 @@ export function Conversation(props: {
    * the conversation, so it scrolls with it instead of floating over it.
    */
   lead?: ReactNode;
-  /** When a reply was sent while the agent worked; such replies say they wait until it answers. */
-  queuedSince?: number | null | undefined;
+  /** Since when each agent's replies wait; such replies say they wait until it answers. */
+  queuedSince?: QueuedSince | undefined;
   /** Counts the messages the person sent; each returns the view to the end, where it lands. */
   sends?: number | undefined;
 }) {
@@ -218,12 +218,9 @@ export function Conversation(props: {
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
-  // A reply sent while the agent worked says it waits until the agent's next item arrives.
-  const queuedSince = props.queuedSince ?? null;
-  const queued = useMemo(
-    () => queuedReplies(window.items, queuedSince),
-    [window.items, queuedSince],
-  );
+  // A reply sent while the agent worked says it waits until that agent's next item arrives.
+  const queuedSince = props.queuedSince ?? NOTHING_QUEUED;
+  const queued = useMemo(() => queuedReplies(room, queuedSince), [room, queuedSince]);
   const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);

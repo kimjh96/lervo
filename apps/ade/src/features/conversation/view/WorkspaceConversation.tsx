@@ -1,6 +1,7 @@
 import type { ImageMark } from "@lervo/session-host-contract";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
+import { useShallow } from "zustand/react/shallow";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
 import { type HostFeature, useAskHostKnows, useHostKnows } from "../../connection";
@@ -8,7 +9,7 @@ import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
 import { backedWorkReader } from "../model/backed-work";
 import { ConversationController } from "../model/controller";
 import { remember, sentImages } from "../model/images";
-import { laneOf } from "../model/questions";
+import { laneOf, LEAD_LANE } from "../model/questions";
 import {
   checkHeld,
   type Holding,
@@ -19,6 +20,7 @@ import {
 import { useRoomStore } from "../model/room-store";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
+import { NOTHING_QUEUED, replied, stillQueued } from "../model/turns";
 import { startNotices } from "./StartNotice";
 import { ConversationPane } from "./ConversationPane";
 import { useConversationLine } from "./conversation-line";
@@ -87,7 +89,7 @@ export function WorkspaceConversation(props: {
   // Only a session host that knows `session.interrupt`, and a core that advertises
   // `decoder.interrupt`, can stop a turn.
   const stops = useBothKnow("interrupt", "decoder.interrupt");
-  const [queuedSince, markQueued] = useQueuedSince(source, working);
+  const [queuedSince, markQueued] = useQueuedSince(source, sessionId);
   // Only a core that advertises `decoder.images` carries images, and only one that advertises
   // `message.read` keeps the whole of a message, each through a session host that knows it.
   const takesImages = useBothKnow("images", "decoder.images");
@@ -139,7 +141,7 @@ export function WorkspaceConversation(props: {
         : async (itemId: string, questionId: string, answers: Readonly<Record<string, string>>) => {
             await host.request({
               kind: "session.answer",
-              sessionId: laneOf(itemId) === "" ? sessionId : laneOf(itemId),
+              sessionId: laneOf(itemId) === LEAD_LANE ? sessionId : laneOf(itemId),
               questionId,
               answers: { ...answers },
             });
@@ -220,16 +222,25 @@ function useHeldReply(source: ConversationSource, working: boolean) {
 }
 
 /**
- * When the replies sent while the agent works began: such a reply waits for the agent's next step,
- * and the time marks those replies until the turn ends or the conversation changes. It resets
- * during render. `markQueued` marks a reply sent now.
+ * Since when the replies wait in each session of the conversation whose agent worked as they were
+ * sent: such a reply waits for that agent's next step, and at the latest until its turn ends or the
+ * conversation changes. It resets during render. `markQueued` marks a reply sent now.
  */
-function useQueuedSince(source: ConversationSource, working: boolean) {
-  const [queued, setQueued] = useState<{ since: number; source: ConversationSource } | null>(null);
-  if (queued !== null && (!working || queued.source !== source)) setQueued(null);
+function useQueuedSince(source: ConversationSource, leadSessionId: string | null) {
+  const members = useRoomStore((store) => store.members);
+  const working = useWorkspaceStore(
+    useShallow((store) => {
+      const works = (sessionId: string) => visibleStatus(store.statuses[sessionId]) === "working";
+      const joined = Object.keys(members).filter(works);
+      return leadSessionId !== null && works(leadSessionId) ? [LEAD_LANE, ...joined] : joined;
+    }),
+  );
+  const [queued, setQueued] = useState({ source, since: NOTHING_QUEUED });
+  const since = queued.source === source ? stillQueued(queued.since, working) : NOTHING_QUEUED;
+  if (queued.source !== source || queued.since !== since) setQueued({ source, since });
   const markQueued = () =>
-    setQueued(working ? { since: Date.now() - QUEUED_SKEW_MS, source } : null);
-  return [queued?.since ?? null, markQueued] as const;
+    setQueued({ source, since: replied(since, working, Date.now() - QUEUED_SKEW_MS) });
+  return [since, markQueued] as const;
 }
 
 /**

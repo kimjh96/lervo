@@ -17,7 +17,8 @@
 // (`list-layer-checks.mjs`), the check that a view that left leaves memory too
 // (`left-view-checks.mjs`), the check that a sent message keeps the rows before it
 // (`sent-message-checks.mjs`), the checks that a room's failed reads say why
-// (`failed-read-checks.mjs`), and the checks of the record of the view's moves
+// (`failed-read-checks.mjs`), the check that a reply in a room waits for its own agent
+// (`waiting-reply-checks.mjs`), and the checks of the record of the view's moves
 // (`view-move-checks.mjs`).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
@@ -36,6 +37,7 @@ import { liveEndChecks } from "./live-end-checks.mjs";
 import { settle, watchTimers } from "./page-settle.mjs";
 import { sentMessageChecks } from "./sent-message-checks.mjs";
 import { viewMoveChecks } from "./view-move-checks.mjs";
+import { waitingReplyChecks } from "./waiting-reply-checks.mjs";
 
 const HEIGHT = 700;
 /** A long conversation: far taller than the window, as the owner's was. */
@@ -313,6 +315,7 @@ const checks = Object.fromEntries(
     ...liveEndChecks(theme, (page) => show(page, ENDED, theme)),
     ...sentMessageChecks(theme, (page) => show(page, ENDED, theme)),
     ...failedReadChecks(theme, (page) => show(page, ENDED, theme)),
+    ...waitingReplyChecks(theme, (page) => show(page, ENDED, theme)),
     ...viewMoveChecks(theme, (page) => show(page, ENDED, theme)),
     ...leftViewChecks(theme, (page, messages) => show(page, messages, theme, "tools")),
     [
