@@ -1,15 +1,13 @@
-<!-- lervo-release package="@lervo/cli" version="0.105.20" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.106.0" schema="1" -->
 
 ## What's changed
 
-- Background capture of owner words also reads what the owner said to the same agent just before, so a rule keeps its subject
-- Background knowledge maintenance now finishes in a repository whose first layout plan changes more than 128 files, instead of stopping at every cycle.
-- Background knowledge upkeep goes on past a document whose answers Lervo refuses, and double brackets shown as code no longer count as a wiki link.
-- Background knowledge upkeep: lervo project add says it started, its notice is always kept, a cut start leaves no files, and an unreadable project folder is named with its reason
-- Bring a conversation worktree's claim handler to the host launcher whenever a session there opens or is joined, so writes in a worktree started during an upgrade no longer start the whole CLI each time.
-- Check agent memory against owner rules with calls of its own, up to eight a cycle, and ask first about the entries whose text reaches agents.
-- Hold no turn, deny no tool call, and raise no rule's weight for an owner rule that has ended.
-- Read the owner's earlier messages before writing or checking an owner rule, so a registered rule keeps the subject the owner was talking about.
-- Start knowledge upkeep from the pull request base when the checked-out default branch is behind and lacks the Lervo setup, and say to pull when origin already has it.
-- Stop counting an admitted provider CLI as available after its file was replaced by one that gives no version
-- Tell an agent why its command was ended when the command took more than half of the computer's memory
+- A session another session host runs counts as running, so an agent no longer gets a second session beside it and its transcript stays.
+- A turn the core gave whose end was lost with its output is judged once as cut off when the app says so, and the agent gets its next work in the same session.
+- Each turn is now judged against the agent's own instructions beside your rules, and the daily report counts how often each agent broke them.
+- Hold a project's move to the Lervo store when its clone is cut to a shallow one while Lervo reads which knowledge files the base branch deleted, so a dropped record no longer comes back
+- Show, for each owner rule, which of the owner's words the independent check compared with which part of the rule and how it judged them, also when it agreed.
+- Showing a replaced or retired owner rule now says that it ended, why, and which rule replaced it, instead of saying it stays in force.
+- The conversation list no longer waits on Git to list every worktree of every project, so the app's start screen gets its conversations sooner on a Mac with many worktrees.
+- The daily owner rule report's CI runs are read outside the knowledge cycle, so other repositories no longer wait for GitHub's answers, and a failed read keeps its reason.
+- The knowledge store move takes normalization and lineage records Lervo wrote and nobody committed from the checkout, so they no longer hold the move; owner rules and edited records still do.

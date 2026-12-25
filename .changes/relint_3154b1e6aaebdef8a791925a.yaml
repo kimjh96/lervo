@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3154b1e6aaebdef8a791925a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The conversation list no longer waits on Git to list every worktree of every project, so the app's start screen gets its conversations sooner on a Mac with many worktrees."
