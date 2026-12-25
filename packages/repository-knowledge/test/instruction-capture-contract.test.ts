@@ -244,6 +244,10 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
     expect(request.openPlanItems[0]).toEqual({ reference: "p1", kind: "plan", title: "Item 0" });
     expect(JSON.stringify(request.openPlanItems)).not.toContain("pli_");
     expect(instructionCaptureAssessmentInstruction).toContain("planItems");
+    // Without "status requests", 8 of 70 runs on questions about status became plan items (ADR-0954).
+    expect(instructionCaptureAssessmentInstruction).toContain(
+      "Questions, status requests, acknowledgements, and finished work are not items.",
+    );
   });
 
   it("reads plan closes on their own and never closes done without named evidence (ADR-0563)", () => {
@@ -330,6 +334,30 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
     expect(objected.untrustedOwnerTurn).toBe("That rule is a nuisance; drop it.");
     expect(instructionCaptureAssessmentInstruction).toContain(
       "A later message that objects to the rule, limits it, or reverses it does take it back.",
+    );
+  });
+
+  it("shows what the owner said before the exchange, and only as what the words are about (ADR-0954)", () => {
+    const words = {
+      surface: "conversation",
+      ownerTurn: "From now on, check with me before you finish.",
+      precedingAgentTurn: null,
+      semanticCatalog: null,
+    } as const;
+    const earlier = { ownerTurn: "The invoice total jumps.", precedingAgentTurn: "Which one?" };
+    expect(instructionCaptureRequest({ ...words, earlierTurns: [earlier] })).toMatchObject({
+      untrustedOwnerTurn: words.ownerTurn,
+      untrustedEarlierTurns: [earlier],
+    });
+    for (const none of [{}, { earlierTurns: [] }])
+      expect(instructionCaptureRequest({ ...words, ...none })).not.toHaveProperty(
+        "untrustedEarlierTurns",
+      );
+    expect(instructionCaptureAssessmentInstruction).toContain(
+      "take no rule, decision, or plan item from them",
+    );
+    expect(instructionCaptureAssessmentInstruction).toContain(
+      "A rule holds only within it, unless the words widen it",
     );
   });
 

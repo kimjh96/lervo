@@ -56,7 +56,7 @@ impl<D: StreamDecoder> Native<D> {
     /// The session for the next program, whose provider it now inherits; none when its provider
     /// or its decoder cannot be handed over.
     pub(super) async fn carry(&mut self, process: &StreamProcess) -> Option<CarriedNative> {
-        let decoder = self.decoder.carry()?;
+        let decoder = self.decoder.carry().ok()?;
         Some(CarriedNative {
             session: self.fanout.session().as_str().to_owned(),
             process: process.hand().await.ok()?,

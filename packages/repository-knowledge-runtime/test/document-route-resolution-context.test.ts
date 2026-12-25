@@ -29,6 +29,7 @@ const PROBED_AT = "2026-12-24T00:00:00.000Z";
 const VERSION = { status: "completed", stdout: "2.1.308 (Claude Code)" } as const;
 const NO_VERSION = { status: "completed", stdout: "" } as const;
 const NO_ANSWER = { status: "timed_out", stdout: "" } as const;
+type VersionAnswer = Awaited<ReturnType<ProviderCliDetectionPorts["command"]>>;
 let home: string;
 let executable: string;
 const probe = vi.fn<() => Promise<ProviderCliProbeResult>>();
@@ -79,7 +80,7 @@ async function admit(
   found: string | null,
   now: string,
   loginPath = "/usr/bin:/bin",
-  version: Awaited<ReturnType<ProviderCliDetectionPorts["command"]>> = VERSION,
+  version: VersionAnswer | (() => Promise<VersionAnswer>) = VERSION,
 ) {
   const ports: ProviderCliDetectionPorts = {
     home,
@@ -91,7 +92,9 @@ async function admit(
             status: "completed",
             stdout: `\0${loginPath}\0${found === null ? "" : `${found}\n`}`,
           }
-        : version,
+        : typeof version === "function"
+          ? version()
+          : version,
   };
   const { selected } = await resolveAdmittedProviderCli({
     storage: {
@@ -181,6 +184,18 @@ it.each([
   await writeFile(executable, "replaced", { mode: 0o700 });
 
   expect(await admit(executable, LATER, undefined, answer)).toBeNull();
+  expect(await available()).toBe(false);
+});
+
+it("stops counting an admitted provider whose file changes again during its version check", async () => {
+  expect(await admit(executable, PROBED_AT)).not.toBeNull();
+  await writeFile(executable, "replaced", { mode: 0o700 });
+  const changesMeanwhile = async () => {
+    await writeFile(executable, "replaced again", { mode: 0o700 });
+    return VERSION;
+  };
+
+  expect(await admit(executable, LATER, undefined, changesMeanwhile)).toBeNull();
   expect(await available()).toBe(false);
 });
 

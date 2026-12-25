@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f1fb1e678d7e01512a395263"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A newly installed app takes over running conversations even after a turn's output was lost, or after a stop whose turn has ended, and the log names the conversation it still waits for"

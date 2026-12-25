@@ -11,7 +11,7 @@ use lervo_session_core::signals::{BackgroundKind, BackgroundTask};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::Identifier;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use super::{Ask, FirstInput, IndexPlace, Surroundings, prepare};
 use crate::diagnostics::Diagnostics;
@@ -22,6 +22,7 @@ use crate::turns::Turns;
 
 mod commands;
 mod index;
+mod standing;
 mod stopped;
 
 /// How long a step of the provider may take to show in the session.
@@ -171,6 +172,20 @@ fn recorded<D: StreamDecoder>(
     first: FirstInput,
     diagnostics: Diagnostics,
 ) -> SessionHandle {
+    let ask = watch::channel(Ask::GoOn).1;
+    asked(directory, launch, decoder, turns, first, diagnostics, ask)
+}
+
+/// Starts the session as `recorded` does, which hears on `ask` what the session host asks.
+fn asked<D: StreamDecoder>(
+    directory: &Path,
+    launch: &Launch,
+    decoder: D,
+    turns: &Arc<Turns>,
+    first: FirstInput,
+    diagnostics: Diagnostics,
+    ask: watch::Receiver<Ask>,
+) -> SessionHandle {
     let place = IndexPlace {
         root: directory.join("indexes"),
         in_use: Vec::new(),
@@ -186,7 +201,7 @@ fn recorded<D: StreamDecoder>(
     let around = Surroundings {
         watchers: crate::watch::spawn(),
         room,
-        ask: tokio::sync::watch::channel(Ask::GoOn).1,
+        ask,
     };
     prepared.start(around, Box::new(|_, _, _| {}), first)
 }

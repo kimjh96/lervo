@@ -141,6 +141,9 @@ appendFileSync(
       (message) =>
         `sha256:${createHash("sha256").update(message.untrustedOwnerTurn).digest("hex")}`,
     ),
+    earlierTurnDigests: (request.untrustedEarlierTurns ?? []).map(
+      (message) => `sha256:${createHash("sha256").update(message.ownerTurn).digest("hex")}`,
+    ),
   })}\n`,
 );
 const plan = existsSync(planPath) ? JSON.parse(readFileSync(planPath, "utf8")) : {};
