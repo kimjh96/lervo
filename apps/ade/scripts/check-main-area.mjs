@@ -16,7 +16,8 @@
 // And it runs the live end's checks (`live-end-checks.mjs`), the list's layer checks
 // (`list-layer-checks.mjs`), the check that a view that left leaves memory too
 // (`left-view-checks.mjs`), the check that a sent message keeps the rows before it
-// (`sent-message-checks.mjs`), and the checks of the record of the view's moves
+// (`sent-message-checks.mjs`), the checks that a room's failed reads say why
+// (`failed-read-checks.mjs`), and the checks of the record of the view's moves
 // (`view-move-checks.mjs`).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
@@ -27,6 +28,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { failedReadChecks } from "./failed-read-checks.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { leftViewChecks } from "./left-view-checks.mjs";
 import { listLayerChecks } from "./list-layer-checks.mjs";
@@ -310,6 +312,7 @@ const checks = Object.fromEntries(
     ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, (page) => show(page, ENDED, theme)),
     ...sentMessageChecks(theme, (page) => show(page, ENDED, theme)),
+    ...failedReadChecks(theme, (page) => show(page, ENDED, theme)),
     ...viewMoveChecks(theme, (page) => show(page, ENDED, theme)),
     ...leftViewChecks(theme, (page, messages) => show(page, messages, theme, "tools")),
     [

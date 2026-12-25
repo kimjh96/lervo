@@ -4,7 +4,6 @@ import { InlineAlert, Presence, TextButton } from "@lervo/ui";
 
 import { earlierRetryable, shownEarlierFailure } from "../model/earlier-failure";
 import { useConversationStore } from "../model/store";
-import type { ConversationWindow } from "../model/window";
 import styles from "./Conversation.module.css";
 
 /**
@@ -12,24 +11,22 @@ import styles from "./Conversation.module.css";
  * reading it again can succeed (ADE sessions, "Reading earlier pages"). It stands above the first
  * row, and the list measures it (`ref`) as the room the rows start below. While earlier pages
  * remain, its place stays open at that end, empty until a read fails, so the line comes where a
- * reader resting there looks.
+ * reader resting there looks. Both are told by the window the page was read for, the lead's own: a
+ * room's timeline leaves out what the team sent each other, so it can start at another item.
  */
 export function EarlierFailureLine({
-  window,
   onRetry,
   ref,
 }: {
-  /** The window the list shows; a failure shows only while the window still starts at its read. */
-  window: ConversationWindow;
   onRetry: () => void;
   ref: Ref<HTMLDivElement>;
 }) {
-  const failure = shownEarlierFailure(
-    useConversationStore((store) => store.earlierFailure),
-    window,
+  const failure = useConversationStore((store) =>
+    shownEarlierFailure(store.earlierFailure, store.window),
   );
+  const hasEarlier = useConversationStore((store) => store.window.hasEarlier);
   return (
-    <div ref={ref} className={styles.earlier} data-earlier={window.hasEarlier ? "" : undefined}>
+    <div ref={ref} className={styles.earlier} data-earlier={hasEarlier ? "" : undefined}>
       <Presence dwell={false}>
         {failure === null ? null : (
           <div className={styles.earlierLine}>
