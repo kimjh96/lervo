@@ -68,6 +68,7 @@ type FixtureOptions = [
   multipleSuites?: boolean,
   invalidAssessmentCalls?: number,
   writableEventSchemaVersion?: 4 | 5 | 8 | 9,
+  parentResponsibility?: string[],
 ];
 
 /** A convergence view, where Lervo's own stages run. */
@@ -93,6 +94,7 @@ async function fixtureAt(
   multipleSuites = false,
   invalidAssessmentCalls = 0,
   writableEventSchemaVersion: 4 | 5 | 8 | 9 = 4,
+  parentResponsibility = ["*"],
 ) {
   const directory = await mkdtemp(resolve(tmpdir(), "lervo-autonomous-knowledge-"));
   // A failing fixture executable must never fall back to a provider CLI installed on this machine.
@@ -174,7 +176,7 @@ async function fixtureAt(
       repositoryRoot: root,
       roleId: "developer",
       provider: "claude",
-      responsibilityPaths: ["*"],
+      responsibilityPaths: parentResponsibility,
     });
     const role = await resolveRoleContract(root, "developer");
     const binding = {
