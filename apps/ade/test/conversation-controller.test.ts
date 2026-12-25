@@ -9,6 +9,7 @@ import {
 } from "../src/features/conversation/model/earlier-failure";
 import { shownLatestFailure } from "../src/features/conversation/model/latest-failure";
 import { useConversationStore } from "../src/features/conversation/model/store";
+import { settled } from "../src/features/conversation/model/window";
 import {
   type HostTransport,
   SessionHostClient,
@@ -848,7 +849,9 @@ describe("the conversation controller", () => {
     });
     expect(frames).toHaveLength(1);
     frames[0]?.();
-    expect(useConversationStore.getState().window.items[1]).toMatchObject({ text: "Hello" });
+    expect(settled(useConversationStore.getState().window).items[1]).toMatchObject({
+      text: "Hello",
+    });
 
     host.emit({
       kind: "conversation.appended",

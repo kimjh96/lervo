@@ -36,14 +36,15 @@ import { LatestFailureCard } from "./LatestFailureCard";
 import { useBoxHeight } from "./box-height";
 import { useOver } from "./shown-rows";
 import { useViewMoves } from "./view-moves";
+import { useLeadRows, useMemberRows } from "./window-rows";
 
 /** A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). */
 function useTimeline() {
-  const lead = useConversationStore((store) => store.window);
+  const lead = useLeadRows();
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
-  const members = useRoomStore((store) => store.members);
+  const members = useMemberRows();
   return useMemo(() => {
-    const view = roomView(lead, leadAgentId, Object.values(members));
+    const view = roomView(lead, leadAgentId, members);
     // Each agent message's mentions as the core judged them; a lead's item has no speaker of its
     // own when no agent joined.
     const senderOf = (itemId: string) => view.speakers.get(itemId) ?? leadAgentId;
