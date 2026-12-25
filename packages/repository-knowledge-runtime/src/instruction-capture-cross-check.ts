@@ -13,6 +13,7 @@ import {
   type InstructionCaptureAssessmentCall,
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
+import { captureEarlierTurns } from "./instruction-capture-earlier-turns.js";
 import { exchangeOf } from "./instruction-capture-exchange.js";
 import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
 
@@ -93,6 +94,12 @@ export async function crossCheckCapturedInstruction(input: {
         // ADR-0702: the owner's words of the whole exchange, so its later words win here too.
         ...exchangeOwnerText(input.capture),
         precedingAgentTurn: input.capture.precedingAgentTurn,
+        // ADR-0954: the same earlier messages the writer read, so a limit it named is not refused.
+        earlierTurns: await captureEarlierTurns(
+          input.context.storage.paths.repositoryRoot,
+          input.capture,
+          input.context.now(),
+        ),
         instruction: input.instruction,
         replaces,
         laterRules,
