@@ -83,7 +83,8 @@ function shiftBetween(before: Place, now: Place): number | null {
 class ViewWatch {
   private readonly log: ViewMoveLog;
   private readonly scrolls: PageScrollLog;
-  private readonly scroll = new PageScrollRun();
+  /** The scroll's record, once the shell has said when one is over; none is kept before. */
+  private scroll: PageScrollRun | null = null;
   /** When the first script of the frame to be read ran. */
   private frameAt = 0;
   private moves = new ViewMoves();
@@ -135,6 +136,9 @@ class ViewWatch {
     let stopped = false;
     this.moves = new ViewMoves();
     this.openedAt = performance.now();
+    void this.scrolls.limits().then((limits) => {
+      if (!stopped && limits !== null) this.scroll = new PageScrollRun(limits);
+    });
     // Asked from inside a frame, reads that frame: its layout is done once it painted, which the
     // task after it finds.
     let asked = false;
@@ -173,7 +177,7 @@ class ViewWatch {
     const turned = ({ timeStamp, deltaY }: WheelEvent) => {
       const at = performance.now();
       this.input = { kind: "wheel", at };
-      this.scroll.wheel({ at, ageMs: at - timeStamp, delta: deltaY }, Date.now());
+      this.scroll?.wheel({ at, ageMs: at - timeStamp, delta: deltaY }, Date.now());
       // A wheel that moves nothing still ends with the frames after it.
       this.wake();
     };
@@ -192,7 +196,8 @@ class ViewWatch {
       resized.disconnect();
       painted.port1.close();
       this.keep(this.moves.end());
-      this.keepScroll(this.scroll.end());
+      this.keepScroll(this.scroll?.end());
+      this.scroll = null;
       this.place.clear();
     };
   }
@@ -233,7 +238,7 @@ class ViewWatch {
         }),
       );
     }
-    const scroll = this.scroll.frame({
+    const scroll = this.scroll?.frame({
       at: now,
       paintMs: now - this.frameAt,
       top: place.top,
@@ -247,12 +252,13 @@ class ViewWatch {
     before.clear();
     this.readAt = now;
     this.written = this.rowsBefore = this.rowsAfter = 0;
-    this.reading = now - this.movedAt <= STILL_MS || this.moves.waits || this.scroll.turning;
+    this.reading =
+      now - this.movedAt <= STILL_MS || this.moves.waits || this.scroll?.turning === true;
     return this.reading;
   }
 
-  private keepScroll(scroll: PageScroll | null): void {
-    if (scroll !== null) this.scrolls.record(scroll);
+  private keepScroll(scroll: PageScroll | null | undefined): void {
+    if (scroll) this.scrolls.record(scroll);
   }
 
   private keep(move: ViewMove | null): void {

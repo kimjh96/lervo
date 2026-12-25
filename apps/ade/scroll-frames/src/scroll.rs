@@ -1,9 +1,14 @@
 use serde::Serialize;
 
-/// How long after the last wheel event a scroll is over: its last frames are then drawn.
-pub(crate) const REST_MS: f64 = 400.0;
-/// The most frames and wheel events one scroll holds, about 17 s at 120 Hz. More are counted.
-const MOST: usize = 2048;
+/// When a scroll is over and how much of it is kept. The app says, since the page's own record of
+/// the scroll holds to the same.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    /// How long after the last wheel event a scroll is over: its last frames are then drawn.
+    pub rest_ms: f64,
+    /// The most frames, and the most wheel events, one scroll holds. More are counted.
+    pub most: usize,
+}
 
 /// One wheel event as it reached the app.
 #[derive(Clone, Copy, Serialize)]
@@ -67,21 +72,24 @@ pub struct Scroll {
     pub frames: Vec<Frame>,
     /// Frames and wheel events past the most one scroll holds.
     pub uncounted: u32,
+    #[serde(skip)]
+    most: usize,
 }
 
 impl Scroll {
-    pub(crate) fn begin(started_at_ms: f64) -> Self {
+    pub(crate) fn begin(started_at_ms: f64, most: usize) -> Self {
         Self {
             started_at_ms,
             refresh_ms: 0.0,
             wheels: Vec::new(),
             frames: Vec::new(),
             uncounted: 0,
+            most,
         }
     }
 
     pub(crate) fn wheel(&mut self, wheel: Wheel) {
-        if self.wheels.len() < MOST {
+        if self.wheels.len() < self.most {
             self.wheels.push(wheel);
         } else {
             self.uncounted += 1;
@@ -89,7 +97,7 @@ impl Scroll {
     }
 
     pub(crate) fn frame(&mut self, frame: Frame) {
-        if self.frames.len() < MOST {
+        if self.frames.len() < self.most {
             self.frames.push(frame);
         } else {
             self.uncounted += 1;
@@ -106,7 +114,7 @@ impl Scroll {
 
 #[cfg(test)]
 mod tests {
-    use super::{Frame, MOST, Refreshes, Scroll};
+    use super::{Frame, Refreshes, Scroll};
 
     fn frame(top: f64) -> Frame {
         Frame {
@@ -142,7 +150,7 @@ mod tests {
 
     #[test]
     fn a_scroll_that_moves_nothing_is_told_from_one_that_does() {
-        let mut scroll = Scroll::begin(0.0);
+        let mut scroll = Scroll::begin(0.0, 4);
         scroll.frame(frame(10.0));
         scroll.frame(frame(10.0));
         assert!(!scroll.moved());
@@ -152,10 +160,10 @@ mod tests {
 
     #[test]
     fn a_scroll_without_end_stays_bounded_and_says_what_it_left_out() {
-        let mut scroll = Scroll::begin(0.0);
-        for _ in 0..MOST + 3 {
+        let mut scroll = Scroll::begin(0.0, 4);
+        for _ in 0..7 {
             scroll.frame(frame(0.0));
         }
-        assert_eq!((scroll.frames.len(), scroll.uncounted), (MOST, 3));
+        assert_eq!((scroll.frames.len(), scroll.uncounted), (4, 3));
     }
 }

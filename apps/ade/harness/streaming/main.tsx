@@ -307,7 +307,7 @@ const conversation = {};
 const nothing = () => undefined;
 const ADAPTERS = {
   viewMoves: { record: nothing },
-  pageScrolls: { record: nothing },
+  pageScrolls: { limits: () => Promise.resolve(null), record: nothing },
 } satisfies Partial<Adapters> as unknown as Adapters;
 
 startMotionsOnTheirFrame(document);
