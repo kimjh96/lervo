@@ -20,6 +20,7 @@ import { join, resolve } from "node:path";
 
 import { assertGlass } from "./glass-on-page.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
+import { watchTimers } from "./page-settle.mjs";
 import { replyCardChecks } from "./reply-card-checks.mjs";
 
 const at = process.argv.indexOf("--shots");
@@ -376,6 +377,7 @@ try {
         if (!String(error).includes(RESIZE_LOOP)) errors.push(String(error));
       });
       try {
+        await watchTimers(page);
         await openServed(page, site);
         await page.waitForFunction(() => globalThis.__questions !== undefined);
         await check(page);
