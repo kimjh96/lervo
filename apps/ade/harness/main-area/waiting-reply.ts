@@ -3,12 +3,17 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { flushSync } from "react-dom";
 
+import { LEAD_LANE } from "../../src/features/conversation/model/questions";
 import { useRoomStore } from "../../src/features/conversation/model/room-store";
 import { useConversationStore } from "../../src/features/conversation/model/store";
 import { appendLive } from "../../src/features/conversation/model/live-append";
+import type { QueuedSince } from "../../src/features/conversation/model/turns";
 
 /** When the lead's turn the reply waits in began: later than any item the other scenes show. */
-export const QUEUED_SINCE = 1_000_000;
+const QUEUED_SINCE = 1_000_000;
+
+/** The owner replied while the lead worked and the joined agent did not. */
+export const LEAD_QUEUED: QueuedSince = new Map([[LEAD_LANE, QUEUED_SINCE]]);
 
 const base = (itemId: string, after: number) =>
   ({ itemId, createdAtMs: QUEUED_SINCE + after, state: "complete" }) as const;

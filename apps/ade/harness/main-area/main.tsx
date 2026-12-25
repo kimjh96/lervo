@@ -42,7 +42,7 @@ import type { ViewMove } from "../../src/ports/view-moves";
 
 import { loadEarlier, showAgentsWork, standsAtLiveEnd } from "./agents-work";
 import { jumpToLatest, showTeamRoom } from "./team-room";
-import { leadAnswers, QUEUED_SINCE, showWaitingReply } from "./waiting-reply";
+import { leadAnswers, LEAD_QUEUED, showWaitingReply } from "./waiting-reply";
 
 /** The words the harness shows; a harness has no catalog of its own. */
 const TITLE = "Fix the flaky test";
@@ -198,7 +198,7 @@ function Workspace(props: { working: boolean }) {
             onLoadLater={nothing}
             onLiveEnd={standsAtLiveEnd}
             onJumpToLatest={jumpToLatest}
-            queuedSince={QUEUED_SINCE}
+            queuedSince={LEAD_QUEUED}
             dock={() => (
               <>
                 {props.working ? (
