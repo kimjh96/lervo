@@ -273,6 +273,28 @@ describe("the reading of a day's CI runs outside the cycle (ADR-0959)", () => {
     expect(await read(day({ ...open, ...change }))).toMatchObject({ failures: 1 });
   });
 
+  it("keeps the wait going when a run only finished more jobs and has not ended", async () => {
+    const { port } = forge(
+      { [`commit-convention.yml ${DAY}`]: [run(11, { completed: false }), run(12)] },
+      (call) => {
+        if (call === "jobs 12") unanswered();
+      },
+    );
+    let finished = 0;
+    const growing: OwnerRuleCiForge = {
+      ...port,
+      jobs: async (runId) => {
+        const [job] = await port.jobs(runId);
+        finished += 1;
+        return Array.from({ length: finished }, (_, id) => ({ ...job!, id }));
+      },
+    };
+    expect(await read(growing)).toMatchObject({ failures: 1 });
+    expect(await read(growing)).toMatchObject({ failures: 2 });
+    const kept = await readStoredCiRuns(root, DAY);
+    expect([...kept.values()].map((each) => each.jobs.length)).toEqual([2]);
+  });
+
   it("gives up at the first failure once the report waits no longer, with that failure's code", async () => {
     const end = Date.parse("2026-12-07T23:00:00.000Z");
     const dead = forge({}, unanswered);
