@@ -1,19 +1,34 @@
 // The resident's work that runs beside its full cycles and never waits for their one slot on the
-// Mac: the retention slices (ADR-0660) and the reading of the day's CI runs (ADR-0962). It decides
-// only when each is armed around a cycle; each owns its own work, retries, and failures.
+// Mac: the retention slices (ADR-0660), the reading of the day's CI runs (ADR-0962), and the check
+// of agents' memory against the owner rules (ADR-0973). It decides only when each is armed around a
+// cycle; each owns its own work, retries, and failures.
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
 import { startResidentCiReading } from "./resident-ci-reading.js";
 import type { ResidentDeadline } from "./resident-deadlines.js";
+import { startResidentMemoryCanon } from "./resident-memory-canon.js";
 import { startResidentRetention } from "./resident-retention.js";
+
+type BesideDeadline = Extract<ResidentDeadline, "retention" | "ci_runs" | "memory_canon">;
 
 export interface ResidentWorkBesideCycles {
   /** What runs when each one's deadline comes. */
-  handlers: Record<Extract<ResidentDeadline, "retention" | "ci_runs">, () => void>;
+  handlers: Record<BesideDeadline, () => void>;
   afterCycle(): void;
   settled(): Promise<void>;
 }
 
-/** Both are armed here too: the first full cycle may wait hours for the slot, or be skipped. */
+/** The timer's handlers for work the resident composes only after the timer itself. */
+export function besideCyclesDeadlines(
+  beside: () => ResidentWorkBesideCycles,
+): Record<BesideDeadline, () => void> {
+  return {
+    retention: () => beside().handlers.retention(),
+    ci_runs: () => beside().handlers.ci_runs(),
+    memory_canon: () => beside().handlers.memory_canon(),
+  };
+}
+
+/** Each is armed here too: the first full cycle may wait hours for the slot, or be skipped. */
 export function startResidentWorkBesideCycles(
   input: AutonomousKnowledgeWorkerInput,
   wiring: {
@@ -42,17 +57,29 @@ export function startResidentWorkBesideCycles(
     onSettled: wiring.wake,
     onFailure: input.onFailure,
   });
+  const memoryCanon = startResidentMemoryCanon(input, {
+    signal,
+    held: wiring.held,
+    setDeadline: armed("memory_canon"),
+  });
   void ciReading.arm();
+  memoryCanon.arm();
   return {
-    handlers: { retention: () => void retention.run(), ci_runs: () => void ciReading.run() },
+    handlers: {
+      retention: () => void retention.run(),
+      ci_runs: () => void ciReading.run(),
+      memory_canon: () => void memoryCanon.run(),
+    },
     afterCycle() {
       if (signal.aborted) return;
       void retention.afterCycle();
       void ciReading.arm();
+      memoryCanon.arm();
     },
     async settled() {
       await retention.settled();
       await ciReading.settled();
+      await memoryCanon.settled();
     },
   };
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { OWNER } from "../src/work-record.js";
 import { unapprovedWords } from "../src/work-record-approval.js";
+import { waitingFor } from "../src/work-record-links.js";
 import { agent, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
 const [X, Y, Z] = ["a".repeat(40), "b".repeat(40), "c".repeat(40)];
@@ -218,6 +219,25 @@ describe("a review asked for elsewhere (ADR-0700)", () => {
     expect(room.calls()).toContain(`yuna:${root}`);
     room.end(yuna, root);
     expect(room.record(work).state).toBe("done");
+  });
+});
+
+describe("work put aside or dropped holds up nothing (ADR-0700)", () => {
+  // A record put aside never opens again, so work that still waited for it would wait forever.
+  it.each([true, false])("lets the work above and the work after it go on (aside %s)", (aside) => {
+    const room = new Room();
+    const root = room.owner(yuna);
+    const step = room.given(yuna, haru, root);
+    const next = room.assign(orin, juno, room.owner(orin), "next", [step]).itemId!;
+    room.calls();
+    const waits = (itemId: string) =>
+      waitingFor(room.ledger, room.record(itemId)).map((item) => item.itemId);
+    expect([waits(root), waits(next)]).toEqual([[step], [step]]);
+    room.drop(yuna, step, aside);
+    expect(room.record(step).state).toBe(aside ? "aside" : "cancelled");
+    expect([waits(root), waits(next)]).toEqual([[], []]);
+    expect(room.calls()).toContain(`juno:${next}`);
+    expect(room.done(juno, next, X).ok).toBe(true);
   });
 });
 

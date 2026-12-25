@@ -9,6 +9,7 @@ import { describe, it } from "vitest";
 import { parse } from "yaml";
 
 import { hold, settle, sweep } from "../ci-main-moved.mjs";
+import { adeVerificationRequired } from "../lib/ci-ade-scope.mjs";
 import { BudgetSpentError, GitHubCallError, githubApi } from "../lib/ci-github-rest.mjs";
 import {
   COMPARE_FILE_LIMIT,
@@ -31,6 +32,7 @@ import {
   verificationMayHaveSettled,
   verifiedSinceBaseChange,
 } from "../lib/ci-main-moved.mjs";
+import { aggregateCiVerification } from "../lib/ci-verification-result.mjs";
 import { holdSummary } from "../lib/ci-main-moved-holds.mjs";
 import { baseChanges } from "../lib/ci-main-moved-base-changes.mjs";
 import { pullRequestTimelines } from "./fixtures/github-pull-request-timelines.mjs";
@@ -225,12 +227,16 @@ describe("a push that changed only list entries (ADR-0889)", () => {
   const fixture = resolve(import.meta.dirname, "fixtures/main-moved-list-pushes.json");
   const ignore = ".prettierignore";
   const baseline = "scripts/quality/function-length-baseline.json";
+  const allowlist = "scripts/quality/idle-timer-allowlist.json";
   const base64 = (text) => ({
     encoding: "base64",
     content: Buffer.from(text).toString("base64").replace(/.{60}/gu, "$&\n"),
   });
 
-  async function replay(merged, { contents = {}, extraChanged = [], open } = {}) {
+  async function replay(
+    merged,
+    { contents = {}, contentsBefore = {}, extraChanged = [], open } = {},
+  ) {
     const { pushes } = JSON.parse(await readFile(fixture, "utf8"));
     const recorded = pushes.find((candidate) => candidate.merged === merged);
     const { before, after } = recorded.push;
@@ -253,8 +259,12 @@ describe("a push that changed only list entries (ADR-0889)", () => {
         routes[`GET repos/${repository}/contents/${path}?ref=${recorded.push[side]}`] = base64(
           texts[side],
         );
-    for (const [path, answer] of Object.entries(contents))
-      routes[`GET repos/${repository}/contents/${path}?ref=${after}`] = answer;
+    for (const [revision, answers] of [
+      [before, contentsBefore],
+      [after, contents],
+    ])
+      for (const [path, answer] of Object.entries(answers))
+        routes[`GET repos/${repository}/contents/${path}?ref=${revision}`] = answer;
     const { api, calls } = fakeApi(routes);
     const outcomes = await hold({ api, repository, before, after, runUrl, log: quiet });
     const held = Object.fromEntries(outcomes.map(({ number, reason }) => [number, reason]));
@@ -271,6 +281,46 @@ describe("a push that changed only list entries (ADR-0889)", () => {
     assert.deepEqual(held, { 2041: "same_path" });
     assert.equal(calls.filter(({ path }) => path.includes("/check-runs")).length > 0, true);
     assert.deepEqual(writesOf(calls), [`POST repos/${repository}/check-runs`]);
+  });
+
+  it("replays fd9726a80: an idle timer entry holds the one that shares a path, not #2417", async () => {
+    const { held } = await replay(2446);
+    assert.deepEqual(held, { 2451: "same_path" });
+  });
+
+  it("holds by a path's idle timer entries when only the first or only the last changed", async () => {
+    const { lists } = await replay(2446);
+    const recorded = JSON.parse(lists[allowlist].after);
+    const path = "packages/repository-knowledge-runtime/src/provider-call.ts";
+    const twoEntries = (first, last) =>
+      base64(
+        JSON.stringify({
+          ...recorded,
+          entries: [
+            { path, kind: "interval", count: first, reason: "Ends with the call." },
+            { path, kind: "rearm", count: last, reason: "Ends with the call." },
+          ],
+        }),
+      );
+    const open = [
+      { number: 7, files: [path] },
+      { number: 8, files: ["docs/other.md"] },
+    ];
+    for (const [name, after] of Object.entries({ first: [2, 1], last: [1, 2] })) {
+      const { held } = await replay(2446, {
+        contentsBefore: { [allowlist]: twoEntries(1, 1) },
+        contents: { [allowlist]: twoEntries(...after) },
+        open,
+      });
+      assert.deepEqual(held, { 7: "listed_path" }, name);
+    }
+  });
+
+  it("holds every pull request when the idle timer allowlist changed its scope", async () => {
+    const { lists } = await replay(2446);
+    const scope = lists[allowlist].after.replace("packages/sync/src", "packages/core/src");
+    const { held } = await replay(2446, { contents: { [allowlist]: base64(scope) } });
+    assert.deepEqual(held, { 2417: "shared_input", 2442: "shared_input", 2451: "shared_input" });
   });
 
   it("holds a pull request that changed a path only a list entry names, or a file below it", () => {
@@ -745,6 +795,142 @@ describe("#1391 replayed on the main that took e6831f286", () => {
     );
     assert.equal(created.length, 1);
     assert.match(created[0].body.output.summary, /0742-move-the-ade-design-system/u);
+  });
+});
+
+describe("#1421 replayed on the mains that took #1464 and #1541 (ADR-0800)", () => {
+  // #1421's last ADE run passed at 14:19:59Z on 2026-12-08, on a main at 456c4046b. #1464 merged
+  // e7723f730 at 14:20:25Z and #1541 merged 4e15bb3e3 at 14:26:17Z, both adding ADE checks under
+  // apps/ade/scripts. #1421 merged unchanged at 15:00:15Z: the ADE workflow was path-filtered, not
+  // required, and nothing verified it again, so the checks it broke first ran on main.
+  const fixture = resolve(import.meta.dirname, "fixtures/main-moved-1421-ade.json");
+  const adeScripts = (paths) => paths.filter((path) => path.startsWith("apps/ade/scripts/"));
+
+  it("holds #1421 on each push, and on the ADE check scripts alone", async () => {
+    const { pullRequest, pushes } = JSON.parse(await readFile(fixture, "utf8"));
+    for (const push of pushes) {
+      for (const [changed, reason] of [
+        // Both pushes also changed ade-motion.md, which #1421 changed too.
+        [push.changed, "same_path"],
+        // A check script shares no file with #1421, and still runs over its stylesheets.
+        [adeScripts(push.changed), "ade_input"],
+      ]) {
+        assert.ok(changed.length > 0, `#${push.pullRequest}`);
+        const { api, calls } = fakeApi(
+          holdRoutes({
+            before: push.before,
+            after: push.after,
+            compare: { status: "ahead", files: changed.map((filename) => ({ filename })) },
+            open: [
+              { number: pullRequest.number, head: { sha: pullRequest.head } },
+              { number: 1500, head: { sha: otherHead } },
+            ],
+            files: {
+              [pullRequest.number]: pullRequest.files,
+              1500: ["packages/core/src/x.ts", "docs/y.md"],
+            },
+          }),
+        );
+        const outcomes = await hold({
+          api,
+          repository,
+          before: push.before,
+          after: push.after,
+          runUrl,
+          log: quiet,
+        });
+        assert.deepEqual(
+          outcomes,
+          [{ number: pullRequest.number, reason, outcome: "sweep" }],
+          `#${push.pullRequest} ${reason}`,
+        );
+        const created = calls.find(
+          ({ method, path }) => method === "POST" && path.endsWith("/check-runs"),
+        );
+        assert.equal(created.body.head_sha, pullRequest.head);
+        assert.equal(created.body.external_id, push.after);
+      }
+    }
+  });
+
+  it("verifies the ADE in the rerun, so a failed ADE job keeps the hold failed", async () => {
+    const { pullRequest } = JSON.parse(await readFile(fixture, "utf8"));
+    assert.equal(
+      adeVerificationRequired({ eventName: "pull_request", paths: pullRequest.files }),
+      true,
+    );
+    const passed = {
+      coverage: "full",
+      plan: "success",
+      quality: "success",
+      build: "success",
+      tests: "success",
+      distribution: "skipped",
+      distributionRequired: false,
+      ade: "success",
+      adeBrowser: "success",
+      adeRequired: true,
+    };
+    assert.equal(aggregateCiVerification(passed), "passed");
+    assert.equal(aggregateCiVerification({ ...passed, adeBrowser: "failure" }), "failed");
+  });
+
+  it("holds no pull request outside the ADE for an ADE change it shares no file with", () => {
+    const pullRequests = [
+      { number: 1, head: otherHead, files: ["packages/core/src/x.ts"] },
+      { number: 2, head: otherHead, files: ["packages/ui/src/Sheet/Sheet.tsx"] },
+      { number: 3, head: otherHead, files: [".changes/ade/relint_x.yaml"] },
+    ];
+    assert.deepEqual(
+      affectedPullRequests({ changed: ["apps/ade/scripts/check-motion.mjs"], pullRequests }).map(
+        ({ number, reason }) => [number, reason],
+      ),
+      [
+        [2, "ade_input"],
+        [3, "ade_input"],
+      ],
+    );
+    assert.deepEqual(
+      affectedPullRequests({
+        changed: ["packages/core/src/y.ts"],
+        pullRequests: [pullRequests[1]],
+      }),
+      [],
+    );
+  });
+
+  it("holds an ADE pull request when main changes only what the ADE reads outside apps/ade", () => {
+    // Orin's counterexample on b737fca6d: a pull request adds `/* motion: Sidebar footer notices */`
+    // to NoticeLine.tsx, and main renames that row of the motion table, which
+    // apps/ade/test/motion.test.ts checks the code against. Each passes alone; merged, they fail.
+    const notices = {
+      number: 1,
+      head: otherHead,
+      files: ["apps/ade/src/features/connection/view/NoticeLine.tsx"],
+    };
+    for (const changed of [
+      "docs/specifications/execution/product-surfaces/ade-motion.md",
+      "docs/specifications/execution/product-surfaces/ade-design-system.md",
+      "scripts/distribution/mark-build-output.mjs",
+    ]) {
+      assert.deepEqual(
+        affectedPullRequests({ changed: [changed], pullRequests: [notices] }).map(
+          ({ number, reason }) => [number, reason],
+        ),
+        [[1, "ade_input"]],
+        changed,
+      );
+      assert.equal(adeVerificationRequired({ eventName: "push", paths: [changed] }), true, changed);
+    }
+    for (const changed of [
+      "docs/specifications/execution/terminal-hooks.md",
+      "scripts/distribution/check-built-cli.mjs",
+    ])
+      assert.deepEqual(
+        affectedPullRequests({ changed: [changed], pullRequests: [notices] }),
+        [],
+        changed,
+      );
   });
 });
 

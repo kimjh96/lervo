@@ -1,6 +1,7 @@
 import { asCliResident } from "./cli-resident-record.js";
 import { knowledgeHostCycleLine } from "./knowledge-host-cycle-line.js";
 import { startHostKnowledgeResidents } from "./knowledge-host-residents.js";
+import { residentMemoryCheckLine } from "./resident-memory-check-line.js";
 import {
   applyKnowledgeHostServiceEnvironment,
   readKnowledgeHostServiceConfig,
@@ -89,6 +90,15 @@ export async function runHostKnowledgeResidentsCommand(
           result,
           cost,
           readMemory: () => process.memoryUsage(),
+          conditions: conditions(),
+        }),
+      ),
+    onMemoryCheck: (root, result) =>
+      io.stdout(
+        residentMemoryCheckLine({
+          stamp: stamp(),
+          repositoryRoot: root,
+          result,
           conditions: conditions(),
         }),
       ),

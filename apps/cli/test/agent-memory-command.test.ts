@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import {
@@ -223,6 +223,30 @@ describe("lervo agent memory record (ADR-0693)", () => {
         // The agent named the subject, so no checkout's backfill reads it as Lervo's (#1381).
         subjectFrom: "agent",
       },
+    });
+  });
+
+  it("keeps --path in the form delivery matches, and refuses one no delivery is at (pli_027a1516)", async () => {
+    const { root } = await repository();
+    const record = async (path: string) => {
+      const output = io(root);
+      const args = ["record", "--kind", "decision", "--subject", "x", "--text", "y"];
+      const code = await runAgentMemoryCommand(
+        [...args, "--path", path],
+        output.value,
+        environment,
+      );
+      return { code, stderr: output.stderr.join("") };
+    };
+    for (const path of [".", ".."]) {
+      const refused = await record(path);
+      expect(refused.code).not.toBe(0);
+      expect(refused.stderr).toContain(`--path ${path} is`);
+    }
+    expect((await stored(root)).version).toBe(0);
+    expect(await record("./packages//new/")).toMatchObject({ code: 0 });
+    expect((await stored(root)).memory[0]).toMatchObject({
+      entry: { scope: { paths: ["packages/new/"] } },
     });
   });
 
@@ -688,9 +712,16 @@ describe("a write in a session with subagents (ADR-0941)", () => {
   });
 });
 
+/** The file the lessons below are about: a path nothing is at is refused (pli_86f36fb3). */
+async function lessonFile(root: string): Promise<void> {
+  await mkdir(join(root, "apps/cli/src"), { recursive: true });
+  await writeFile(join(root, "apps/cli/src/work-words-store.ts"), "");
+}
+
 describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
   it("starts a subject from its paths, keeps a text the session has not seen beside its own, and replaces only its own text of one it has", async () => {
     const { root } = await repository();
+    await lessonFile(root);
     const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
     try {
       const base = {
@@ -791,6 +822,7 @@ describe("a lesson kept with a work command (ADR-0726 decision 1)", () => {
 
   it("never writes over a dormant lesson on the subject, nor over one another session just made (Orin, #1240)", async () => {
     const { root } = await repository();
+    await lessonFile(root);
     const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
     try {
       const entry = {

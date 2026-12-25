@@ -94,8 +94,8 @@ describe("a failed agent memory step (rule_71ba2fb3)", () => {
       observedAt,
     );
     expect(cycle!.instruction).toContain("in its next cycle; no step of the failed cycle ran");
-    expect(cycle!.instruction).not.toContain("the steps after it still ran");
-    expect(rise!.instruction).toContain("the steps after it still ran");
+    expect(cycle!.instruction).not.toContain("the other steps still ran");
+    expect(rise!.instruction).toContain("the other steps still ran");
   });
 
   it("shows nothing when the record did not read", () => {

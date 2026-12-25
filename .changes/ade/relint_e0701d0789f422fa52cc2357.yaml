@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e0701d0789f422fa52cc2357"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A turn that lost some of its output is no longer taken as ended while its question waits for the owner, so the agent's next work does not arrive as the answer."

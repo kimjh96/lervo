@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-25
 Amends: [ADR-0925](0925-check-every-memory-entry-against-each-owner-rule-once.md) (the order of the check, its limit in effect, and a bound on its time), [ADR-0881](../../maintenance/admission/0881-give-owner-turn-work-its-own-provider-call.md) (the check does not spend the one call of owner-turn work)
+Amended by: [ADR-0973](0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md) (the check runs beside the cycles, one call every 30 seconds; decisions 1, 2, 4 and the upgrade part of 6)
 Related: [ADR-0773](../turn-judgment/0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md), [ADR-0726](../0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) (decision 4, unused text), [agent memory entries](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md), pli_523f7997bf42d2b4dba840b0
 
 ## Context

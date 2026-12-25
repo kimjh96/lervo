@@ -9,7 +9,6 @@
 // Every confirmed violation no hold names goes to the session's send-back record, whatever its
 // rule. A rule the owner has ended holds nothing: its state is read again once the judgment is done,
 // since the owner may end it meanwhile (ADR-0955). Lervo's own failure never holds a turn.
-import { SQLITE_FILE_LOCK_WAIT_MS } from "@lervo/sqlite-connection";
 import { sha256, type TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import {
   judgedTurnEntry,
@@ -34,6 +33,13 @@ import { openTurnJudgmentOffset } from "./terminal-open-turns.js";
 import { withAgentInstructions } from "./turn-judgment-instructions.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { addPromiseRequirement, promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
+import {
+  noteUnrecorded,
+  openedTurn,
+  pendingEntry,
+  record,
+  uncheckedEntry,
+} from "./turn-judgment-record.js";
 import { judgeTurnRange } from "./turn-judgment-run.js";
 import {
   heldUnlessSentBack,
@@ -120,62 +126,6 @@ export async function identify(
   };
 }
 
-function pendingEntry(
-  input: TurnJudgmentStopInput,
-  turn: TurnIdentity,
-  now: Date,
-): TurnJudgmentEntry {
-  return {
-    turnKey: turn.turnKey,
-    at: now.toISOString(),
-    updatedAt: now.toISOString(),
-    agentId: turn.agent?.agentId ?? null,
-    sessionDigest: turn.sessionDigest,
-    session: { id: input.providerSessionId, conversationId: turn.agent?.conversationId ?? null },
-    turnDigest: turn.turnDigest,
-    provider: input.provider,
-    judge: null,
-    status: "pending",
-    rules: [],
-    violations: [],
-    transcript: turn.transcript,
-  };
-}
-
-const uncheckedEntry = (
-  entry: TurnJudgmentEntry,
-  reason: NonNullable<TurnJudgmentEntry["reason"]>,
-  now: Date,
-): TurnJudgmentEntry => ({ ...entry, status: "unchecked", reason, updatedAt: now.toISOString() });
-
-/**
- * Writes entries within what the judgment has left: the turn keys written, or null when the record
- * could not be written. `only`, `readAs`, and `shape` are `writeTurnJudgments`'s.
- */
-export async function record(
-  input: TurnJudgmentStopInput,
-  ports: TurnJudgmentStopPorts,
-  entries: readonly TurnJudgmentEntry[],
-  options: {
-    waitMs?: number;
-    only?: "afterHold";
-    readAs?: readonly TurnJudgmentEntry[];
-    shape?: (taken: readonly TurnJudgmentEntry[]) => readonly TurnJudgmentEntry[];
-  } = {},
-): Promise<readonly string[] | null> {
-  const { waitMs, ...guard } = options;
-  const left = judgmentRecordDeadline(input) - ports.clock();
-  try {
-    return await ports.writeRecord(input.evidenceRoot, entries, {
-      now: ports.now(),
-      waitMs: Math.max(0, Math.min(waitMs ?? SQLITE_FILE_LOCK_WAIT_MS, left)),
-      ...guard,
-    });
-  } catch {
-    return null;
-  }
-}
-
 /** How the rules `entries` break stand now, read within what the judgment has left. */
 function standingsNow(
   input: TurnJudgmentStopInput,
@@ -188,22 +138,6 @@ function standingsNow(
     violatedRuleIds(entries),
     Math.max(0, Math.min(RULE_STANDING_WAIT_MS, left)),
   );
-}
-
-/** A turn the record could not hold: noted where the attention report reads it (rule_71ba2fb3). */
-export async function noteUnrecorded(
-  input: TurnJudgmentStopInput,
-  ports: TurnJudgmentStopPorts,
-  turn: TurnIdentity,
-  now: Date,
-): Promise<void> {
-  await ports
-    .noteUnrecorded(input.evidenceRoot, {
-      at: now.toISOString(),
-      sessionDigest: turn.sessionDigest,
-      agentId: turn.agent?.agentId ?? null,
-    })
-    .catch(() => undefined);
 }
 
 /**
@@ -245,7 +179,7 @@ export async function judgeWholeTurn(
     if (judged?.status === "read" && judged.entries.some((item) => item.turnKey === turn.turnKey))
       return null;
   }
-  const entry = pendingEntry(input, turn, now);
+  const pending = pendingEntry(input, turn, now);
   const left = judgmentDeadline(input) - ports.clock();
   // ADR-0852, section 3: a turn whose agent could not be read is never judged as no agent's.
   const uncalled = turn.agentUnreadable
@@ -254,27 +188,19 @@ export async function judgeWholeTurn(
       ? "budget"
       : null;
   if (uncalled !== null) {
-    if (!(await record(input, ports, [uncheckedEntry(entry, uncalled, now)])))
+    if (!(await record(input, ports, [uncheckedEntry(pending, uncalled, now)])))
       await noteUnrecorded(input, ports, turn, now);
     return null;
   }
-  // Written before any call. Its lock wait comes out of the time left and never leaves less than
-  // the minimum; a turn the record cannot hold gets no call.
-  if (!(await record(input, ports, [entry], { waitMs: left - TURN_JUDGMENT_MINIMUM_MS }))) {
-    await noteUnrecorded(input, ports, turn, now);
-    return null;
-  }
-  const held = await ports.readRecord(input.evidenceRoot, now);
-  // Unreadable since the write: no judgment of it could be recorded, so no call is made (ADR-0757).
-  if (held.status === "unreadable") {
-    await noteUnrecorded(input, ports, turn, now);
-    return null;
-  }
+  const opened = await openedTurn(input, ports, { turn, pending, now, left });
+  if (opened === null) return null;
+  const { entries, entry } = opened;
+  const { transcript } = entry;
   // What no hold reached is held now, with the turn's own violations (ADR-0753): an earlier turn
   // the resident judged is held here (ADR-0796). A second `Stop` that judges its turn again holds
   // nothing, so it takes none. Which candidates a hold may name is known once their rules are read
   // (ADR-0770).
-  const candidates = hold ? unheldCandidates(held.entries, turn, now) : [];
+  const candidates = hold ? unheldCandidates(entries, turn, now) : [];
   let holds = hold;
   // The time the judgment has from here on: more once the answer is out (ADR-0907).
   let timed = input;
@@ -290,9 +216,9 @@ export async function judgeWholeTurn(
   // Read once: its actions and writes select narrower rules, and the judgment reads its words.
   const reading = ports.reading(input.provider);
   const read =
-    turn.transcript === null || reading?.turnMessages === undefined
+    transcript === null || reading?.turnMessages === undefined
       ? null
-      : await ports.transcript(turn.transcript.path, turn.transcript.start, turn.transcript.end);
+      : await ports.transcript(transcript.path, transcript.start, transcript.end);
   const selection = {
     evidenceRoot: input.evidenceRoot,
     executionRoot: input.executionRoot,
@@ -324,7 +250,7 @@ export async function judgeWholeTurn(
   answerWhenNothingHeld(unheldTurns(candidates, countedAt(standingBefore)).length);
   const job = {
     entry,
-    range: turn.transcript,
+    range: transcript,
     lastMessage: input.lastAssistantMessage,
     ...promiseJudged(rules.selected, work, true),
     read,

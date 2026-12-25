@@ -1,0 +1,103 @@
+/* A sheet's field that holds a choice: a boxed text field's height, corner, fill, and faint edge,
+   so a sheet's fields read as one set (ADE craft rules, 6), with the choice's words in the primary
+   color and an arrow at the end. A select spans its field's width, as a text field does; a
+   chooser is as wide as what it shows. */
+.field {
+  box-sizing: border-box;
+  height: var(--size-control-lg);
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--type-list-size);
+  font-weight: var(--font-weight-regular);
+  background: var(--color-surface-input);
+  box-shadow: inset 0 0 0 1px var(--color-border-subtle);
+  cursor: pointer;
+  /* The fill changes as a control's colors do; the focus ring comes at once. */
+  transition: background-color var(--motion-duration-color) var(--motion-easing-standard);
+}
+
+/* Under the pointer the fill takes a step of the primary text color, as a text field's does, and
+   held down a further step, as a control's does (ADE design system, "States"). */
+.field:hover:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-hover) * 100%),
+    var(--color-surface-input)
+  );
+}
+
+.field:active:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--color-text-primary) calc(var(--opacity-tint-pressed) * 100%),
+    var(--color-surface-input)
+  );
+}
+
+/* The focus ring sits inside the field, at the ring's width, in place of its faint edge, as a
+   boxed text field's does. */
+.field:focus {
+  outline: none;
+}
+
+.field:focus-visible {
+  box-shadow: inset 0 0 0 var(--focus-ring-width) var(--color-accent);
+}
+
+/* While what holds it acts, the choice cannot change, and it dims with its buttons. */
+.field:disabled {
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+
+/* The select draws no platform button: its words start where a text field's do, and the arrow
+   sits in the room kept at its end. */
+.frame {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: var(--color-text-secondary);
+}
+
+.frame .field {
+  width: 100%;
+  min-width: 0;
+  padding-inline: var(--space-12) calc(var(--space-10) + var(--size-icon-sm) + var(--space-8));
+  appearance: none;
+}
+
+.frame svg {
+  position: absolute;
+  inset-inline-end: var(--space-10);
+  pointer-events: none;
+}
+
+.frame:has(.field:disabled) svg {
+  opacity: var(--opacity-disabled);
+}
+
+/* A chooser shows its icon, the choice, and the arrow in one line, and cuts the choice's words
+   rather than growing past its field. */
+.field[data-chooser] {
+  display: inline-flex;
+  gap: var(--space-8);
+  align-items: center;
+  align-self: flex-start;
+  max-width: 100%;
+  padding-inline: var(--space-12) var(--space-10);
+  color: var(--color-text-secondary);
+}
+
+/* Only the words give way: the icon and the arrow keep their size when the name is cut. */
+.field[data-chooser] > svg {
+  flex-shrink: 0;
+}
+
+.choice {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

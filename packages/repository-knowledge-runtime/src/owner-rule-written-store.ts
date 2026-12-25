@@ -79,6 +79,9 @@ const isDropped = (value: unknown) =>
   [value.commits, value.breaks, value.untold].every(isCount) &&
   isText(value.newestAt);
 
+const isOutside = (value: unknown) =>
+  isObject(value) && isText(value.head) && isTexts(value.commits);
+
 const isRecord = (value: unknown): value is WrittenRecord =>
   isObject(value) &&
   value.schemaVersion === 1 &&
@@ -88,6 +91,7 @@ const isRecord = (value: unknown): value is WrittenRecord =>
   value.commits.every(isCommit) &&
   Array.isArray(value.breaks) &&
   value.breaks.every(isBreak) &&
+  (value.outside === undefined || isOutside(value.outside)) &&
   (value.dropped === undefined || isDropped(value.dropped));
 
 /** A missing file is null; one that cannot be read throws. */

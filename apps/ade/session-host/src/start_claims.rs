@@ -21,6 +21,9 @@ const HELD_ELSEWHERE: &str = "session_held_elsewhere";
 /// because the process table could not be read.
 const PROCESSES_UNREAD: &str = "session_processes_unread";
 
+/// The `reason` of a `session_start_failed` for a new session whose earlier one runs in this host.
+const CONTINUED_RUNS: &str = "continued_session_runs";
+
 /// The most sessions other hosts claim that a request names; the core ignores a longer list.
 const NAMED_CLAIMED_SESSIONS: usize = 256;
 
@@ -48,10 +51,12 @@ impl<C: Core> Host<C> {
 
     /// Claims `continued`, the session its successor `session` has yet to carry, while that starts,
     /// and names it for the release after. The core takes that session for one at rest from what it
-    /// was told, which misses a provider that outlived a killed session host, a terminal's `claude --resume`, and a
-    /// claim past `NAMED_CLAIMED_SESSIONS`. One that still runs refuses the start as `claim` does,
-    /// and so does a process table that cannot be read: the successor would run beside it. This
-    /// host's own claim stays as it is: the core knows which sessions run here.
+    /// was told, which misses a provider that outlived a killed session host, a terminal's
+    /// `claude --resume`, and a claim past `NAMED_CLAIMED_SESSIONS`. One that still runs refuses the
+    /// start as `claim` does, and so does a process table that cannot be read: the successor would
+    /// run beside it. One that runs here refuses it too, and keeps its claim: the core plans the
+    /// successor from the records session hosts share, so another host's launch can have put it
+    /// there while this host runs the earlier session.
     pub(crate) async fn claim_continued<'launch>(
         &self,
         request: &Identifier,
@@ -60,11 +65,12 @@ impl<C: Core> Host<C> {
         program: &str,
         continued: Option<&'launch str>,
     ) -> Result<Option<&'launch str>, HostMessage> {
-        let Some(continued) =
-            continued.filter(|continued| *continued != session && !self.claims.holds(continued))
-        else {
+        let Some(continued) = continued.filter(|continued| *continued != session) else {
             return Ok(None);
         };
+        if messages::identifier(continued).is_some_and(|continued| self.runs(&continued)) {
+            return Err(self.refuse(request, continued, CONTINUED_RUNS, None));
+        }
         self.take_claim(request, continued, channel).await?;
         let (reason, process) = match lasting_holder(program, continued).await {
             Ok(None) => return Ok(Some(continued)),

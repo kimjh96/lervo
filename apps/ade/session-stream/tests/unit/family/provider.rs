@@ -58,3 +58,26 @@ fn reads_the_inputs_of_several_processes() {
     assert_eq!(inputs[&7], "tPIPE d0x1 n->0x2 ");
     assert_eq!(inputs[&8], "tCHR n/dev/null ");
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn is_unsure_of_every_child_when_lsof_does_not_answer_the_look_in_time() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Instant;
+
+    let directory = tempfile::tempdir().unwrap();
+    let lsof = directory.path().join("lsof");
+    std::fs::write(&lsof, "#!/bin/sh\nexec sleep 60\n").unwrap();
+    std::fs::set_permissions(&lsof, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let inputs = super::Inputs::told_by(lsof);
+    let started = Instant::now();
+    let look = inputs.for_a_look();
+    let found = Provider::default().processes(&wrapped(), 20, &look);
+    assert_eq!(found.is, BTreeSet::from([20]));
+    assert_eq!(found.unsure, BTreeSet::from([21]));
+    // What it asks next in the same look has no time of its own.
+    assert!(started.elapsed() >= super::LONGEST_ASKING);
+    let asked_again = Instant::now();
+    assert!(look(&[20]).is_empty());
+    assert!(asked_again.elapsed() < super::LONGEST_ASKING);
+}

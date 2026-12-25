@@ -204,7 +204,12 @@ function history(seed: number, moves: number): WorkLedgerEvent[] {
           itemId: item.itemId,
           by: item.worker as WorkAgent,
           turnItemId: item.itemId,
-          result: { commit: null, branch: null, verdict: null, messageDigest: null },
+          result: {
+            commit: null,
+            branch: null,
+            verdict: n % 3 === 0 ? "problem" : null,
+            messageDigest: null,
+          },
           now,
         }),
       );
@@ -237,6 +242,7 @@ function contents(ledger: WorkLedger): Record<string, unknown> {
 
 describe("a fold kept as rows read by key (ADR-0826)", () => {
   it("reads as the fold in memory, whenever its heads were kept and pruned", () => {
+    let [given, answered] = [0, 0];
     for (const seed of [1, 2, 3, 4, 5]) {
       const data = dataDirectory();
       const events = history(seed, 400);
@@ -253,6 +259,8 @@ describe("a fold kept as rows read by key (ADR-0826)", () => {
         const ledger = next() < 0.5 ? read.keep(kept) && read.of(kept) : read.of(kept);
         const expected = foldWorkLedger(events.slice(0, at), EMPTY_WORK_LEDGER);
         expect(contents(ledger)).toEqual(contents(expected));
+        given += expected.problemsGiven.size;
+        answered += expected.answered.size;
         const open = [...expected.records].filter(([, record]) => record.state === "open");
         expect(ledger.records.indexed(OPEN_RECORDS)).toEqual(open);
         const parent = open[0]?.[1].parentId;
@@ -262,6 +270,9 @@ describe("a fold kept as rows read by key (ADR-0826)", () => {
           );
       }
     }
+    // Maps that stayed empty would read alike whether they were kept or not.
+    expect(given).toBeGreaterThan(0);
+    expect(answered).toBeGreaterThan(0);
   });
 
   it("keeps one row per key at or below the oldest head still readable", () => {

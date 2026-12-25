@@ -201,8 +201,10 @@ fn session(leader: u32) -> Vec<u32> {
     within.map(|(pid, _)| *pid).collect()
 }
 
-/// Holds about 60 MB in a shell variable, stopped, so it leaves no process of its own behind.
-const HOLDS: &str = "x=$(head -c 60000000 /dev/zero | tr \"\\0\" x); kill -STOP $$; echo $x";
+/// Holds about 60 MB, stopped, and starts nothing of its own. A shell variable takes seconds of
+/// processor time to fill with as much, which a busy computer stretches past what a test waits.
+const HOLDS: &str = "exec python3 -c \"import os, signal; held = bytes([1]) * 60_000_000; \
+                     os.kill(os.getpid(), signal.SIGSTOP)\"";
 
 fn outgrown(watch: &mut MemoryWatch, provider: u32) -> Outgrown {
     let until = Instant::now() + Duration::from_secs(30);

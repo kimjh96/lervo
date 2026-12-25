@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,13 +9,19 @@ import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
 import type { ConvergenceOwnership } from "../src/convergence-owner.js";
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
+import { startResidentWorkBesideCycles } from "../src/resident-beside-cycles.js";
 import { runResidentCycle } from "../src/resident-cycle.js";
-import { RETENTION_START_DELAY_MILLISECONDS } from "../src/resident-retention.js";
 import { writeHostConfig } from "./convergence-owner-hosts.js";
 
 vi.mock("../src/resident-cycle.js", async (original) => ({
   ...(await original<typeof import("../src/resident-cycle.js")>()),
   runResidentCycle: vi.fn(),
+}));
+// The work beside cycles (ADR-0660, 0962, 0973) arms deadlines of its own, which its own tests
+// cover; without it, every timer left here is one the loop armed.
+vi.mock("../src/resident-beside-cycles.js", async (original) => ({
+  ...(await original<typeof import("../src/resident-beside-cycles.js")>()),
+  startResidentWorkBesideCycles: vi.fn(),
 }));
 vi.mock("@lervo/repository-registry", async (original) => ({
   ...(await original<typeof import("@lervo/repository-registry")>()),
@@ -32,10 +37,16 @@ vi.mock("../src/resident-cycle-state.js", () => ({
 }));
 
 let root: string;
+const afterCycle = vi.fn();
 const savedUserState = process.env.LERVO_USER_STATE_DIRECTORY;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "lervo-owner-deadline-"));
   process.env.LERVO_USER_STATE_DIRECTORY = join(root, "user-state");
+  vi.mocked(startResidentWorkBesideCycles).mockReturnValue({
+    handlers: { retention: vi.fn(), ci_runs: vi.fn(), memory_canon: vi.fn() },
+    afterCycle,
+    settled: async () => undefined,
+  });
   vi.mocked(runResidentCycle).mockImplementation(async () => ({
     state: {
       schemaVersion: 1,
@@ -101,20 +112,6 @@ async function turns(count: number): Promise<void> {
 it("arms no timer once a standalone owner is idle (ADR-0602)", { timeout: 60_000 }, async () => {
   const mode = "standalone" as const;
   await writeHostConfig(root, { hostId: `hst_${"1".repeat(32)}`, label: "mac", mode });
-  // A checkout off its base branch, so the first retention slice decides at once and arms nothing.
-  const git = (...args: string[]) =>
-    execFileSync("git", [
-      "-C",
-      root,
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@lervo.invalid",
-      ...args,
-    ]);
-  git("init", "-q", "-b", "main");
-  git("commit", "-q", "--allow-empty", "-m", "base");
-  git("checkout", "-q", "-b", "feature");
   vi.useFakeTimers({
     toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"],
   });
@@ -129,26 +126,18 @@ it("arms no timer once a standalone owner is idle (ADR-0602)", { timeout: 60_000
   });
   try {
     // Due timers fire (the first cycle is one), but the clock does not move. The start reads files
-    // for real, so the wait is in real time: a number of turns runs out on a slow runner.
+    // for real, so the wait for the cycle's end is in real time: a number of turns runs out on a
+    // slow runner.
     const startedBy = performance.now() + 20_000;
-    while (vi.mocked(runResidentCycle).mock.calls.length === 0 && performance.now() < startedBy) {
+    while (afterCycle.mock.calls.length === 0 && performance.now() < startedBy) {
       await vi.advanceTimersByTimeAsync(0);
       await turns(1);
     }
     await turns(50);
+    expect(afterCycle).toHaveBeenCalledTimes(1);
     expect(runResidentCycle).toHaveBeenCalledTimes(1);
     expect(observe).toHaveBeenCalledTimes(1);
-    // No owner renewal, no reconcile, no poll: an idle owner waits on changes alone. ADR-0660:
-    // its one timer is the first retention-only slice, armed once at start, which decides
-    // whether a pass is due and arms nothing more when none is.
-    expect(vi.getTimerCount()).toBe(1);
-    await vi.advanceTimersByTimeAsync(RETENTION_START_DELAY_MILLISECONDS.maximum);
-    // The slice runs Git for real; wait in real time until it has decided.
-    const giveUpAt = performance.now() + 30_000;
-    while (vi.getTimerCount() > 0 && performance.now() < giveUpAt) {
-      await turns(20);
-      await vi.advanceTimersByTimeAsync(0);
-    }
+    // No owner renewal, no reconcile, no poll: an idle owner waits on changes alone.
     expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
     await turns(20);
