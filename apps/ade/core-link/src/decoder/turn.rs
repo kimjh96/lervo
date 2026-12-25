@@ -30,14 +30,19 @@ impl LinkDecoder {
                     self.in_turn = true;
                     self.ended = None;
                     self.asking = false;
+                    self.question_over();
                 }
                 Decoded::Status(SessionEvent::TurnFinished) => {
                     if self.in_turn {
                         self.ended = Some(TurnEnd::DecodedOn(self.generation));
                     }
                     (self.in_turn, self.streaming, self.asking) = (false, false, false);
+                    self.question_over();
                 }
-                Decoded::Status(SessionEvent::QuestionAsked) => self.asking = true,
+                Decoded::Status(SessionEvent::QuestionAsked) => {
+                    self.asking = true;
+                    self.question_waits();
+                }
                 Decoded::Conversation(Input::Start { .. }) => self.streaming = true,
                 // A new item completes the streaming one first.
                 Decoded::Conversation(Input::Finish | Input::Item { .. }) => {
@@ -69,7 +74,9 @@ impl LinkDecoder {
         self.in_turn && (self.mid_line || self.streaming || self.asking)
     }
 
-    /// Ends the running turn whose end no process read, if one runs, and says so.
+    /// Ends the running turn whose end no process read, if one runs, and says so. The process the
+    /// decoder is open on still takes the turn for running and would say nothing as the next one
+    /// starts, so the next request opens the decoder anew, outside a turn.
     pub(super) fn end_unread(&mut self) -> Option<Decoded> {
         if !self.in_turn {
             return None;
@@ -77,6 +84,7 @@ impl LinkDecoder {
         let finished = Decoded::Status(SessionEvent::TurnFinished);
         self.track(std::slice::from_ref(&finished), Some(false), None);
         self.ended = Some(TurnEnd::Unread);
+        self.open = false;
         Some(finished)
     }
 
@@ -86,7 +94,18 @@ impl LinkDecoder {
     /// was lost with the turn's output (pli_c1577541), it hears of it only from here.
     pub(super) fn tell_turn_ended(&mut self) {
         if let Some(end) = self.ended.take() {
-            self.core.tell_turn_ended(&self.session_id, end);
+            self.telling = Some(self.core.tell_turn_ended(&self.session_id, end));
+        }
+    }
+
+    /// Resolves once the word of the last turn's end is queued for the process that sends turns,
+    /// or is known to go to nobody. What starts the next turn waits for it: a process that heard
+    /// of the next turn first would take the end for that one's (pli_aac69cff).
+    pub(super) async fn turn_end_told(&mut self) {
+        if let Some(telling) = &mut self.telling {
+            // It ends by being dropped, so there is nothing to read from it.
+            let _ = telling.await;
+            self.telling = None;
         }
     }
 }

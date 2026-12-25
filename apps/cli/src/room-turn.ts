@@ -72,6 +72,40 @@ export function takeTurnWords(turn: SessionTurn): TurnMessages {
   return words;
 }
 
+type TurnChange = "turn_started" | "turn_finished";
+
+/** Each start and end of a turn among `events`, in order. */
+export function turnChanges(events: readonly HostedDecodedEvent[]): readonly TurnChange[] {
+  return events.flatMap((event) =>
+    event.kind === "status" && (event.event === "turn_started" || event.event === "turn_finished")
+      ? [event.event]
+      : [],
+  );
+}
+
+/**
+ * Follows the turn that ends first in `events` to its end and forgets what it said: its end was
+ * judged before it came. Answers the events after that end, and of `answers` those that this turn
+ * did not say.
+ */
+export function leaveTurn(
+  turn: SessionTurn,
+  events: readonly HostedDecodedEvent[],
+  answers: readonly string[],
+): { readonly events: readonly HostedDecodedEvent[]; readonly answers: readonly string[] } {
+  const end = events.findIndex(
+    (event) => event.kind === "status" && event.event === "turn_finished",
+  );
+  const its = end === -1 ? events : events.slice(0, end + 1);
+  const words = new Set([turn.last]);
+  for (const event of its) {
+    followTurn(turn, event);
+    words.add(turn.last);
+  }
+  takeTurnWords(turn);
+  return { events: events.slice(its.length), answers: answers.filter((text) => !words.has(text)) };
+}
+
 /** Whether a message holds words meant for another agent. */
 export type Addressed = (text: string) => boolean;
 

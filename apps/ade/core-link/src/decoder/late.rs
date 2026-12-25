@@ -53,8 +53,11 @@ pub(super) struct Late {
     queue: VecDeque<Kept>,
     /// Output to read again on the process running now, oldest first.
     again: Vec<Vec<u8>>,
-    /// When a turn whose output was lost counts as ended, unless its provider writes again.
+    /// When a turn whose output was lost counts as ended, unless its provider writes again or a
+    /// question waits for the owner.
     unsure: Option<Instant>,
+    /// A question waits for the owner, so the provider's quiet says nothing of its turn.
+    question: bool,
     /// What was read before a message went out and has not been shown yet.
     read: Vec<Decoded>,
 }
@@ -140,6 +143,20 @@ impl LinkDecoder {
         }
     }
 
+    /// The provider waits for the owner's answer, however long that takes: until
+    /// [`Self::question_over`], its quiet ends no turn (Nari on #2391).
+    pub(super) fn question_waits(&mut self) {
+        self.late.question = true;
+    }
+
+    /// The provider owes the next word again, since the owner answered or stopped the turn, or the
+    /// process that knew the question went: a turn whose output was lost is quiet from now on.
+    pub(super) fn question_over(&mut self) {
+        if std::mem::take(&mut self.late.question) {
+            self.heard_provider();
+        }
+    }
+
     fn front_waits(&self) -> bool {
         matches!(
             self.late.queue.front(),
@@ -157,7 +174,10 @@ impl LinkDecoder {
         if !self.late.again.is_empty() || !self.late.queue.is_empty() && !self.front_waits() {
             return;
         }
-        let unsure = self.late.unsure.filter(|_| self.in_turn);
+        let unsure = self
+            .late
+            .unsure
+            .filter(|_| self.in_turn && !self.late.question);
         match (self.late.queue.front_mut(), unsure) {
             (Some(kept), _) => {
                 if let Answer::Waiting(waiting) = &mut kept.answer {
@@ -196,7 +216,8 @@ impl LinkDecoder {
             };
             all.extend(self.answered(answered, &kept.chunk, kept.pin, slow));
         }
-        let quiet_over = self.late.unsure.is_some_and(|at| at <= Instant::now());
+        let quiet_over =
+            !self.late.question && self.late.unsure.is_some_and(|at| at <= Instant::now());
         if quiet_over && self.late.queue.is_empty() {
             self.late.unsure = None;
             all.extend(self.end_unread());

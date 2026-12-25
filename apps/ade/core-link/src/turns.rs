@@ -4,11 +4,13 @@
 use lervo_session_core::ports::{CoreCall, StopHeard, TurnOutcome, TurnReport};
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::json;
+use tokio::sync::oneshot;
 
 use crate::decoder::TurnEnd;
 use crate::link::{LinkError, Route};
 use crate::names::{
-    CORE_NOTICES, DECODER_MESSAGE_ID, SESSION_STOPPED, TURNS_ENDED, TURNS_UNWATCH, TURNS_WATCH,
+    CORE_NOTICES, DECODER_MESSAGE_ID, SESSION_STOPPED, TURNS_ENDED, TURNS_UNREAD, TURNS_UNWATCH,
+    TURNS_WATCH,
 };
 use crate::queued::{Queued, queue};
 use crate::{COMMAND_DEADLINE, CoreLink, DECODE_DEADLINE};
@@ -167,10 +169,14 @@ impl CoreLink {
     /// for that agent (pli_18bc49f9). An end that no process read is told to whichever sends turns,
     /// also when the turn ran on it (pli_c1577541). The session counts the turn as ended before
     /// this, and the request is queued under the lock the lists are made under: a `turns.watch`
-    /// made later does not name the turn, and one made earlier reaches the process first.
-    pub(crate) fn tell_turn_ended(&self, session_id: &str, end: TurnEnd) {
+    /// made later does not name the turn, and one made earlier reaches the process first. The
+    /// receiver ends once the request is queued, or once it is known that nobody is told.
+    pub(crate) fn tell_turn_ended(&self, session_id: &str, end: TurnEnd) -> oneshot::Receiver<()> {
         let (core, session_id) = (self.clone(), session_id.to_owned());
+        let (telling, told) = oneshot::channel();
         tokio::spawn(async move {
+            // Dropped where the task returns early too.
+            let telling = telling;
             let calls = core.link.calls();
             let lists = calls.sending.read().await;
             let unheard = |watching: &u64| match end {
@@ -183,7 +189,10 @@ impl CoreLink {
             if !core.advertised_by(generation, TURNS_ENDED) {
                 return;
             }
-            let request = json!({"kind": TURNS_ENDED, "sessionId": session_id});
+            let mut request = json!({"kind": TURNS_ENDED, "sessionId": session_id});
+            if matches!(end, TurnEnd::Unread) && core.advertised_by(generation, TURNS_UNREAD) {
+                request["unread"] = json!(true);
+            }
             let route = Route::Only(generation);
             let asking = core.clone();
             let asked = queue(async move {
@@ -193,10 +202,12 @@ impl CoreLink {
             })
             .await;
             drop(lists);
+            drop(telling);
             // A process that does not answer counts the turn until the session's process ends, as
             // one that did not advertise the request does; the next process's lists leave it out.
             let _ = asked.answer().await;
         });
+        told
     }
 
     /// Sends a report only to the process that sends turns. False when none does or it did not
