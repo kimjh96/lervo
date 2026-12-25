@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_77295df4257c5581c5f95eda"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background capture of owner words also reads what the owner said to the same agent just before, so a rule keeps its subject"

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_771912f0655fc64ad97ee6fd"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background knowledge upkeep goes on past a document whose answers Lervo refuses, and double brackets shown as code no longer count as a wiki link."
