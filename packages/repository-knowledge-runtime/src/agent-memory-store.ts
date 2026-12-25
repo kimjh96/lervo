@@ -13,6 +13,7 @@ import {
   type AgentMemoryEvidence,
   type AgentMemoryKind,
   type AgentMemoryUnmergedText,
+  type KnowledgeStoreLedger,
   provesResult,
 } from "@lervo/repository-knowledge";
 
@@ -341,8 +342,15 @@ export interface StoredAgentMemory {
  * reads and verifies each entry once, not on every read; every entry used to be read from disk each
  * time (pli_1592bd40). A read keeps only the hashes the store names now, so the memo never holds
  * more than the store. Readers share the entries, so they are frozen.
+ *
+ * `all` is the whole read, newest first, for as long as the store's ledger is the one it was read
+ * from: a tool hook that writes nothing then lists no history again. A read that could not read an
+ * entry keeps none, so the next one tries that entry again.
  */
-const parsed = storeMemo<Map<string, AgentMemoryEntry>>();
+const parsed = storeMemo<{
+  byHash: ReadonlyMap<string, AgentMemoryEntry>;
+  all: { ledger: KnowledgeStoreLedger; entries: readonly StoredAgentMemory[] } | null;
+}>();
 
 function frozen<T>(value: T): T {
   if (typeof value !== "object" || value === null || Object.isFrozen(value)) return value;
@@ -359,8 +367,13 @@ export async function readAgentMemory(
   storage: KnowledgeStoreStorage,
   agentId: string | null,
 ): Promise<{ entries: StoredAgentMemory[]; unreadable: string[] }> {
+  const of = (all: readonly StoredAgentMemory[]) =>
+    all.filter((stored) => agentId === null || stored.entry.agentId === agentId);
   const ledger = readKnowledgeStore(storage);
-  const known = parsed.get(storage);
+  const remembered = parsed.get(storage);
+  if (remembered?.all?.ledger === ledger)
+    return { entries: of(remembered.all.entries), unreadable: [] };
+  const known = remembered?.byHash;
   const kept = new Map<string, AgentMemoryEntry>();
   const entries: StoredAgentMemory[] = [];
   const unreadable: string[] = [];
@@ -378,11 +391,15 @@ export async function readAgentMemory(
       continue;
     }
     kept.set(item.contentHash, entry);
-    if (agentId !== null && entry.agentId !== agentId) continue;
     const version = ledger.history.get(item.itemId)?.at(-1)?.version ?? ledger.version;
-    entries.push({ itemId: item.itemId, contentHash: item.contentHash, entry, version });
+    entries.push(
+      Object.freeze({ itemId: item.itemId, contentHash: item.contentHash, entry, version }),
+    );
   }
-  parsed.set(storage, kept);
   entries.sort((left, right) => right.version - left.version);
-  return { entries, unreadable };
+  parsed.set(storage, {
+    byHash: kept,
+    all: unreadable.length === 0 ? { ledger, entries } : null,
+  });
+  return { entries: of(entries), unreadable };
 }

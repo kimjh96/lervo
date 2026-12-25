@@ -3,8 +3,9 @@ import { readFile, stat, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256 } from "@lervo/repository-knowledge";
+import { readAgentRoleId } from "@lervo/agent-workforce";
+import { openKnowledgeStoreStorage, openProjectStorage } from "@lervo/project-storage";
+import { sha256, type AgentMemoryEntry } from "@lervo/repository-knowledge";
 import {
   readAgentMemory,
   readDeliverableKnowledgeRules,
@@ -58,6 +59,16 @@ vi.mock("@lervo/repository-knowledge-runtime", async (original) => {
     // A delivery's record can fail; a test makes it (pli_dcd2902f).
     recordKnowledgeDelivery: vi.fn(actual.recordKnowledgeDelivery),
   };
+});
+
+// What a call opens beside the knowledge store to select memory is counted here (pli_34cf6939).
+vi.mock("@lervo/project-storage", async (original) => {
+  const actual = await original<typeof import("@lervo/project-storage")>();
+  return { ...actual, openProjectStorage: vi.fn(actual.openProjectStorage) };
+});
+vi.mock("@lervo/agent-workforce", async (original) => {
+  const actual = await original<typeof import("@lervo/agent-workforce")>();
+  return { ...actual, readAgentRoleId: vi.fn(actual.readAgentRoleId) };
 });
 
 // The files a session's work touches are read only at session start (Bora, #1241); counted here.
@@ -336,6 +347,84 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     // The hook's read and the command's each ask for the digest; neither reads the rules' text.
     expect(readKnowledgeRuleSetDigest).toHaveBeenCalledTimes(2);
     expect(readDeliverableKnowledgeRules).not.toHaveBeenCalled();
+  });
+
+  // Every read hook opened the project's store and checked all of an agent's entries against canon,
+  // even when it selected none of them (pli_34cf6939).
+  it("reads the state of what a call selects alone, and nothing more when it selects none", async () => {
+    const root = await agentRepository();
+    const storage = await openKnowledgeStoreStorage(root);
+    try {
+      const [template] = (await readAgentMemory(storage, agentId)).entries;
+      const record = (changes: Partial<AgentMemoryEntry>) =>
+        recordAgentMemory(storage, {
+          entry: { ...template!.entry, kind: "decision", anchors: [], closesOn: [], ...changes },
+          checkEvidence: async () => ({ verdict: "verified" }),
+        });
+      await record({
+        subject: "docs/plan",
+        scope: { paths: ["docs/"], actions: [] },
+        anchors: [{ kind: "plan_item", itemId: `pli_${"1".repeat(24)}` }],
+      });
+      await record({
+        agentId: other,
+        subject: "tools/role",
+        scope: { paths: ["tools/"], actions: [] },
+        source: { ...template!.entry.source, origin: "rise" },
+        level: "role",
+        rise: {
+          role: "developer",
+          shape: "instruction",
+          at: template!.entry.recordedAt,
+          sources: ["1", "2"].map((digit) => `memory_${digit.repeat(24)}`),
+        },
+      });
+      const read = async (path: string, delivered: Record<string, string> = {}) => {
+        vi.mocked(openProjectStorage).mockClear();
+        vi.mocked(readAgentRoleId).mockClear();
+        vi.mocked(readKnowledgeRuleSetDigest).mockClear();
+        const memory = await readSessionMemory({
+          storage,
+          evidenceRoot: root,
+          executionRoot: root,
+          agentId,
+          delivered,
+          triggers: [{ kind: "read", paths: [path] }],
+          deadlineMs: performance.now() + 10_000,
+          now: new Date(),
+        });
+        return {
+          subjects: memory?.entries.map((stored) => stored.entry.subject) ?? null,
+          memory,
+          opened: [openProjectStorage, readAgentRoleId, readKnowledgeRuleSetDigest].map(
+            (reader) => vi.mocked(reader).mock.calls.length,
+          ),
+        };
+      };
+      expect(await read("src/a.ts")).toMatchObject({ subjects: null, opened: [0, 0, 0] });
+      // No plan anchor on the entry it selects: no project store.
+      expect(await read("apps/a.ts")).toMatchObject({
+        subjects: ["apps/layout"],
+        opened: [0, 0, 1],
+      });
+      const planned = await read("docs/a.md");
+      expect(planned).toMatchObject({ subjects: ["docs/plan"], opened: [1, 0, 1] });
+      expect(planned.memory!.entries[0]).toMatchObject({ canonUnchecked: "not_checked_yet" });
+      expect(planned.memory!.states.size).toBe(1);
+      // Given already, the same entry is not read again.
+      const [given] = planned.memory!.entries;
+      expect(await read("docs/a.md", { [given!.itemId]: given!.contentHash })).toMatchObject({
+        subjects: null,
+        opened: [0, 0, 0],
+      });
+      // Another agent's lesson reaches this one through their role, so the role is read.
+      expect(await read("tools/a.ts")).toMatchObject({
+        subjects: ["tools/role"],
+        opened: [0, 1, 1],
+      });
+    } finally {
+      await storage.close();
+    }
   });
 
   it("records each delivery's memory characters, and selection time only from a tool hook, at schema 24 (ADR-0726)", async () => {

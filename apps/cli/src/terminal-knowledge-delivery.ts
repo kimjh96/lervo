@@ -109,16 +109,19 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
 
 /**
  * The agent's own memory for the calls (ADR-0693), read under the meter; null for a session
- * without an agent's memory or a failed read, which delivers rules alone. A prompt carries none
- * here (its recall is `deliverPromptMemory`), so calls that are all prompts read none.
+ * without an agent's memory, calls that select none, or a failed read, which delivers rules alone.
+ * A prompt carries none here (its recall is `deliverPromptMemory`), so calls that are all prompts
+ * read none. A session start ranks every entry; any other call reads only what its steps select.
  */
 async function callsMemory(
   input: TerminalKnowledgeDeliveryInput,
   storage: KnowledgeStoreStorage,
   delivered: TerminalKnowledgeSession["delivered"],
+  steps: ShellWrites["steps"],
   meter: MemorySelectionMeter | undefined,
 ): Promise<SessionMemory | null> {
   if (input.calls.every((call) => call.kind === "prompt")) return null;
+  const starts = input.calls.some((call) => call.kind === "session_start");
   return measured(meter, () =>
     readSessionMemory({
       storage,
@@ -126,9 +129,9 @@ async function callsMemory(
       executionRoot: input.executionRoot,
       agentId: input.agentId,
       delivered,
-      ...(input.calls.some((call) => call.kind === "session_start")
+      ...(starts
         ? { workPaths: sessionWorkPaths }
-        : {}),
+        : { triggers: steps.flatMap(({ memory }) => (memory === null ? [] : [memory])) }),
       deadlineMs: input.deadlineMs,
       now: input.now,
     }).catch(() => null),
@@ -279,7 +282,9 @@ export async function deliverTerminalKnowledge(
     const versionLine = knowledgeVersionLine(rules);
     const memory = denied
       ? null
-      : await step("memory", () => callsMemory(input, opened, session.delivered, meter));
+      : await step("memory", () =>
+          callsMemory(input, opened, session.delivered, shell.steps, meter),
+        );
     // A held action's reason is the whole answer: the session reads the change, acknowledges, and
     // repeats the call, which then brings the action's rules and memory.
     const room = roomBeside(input, launched.notice);
