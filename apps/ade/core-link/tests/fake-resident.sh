@@ -41,7 +41,8 @@
 # `decoder.open` that names a session and on any `decoder.interrupt`),
 # and its third, a file that gets one line, the process's ID, each time the process starts. Output "finish\n"
 # (`ZmluaXNoCg==`) finishes the turn, output "stream\n" (`c3RyZWFtCg==`) starts a message whose
-# text streams, and a `decoder.send` of "slow" answers a second late. Its fourth, when given, is a trace file: each decoder
+# text streams, and a `decoder.send` of "slow" waits for the test: it makes the file of
+# starts with `.asked` added, and answers once the one with `.answer` added is there. Its fourth, when given, is a trace file: each decoder
 # request adds "<pid> <kind> <decoderId>", a request for a decoder this process never opened
 # fails with `decoder_not_found` and adds "<pid> not_found <decoderId>", and the end of its input
 # adds "<pid> exit".
@@ -203,7 +204,12 @@ while IFS= read -r line; do
       printf '{"kind":"decoder.decoded","id":%s,"events":[],"input":"c3RvcAo="}\n' "$id" ;;
     decoder.send)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
-      case "$line" in *'"text":"slow"'*) sleep 1 ;; esac
+      case "$line" in
+        *'"text":"slow"'*)
+          : > "$starts.asked"
+          # A test that failed never lets it answer, so it stops waiting once the test is gone.
+          while [ ! -e "$starts.answer" ] && kill -0 "$PPID" 2>/dev/null; do sleep 0.02; done ;;
+      esac
       case "$line" in *'"deliveryId"'*)
         printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"peer_message","from":"Ciel","text":"hi"},"createdAtMs":1},{"kind":"status","event":"turn_started"}],"input":"aGkK"}\n' "$id"
         continue ;;
