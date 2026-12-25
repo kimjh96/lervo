@@ -1,6 +1,7 @@
 export * from "./AttachmentTray";
 export * from "./Button";
 export * from "./Chip";
+export * from "./ChoiceField";
 export * from "./DisclosureCaret";
 export * from "./FileChip";
 export * from "./FloatingButton";

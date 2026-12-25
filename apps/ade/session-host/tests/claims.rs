@@ -204,12 +204,17 @@ impl Client {
 
 /// Asserts the answer refuses the session because another session host runs it.
 fn assert_held_elsewhere(answer: &HostMessage) {
+    assert_refused(answer, "session_held_elsewhere");
+}
+
+/// Asserts the answer refuses the start with `reason`.
+fn assert_refused(answer: &HostMessage, reason: &str) {
     let HostMessage::RequestFailedMessage(failed) = answer else {
         panic!("expected request.failed, got {answer:?}")
     };
     let failed = serde_json::to_value(failed).unwrap();
     assert_eq!(failed["code"], "session_start_failed");
-    assert_eq!(failed["parameters"]["reason"], "session_held_elsewhere");
+    assert_eq!(failed["parameters"]["reason"], reason);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -372,5 +377,50 @@ async fn a_session_does_not_start_beside_the_unclaimed_process_it_continues() {
     refused.iter().for_each(assert_held_elsewhere);
     opens_once_free(&mut client, "ses_next").await;
 
+    host.end().await;
+}
+
+/// Another session host can write the new session into the records both share while this one runs
+/// the session it continues, so this host's core answers with the new one too (pli_51152796).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_does_not_start_beside_the_one_it_continues_in_the_same_host() {
+    let directory = tempfile::tempdir().unwrap();
+    let claims = directory.path().join("claims");
+    let host = Served::start(&directory.path().join("host"), &claims).await;
+    let mut client = Client::connect(&host.layout).await;
+    client.open("req_1").await;
+
+    *host.core.rested.lock().unwrap() = Some("ses_held");
+    let next = |request: &str| json!({"kind": "session.open", "requestId": request, "workspaceId": "wks_next"});
+    assert_refused(
+        &client.request(next("req_2")).await,
+        "continued_session_runs",
+    );
+    // The refusal leaves the running session and its claim as they were.
+    let HostMessage::SessionOpenedMessage(opened) = client.open("req_3").await else {
+        panic!("the running session was lost")
+    };
+    assert_eq!(
+        serde_json::to_value(opened).unwrap()["sessionId"],
+        "ses_held"
+    );
+    let other = Served::start(&directory.path().join("other"), &claims).await;
+    assert_held_elsewhere(&Client::connect(&other.layout).await.open("req_4").await);
+
+    client
+        .post(json!({"kind": "session.stop", "requestId": "req_5", "sessionId": "ses_held"}))
+        .await;
+    let mut answer = client.request(next("req_6")).await;
+    for attempt in 0..100 {
+        if matches!(answer, HostMessage::SessionOpenedMessage(_)) {
+            break;
+        }
+        assert_refused(&answer, "continued_session_runs");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        answer = client.request(next(&format!("req_next_{attempt}"))).await;
+    }
+    assert!(matches!(answer, HostMessage::SessionOpenedMessage(_)));
+
+    other.end().await;
     host.end().await;
 }
