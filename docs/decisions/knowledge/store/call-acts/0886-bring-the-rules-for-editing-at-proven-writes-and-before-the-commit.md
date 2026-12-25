@@ -82,6 +82,21 @@ Measured from the installed build over one full UTC day after install, from the 
 
 From schema 31 every emptied context has a `session_start` record, so the second denominator grows; compare denied calls per tool call as well. A figure the window cannot give is reported as unknown.
 
+### The installed day of 2026-12-24
+
+The whole UTC day in the `lervo` project, measured by `pli_9bdb9380`. The day ran builds 0.105.11 to 0.105.17, one after the other.
+
+| Measure                             | Before            | 2026-12-24                                                              | Target         | Result  |
+| ----------------------------------- | ----------------- | ----------------------------------------------------------------------- | -------------- | ------- |
+| Calls held only as a possible write | 212 of 288 (0.74) | 10 of 968 (0.01)                                                        | 0              | not met |
+| Denials                             | 500 of 288 (1.74) | 1,086 of 968 (1.12)                                                     | lower          | met     |
+| Rules that reached a written file   | unknown           | 103 of 308 all held, 90 with a rule missing, 115 with an unproven write | reported       | done    |
+| Hook cost                           | see below         | p95 300–350 ms, 5,721 of 42,717 (13.4%) over 200 ms                     | 200 ms or less | not met |
+
+- **The 10 calls.** In the transcripts, 9 run at the second of a command that also commits, which this decision holds on purpose: nothing could look between the write and the commit. The record names only that step's kind, so the measure counts them. No such command was found for the tenth, so its reason is unknown.
+- **The denials.** From schema 31 every emptied context has a `session_start` record, so part of the fall per start is a larger denominator. The baseline has no count per recorded tool-call delivery to compare with; this day has 1,075 of 9,329.
+- **The hook cost.** Every day since 2026-12-19 is in the [installed counts](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md#the-installed-day-of-2026-12-24).
+
 ## Rejected alternatives
 
 - **List the programs that only read.** Each new program needs a case.
