@@ -1,8 +1,8 @@
-# ADR-0974: Await the checks that guard no write
+# ADR-0976: Await the checks that guard no write
 
 Status: `accepted`
 Decision date: 2026-12-26
-Amends: [ADR-0566](../../../operations/services/0566-fence-every-durable-convergence-write-exactly.md) (verification evidence is no longer an exact fence), [ADR-0894](0894-wait-for-git-without-holding-the-other-repositories.md) (its remaining gap)
+Amends: [ADR-0566](../../../operations/services/0566-fence-every-durable-convergence-write-exactly.md) (verification evidence is no longer an exact fence, and an exact fence may be followed by the awaits of an apply that checks its targets itself), [ADR-0894](0894-wait-for-git-without-holding-the-other-repositories.md) (its remaining gap)
 
 ## Context
 
@@ -25,13 +25,14 @@ Over the 2,946 scope lines of that day with a capture, the mean time per call wa
 - **A current check awaits its capture.** It decides whether work is worth doing. A wrong answer wastes work; the next exact fence still refuses the write.
 - **Verification evidence awaits its capture.** It becomes a kind of its own, `evidence`. It is a complete capture and never answers from an earlier one. No write follows it until the stage receipt and settlement have checked the sources again.
 - **A current check reads the cancellation signal again after its capture.** Work can now be cancelled while it captures.
-- **Exact fences stay synchronous.** Settlement runs inside a synchronous SQLite transaction. Every other exact fence is followed at once by its write. The [source fence specification](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle/source-fences.md) names each site and its reason.
+- **Two exact fences become current checks.** The end of a failed normalization turn and the settlement of a refused answer write nothing but a stage receipt, which settlement fences.
+- **The other exact fences stay synchronous, for two different reasons.** Settlement runs inside a synchronous SQLite transaction and cannot await. The others guard a write, and blocking keeps other work of this process out of the capture itself. It does not always keep that work out of the interval before the write: six applies to the working tree still plan after their fence. There each target's hash, checked again right before the write, refuses an edit. The [source fence specification](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle/source-fences.md) names each site and what guards that interval.
 
 A capture is still written once, as steps with a blocking and an awaiting runner (ADR-0894), so no kind can check less than another.
 
 ## Rejected
 
-- **Await exact fences too.** Work for other repositories would run between the first file read and the write, so the time in which an edit goes unseen would grow with that work.
+- **Await the exact fences before a write too.** Work for other repositories would then also run during the capture, so the time in which an edit goes unseen would grow with that work. At the six applies that time is already open: a review measured 45 to 1,444 ms and 227 to 5,619 turns of the event loop at four of them (source build, one run, a test repository, host load near 50). There the block saves only the capture's own share, 193 to 404 ms in that run. They stay as they are because the cost lines do not yet show how much of the remaining stop is theirs.
 - **Poll less often.** It would shorten the stops without removing them, and would find a changed source later.
 
 ## Consequences

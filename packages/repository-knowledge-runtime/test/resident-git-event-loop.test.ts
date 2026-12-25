@@ -134,7 +134,7 @@ it("captures discovery's sources while a slow Git leaves the event loop free (AD
   expect(commands).toHaveLength(5);
 });
 
-it("checks and binds evidence while a slow Git leaves the event loop free (ADR-0974)", async () => {
+it("checks and binds evidence while a slow Git leaves the event loop free (ADR-0976)", async () => {
   const f = await repository();
   const observation = exactConvergenceSourceObservation(f.root);
   const exact = observation.exact("policy");
@@ -144,7 +144,7 @@ it("checks and binds evidence while a slow Git leaves the event loop free (ADR-0
   expect(commands).toHaveLength(10);
 });
 
-it("refuses a decision check whose work was cancelled while it captured (ADR-0974)", async () => {
+it("refuses a decision check whose work was cancelled while it captured (ADR-0976)", async () => {
   const f = await repository();
   const snapshotHash = captureConvergenceSources(f.root, "policy").snapshotHash;
   const state = {

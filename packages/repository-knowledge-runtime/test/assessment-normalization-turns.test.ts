@@ -47,6 +47,21 @@ vi.mock("../src/workforce.js", async (load) => {
   };
 });
 
+const compilation = vi.hoisted(() => ({ failure: undefined as Error | undefined }));
+vi.mock("@lervo/repository-knowledge", async (load) => {
+  const knowledge = await load<typeof import("@lervo/repository-knowledge")>();
+  type Compile = typeof knowledge.compileConfiguredDocumentNormalizationCandidateObserved;
+  return {
+    ...knowledge,
+    compileConfiguredDocumentNormalizationCandidateObserved: async (
+      input: Parameters<Compile>[0],
+    ) => {
+      if (compilation.failure !== undefined) throw compilation.failure;
+      return knowledge.compileConfiguredDocumentNormalizationCandidateObserved(input);
+    },
+  };
+});
+
 const FIRST = "docs/specs/runtime.md";
 const SECOND = "docs/specs/z.md";
 const LAST = "src/later.ts";
@@ -55,6 +70,7 @@ const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 beforeEach(() => {
   holds.paths = [];
   assignment.failure = undefined;
+  compilation.failure = undefined;
 });
 afterEach(async () => {
   for (const f of fixtures.splice(0)) {
@@ -255,18 +271,16 @@ it.each([
   });
 });
 
+const refusedAnswer = (state: KnowledgeConvergenceInput) =>
+  new DocumentNormalizationAnswerRefusedError("Refused.", {
+    sourcePath: FIRST,
+    sourceContentHash: state.baseline.sources[0]!.contentHash,
+  });
+
 it("goes to the next workset after a refused answer and counts the refusal", async () => {
   const settle = async (offset: number) => {
     const { context, state } = await obligation(offset);
-    const refused = Object.assign(
-      Object.create(DocumentNormalizationAnswerRefusedError.prototype) as object,
-      {
-        sourcePath: FIRST,
-        sourceContentHash: state.baseline.sources[0]!.contentHash,
-        message: "Refused.",
-      },
-    ) as DocumentNormalizationAnswerRefusedError;
-    return settleRefusedAnswer(context, state, refused);
+    return settleRefusedAnswer(context, state, refusedAnswer(state));
   };
   const between = await settle(2);
   expect(between.nextStage).toBe("assessment");
@@ -372,6 +386,36 @@ it("does not turn a cancelled run into a failed turn", async () => {
   const error = coded("knowledge_compile_failed");
   await expect((await failedReview(1, error, true)).run).rejects.toBe(error);
 });
+
+// ADR-0976: these ends write nothing but a stage receipt, so their check awaits.
+it.each(["a failed turn", "a refused answer"])(
+  "ends %s after an awaited source check, and not once a source changed",
+  async (what) => {
+    const end = async (changed?: Error) => {
+      const scene = await obligation(2);
+      const failure =
+        what === "a failed turn" ? coded("knowledge_compile_failed") : refusedAnswer(scene.state);
+      compilation.failure = failure;
+      let checked = false;
+      Object.assign(scene.context, {
+        assertSourceExact: () => {
+          throw new Error("An end that writes nothing blocked the event loop.");
+        },
+        assertSourceCurrent: async () => {
+          await new Promise((next) => setImmediate(next));
+          checked = true;
+          if (changed !== undefined) throw changed;
+        },
+      });
+      const result = await scene.generate();
+      expect(checked).toBe(true);
+      return result;
+    };
+    expect(await end()).toMatchObject({ state: "current", nextStage: "assessment" });
+    const changed = coded("source_bytes_changed");
+    await expect(end(changed)).rejects.toBe(changed);
+  },
+);
 
 it("takes a failed document after the others, a bounded number of times", () => {
   const sources = ["a", "b"].map((name) => ({ path: name, contentHash: name, kind: "text" }));

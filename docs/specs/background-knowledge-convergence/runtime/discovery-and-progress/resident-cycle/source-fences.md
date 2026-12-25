@@ -4,20 +4,21 @@
 
 A source fence compares a complete capture of the repository with the snapshot a convergence state is bound to. A mismatch fails with `source_bytes_changed`. Each fence site is one of three kinds.
 
-- **Exact** (`assertSourceExact`, `ConvergenceSourceObservation.exact`): a complete capture taken now. It guards a durable write or the settlement claim. No unrelated await separates the fence from the first write it guards.
+- **Exact** (`assertSourceExact`, `ConvergenceSourceObservation.exact`): a complete capture taken now. It guards a durable write or the settlement claim. The capture blocks, so no other work of this process runs during it. What guards the interval between the fence and its write depends on the site, as described below.
 - **Evidence** (`ConvergenceSourceObservation.evidence`): a complete capture taken now, and awaited. It binds verification evidence. No write trusts that evidence until its stage receipt and then settlement have checked the sources again.
 - **Current** (`assertSourceCurrent`, `ConvergenceSourceObservation.current`): a decision check, awaited. It decides whether work is worth doing, or binds a stage receipt that settlement fences again. A wrong "unchanged" answer can waste work, including a provider call, but it can never let a durable write through: the census below puts an exact fence before every write a later step trusts.
 
-All three are complete captures today. Evidence and current captures await their Git and give other repositories' work a turn after every 64 files, as discovery's own capture does ([ADR-0974](../../../../../decisions/knowledge/maintenance/cycle-observation/0974-await-the-checks-that-guard-no-write.md), [ADR-0894](../../../../../decisions/knowledge/maintenance/cycle-observation/0894-wait-for-git-without-holding-the-other-repositories.md)). A current check reads the cancellation signal before and after its capture. A context without a `sourceObservation` captures every time. After its own repository effect, a stage calls `noteChange()`, so a later current check observes the repository again.
+All three are complete captures today. Evidence and current captures await their Git and give other repositories' work a turn after every 64 files, as discovery's own capture does ([ADR-0976](../../../../../decisions/knowledge/maintenance/cycle-observation/0976-await-the-checks-that-guard-no-write.md), [ADR-0894](../../../../../decisions/knowledge/maintenance/cycle-observation/0894-wait-for-git-without-holding-the-other-repositories.md)). `assertSourceCurrent` reads the cancellation signal before and after its capture; the direct `current` reads of a stage receipt, the lifecycle currency pair and the assessment sources do not. A context without a `sourceObservation` captures every time. After its own repository effect, a stage calls `noteChange()`, so a later current check observes the repository again.
 
 ## Why an exact fence blocks
 
-An exact fence stops the resident's event loop until Git and the file reads finish. Two reasons keep it so, and every exact site in the table below has one of them.
+An exact fence stops the resident's event loop until Git and the file reads finish. Every exact site in the table below belongs to one of three groups.
 
 - **Settlement cannot await.** The host's `assertSettlement` runs inside the synchronous SQLite transaction that appends the settlement, for discovery and for every stage. The transaction must end in the same call.
-- **A write follows at once.** At every other exact site, the next step writes sources, a private workspace, a ref, an artifact or an event. An awaited capture would let other work of this process run between its first file read and that write. The time in which an edit goes unseen would then grow with the work of every other repository.
+- **The next step writes, or starts the effect that writes.** This is every site outside the other two groups: a private workspace, a ref, an artifact, an event or a candidate. An awaited capture would let other work of this process run between its first file read and that step, so the time in which an edit goes unseen would grow with the work of every other repository. Some of these effects read or prepare before their first write. Seal start is followed by a fence before each private write, a ref write by its own fence and a compare-and-swap, and the boundary fence of the settled-output commit by the staging fence.
+- **The apply plans before it writes.** Six sites change the working tree through a durable apply: normalization apply, the lifecycle prefix and ordered lifecycle applies, the canonical root apply, and the root applies of practice materialization and retirement. The apply reads files and plans after the fence, so the event loop turns and other work runs before the first write. The fence does not guard that interval. The apply compares each target's hash with the planned one before it stages and again before it publishes, and refuses when an edit changed it. An edit to another source, or a moved HEAD, in that interval is found only after the write, by the stage receipt and settlement. Blocking saves only the capture's own share of the interval here; ADR-0976 says why these sites are unchanged.
 
-A blocking capture does not stop writers in other processes. It only keeps that time as short as the capture itself. The boundary fence of the settled-output commit already has awaits before `git add`; the staging fence after them guards the commit.
+A blocking capture does not stop writers in other processes at any site.
 
 ## What an exact fence proves
 
@@ -62,6 +63,7 @@ These windows predate the exact and current split and stay out of its scope; [AD
 | Host `prepareStage`, both `assertCurrent` checks, `runStage`                             | Current  | Whether a stage runs; settlement fences its result        |
 | Stage receipt                                                                            | Current  | The receipt binding, fenced by settlement                 |
 | Provider checks before and during the call                                               | Current  | Whether a provider call starts or continues               |
+| End of a failed normalization turn, settlement of a refused normalization answer         | Current  | The receipt's state, fenced by settlement                 |
 | Target preflight result, retained integration inspection                                 | Current  | Parking and retirement decisions; their effects fence     |
 | Lifecycle currency pair, assessment sources after a lifecycle apply                      | Current  | Stable inputs for currency and lint; settlement fences    |
 
