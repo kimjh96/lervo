@@ -2,8 +2,8 @@
 
 Status: `accepted`  
 Date: 2026-12-25  
-Amends: [ADR-0862](0862-find-changed-code-no-canon-names-and-have-its-author-name-it.md) (which commits dated after the turn began are the turn's)  
-Related: [ADR-0716](../../knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (reads the same changed paths), pli_c670f2c313db8397410c4351
+Amends: [ADR-0862](0862-find-changed-code-no-canon-names-and-have-its-author-name-it.md) (which commits dated after the turn began are the turn's), [ADR-0716](../../knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (section 4: a merge of work that nothing shared holds counts as the turn's)  
+Related: pli_c670f2c313db8397410c4351
 
 ## Context
 
