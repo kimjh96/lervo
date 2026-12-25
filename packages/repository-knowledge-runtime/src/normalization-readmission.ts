@@ -9,11 +9,12 @@ import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { completeConvergenceStage } from "./stage-receipt.js";
 
 /**
- * ADR-0920: new logic requeues a parked stall at the stage that settled it, lifecycle verification,
- * which cannot normalize. When earlier logic parked documents because verification refused them, the
- * obligation goes back to generation. The entries are dropped here, so it goes back once.
+ * ADR-0920, ADR-0952: new logic requeues a parked stall at the stage that settled it, lifecycle
+ * verification, which cannot normalize. When earlier logic parked documents because verification or
+ * the answer contract refused them, the obligation goes back to generation. The entries are dropped
+ * here, so it goes back once.
  */
-export async function reopenVerificationParkedDocuments(
+export async function reopenRefusedDocuments(
   context: ConvergenceRuntimeContext,
   state: KnowledgeConvergenceInput,
 ): Promise<KnowledgeConvergenceStageResult | null> {
@@ -27,11 +28,12 @@ export async function reopenVerificationParkedDocuments(
     nextStage: "normalization_generation",
     stageData: { parkedSources: obligationParkedSources(state) },
     proof: {
-      status: "verification_parking_reopened",
-      readmitted: readmitted.map(({ path, contentHash, verification }) => ({
+      status: "refusal_parking_reopened",
+      readmitted: readmitted.map(({ path, contentHash, verification, answer }) => ({
         path,
         contentHash,
-        verification,
+        ...(verification === undefined ? {} : { verification }),
+        ...(answer === undefined ? {} : { answer }),
       })),
     },
   });

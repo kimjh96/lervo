@@ -165,6 +165,22 @@ it("still answers, and names the save, when what stands in its place cannot be r
   expect(await at(heldAt)).toBe(SAVED);
 });
 
+it("names a held file that cannot be read, and does not reset the derived state over it", async () => {
+  const backupId = await cutUndo(() => save(PAGE, SAVED));
+  const heldAt = `${await undoFolder()}/written-0`;
+  // A folder in its place cannot be read as a file, whoever runs the test.
+  await rm(resolve(root, heldAt));
+  await save(`${heldAt}/inner.txt`, SAVED);
+
+  const restored = await state("restore", backupId, "--json");
+  expect(restored.code).toBe(0);
+  expect(JSON.parse(restored.out)).toMatchObject({ heldSaves: [{ path: PAGE, heldAt }] });
+  const reset = await state("reset", "--apply");
+  expect(reset.code).toBe(1);
+  expect(reset.err).toContain(heldAt);
+  expect(await at(`${heldAt}/inner.txt`)).toBe(SAVED);
+});
+
 it("finishes a restore whose held save belongs where a folder stands now", async () => {
   const older = await cutUndo(() => save(PAGE, SAVED));
   const heldAt = `${await undoFolder()}/written-0`;

@@ -9,13 +9,16 @@ import type {
 export type { ProviderCliAdmissionProjection } from "@lervo/sync-contract";
 import {
   defaultProviderCliDetectionPorts,
-  identifyProviderCli,
   type BackgroundProvider,
   type ProviderCliDetectionPorts,
   type ProviderCliIdentity,
 } from "./provider-cli-detection.js";
 import { detectProviderCliPaths } from "./provider-cli-detection.js";
-import { observeProviderCli, type ProviderCliIdentification } from "./provider-cli-identity.js";
+import {
+  observeProviderCli,
+  type ProviderCliIdentification,
+  type UnidentifiedProviderCli,
+} from "./provider-cli-identity.js";
 import {
   providerCliCacheDirectory,
   providerCliCandidatePaths,
@@ -109,6 +112,16 @@ function unprobed(
   return input.admissionMode === "cached" ? "cached_observer" : "earlier_candidate_admitted";
 }
 
+/** Whether a rejected probe has waited out its backoff; exposed capabilities are not probed again. */
+function rejectedProbeIsDue(cached: ProviderCliCache["entries"][number], now: Date): boolean {
+  return (
+    !cached.result.admitted &&
+    cached.result.reason !== "capabilities_exposed" &&
+    now.getTime() - Date.parse(cached.probedAt) >=
+      Math.min(60 * 60_000, PROVIDER_CLI_REFRESH_MS * 2 ** Math.max(0, cached.failures - 1))
+  );
+}
+
 async function admitProviderCli(input: ResolveProviderCliInput) {
   const ports = input.ports ?? defaultProviderCliDetectionPorts();
   const now = input.now ?? new Date();
@@ -129,6 +142,7 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
   const identified = new Set<string>();
   const entries: ProviderCliCache["entries"] = [];
   const identities: ProviderCliIdentity[] = [];
+  const unidentified: UnidentifiedProviderCli[] = [];
   const observations: ProviderCliObservation[] = [];
   let selected: ProviderCliIdentity | null = null;
   for (const provider of order) {
@@ -150,7 +164,7 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
       const previous = prior?.identities.find(
         (identity) => identity.provider === provider && identity.executable === path,
       );
-      const identity: ProviderCliIdentity | null = await identifyProviderCli(
+      const observed: ProviderCliIdentification = await observeProviderCli(
         provider,
         path,
         ports,
@@ -159,8 +173,13 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
         selected === null && input.allowed.includes(provider) && !paused
           ? "refresh_dispatch"
           : "reuse_detection",
-      ).catch(() => null);
-      if (identity === null || identified.has(identity.identityHash)) continue;
+      ).catch(() => ({ outcome: "unfinished" }));
+      if (observed.outcome !== "identified") {
+        if (observed.file !== undefined) unidentified.push(observed.file);
+        continue;
+      }
+      const identity: ProviderCliIdentity = observed.identity;
+      if (identified.has(identity.identityHash)) continue;
       identified.add(identity.identityHash);
       identities.push(identity);
       const cached = prior?.entries.find((entry) => entry.identityHash === identity.identityHash);
@@ -182,10 +201,7 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
         selected === null &&
         input.allowed.includes(provider) &&
         cached !== undefined &&
-        !cached.result.admitted &&
-        cached.result.reason !== "capabilities_exposed" &&
-        now.getTime() - Date.parse(cached.probedAt) >=
-          Math.min(60 * 60_000, PROVIDER_CLI_REFRESH_MS * 2 ** Math.max(0, cached.failures - 1));
+        rejectedProbeIsDue(cached, now);
       let entry = cached;
       const capabilityRejected =
         cached !== undefined &&
@@ -240,7 +256,7 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
       detectedAt: fresh ? prior!.detectedAt : now.toISOString(),
       paths: detected.paths,
       detectionFailure: detected.failure,
-      ...retainedProviderCliCache(prior, { identities, entries }),
+      ...retainedProviderCliCache(prior, { identities, entries, unidentified }),
     });
   const projection = await providerCliProjection(
     input.storage.paths.repositoryRoot,

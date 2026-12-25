@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -26,6 +26,9 @@ vi.mock("../src/delegation.js", () => ({
 
 const LATER = "2026-12-24T01:00:00.000Z";
 const PROBED_AT = "2026-12-24T00:00:00.000Z";
+const VERSION = { status: "completed", stdout: "2.1.308 (Claude Code)" } as const;
+const NO_VERSION = { status: "completed", stdout: "" } as const;
+const NO_ANSWER = { status: "timed_out", stdout: "" } as const;
 let home: string;
 let executable: string;
 const probe = vi.fn<() => Promise<ProviderCliProbeResult>>();
@@ -72,17 +75,23 @@ const available = async () =>
   ).providerAvailable;
 
 /** The host's own admission, with a login shell that finds only `found` under `loginPath`. */
-async function admit(found: string | null, now: string, loginPath = "/usr/bin:/bin") {
+async function admit(
+  found: string | null,
+  now: string,
+  loginPath = "/usr/bin:/bin",
+  version: Awaited<ReturnType<ProviderCliDetectionPorts["command"]>> = VERSION,
+) {
   const ports: ProviderCliDetectionPorts = {
     home,
     shell: "/bin/sh",
     prefixes: [],
-    command: async (_executable, args) => ({
-      status: "completed",
-      stdout: args.includes(PROVIDER_CLI_LOOKUP)
-        ? `\0${loginPath}\0${found === null ? "" : `${found}\n`}`
-        : "2.1.308 (Claude Code)",
-    }),
+    command: async (_executable, args) =>
+      args.includes(PROVIDER_CLI_LOOKUP)
+        ? {
+            status: "completed",
+            stdout: `\0${loginPath}\0${found === null ? "" : `${found}\n`}`,
+          }
+        : version,
   };
   const { selected } = await resolveAdmittedProviderCli({
     storage: {
@@ -162,6 +171,27 @@ it("does not count an admission from another login PATH once the current one is 
   });
   expect(await admit(executable, LATER, "/bin")).toBeNull();
   expect(await available()).toBe(false);
+});
+
+it.each([
+  ["gives no version", NO_VERSION],
+  ["does not finish its version check", NO_ANSWER],
+])("stops counting an admitted provider replaced in place by a file that %s", async (_, answer) => {
+  expect(await admit(executable, PROBED_AT)).not.toBeNull();
+  await writeFile(executable, "replaced", { mode: 0o700 });
+
+  expect(await admit(executable, LATER, undefined, answer)).toBeNull();
+  expect(await available()).toBe(false);
+});
+
+it("keeps counting an unchanged provider whose version check did not finish once", async () => {
+  expect(await admit(executable, PROBED_AT)).not.toBeNull();
+  await utimes(executable, 1, 1);
+
+  expect(await admit(executable, LATER, undefined, NO_ANSWER)).toBeNull();
+  expect(await available()).toBe(true);
+  expect(await admit(executable, LATER)).not.toBeNull();
+  expect(probe).toHaveBeenCalledTimes(1);
 });
 
 it("does not count an admitted provider the delegation leaves out", async () => {

@@ -1,9 +1,11 @@
 import type {
+  DocumentNormalizationAnswerRefusedError,
   DocumentNormalizationCandidate,
   DocumentNormalizationReviewFeedback,
   KnowledgeConvergenceInput,
 } from "@lervo/repository-knowledge";
 
+import { answerRefusal, storedAnswerRefusal, type AnswerRefusal } from "./answer-refusal.js";
 import {
   boundedReviewReasons,
   MAXIMUM_SOURCE_GENERATION_ATTEMPTS,
@@ -32,13 +34,17 @@ interface RejectedGenerations {
  * One document's rejected generations for one exact content hash. `attempts` and `reasons` hold
  * what a reviewer or the link check rejected. `verification` holds what the repository's own
  * verification refused, and lasts only as long as the logic that applied those rewrites (ADR-0920).
+ * `answer` holds what Lervo's answer contract refused, and lasts only as long as that contract
+ * (ADR-0952).
  */
 export interface NormalizationRejection extends RejectedGenerations {
   contentHash: string;
   verification?: RejectedGenerations & VerificationRefusal;
+  answer?: RejectedGenerations & AnswerRefusal;
 }
 
 type CandidateItem = DocumentNormalizationCandidate["items"][number];
+type RejectedItem = Pick<CandidateItem, "sourcePath" | "sourceContentHash">;
 
 function reviewReasons(decision: NormalizationSemanticDecision): string[] {
   const failed = Object.entries(decision.checks)
@@ -68,13 +74,28 @@ function countedRejection(
 ): NormalizationRejection | null {
   const reviewed = rejectedGenerations(record);
   if (typeof record?.contentHash !== "string" || reviewed === null) return null;
-  const { contentHash } = record;
-  if (record.verification === undefined) return { contentHash, ...reviewed };
-  const refused = rejectedGenerations(record.verification);
-  const refusal = storedVerificationRefusal(record.verification);
-  if (refused !== null && refusal !== null && !refusedByEarlierLogic(refusal))
-    return { contentHash, ...reviewed, verification: { ...refused, ...refusal } };
-  return reviewed.attempts === 0 ? null : { contentHash, ...reviewed };
+  const verification = countedRefusal(record.verification, storedVerificationRefusal);
+  const answer = countedRefusal(record.answer, storedAnswerRefusal);
+  const refused = record.verification !== undefined || record.answer !== undefined;
+  if (refused && verification === null && answer === null && reviewed.attempts === 0) return null;
+  return {
+    contentHash: record.contentHash,
+    ...reviewed,
+    ...(verification === null ? {} : { verification }),
+    ...(answer === null ? {} : { answer }),
+  };
+}
+
+/** Stored refusals that name the logic that made them, or null unless the current logic did. */
+function countedRefusal<Refusal extends { evaluationContract: string }>(
+  value: Partial<RejectedGenerations> | undefined,
+  stored: (value: unknown) => Refusal | null,
+): (RejectedGenerations & Refusal) | null {
+  const refused = rejectedGenerations(value);
+  const refusal = stored(value);
+  return refused === null || refusal === null || refusedByEarlierLogic(refusal)
+    ? null
+    : { ...refused, ...refusal };
 }
 
 /**
@@ -122,10 +143,10 @@ export function boundNormalizationRejections(
 }
 
 /** Rewrites the record of each item, starting from an empty one when its bytes were not rejected. */
-function rejectItems(
+function rejectItems<Item extends RejectedItem>(
   previous: ReadonlyMap<string, NormalizationRejection>,
-  items: readonly CandidateItem[],
-  reject: (prior: NormalizationRejection, item: CandidateItem) => NormalizationRejection,
+  items: readonly Item[],
+  reject: (prior: NormalizationRejection, item: Item) => NormalizationRejection,
 ): Record<string, NormalizationRejection> {
   const records = new Map(previous);
   for (const item of items) {
@@ -213,6 +234,21 @@ export function recordNormalizationVerificationRejections(
   }));
 }
 
+/** Counts one refused generation against the document whose answer Lervo's contract refused. */
+export function recordNormalizationAnswerRefusal(
+  previous: Map<string, NormalizationRejection>,
+  refused: DocumentNormalizationAnswerRefusedError,
+): Record<string, NormalizationRejection> {
+  return rejectItems(previous, [refused], (prior) => ({
+    ...prior,
+    answer: {
+      attempts: (prior.answer?.attempts ?? 0) + 1,
+      reasons: boundedReviewReasons([refused.message]),
+      ...answerRefusal(),
+    },
+  }));
+}
+
 export type NormalizationAdmission =
   | { kind: "fresh" }
   | { kind: "regenerate"; feedback: DocumentNormalizationReviewFeedback }
@@ -225,9 +261,13 @@ export function normalizationAdmission(
   rejection: NormalizationRejection | undefined,
 ): NormalizationAdmission {
   if (rejection === undefined || rejection.contentHash !== contentHash) return { kind: "fresh" };
-  const { verification } = rejection;
-  const attempts = rejection.attempts + (verification?.attempts ?? 0);
-  const reasons = boundedReviewReasons([...rejection.reasons, ...(verification?.reasons ?? [])]);
+  const { verification, answer } = rejection;
+  const attempts = rejection.attempts + (verification?.attempts ?? 0) + (answer?.attempts ?? 0);
+  const reasons = boundedReviewReasons([
+    ...rejection.reasons,
+    ...(verification?.reasons ?? []),
+    ...(answer?.reasons ?? []),
+  ]);
   if (attempts < MAXIMUM_SOURCE_GENERATION_ATTEMPTS)
     return {
       kind: "regenerate",
@@ -244,17 +284,27 @@ export function normalizationAdmission(
       contentHash: rejection.contentHash,
       attempts,
       reasons,
-      ...(verification === undefined
-        ? { reason: "review_rejected" }
-        : {
-            reason: "verification_failed",
-            verification: {
-              evaluationContract: verification.evaluationContract,
-              failedCommand: verification.failedCommand,
-            },
-          }),
+      ...parkedCause(rejection),
     },
   };
+}
+
+/** What parks an exhausted document: a refusal the next logic judges anew comes before a review. */
+function parkedCause({
+  verification,
+  answer,
+}: NormalizationRejection): Pick<ParkedConvergenceSource, "reason" | "verification" | "answer"> {
+  if (verification !== undefined)
+    return {
+      reason: "verification_failed",
+      verification: {
+        evaluationContract: verification.evaluationContract,
+        failedCommand: verification.failedCommand,
+      },
+    };
+  if (answer !== undefined)
+    return { reason: "answer_refused", answer: { evaluationContract: answer.evaluationContract } };
+  return { reason: "review_rejected" };
 }
 
 /** Partitions pending documents into fresh, regenerating, and parked ones for the exact bytes. */
