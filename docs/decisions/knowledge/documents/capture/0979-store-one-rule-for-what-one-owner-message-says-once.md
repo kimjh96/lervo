@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-26
 Amends: [ADR-0467](../0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (a statement its check agreed with can settle without a candidate when a rule from the same words states it), [ADR-0782](../../store/0782-supersede-a-held-owner-rule-the-conflict-check-finds-reversed.md) (the conflict check also judges a rule from the same words that states the new one)
-Related: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0755](../../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), [ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md) (the rule's private source, which names its messages)
+Related: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0755](../../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md), [ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md) (the rule's private source, which names its messages), [ADR-0959](0959-keep-what-a-rule-check-compared-beside-the-rule.md) (the check kept beside the rule)
 
 ## Context
 
@@ -21,7 +21,7 @@ The message alone cannot settle it. One real message rightly states 33 rules.
 2. **What is missing comes before the verdict.** The answer names the nearest stored rule and lists every part of the new rule it does not require. A rule is already stated only when that list is empty. An answer that contradicts itself judged nothing.
 3. **A stated rule is not stored again.** Intake returns `current`, or `stored` when the stating rule still waits, with `already_stated_from_same_words` and the ID of the stating rule. Background capture counts the message as covered and its settled entry names the rule in `statedBy`.
 4. **A rule that does more is still stored.** When the new rule also ends another rule, or rests on newer words, it is stored. The rule that states it is then named as replaced, and the conflict check of ADR-0782 decides whether it ends in the same version. Later words win: a rule the owner stated again since is not named.
-5. **A check that cannot finish delays a rule and never loses it.** Intake queues the words for the background with `same_words_unchecked`. Background capture defers, or counts a failed attempt, as for its cross-check. On the last attempt it stores the rule, which its cross-check agreed with, and the candidate carries `same_words_unchecked`. A duplicate can be ended later; a dropped rule is lost.
+5. **A check that cannot finish delays a rule and never loses it.** Intake queues the words for the background with `same_words_unchecked`. Background capture defers, or counts a failed attempt, as for its cross-check. On the last attempt it stores the rule, which its cross-check agreed with, and the candidate carries `same_words_unchecked`. The check kept beside the rule (ADR-0959) carries it too, so `lervo knowledge rules show` still says it after the rule applies. A duplicate can be ended later; a dropped rule is lost.
 6. **Look again before storing.** A call takes seconds, and the other route can store a rule meanwhile. After each check that asked a model, Lervo looks again and judges only rules it has not seen.
 
 ## Options left out

@@ -68,7 +68,7 @@ export async function storeAgreedInstruction(input: AgreedInstruction): Promise<
     sourceRevision: catalog.sourceSnapshotId,
   };
   const seen = new Set<string>();
-  let { instruction, plan } = input;
+  let { instruction, plan, check } = input;
   let judgedPlan: DurableInstructionPlan | null = null;
   let decided: CheckedHeld | null = null;
   // A restatement comes from the very words of the rule it replaces (ADR-0809).
@@ -93,6 +93,8 @@ export async function storeAgreedInstruction(input: AgreedInstruction): Promise<
         if (!input.lastAttempt) return "retry";
         comparing = false;
         plan = { ...plan, reasonIds: [...plan.reasonIds, SAME_WORDS_UNCHECKED] };
+        // The candidate goes when the rule applies; the check kept beside the rule stays readable.
+        check = { ...check, reasonIds: [...check.reasonIds, SAME_WORDS_UNCHECKED] };
       } else ({ instruction, plan } = settled);
     }
     if (judgedPlan === plan) break;
@@ -108,5 +110,5 @@ export async function storeAgreedInstruction(input: AgreedInstruction): Promise<
     decided = checked;
     if (checked === null) break;
   }
-  return storeCheckedInstruction({ ...input, instruction, plan, checked: decided });
+  return storeCheckedInstruction({ ...input, instruction, plan, check, checked: decided });
 }

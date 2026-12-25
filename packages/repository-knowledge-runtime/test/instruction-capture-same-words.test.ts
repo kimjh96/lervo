@@ -18,7 +18,7 @@ import {
   listQueuedInstructionCaptures,
 } from "../src/instruction-capture-queue.js";
 import { ruleSourceCheck } from "../src/instruction-capture-rule-check.js";
-import { recordRuleSource } from "../src/instruction-capture-rule-source.js";
+import { readRuleSource, recordRuleSource } from "../src/instruction-capture-rule-source.js";
 import { runInstructionCaptureCycle } from "../src/instruction-capture-stage.js";
 import {
   MAXIMUM_ASSESSMENTS_PER_HOUR,
@@ -312,10 +312,24 @@ describe("a rule another rule from the same message already states (ADR-0979)", 
         await f.cycle(new Date(start + attempt * RETRY_AFTER_MS));
       }
 
-      expect((await stored(f))?.reasonIds).toContain("same_words_unchecked");
+      const candidate = (await stored(f))!;
+      expect(candidate.reasonIds).toContain("same_words_unchecked");
       expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
       expect(await f.waiting()).toHaveLength(2);
       expect(await f.checks()).toHaveLength(ATTEMPTS);
+      // The rule in force still says that the check never finished.
+      await applyDurableInstructionCandidate({
+        repositoryRoot: f.root,
+        candidateId: candidate.candidateId,
+        now: new Date(),
+      });
+      expect((await readRuleSource(f.root, candidate.ruleId))?.checks).toEqual([
+        expect.objectContaining({
+          occasion: "registered",
+          verdict: "agree",
+          reasonIds: expect.arrayContaining(["same_words_unchecked"]),
+        }),
+      ]);
     }
   });
 
