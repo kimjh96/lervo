@@ -113,7 +113,7 @@ const unanswered = () => {
   throw new CheckForgeError("forge_unanswered");
 };
 
-describe("the reading of a day's CI runs outside the cycle (ADR-0959)", () => {
+describe("the reading of a day's CI runs outside the cycle (ADR-0962)", () => {
   it("stores every run of the named workflows and settles the day", async () => {
     await storeCiRun(root, "2026-12-01", {
       workflow: COMMITS,

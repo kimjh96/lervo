@@ -182,7 +182,7 @@ it("changes when the owner holds or releases a repository (ADR-0595)", async () 
   }
 });
 
-it("changes when the reading of a day's CI runs ends, and not while it fails (ADR-0959)", async () => {
+it("changes when the reading of a day's CI runs ends, and not while it fails (ADR-0962)", async () => {
   const f = await fixture(true);
   fixtures.push(f);
   const fence = await observer(f);

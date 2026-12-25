@@ -1,5 +1,5 @@
 // The resident's work that runs beside its full cycles and never waits for their one slot on the
-// Mac: the retention slices (ADR-0660) and the reading of the day's CI runs (ADR-0959). It decides
+// Mac: the retention slices (ADR-0660) and the reading of the day's CI runs (ADR-0962). It decides
 // only when each is armed around a cycle; each owns its own work, retries, and failures.
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
 import { startResidentCiReading } from "./resident-ci-reading.js";

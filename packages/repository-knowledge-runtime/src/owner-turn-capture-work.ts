@@ -150,7 +150,7 @@ export async function runOwnerTurnCaptureWork(input: {
     (): OwnerTurnCaptureWorkResult["turnJudgment"] => ({ status: "unavailable" }),
   );
   // ADR-0743: no provider call, so it runs whether or not a turn runs. The day's CI jobs come from
-  // the runs the resident read outside the cycle (ADR-0959); until then the report waits.
+  // the runs the resident read outside the cycle (ADR-0962); until then the report waits.
   const ruleReport = await step("rule_report", () => {
     const root = input.storage.paths.repositoryRoot;
     const now = context.now();

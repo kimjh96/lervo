@@ -1,4 +1,4 @@
-// Why the daily owner rule report shows a `ci` count as unknown (ADR-0785, ADR-0959): one fixed code
+// Why the daily owner rule report shows a `ci` count as unknown (ADR-0785, ADR-0962): one fixed code
 // with its words, whether GitHub, this repository, or this Mac's own record was not read.
 import { CHECK_FORGE_UNREAD } from "./check-forge-error.js";
 

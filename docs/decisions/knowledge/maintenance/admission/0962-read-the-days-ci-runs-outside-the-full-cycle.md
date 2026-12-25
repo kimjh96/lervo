@@ -1,4 +1,4 @@
-# ADR-0959: Read the day's CI runs outside the full cycle
+# ADR-0962: Read the day's CI runs outside the full cycle
 
 Status: `proposed`
 Decision date: 2026-12-25

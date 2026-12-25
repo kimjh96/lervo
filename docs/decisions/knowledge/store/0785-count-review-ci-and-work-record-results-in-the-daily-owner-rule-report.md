@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-08
 Amends: [ADR-0743](0743-give-every-owner-rule-an-enforcement-point.md) ("A daily report per rule"), [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md) (refusing a denied move, the daily report), [work commands](../../../specifications/knowledge/work-records/commands.md) (`lervo work done`)
-Amended by: [ADR-0959](../maintenance/admission/0959-read-the-days-ci-runs-outside-the-full-cycle.md) (the resident reads the runs outside its cycle and keeps them; each unknown carries a code)
+Amended by: [ADR-0962](../maintenance/admission/0962-read-the-days-ci-runs-outside-the-full-cycle.md) (the resident reads the runs outside its cycle and keeps them; each unknown carries a code)
 Related: [ADR-0757](turn-judgment/0757-refuse-to-write-over-a-turn-judgment-record-that-cannot-be-read.md), owner rule `rule_71ba2fb394f82b0827829cd2`, [owner rule turn judge coverage](../../../evidence/quality/owner-rule-turn-judge-coverage.md)
 
 ## Context
@@ -40,7 +40,7 @@ The results are recorded after the verdict is written. A verdict that names no r
 
 ### ci: the resident reads the named jobs before it writes the day's report
 
-[ADR-0959](../maintenance/admission/0959-read-the-days-ci-runs-outside-the-full-cycle.md) changes when the runs are read, what a failed read does, and how a workflow with more than 1000 runs is read. What counts as a result is as written here.
+[ADR-0962](../maintenance/admission/0962-read-the-days-ci-runs-outside-the-full-cycle.md) changes when the runs are read, what a failed read does, and how a workflow with more than 1000 runs is read. What counts as a result is as written here.
 
 A `ci` check names jobs as `<workflow path>#<job id>`. Before the resident writes a day's report, it reads, through `gh`, the runs of each named workflow created on that day or the day before, and every job of those runs. A job counts when it finished on that UTC day under the name the workflow gives it, or under a matrix instance of that name (`<name> (`). `success` is `kept` and `failure` is `violated`. A skipped, cancelled, or running job says nothing about the rule. Each result carries the subject `ci:<run ID>/<job ID>` and no agent.
 
@@ -77,8 +77,8 @@ When the day's results do not read, each count from them is unknown, never zero.
 ## Consequences
 
 - A `review` count depends on reviewers naming the rules they judged. A verdict that names none adds nothing.
-- The resident's daily cycle now calls GitHub for each workflow a rule's `ci` point names, about one call per workflow plus one per run. On 2026-12-25 that was 1,894 runs and 47 minutes inside one cycle, which is why [ADR-0959](../maintenance/admission/0959-read-the-days-ci-runs-outside-the-full-cycle.md) moved the calls out of it.
-- The read stays inside the forge boundary that [ADR-0700](../../coordination/work-records/0700-call-agents-only-when-work-changes.md) and the no-forge test hold: like `host-follow`, it is a resident observation, run only by the daily report step. No work record, turn, or memory reads it or waits for it. The no-forge test names this one module as allowed; since [ADR-0959](../maintenance/admission/0959-read-the-days-ci-runs-outside-the-full-cycle.md) that module is `packages/repository-knowledge-runtime/src/owner-rule-ci-forge.ts`.
+- The resident's daily cycle now calls GitHub for each workflow a rule's `ci` point names, about one call per workflow plus one per run. On 2026-12-25 that was 1,894 runs and 47 minutes inside one cycle, which is why [ADR-0962](../maintenance/admission/0962-read-the-days-ci-runs-outside-the-full-cycle.md) moved the calls out of it.
+- The read stays inside the forge boundary that [ADR-0700](../../coordination/work-records/0700-call-agents-only-when-work-changes.md) and the no-forge test hold: like `host-follow`, it is a resident observation, run only by the daily report step. No work record, turn, or memory reads it or waits for it. The no-forge test names this one module as allowed; since [ADR-0962](../maintenance/admission/0962-read-the-days-ci-runs-outside-the-full-cycle.md) that module is `packages/repository-knowledge-runtime/src/owner-rule-ci-forge.ts`.
 - Runs are read from the day before the report's day. A job that finished on the day in a run created two or more days earlier, such as a rerun of an old run, is not counted.
 - It has not been checked against GitHub whether `gh api .../actions/workflows/<file name>/runs` resolves each named workflow by its file name, or whether the forge's job names match the names the workflows give. Both are checked the first day after install.
 
