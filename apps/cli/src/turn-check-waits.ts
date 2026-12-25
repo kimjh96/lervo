@@ -20,6 +20,8 @@ export const TURN_CHECK_WAIT_MS = 60 * 60 * 1000;
  * #1849).
  */
 export const UNTIL_RESUMED: AgentWorkforceError["code"] = "agent_suspended";
+/** A wait that could not be recorded, when the failure has no code of its own (ADR-0981). */
+export const TURN_CHECK_WAIT_UNRECORDED = "turn_check_wait_unrecorded";
 /** The most uncommitted paths one wait keeps; the resident's last word counts the rest. */
 export const WAIT_PATHS = 32;
 const MAX_FILE_BYTES = 1024 * 1024;

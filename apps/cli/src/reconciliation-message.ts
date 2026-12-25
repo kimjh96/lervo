@@ -89,3 +89,19 @@ export function unverifiedReconciliationMessage(code: string): string {
     `with \`lervo work assign\` that names its files and that it waits on Lervo's check.`
   );
 }
+
+/**
+ * The session host's log line for an exit whose changes Lervo could not check, with the failure's
+ * `code`. `unrecorded` is why the later check could not be kept either, so nothing repeats it.
+ */
+export function uncheckedExitMessage(
+  sessionId: string,
+  code: string,
+  unrecorded: string | undefined,
+): string {
+  const next =
+    unrecorded === undefined
+      ? "It checks again when the session is opened."
+      : `It could not record that check for later either (${unrecorded}), so look at the uncommitted changes in its worktree with \`git status\`.`;
+  return `session_exit_unchecked (${code}): Lervo could not check what session ${sessionId} changed before it exited. ${next}`;
+}

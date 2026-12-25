@@ -1,6 +1,6 @@
 // ADR-0981: a turn whose conversation Lervo could not find, or whose claims it could not settle,
 // ends unverified or names its conflicts, and is never taken as checked.
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
@@ -43,6 +43,17 @@ function turn(final: boolean, input: Partial<TurnReconciliationInput> = {}) {
     waitsPath: turnCheckWaitsPath(),
     ...input,
   });
+}
+
+/** What the session host's log gets while the second session's exit is recorded. */
+async function exitLog(): Promise<string> {
+  const written = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  try {
+    await Promise.allSettled([coreLinkHandlers.recordSessionExit(app.second.sessionId, 1)]);
+    return written.mock.calls.map(([text]) => String(text)).join("");
+  } finally {
+    written.mockRestore();
+  }
 }
 
 const waiting = () => turnCheckWaitOf(turnCheckWaitsPath(), app.second.sessionId);
@@ -94,15 +105,9 @@ it("takes an unreadable launch file for a failure, and a session without a launc
 it("records an exit it could not check until the session's next check, and logs its code", async () => {
   const launches = await readFile(hostedLaunchRecordsPath(), "utf8");
   await writeFile(hostedLaunchRecordsPath(), "{");
-  const written = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-  try {
-    await Promise.allSettled([coreLinkHandlers.recordSessionExit(app.second.sessionId, 1)]);
-    expect(written.mock.calls.map(([text]) => text)).toContain(
-      `session_exit_unchecked code=hosted_launches_unreadable session=${app.second.sessionId}\n`,
-    );
-  } finally {
-    written.mockRestore();
-  }
+  expect(await exitLog()).toContain(
+    `session_exit_unchecked (hosted_launches_unreadable): Lervo could not check what session ${app.second.sessionId} changed before it exited. It checks again when the session is opened.\n`,
+  );
   const kept = { code: "hosted_launches_unreadable", exited: true, uncommittedPaths: null };
   expect(await waiting()).toMatchObject(kept);
   // No turn of an exited session checks again by itself, so its wait outlives the others' hour.
@@ -127,6 +132,23 @@ it("records an exit that could not find its conversation, and an exit that check
   expect((await reconcileExitedSession(second.sessionId)).unverified).toBeUndefined();
   // The exit has nobody to tell, so the wait stays for the check that tells the agent.
   expect(await waiting()).toMatchObject({ code: unverified });
+});
+
+it("says why an unchecked turn could not be kept for a later check", async () => {
+  await rm(turnCheckWaitsPath(), { force: true });
+  await mkdir(turnCheckWaitsPath(), { recursive: true });
+  const registry = resolve(app.root, "state/repositories.json");
+  await writeFile(registry, "{");
+  // The first `Stop` keeps no wait, so there is nothing it could not keep.
+  expect(await turn(false)).not.toHaveProperty("unrecorded");
+  const unrecorded = "turn_check_wait_unrecorded";
+  expect(await turn(true)).toMatchObject({ unrecorded });
+  expect(await reconcileExitedSession(app.second.sessionId)).toMatchObject({ unrecorded });
+  // A launch file that does not read fails before the conversation's own check starts.
+  await writeFile(hostedLaunchRecordsPath(), "{");
+  expect(await exitLog()).toContain(
+    `It could not record that check for later either (${unrecorded}), so look at the uncommitted changes in its worktree with \`git status\`.\n`,
+  );
 });
 
 it("has nothing to check outside every project, or for a project this host does not register", async () => {

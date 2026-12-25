@@ -27,6 +27,7 @@ import { reconciliationSteps, type ReconciliationSteps } from "./reconciliation-
 import {
   clearTurnCheckWait,
   recordTurnCheckWait,
+  TURN_CHECK_WAIT_UNRECORDED,
   turnCheckWaitsPath,
   UNTIL_RESUMED,
 } from "./turn-check-waits.js";
@@ -79,6 +80,12 @@ export interface TurnReconciliation {
   readonly reconciliation: ConversationReconciliation | null;
   /** Why the turn ends unchecked, such as `workforce_busy`; absent when its check finished. */
   readonly unverified?: string;
+  /**
+   * Why an unchecked turn left no wait, such as a waits file that could not be written: Lervo checks
+   * it again only when the session itself ends a turn. Absent when the wait was recorded or none was
+   * due.
+   */
+  readonly unrecorded?: string;
 }
 
 const NOTHING: TurnReconciliation = { blockReason: null, reconciliation: null };
@@ -106,6 +113,26 @@ export function deferredUntilResumed(reconciliation: ConversationReconciliation 
 }
 
 /**
+ * Records the unchecked turn for the resident, when the run records waits, and answers what the
+ * result says about it: nothing, or why the wait could not be recorded.
+ */
+async function recordUncheckedTurn(
+  run: Pick<TurnReconciliationInput, "waitsPath" | "exited">,
+  turn: Omit<Parameters<typeof recordTurnCheckWait>[1], "exited">,
+): Promise<Pick<TurnReconciliation, "unrecorded">> {
+  if (run.waitsPath === undefined) return {};
+  try {
+    await recordTurnCheckWait(run.waitsPath, {
+      ...turn,
+      ...(run.exited === undefined ? {} : { exited: run.exited }),
+    });
+    return {};
+  } catch (error) {
+    return { unrecorded: deferralCode(error, TURN_CHECK_WAIT_UNRECORDED) };
+  }
+}
+
+/**
  * Reconciles the conversation the session writes for, settles the session's pending claims in the
  * claim log, and answers whether the `Stop` blocks. A session that writes for no conversation, or
  * a closed coordination gate, reconciles nothing. It never throws. A reconciliation that could
@@ -121,31 +148,24 @@ export async function reconcileConversationTurn(
   let workspaceId = "";
   // A turn that ends with its reconciliation unfinished waits on Lervo, which the resident takes up
   // after it (#819).
-  const waitOnLervo = async (
-    code: string,
-    reconciliation: ConversationReconciliation | null,
-  ): Promise<void> => {
-    if (input.waitsPath === undefined) return;
-    await recordTurnCheckWait(input.waitsPath, {
+  const waitOnLervo = (code: string, reconciliation: ConversationReconciliation) =>
+    recordUncheckedTurn(input, {
       sessionId: input.providerSessionId,
       workspaceId,
       code,
       uncommittedPaths:
-        reconciliation === null || reconciliation.status === "skipped"
-          ? null
-          : (reconciliation.uncommittedPaths ?? null),
-      ...(input.exited === undefined ? {} : { exited: input.exited }),
-    }).catch(() => undefined);
-  };
+        reconciliation.status === "skipped" ? null : (reconciliation.uncommittedPaths ?? null),
+    });
   const unverified = async (
     code: string,
     reconciliation: ConversationReconciliation,
   ): Promise<TurnReconciliation> => {
-    if (input.final) await waitOnLervo(code, reconciliation);
+    const recorded = input.final ? await waitOnLervo(code, reconciliation) : {};
     return {
       blockReason: input.final ? null : unverifiedReconciliationMessage(code),
       reconciliation,
       unverified: code,
+      ...recorded,
     };
   };
   try {
@@ -183,11 +203,12 @@ export async function reconcileConversationTurn(
       // Nothing is unchecked, or only resuming the agent lets the check run, so blocking asks the
       // agent for nothing it can do and no second `Stop` follows. The lease was not narrowed, and
       // the changes may be unchecked, so this `Stop` leaves the wait with its code and paths.
-      await waitOnLervo(reconciliation.code, reconciliation);
+      const recorded = await waitOnLervo(reconciliation.code, reconciliation);
       return {
         blockReason: null,
         reconciliation,
         ...(leftTurnUnchecked(reconciliation) ? { unverified: reconciliation.code } : {}),
+        ...recorded,
       };
     }
     // An overflowing reconciliation judged no path, so nothing pending settles against it.
@@ -273,18 +294,17 @@ async function reconcileHostedSession(
     });
   } catch (error) {
     const code = deferralCode(error);
-    if (run.waitsPath !== undefined)
-      await recordTurnCheckWait(run.waitsPath, {
-        sessionId: providerSessionId,
-        workspaceId: "",
-        code,
-        uncommittedPaths: null,
-        ...(run.exited === undefined ? {} : { exited: run.exited }),
-      }).catch(() => undefined);
+    const recorded = await recordUncheckedTurn(run, {
+      sessionId: providerSessionId,
+      workspaceId: "",
+      code,
+      uncommittedPaths: null,
+    });
     return {
       blockReason: run.final ? null : unverifiedReconciliationMessage(code),
       reconciliation: { status: "deferred", code },
       unverified: code,
+      ...recorded,
     };
   }
 }
