@@ -1,6 +1,6 @@
 import {
-  advertisedCoreRequestNames,
-  applicationCommandNames,
+  ADVERTISED_NAMES_FIRST_BOUND,
+  advertisedNames,
   applicationResultSchemas,
   coreLinkProtocolDocument,
 } from "@lervo/session-host-contract";
@@ -49,6 +49,8 @@ const started: WorkspaceStartResult = {
 /** Each `recordTurnUsage` call: the session and the models it carried. */
 const recordedUsage: [string, (string | null)[]][] = [];
 const elioSession = "3f1e2d3c-4b5a-4c6d-8e9f-0a1b2c3d4e5f";
+/** The sessions other session hosts claim, as each `core.open` named them. */
+const openedClaims: (readonly string[] | undefined)[] = [];
 /** The workspace whose session reached its bound, so opening it starts a new one (ADR-0821). */
 const rotatedWorkspace = "wsp_fedcba9876543210fedcba98";
 
@@ -60,7 +62,8 @@ function handlers(release?: Promise<void>): CoreLinkHandlers {
         throw new CommandFailure("workspace_start_failed", "failed", { stage: "workstream" });
       return started;
     },
-    async openWorkspace(workspaceId, _mode, carried) {
+    async openWorkspace(workspaceId, _mode, carried, claimedSessionDigests) {
+      openedClaims.push(claimedSessionDigests);
       if (workspaceId !== rotatedWorkspace)
         throw new CommandFailure("workspace_not_found", "missing");
       const opened = {
@@ -212,6 +215,20 @@ describe("the core-link server", () => {
     expect(written.find((response) => response.id === 1)!.launch as object).not.toHaveProperty(
       "continues",
     );
+  });
+
+  it("hands core.open the sessions other session hosts claim, and refuses names of another form", async () => {
+    openedClaims.length = 0;
+    const open = { kind: "core.open", workspaceId: rotatedWorkspace };
+    const claimedSessionDigests = ["0f".repeat(32)];
+    await serve([
+      { ...open, id: 1, claimedSessionDigests },
+      { ...open, id: 2 },
+    ]);
+    expect(openedClaims).toEqual([claimedSessionDigests, undefined]);
+    const { end } = await serve([{ ...open, id: 3, claimedSessionDigests: [started.sessionId] }]);
+    expect(end).not.toBe("input_closed");
+    expect(openedClaims).toHaveLength(2);
   });
 
   it("names the session a rotated session continues in core.open's launch", async () => {
@@ -410,16 +427,18 @@ describe("the core-link server", () => {
         id: 1,
         result: { repositories: [{ projectId: "prj_1", name: "app" }] },
       },
-      // The workspace list names every command this core answers.
+      // The workspace list names every command past the base ones this core answers.
       {
         kind: "core.result",
         id: 2,
         result: {
           workspaces: [],
-          commands: [...applicationCommandNames, ...advertisedCoreRequestNames],
+          commands: [...advertisedNames],
         },
       },
     ]);
+    // More would leave the conversation list of an installed session host without an answer.
+    expect(advertisedNames.length).toBeLessThanOrEqual(ADVERTISED_NAMES_FIRST_BOUND);
     const providers = written[2]?.result as { providers: { provider: string }[] };
     expect(providers.providers.map((entry) => entry.provider)).toEqual(["claude", "codex"]);
     for (const [command, response] of [

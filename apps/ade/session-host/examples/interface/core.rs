@@ -177,6 +177,7 @@ impl Core for InterfaceCore {
         &self,
         workspace_id: &str,
         mode: Option<ConversationMode>,
+        _: Vec<String>,
     ) -> Result<Launch, Failure> {
         let workspace = WORKSPACES
             .iter()
@@ -326,7 +327,7 @@ mod tests {
     async fn a_core_without_its_provider_refuses_every_open_as_the_lervo_core_does() {
         let missing = InterfaceCore::new(Provider::Missing, Team::None);
         for workspace in &WORKSPACES {
-            let failure = missing.open(workspace.id, None).await.err();
+            let failure = missing.open(workspace.id, None, Vec::new()).await.err();
             assert_eq!(
                 failure.map(|failure| failure.code),
                 Some(FailureCode::ProviderCliUnavailable),
@@ -335,7 +336,8 @@ mod tests {
             );
         }
         let present = InterfaceCore::new(Provider::Present, Team::None);
-        assert!(present.open(WORKSPACES[0].id, None).await.is_ok());
+        let opened = present.open(WORKSPACES[0].id, None, Vec::new()).await;
+        assert!(opened.is_ok());
     }
 
     #[tokio::test]
@@ -382,7 +384,7 @@ mod tests {
     async fn an_unknown_workspace_is_not_found_whether_or_not_the_provider_is_there() {
         for provider in [Provider::Present, Provider::Missing] {
             let failure = InterfaceCore::new(provider, Team::None)
-                .open("wks_unknown", None)
+                .open("wks_unknown", None, Vec::new())
                 .await
                 .err();
             assert_eq!(

@@ -112,6 +112,11 @@ mod tests {
 
     use super::{LOG_FILE_BYTES, MOVES_AT_ONCE, ViewMove, ViewMoveLog};
 
+    /// Full calls enough to rotate the log more than once.
+    const CALLS: usize = 40;
+    /// The time the first call carries, as long as any that follows.
+    const FIRST_CALL: usize = 1_798_000_000_000;
+
     fn moved() -> Value {
         json!({
             "atMs": 1_798_000_000_000_u64, "spanMs": 0, "frames": 1, "moved": -66, "largest": -66,
@@ -145,33 +150,56 @@ mod tests {
         Ok(())
     }
 
+    /// A full call whose moves all carry `call` as their time.
+    fn full_call(call: usize) -> Result<Vec<ViewMove>, String> {
+        let mut one = moved();
+        one["atMs"] = json!(FIRST_CALL + call);
+        let one: ViewMove = serde_json::from_value(one).map_err(|error| error.to_string())?;
+        Ok(vec![one; MOVES_AT_ONCE])
+    }
+
+    /// The calls a log of full calls kept, oldest first. Each is whole and under its version, and
+    /// the file before the current one was full: it rotated once, and within the bound.
+    fn kept_calls(layout: &Layout) -> Result<Vec<usize>, String> {
+        let read = |path| std::fs::read_to_string(path).map_err(|error| error.to_string());
+        let (previous, current) = (
+            read(rotated(&layout.view_moves))?,
+            read(layout.view_moves.clone())?,
+        );
+        let limit = usize::try_from(LOG_FILE_BYTES).map_err(|error| error.to_string())?;
+        assert!(previous.len() <= limit && current.len() <= limit);
+        let lines: Vec<&str> = previous.lines().chain(current.lines()).collect();
+        let call_bytes = (lines[0].len() + 1) * MOVES_AT_ONCE;
+        assert!(
+            previous.len() + call_bytes > limit,
+            "rotated at {}",
+            previous.len()
+        );
+        lines
+            .chunks(MOVES_AT_ONCE)
+            .map(|call| {
+                assert!(call.len() == MOVES_AT_ONCE && call.iter().all(|line| line == &call[0]));
+                let line: Value =
+                    serde_json::from_str(call[0]).map_err(|error| error.to_string())?;
+                assert_eq!(line["appVersion"], env!("CARGO_PKG_VERSION"));
+                let at: usize = serde_json::from_value(line["atMs"].clone())
+                    .map_err(|error| error.to_string())?;
+                Ok(at - FIRST_CALL)
+            })
+            .collect()
+    }
+
     #[test]
     fn apps_that_share_a_state_directory_share_one_bound() -> Result<(), String> {
         let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
         let layout = Layout::at(directory.path());
-        let one: ViewMove = serde_json::from_value(moved()).map_err(|error| error.to_string())?;
-        let many = vec![one; MOVES_AT_ONCE];
-        std::thread::scope(|scope| {
-            let apps: Vec<_> = (0..3)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let log = ViewMoveLog::new(Some(layout.clone()));
-                        (0..30).try_for_each(|_| log.write(&many, 0))
-                    })
-                })
-                .collect();
-            apps.into_iter()
-                .try_for_each(|app| app.join().map_err(|_| "an app panicked")?)
-        })?;
-        for path in [layout.view_moves.clone(), rotated(&layout.view_moves)] {
-            let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
-            assert!(text.len() as u64 <= LOG_FILE_BYTES);
-            // No app's line is cut by another's, and each names its version after every rotation.
-            for line in text.lines() {
-                let line: Value = serde_json::from_str(line).map_err(|error| error.to_string())?;
-                assert_eq!(line["appVersion"], env!("CARGO_PKG_VERSION"));
-            }
+        let apps = [(); 3].map(|()| ViewMoveLog::new(Some(layout.clone())));
+        // In turn, no app holds the log while another writes, so every call goes in.
+        for call in 0..CALLS {
+            apps[call % apps.len()].write(&full_call(call)?, 0)?;
         }
+        let kept = kept_calls(&layout)?;
+        assert_eq!(kept, (CALLS - kept.len()..CALLS).collect::<Vec<_>>());
         Ok(())
     }
 

@@ -110,6 +110,7 @@ export class CoreLinkServer {
             request.workspaceId as string,
             request.mode as "native" | "cli" | undefined,
             request.carriesContinues === true,
+            request.claimedSessionDigests as string[] | undefined,
           ),
         );
         return;

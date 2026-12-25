@@ -36,11 +36,15 @@ export interface CoreLinkHandlers {
   listWorkspaces(): Promise<{ workspaces: WorkspaceSummary[] }>;
   listRepositories(): Promise<{ repositories: RepositorySummary[] }>;
   listProviders(): Promise<{ providers: HostedProviderSummary[]; defaultProvider: string }>;
-  /** `carried`: the session host carries the conversation to a session that continues another. */
+  /**
+   * `carried`: the session host carries the conversation to a session that continues another.
+   * `claimedSessionDigests`: the sessions other session hosts claim, which count as running.
+   */
   openWorkspace(
     workspaceId: string,
     mode: "native" | "cli" | undefined,
     carried: boolean,
+    claimedSessionDigests: readonly string[] | undefined,
   ): Promise<WorkspaceOpenResult>;
   createDecoder(provider: string): HostedStreamDecoder;
   /** A page of the transcript of the workspace's session, or of `read.sessionId`, one it ran before. */
