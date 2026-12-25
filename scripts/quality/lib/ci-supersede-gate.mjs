@@ -6,6 +6,14 @@ const listedCommitLimit = 2048;
 // The plan's `.changes/*.yaml` glob: pending release intent skips a push's distribution checks.
 const pendingIntent = /^\.changes\/[^./][^/]*\.yaml$/u;
 
+/** The reasons that mean a read failed, so the tests run without an answer. */
+export const UNREAD_REASONS = Object.freeze({
+  head: "head_unreadable",
+  headChanges: "head_changes_unreadable",
+  mainRuns: "main_runs_unreadable",
+  gate: "gate_failed",
+});
+
 /**
  * Whether a full `main` push run skips its tests and distribution checks because `main` moved
  * (ADR-0741, decision 1; ADR-0982). It skips only when the newer head's own run checks at least as much: the
@@ -41,9 +49,9 @@ export async function decideSupersede({
       "refs/heads/main",
     ]).split("\t")[0];
   } catch {
-    return run("head_unreadable");
+    return run(UNREAD_REASONS.head);
   }
-  if (!revisionPattern.test(head ?? "")) return run("head_unreadable");
+  if (!revisionPattern.test(head ?? "")) return run(UNREAD_REASONS.head);
   if (head === revision) return run("head", head);
   let paths;
   let tree;
@@ -54,7 +62,7 @@ export async function decideSupersede({
       .filter(Boolean);
     tree = git(["ls-tree", "--name-only", head, ".changes/"]).split("\n").filter(Boolean);
   } catch {
-    return run("head_changes_unreadable", head);
+    return run(UNREAD_REASONS.headChanges, head);
   }
   if (classifyCiChanges(paths).coverage !== "full") return run("head_runs_no_tests", head);
   if (distributionRequired && tree.some((path) => pendingIntent.test(path)))
@@ -62,7 +70,7 @@ export async function decideSupersede({
   try {
     if (!(await testedElsewhere())) return run("no_other_run_tests", head);
   } catch {
-    return run("main_runs_unreadable", head);
+    return run(UNREAD_REASONS.mainRuns, head);
   }
   return { superseded: true, reason: "head_runs_the_checks", head };
 }

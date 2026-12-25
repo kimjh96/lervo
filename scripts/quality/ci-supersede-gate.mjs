@@ -3,7 +3,7 @@ import { appendFile, readFile } from "node:fs/promises";
 
 import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
 import { mainTestsElsewhere } from "./lib/ci-main-test-progress.mjs";
-import { decideSupersede } from "./lib/ci-supersede-gate.mjs";
+import { decideSupersede, UNREAD_REASONS } from "./lib/ci-supersede-gate.mjs";
 
 // ADR-0741, decision 1, and ADR-0982. A failed gate step would fail a build that passed, so every
 // failure here runs the tests and the step still succeeds.
@@ -13,12 +13,7 @@ const git = (args) =>
     maxBuffer: 4 * 1024 * 1024,
     stdio: ["ignore", "pipe", "pipe"],
   });
-const unreadReasons = new Set([
-  "head_unreadable",
-  "head_changes_unreadable",
-  "main_runs_unreadable",
-  "gate_failed",
-]);
+const unreadReasons = new Set(Object.values(UNREAD_REASONS));
 let decision;
 try {
   const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, "utf8"));
@@ -37,7 +32,7 @@ try {
       }),
   });
 } catch {
-  decision = { superseded: false, reason: "gate_failed", head: null };
+  decision = { superseded: false, reason: UNREAD_REASONS.gate, head: null };
 }
 const sha = process.env.GITHUB_SHA;
 if (decision.superseded) {
