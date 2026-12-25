@@ -14,7 +14,8 @@ const FOLLOWED_LINE_PX = 32;
 const APART_MS = 150;
 /**
  * The longest the frames seen before a move's last one cover, so a move without end is still
- * recorded. A stop of frames, as in a hidden window, comes on top of it and shows in `gapMs`.
+ * recorded. The wait before that last frame, as in a hidden window, comes on top of it. `gapMs`
+ * alone does not show such a stop, because it also counts the wait before the first frame.
  */
 const LONGEST_MS = 1000;
 /** What came this long before a move is told with it. */
