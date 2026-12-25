@@ -70,6 +70,11 @@
   );
 }
 
+/* The tint brightens the dark glass, over which the placeholder's own color fell to 4.37:1. */
+.card[data-surface="floating"][data-dropping] .placeholder {
+  color: var(--color-text-secondary);
+}
+
 .dropHint {
   display: flex;
   align-items: center;
