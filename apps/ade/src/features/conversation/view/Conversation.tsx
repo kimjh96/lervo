@@ -17,6 +17,8 @@ import { type RoomView, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import styles from "./Conversation.module.css";
+import { withFolded } from "../model/held-words";
+import { HeldWordsProvider, useHeldWords } from "./held-words-context";
 import { NoticesOver } from "./notices-over-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
@@ -204,11 +206,15 @@ export function Conversation(props: {
   const earlier = useRef<HTMLDivElement>(null);
   const earlierHeight = useBoxHeight(earlier);
   const over = useOver(window.items);
+  const held = useHeldWords(window.items);
+  // The rows that show nothing while the lines are closed.
+  const silent = useMemo(() => withFolded(over, held), [over, held]);
   const { scrollTo, rowsShown } = useViewMoves(scroller, flow);
   const { shown, behind, virtualizer, live, placed, follow } = useConversationList({
     scroller,
     window,
-    over,
+    over: silent,
+    held,
     startRoom: earlierHeight,
     dock,
     continues: props.continues === true,
@@ -253,26 +259,29 @@ export function Conversation(props: {
               style={{ insetBlockStart: rows[0]?.start ?? 0 }}
             >
               <ListPaces value={paces}>
-                {rows.map((row) => {
-                  const item = shown[row.index];
-                  if (item === undefined) return null;
-                  return (
-                    <ConversationRow
-                      key={row.key}
-                      item={item}
-                      at={row.index}
-                      measure={virtualizer.measureElement}
-                      marks={rowMarks(window.items, row.index + behind, over)}
-                      arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
-                      room={room}
-                      over={over}
-                      history={window.items[0]?.itemId}
-                      queued={queued.has(item.itemId)}
-                      leads={row.index === 0 && !window.hasEarlier}
-                      lead={props.lead}
-                    />
-                  );
-                })}
+                <HeldWordsProvider value={held}>
+                  {" "}
+                  {rows.map((row) => {
+                    const item = shown[row.index];
+                    if (item === undefined) return null;
+                    return (
+                      <ConversationRow
+                        key={row.key}
+                        item={item}
+                        at={row.index}
+                        measure={virtualizer.measureElement}
+                        marks={rowMarks(window.items, row.index + behind, silent)}
+                        arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
+                        room={room}
+                        over={over}
+                        history={window.items[0]?.itemId}
+                        queued={queued.has(item.itemId)}
+                        leads={row.index === 0 && !window.hasEarlier}
+                        lead={props.lead}
+                      />
+                    );
+                  })}
+                </HeldWordsProvider>{" "}
               </ListPaces>
             </div>
             {/* The list is as long as this mark is far down. A box that tall, given a new height at

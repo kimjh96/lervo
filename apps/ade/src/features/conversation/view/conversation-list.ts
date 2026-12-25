@@ -16,6 +16,7 @@ import {
 } from "react";
 
 import { grownEdges } from "../model/grown-edges";
+import type { HeldWords } from "../model/held-words";
 import { useDockRoom } from "./dock-room";
 import { END_PX, standsAtEnd } from "./live-end";
 import { estimatedRowHeight } from "./row-estimate";
@@ -56,6 +57,8 @@ export function useConversationList<W extends ShownWindow>(input: {
   window: W;
   /** The items whose rows show nothing, now or once they are over. */
   over: ReadonlySet<string>;
+  /** The words that fold under a held answer. */
+  held: HeldWords;
   startRoom: number;
   /** What floats over the list's end, such as the reply card. */
   dock: RefObject<HTMLElement | null>;
@@ -107,7 +110,7 @@ export function useConversationList<W extends ShownWindow>(input: {
     scrollToFn: input.scrollTo,
     estimateSize: (index) => {
       const item = shown[index];
-      return item === undefined ? 0 : estimatedRowHeight(item, input.over);
+      return item === undefined ? 0 : estimatedRowHeight(item, input.over, input.held);
     },
     getItemKey,
     overscan: OVERSCAN_ROWS,

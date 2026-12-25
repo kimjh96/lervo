@@ -1,0 +1,17 @@
+/* The words after a held answer (ADR-0981): a closed line's empty words add no gap under it, since
+   the opened words keep their room inside their own fade. */
+.held {
+  display: grid;
+  min-width: 0;
+}
+
+/* The first message stands under its line. */
+.first {
+  padding-block-start: var(--space-12);
+}
+
+/* A later one opens the room its row keeps above any message, and the room under it that a tool
+   line there does not hold (`--row-room`, `--row-room-after`, Conversation.module.css). */
+.next {
+  padding-block: var(--row-room) var(--row-room-after, 0);
+}

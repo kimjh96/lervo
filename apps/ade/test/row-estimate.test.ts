@@ -1,6 +1,7 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import { describe, expect, it } from "vitest";
 
+import { NONE_HELD } from "../src/features/conversation/model/held-words";
 import { estimatedRowHeight } from "../src/features/conversation/view/row-estimate";
 
 const base = { itemId: "i1", createdAtMs: 0, state: "complete" } as const;
@@ -14,20 +15,22 @@ describe("estimatedRowHeight", () => {
       kind: "tool_activity",
       tool: { name: "Read", status: "succeeded", calls: 1 },
     };
-    expect(estimatedRowHeight(tool, none)).toBe(26);
-    expect(estimatedRowHeight(tool, none)).toBeLessThan(estimatedRowHeight(reply("ok"), none));
+    expect(estimatedRowHeight(tool, none, NONE_HELD)).toBe(26);
+    expect(estimatedRowHeight(tool, none, NONE_HELD)).toBeLessThan(
+      estimatedRowHeight(reply("ok"), none, NONE_HELD),
+    );
   });
 
   it("grows a message by each line its text wraps to, and by none for a blank line", () => {
-    const one = estimatedRowHeight(reply("a".repeat(108)), none);
-    const two = estimatedRowHeight(reply("a".repeat(109)), none);
+    const one = estimatedRowHeight(reply("a".repeat(108)), none, NONE_HELD);
+    const two = estimatedRowHeight(reply("a".repeat(109)), none, NONE_HELD);
     expect(two).toBeGreaterThan(one);
-    expect(estimatedRowHeight(reply("a\n\nb"), none)).toBe(two);
+    expect(estimatedRowHeight(reply("a\n\nb"), none, NONE_HELD)).toBe(two);
   });
 
   it("counts Korean text two columns wide", () => {
-    expect(estimatedRowHeight(reply("가".repeat(108)), none)).toBe(
-      estimatedRowHeight(reply("a".repeat(216)), none),
+    expect(estimatedRowHeight(reply("가".repeat(108)), none, NONE_HELD)).toBe(
+      estimatedRowHeight(reply("a".repeat(216)), none, NONE_HELD),
     );
   });
 
@@ -39,8 +42,18 @@ describe("estimatedRowHeight", () => {
       code,
       parameters: {},
     });
-    expect(estimatedRowHeight(notice("n1", "context_compacted"), none)).toBe(0);
-    expect(estimatedRowHeight(notice("n2", "session_restarted"), new Set(["n2"]))).toBe(0);
-    expect(estimatedRowHeight(notice("n2", "session_restarted"), none)).toBeGreaterThan(0);
+    expect(estimatedRowHeight(notice("n1", "context_compacted"), none, NONE_HELD)).toBe(0);
+    expect(estimatedRowHeight(notice("n2", "session_restarted"), new Set(["n2"]), NONE_HELD)).toBe(
+      0,
+    );
+    expect(estimatedRowHeight(notice("n2", "session_restarted"), none, NONE_HELD)).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it("counts the words after a held answer as their closed line (ADR-0981)", () => {
+    const words = { ...reply("a".repeat(2_000)), itemId: "w1" };
+    const held = { lines: new Map([["w1", 1]]), lineOf: new Map([["w1", "w1"]]) };
+    expect(estimatedRowHeight(words, none, held)).toBe(42);
   });
 });

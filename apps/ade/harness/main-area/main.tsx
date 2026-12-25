@@ -42,6 +42,7 @@ import type { ViewMove } from "../../src/ports/view-moves";
 import { growJoined, join, RowReads, rowsTaken, useDrawCount } from "./joined-agent";
 
 import { loadEarlier, showAgentsWork, standsAtLiveEnd } from "./agents-work";
+import { answerIsHeld, saysAfterHold, showHeldAnswer } from "./held-answer";
 import { failOpen, OpenFailurePlace } from "./pane-failure";
 import { jumpToLatest, readRoomToItsEnd, showTeamRoom } from "./team-room";
 import {
@@ -342,6 +343,9 @@ const page = {
   setStatuses,
   followRoomAnew,
   leadAnswers,
+  showHeldAnswer,
+  answerIsHeld,
+  saysAfterHold,
   deliver,
   arrive,
   grow,

@@ -1,0 +1,76 @@
+// The words after an answer a hook held, which one quiet line under the answer holds (ADR-0981).
+import { ANSWER_HELD, TURN_ENDED, type ConversationItem } from "@lervo/session-host-contract";
+
+import { laneOf } from "./questions";
+import { spokenByAgent } from "./room";
+
+/** Which agent messages fold, and the line each folds behind. */
+export interface HeldWords {
+  /** How many messages each line holds, by the item of its first, in whose row it stands. */
+  readonly lines: ReadonlyMap<string, number>;
+  /** The line of each folded message, by item. */
+  readonly lineOf: ReadonlyMap<string, string>;
+}
+
+/** No words fold. */
+export const NONE_HELD: HeldWords = { lines: new Map(), lineOf: new Map() };
+
+const notes = (item: ConversationItem, code: string): boolean =>
+  item.kind === "lervo_notice" && item.code === code;
+
+/**
+ * The words each session says between the mark of its held answer and its turn's end, so the answer
+ * stays the turn's last message. They fold and are never dropped: a third of them ran past 260
+ * characters, and some held a new fact or a question (ADR-0981). What else the agent does there,
+ * such as its tool lines and questions, shows as ever.
+ *
+ * The owner writing, or a message delivered to the session, ends the fold, since what follows
+ * answers them. Another speaker between the words starts a new line, so a folded message always
+ * follows its own speaker and leaves no name over nothing. `plain` names the messages the reader
+ * already saw unfolded, which stay so when an earlier page brings the mark.
+ */
+export function heldWords(
+  items: readonly ConversationItem[],
+  plain: ReadonlySet<string>,
+): HeldWords {
+  const lines = new Map<string, number>();
+  const lineOf = new Map<string, string>();
+  // The sessions whose answer is held, each with the line its next words join, if any yet.
+  const held = new Map<string, string | undefined>();
+  let speaker: string | undefined;
+  for (const item of items) {
+    const lane = laneOf(item.itemId);
+    if (item.kind === "user_message") held.clear();
+    if (item.kind === "peer_message" || notes(item, TURN_ENDED)) held.delete(lane);
+    if (notes(item, ANSWER_HELD) && !held.has(lane)) held.set(lane, undefined);
+    if (item.kind === "lervo_notice") continue;
+    const speaks = spokenByAgent(item) ? lane : undefined;
+    if (held.has(lane) && speaks !== speaker) held.set(lane, undefined);
+    speaker = speaks;
+    if (item.kind !== "agent_message" || !held.has(lane) || plain.has(item.itemId)) continue;
+    const line = held.get(lane) ?? item.itemId;
+    held.set(lane, line);
+    lines.set(line, (lines.get(line) ?? 0) + 1);
+    lineOf.set(item.itemId, line);
+  }
+  return lines.size === 0 ? NONE_HELD : { lines, lineOf };
+}
+
+/** The agent messages of `items` that `held` does not fold. */
+export function shownPlain(
+  items: readonly ConversationItem[],
+  held: HeldWords,
+): ReadonlySet<string> {
+  return new Set(
+    items
+      .filter((item) => item.kind === "agent_message" && !held.lineOf.has(item.itemId))
+      .map((item) => item.itemId),
+  );
+}
+
+/** `over` with the folded messages whose line stands in another's row, so their rows take no room. */
+export function withFolded(over: ReadonlySet<string>, held: HeldWords): ReadonlySet<string> {
+  if (held.lineOf.size === 0) return over;
+  const folded = [...held.lineOf].filter(([item, line]) => item !== line).map(([item]) => item);
+  return new Set([...over, ...folded]);
+}

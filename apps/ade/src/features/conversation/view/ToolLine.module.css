@@ -39,50 +39,6 @@
   color: var(--color-status-failed);
 }
 
-.summary {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-8);
-  min-width: 0;
-  margin: 0;
-  color: var(--color-text-tertiary);
-  padding-block: var(--space-2);
-  padding-inline: var(--space-4);
-  margin-inline: calc(var(--space-4) * -1);
-  border: 0;
-  border-radius: var(--radius-sm);
-  font: inherit;
-  font-size: var(--type-meta-size);
-  /* The turn time's line height, so the two lines' carets sit at one height in one line box. */
-  line-height: var(--type-meta-line-height);
-  text-align: start;
-  background: transparent;
-}
-
-.summary[role="button"] {
-  cursor: pointer;
-}
-
-.summary[role="button"]:hover {
-  background: var(--color-surface-hover);
-}
-
-.summary[role="button"]:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-inset);
-}
-
-.caret {
-  display: inline-flex;
-  flex: none;
-  align-self: center;
-  /* As wide as a speaker's mark, with the caret at its middle, so the line's words start where the
-     speaker's name does (owner, 2026-12-05). */
-  align-items: center;
-  justify-content: center;
-  width: var(--size-mark-sm);
-}
-
 /* One column for every tool's name, TaskStop's included, so each line's subject starts at one
    place; a longer name takes its own width and pushes only its own line (owner, 2026-12-06;
    mockup ade-tool-lines). */
