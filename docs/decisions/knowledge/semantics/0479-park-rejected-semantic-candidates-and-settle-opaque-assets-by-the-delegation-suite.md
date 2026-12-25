@@ -14,6 +14,7 @@ Amended by:
 - [ADR-0858](canonical-review/0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md): an approved batch integrates its decided sources, and each of its `needs_review` sources is judged alone before it can regenerate and park.
 - [ADR-0920](0920-let-normalization-pass-a-batch-it-cannot-apply.md): a normalization batch that fails the repository's verification at apply, while the repository passes without it, counts one refused generation for each of its documents, until the evaluation logic changes.
 - [ADR-0952](normalization/0952-go-on-past-a-document-whose-answers-the-contract-refuses.md): an answer that Lervo's contract refuses counts one refused generation for its document, until the evaluation logic changes.
+- [ADR-0958](normalization/0958-take-turns-between-canonical-assessment-and-normalization.md): a document whose turn failed comes after every other ready document, also after rejected ones.
 
 Amended by: [ADR-0604](0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md)
 
