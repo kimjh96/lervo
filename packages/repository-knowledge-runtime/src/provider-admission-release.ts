@@ -16,8 +16,9 @@ export interface PauseReprobeClaim {
   claimedAt: number;
 }
 
-/** How soon a release that failed is tried again. */
+/** How soon a release that failed is tried again; the wait doubles up to the longest one. */
 const RELEASE_RETRY_MILLISECONDS = 5_000;
+const LONGEST_RELEASE_RETRY_MILLISECONDS = 5 * 60_000;
 
 interface AdmittedCall {
   directory: string;
@@ -69,12 +70,14 @@ export function admissionRelease(
       db.close();
     }
   };
-  const retryLater = (unused: boolean) => {
+  const retryLater = (unused: boolean, wait = RELEASE_RETRY_MILLISECONDS) => {
     const timer = setTimeout(() => {
       if (released) return;
       // The wait for the lock is this timer, not a statement that blocks the event loop.
-      attempt(unused, 0).catch(() => retryLater(unused));
-    }, RELEASE_RETRY_MILLISECONDS);
+      attempt(unused, 0).catch(() =>
+        retryLater(unused, Math.min(wait * 2, LONGEST_RELEASE_RETRY_MILLISECONDS)),
+      );
+    }, wait);
     timer.unref();
   };
   return async (options) => {

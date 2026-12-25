@@ -2,7 +2,7 @@
 
 Shared host admission permits two background calls across providers and one per repository, with oldest eligible waiter fairness. A running foreground turn narrows admission to the foreground share without preempting an existing call.
 
-After an admission owner process exits, the next admission transaction immediately removes its slot, even before timeout. A live owner's active slot remains reserved until release or its existing recovery contract applies. A release that fails, for example because another process holds the admission database past the timeout, is tried again every five seconds until it is through, since nothing else drops a live owner's request. A lock is not thrown to the caller, whose call is over and keeps its answer; any other failure is thrown as SQLite named it. A dead process cannot block the same repository's next bounded attempt for the full timeout.
+After an admission owner process exits, the next admission transaction immediately removes its slot, even before timeout. A live owner's active slot remains reserved until release or its existing recovery contract applies. A release that fails, for example because another process holds the admission database past the timeout, is tried again until it is through, after five seconds and then at waits that double up to five minutes, since nothing else drops a live owner's request. A lock is not thrown to the caller, whose call is over and keeps its answer; any other failure is thrown as SQLite named it. A dead process cannot block the same repository's next bounded attempt for the full timeout.
 
 ## Foreground turns and the foreground share
 
