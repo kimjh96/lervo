@@ -136,6 +136,42 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
     expect(await authored(repo, repo.preparedHead)).toEqual(["a.md", "e.ts"]);
   });
 
+  /** The turn, on its own branch, takes what another worktree committed while it ran. */
+  async function onOwnBranch(landed: boolean) {
+    const repo = await repository();
+    await git(repo.root, ["checkout", "-q", "-b", "mine"]);
+    await madeElsewhere(repo, false);
+    // The team lands on the local main and pushes nothing.
+    if (landed) await git(repo.root, ["update-ref", "refs/heads/main", "refs/heads/other"]);
+    await writeFile(join(repo.root, "a.md"), "# A, revised\n");
+    await git(repo.root, ["commit", "-q", "-am", "the turn's change"]);
+    return repo;
+  }
+
+  it.each(["rebase", "merge"])(
+    "does not bind work landed on the local base branch that the turn took by %s (pli_c670f2c3)",
+    async (way) => {
+      const repo = await onOwnBranch(true);
+      await git(repo.root, way === "rebase" ? ["rebase", "-q", "main"] : ["merge", "-q", "main"]);
+      expect(await authored(repo, repo.preparedHead)).toEqual(["a.md"]);
+    },
+  );
+
+  it("binds a subagent's branch the turn merged into its own branch, not yet on the base", async () => {
+    const repo = await onOwnBranch(false);
+    await git(repo.root, ["merge", "-q", "other"]);
+    expect(await authored(repo, repo.preparedHead)).toEqual(["a.md", "e.ts"]);
+  });
+
+  it("binds by the remote alone when the base branch has no local copy", async () => {
+    const repo = await onOwnBranch(false);
+    await git(repo.root, ["update-ref", "refs/remotes/origin/main", "refs/heads/main"]);
+    await git(repo.root, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"]);
+    await git(repo.root, ["branch", "-q", "-D", "main"]);
+    await git(repo.root, ["merge", "-q", "other"]);
+    expect(await authored(repo, repo.preparedHead)).toEqual(["a.md", "e.ts"]);
+  });
+
   it.each([
     ["published", true, ["a.md"]],
     ["unpublished", false, ["a.md", "e.ts"]],

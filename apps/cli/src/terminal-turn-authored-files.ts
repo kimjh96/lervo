@@ -7,6 +7,7 @@ import {
   WorkDeadlineExceededError,
   type DocumentFreshnessTurnChange,
 } from "@lervo/repository-knowledge";
+import { baseBranchElsewhere } from "@lervo/repository-knowledge-runtime";
 
 import { gitTimeLimit, pathsDifferingFromCommit } from "./terminal-commit-file-hashes.js";
 
@@ -203,6 +204,29 @@ async function committedPaths(
 }
 
 /**
+ * The commits of `heads` that nothing shared holds yet. A commit on a remote is shared, and so is
+ * one on the local base branch while this checkout is on another branch: a team that lands its work
+ * on a local `main` without pushing shares it there (pli_c670f2c3). On the base branch itself that
+ * says nothing, because every commit made or merged here is on it at once.
+ */
+async function unsharedCommits(
+  root: string,
+  heads: readonly string[],
+  preparedHead: string,
+  deadlineAt: number | undefined,
+): Promise<Set<string>> {
+  const base = await baseBranchElsewhere(root, gitTimeLimit(deadlineAt));
+  // A base known only from the remote has no local branch, and Git then skips the name.
+  const shared = ["--remotes", ...(base === null ? [] : [`refs/heads/${base}`])];
+  const listing = await turnGit(
+    root,
+    ["rev-list", "--ignore-missing", ...heads, "--not", preparedHead, ...shared],
+    deadlineAt,
+  );
+  return new Set(listing.split("\n").filter((hash) => hash !== ""));
+}
+
+/**
  * The commits that already existed when the turn began and that the checkout now builds on: the
  * prepared head, the checked-out commit when the turn made none, and every older parent of a
  * commit the turn made, such as the branch it switched to or the base it merged. A merge that still
@@ -225,24 +249,18 @@ async function preTurnTips(
     ["rev-list", "--format=%H %ct %P", "--no-commit-header", ...heads, "--not", preparedHead],
     deadlineAt,
   );
-  // Commits no remote holds yet. Another agent's work merged to main during the turn is on
-  // `origin/main`; a branch made elsewhere during the turn, such as a subagent's, is not.
-  const unpublished = new Set(
-    (await turnGit(root, ["rev-list", ...heads, "--not", preparedHead, "--remotes"], deadlineAt))
-      .split("\n")
-      .filter((hash) => hash !== ""),
-  );
+  const unshared = await unsharedCommits(root, heads, preparedHead, deadlineAt);
   const commits = listing
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => {
       const [hash, time, ...parents] = line.split(" ");
       // A commit is the turn's when this checkout's reflog created it, or when it is dated after
-      // the turn began and no remote holds it yet (pli_a833ba95). A late date alone is not enough:
-      // other agents' work merged to main during the turn carries one too, and binding it made
-      // the declaration list files the turn never wrote. Unpublished late work made elsewhere,
+      // the turn began and nothing shared holds it yet (pli_a833ba95). A late date alone is not
+      // enough: other agents' work merged to main during the turn carries one too, and binding it
+      // made the declaration list files the turn never wrote. Unshared late work made elsewhere,
       // such as a subagent's branch the turn merged, stays bound: binding too little is not safe.
-      const late = Number(time) >= started && unpublished.has(hash!);
+      const late = Number(time) >= started && unshared.has(hash!);
       const made = created?.has(hash!) === true || late;
       return { hash: hash!, made, parents };
     });
