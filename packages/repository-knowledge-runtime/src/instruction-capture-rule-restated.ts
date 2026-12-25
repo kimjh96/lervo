@@ -11,14 +11,13 @@ import {
   withRuleCheck,
   type RuleSourceCheck,
 } from "./instruction-capture-rule-check.js";
+import { ruleSourceOf, type RuleSourceRecord } from "./instruction-capture-rule-source-record.js";
 import {
   newestSaidAt,
-  ruleSourceOf,
   updateRuleSource,
   withCheckAlone,
   type RuleSource,
   type RuleSourceMessage,
-  type RuleSourceRecord,
   type RuleSourceTurn,
 } from "./instruction-capture-rule-source.js";
 
