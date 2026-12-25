@@ -36,9 +36,14 @@ fn install(path: &Path, after_asked: &str) {
 
 /// Waits until the diagnostics log names `event`, at most the bound.
 fn within_bound(place: &Place, event: &str) {
+    within(BOUND, place, event);
+}
+
+/// Waits until the diagnostics log names `event`, at most `longest`.
+fn within(longest: Duration, place: &Place, event: &str) {
     let installed = Instant::now();
     while place.lines("state/diagnostics.log", event).is_empty() {
-        assert!(installed.elapsed() < BOUND, "no {event}");
+        assert!(installed.elapsed() < longest, "no {event}");
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -104,6 +109,31 @@ fn a_turn_goes_on_in_the_old_program_when_the_new_one_does_not_start() {
     assert_eq!(
         place.lines("core.log", "session.exited"),
         Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_takeover_put_off_names_the_session_that_did_not_stand_still() {
+    let place = Place::new();
+    let program = place.file("lervo-session-host");
+    copy_program(Path::new(PROGRAM), &program);
+    // The provider stops in the middle of a line.
+    let provider = "read line; printf half; exec sleep 300\n";
+    std::fs::write(place.file("provider.sh"), provider).unwrap();
+    let _host = place.start(&program, "own");
+    place.until("core.log", "decoder.output", 1);
+    install(&program, ":");
+    // The session is waited for up to the end of the bound, and the log is written after it.
+    let written = Duration::from_secs(15);
+    within(BOUND + written, &place, "host.in_place_put_off");
+    let put_off = place.lines("state/diagnostics.log", "host.in_place_put_off");
+    assert!(put_off[0].contains("sessions_busy"), "{put_off:?}");
+    let waited = place.lines("state/diagnostics.log", "host.in_place_waited_for");
+    assert_eq!(waited.len(), 1, "{waited:?}");
+    assert!(waited[0].contains(r#""session":"ses_cut""#), "{waited:?}");
+    assert!(
+        waited[0].contains(r#""condition":"line_open""#),
+        "{waited:?}"
     );
 }
 

@@ -100,9 +100,11 @@ impl InPlace {
         executable: &Path,
     ) -> Result<std::convert::Infallible, &'static str> {
         // Held until the new program runs, so no session starts or switches meanwhile.
-        let _serial = timeout(GATHERING, gather(host))
-            .await
-            .map_err(|_| put_off::SESSIONS_BUSY)??;
+        let Ok(gathered) = timeout(GATHERING, gather(host)).await else {
+            name_waited_for(host);
+            return Err(put_off::SESSIONS_BUSY);
+        };
+        let _serial = gathered?;
         let (left, room) = timeout(LEAVING, leave(host))
             .await
             .map_err(|_| put_off::LEAVING_LATE)??;
@@ -186,7 +188,7 @@ async fn gather<C: Core>(host: &Host<C>) -> Result<MutexGuard<'_, ()>, &'static 
     loop {
         for handle in running(host) {
             if let Some(Stood::Blocked(reason)) =
-                stands(&handle, |stood| *stood != Stood::Busy).await?
+                stands(&handle, |stood| !matches!(stood, Stood::Busy(_))).await?
             {
                 return Err(reason);
             }
@@ -201,6 +203,25 @@ async fn gather<C: Core>(host: &Host<C>) -> Result<MutexGuard<'_, ()>, &'static 
         if running(host).iter().all(still) {
             return Ok(serial);
         }
+    }
+}
+
+/// Names in the diagnostics log each session that did not stand still in time, and what of it is
+/// half done.
+fn name_waited_for<C: Core>(host: &Host<C>) {
+    let registry = host.registry();
+    for (session, handle) in &registry.sessions {
+        let stood = handle.standing().filter(|_| handle.is_running());
+        let Some(condition) = stood.and_then(|stood| stood.borrow().condition()) else {
+            continue;
+        };
+        host.diagnostics.record(
+            "host.in_place_waited_for",
+            &[
+                ("session", Field::Code(session.as_str())),
+                ("condition", Field::Code(condition)),
+            ],
+        );
     }
 }
 
