@@ -1,8 +1,5 @@
 // The applied owner rules in the text answer of `lervo knowledge query`.
-import { basename } from "node:path";
-
 import type { prepareAppliedInstructionContext } from "@lervo/repository-context";
-import { knowledgeRuleTitle } from "@lervo/repository-knowledge";
 
 import { ruleFolderRetired } from "./store-owner-rules.js";
 
@@ -11,20 +8,15 @@ type AppliedInstructions = Awaited<ReturnType<typeof prepareAppliedInstructionCo
 /** Where to read the full rules: the store's reader once the rule folder is gone. */
 async function whereRulesAre(repositoryRoot: string): Promise<string> {
   return (await ruleFolderRetired(repositoryRoot))
-    ? "with `lervo knowledge rules show <rule-id>`"
+    ? "with `lervo knowledge rules`, or one with `lervo knowledge rules show <rule-id>`"
     : "in docs/instructions/generated/";
 }
 
-/** A prepared rule by its ID and title. */
-function ruleNameLine({ path, text }: AppliedInstructions["sections"][number]): string {
-  const title = knowledgeRuleTitle(text.slice(text.indexOf("\n") + 1));
-  return `- ${basename(path, ".md")}${title === null ? "" : `: ${title}`}`;
-}
-
 /**
- * How many owner rules apply, and the rules. In an open turn the session's hooks give it each
- * rule in full before what the rule covers (ADR-0719), so the answer names them and keeps its
- * room for what was asked; anywhere else nothing delivers them, so they are here in full.
+ * How many owner rules apply, and the rules or where they are. In an open turn the session's hooks
+ * give it each rule in full before what the rule covers (ADR-0719), so the answer only says where
+ * to read them: a provider cuts a long answer to its start, and even their names grow with every
+ * new rule. Anywhere else nothing delivers them, so they are here in full.
  */
 export async function appliedRuleLines(input: {
   repositoryRoot: string;
@@ -42,9 +34,5 @@ export async function appliedRuleLines(input: {
     );
   if (sections.length === 0) return lines;
   if (!input.inOpenTurn) return [...lines, context];
-  return [
-    ...lines,
-    `This session's hooks deliver each of these rules in full; read one now ${where}.`,
-    ...sections.map(ruleNameLine),
-  ];
+  return [...lines, `This session's hooks deliver these rules in full; read them now ${where}.`];
 }

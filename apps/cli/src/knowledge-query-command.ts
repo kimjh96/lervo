@@ -42,6 +42,12 @@ import { governingPreference, repositoryPathsNamedIn } from "./governing-prefere
 import { resolveCommandRoots } from "./terminal-roots.js";
 import { storeOwnerRules } from "./store-owner-rules.js";
 
+/**
+ * Room for the passages an answer shows. With the hits, the notes, and a passage's own headings the
+ * answer stays below the 30,000 characters after which a provider keeps only an answer's start.
+ */
+const PASSAGES_MAXIMUM_BYTES = 12 * 1024;
+
 /** Exit code of a query that ran but could not prepare its recommendations. */
 const RECOMMENDATIONS_NOT_PREPARED_EXIT = 3;
 
@@ -93,7 +99,7 @@ function queryQualityInput(input: {
       retrievalLanguages: ["en"],
     },
     instructionMaximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
-    evidenceMaximumBytes: 12 * 1024,
+    evidenceMaximumBytes: PASSAGES_MAXIMUM_BYTES,
     retrieval: "completed",
     candidates: selectEvidenceCandidates(input.result.hits).candidates,
     sourceSnapshotId: input.result.sourceSnapshotId,

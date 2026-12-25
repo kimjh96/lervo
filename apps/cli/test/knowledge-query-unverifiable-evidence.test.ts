@@ -204,8 +204,10 @@ describe("knowledge query with recorded evidence it cannot verify", () => {
       const text = await cli(checkout, QUERY);
       expect(text.stderr).not.toContain("cannot be verified safely and completely");
       expect(text.code, text.stderr).toBe(0);
-      // The open turn's hooks deliver the rule's text, so the answer names the rule.
-      expect(text.stdout).toContain(`- rule_${"c".repeat(24)}: Notes`);
+      // The open turn's hooks deliver the rule's text, so the answer says where to read it.
+      expect(text.stdout).toContain(
+        "This session's hooks deliver these rules in full; read them now",
+      );
       expect(text.stdout).not.toContain(RULE_TEXT);
       expect(text.stdout).toContain(
         "Evidence degraded: 1 recorded verification result could not be verified against its suite or stored original and was left out of the search; repository files and owner rules are unaffected.",
