@@ -21,6 +21,7 @@ import {
   type FileEntry,
 } from "./effect-backup-manifest.js";
 import { pruneBackups } from "./effect-backup-retention.js";
+import { assertHoldsNoSave } from "./held-saves.js";
 
 export type { BackedUpLayoutMove } from "./effect-backup-manifest.js";
 export { compactEffectBackups, type UncompactedBackup } from "./effect-backup-compaction.js";
@@ -217,7 +218,8 @@ async function readPreimages(
  * Restores a backup. Every file and created directory must still hold what the effect wrote, or
  * the restore fails with `restore_conflict` and changes nothing. A damaged copy fails it with
  * `backup_damaged`, before the first write. A moved derived-state tree
- * replaces the current derived state, which is rebuildable.
+ * replaces the current derived state, which is rebuildable unless it holds a person's save: then the
+ * restore fails with `person_save_held` and changes nothing.
  */
 export async function restoreEffectBackup(input: {
   repositoryRoot: string;
@@ -229,6 +231,7 @@ export async function restoreEffectBackup(input: {
   const directory = resolve(backupsRoot(input.repositoryRoot), input.backupId);
   for (const entry of manifest.entries) {
     assertRestorable(input.repositoryRoot, entry.path);
+    if (entry.kind === "moved_directory") await assertHoldsNoSave(input.repositoryRoot, entry.path);
     const changed =
       entry.kind === "file"
         ? await fileChanged(entry, manifest.state)

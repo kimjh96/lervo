@@ -33,9 +33,13 @@ Commands such as `lervo migrate knowledge --apply` run a durable write inside a 
 
 Four cases are not covered. A planned file that a person deletes meanwhile is put back. Bytes that an open editor writes into a file after it was moved aside and compared are lost. On a disk without hard links, a save between the look and the move is not caught. A change of only a file's mode is not reset. When the undo itself is cut off, `.lervo/state/knowledge/undo-*` stays, because it may hold the only copy of a save.
 
+Before its first move, an undo writes `.lervo-undo.json` into that folder: each path and what the effect had written there. `lervo state restore` reads every such folder and names each file in it that is not what the effect wrote, with its path, also when it refuses the restore. With `--json` they are `heldSaves`; `path` is null when the record cannot be read. A file whose content is also in its place is not named. A folder, file, or place that cannot be read counts as a save and is named; it hides neither the other saves nor the command's own answer. The command deletes none of them: the owner takes what is needed and deletes the file. Nothing else names such a save, so it is told only when someone runs the restore.
+
+`lervo state reset --apply`, and restoring the state such a reset moved away, would remove these folders and the `kept-save-*` ones. Both therefore refuse with `person_save_held`, name the saves, and change nothing while one is there (`apps/cli/src/held-saves.ts`).
+
 An undo writes the old content next to the path before it takes the written file out, so a full disk leaves the path as it was. An undo that is cut off between those two moves leaves one path absent, and the backup still reads `taken`. `lervo state restore <backup-id>` then puts every path back: for such a backup an absent file is no conflict.
 
-`apps/cli/test/working-tree-effect-save.test.ts`, `packages/repository-knowledge/test/planned-write-undo.test.ts`, `packages/repository-knowledge-runtime/test/knowledge-effect-guard.test.ts`, and `packages/repository-knowledge-runtime/test/lifecycle-planned-writes.test.ts` cover this.
+`apps/cli/test/working-tree-effect-save.test.ts`, `apps/cli/test/state-restore-cut-undo.test.ts`, `packages/repository-knowledge/test/planned-write-undo.test.ts`, `packages/repository-knowledge-runtime/test/knowledge-effect-guard.test.ts`, and `packages/repository-knowledge-runtime/test/lifecycle-planned-writes.test.ts` cover this.
 
 ## Clean-up
 
