@@ -7,8 +7,8 @@ export interface NeverHeldPaths {
 }
 
 export interface HeldPathReader {
-  /** Whether the base branch's history ever touched `path`; false also when Git cannot say. */
-  heldOnce(path: string): Promise<boolean>;
+  /** Whether the base branch's history ever touched `path`; null when Git could not say. */
+  heldOnce(path: string): Promise<boolean | null>;
   /** The paths this scan asked for and Git answered that no commit touched. */
   neverHeld(): NeverHeldPaths;
 }
@@ -54,7 +54,7 @@ export function heldPathReader(
       }
       const held = await touched(root, tip, [path]);
       if (held === false) never.add(path);
-      return held === true;
+      return held;
     },
     neverHeld: () => ({ tip, paths: [...never].sort() }),
   };

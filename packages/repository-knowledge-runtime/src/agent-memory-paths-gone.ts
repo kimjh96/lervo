@@ -95,19 +95,22 @@ function notice(
       };
 }
 
-/** What `stored` becomes against the tip, or undefined to leave it. */
+/** What `stored` becomes against the tip, undefined to leave it, `unread` when Git could not say. */
 async function decide(
   history: HeldPathReader,
   tree: NonNullable<Awaited<ReturnType<typeof readTree>>>,
   stored: StoredAgentMemory,
   at: string,
-): Promise<AgentMemoryEntry["dormant"] | undefined> {
+): Promise<AgentMemoryEntry["dormant"] | undefined | "unread"> {
   const paths = stored.entry.scope.paths;
   const dormant = stored.entry.dormant ?? null;
   const held = paths.some((path) => treeHolds(tree, path));
   if (dormant?.reason === "paths_gone") return held ? null : undefined;
   if (dormant !== null || held) return undefined;
-  for (const path of paths) if (!(await history.heldOnce(path))) return undefined;
+  for (const path of paths) {
+    const once = await history.heldOnce(path);
+    if (once !== true) return once === null ? "unread" : undefined;
+  }
   return { reason: "paths_gone", paths: [...paths], at };
 }
 
@@ -159,10 +162,15 @@ export async function scanGonePaths(input: {
     result.status = "scanned";
     const at = input.now.toISOString();
     let failedWrite = false;
+    let unread = false;
     for (const stored of (await readAgentMemory(input.store, null)).entries) {
       if (!agentMemoryHoldsByItsPaths(stored.entry)) continue;
       const dormant = await decide(history, tree, stored, at);
       if (dormant === undefined) continue;
+      if (dormant === "unread") {
+        unread = true;
+        continue;
+      }
       try {
         await recordAgentMemory(input.store, {
           entry: { ...stored.entry, dormant, recordedAt: at },
@@ -181,9 +189,10 @@ export async function scanGonePaths(input: {
       await recordEffectNotice(input.root, told).catch(() => pending.push(told));
     }
     neverHeld = history.neverHeld();
-    // A write that lost to another keeps the scan where it was, so the tip is read again.
-    await remember(failedWrite ? state?.scanned : tip);
-    return result;
+    // A write that lost to another, or a history Git could not read, keeps the scan where it was,
+    // so the tip is read again.
+    await remember(failedWrite || unread ? state?.scanned : tip);
+    return unread ? { ...result, status: "git_failed" } : result;
   } catch {
     return { ...result, status: "failed" };
   }

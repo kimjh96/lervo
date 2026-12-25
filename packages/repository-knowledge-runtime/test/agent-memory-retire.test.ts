@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -216,6 +216,39 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
     await writeFile(path, JSON.stringify({ ...kept, neverHeld: unknownTip }));
     await commit("elsewhere a third time");
     expect(await scan()).toEqual({ dormant: 0, logs: 3 });
+  });
+
+  it("says a path's history could not be read, and reads the same tip again", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const git = (...args: string[]) =>
+      execute("git", [
+        ...["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid"],
+        ...args,
+      ]);
+    await git("init", "-q", "-b", "main");
+    await writeFile(resolve(root, "gone.ts"), "g\n");
+    await git("add", "gone.ts");
+    await git("commit", "-q", "-m", "start");
+    const first = (await git("rev-parse", "HEAD")).stdout.trim();
+    await git("rm", "-q", "gone.ts");
+    await git("commit", "-q", "--allow-empty", "-m", "drop");
+    await recordAgentMemory(storage, {
+      entry: lesson("gone", ["gone.ts"]),
+      checkEvidence: verified,
+    });
+    const now = new Date("2026-12-06T10:00:00.000Z");
+    // The tip and its tree read, but not the commit before it.
+    const object = resolve(root, ".git/objects", first.slice(0, 2), first.slice(2));
+    await rename(object, `${object}.away`);
+    const failed = { status: "git_failed", dormant: 0 };
+    expect(await scanGonePaths({ store: storage, root, now })).toMatchObject(failed);
+    expect(await scanGonePaths({ store: storage, root, now })).toMatchObject(failed);
+    await rename(`${object}.away`, object);
+    expect(await scanGonePaths({ store: storage, root, now })).toMatchObject({
+      status: "scanned",
+      dormant: 1,
+    });
   });
 
   it("rests an entry whose text reached 10 sessions with no acknowledgement, counting from its current version", async () => {
