@@ -11,6 +11,7 @@ import { actionCheckWindow } from "./owner-rule-action-check-section.js";
 import { ghOwnerRuleCiForge, type OwnerRuleCiForge } from "./owner-rule-ci-forge.js";
 import {
   namesOwnerRuleCiPoint,
+  ownerRuleCiReadingEndsAt,
   ownerRuleCiRunDays,
   ownerRuleCiWorkflows,
 } from "./owner-rule-ci-results.js";
@@ -21,6 +22,7 @@ import {
   storeCiRun,
   writeCiReadingState,
   type FailingCiReading,
+  type StoredCiRun,
 } from "./owner-rule-ci-runs.js";
 import type { OwnerRuleCiUnreadCode } from "./owner-rule-ci-unread.js";
 import {
@@ -35,7 +37,8 @@ import { readKnowledgeRuleCiChecks } from "./knowledge-rule-enforcement-place.js
 const DAY_MS = 24 * 60 * 60 * 1000;
 /**
  * A reading gives up, and leaves the day's `ci` counts unknown, once it has read nothing new for
- * this long and this many times. The count keeps a Mac that slept from giving up as it wakes.
+ * this long and this many times. The count keeps a Mac that slept from giving up as it wakes. A
+ * reading that fails once the report no longer waits for it gives up at once.
  */
 export const CI_READING_GIVES_UP = { milliseconds: 2 * 60 * 60 * 1000, failures: 8 } as const;
 
@@ -44,7 +47,8 @@ export type OwnerRuleCiReadingOutcome =
   | { status: "not_due"; at: number }
   /** The day's reading ended, with its runs stored or with the reason it gave up. */
   | { status: "settled"; asked: number; stored: number }
-  | { status: "failed"; code: OwnerRuleCiUnreadCode; failures: number }
+  /** To be tried again, at `by` at the latest: the report waits no longer than that. */
+  | { status: "failed"; code: OwnerRuleCiUnreadCode; failures: number; by: number }
   /** The resident stopped; the runs read so far stay. */
   | { status: "stopped" };
 
@@ -80,12 +84,19 @@ export async function ownerRuleCiReadingDueAt(root: string, now: number): Promis
   return written === null ? now : nextDueAt(day);
 }
 
+/**
+ * Whether reading a run moved the day on: it is new, was run again, or has ended since. A run that
+ * still has not ended is asked about at every reading, so reading it again is no progress.
+ */
+const movedOn = (known: StoredCiRun | undefined, run: StoredCiRun) =>
+  known === undefined || known.attempt !== run.attempt || (run.completed && !known.completed);
+
 /** Reads and stores what the workflows' runs of the day still miss; null when it was stopped. */
 async function readRuns(
   input: OwnerRuleCiReadingInput,
   day: string,
   workflows: readonly string[],
-  count: { listed: number; asked: number; stored: number },
+  count: { listed: number; asked: number; stored: number; movedOn: number },
 ): Promise<true | null> {
   const forge = input.forge ?? ghOwnerRuleCiForge(input.root);
   const days = ownerRuleCiRunDays(day);
@@ -102,7 +113,7 @@ async function readRuns(
         if (input.stopped()) return null;
         const jobs = await forge.jobs(run.id);
         count.asked += 1;
-        await storeCiRun(input.root, created, {
+        const read: StoredCiRun = {
           workflow,
           runId: run.id,
           attempt: run.attempt,
@@ -112,8 +123,12 @@ async function readRuns(
               job.completedAt !== null &&
               (job.conclusion === "success" || job.conclusion === "failure"),
           ),
-        }).catch(failingAs("ci_runs_unkept"));
+        };
+        // An unended run whose jobs stand as they did adds no line to the day's file.
+        if (JSON.stringify(read) === JSON.stringify(known)) continue;
+        await storeCiRun(input.root, created, read).catch(failingAs("ci_runs_unkept"));
         count.stored += 1;
+        if (movedOn(known, read)) count.movedOn += 1;
       }
     }
   }
@@ -135,7 +150,7 @@ export async function runOwnerRuleCiReading(
   if (due > input.now()) return { status: "not_due", at: due };
   const state = readCiReadingState(root);
   const earlier = state.failing?.day === day ? state.failing : null;
-  const count = { listed: 0, asked: 0, stored: 0 };
+  const count = { listed: 0, asked: 0, stored: 0, movedOn: 0 };
   let workflows: string[] = [];
   try {
     const rules = await (input.rules ?? (() => readReportedRules(root)))().catch(() => null);
@@ -164,17 +179,18 @@ export async function runOwnerRuleCiReading(
     return { status: "settled", asked: count.asked, stored: count.stored };
   } catch (error) {
     if (!(error instanceof CheckForgeError) && !(error instanceof ReadingFailure)) throw error;
-    // A reading that stored something moved on, so its wait starts over.
-    const before = count.stored > 0 ? null : earlier;
+    const before = count.movedOn > 0 ? null : earlier;
     const failing: FailingCiReading = {
       day,
       since: before?.since ?? new Date(input.now()).toISOString(),
       failures: (before?.failures ?? 0) + 1,
       code: error.code,
     };
+    const by = ownerRuleCiReadingEndsAt(day);
     const over =
-      failing.failures >= CI_READING_GIVES_UP.failures &&
-      input.now() - Date.parse(failing.since) >= CI_READING_GIVES_UP.milliseconds;
+      input.now() >= by ||
+      (failing.failures >= CI_READING_GIVES_UP.failures &&
+        input.now() - Date.parse(failing.since) >= CI_READING_GIVES_UP.milliseconds);
     await writeCiReadingState(
       root,
       over
@@ -183,6 +199,6 @@ export async function runOwnerRuleCiReading(
     );
     return over
       ? { status: "settled", asked: count.asked, stored: count.stored }
-      : { status: "failed", code: error.code, failures: failing.failures };
+      : { status: "failed", code: error.code, failures: failing.failures, by };
   }
 }

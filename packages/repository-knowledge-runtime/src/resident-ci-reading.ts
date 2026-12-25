@@ -35,9 +35,10 @@ export function residentCiReading(input: {
   let running: Promise<void> | null = null;
   let retryAt = 0;
   let failures = 0;
-  const failed = (error: unknown) => {
+  const failed = (error: unknown, by = Infinity) => {
     failures = Math.min(failures + 1, 64);
-    retryAt = now() + retentionFailureBackoff(failures);
+    // The last try falls on the moment the report stops waiting: it ends the reading either way.
+    retryAt = Math.min(now() + retentionFailureBackoff(failures), by);
     input.onFailure(error);
     input.setDeadline(retryAt);
   };
@@ -49,6 +50,7 @@ export function residentCiReading(input: {
       if (outcome.status === "failed")
         return failed(
           new Error(`The day's CI runs were not read. ${ownerRuleCiUnread(outcome.code).reason}`),
+          outcome.by,
         );
       failures = 0;
       if (outcome.status === "settled") input.onSettled();
