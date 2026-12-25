@@ -21,7 +21,7 @@ const TIME_TO_STOP: Duration = Duration::from_secs(2);
 /// may be waiting for the core to read the provider's output, which a loaded core answers late,
 /// so a stop waited behind it and removing a conversation failed (pli_fb018db9). The interface
 /// waits 15 seconds for the end.
-const STOP_GRACE: Duration = Duration::from_secs(8);
+pub(crate) const STOP_GRACE: Duration = Duration::from_secs(8);
 /// The notice of a stop the core did not answer for. It holds, and the next core saves it.
 const STOP_UNSAVED: &str = "stop_unsaved";
 /// The notice of a stop that nothing saved, so it may not outlast a restart.

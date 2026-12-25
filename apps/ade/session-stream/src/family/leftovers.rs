@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::commands::{Commands, Whose, child, reaches, starter};
+use super::provider::Inputs;
 use super::table::{Mark, Process, Table};
 use super::{Root, background};
 
@@ -42,6 +43,31 @@ pub struct Program {
     pub name: String,
 }
 
+/// What a program that was not told waits for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waits {
+    /// This process, which started it and still runs: a child of the provider, or a program that a
+    /// command left and that stays.
+    Starter(u32),
+    /// Any child of the provider that runs: no look saw which one started it.
+    Unseen,
+    /// A look that can tell the provider from its children. It would be told if those that nobody
+    /// can judge were the provider; this is the one it was seen under, when a look saw one.
+    Provider(Option<u32>),
+}
+
+impl Waits {
+    /// The process a look saw it under, or that started it.
+    #[must_use]
+    pub fn on(self) -> Option<u32> {
+        match self {
+            Self::Starter(pid) => Some(pid),
+            Self::Unseen => None,
+            Self::Provider(seen) => seen,
+        }
+    }
+}
+
 /// What one look found that was not reported before.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Left {
@@ -51,10 +77,9 @@ pub struct Left {
     pub outlived: Vec<Program>,
     /// Daemons: programs in a kernel session that something else leads. They were not told.
     pub daemons: Vec<Program>,
-    /// Programs that a child of the provider which still runs started, with that child, or that one
-    /// may have started, without; and those a program that stays started, with that program. They
-    /// are told once no such starter runs.
-    pub held: Vec<(Program, Option<u32>)>,
+    /// Programs that something which still runs started, or may have, each with what it waits for.
+    /// They are told once that is over.
+    pub held: Vec<(Program, Waits)>,
 }
 
 /// A program that was told that its command ended.
@@ -73,7 +98,7 @@ struct Found {
     /// What else was left, each with the untied program that started it and still runs.
     started: BTreeMap<u32, u32>,
     daemons: BTreeSet<u32>,
-    held: BTreeMap<u32, Option<u32>>,
+    held: BTreeMap<u32, Waits>,
 }
 
 /// What the kernel session of a process says about it.
@@ -105,17 +130,35 @@ pub(super) fn is_daemon(table: &Table, provider: u32, pid: u32) -> bool {
     table.get(&pid).is_none_or(elsewhere) && !reaches(table, provider, pid)
 }
 
+/// What a program of the kernel session `session` waits for, which cannot be told yet: `child`, or
+/// any child when no look saw one. When it would be told if each that `may_be` the provider were
+/// it, only not knowing the provider holds it.
+fn waits(
+    table: &Table,
+    may_be: &BTreeSet<u32>,
+    commands: &Commands,
+    session: Option<u32>,
+    child: Option<u32>,
+) -> Waits {
+    match commands.whose(table, may_be, session) {
+        Whose::Finished(_) | Whose::Alone => Waits::Provider(child),
+        Whose::Running(_) | Whose::Unknown => child.map_or(Waits::Unseen, Waits::Starter),
+    }
+}
+
 /// What finished commands of `root` left, the daemons they started, and what something that still
 /// runs under it may have started. One that names no run, because it was started without the
 /// conversation's variables or because nobody can read it, is theirs when a look noted its kernel
 /// session. One nobody can read is theirs too when an earlier look `seen` it, or when it shares its
 /// kernel session with one of them, and then it is sorted as that one is. The
 /// kernel session of the provider itself says nothing: the session host and the providers of its
-/// other sessions share it.
+/// other sessions share it. `provider` is what the provider is, and `may_be` that with what nobody
+/// could tell from it.
 fn leftovers(
     table: &Table,
     root: &Root,
     provider: &BTreeSet<u32>,
+    may_be: &BTreeSet<u32>,
     seen: &BTreeMap<u32, String>,
     commands: &Commands,
     own: u32,
@@ -152,13 +195,15 @@ fn leftovers(
                     found.left.insert(*pid, Why::Alone);
                     left.extend(process.session);
                 }
-                Whose::Running(child) => {
-                    found.held.insert(*pid, Some(child));
-                    held.extend(process.session.map(|id| (id, Some(child))));
-                }
-                Whose::Unknown => {
-                    found.held.insert(*pid, None);
-                    held.extend(process.session.map(|id| (id, None)));
+                whose @ (Whose::Running(_) | Whose::Unknown) => {
+                    let child = if let Whose::Running(child) = whose {
+                        Some(child)
+                    } else {
+                        None
+                    };
+                    let waits = waits(table, may_be, commands, process.session, child);
+                    found.held.insert(*pid, waits);
+                    held.extend(process.session.map(|id| (id, waits)));
                 }
             },
             Led::Command => {}
@@ -177,8 +222,8 @@ fn leftovers(
         }
         if session.is_some_and(|id| left.contains(&id)) {
             found.left.insert(pid, Why::Shared);
-        } else if let Some(child) = session.and_then(|id| held.get(&id)) {
-            found.held.insert(pid, *child);
+        } else if let Some(waits) = session.and_then(|id| held.get(&id)) {
+            found.held.insert(pid, *waits);
         }
     }
     let untied = found.left.keys().chain(&found.daemons);
@@ -198,14 +243,14 @@ impl super::Family {
     /// those children run. It reads the environments of what runs under the provider and of
     /// nothing else, which tell what Lervo runs behind the session. It tells and finds nothing,
     /// so what the session's end ends stays the same. A blocking call.
-    pub fn during_command(root: &Root, earlier: Option<Self>) -> Self {
+    pub fn during_command(root: &Root, earlier: Option<Self>, inputs: &Inputs) -> Self {
         let mut family = Self::of(root, earlier);
         if let Some(mut table) = super::table::processes() {
-            family.find_provider(&table);
+            family.find_provider(&table, inputs.for_a_look());
             let under = |pid: &u32| child(&table, &family.provider_is, *pid).is_some();
             let under = table.keys().copied().filter(under).collect();
             super::table::read_environments(&mut table, &under);
-            family.commands.note(&table, &family.provider_is);
+            family.note(&table);
         }
         family
     }
@@ -215,13 +260,17 @@ impl super::Family {
     /// session still ends it. Answers what is new, and whether some of those told still run and were not
     /// reported, so another look is due, or `None` when the processes could not be looked at. A
     /// blocking call.
-    pub fn after_command(root: &Root, earlier: Option<Self>) -> (Self, Option<(Left, bool)>) {
+    pub fn after_command(
+        root: &Root,
+        earlier: Option<Self>,
+        inputs: &Inputs,
+    ) -> (Self, Option<(Left, bool)>) {
         let mut family = Self::of(root, earlier);
         let Some(table) = super::table() else {
             // What was known stays known.
             return (family, None);
         };
-        family.find_provider(&table);
+        family.find_provider(&table, inputs.for_a_look());
         let (left, tell) = family.sort_left(&table, Instant::now(), std::process::id());
         super::signal(&tell, nix::sys::signal::Signal::SIGHUP);
         let again = !family.told.is_empty();
@@ -230,13 +279,29 @@ impl super::Family {
 }
 
 impl super::Family {
-    /// Finds which processes in `table` the provider is.
-    fn find_provider(&mut self, table: &Table) {
-        let first = self.provider.pid;
-        let found = self
-            .looked_for
-            .processes(table, first, super::provider::inputs);
+    /// Finds which processes in `table` the provider is, and which it may be. `inputs` tells what
+    /// the given processes read.
+    pub(super) fn find_provider(
+        &mut self,
+        table: &Table,
+        inputs: impl Fn(&[u32]) -> BTreeMap<u32, String>,
+    ) {
+        let found = self.looked_for.processes(table, self.provider.pid, inputs);
+        self.provider_may_be = found.is.union(&found.unsure).copied().collect();
         self.provider_is = found.is;
+    }
+
+    /// Notes which child of the provider each kernel session in `table` came from. What nobody
+    /// could tell from the provider counts once as its child and once as the provider, so a later
+    /// look that can tell finds the note that holds. The environments of what runs under the
+    /// provider must have been read: what Lervo runs behind the session is not the provider.
+    pub(super) fn note(&mut self, table: &Table) {
+        let spared = background(table, &self.provider_is);
+        self.provider_may_be.retain(|pid| !spared.contains(pid));
+        self.commands.note(table, &self.provider_is);
+        if self.provider_may_be != self.provider_is {
+            self.commands.note(table, &self.provider_may_be);
+        }
     }
 
     /// Sorts what is left in `table`: what to report, and whom to tell.
@@ -249,11 +314,12 @@ impl super::Family {
         self.seen.retain(runs);
         self.members = self.seen.keys().copied().collect();
         self.members.insert(root.pid);
-        self.commands.note(table, &self.provider_is);
+        self.note(table);
         let sorted = leftovers(
             table,
             &root,
             &self.provider_is,
+            &self.provider_may_be,
             &self.seen,
             &self.commands,
             own,
@@ -275,7 +341,7 @@ impl super::Family {
             still
         });
         // The end of the session still knows one that only its kernel session gave away.
-        let held = sorted.held.iter().filter(|(_, child)| child.is_some());
+        let held = sorted.held.iter().filter(|(_, waits)| waits.on().is_some());
         let held = held.map(|(pid, _)| pid);
         for pid in sorted.left.keys().chain(sorted.started.keys()).chain(held) {
             self.members.insert(*pid);
@@ -312,11 +378,11 @@ impl super::Family {
         // Whether a starter that was just told stays is not known yet.
         let started = sorted.started.into_iter();
         let started = started.filter(|(_, first)| !self.told.contains_key(first));
-        let started = started.map(|(pid, first)| (pid, Some(first)));
-        for (pid, child) in sorted.held.into_iter().chain(started) {
+        let started = started.map(|(pid, first)| (pid, Waits::Starter(first)));
+        for (pid, waits) in sorted.held.into_iter().chain(started) {
             let started = table[&pid].started.clone();
             if self.held.insert(pid, started).is_none() {
-                found.held.push((named(pid), child));
+                found.held.push((named(pid), waits));
             }
         }
         (found, tell)

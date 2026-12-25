@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-23
 Amends: [ADR-0893](0893-spend-a-convergence-turn-only-on-stages-that-run.md) (a waiting repository is given way to after each stage), [ADR-0752](0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md) (every stage needs a call left), [ADR-0485](../../semantics/0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md) (the holder stops between any two stages for another repository)
+Amended by: [ADR-0978](0978-let-convergence-finish-one-batch-in-a-turn.md) (a turn may make three convergence calls)
 Related: [ADR-0574](../../../distribution/0574-admit-upgrades-ahead-of-background-knowledge-cycles.md), [ADR-0871](../../repository/canonicalization/scope/0871-let-normalization-debt-reach-its-own-stages-without-canonical-assessment.md), [convergence budgets](../../../../specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/budgets.md), `pli_1d310a0f`
 
 ## Context

@@ -246,6 +246,23 @@ function textSelection(
 }
 
 /**
+ * Whether a read or action of `trigger` selects `stored`: awake, in scope, and not yet given in
+ * its current version. It needs neither the entry's anchors nor its check against canon, so a
+ * reader can find what a call selects first and read only that much state (ADR-0726).
+ */
+export function agentMemorySelectedBy(
+  stored: Pick<DeliverableAgentMemory, "itemId" | "contentHash" | "entry">,
+  trigger: KnowledgeDeliveryTrigger,
+  delivered: Readonly<Record<string, string>>,
+): boolean {
+  return (
+    !dormant(stored.entry) &&
+    delivered[stored.itemId] !== stored.contentHash &&
+    scopeMatches(stored.entry, trigger)
+  );
+}
+
+/**
  * Before a read or action: the text of entries whose scope matches, once per session. What a review
  * sent back on these files comes first, since the room is short and that is what repeats (ADR-0885).
  */
@@ -256,11 +273,8 @@ export function selectAgentMemoryForAction(input: {
   delivered: Readonly<Record<string, string>>;
   characterLimit: number;
 }): AgentMemorySelection {
-  const chosen = input.entries.filter(
-    (stored) =>
-      !dormant(stored.entry) &&
-      input.delivered[stored.itemId] !== stored.contentHash &&
-      scopeMatches(stored.entry, input.trigger),
+  const chosen = input.entries.filter((stored) =>
+    agentMemorySelectedBy(stored, input.trigger, input.delivered),
   );
   return textSelection(judgedFirst(chosen), input.states, input.characterLimit, input.delivered);
 }

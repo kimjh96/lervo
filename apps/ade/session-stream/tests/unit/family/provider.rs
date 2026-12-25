@@ -2,6 +2,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::table::{Table, parse as table};
+#[cfg(unix)]
+use super::{Command, Instant, told_until};
 use super::{Found, Provider, parse};
 
 /// 20 runs 21, which runs 22, and each reads what the session host writes. 23 is a tool server
@@ -57,4 +59,55 @@ fn reads_the_inputs_of_several_processes() {
     let inputs = parse("p7\nf0\ntPIPE\nd0x1\nn->0x2\np8\nf0\ntCHR\nn/dev/null\n");
     assert_eq!(inputs[&7], "tPIPE d0x1 n->0x2 ");
     assert_eq!(inputs[&8], "tCHR n/dev/null ");
+}
+
+/// A shell that runs `script`.
+#[cfg(unix)]
+fn shell(script: &str) -> Command {
+    let mut shell = Command::new("/bin/sh");
+    shell.args(["-c", script]);
+    shell
+}
+
+#[cfg(unix)]
+#[test]
+fn hears_a_program_out_that_failed_before_its_time() {
+    let until = Instant::now() + std::time::Duration::from_secs(30);
+    let told = told_until(&mut shell("echo p7; sleep 0.2; echo f0; exit 1"), until);
+    assert_eq!(told.unwrap(), "p7\nf0\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn is_told_nothing_by_a_program_that_does_not_end_in_time() {
+    let started = Instant::now();
+    let until = started + std::time::Duration::from_millis(300);
+    assert_eq!(
+        told_until(&mut shell("echo p7; exec sleep 60"), until),
+        None
+    );
+    assert!(Instant::now() >= until);
+    assert!(started.elapsed() < std::time::Duration::from_secs(30));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn is_unsure_of_every_child_when_lsof_does_not_answer_the_look_in_time() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = tempfile::tempdir().unwrap();
+    let lsof = directory.path().join("lsof");
+    std::fs::write(&lsof, "#!/bin/sh\nexec sleep 60\n").unwrap();
+    std::fs::set_permissions(&lsof, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let inputs = super::Inputs::told_by(lsof);
+    let started = Instant::now();
+    let look = inputs.for_a_look();
+    let found = Provider::default().processes(&wrapped(), 20, &look);
+    assert_eq!(found.is, BTreeSet::from([20]));
+    assert_eq!(found.unsure, BTreeSet::from([21]));
+    // What it asks next in the same look has no time of its own.
+    assert!(started.elapsed() >= super::LONGEST_ASKING);
+    let asked_again = Instant::now();
+    assert!(look(&[20]).is_empty());
+    assert!(asked_again.elapsed() < super::LONGEST_ASKING);
 }

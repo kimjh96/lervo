@@ -233,9 +233,13 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(run.err()).toContain(
       "Lervo could not check documents for this commit (deadline_exceeded)",
     );
+    // With no claim to say whether the commit has run, HEAD read past the bound is not its start.
     expect(
-      (await readDocumentFreshnessUncheckedChanges(root)).map((item) => item.reasonCode),
-    ).toEqual(["deadline_exceeded"]);
+      (await readDocumentFreshnessUncheckedChanges(root)).map(({ reasonCode, baseRevision }) => ({
+        reasonCode,
+        baseRevision,
+      })),
+    ).toEqual([{ reasonCode: "deadline_exceeded", baseRevision: undefined }]);
     let listed = false;
     const notice = await freshnessNoticeAtCommit({
       workingDirectory: root,

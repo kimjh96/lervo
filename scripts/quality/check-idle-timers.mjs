@@ -2,12 +2,11 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { IDLE_TIMER_ALLOWLIST } from "./lib/idle-timer-allowlist.mjs";
 import { inspectIdleTimers } from "./lib/idle-timers.mjs";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const allowlist = JSON.parse(
-  await readFile(resolve(repositoryRoot, "scripts/quality/idle-timer-allowlist.json"), "utf8"),
-);
+const allowlist = JSON.parse(await readFile(resolve(repositoryRoot, IDLE_TIMER_ALLOWLIST), "utf8"));
 const result = await inspectIdleTimers({ repositoryRoot, allowlist });
 if (result.issues.length > 0) {
   process.stderr.write(
