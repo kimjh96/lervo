@@ -1,4 +1,4 @@
-// Whether a process of this host still works on a provider session, whoever started it (ADR-0821).
+// Whether a process of this host still works on a provider session, whoever started it (ADR-0963).
 import { readHostProcessTable, type ReadProcessTable } from "./host-process-observation.js";
 
 /**
