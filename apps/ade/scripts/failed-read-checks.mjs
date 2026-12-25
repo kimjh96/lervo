@@ -1,0 +1,41 @@
+// The checks of a room's failed reads, which `check-main-area.mjs` runs: a read that fails says so
+// with its code where it failed, whoever spoke first or last in the room. Both failures were compared
+// with the room's timeline, which starts and ends at other items than the lead's window the reads
+// ask from, so a failed "Jump to latest" said nothing in a team's room (pli_49250145).
+/* global document -- handed to the page */
+import assert from "node:assert/strict";
+
+import { settle } from "./page-settle.mjs";
+
+/** The code the room's reads are refused with (`harness/main-area/team-room.ts`). */
+const CODE = "request_timeout";
+
+/** The failures shown, as a reader gets them. */
+const alerts = (page) => page.locator('[role="alert"]:visible').allTextContents();
+
+/** Each check by its name; `open` shows a conversation at rest, whose place the room takes. */
+export const failedReadChecks = (theme, open) => [
+  [
+    `a room says why its earlier page and its jump to the latest failed, in ${theme}`,
+    async (page) => {
+      await open(page);
+      await page.evaluate(() => globalThis.__mainArea.showTeamRoom());
+      await settle(page);
+      await page.getByRole("button", { name: "Jump to latest" }).click();
+      await settle(page);
+      const latest = `Lervo could not show the latest messages (${CODE}).`;
+      assert.deepEqual(
+        (await alerts(page)).filter((text) => text === latest),
+        [latest],
+        `${theme}: the failed jump says nothing`,
+      );
+      await page.evaluate(() => {
+        document.querySelector('[role="log"]').scrollTop = 0;
+      });
+      await settle(page);
+      const start = await page.locator('[role="log"] [role="alert"]').allTextContents();
+      assert.equal(start.length, 1, `${theme}: the failed earlier page says nothing`);
+      assert.ok(start[0].includes(`(${CODE})`), `${theme}: the earlier page says ${start[0]}`);
+    },
+  ],
+];
