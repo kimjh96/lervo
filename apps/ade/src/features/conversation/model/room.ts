@@ -33,7 +33,8 @@ export interface RoomView {
  */
 const SAME_TURN_MS = 120_000;
 
-function spokenByAgent(item: ConversationItem): boolean {
+/** Whether an item is what a session's own agent said or did. */
+export function spokenByAgent(item: ConversationItem): boolean {
   return item.kind === "agent_message" || item.kind === "tool_activity" || item.kind === "question";
 }
 

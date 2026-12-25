@@ -42,6 +42,7 @@ import type { ViewMove } from "../../src/ports/view-moves";
 
 import { loadEarlier, showAgentsWork, standsAtLiveEnd } from "./agents-work";
 import { jumpToLatest, showTeamRoom } from "./team-room";
+import { leadAnswers, QUEUED_SINCE, showWaitingReply } from "./waiting-reply";
 
 /** The words the harness shows; a harness has no catalog of its own. */
 const TITLE = "Fix the flaky test";
@@ -197,6 +198,7 @@ function Workspace(props: { working: boolean }) {
             onLoadLater={nothing}
             onLiveEnd={standsAtLiveEnd}
             onJumpToLatest={jumpToLatest}
+            queuedSince={QUEUED_SINCE}
             dock={() => (
               <>
                 {props.working ? (
@@ -318,5 +320,15 @@ function grow(at: number): void {
 /** The moves recorded since the last call. */
 const takeMoves = (): ViewMove[] => moves.splice(0);
 
-const page = { show, showAgentsWork, showTeamRoom, deliver, arrive, grow, takeMoves };
+const page = {
+  show,
+  showAgentsWork,
+  showTeamRoom,
+  showWaitingReply,
+  leadAnswers,
+  deliver,
+  arrive,
+  grow,
+  takeMoves,
+};
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;

@@ -218,12 +218,9 @@ export function Conversation(props: {
     onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
-  // A reply sent while the agent worked says it waits until the agent's next item arrives.
+  // A reply sent while the agent worked says it waits until that agent's next item arrives.
   const queuedSince = props.queuedSince ?? null;
-  const queued = useMemo(
-    () => queuedReplies(window.items, queuedSince),
-    [window.items, queuedSince],
-  );
+  const queued = useMemo(() => queuedReplies(room, queuedSince), [room, queuedSince]);
   const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
