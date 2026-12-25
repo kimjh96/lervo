@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bacb238d0938d1d35878ee27"
+"package": "@lervo/cli"
+"impact": "minor"
+"summary": "Each turn is now judged against the agent's own instructions beside your rules, and the daily report counts how often each agent broke them."

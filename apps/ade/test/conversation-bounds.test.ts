@@ -8,6 +8,7 @@ import { RecentWindows, windowBytes } from "../src/features/conversation/model/r
 import { StandInConversation } from "../src/features/conversation/model/stand-in-conversation";
 import { useConversationStore } from "../src/features/conversation/model/store";
 import {
+  applyDelta,
   type ConversationWindow,
   MAX_WINDOW_ITEMS,
 } from "../src/features/conversation/model/window";
@@ -65,6 +66,12 @@ describe("recently closed conversations", () => {
     expect(recent.get("ses_3")).toBeDefined();
     recent.remember("ses_4", windowOf("w".repeat(1000)));
     expect(recent.get("ses_4")).toBeUndefined();
+  });
+
+  it("keep the text a reply had grown to when they closed", () => {
+    const recent = new RecentWindows(10_000);
+    recent.remember("ses_1", applyDelta(windowOf("Hel"), "i1", "lo"));
+    expect(recent.get("ses_1")?.items[0]).toMatchObject({ text: "Hello" });
   });
 });
 

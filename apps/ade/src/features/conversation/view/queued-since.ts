@@ -21,10 +21,11 @@ const QUEUED_SKEW_MS = 1_000;
 export function useQueuedSince(conversation: object, leadSessionId: string | null) {
   const [queued, setQueued] = useState({ conversation, since: NOTHING_QUEUED });
   const kept = queued.conversation === conversation ? queued.since : NOTHING_QUEUED;
-  const members = useRoomStore((store) => store.members);
+  // The sessions' names alone: a lane is a new value for each piece of text that grows in it.
+  const members = useRoomStore(useShallow((store) => Object.keys(store.members)));
   const running = useWorkspaceStore(
     useShallow((store) =>
-      [...new Set([LEAD_LANE, ...Object.keys(members), ...kept.keys()])].filter((lane) => {
+      [...new Set([LEAD_LANE, ...members, ...kept.keys()])].filter((lane) => {
         const sessionId = lane === LEAD_LANE ? leadSessionId : lane;
         return sessionId !== null && runsTurn(store.statuses[sessionId]);
       }),

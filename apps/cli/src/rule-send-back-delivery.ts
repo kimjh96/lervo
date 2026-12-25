@@ -18,11 +18,12 @@ import {
 
 import {
   OWNER_RULE_MAY_HAVE_ENDED,
-  ownerRulesReadWithin,
   ownerRuleStandings,
+  standingReadsWithin,
   type OwnerRuleStanding,
 } from "./ended-owner-rules.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { brokenCount, sentenceStart, subjectName } from "./turn-subject-words.js";
 
 /** How long delivery may take of the tool hook's budget; it runs beside the knowledge delivery. */
 export const SEND_BACK_DELIVERY_BUDGET_MS = 500;
@@ -46,9 +47,9 @@ export function sendBackDenial(
 ): string {
   const items = sendBacks.map(
     (item) =>
-      `Owner rule ${item.ruleId}: "${item.rule}"${standing(item.ruleId) === "unknown" ? ` ${OWNER_RULE_MAY_HAVE_ENDED}` : ""} Your words: "${item.quote}".`,
+      `${sentenceStart(subjectName(item.ruleId))}: "${item.rule}"${standing(item.ruleId) === "unknown" ? ` ${OWNER_RULE_MAY_HAVE_ENDED}` : ""} Your words: "${item.quote}".`,
   );
-  return `Lervo (ADR-0854) denied this one call: words you already wrote break ${sendBacks.length === 1 ? "an owner rule" : `${sendBacks.length} owner rules`}. ${items.join(" ")} Those words are already shown and stay as they are. Keep these rules from here on. Then make this call as you meant to; it is not denied again for the same words.`;
+  return `Lervo (ADR-0854) denied this one call: words you already wrote break ${brokenCount(sendBacks.map((item) => item.ruleId))}. ${items.join(" ")} Those words are already shown and stay as they are. Keep these rules from here on. Then make this call as you meant to; it is not denied again for the same words.`;
 }
 
 async function deliver(
@@ -61,7 +62,7 @@ async function deliver(
   if (ruleIds.length === 0) return null;
   const [stats, standing] = await Promise.all([
     lstat(input.transcriptPath).catch(() => null),
-    ownerRuleStandings(input.evidenceRoot, ruleIds, ownerRulesReadWithin(RULE_STANDING_WAIT_MS)),
+    ownerRuleStandings(input.evidenceRoot, ruleIds, standingReadsWithin(RULE_STANDING_WAIT_MS)),
   ]);
   if (!stats?.isFile() || !waiting()) return null;
   const taken = await updateSendBackRecord(

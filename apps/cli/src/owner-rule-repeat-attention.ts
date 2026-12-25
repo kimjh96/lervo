@@ -2,10 +2,7 @@
 // breaks one rule again. At the second turn in a day, the agent's every prompt carries the
 // violations with their quotes. At the third, the owner's attention report names the repeat.
 import type { OwnerRuleRepeatedAttentionItemV1 } from "@lervo/application-contract";
-import {
-  OWNER_RULE_JUDGMENT_ERROR_TEXT,
-  TURN_PROMISE_REQUIREMENT_ID,
-} from "@lervo/repository-knowledge";
+import { OWNER_RULE_JUDGMENT_ERROR_TEXT, turnSubjectSource } from "@lervo/repository-knowledge";
 import {
   ownerRuleRepeats,
   readTurnJudgmentRecord,
@@ -16,19 +13,15 @@ import {
 import {
   OWNER_RULE_MAY_HAVE_ENDED,
   ownerRuleStandings,
-  type OwnerRulesRead,
+  type StandingReads,
 } from "./ended-owner-rules.js";
 import type { TerminalWorkSession } from "./terminal-work-context.js";
 import { judgedTurnPlace } from "./turn-judgment-quote.js";
+import { subjectBroken, subjectName, subjectReadCommand } from "./turn-subject-words.js";
 
 /** How many quotes a prompt line carries for one rule, newest first, and how long each is. */
 const PROMPT_QUOTES = 3;
 const PROMPT_QUOTE_CHARACTERS = 160;
-
-const what = (ruleId: string) =>
-  ruleId === TURN_PROMISE_REQUIREMENT_ID
-    ? "ended a turn promising work no open work record covered"
-    : `broke owner rule ${ruleId}`;
 
 /**
  * Who holds the project's owner rules, as the report read it: only the store's rules are recorded
@@ -54,7 +47,8 @@ export function ownerRuleRepeatedItems(
     .filter((repeat) => repeat.step === 3)
     .map((repeat) => {
       const newest = repeat.turns.at(-1)!;
-      const raise = repeat.ruleId === TURN_PROMISE_REQUIREMENT_ID ? "" : raiseText(authority);
+      const raise =
+        turnSubjectSource(repeat.ruleId).source === "owner_rule" ? raiseText(authority) : "";
       return {
         schemaVersion: 1,
         kind: "owner_rule_repeated",
@@ -69,7 +63,7 @@ export function ownerRuleRepeatedItems(
         firstAt: repeat.turns[0]!.at,
         newestAt: newest.at,
         newestQuote: newest.quote,
-        instruction: `${repeat.agentId} ${what(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments and their independent checks confirmed; the newest, at ${newest.at} (${judgedTurnPlace(newest.session)}): "${newest.quote}". ${OWNER_RULE_JUDGMENT_ERROR_TEXT}${raise} Nothing waits on you; see \`lervo knowledge rules violations --agent ${repeat.agentId}\`.`,
+        instruction: `${repeat.agentId} ${subjectBroken(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments and their independent checks confirmed; the newest, at ${newest.at} (${judgedTurnPlace(newest.session)}): "${newest.quote}". ${OWNER_RULE_JUDGMENT_ERROR_TEXT}${raise} Nothing waits on you; see \`lervo knowledge rules violations --agent ${repeat.agentId}\`.`,
       };
     });
 }
@@ -79,7 +73,7 @@ export function ownerRuleRepeatedStep(item: OwnerRuleRepeatedAttentionItemV1) {
   return {
     actor: "owner",
     waitingSince: null,
-    recommendation: `None asked: ${item.agentId} keeps breaking ${item.ruleId}; read the quotes, and restate or change the rule if it is unclear`,
+    recommendation: `None asked: ${item.agentId} keeps breaking ${subjectName(item.ruleId)}; read the quotes, and restate or change it if it is unclear`,
     inspectCommand: `lervo knowledge rules violations --agent ${item.agentId}`,
   };
 }
@@ -96,11 +90,12 @@ export function ownerRuleRepeatPromptLine(repeat: OwnerRuleRepeat): string {
     .reverse()
     .map((turn) => `${turn.at} (${judgedTurnPlace(turn.session)}) "${clipped(turn.quote)}"`)
     .join("; ");
+  const command = subjectReadCommand(repeat.ruleId);
   const read =
-    repeat.ruleId === TURN_PROMISE_REQUIREMENT_ID
+    command === null
       ? "Give each promise a record with `lervo work assign`."
-      : `Read it with \`lervo knowledge rules show ${repeat.ruleId}\`.`;
-  return `Lervo (ADR-0744): you ${what(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments confirmed: ${quotes}. ${OWNER_RULE_JUDGMENT_ERROR_TEXT} Keep it in this turn. ${read}`;
+      : `Read it with \`${command}\`.`;
+  return `Lervo (ADR-0744): you ${subjectBroken(repeat.ruleId)} in ${repeat.count} turns of the last day, as turn judgments confirmed: ${quotes}. ${OWNER_RULE_JUDGMENT_ERROR_TEXT} Keep it in this turn. ${read}`;
 }
 
 /** What a prompt says when the turn judgments could not be read, so no repeat goes unsaid silently. */
@@ -116,7 +111,7 @@ export async function ownerRuleRepeatPromptLines(
   root: string,
   workSession: TerminalWorkSession | undefined,
   now: Date,
-  readRules?: OwnerRulesRead,
+  reads?: StandingReads,
 ): Promise<string[]> {
   const agent = await workSession?.agent;
   if (agent === null || agent === undefined) return [];
@@ -128,7 +123,7 @@ export async function ownerRuleRepeatPromptLines(
   const standing = await ownerRuleStandings(
     root,
     repeats.map((repeat) => repeat.ruleId),
-    readRules,
+    reads,
   );
   return repeats.flatMap((repeat) => {
     const line = ownerRuleRepeatPromptLine(repeat);

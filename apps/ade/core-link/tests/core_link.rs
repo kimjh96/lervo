@@ -4,10 +4,12 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
+mod held_answer;
 mod programs;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use held_answer::while_slow_waits;
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
     CommandOutgrew, ConversationMode, Core, CoreCall, CoreReport, Decoded, DeliveredTurn,
@@ -633,11 +635,12 @@ async fn names_a_session_its_start_launched_before_any_workspace_list() {
 fn installed(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let directory =
         std::env::temp_dir().join(format!("lervo-core-link-{name}-{}", std::process::id()));
+    // An earlier run's process may have had the same ID.
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let program = directory.join("lervo");
     install_stand_in(&program);
     let starts = directory.join("starts");
-    let _ = std::fs::remove_file(&starts);
     (program, starts)
 }
 
@@ -1150,7 +1153,7 @@ async fn completes_each_swap_while_turns_overlap_without_pause() {
 async fn keeps_a_turn_that_opens_while_a_swap_happens_on_its_process() {
     // Orin's review of #773: a decoder between turns asked its process to start one, a swap made
     // another process current meanwhile, and the old one ended before the answer's turn held it.
-    let (core, program, _starts, trace) = traced("swap-mid-request");
+    let (core, program, starts, trace) = traced("swap-mid-request");
     let launch = core
         .command("workspace.start", arguments("go"))
         .await
@@ -1160,11 +1163,10 @@ async fn keeps_a_turn_that_opens_while_a_swap_happens_on_its_process() {
     let mut decoder = core.decoder(&launch);
     decoder.send("hi").await;
     decoder.output(b"finish\n").await;
-    let swap = async {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let swap = while_slow_waits(&starts, async {
         upgrade(&program);
         assert!(!core.follow_install().await, "the installed CLI started");
-    };
+    });
     let ((_, decoded), ()) = tokio::join!(decoder.send("slow"), swap);
     assert!(
         decoded
@@ -1388,11 +1390,10 @@ async fn keeps_a_decoders_process_when_a_base_command_answers_during_the_swap() 
     decoder.output(b"finish\n").await;
     std::fs::rename(&next, &program).unwrap();
     let check = checking(&core, &starts).await;
-    let swap = async {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let swap = while_slow_waits(&starts, async {
         std::fs::write(&gate, "").unwrap();
         assert!(!check.await.unwrap(), "the new process answered");
-    };
+    });
     let list = core.command("workspace.list", none());
     let ((_, decoded), listed, ()) = tokio::join!(decoder.send("slow"), list, swap);
     assert!(listed.is_ok());

@@ -8,7 +8,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { turnJudgmentScope } from "@lervo/repository-knowledge-runtime";
 
-import { languageRules } from "../src/turn-judgment-hold.js";
+import { neverHeld } from "../src/turn-judgment-hold.js";
 import {
   countedOnlyRuleIds,
   rulesSelectedBy,
@@ -283,9 +283,9 @@ describe("the rules whose breaks are counted only (ADR-0770)", () => {
         enforcement: async () => null,
       },
     );
-    const countedOnly = languageRules(chosen!.byId);
+    const countedOnly = neverHeld(chosen!.byId);
     const at = { turn: { key: "t", part: "turn" as const }, path: null };
-    expect(countedOnly({ ruleId: "rule_c57d" }, at)).toBe(true);
-    expect(countedOnly({ ruleId: "rule_f6e5" }, at)).toBe(false);
+    expect(countedOnly({ ruleId: "rule_c57d", kind: "message" }, at)).toBe(true);
+    expect(countedOnly({ ruleId: "rule_f6e5", kind: "message" }, at)).toBe(false);
   });
 });
