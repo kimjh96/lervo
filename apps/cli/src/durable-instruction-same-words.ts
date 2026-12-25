@@ -1,5 +1,5 @@
 // Intake's look for a rule from the same owner message that already states the submitted one
-// (ADR-0975). The background reads the same message, so either can store the rule first, and a look
+// (ADR-0977). The background reads the same message, so either can store the rule first, and a look
 // just before the rule is stored judges what came since the last one.
 import {
   clearHeldOwnerRule,

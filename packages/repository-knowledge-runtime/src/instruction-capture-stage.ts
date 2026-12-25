@@ -166,7 +166,7 @@ type SettledOutcome = Exclude<
   { deferred: string }
 >;
 
-/** A turn whose rule another one from the same words states is covered by it (ADR-0975). */
+/** A turn whose rule another one from the same words states is covered by it (ADR-0977). */
 function outcomeName(outcome: SettledOutcome): string {
   return typeof outcome === "object" ? "covered" : outcome;
 }

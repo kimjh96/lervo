@@ -64,7 +64,7 @@ export interface DurableInstructionIntakeResult {
   enforcement: IntakeEnforcementReport | null;
 }
 
-/** ADR-0975: nothing was stored, because the named rule from the same words already states this one. */
+/** ADR-0977: nothing was stored, because the named rule from the same words already states this one. */
 export const ALREADY_STATED_FROM_SAME_WORDS = "already_stated_from_same_words";
 
 export const EMPTY_INTAKE_RESULT = {

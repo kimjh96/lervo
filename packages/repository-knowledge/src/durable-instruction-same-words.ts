@@ -1,4 +1,4 @@
-// The provider contract of the same-words check (ADR-0975). One owner message can reach Lervo twice:
+// The provider contract of the same-words check (ADR-0977). One owner message can reach Lervo twice:
 // an agent submits the rule it states, and the background reads the message again. The two write the
 // rule in different words, so the rule ID cannot tell they are one rule. One no-capability session
 // judges a proposed rule against the rules already stored from the same words. One message can also

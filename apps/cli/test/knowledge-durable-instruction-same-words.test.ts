@@ -1,4 +1,4 @@
-// ADR-0975: intake sees the rules already stored from the message it quotes, on both routes.
+// ADR-0977: intake sees the rules already stored from the message it quotes, on both routes.
 import {
   listQueuedInstructionCaptures,
   readHeldCaptures,
@@ -58,7 +58,7 @@ const again = (
 describe.each([
   ["files", committedRepository],
   ["the knowledge store", storeRepository],
-])("intake of a rule the same message already gave, in %s (ADR-0975)", (_, repository) => {
+])("intake of a rule the same message already gave, in %s (ADR-0977)", (_, repository) => {
   correctionScene();
 
   it("stores nothing and names the rule that states it", async () => {
@@ -136,7 +136,7 @@ describe.each([
   });
 });
 
-describe("intake of a rule that also ends another one (ADR-0975)", () => {
+describe("intake of a rule that also ends another one (ADR-0977)", () => {
   correctionScene();
 
   it("is stored, and the conflict check ends the rule from the same message that states it", async () => {

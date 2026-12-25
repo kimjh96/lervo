@@ -69,7 +69,7 @@ type CaptureOutcome =
   | "later_words"
   /** ADR-0809: a restatement or a cited rule that settled without being stored, and why. */
   | RestatementHoldReason
-  /** ADR-0975: covered by this rule, already stored from the same words. */
+  /** ADR-0977: covered by this rule, already stored from the same words. */
   | { statedBy: string }
   | { deferred: string };
 

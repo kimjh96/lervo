@@ -1,4 +1,4 @@
-// ADR-0975: one owner message can reach Lervo twice, once through an agent that submits the rule it
+// ADR-0977: one owner message can reach Lervo twice, once through an agent that submits the rule it
 // states and once through the background reading of the message. Both write the rule in their own
 // words, so its ID differs and it would be stored twice. Before a rule is stored, it is judged
 // against the rules already stored from the same messages, and one of them that states all of it

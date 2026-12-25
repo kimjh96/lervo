@@ -1,5 +1,5 @@
 // Stores a captured statement its cross-check agreed with. Two checks come first: whether a rule
-// from the same words already states it (ADR-0975), and whether it reverses or repeats a rule it
+// from the same words already states it (ADR-0977), and whether it reverses or repeats a rule it
 // holds (ADR-0782). Each asks a model, so another writer can store a rule meanwhile; the first
 // check looks again, for free when nothing came, until nothing was asked since its last look.
 import {
@@ -35,7 +35,7 @@ type CheckedHeld = Extract<CapturedHeldCheck, { status: "checked" }>;
 
 type AgreedOutcome =
   | Awaited<ReturnType<typeof storeCheckedInstruction>>
-  /** ADR-0975: this rule from the same words already states it, so nothing was stored. */
+  /** ADR-0977: this rule from the same words already states it, so nothing was stored. */
   | { statedBy: string }
   | "retry"
   | { deferred: string };

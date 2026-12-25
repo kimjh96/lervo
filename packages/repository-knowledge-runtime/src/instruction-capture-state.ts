@@ -101,7 +101,7 @@ export interface InstructionCaptureState {
   /**
    * `coveredUnknown`: the words state a rule again that took no new time from them (ADR-0938).
    * `statedBy`: the rule from the same words that already stated them, so none was stored
-   * (ADR-0975).
+   * (ADR-0977).
    */
   assessed: Array<{
     captureId: string;

@@ -369,7 +369,7 @@ describe("capture judges a rule the owner's words reverse without naming it (ADR
   });
 });
 
-describe("a rule from the same message that states one which also ends another (ADR-0975)", () => {
+describe("a rule from the same message that states one which also ends another (ADR-0977)", () => {
   /** The store holds the stated rule; `say` records that it came from the captured message. */
   async function scene() {
     const saidAt = new Date(Date.now() - 60_000);

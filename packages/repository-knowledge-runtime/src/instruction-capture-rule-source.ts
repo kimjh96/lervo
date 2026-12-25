@@ -199,7 +199,7 @@ function sameMessage(left: RuleSourceMessage, right: RuleSourceMessage): boolean
     : left.via === right.via && left.saidAt !== null && left.saidAt === right.saidAt;
 }
 
-/** ADR-0975: every rule this Mac keeps a source for that came from one of these messages. */
+/** ADR-0977: every rule this Mac keeps a source for that came from one of these messages. */
 export function ruleSourcesFrom(
   root: string,
   messages: readonly RuleSourceMessage[],

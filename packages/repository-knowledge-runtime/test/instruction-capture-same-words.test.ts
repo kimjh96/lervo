@@ -1,4 +1,4 @@
-// ADR-0975: the background reading of a message sees the rules already stored from that message.
+// ADR-0977: the background reading of a message sees the rules already stored from that message.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -140,7 +140,7 @@ async function scene() {
   };
 }
 
-describe("a rule another rule from the same message already states (ADR-0975)", () => {
+describe("a rule another rule from the same message already states (ADR-0977)", () => {
   it("is not stored beside a rule in force, and the turn names that rule", async () => {
     const f = await scene();
     await f.reads(FIRST);

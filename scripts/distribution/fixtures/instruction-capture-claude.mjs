@@ -2,7 +2,7 @@
 
 // Fixture Claude provider for ADR-0467 owner-turn capture and the checks that follow it: the
 // cross-check (ADR-0561), the held-capture review (ADR-0710), the rule conflict check (ADR-0782),
-// and the same-words check (ADR-0975). It answers the no-capability JSON contract from
+// and the same-words check (ADR-0977). It answers the no-capability JSON contract from
 // `instruction-capture-plan.json` beside this script, keyed by the sha256 digest of the owner turn,
 // so a test decides the semantic classification instead of a model and never relies on words in the
 // turn. It logs only digests and whether context arrived.
@@ -113,7 +113,7 @@ if (request.task === "owner_rule_conflict_check") {
   answer(plan ?? { schemaVersion: 1, sharedScope: false, relation: "unrelated", citations: [] });
   process.exit(0);
 }
-// ADR-0975: `same-words-plan.json` maps a proposed rule's title to its answer, whose `nearest` names
+// ADR-0977: `same-words-plan.json` maps a proposed rule's title to its answer, whose `nearest` names
 // a stored rule by its title; a rule it does not name is stated by none. `{ "quota": true }` and
 // `{ "fail": true }` make every check fail. The log keeps how many rules were compared.
 if (request.task === "owner_rule_same_words_check") {
