@@ -541,8 +541,11 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.coverage == 'full' && (needs.native-runtime.result == 'success' || needs.native-runtime-reuse.outputs.restored == 'true' || needs.plan.outputs.reuseBuild != '') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      superseded: ${{ steps.head.outputs.superseded }}
     env:
       REUSED_RUN: ${{ needs.plan.outputs.reuseBuild }}
+      MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     steps:
       # Tag admission requires this step's exact name in the run it admits (ADR-0572). An exact run
       # reuses only a build that was itself exact.
@@ -554,7 +557,7 @@ jobs:
         if: env.REUSED_RUN != ''
         run: echo "Run ${REUSED_RUN} built and verified this exact tree; see its Release manifest and SBOM job."
       - name: Check out repository
-        if: env.REUSED_RUN == ''
+        if: env.REUSED_RUN == '' || env.MAIN_PUSH == 'true'
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
@@ -566,7 +569,7 @@ jobs:
           REVISION: ${{ needs.plan.outputs.revision }}
         run: node scripts/quality/ci-current-merge.mjs align
       - name: Set up Node
-        if: env.REUSED_RUN == ''
+        if: env.REUSED_RUN == '' || env.MAIN_PUSH == 'true'
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           # Unauthenticated manifest read, not the Actions token (ADR-0718).
@@ -648,52 +651,36 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           overwrite: true
-
-  gate:
-    name: Skip the tests of a superseded main push
-    # ADR-0741, decision 1: a full main push that is no longer main's head skips its test
-    # shards and its distribution checks, but only when the newer head's own change runs at least
-    # the same checks, so a documentation-only push never leaves the code before it untested. No
-    # release waits for main's head: it is tagged at its approved head (ADR-0767, ADR-0788), so a
-    # verdict on an older commit serves only the main guard, which searches superseded commits
-    # itself when the head fails. The gate reads the head with Git, which costs no API request, as
-    # soon as the build is shared; a read that fails runs the tests. Dispatched and scheduled runs
-    # never reach it, and a push that brings a release preparation always runs its tests.
-    needs: [plan, release-artifacts]
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.plan.outputs.coverage == 'full' && needs.release-artifacts.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      superseded: ${{ steps.head.outputs.superseded }}
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Set up Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          # Unauthenticated manifest read, not the Actions token (ADR-0718).
-          token: ""
-          node-version: 22.13.0
-          package-manager-cache: false
-      - name: Read main's head and what its run checks
+      # ADR-0741, decision 1, and ADR-0982: a full main push that is no longer main's head leaves
+      # its test shards and distribution checks out, but only when the newer head's own change runs
+      # at least the same checks and another main run already carries the tests. A
+      # documentation-only push then never leaves the code before it untested, and merges that keep
+      # coming never supersede every run. It decides here, once the build is shared, because a job
+      # of its own waited for another runner. It reads the head with Git and, only for a push that
+      # could skip, the main runs with the API; a read that fails runs the tests. Dispatched and
+      # scheduled runs never decide, and a push that brings a release preparation always tests.
+      - name: Decide whether another main run carries the tests
         id: head
+        if: env.MAIN_PUSH == 'true'
+        # The build has passed, so nothing here may fail it: no output runs the tests.
+        continue-on-error: true
+        timeout-minutes: 3
         env:
+          GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           DISTRIBUTION_REQUIRED: ${{ needs.plan.outputs.distribution }}
         run: node scripts/quality/ci-supersede-gate.mjs
 
   supersede:
     name: Cancel a superseded main push run
-    # The gate decides as soon as the build is shared, so the shards never start. The cancel waits
+    # The build job decides (ADR-0982) as soon as the build is shared, so the shards never start. The cancel waits
     # for lint, which ended 1 to 6 minutes after the build on 2026-12-06, and cancels only when lint
     # passed: a lint or commit convention failure fails the run and names the broken commit. A
     # cancelled main push run is the `superseded` no verdict that the main guard, release
     # preparation, and release admission read (decision 2). Only this job of a push run may write
     # Actions.
-    needs: [gate, quality]
-    if: ${{ !cancelled() && needs.gate.outputs.superseded == 'true' && needs.quality.result == 'success' }}
+    needs: [release-artifacts, quality]
+    if: ${{ !cancelled() && needs.release-artifacts.outputs.superseded == 'true' && needs.quality.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -708,8 +695,8 @@ jobs:
     name: Tests (shard ${{ matrix.shard }}/6)
     # Shards start once the build is shared, without waiting for lint, which takes longer than the
     # build (ADR-0725); a lint failure still fails the run.
-    needs: [plan, release-artifacts, gate]
-    if: ${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.release-artifacts.result == 'success' && needs.gate.outputs.superseded != 'true' }}
+    needs: [plan, release-artifacts]
+    if: ${{ !cancelled() && needs.plan.outputs.coverage == 'full' && needs.release-artifacts.result == 'success' && needs.release-artifacts.outputs.superseded != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -920,8 +907,8 @@ jobs:
 
   distribution:
     name: Distribution smoke checks
-    needs: [plan, quality, release-artifacts, gate]
-    if: ${{ !cancelled() && needs.plan.outputs.distribution == 'true' && needs.quality.result == 'success' && needs.release-artifacts.result == 'success' && needs.gate.outputs.superseded != 'true' }}
+    needs: [plan, quality, release-artifacts]
+    if: ${{ !cancelled() && needs.plan.outputs.distribution == 'true' && needs.quality.result == 'success' && needs.release-artifacts.result == 'success' && needs.release-artifacts.outputs.superseded != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -981,7 +968,7 @@ jobs:
     # It waits for the gate's cancel, so a superseded run never ends before it is cancelled. The
     # cancel may still land while it runs, so the steps up to the superseded mark run always: a
     # cancelled run's steps without a status function are cancelled with it.
-    needs: [plan, quality, release-artifacts, gate, supersede, test, distribution, ade, ade-browser]
+    needs: [plan, quality, release-artifacts, supersede, test, distribution, ade, ade-browser]
     if: ${{ always() }}
     outputs:
       # The base-change caller publishes it as the required check, so a settle step that failed or

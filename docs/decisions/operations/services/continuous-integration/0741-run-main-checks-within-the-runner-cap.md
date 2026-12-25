@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-06
+Amended by: [ADR-0982](0982-keep-one-main-run-testing-while-merges-continue.md) (decision 1: the build job decides, and a push leaves its tests out only while another `main` run carries them)
 Amends: [ADR-0712](0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md) (decisions 1 and 2), [ADR-0725](0725-test-what-a-pull-request-affects-guard-main-and-merge-a-release-only-up-to-date.md) (decision 2)
 Related: [ADR-0565](../0565-record-what-each-ci-test-file-reads-before-reusing-its-result.md), [ADR-0704](0704-check-a-push-on-the-host-first-integrate-on-github-main-and-run-the-full-suite-once-per-tree.md), pli_0acad109
 

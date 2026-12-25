@@ -8,15 +8,26 @@ const pendingIntent = /^\.changes\/[^./][^/]*\.yaml$/u;
 
 /**
  * Whether a full `main` push run skips its tests and distribution checks because `main` moved
- * (ADR-0741, decision 1). It skips only when the newer head's own run checks at least as much: the
+ * (ADR-0741, decision 1; ADR-0982). It skips only when the newer head's own run checks at least as much: the
  * head's first-parent change selects the full suite, and runs the distribution checks when this
  * run needed them. A skipped commit's code is then tested by that head, or by the head that skips
- * it in turn under the same rule, so a documentation-only push never leaves code untested. Any
- * read that fails runs the tests, and a push that may bring a release preparation never skips.
+ * it in turn under the same rule, so a documentation-only push never leaves code untested. It also
+ * skips only while another `main` run carries the tests, so merges that keep coming never leave
+ * `main` without a run that finishes. Any read that fails runs the tests, and a push that may bring
+ * a release preparation never skips.
  *
  * `git(args)` runs Git in a checkout of this run's commit and throws when Git fails.
+ * `testedElsewhere()` resolves to whether another `main` run carries the tests and rejects when
+ * GitHub cannot be read; it is asked last, only when the head allows the skip.
  */
-export function decideSupersede({ repository, revision, commits, distributionRequired, git }) {
+export async function decideSupersede({
+  repository,
+  revision,
+  commits,
+  distributionRequired,
+  git,
+  testedElsewhere,
+}) {
   const run = (reason, head = null) => ({ superseded: false, reason, head });
   const listed = Array.isArray(commits) ? commits : [];
   if (listed.length >= listedCommitLimit || listed.some(preparesRelease))
@@ -48,6 +59,11 @@ export function decideSupersede({ repository, revision, commits, distributionReq
   if (classifyCiChanges(paths).coverage !== "full") return run("head_runs_no_tests", head);
   if (distributionRequired && tree.some((path) => pendingIntent.test(path)))
     return run("head_skips_distribution", head);
+  try {
+    if (!(await testedElsewhere())) return run("no_other_run_tests", head);
+  } catch {
+    return run("main_runs_unreadable", head);
+  }
   return { superseded: true, reason: "head_runs_the_checks", head };
 }
 
