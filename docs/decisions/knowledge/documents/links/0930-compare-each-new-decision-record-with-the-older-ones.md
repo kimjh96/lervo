@@ -27,10 +27,14 @@ Whether such pairs make agents break decisions is not known; `pli_13150e35` coun
 
 | Lane                      | Calls in a cycle | Calls in a UTC day |
 | ------------------------- | ---------------- | ------------------ |
-| Requested by a commit     | 3                | 120                |
+| Requested by a commit     | 12               | 240                |
 | Merged, never asked about | 1                | 240                |
 
 The measurement took 286 calls for 60 records: about 4.8 calls and 50,000 tokens for a record. At 240 calls a day, about 900 records take at least 18 days. The calls are admitted outside the foreground share with the purpose `decision_comparison`, on the terms of ADR-0787: one at a time while a turn runs, behind a provider pause, the host's limits, and an upgrade. While such a call runs, other background calls wait for it.
+
+A cycle has room for the longest comparison of a requested decision: one `pick`, two `judge`, and eight `confirm` calls. It had 3 calls until 2026-12-25. By then 60 compared decisions had taken 1 to 11 calls, median 3.5. Of 64 logged cycles of this repository, 57 ended with requests left, and cycles started a median of 15 minutes and at most 234 minutes apart. Of 27 new decisions, the comparison of the merged text was complete before the merge for 3. On the logged cycle times, a cycle that spends 5 calls on a request would have answered 24 of the 27 before the merge; this leaves out requests that wait behind others. The daily limit doubles, because 78 calls were used on 2026-12-25 while up to 14 decisions waited. The installed calls used more tokens than the measurement did: 4,419,507 over 199 calls, about 22,000 a call, so 240 calls are about 5.3 million tokens a day.
+
+Requests whose record still stands at its path in the checkout go first, then the others, each oldest first. A renamed or dropped draft leaves a request behind, and one such draft took 11 calls ahead of decisions that were about to merge. It is not removed, because a checkout on another branch does not hold its record either.
 
 ## States, privacy, and failure meaning
 
@@ -51,6 +55,7 @@ The measurement took 286 calls for 60 records: about 4.8 calls and 50,000 tokens
 
 - An undeclared difference reaches its author without the author having to notice it, and the pairs already merged are worked through.
 - A model can be wrong both ways. A missed older record stays unseen, and a wrong difference costs the agent one `keep`. The kept count is shown as the count of possible wrong findings.
+- A cycle with many requests runs longer, about 16 seconds for each call, and the steps after it wait that long. Each call still yields to an upgrade and to the host's limits.
 - The answer may come after a quick merge. The backlog then finds the pair, and the back-link step writes its line.
 - Two drafts are not compared with each other while neither is merged. Once one is merged, it is also compared with the older records that joined the default branch after its own were picked; when that commit is gone, its older records are picked again. Another part of a pair whose change is already declared is not looked at. Each change to a draft's decision asks again.
 - A repository that keeps all its decisions in one file has no record of its own for each decision, so nothing is compared there. `pli_5d5454cec71fc2098f1b1223` covers it.
@@ -62,7 +67,7 @@ The measurement took 286 calls for 60 records: about 4.8 calls and 50,000 tokens
 
 - `packages/repository-knowledge/test/decision-comparison.test.ts`: answers and their quotes, the decision hash, which older records are listed, when a difference stands, what is unknown, the report, and two processes that replace one unusable file.
 - `packages/repository-knowledge/test/decision-comparison-restart.test.ts`: a restart stopped after each of its steps, what an unusable file leaves beside it, and damaged pages behind an intact header, met at the opening, by a read, by a write, and in a transaction.
-- `packages/repository-knowledge-runtime/test/decision-comparison-step.test.ts`: the order of questions, budgets, admission, retries, requests, the inserted line, and the worker cycle.
+- `packages/repository-knowledge-runtime/test/decision-comparison-step.test.ts`: the order of questions and requests, budgets, admission, retries, requests, the inserted line, and the worker cycle.
 - `packages/repository-knowledge-runtime/test/decision-comparison-merged-records.test.ts`: a main checkout on a branch that changed, superseded, or deleted the older record, unsaved edits, an answered pair asked again, remotes of other names, which remote's copy counts, and two drafts that merge one after the other.
 - `apps/cli/test/decision-comparison-checkout.test.ts`: the commit, the `Stop`, the push and the merge, a store another process holds, a store started again, a checkout Git cannot compare, and the command.
 - `packages/repository-knowledge-runtime/test/provider-admission.test.ts`: the admission purpose.

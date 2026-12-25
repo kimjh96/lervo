@@ -171,6 +171,40 @@ describe("comparing a decision a checkout just wrote (ADR-0930)", () => {
     },
   );
 
+  it("finishes the longest comparison in one cycle, so its answer can come before a merge", async () => {
+    const older = Object.fromEntries(
+      Array.from({ length: 8 }, (_, index) => {
+        const adr = String(index + 1).padStart(4, "0");
+        return [`docs/specs/decisions/${adr}-wait.md`, record(adr, "Wait", OLDER_WORDS)];
+      }),
+    );
+    const { root, turn } = await setup(older);
+    const newest = record("0009", "Limit", NEWER_WORDS);
+    const path = "docs/specs/decisions/0009-limit.md";
+    const requestedAt = new Date(testNow()).toISOString();
+    inStore(root, (store) =>
+      store.request({ checkout: root, path, blob: blob(root, newest), requestedAt }),
+    );
+    // One pick, two judges of at most five records, and a second answer for each of the eight.
+    expect(await turn("requested")).toMatchObject({ calls: 11, open: 0, deferred: false });
+  });
+
+  it("asks about a record that still stands in its checkout before one that was renamed", async () => {
+    const { f, root, turn } = await setup({ [OLDER]: olderRecord });
+    const at = (minutes: number) => new Date(testNow() + minutes * 60_000).toISOString();
+    const renamed = record("0003", "Draft", "A caller waits two minutes on every host.");
+    const named = (path: string, content: string, requestedAt: string) =>
+      inStore(root, (store) =>
+        store.request({ checkout: root, path, blob: blob(root, content), requestedAt }),
+      );
+    named("docs/specs/decisions/0003-draft.md", renamed, at(-10));
+    named(NEWER, newerRecord, at(0));
+    await f.write(NEWER, newerRecord);
+    expect(await turn("requested")).toMatchObject({ open: 0 });
+    const picks = model.shown.filter((_, index) => model.asked[index] === "older_decision_pick");
+    expect(picks.map((shown) => shown.includes(NEWER_WORDS))).toEqual([true, false]);
+  });
+
   it("drops a request whose bytes or checkout are gone", async () => {
     const { root, turn } = await setup({ [OLDER]: olderRecord });
     const requestedAt = new Date(testNow()).toISOString();

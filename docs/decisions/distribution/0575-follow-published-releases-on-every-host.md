@@ -7,6 +7,7 @@ Amended by: [ADR-0630](../release/packaging/0630-publish-ade-release-notes-befor
 Amended by: [ADR-0579](0579-describe-the-bundled-node-runtime-once-per-upgrade-and-time-its-stages.md)
 Amended by: [ADR-0665](0665-keep-two-host-cli-installs-and-one-previous-node-runtime.md) (every finished repository pass prunes host installs and retires unused Node runtimes)
 Amended by: [ADR-0897](host-follower/0897-ask-the-previous-cli-before-an-automatic-rollback.md) (the follower holds a rollback to a CLI that cannot read a registered repository)
+Amended by: [ADR-0950](host-follower/0950-keep-ledger-folds-before-a-release-runs.md) (an activation, also one by the follower, keeps the ledger folds of each registered repository before the links switch)
 Related: [ADR-0569](../release/packaging/0569-verify-the-release-matrix-before-merge-and-publish-its-exact-subjects.md), [ADR-0573](0573-restart-a-replica-coordinator-that-runs-a-superseded-runtime.md), [ADR-0574](0574-admit-upgrades-ahead-of-background-knowledge-cycles.md), [ADR-0214](../operations/services/0214-bounded-repository-upgrade-orchestration.md), [ADR-0488](../operations/services/0488-point-node-configurations-at-one-current-cli.md)
 
 ## Context

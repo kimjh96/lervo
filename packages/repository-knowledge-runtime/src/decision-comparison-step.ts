@@ -17,6 +17,7 @@ import {
   readRelationWebStore,
   RELATION_WEB_STATE_PATH,
   withProcessCostScope,
+  type DecisionComparisonRequest,
   type DecisionComparisonStore,
 } from "@lervo/repository-knowledge";
 
@@ -38,11 +39,12 @@ const execute = promisify(execFile);
 
 /**
  * What each lane may spend. `requested` is a decision an agent just wrote, so it goes first and
- * its answer has to come before the merge; `backlog` is a merged record never compared. One
- * decision takes about five calls (286 calls for 60 decisions, measured 2026-12-24).
+ * its answer has to come before the merge; `backlog` is a merged record never compared. A cycle
+ * has room for the longest comparison of a requested decision, 11 calls, because the next cycle
+ * may start after the merge (60 decisions took 1 to 11 calls, median 3.5, measured 2026-12-25).
  */
 const LANES = {
-  requested: { callsPerCycle: 3, callsPerDay: 120 },
+  requested: { callsPerCycle: 12, callsPerDay: 240 },
   backlog: { callsPerCycle: 1, callsPerDay: 240 },
 } as const;
 
@@ -122,8 +124,21 @@ async function requestedText(root: string, blob: string): Promise<string | null>
 }
 
 /**
- * The decisions checkouts asked about, oldest request first. A request ends when its decision is
- * on the default branch, its checkout or its bytes are gone, or it is older than its lifetime.
+ * Requests whose record still stands at its path in its checkout first, then the others, each
+ * oldest first. A record that was renamed or dropped leaves a request nobody may wait for; it is
+ * only put last, because a checkout on another branch does not hold its record either.
+ */
+function standingRequestsFirst(store: DecisionComparisonStore): DecisionComparisonRequest[] {
+  const requests = store.requests();
+  const standing = new Set(
+    requests.filter(({ checkout, path }) => existsSync(resolve(checkout, path))),
+  );
+  return [...standing, ...requests.filter((request) => !standing.has(request))];
+}
+
+/**
+ * The decisions checkouts asked about. A request ends when its decision is on the default branch,
+ * its checkout or its bytes are gone, or it is older than its lifetime.
  */
 async function requestedDecisions(
   store: DecisionComparisonStore,
@@ -133,7 +148,7 @@ async function requestedDecisions(
 ): Promise<ComparedDecision[]> {
   const merged = new Set(mergedHashes.values());
   const decisions = new Map<string, ComparedDecision>();
-  for (const request of store.requests()) {
+  for (const request of standingRequestsFirst(store)) {
     const content =
       now.getTime() - Date.parse(request.requestedAt) > REQUEST_LIFETIME_MS ||
       !existsSync(request.checkout)
@@ -145,7 +160,7 @@ async function requestedDecisions(
       store.settleRequest(request);
       continue;
     }
-    decisions.set(hash, { hash, path: request.path, adr, content });
+    if (!decisions.has(hash)) decisions.set(hash, { hash, path: request.path, adr, content });
   }
   return [...decisions.values()];
 }
