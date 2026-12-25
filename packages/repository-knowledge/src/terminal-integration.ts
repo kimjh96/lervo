@@ -57,6 +57,7 @@ export {
   type ClaimHandler,
   type ClaimHandlerBlocker,
   claimHandlerCovered,
+  holdsClaimHandler,
   type ClaimHandlerMerge,
   mergeClaimHandler,
 } from "./terminal-claim-handler.js";

@@ -3,6 +3,7 @@
 import type { HostedLaunch } from "@lervo/adapter-contract";
 import { MAXIMUM_ROOM_AGENTS } from "@lervo/session-host-contract";
 
+import { refreshClaimHandler, reportClaimHandlerSkip } from "./claim-handler-settings.js";
 import { CommandFailure } from "./command-error-output.js";
 import {
   isConversationLead,
@@ -254,6 +255,11 @@ async function continueSession(
   const start = resume
     ? ({ kind: "resume" } as const)
     : ({ kind: "new", instruction: instructionArgument(arguments_) } as const);
+  // Before the hooks are read, so the session finds the handler its worktree ends up with.
+  reportClaimHandlerSkip(
+    workingDirectory,
+    await refreshClaimHandler(workingDirectory, adapter.provider),
+  );
   const sessionHooks = hostedSessionHooks(adapter, sessionId);
   const terminal =
     sessionHooks === undefined ? undefined : await hostedTerminalHooks(adapter, workingDirectory);

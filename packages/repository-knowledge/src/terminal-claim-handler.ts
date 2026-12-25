@@ -100,6 +100,23 @@ export function mergeClaimHandler(
   return { content: content.endsWith("\n") ? content : `${content}\n`, changed: true };
 }
 
+/** Whether `text` holds a claim handler of Lervo's. Text that does not parse holds none. */
+export function holdsClaimHandler(text: string): boolean {
+  const errors: ParseError[] = [];
+  const root: unknown = parse(text, errors, { allowTrailingComma: true });
+  if (errors.length > 0 || !isObject(root) || !isObject(root.hooks)) return false;
+  const groups = root.hooks.PreToolUse;
+  return (
+    Array.isArray(groups) &&
+    groups.some(
+      (group) =>
+        isObject(group) &&
+        Array.isArray(group.hooks) &&
+        group.hooks.some((entry) => isObject(entry) && isClaimCommand(entry.command)),
+    )
+  );
+}
+
 /**
  * Whether some settings file runs Lervo's claim handler for exactly `matcher`, so a hosted session
  * needs none of its own. A file that does not parse counts as absent, as the provider ignores it.

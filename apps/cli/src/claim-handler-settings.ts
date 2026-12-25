@@ -5,12 +5,13 @@
 // so it never shows as a change. Lervo writes only its own handler group and its own block.
 import { execFile } from "node:child_process";
 import { lstat, mkdir, readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { replaceFile } from "@lervo/filesystem-durability";
 import {
   type ClaimHandlerBlocker,
+  holdsClaimHandler,
   mergeClaimHandler,
   PROVIDERS,
   type TerminalIntegrationProvider,
@@ -37,8 +38,8 @@ const EXCLUDE_BEGIN = "# lervo:begin claim-handler schema=1";
 const EXCLUDE_END = "# lervo:end claim-handler";
 
 /**
- * Why the start left the worktree without the handler. A hosted session then carries its own, and
- * the turn's end claims what a session without one changed.
+ * Why the worktree's settings were left as they were. A hosted session in a worktree without the
+ * handler carries its own, and the turn's end claims what a session without one changed.
  */
 export type ClaimHandlerSkip =
   | ClaimHandlerBlocker
@@ -46,6 +47,8 @@ export type ClaimHandlerSkip =
   | "settings_tracked"
   | "settings_unsafe"
   | "exclude_unsafe"
+  /** A refresh found a host launcher that is not this CLI's, so the handler stays as it was. */
+  | "launcher_untrusted"
   | "write_failed";
 
 export type ClaimHandlerWrite =
@@ -64,7 +67,9 @@ async function plainText(path: string, unsafe: ClaimHandlerSkip): Promise<string
   try {
     found = await lstat(path);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    // ENOTDIR: a running session whose worktree is gone continues at a path no directory can have.
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT" || code === "ENOTDIR") return null;
     throw error;
   }
   if (!found.isFile() || found.size > MAXIMUM_BYTES) throw new Skip(unsafe);
@@ -104,6 +109,50 @@ async function writeExclude(worktree: string, rule: string): Promise<void> {
   await replaceFile(path, after, { mode: 0o644 });
 }
 
+interface HandlerOptions {
+  readonly launcher?: string;
+  readonly platform?: NodeJS.Platform;
+}
+
+/** The provider's local settings file and the tools it claims, or null when it claims nothing. */
+function claimSettings(provider: string) {
+  const known = PROVIDERS.find((candidate) => candidate === provider);
+  const local = known === undefined ? undefined : LOCAL_SETTINGS[known];
+  const claims = claimReading(provider);
+  return known === undefined || local === undefined || claims === null
+    ? null
+    : { provider: known, local, matcher: claims.claimTools };
+}
+
+/** Puts `command` in the settings as Lervo's one claim handler, unless they already hold it. */
+async function putHandler(
+  worktree: string,
+  settings: { readonly local: string; readonly matcher: string },
+  before: string | null,
+  command: string,
+): Promise<ClaimHandlerWrite> {
+  const { local, matcher } = settings;
+  if ((await git(worktree, "ls-files", "--", local)) !== "") throw new Skip("settings_tracked");
+  const merged = mergeClaimHandler(before, {
+    command: `${command} --claim`,
+    matcher,
+    timeoutSeconds: CLAIM_HOOK_TIMEOUT_SECONDS,
+  });
+  if ("blocker" in merged) throw new Skip(merged.blocker);
+  // The exclude block comes first, so the file never shows as a change, even for a moment.
+  await writeExclude(worktree, `/${local}`);
+  if (!merged.changed) return { status: "unchanged" };
+  const path = resolve(worktree, local);
+  await mkdir(dirname(path), { recursive: true });
+  const mode = before === null ? 0o644 : (await lstat(path)).mode & 0o777;
+  await replaceFile(path, merged.content, { mode });
+  return { status: "written" };
+}
+
+function skipped(error: unknown): ClaimHandlerWrite {
+  return { status: "skipped", code: error instanceof Skip ? error.code : "write_failed" };
+}
+
 /**
  * Writes `provider`'s claim handler into the worktree's local settings and the exclude block for
  * them. It never throws: a worktree left without the handler reports why.
@@ -111,34 +160,50 @@ async function writeExclude(worktree: string, rule: string): Promise<void> {
 export async function writeClaimHandler(
   worktree: string,
   provider: string,
-  options: { launcher?: string; platform?: NodeJS.Platform } = {},
+  options: HandlerOptions = {},
 ): Promise<ClaimHandlerWrite> {
-  const known = (PROVIDERS as readonly string[]).includes(provider)
-    ? (provider as TerminalIntegrationProvider)
-    : null;
-  const local = known === null ? undefined : LOCAL_SETTINGS[known];
-  const claims = claimReading(provider);
-  if (known === null || local === undefined || claims === null)
-    return { status: "skipped", code: "provider_claims_nothing" };
+  const settings = claimSettings(provider);
+  if (settings === null) return { status: "skipped", code: "provider_claims_nothing" };
   try {
-    if ((await git(worktree, "ls-files", "--", local)) !== "") throw new Skip("settings_tracked");
-    const path = resolve(worktree, local);
-    const before = await plainText(path, "settings_unsafe");
-    const { command } = await terminalHookCommandOf(known, options);
-    const merged = mergeClaimHandler(before, {
-      command: `${command} --claim`,
-      matcher: claims.claimTools,
-      timeoutSeconds: CLAIM_HOOK_TIMEOUT_SECONDS,
-    });
-    if ("blocker" in merged) throw new Skip(merged.blocker);
-    // The exclude block comes first, so the file never shows as a change, even for a moment.
-    await writeExclude(worktree, `/${local}`);
-    if (!merged.changed) return { status: "unchanged" };
-    await mkdir(dirname(path), { recursive: true });
-    const mode = before === null ? 0o644 : (await lstat(path)).mode & 0o777;
-    await replaceFile(path, merged.content, { mode });
-    return { status: "written" };
+    const before = await plainText(resolve(worktree, settings.local), "settings_unsafe");
+    const { command } = await terminalHookCommandOf(settings.provider, options);
+    return await putHandler(worktree, settings, before, command);
   } catch (error) {
-    return { status: "skipped", code: error instanceof Skip ? error.code : "write_failed" };
+    return skipped(error);
   }
+}
+
+/**
+ * Brings a claim handler the worktree already holds to the host launcher. The start writes the
+ * CLI's own hook when the launcher was not this CLI's at that moment, as during an upgrade, and
+ * that command starts the whole CLI for every write. A session that continues in the worktree
+ * calls this first. Settings without Lervo's handler stay as they are, and a launcher that cannot
+ * be trusted now replaces nothing. It never throws.
+ */
+export async function refreshClaimHandler(
+  worktree: string,
+  provider: string,
+  options: HandlerOptions = {},
+): Promise<ClaimHandlerWrite> {
+  const settings = claimSettings(provider);
+  if (settings === null) return { status: "unchanged" };
+  try {
+    const before = await plainText(resolve(worktree, settings.local), "settings_unsafe");
+    if (before === null || !holdsClaimHandler(before)) return { status: "unchanged" };
+    const { command, via } = await terminalHookCommandOf(settings.provider, options);
+    if (via !== "launcher") throw new Skip("launcher_untrusted");
+    return await putHandler(worktree, settings, before, command);
+  } catch (error) {
+    return skipped(error);
+  }
+}
+
+/** Says on the core's log why a worktree's claim handler was left as it was. */
+export function reportClaimHandlerSkip(
+  worktree: string,
+  outcome: ClaimHandlerWrite,
+  warn: (line: string) => void = (line) => process.stderr.write(line),
+): void {
+  if (outcome.status === "skipped" && outcome.code !== "provider_claims_nothing")
+    warn(`claim_handler_skipped ${outcome.code} ${basename(worktree)}\n`);
 }
