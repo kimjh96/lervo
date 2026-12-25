@@ -157,6 +157,20 @@ async function readBackgroundStepAttention(repositoryRoot: string) {
   };
 }
 
+/** The issues of the steps that keep the stores small, quick to read, and complete. */
+async function readStoreUpkeepIssues(repositoryRoot: string, observedAt: Date) {
+  const issues = await Promise.all([
+    // ADR-0658: a retention pass that cannot finish lets the CAS grow without bound.
+    readCasRetentionAttention(repositoryRoot, observedAt),
+    // ADR-0687: what convergence harvest could not carry to the store.
+    readKnowledgeStoreViewAttention(repositoryRoot),
+    // pli_6fd8ab2c: a store fold that is not kept, so every new process folds it all.
+    readKnowledgeStoreFoldAttention(repositoryRoot),
+    readUnreadIntegrationAttention(repositoryRoot),
+  ]);
+  return issues.flat();
+}
+
 export const inspectOperatingAttention: InspectOperatingAttention = async (input) => {
   const storage = await (input.cachedSourcesOnly ? openReadOnlyProjectStorage : openProjectStorage)(
     input.repositoryRoot,
@@ -175,7 +189,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       convergence,
       heldEffects,
       wakeChannel,
-      casRetention,
+      storeUpkeep,
       gitIndexLock,
       keptSaves,
       cliResidents,
@@ -210,12 +224,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       readKnowledgeConvergenceAttention(input.repositoryRoot).catch(() => null),
       readHeldEffectsWithRepositoryHold(input.repositoryRoot),
       readWakeChannelAttention(input.repositoryRoot, storage.events),
-      Promise.all([
-        readCasRetentionAttention(input.repositoryRoot, observedAt),
-        readKnowledgeStoreViewAttention(input.repositoryRoot),
-        readKnowledgeStoreFoldAttention(input.repositoryRoot),
-        readUnreadIntegrationAttention(input.repositoryRoot),
-      ]).then((issues) => issues.flat()),
+      readStoreUpkeepIssues(input.repositoryRoot, observedAt),
       readStaleGitIndexLock(input.repositoryRoot),
       listKeptSaves(input.repositoryRoot).catch(() => null),
       observeCliResidents(),
@@ -272,10 +281,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
                 ...lifecycle.issues,
                 ...(replica.status === "invalid" ? [replica.issue] : []),
                 ...wakeChannel,
-                // ADR-0658: a retention pass that cannot finish lets the CAS grow without bound.
-                // ADR-0687: what convergence harvest could not carry to the store.
-                // pli_6fd8ab2c: a store fold that is not kept, so every new process folds it all.
-                ...casRetention,
+                ...storeUpkeep,
               ],
             },
       repositoryReplicaDivergence: replica.status === "observed" ? replica.divergence : null,
