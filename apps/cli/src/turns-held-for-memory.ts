@@ -53,21 +53,24 @@ function isHeldTurn(turn: unknown): boolean {
   );
 }
 
-/** Why turns wait, and when Lervo starts them, by the strongest reason among them. */
-const WORDS: Readonly<Record<MemoryWaitReason, { readonly why: string; readonly then: string }>> = {
-  critical: {
-    why: "because this computer was critically short of memory",
-    then: "Lervo starts them one after another once it is no longer critical. Quitting an app that holds much memory lets them start sooner, and a message",
-  },
-  level_unread: {
-    why: "because Lervo could not read how short of memory this computer is",
-    then: "Lervo starts them one after another until it can read the level. A message",
-  },
-  behind_others: {
-    why: "behind turns that waited for this computer's memory",
-    then: "Lervo starts them after those. A message",
-  },
+/** What the owner's list says of turns that wait, by the strongest reason among them. */
+const INSTRUCTIONS: Readonly<
+  Record<MemoryWaitReason, (waiting: string, level: string, readAt: string) => string>
+> = {
+  critical: (waiting, level, readAt) =>
+    `${waiting} because this computer was critically short of memory; the level read ${level} at ${readAt}. Lervo starts them one after another once it is no longer critical. Quitting an app that holds much memory lets them start sooner, and a message you write to an agent still starts its turn.`,
+  level_unread: (waiting, level, readAt) =>
+    `${waiting} because Lervo could not read how short of memory this computer is; the level read ${level} at ${readAt}. Lervo starts them one after another until it can read the level. A message you write to an agent still starts its turn.`,
+  behind_others: (waiting, level, readAt) =>
+    `${waiting} behind turns that waited for this computer's memory; the level read ${level} at ${readAt}. Lervo starts them after those. A message you write to an agent still starts its turn.`,
 };
+const UNREADABLE_INSTRUCTION =
+  "Lervo could not read which agent turns wait for this computer's memory. The core writes it again the next time a turn waits or it starts.";
+
+/** How the number of waiting turns is said. */
+function turnsWaiting(count: number): string {
+  return count === 1 ? "1 agent turn waits" : `${count} agent turns wait`;
+}
 
 const ITEM = {
   schemaVersion: 1,
@@ -94,8 +97,7 @@ export function turnsWaitForMemoryItems(
         since: null,
         readAt: null,
         turns: null,
-        instruction:
-          "Lervo could not read which agent turns wait for this computer's memory. The core writes it again the next time a turn waits or it starts.",
+        instruction: UNREADABLE_INSTRUCTION,
       },
     ];
   const waiting = (held?.turns ?? []).filter(({ root }) => root === repositoryRoot);
@@ -110,7 +112,6 @@ export function turnsWaitForMemoryItems(
   }));
   const { level, readAt } = held;
   const [since] = waiting.map((turn) => turn.since).sort();
-  const count = turns.length === 1 ? "1 agent turn waits" : `${turns.length} agent turns wait`;
   return [
     {
       ...ITEM,
@@ -119,7 +120,7 @@ export function turnsWaitForMemoryItems(
       since: since!,
       readAt,
       turns,
-      instruction: `${count} ${WORDS[reason].why}; the level read ${level} at ${readAt}. ${WORDS[reason].then} you write to an agent still starts its turn.`,
+      instruction: INSTRUCTIONS[reason](turnsWaiting(turns.length), level, readAt),
     },
   ];
 }
