@@ -8,7 +8,10 @@ import {
   recordOwnerTurn,
   type KnowledgeRuleScopeAsk,
 } from "@lervo/repository-knowledge-runtime";
-import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
+import {
+  listDurableInstructionCandidates,
+  MAXIMUM_SAME_WORDS_RULES,
+} from "@lervo/repository-knowledge";
 import { describe, expect, it, vi } from "vitest";
 
 import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
@@ -51,6 +54,13 @@ const statedBy = (title: string) => (request: Request) => {
   const nearest = request.storedRules!.find((rule) => rule.title === title)?.reference ?? null;
   return { schemaVersion: 1, nearest, missing: [], alreadyStated: nearest !== null };
 };
+/** An answer that says the first rule states all of it, and that part of it is missing there. */
+const contradiction = ({ storedRules }: Request) => ({
+  schemaVersion: 1,
+  nearest: storedRules![0]!.reference,
+  missing: ["one minute"],
+  alreadyStated: true,
+});
 const unrelated = () => ({
   schemaVersion: 1,
   sharedScope: false,
@@ -119,11 +129,14 @@ describe.each([
     expect(asked(SAME_WORDS)).toBe(0);
   });
 
-  it("queues the owner's words when the check cannot finish, and puts no rule in force", async () => {
+  it.each([
+    ["cannot be asked", undefined],
+    ["contradicts itself", model({ [SAME_WORDS]: contradiction }).ask],
+  ])("queues the owner's words when the check %s, and puts no rule in force", async (_why, ask) => {
     const root = await repository();
     await storedRule(root, WORDS, FIRST, YESTERDAY);
 
-    const { result } = await again(root, undefined);
+    const { result } = await again(root, ask);
 
     expect(result).toMatchObject({
       status: "queued",
@@ -134,9 +147,12 @@ describe.each([
     expect(await readHeldCaptures(root)).toEqual([]);
   });
 
-  it("does not compare a correction with the rule it corrects", async () => {
+  it("compares a correction with no rule, the one it corrects or another of its message", async () => {
     const root = await repository();
     const corrects = await storedRule(root, WORDS, FIRST, YESTERDAY);
+    const none = model({ [SAME_WORDS]: statedBy("none of them") });
+    await again(root, none.ask, instruction("Watch the clock", "Time every screen test."));
+    expect(none.asked(SAME_WORDS)).toBe(1);
     const { ask, asked } = model({ [SAME_WORDS]: statedBy(FIRST.title!) });
 
     const { result } = await again(root, ask, AGAIN, { corrects });
@@ -148,6 +164,44 @@ describe.each([
 
 describe("which stored rules intake compares (ADR-0977)", () => {
   correctionScene();
+
+  it("names a rule that still waits as stored, not as in force", async () => {
+    const root = await committedRepository();
+    await execute("git", ["-C", root, "checkout", "-q", "-b", "topic"]);
+    await recordOwnerTurn(root, {
+      turn: WORDS,
+      precedingAgentTurn: null,
+      messageId: messageIdAt(YESTERDAY),
+      now: YESTERDAY,
+    });
+    const waiting = (await again(root, undefined, FIRST)).result!;
+    expect(waiting.status).toBe("stored");
+    const { ask } = model({ [SAME_WORDS]: statedBy(FIRST.title!) });
+
+    const { result } = await again(root, ask);
+
+    expect(result).toMatchObject({ status: "stored", ruleId: waiting.ruleId, candidate: null });
+    expect(await listDurableInstructionCandidates(root)).toHaveLength(1);
+  });
+
+  it("judges the rules one request cannot show in the next one", async () => {
+    const root = await storeRepository();
+    await storedRule(root, WORDS, FIRST, YESTERDAY);
+    const none = model({ [SAME_WORDS]: statedBy("none of them") });
+    for (let step = 1; step <= MAXIMUM_SAME_WORDS_RULES; step += 1)
+      await again(root, none.ask, instruction(`Step ${step}`, `Follow step ${step}.`));
+    const shown: string[][] = [];
+    const { ask } = model({
+      [SAME_WORDS]: (request) => {
+        shown.push(request.storedRules!.map(({ title }) => title));
+        return statedBy(shown.length === 1 ? "none of them" : shown.at(-1)![0]!)(request);
+      },
+    });
+
+    expect((await again(root, ask)).result).toMatchObject({ status: "current" });
+    expect(shown.map((titles) => titles.length)).toEqual([MAXIMUM_SAME_WORDS_RULES, 1]);
+    expect(new Set(shown.flat()).size).toBe(MAXIMUM_SAME_WORDS_RULES + 1);
+  });
 
   it("leaves out a waiting correction, which can still settle without a rule", async () => {
     const root = await committedRepository();
@@ -211,6 +265,22 @@ describe("intake of a rule that also ends another one (ADR-0977)", () => {
     });
 
     expect(result).toMatchObject({ status: "applied", replacedPaths: [pathOf(ended)] });
+  });
+
+  it("is not compared with a rule of the same message that it ends at once", async () => {
+    const root = await storeRepository();
+    const ended = await storedRule(root, WORDS, FIRST, YESTERDAY);
+    const { ask, asked } = model({ [SAME_WORDS]: statedBy(FIRST.title!) });
+
+    const { result } = await again(root, ask, {
+      ...AGAIN,
+      title: FIRST.title,
+      operation: "replace",
+      replaces: [pathOf(ended)],
+    });
+
+    expect(result).toMatchObject({ status: "applied", replacedPaths: [pathOf(ended)] });
+    expect(asked(SAME_WORDS)).toBe(0);
   });
 
   it("is stored, and the conflict check ends the rule from the same message that states it", async () => {

@@ -29,6 +29,8 @@ const CYCLE_COMPLETED = "knowledge.instruction_capture.cycle.completed";
 const SAME_WORDS = "owner_rule_same_words_check";
 const MESSAGE = `msg_${"1".repeat(24)}`;
 const ANOTHER_MESSAGE = `msg_${"2".repeat(24)}`;
+/** What the fixture provider reports for one call. */
+const CHECK_TOKENS = 1_050;
 const RETRY_AFTER_MS = 5 * 60 * 1_000;
 
 const FIRST = { title: "Limit screen tests", statement: "Stop a screen test after one minute." };
@@ -229,6 +231,17 @@ describe("a rule another rule from the same message already states (ADR-0977)", 
         !statedAgain,
       );
     }
+  });
+
+  it("counts the check against the day's tokens", async () => {
+    const f = await scene();
+    const spent = async () => (await readInstructionCaptureState(f.root)).budget.tokensToday;
+    await f.reads(FIRST);
+    const unchecked = await spent();
+    await f.reads(OTHER);
+
+    expect(await f.checks()).toHaveLength(1);
+    expect((await spent()) - unchecked).toBe(unchecked + CHECK_TOKENS);
   });
 
   it("is never compared with a rule of another message", async () => {
