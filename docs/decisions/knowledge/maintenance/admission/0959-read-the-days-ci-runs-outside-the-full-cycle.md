@@ -51,6 +51,16 @@ This decision removes that one step's waiting from the slot. It does not bound t
 
 ## Verification
 
+Measured on 2026-12-25 with this repository's report for 2026-12-24. The real answers of GitHub were read from a worktree build into a folder of its own, at a load of 12 to 39.
+
+| What                                | Before, installed 0.105.18             | After, worktree build                                                      |
+| ----------------------------------- | -------------------------------------- | -------------------------------------------------------------------------- |
+| The report's step inside the slot   | 2,843 s for 1,894 runs                 | 0.30 s at first, then 0.12 s and 0.26 s, for 851 results                   |
+| The first reading outside the slot  | none                                   | 2,636 s, 5.1 s of it CPU; 1,902 requests, 1,894 runs kept, none unresolved |
+| A second reading with the runs kept | none; every report read all runs again | 46 s; 9 requests, 1 new run                                                |
+
+The first reading of a day is not faster. It no longer holds the slot, and what it read is kept. The before figure is one cycle, and the slot's times over a day in the installed build are not measured yet.
+
 - `packages/repository-knowledge-runtime/test/owner-rule-ci-forge.test.ts`: the `gh` arguments, a window over 1,000 halved, and a list that is not whole refused.
 - `packages/repository-knowledge-runtime/test/owner-rule-ci-reading.test.ts`: only new, unended and rerun runs asked again, a reading that goes on after a failure, and when it gives up.
 - `packages/repository-knowledge-runtime/test/resident-ci-reading.test.ts` and `packages/repository-knowledge-runtime/test/loop-ci-reading.test.ts`: when a reading is armed, retried and held, and that it runs while the full cycle waits for its slot.
