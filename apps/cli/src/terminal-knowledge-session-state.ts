@@ -55,7 +55,7 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
   contextStartedAt?: string;
   /**
    * The rules counted as delivered only because this launch's system prompt carries them. The next
-   * launch replaces that prompt, so they are held after it only if it carries them too (ADR-0728).
+   * launch replaces that prompt, so they are held after it only if it carries them too (ADR-0949).
    */
   launchRules?: LaunchHeldRules;
   /**

@@ -5,7 +5,7 @@
 // superseded since the launch is told once, with its successor, and named in one line by each
 // later answer until the next launch. Another launch of the session replaces the system prompt, so
 // what only the earlier one carried is no longer held: it goes again where it applies, and the
-// delivery that notes the new launch names it as no longer applying.
+// delivery that notes the new launch names it as no longer applying (ADR-0949).
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleBlock,

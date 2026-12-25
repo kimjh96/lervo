@@ -3,8 +3,8 @@
 // them names. What a launch put in the system prompt survives an emptied context until another
 // launch replaces it: the hooks record the running launch's rules again in each emptied context, so
 // a launch recorded there is the only one that counts, and within one context a launch names the
-// rules it no longer carries. Without a known start only a launch proves anything, and a record that
-// does not say its forms proves only the rules it loaded whole; the rest is unknown.
+// rules it no longer carries (ADR-0949). Without a known start only a launch proves anything, and a
+// record that does not say its forms proves only the rules it loaded whole; the rest is unknown.
 import type { KnowledgeRuleForm } from "@lervo/schemas";
 
 import type { RuleDelivery } from "./rule-delivery-reads.js";
