@@ -134,7 +134,7 @@ export async function undoPlannedWrites(
 export interface CutOffUndoSave {
   /** The file it was saved to, relative to the repository root, or null when no record says it. */
   path: string | null;
-  /** Where it is now, relative to the repository root. */
+  /** Where it is now, relative to the repository root: the file, or a folder Lervo cannot read. */
   heldAt: string;
 }
 
@@ -160,33 +160,66 @@ async function readUndoRecord(
   }
 }
 
+/** The names in a folder: none when it is gone, null when it cannot be read. */
+async function namesIn(folder: string): Promise<string[] | null> {
+  try {
+    return (await readdir(folder)).sort();
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? [] : null;
+  }
+}
+
+/** What a path holds, or "unreadable" when that cannot be told, as when a folder stands there. */
+async function readIdentity(path: string): Promise<string | null | "unreadable"> {
+  try {
+    return identity(await readPathContent(path));
+  } catch {
+    return "unreadable";
+  }
+}
+
+/** Says no only when the disk shows it: the file is gone, Lervo wrote it, or its place holds it. */
+async function mayBeSave(
+  root: string,
+  held: string,
+  planned: { path: string; written: string | null },
+): Promise<boolean> {
+  const content = await readIdentity(held);
+  if (content === "unreadable") return true;
+  if (content === null || content === planned.written) return false;
+  return content !== (await readIdentity(resolve(root, planned.path)));
+}
+
 /**
  * The saves that cut-off undos still hold. A taken-out file is one when it is not what the effect
- * wrote and its place does not hold the same content. Without a readable record every taken-out
- * file counts: naming a file that is no save is better than hiding a save. It changes nothing.
+ * wrote and its place does not hold the same content. What cannot be read counts, and is named
+ * without hiding the others: naming a file that is no save is better than hiding a save. So this
+ * does not fail on what it finds, and a caller can add it to an answer it already has. It changes
+ * nothing.
  */
 export async function listCutOffUndoSaves(repositoryRoot: string): Promise<CutOffUndoSave[]> {
   const parent = resolve(repositoryRoot, SCRATCH_PARENT);
-  const names = await readdir(parent).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return [];
-    throw error;
-  });
+  const unread = (path: string) => ({ path: null, heldAt: relative(repositoryRoot, path) });
+  const names = await namesIn(parent);
+  if (names === null) return [unread(parent)];
   const saves: CutOffUndoSave[] = [];
-  for (const name of names.filter((item) => item.startsWith(SCRATCH_PREFIX)).sort()) {
+  for (const name of names.filter((item) => item.startsWith(SCRATCH_PREFIX))) {
     const scratch = resolve(parent, name);
+    // Read before the names: an undo that ends meanwhile then shows no file without its record.
     const record = await readUndoRecord(scratch);
-    for (const file of (await readdir(scratch)).sort()) {
+    const files = await namesIn(scratch);
+    if (files === null) {
+      saves.push(unread(scratch));
+      continue;
+    }
+    for (const file of files) {
       const index = TAKEN_OUT.exec(file)?.[1];
       if (index === undefined) continue;
       const held = resolve(scratch, file);
       const planned = record?.[Number(index)];
-      if (planned !== undefined) {
-        const content = identity(await readPathContent(held));
-        if (content === null || content === planned.written) continue;
-        const inPlace = await readPathContent(resolve(repositoryRoot, planned.path));
-        if (content === identity(inPlace)) continue;
-      }
-      saves.push({ path: planned?.path ?? null, heldAt: relative(repositoryRoot, held) });
+      if (planned === undefined) saves.push(unread(held));
+      else if (await mayBeSave(repositoryRoot, held, planned))
+        saves.push({ path: planned.path, heldAt: relative(repositoryRoot, held) });
     }
   }
   return saves;
@@ -197,7 +230,7 @@ export function cutOffUndoSavesText(saves: readonly CutOffUndoSave[]): string {
   return saves
     .map(({ path, heldAt }) =>
       path === null
-        ? ` ${heldAt} may be a save made while Lervo was writing; Lervo could not read which file it belongs to.`
+        ? ` ${heldAt} may be or hold a save made while Lervo was writing; Lervo could not read which file it belongs to.`
         : ` A save of ${path} made while Lervo was writing is at ${heldAt}. Take what you need from it, then delete it.`,
     )
     .join("");

@@ -144,3 +144,43 @@ it("does not reset the derived state, or restore an older one over it, while it 
   await rm(resolve(root, heldAt));
   expect((await state("restore", reset.backupId)).code).toBe(0);
 });
+
+it("still answers, and names the save, when what stands in its place cannot be read", async () => {
+  const backupId = await cutUndo(() => save(PAGE, SAVED));
+  const heldAt = `${await undoFolder()}/written-0`;
+  // Another program's file with the same prefix, which no undo made.
+  await save(".lervo/state/knowledge/undo-note", "note\n");
+  expect((await state("restore", backupId)).code).toBe(0);
+  await rm(resolve(root, PAGE));
+  await save(`${PAGE}/inner.txt`, "a folder now\n");
+
+  const refused = await state("restore", backupId);
+  expect(refused.code).toBe(1);
+  expect(refused.err).toContain("already restored");
+  expect(refused.err).toContain(`A save of ${PAGE} made while Lervo was writing is at ${heldAt}.`);
+  expect(refused.err).toContain(".lervo/state/knowledge/undo-note may be or hold a save");
+  const reset = await state("reset", "--apply");
+  expect(reset.code).toBe(1);
+  expect(reset.err).toContain(heldAt);
+  expect(await at(heldAt)).toBe(SAVED);
+});
+
+it("finishes a restore whose held save belongs where a folder stands now", async () => {
+  const older = await cutUndo(() => save(PAGE, SAVED));
+  const heldAt = `${await undoFolder()}/written-0`;
+  expect((await state("restore", older)).code).toBe(0);
+  await rm(resolve(root, PAGE));
+  await save(`${PAGE}/inner.txt`, "a folder now\n");
+  const later = await applyWorkingTreeEffect({
+    repositoryRoot: root,
+    writes: new Map([[OTHER, sha256(AFTER)]]),
+    notice: { effect: "knowledge_migration", planId: "kplan_later", reason: "r" },
+    apply: () => save(OTHER, AFTER),
+  });
+  if (later.effect.status !== "working_tree") throw new Error("The effect kept no backup.");
+
+  const restored = await state("restore", later.effect.backupId, "--json");
+  expect(restored.code).toBe(0);
+  expect(JSON.parse(restored.out)).toMatchObject({ heldSaves: [{ path: PAGE, heldAt }] });
+  expect(await at(OTHER)).toBe(BEFORE);
+});
