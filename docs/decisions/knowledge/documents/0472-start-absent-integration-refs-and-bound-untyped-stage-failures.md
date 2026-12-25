@@ -6,7 +6,7 @@ Amends: [ADR-0449](../repository/canonicalization/0449-synchronize-integration-t
 Amended by: [ADR-0482](../semantics/0482-absorb-squash-merged-semantic-candidates-and-type-verification-source-changes.md) (verification source changes have a typed code)
 Amended by: [ADR-0474](0474-name-normalization-documents-outside-the-delegation.md)
 Amended by: [ADR-0818](../semantics/canonical-review/0818-retry-a-review-context-that-could-not-load-and-names-no-document.md) (a review context that could not load and names no document retries, then reevaluates)
-Amended by: [ADR-0958](../semantics/normalization/0958-take-turns-between-canonical-assessment-and-normalization.md) (while assessments remain, an untyped failure of normalization generation or review ends the turn instead of retrying or stopping)
+Amended by: [ADR-0958](../semantics/normalization/0958-take-turns-between-canonical-assessment-and-normalization.md) (while assessments remain, an untyped or a typed transient failure of normalization generation or review ends the turn, without the four or sixteen attempts and without stopping the obligation)
 
 ## Context
 
