@@ -1,6 +1,7 @@
 // Intake's look for a rule from the same owner message that already states the submitted one
-// (ADR-0977). The background reads the same message, so either can store the rule first, and a look
+// (ADR-0979). The background reads the same message, so either can store the rule first, and a look
 // just before the rule is stored judges what came since the last one.
+import { SAME_WORDS_UNCHECKED } from "@lervo/repository-knowledge";
 import {
   clearHeldOwnerRule,
   readStoreInstructionPlanning,
@@ -21,9 +22,6 @@ import {
   queueForBackground,
   type DurableInstructionIntakeResult,
 } from "./durable-instruction-intake-outcomes.js";
-
-/** The check could not finish, so the owner's words wait in the background queue, which repeats it. */
-const SAME_WORDS_UNCHECKED = "same_words_unchecked";
 
 type Settled = { result: DurableInstructionIntakeResult };
 type SameWordsLook = (
@@ -74,6 +72,7 @@ export function intakeSameWordsLook(
     });
     if (settled.status === "stated")
       return settleStatedRule(input, rule.proposed, planned, settled);
+    // The background queue repeats a check that could not finish.
     if (settled.status !== "clear")
       return {
         result: await queueForBackground({

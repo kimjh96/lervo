@@ -1,4 +1,4 @@
-// The provider contract of the same-words check (ADR-0977). One owner message can reach Lervo twice:
+// The provider contract of the same-words check (ADR-0979). One owner message can reach Lervo twice:
 // an agent submits the rule it states, and the background reads the message again. The two write the
 // rule in different words, so the rule ID cannot tell they are one rule. One no-capability session
 // judges a proposed rule against the rules already stored from the same words. One message can also
@@ -8,6 +8,12 @@ import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 import type { RuleText } from "./durable-instruction-amendment.js";
 
 export const DURABLE_INSTRUCTION_SAME_WORDS_TASK = "owner_rule_same_words_check";
+
+/**
+ * The reason of a rule whose check could not finish: intake left its words to the background, or
+ * the background stored it without the check.
+ */
+export const SAME_WORDS_UNCHECKED = "same_words_unchecked";
 
 /** The rules one request shows: a longer list is judged in several requests. */
 export const MAXIMUM_SAME_WORDS_RULES = 16;

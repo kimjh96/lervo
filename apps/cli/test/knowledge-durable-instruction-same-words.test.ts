@@ -1,4 +1,4 @@
-// ADR-0977: intake sees the rules already stored from the message it quotes, on both routes.
+// ADR-0979: intake sees the rules already stored from the message it quotes, on both routes.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
@@ -75,7 +75,7 @@ const again = (
 describe.each([
   ["files", committedRepository],
   ["the knowledge store", storeRepository],
-])("intake of a rule the same message already gave, in %s (ADR-0977)", (_, repository) => {
+])("intake of a rule the same message already gave, in %s (ADR-0979)", (_, repository) => {
   correctionScene();
 
   it("stores nothing and names the rule that states it", async () => {
@@ -159,7 +159,7 @@ describe.each([
   });
 });
 
-describe("which stored rules intake compares (ADR-0977)", () => {
+describe("which stored rules intake compares (ADR-0979)", () => {
   correctionScene();
 
   it("names a rule that still waits as stored, not as in force", async () => {
@@ -226,7 +226,7 @@ describe("which stored rules intake compares (ADR-0977)", () => {
   });
 });
 
-describe("intake of a rule that also ends another one (ADR-0977)", () => {
+describe("intake of a rule that also ends another one (ADR-0979)", () => {
   correctionScene();
 
   it("is stored when it ends the other rule at once by keeping its title", async () => {

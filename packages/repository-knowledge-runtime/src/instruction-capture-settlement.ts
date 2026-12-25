@@ -69,7 +69,7 @@ type CaptureOutcome =
   | "later_words"
   /** ADR-0809: a restatement or a cited rule that settled without being stored, and why. */
   | RestatementHoldReason
-  /** ADR-0977: covered by this rule, already stored from the same words. */
+  /** ADR-0979: covered by this rule, already stored from the same words. */
   | { statedBy: string }
   | { deferred: string };
 
@@ -106,6 +106,8 @@ async function materializeInstruction(input: {
   catalog: DurableInstructionCatalogInspection;
   state: InstructionCaptureState;
   now: Date;
+  /** The attempts of an ordinary turn end here, so what is not settled now is dropped. */
+  lastAttempt: boolean;
 }): Promise<CaptureOutcome> {
   const { assessment, capture, catalog } = input;
   const root = input.context.storage.paths.repositoryRoot;
@@ -272,6 +274,8 @@ export async function settleInstructionCapture(input: {
   catalog: DurableInstructionCatalogInspection;
   state: InstructionCaptureState;
   now: Date;
+  /** The attempts of an ordinary turn end here, so what is not settled now is dropped. */
+  lastAttempt: boolean;
 }): Promise<CaptureOutcome> {
   const route = instructionCaptureRoute(input.assessment);
   if (route === "ignored") return "ignored";

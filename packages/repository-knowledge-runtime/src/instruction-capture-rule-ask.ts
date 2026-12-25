@@ -1,5 +1,5 @@
 // The governed provider call of a check the capture cycle makes on a rule it is about to store: the
-// conflict check of a held rule (ADR-0782) and the same-words check (ADR-0977). Each is governed as
+// conflict check of a held rule (ADR-0782) and the same-words check (ADR-0979). Each is governed as
 // the statement's cross-check is (ADR-0755): admitted in the cycle that assessed the turn, outside
 // the share, so the statement settles with the check's answer.
 import { canonicalJson, sha256 } from "@lervo/repository-knowledge";

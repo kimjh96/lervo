@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-08
 Amends: [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md) (The later statement), [durable instruction intake](../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md), [instruction-capture runtime](../../../specifications/knowledge/instruction-capture/runtime.md)
-Amended by: [ADR-0977](../documents/capture/0977-store-one-rule-for-what-one-owner-message-says-once.md) (the check also judges a rule from the same words that states the new one)
+Amended by: [ADR-0979](../documents/capture/0979-store-one-rule-for-what-one-owner-message-says-once.md) (the check also judges a rule from the same words that states the new one)
 Related: [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md), [ADR-0707](../documents/capture/0707-store-an-owner-amendment-of-one-clause-backed-by-the-rule-it-amends.md), [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0755](../maintenance/admission/0755-keep-a-captures-assessment-across-a-deferred-cross-check-and-alternate-the-foreground-share.md)
 
 ## Context

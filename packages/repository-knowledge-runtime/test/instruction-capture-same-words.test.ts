@@ -1,4 +1,4 @@
-// ADR-0977: the background reading of a message sees the rules already stored from that message.
+// ADR-0979: the background reading of a message sees the rules already stored from that message.
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -39,6 +39,8 @@ const ANOTHER_MESSAGE = `msg_${"2".repeat(24)}`;
 /** What the fixture provider reports for one call. */
 const CHECK_TOKENS = 1_050;
 const RETRY_AFTER_MS = 5 * 60 * 1_000;
+/** The attempts a turn gets before it is dropped. */
+const ATTEMPTS = 3;
 const HOUR_MS = 60 * 60 * 1_000;
 
 const FIRST = { title: "Limit screen tests", statement: "Stop a screen test after one minute." };
@@ -150,7 +152,7 @@ async function scene() {
   };
 }
 
-describe("a rule another rule from the same message already states (ADR-0977)", () => {
+describe("a rule another rule from the same message already states (ADR-0979)", () => {
   it("is not stored beside a rule in force, and the turn names that rule", async () => {
     const f = await scene();
     await f.reads(FIRST);
@@ -295,6 +297,26 @@ describe("a rule another rule from the same message already states (ADR-0977)", 
     await f.sameWords({ [AGAIN.title]: { nearest: FIRST.title } });
     expect(await f.cycle(new Date(Date.now() + RETRY_AFTER_MS))).toMatchObject({ coveredCount: 1 });
     expect(await f.waiting()).toHaveLength(1);
+  });
+
+  it("is stored with a reason when no attempt could finish the check", async () => {
+    const contradicting = { nearest: FIRST.title, missing: ["one minute"], alreadyStated: true };
+    for (const unanswered of [{ fail: true }, { [AGAIN.title]: contradicting }]) {
+      const f = await scene();
+      await f.reads(FIRST);
+      await f.sameWords(unanswered);
+      const start = Date.now();
+      await f.reads(AGAIN, MESSAGE, new Date(start));
+      for (let attempt = 1; attempt < ATTEMPTS; attempt += 1) {
+        expect(await stored(f)).toBeUndefined();
+        await f.cycle(new Date(start + attempt * RETRY_AFTER_MS));
+      }
+
+      expect((await stored(f))?.reasonIds).toContain("same_words_unchecked");
+      expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+      expect(await f.waiting()).toHaveLength(2);
+      expect(await f.checks()).toHaveLength(ATTEMPTS);
+    }
   });
 
   it("defers the turn, uncounted, when the provider is at its limit", async () => {

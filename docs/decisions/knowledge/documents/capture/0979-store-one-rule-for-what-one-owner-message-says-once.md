@@ -1,4 +1,4 @@
-# ADR-0977: Store one rule for what one owner message says once
+# ADR-0979: Store one rule for what one owner message says once
 
 Status: `accepted`
 Decision date: 2026-12-26
@@ -21,7 +21,7 @@ The message alone cannot settle it. One real message rightly states 33 rules.
 2. **What is missing comes before the verdict.** The answer names the nearest stored rule and lists every part of the new rule it does not require. A rule is already stated only when that list is empty. An answer that contradicts itself judged nothing.
 3. **A stated rule is not stored again.** Intake returns `current`, or `stored` when the stating rule still waits, with `already_stated_from_same_words` and the ID of the stating rule. Background capture counts the message as covered and its settled entry names the rule in `statedBy`.
 4. **A rule that does more is still stored.** When the new rule also ends another rule, or rests on newer words, it is stored. The rule that states it is then named as replaced, and the conflict check of ADR-0782 decides whether it ends in the same version. Later words win: a rule the owner stated again since is not named.
-5. **A check that cannot finish stores nothing.** Intake queues the words for the background with `same_words_unchecked`. Background capture defers, or counts a failed attempt, as for its cross-check.
+5. **A check that cannot finish delays a rule and never loses it.** Intake queues the words for the background with `same_words_unchecked`. Background capture defers, or counts a failed attempt, as for its cross-check. On the last attempt it stores the rule, which its cross-check agreed with, and the candidate carries `same_words_unchecked`. A duplicate can be ended later; a dropped rule is lost.
 6. **Look again before storing.** A call takes seconds, and the other route can store a rule meanwhile. After each check that asked a model, Lervo looks again and judges only rules it has not seen.
 
 ## Options left out
@@ -35,7 +35,7 @@ The message alone cannot settle it. One real message rightly states 33 rules.
 
 - New provider task and usage stage `owner_rule_same_words_check`. The request holds rule texts and the paths where they apply, no rule ID and no owner words. It is admitted as a cross-check is (ADR-0755).
 - New field `statedBy` in a settled capture entry: a rule ID. Absent means that no rule from the same words settled it.
-- New reasons: `already_stated_from_same_words`, `same_words_unchecked`, and `same_words_rule_waiting` on a candidate stored beside a waiting rule that states it.
+- New reasons: `already_stated_from_same_words`, `same_words_unchecked` on words intake left to the background and on a candidate stored without a finished check, and `same_words_rule_waiting` on a candidate stored beside a waiting rule that states it.
 - No event gains a field. The message counts in `coveredCount`.
 - A rollback keeps every stored rule. Older code reads settled entries without `statedBy`.
 
@@ -47,6 +47,7 @@ The message alone cannot settle it. One real message rightly states 33 rules.
   - The stating rule waits and the new rule also ends another rule. The candidate says so.
   - The new rule keeps the title of the stating rule. Ending that one by its title alone could lose a part, so both stay.
   - The rules are files in the repository, before the store migration, and the new rule also ends another rule. That route has no conflict check.
+  - The check fails on every attempt. The candidate says so.
   - The other route stores a rule after the last look and before this one is stored.
   - The owner stated the stored rule again in a later message before the first one was read. Its private source then names only the later message, so the first one no longer finds it.
 - A correction and the restatement of a cited rule are not compared. They come from the words of the very rule they replace.

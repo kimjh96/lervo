@@ -21,7 +21,7 @@ const answer = (value: Record<string, unknown>) => ({
   ...value,
 });
 
-describe("the same-words check contract (ADR-0977)", () => {
+describe("the same-words check contract (ADR-0979)", () => {
   it("shows each stored rule by its place, with where it applies", () => {
     const request = durableInstructionSameWordsRequest({
       proposed: rule("Limit screen tests to one minute"),

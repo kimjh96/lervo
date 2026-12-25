@@ -1,10 +1,11 @@
 // Stores a captured statement its cross-check agreed with. Two checks come first: whether a rule
-// from the same words already states it (ADR-0977), and whether it reverses or repeats a rule it
+// from the same words already states it (ADR-0979), and whether it reverses or repeats a rule it
 // holds (ADR-0782). Each asks a model, so another writer can store a rule meanwhile; the first
 // check looks again, for free when nothing came, until nothing was asked since its last look.
 import {
   canonicalJson,
   createDurableInstructionPlan,
+  SAME_WORDS_UNCHECKED,
   sha256,
   type DurableInstructionPlan,
   type GroundedDurableInstruction,
@@ -29,13 +30,15 @@ const SAME_WORDS_CHECK = {
 
 type AgreedInstruction = Omit<Parameters<typeof storeCheckedInstruction>[0], "checked"> & {
   state: InstructionCaptureState;
+  /** The attempts of an ordinary turn end here: its statement is settled now or dropped. */
+  lastAttempt: boolean;
 };
 
 type CheckedHeld = Extract<CapturedHeldCheck, { status: "checked" }>;
 
 type AgreedOutcome =
   | Awaited<ReturnType<typeof storeCheckedInstruction>>
-  /** ADR-0977: this rule from the same words already states it, so nothing was stored. */
+  /** ADR-0979: this rule from the same words already states it, so nothing was stored. */
   | { statedBy: string }
   | "retry"
   | { deferred: string };
@@ -68,9 +71,10 @@ export async function storeAgreedInstruction(input: AgreedInstruction): Promise<
   let { instruction, plan } = input;
   let judgedPlan: DurableInstructionPlan | null = null;
   let decided: CheckedHeld | null = null;
+  // A restatement comes from the very words of the rule it replaces (ADR-0809).
+  let comparing = input.restates === undefined;
   for (;;) {
-    // A restatement comes from the very words of the rule it replaces (ADR-0809).
-    if (input.restates === undefined) {
+    if (comparing) {
       const asked = capturedRuleAsk(call, SAME_WORDS_CHECK);
       const settled = await settleSameWordsRule({
         repositoryRoot: root,
@@ -84,8 +88,12 @@ export async function storeAgreedInstruction(input: AgreedInstruction): Promise<
       state.budget.tokensToday += asked.tokens();
       if (settled.status === "stated") return { statedBy: settled.ruleId };
       if (settled.status === "deferred") return { deferred: asked.deferredReason() };
-      if (settled.status === "failed") return "retry";
-      ({ instruction, plan } = settled);
+      if (settled.status === "failed") {
+        // The check only avoids a duplicate, which can be ended later. A dropped rule is lost.
+        if (!input.lastAttempt) return "retry";
+        comparing = false;
+        plan = { ...plan, reasonIds: [...plan.reasonIds, SAME_WORDS_UNCHECKED] };
+      } else ({ instruction, plan } = settled);
     }
     if (judgedPlan === plan) break;
     const store = await readStoreInstructionPlanning(root);
