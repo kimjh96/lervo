@@ -16,6 +16,7 @@ import {
   type ContextQualityRequest,
 } from "@lervo/schemas";
 import type { EvidenceOmission } from "./evidence-omission.js";
+import { evidencePassageBytes } from "./evidence-passage-text.js";
 import { rankEvidencePassages, type PassageDocument } from "./evidence-passage-ranking.js";
 
 export interface QualityCandidate {
@@ -137,7 +138,8 @@ export async function prepareRepositoryQualityEvidence(input: {
 
 /**
  * The best passages of the candidates for the request, whole, the best one first, until the bytes
- * or the observation's bound are used up. Every candidate either has a passage or is named with
+ * or the observation's bound are used up. A passage takes the bytes it is shown in, its path and
+ * headings with it, since an answer of short passages is mostly headings. Every candidate either has a passage or is named with
  * the reason it has none.
  */
 async function selectRepositoryPassages(input: {
@@ -167,15 +169,16 @@ async function selectRepositoryPassages(input: {
   let remaining = input.evidenceMaximumBytes;
   const passages: QualityPassage[] = [];
   const evidenceSources = new Map<string, ContextQualitySourceBytes>();
-  const ranked =
-    remaining > 0 ? rankEvidencePassages(input.request.projectedQueries, documents) : [];
+  const { ranked, notRanked } = rankEvidencePassages(input.request.projectedQueries, documents);
+  for (const { path } of notRanked) omissions.set(path, { path, reason: "evidence_not_ranked" });
   for (const { document, passage } of ranked) {
     const { path, sourceId, contentHash } = document;
     // The first passage of a document that is left out says why the document has none.
     const leaveOut = (omission: EvidenceOmission) => {
       if (omissions.get(path)?.reason === "evidence_rank_limit") omissions.set(path, omission);
     };
-    const bytes = passage.byteEnd - passage.byteStart;
+    const shown = { path, headings: passage.headings, content: passage.text };
+    const bytes = evidencePassageBytes(shown);
     if (bytes > remaining) {
       leaveOut({ path, reason: "evidence_over_budget", bytes, maximumBytes: remaining });
       continue;
@@ -191,10 +194,8 @@ async function selectRepositoryPassages(input: {
     omissions.delete(path);
     evidenceSources.set(sourceId, { sourceId, bytes: bytesOf.get(sourceId)! });
     passages.push({
-      path,
+      ...shown,
       contentHash,
-      headings: passage.headings,
-      content: passage.text,
       sections: [
         {
           sourceId,

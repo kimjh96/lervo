@@ -14,6 +14,7 @@ export type EvidenceOmission = { path: string } & (
   | {
       reason:
         | "evidence_rank_limit"
+        | "evidence_not_ranked"
         | "evidence_instruction_source"
         | "evidence_observation_bound"
         | "evidence_not_prepared";

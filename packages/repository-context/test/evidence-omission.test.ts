@@ -5,6 +5,7 @@ import { MAX_CONTEXT_SOURCE_BYTES, type InstructionSource } from "@lervo/context
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { sha256, type KnowledgeQueryHit } from "@lervo/repository-knowledge";
 import { MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS, type ContextQualityRequest } from "@lervo/schemas";
+import { SEARCH_MAX_SOURCES } from "@lervo/search";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { selectEvidenceCandidates } from "../src/evidence-omission.js";
@@ -139,12 +140,35 @@ describe("documents left without exact text", () => {
         {
           path: "2.md",
           reason: "evidence_over_budget",
-          bytes: Buffer.byteLength(second),
-          maximumBytes: 400 - Buffer.byteLength(first),
+          bytes: Buffer.byteLength(`2.md\n| ${second}\n`),
+          maximumBytes: 400 - Buffer.byteLength(`1.md\n| ${first}\n`),
         },
         { path: "3.md", reason: "evidence_rank_limit" },
       ],
     });
+  });
+
+  it("counts the headings a passage is shown under", async () => {
+    const heading = "long heading ".repeat(20).trim();
+    const documents = { "1.md": `# ${heading}\n\ncancellation\n` };
+    const shown = Buffer.byteLength(`1.md › ${heading}\n| cancellation\n`);
+    expect((await prepare({ documents, evidenceMaximumBytes: shown })).passages).toEqual(["1.md"]);
+    expect(await prepare({ documents, evidenceMaximumBytes: shown - 1 })).toEqual({
+      passages: [],
+      omittedPassages: [
+        { path: "1.md", reason: "evidence_over_budget", bytes: shown, maximumBytes: shown - 1 },
+      ],
+    });
+  });
+
+  it("names a document one search had no room to rank, not as one that matches less", async () => {
+    const blocks = (count: number) => "cancellation\n\n".repeat(count);
+    const { passages, omittedPassages } = await prepare({
+      documents: { "1.md": blocks(SEARCH_MAX_SOURCES), "2.md": blocks(1) },
+      evidenceMaximumBytes: 400,
+    });
+    expect(new Set(passages)).toEqual(new Set(["1.md"]));
+    expect(omittedPassages).toEqual([{ path: "2.md", reason: "evidence_not_ranked" }]);
   });
 
   it("names a document that is already an instruction source", async () => {
