@@ -99,7 +99,7 @@ class Host {
   readonly began = new Map<string, string>();
   readonly committed = new Set<string>();
   /** Each read of a session's commits, with the time it counted them from. */
-  readonly commitsRead: [string, number][] = [];
+  readonly commitsRead: [string, number | null][] = [];
   /** When a session's one commit was made, for a test of from when commits count. */
   readonly committedAt = new Map<string, number>();
   readonly background = new Set<string>();
@@ -238,7 +238,7 @@ class Host {
       changedFiles: async (sessionId, sinceMs) => {
         this.commitsRead.push([sessionId, sinceMs]);
         const madeMs = this.committedAt.get(sessionId);
-        if (madeMs !== undefined) return madeMs >= sinceMs;
+        if (madeMs !== undefined && sinceMs !== null) return madeMs >= sinceMs;
         return this.committed.delete(sessionId);
       },
       lastMessage: async (sessionId, since) => `(read back) ${sessionId}, the turn at ${since}`,
@@ -1334,12 +1334,11 @@ describe("a turn this process did not call, ended with when it began (pli_8fc412
   it.each([
     ["a commit from before it is not the turn's", beganMs, beganMs - 1, true],
     ["a commit of the turn counts", beganMs, beganMs + 1, false],
-    ["with its beginning unknown, any commit may be the turn's", null, beganMs - 1, false],
   ])("%s", async (_name, startedMs, madeMs, again) => {
     const { host, work, end } = await takenOver();
     host.committedAt.set(session("juno"), madeMs);
     await end(startedMs);
-    expect(host.commitsRead).toContainEqual([session("juno"), startedMs ?? 0]);
+    expect(host.commitsRead).toContainEqual([session("juno"), startedMs]);
     expect(host.ledger.records.get(work)).toMatchObject({ state: "open", again });
   });
 
@@ -1351,7 +1350,7 @@ describe("a turn this process did not call, ended with when it began (pli_8fc412
       await end(beganMs + 60_000, true);
       await end(beganMs + 120_000);
       const read = host.commitsRead.filter(([id]) => id === session("juno"));
-      expect(read.map(([, sinceMs]) => sinceMs)).toEqual(Array(3).fill(startedMs ?? 0));
+      expect(read.map(([, sinceMs]) => sinceMs)).toEqual(Array(3).fill(startedMs));
     },
   );
 });

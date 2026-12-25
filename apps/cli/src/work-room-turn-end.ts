@@ -183,7 +183,7 @@ export interface TurnAt {
   readonly sessionId: string;
   readonly agent: WorkAgent;
   readonly team: TurnEndInput["team"];
-  readonly turn: (NonNullable<TurnEndInput["turn"]> & { readonly startedMs: number }) | null;
+  readonly turn: (NonNullable<TurnEndInput["turn"]> & { readonly startedMs: number | null }) | null;
   /** The session's provider, when the room knows it. */
   readonly provider?: string;
 }
@@ -191,16 +191,16 @@ export interface TurnAt {
 /**
  * From when the turn's commits count as brought to the records it is judged on: its start, or, for a
  * turn for no record, the earliest call it was told, since it knew of none of that work before
- * (Orin, pli_8d06640b). A turn for no record that was told nothing is judged on no record.
+ * (Orin, pli_8d06640b). Null when nobody saw the turn begin.
  */
 function commitsCountFrom(turn: TurnAt["turn"], told: readonly WorkToldCall[]): number | null {
   if (turn !== null) return turn.startedMs;
-  return told.length === 0 ? null : Math.min(...told.map(({ toldAt }) => Date.parse(toldAt)));
+  return Math.min(...told.map(({ toldAt }) => Date.parse(toldAt)));
 }
 
 /** When the turn started, when this process saw it start. */
 const sinceOf = (turn: TurnAt["turn"]): string | null =>
-  turn === null || turn.startedMs <= 0 ? null : new Date(turn.startedMs).toISOString();
+  turn === null || turn.startedMs === null ? null : new Date(turn.startedMs).toISOString();
 
 /**
  * Tells the sender's conversation what its saved names went with. A held end's line went out when it
@@ -307,11 +307,13 @@ export async function saveTurnEnd(
   // A names part leaves the calls its turn was told to the part that ends the turn.
   const told =
     part === "names" ? [] : await steps.time("told", () => toldIn(ports, providerSessionDigest));
-  const commitsSince = commitsCountFrom(turn, told);
+  // A turn for no record that was told nothing is judged on no record, so none of its commits count.
   const read =
-    commitsSince === null
+    turn === null && told.length === 0
       ? false
-      : await steps.time("commits", () => ports.changedFiles(sessionId, commitsSince));
+      : await steps.time("commits", () =>
+          ports.changedFiles(sessionId, commitsCountFrom(turn, told)),
+        );
   const changedFiles = typeof read === "boolean" ? read : null;
   if (typeof read !== "boolean")
     ports.commitsUnknown?.({

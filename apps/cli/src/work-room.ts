@@ -55,7 +55,8 @@ export interface OwnerMessage {
 interface Turn {
   readonly itemId: string;
   readonly shown: readonly { readonly itemId: string; readonly revision: number }[];
-  readonly startedMs: number;
+  /** When it began; null when no process that could say saw it. */
+  readonly startedMs: number | null;
 }
 
 /** Whether the agent read the owner's message: unknown, or never, as its transcript showed. */
@@ -215,8 +216,7 @@ export class WorkRoom {
     const digest = await this.ports.sessionDigest(sessionId);
     const call = digest === null ? undefined : (await this.ports.ledger(root)).sessions.get(digest);
     // A process that did not see the turn start cannot say what it was shown: nothing is accepted.
-    // When its session saw it begin, older commits are not the turn's; else each of them may be.
-    return call === undefined ? null : { itemId: call.itemId, shown: [], startedMs: beganMs ?? 0 };
+    return call === undefined ? null : { itemId: call.itemId, shown: [], startedMs: beganMs };
   }
 
   /** A turn ended: what it was for is judged. A look then finds the calls that may go out. */

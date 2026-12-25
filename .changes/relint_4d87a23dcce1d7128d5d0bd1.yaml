@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4d87a23dcce1d7128d5d0bd1"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Count only a turn's own commits when the core that judges it did not call it"
