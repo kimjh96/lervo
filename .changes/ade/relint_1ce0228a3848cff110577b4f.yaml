@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1ce0228a3848cff110577b4f"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "The record of the view's own moves says how to read one that crosses a hidden window. The app itself does not change."
