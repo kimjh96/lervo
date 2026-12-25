@@ -150,16 +150,24 @@ impl MemoryWatch {
 
 impl Large {
     /// Measures the command, and says whether it takes more than its limit. A blocking call that
-    /// lasts as long as the system takes to answer, twice at most.
+    /// lasts as long as the system takes to answer, which is asked again only when some of what it
+    /// measured was not the command's own.
     pub fn judge(mut self) -> Judgement {
-        match self.taken() {
-            None => return Judgement::Unmeasured,
-            Some(bytes) if bytes <= self.limit => return Judgement::Within,
-            Some(_) => {}
+        let judged = self.measured();
+        if !matches!(judged, Judgement::Outgrown(_)) {
+            return judged;
         }
         // Only now are the environments worth reading, which tell Lervo's own programs.
         let ours = without_background(self.members.keys().copied().collect(), table().as_ref());
+        if ours.len() == self.members.len() {
+            return judged;
+        }
         self.members.retain(|pid, _| ours.contains(pid));
+        self.measured()
+    }
+
+    /// What one measure of the members says.
+    fn measured(&self) -> Judgement {
         match self.taken() {
             None => Judgement::Unmeasured,
             Some(bytes) if bytes <= self.limit => Judgement::Within,
