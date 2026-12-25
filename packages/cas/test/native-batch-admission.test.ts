@@ -40,28 +40,61 @@ it("freezes ready groups, copies paths and never shares a completed result", asy
   expect(native.batch).toHaveBeenCalledTimes(3);
 });
 
-it("bounds queued plus in-flight calls and sends overflow to ordinary I/O", async () => {
-  let reject!: (error: unknown) => void;
+it("queues what passes one group for the next and keeps four groups at work", async () => {
+  const waiting: ((results: NativeCasResult[]) => void)[] = [];
   const native = {
     batch: vi.fn(
-      () =>
-        new Promise<NativeCasResult[]>((_resolve, fail) => {
-          reject = fail;
+      (_operations: readonly NativeCasOperation[]) =>
+        new Promise<NativeCasResult[]>((resolve) => {
+          waiting.push(resolve);
         }),
     ),
   };
   const batch = createNativeCasBatch(native);
-  const requests = Array.from({ length: 16 }, () => batch(["/body"]));
-  const settled = Promise.allSettled(requests);
-  expect(await batch(["/overflow"])).toBeUndefined();
+  const paths = Array.from({ length: 70 }, (_, index) => `/body-${index}`);
+  const requests = Promise.all(paths.map((path) => batch([path])));
   await immediate();
-  expect(await batch(["/still-overflow"])).toBeUndefined();
-  const error = new Error("group failure");
-  reject(error);
-  expect(await settled).toEqual(
-    Array.from({ length: 16 }, () => ({ status: "rejected", reason: error })),
+  expect(native.batch.mock.calls.map(([group]) => group.length)).toEqual([16, 16, 16, 16]);
+  const late = batch(["/late"]);
+  await immediate();
+  expect(native.batch).toHaveBeenCalledTimes(4);
+  const answer = (group: number) =>
+    waiting[group]!(
+      native.batch.mock.calls[group]![0].map(([path]) => ({
+        status: "complete",
+        created: false,
+        bytes: Buffer.from(path),
+      })),
+    );
+  answer(2);
+  await immediate();
+  expect(native.batch).toHaveBeenCalledTimes(5);
+  expect(native.batch.mock.calls[4]![0]).toEqual([
+    ...paths.slice(64).map((path) => [path]),
+    ["/late"],
+  ]);
+  for (const group of [4, 3, 1, 0]) answer(group);
+  const bodies = (await requests).map((item) =>
+    item?.status === "complete" ? item.bytes.toString() : item,
   );
-  native.batch.mockImplementation(async () => [result()]);
+  expect(bodies).toEqual(paths);
+  expect(await late).toMatchObject({ bytes: Buffer.from("/late") });
+});
+
+it("rejects only the failed group and still runs the groups that waited", async () => {
+  const error = new Error("group failure");
+  const native = {
+    batch: vi
+      .fn(async (operations: readonly NativeCasOperation[]) => operations.map(result))
+      .mockRejectedValueOnce(error)
+      .mockImplementationOnce(() => {
+        throw error;
+      }),
+  };
+  const batch = createNativeCasBatch(native);
+  const settled = await Promise.allSettled(Array.from({ length: 100 }, () => batch(["/body"])));
+  expect(settled.slice(0, 32)).toEqual(Array(32).fill({ status: "rejected", reason: error }));
+  expect(settled.slice(32)).toEqual(Array(68).fill({ status: "fulfilled", value: result() }));
   expect(await batch(["/recovered"])).toEqual(result());
 });
 
