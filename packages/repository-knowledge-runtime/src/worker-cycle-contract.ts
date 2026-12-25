@@ -11,6 +11,12 @@ import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
 import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 import type { ConvergenceSourceObservation } from "./source-observation.js";
 
+/** Whom a cycle gave way to before its work was done; what is left stays due. */
+export type KnowledgeCycleYieldReason =
+  | "knowledge_cycle_yielded_to_upgrade"
+  /** ADR-0982: another repository waited while this cycle's time with the slot was spent. */
+  | "knowledge_cycle_yielded_to_waiting_repository";
+
 /** What one knowledge worker cycle is composed from: the resident and detached CLI calls. */
 export interface KnowledgeWorkerCycleInput {
   storage: ProjectStorage;
@@ -37,8 +43,16 @@ export interface KnowledgeWorkerCycleInput {
    * ADR-0574: an upgrade waits for the host's full-cycle admission. Asked before each stage of
    * the cycle; each stage finishes its own durable writes first, and the rest stays due.
    * ADR-0587: a convergence, freshness, or change-review provider call in flight is abandoned.
+   * ADR-0982: a resident answers true as well once its hold is past its bound while others wait.
    */
   yieldToUpgrade?: () => Promise<boolean>;
+  /**
+   * ADR-0982: asked before each step instead of `yieldToUpgrade` when present. It ends the cycle
+   * sooner than work in flight is abandoned, for which `yieldToUpgrade` then answers.
+   */
+  mustYield?: () => Promise<boolean>;
+  /** ADR-0982: whom the cycle gave way to; absent, always an upgrade. */
+  yieldReason?: () => KnowledgeCycleYieldReason;
   /**
    * Called at each boundary between the cycle's steps. `yieldToUpgrade` is no such sign: it is also
    * polled while a provider call is in flight.
@@ -62,7 +76,7 @@ export interface KnowledgeWorkerCycleInput {
 export type KnowledgeWorkerCycleOutcome =
   | {
       status: "busy";
-      reason?: "knowledge_cycle_yielded_to_upgrade" | "repository_owner_hold";
+      reason?: KnowledgeCycleYieldReason | "repository_owner_hold";
       freshnessPreparation?: DocumentFreshnessCycleResult;
       /** ADR-0930: kept when the cycle ended after the comparisons a commit asked for. */
       comparedRequests?: DecisionComparisonStepResult;

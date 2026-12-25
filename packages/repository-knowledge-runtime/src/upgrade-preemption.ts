@@ -13,7 +13,10 @@ const UPGRADE_PREEMPTION_POLL_MILLISECONDS = 1_000;
 
 /** A background context that a resident cycle runs; one-shot callers leave it unset. */
 export interface UpgradePreemptionSource {
-  /** ADR-0574: whether an upgrade waits for the host's full-cycle admission. */
+  /**
+   * ADR-0574: whether an upgrade waits for the host's full-cycle admission. ADR-0982: a resident
+   * also answers true once its hold is past its bound while another repository waits.
+   */
   yieldToUpgrade?: () => Promise<boolean>;
 }
 

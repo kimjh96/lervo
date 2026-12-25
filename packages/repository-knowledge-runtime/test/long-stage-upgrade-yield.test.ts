@@ -152,6 +152,45 @@ describe("terminal skill observation for a waiting upgrade (ADR-0832)", () => {
   );
 });
 
+describe("terminal skill observation while another repository waits (ADR-0982)", () => {
+  /** Runs a cycle whose clock moves two minutes on with every turn the observation takes. */
+  const cycle = async (othersWait: boolean) => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    const now = await queueTurns(f.root);
+    const real = Date.now;
+    const clock = vi.spyOn(Date, "now");
+    clock.mockImplementation(() => real() + stage.removals * 120_000);
+    try {
+      const result = await runAutonomousKnowledgeWorker({
+        storage: f.storage,
+        workerId: "resident",
+        provider: "claude",
+        executable: f.executable,
+        admissionDirectory: f.admissionDirectory,
+        shouldYield: async () => othersWait,
+      });
+      return { result, left: await queuedTerminalSkillTurns(f.root, now) };
+    } finally {
+      clock.mockRestore();
+    }
+  };
+
+  it("takes five minutes, leaves the rest queued, and goes on", { timeout: 60_000 }, async () => {
+    const { result, left } = await cycle(true);
+    // Two minutes a turn: the third ends past five minutes.
+    expect(stage.removals).toBe(3);
+    expect(left).toHaveLength(TURNS - 3);
+    expect(result).toMatchObject({ status: "processed" });
+  });
+
+  it("drains the queue while nothing waits", { timeout: 60_000 }, async () => {
+    const { left } = await cycle(false);
+    expect(stage.removals).toBe(TURNS);
+    expect(left).toEqual([]);
+  });
+});
+
 describe("freshness preparation for a waiting upgrade (ADR-0832)", () => {
   it(
     "rejects with the upgrade preemption instead of answering that freshness is unavailable",
@@ -204,6 +243,61 @@ describe("freshness preparation for a waiting upgrade (ADR-0832)", () => {
       });
       expect(stage.freshnessScans).toBeGreaterThan(0);
       expect(stage.freshnessScans).toBeLessThan(200);
+    },
+  );
+  it(
+    "names a waiting repository when the hold's bound abandons the observation (ADR-0982)",
+    { timeout: 60_000 },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      await reserveFreshnessPreparation(f.root);
+      await reserveFreshnessPreparation(f.root);
+      stage.holdFreshnessObservation = true;
+      const result = await runAutonomousKnowledgeWorker({
+        storage: f.storage,
+        workerId: "resident",
+        provider: "claude",
+        executable: f.executable,
+        admissionDirectory: f.admissionDirectory,
+        shouldYield: async () => true,
+        mustYield: async () => false,
+        yieldToUpgrade: async () => stage.freshnessScans > 0,
+        yieldReason: () => "knowledge_cycle_yielded_to_waiting_repository",
+      });
+      expect(result).toEqual({
+        status: "busy",
+        reason: "knowledge_cycle_yielded_to_waiting_repository",
+      });
+      expect(stage.freshnessScans).toBeLessThan(200);
+    },
+  );
+  it(
+    "starts no step once the hold's share is spent, though work in flight may go on (ADR-0982)",
+    { timeout: 60_000 },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      await reserveFreshnessPreparation(f.root);
+      await reserveFreshnessPreparation(f.root);
+      const result = await runAutonomousKnowledgeWorker({
+        storage: f.storage,
+        workerId: "resident",
+        provider: "claude",
+        executable: f.executable,
+        admissionDirectory: f.admissionDirectory,
+        shouldYield: async () => true,
+        mustYield: async () => true,
+        yieldToUpgrade: async () => false,
+        yieldReason: () => "knowledge_cycle_yielded_to_waiting_repository",
+      });
+      expect(result).toEqual({
+        status: "busy",
+        reason: "knowledge_cycle_yielded_to_waiting_repository",
+      });
+      expect(f.events.list({ limit: 100, types: ["document.freshness.cycle.completed"] })).toEqual(
+        [],
+      );
     },
   );
   it(

@@ -73,6 +73,11 @@ export function onHeldAdmissionSignal(listener: () => void): () => void {
   return () => admissionSignals.delete(listener);
 }
 
+/** ADR-0982: asks the work in flight again; a hold past its bound does, as an upgrade's wake does. */
+export function signalHeldAdmissions(): void {
+  for (const listener of [...admissionSignals]) listener();
+}
+
 export function admissionSignalsHeld(): boolean {
   return signalCapableHolders > 0;
 }
@@ -127,7 +132,7 @@ export async function acquireFullCycleAdmission(input: {
   const presence = holdProcessPresence({
     onWake: () => {
       wakes.wake();
-      if (holding) for (const listener of [...admissionSignals]) listener();
+      if (holding) signalHeldAdmissions();
     },
   });
   await presence.ready;

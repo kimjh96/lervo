@@ -10,6 +10,7 @@ import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
 import { readAgentMemoryStepFailures } from "../src/agent-memory-step-failures.js";
 import { runKnowledgeRuleScopeCycle } from "../src/knowledge-rule-scope-cycle.js";
 import { runOwnerTurnCaptureWork } from "../src/owner-turn-capture-work.js";
+import { isUpgradePreemption } from "../src/upgrade-preemption.js";
 
 /**
  * Runs a step's own work inside a `<step>.work` scope, so a test sees which scope the work ran in:
@@ -107,6 +108,21 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
       },
     });
     expect(order).toEqual(["capture", "apply", "scope", "memory"]);
+  });
+
+  it.each([
+    ["capture", ["capture"]],
+    ["apply", ["capture", "apply"]],
+    ["scope", ["capture", "apply", "scope"]],
+  ])("starts no part after %s once the cycle gives way (ADR-0982)", async (last, ran) => {
+    order.length = 0;
+    const work = runOwnerTurnCaptureWork({
+      ...input,
+      applyOwnerStatedInstructions: async () => void order.push("apply"),
+      mustYield: async () => order.at(-1) === last,
+    });
+    await expect(work).rejects.toSatisfy(isUpgradePreemption);
+    expect(order).toEqual(ran);
   });
 
   it("runs each step's own work in its own cost scope, so a host log names the step that spent the CPU", async () => {

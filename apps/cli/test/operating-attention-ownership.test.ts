@@ -622,6 +622,7 @@ describe("attention authority at consequential effects", () => {
       stepSince: healthNow.toISOString(),
       waiting: 2,
       waitingSince: healthNow.toISOString(),
+      pastBound: false,
     },
     knowledge_cycle_slot_unreadable: {
       ...base,
