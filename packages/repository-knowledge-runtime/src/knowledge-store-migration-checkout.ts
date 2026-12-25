@@ -60,13 +60,13 @@ export async function knowledgeDeletedOnBase(
   // A repository without a commit is read as Git's empty tree, which has no history to ask.
   if ((await answer(root, ["cat-file", "-t", baseRevision])) !== "commit")
     return { paths: new Set(), complete: true };
+  // Asked before the log: a fetch that brings the rest of the history while the log is read must not
+  // make that shorter answer count as complete.
+  const complete = (await answer(root, ["rev-parse", "--is-shallow-repository"])) === "false";
   // By default `git log` leaves out a merged branch whose files ended as they began, and shows no
   // diff for a merge. `--full-history` and `-m` ask about every commit, and a merge's own changes.
   const log = ["log", "--full-history", "-m", "--format=", "--name-only", "-z", "--no-renames"];
-  return {
-    paths: new Set(await paths(root, [...log, "--diff-filter=D", baseRevision])),
-    complete: (await answer(root, ["rev-parse", "--is-shallow-repository"])) === "false",
-  };
+  return { paths: new Set(await paths(root, [...log, "--diff-filter=D", baseRevision])), complete };
 }
 
 /** Knowledge files the working tree or the checked-out branch changed over the base. */
