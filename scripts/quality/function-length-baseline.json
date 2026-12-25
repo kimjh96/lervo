@@ -59,7 +59,6 @@
     "packages/conversation-deliberation-sqlite/src/database.ts:migrateConversationDeliberationDatabase": 196,
     "packages/deliberation-runtime/src/runtime-snapshot.ts:restoreDeliberationRuntimeSnapshotUnchecked": 172,
     "packages/diagnostics/src/terminal-budget.ts:createTerminalBudgetReport": 213,
-    "packages/diagnostics/src/terminal-coverage.ts:reportForContext": 170,
     "packages/documents/src/legacy-registry-apply-filesystem.ts:publishLegacyRegistryMigration": 194,
     "packages/documents/src/legacy-registry-planner.ts:createLegacyRegistryMigrationDryRun": 158,
     "packages/documents/src/managed-block-parser.ts:parseManagedMarkdownBlocks": 155,

@@ -350,6 +350,11 @@ describe("unmanaged terminal context coverage", () => {
     const report = createTerminalCoverageReport({ projectId, events });
     expect(report.reports[0]).toMatchObject({
       completion: { result: "not_checked", lifecycleStatus: "not_inspected" },
+      // The record holds 0 for both, but no last message was there to read.
+      selectedCount: 0,
+      referenceCount: null,
+      pathMentionCount: null,
+      coverage: { explicitReference: { reason: "provider_last_message_unavailable" } },
     });
     events.close();
   });
