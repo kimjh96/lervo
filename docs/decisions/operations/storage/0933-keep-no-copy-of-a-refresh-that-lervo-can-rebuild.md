@@ -32,8 +32,8 @@ The backup of a generated effect lives only while the effect runs when all of th
 A missing `replacesLervoBytes` means unknown, so the backup stays. An example is a generated page that a person edited: the refresh writes the page again, and the backup is the only copy of the edit. The command names its undo. When Git cannot say what it ignores, the backup stays as well.
 
 - **While it runs.** The backup is taken as before. An effect that fails part-way is put back from it.
-- **After it succeeds.** Lervo renames the backup folder to `<backup-id>.released` and then deletes it. The next prune deletes a folder that a stop left behind. When the rename fails, the backup stays whole and follows the usual 30 days.
-- **What the command says.** It reports how many generated files it rebuilt and that no copy is kept. It names no undo.
+- **After it succeeds.** Lervo renames the backup folder to `<backup-id>.released` and then deletes it. Each command-run effect, whether its own backup stays or not, also deletes the released folders that a stop or a failed deletion left behind. When the rename fails, the backup stays whole and follows the usual 30 days.
+- **What the command says.** It reports how many generated files it rebuilt and that no copy is kept. It names no undo. When a released folder cannot be deleted, the command does not say that no copy is kept. It says how many backups are still on disk and the error code, and its JSON names each one in `undeletedBackups`. The next effect tries again.
 - **Every other generated effect.** It keeps its backup, and the command now names the undo in its text and its JSON (`notice.undo`). This covers the generated instruction bridges and a repository that tracks its generated pages.
 
 Backups that exist already stay until their 30 days end.
@@ -55,6 +55,6 @@ Backups that exist already stay until their 30 days end.
 
 ## Verification
 
-- `apps/cli/test/generated-effect.test.ts` covers an ignored refresh, a refresh that fails, an ignored path outside the rebuildable folders, a file the plan does not know as Lervo's own, a tracked generated page, a Git failure, earlier backups, and a leftover released folder.
+- `apps/cli/test/generated-effect.test.ts` covers an ignored refresh, a refresh that fails, an ignored path outside the rebuildable folders, a file the plan does not know as Lervo's own, a tracked generated page, a Git failure, earlier backups, a leftover released folder, and a released folder that cannot be deleted.
 - `apps/cli/test/generated-effect-hand-edit.test.ts` runs the command on a page that a person edited: it keeps one backup, names the undo, and the undo brings the edit back.
 - `packages/repository-knowledge/test/structural-publication-regeneration.test.ts` covers which operations carry `replacesLervoBytes`.

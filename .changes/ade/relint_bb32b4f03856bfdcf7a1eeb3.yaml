@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bb32b4f03856bfdcf7a1eeb3"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "Escape in a long list opened from the status line gives the keyboard back to the line, instead of dropping it to the page."

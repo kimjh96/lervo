@@ -21,6 +21,7 @@ import {
   readSendBackRecords,
   readTurnJudgments,
   readUnrecordedTurnJudgments,
+  readWrittenRecords,
   TURN_JUDGMENT_RETENTION_MS,
   uncheckedCorrections,
   type TurnJudgmentEntry,
@@ -44,6 +45,11 @@ import { resolveCommandRoots } from "./terminal-roots.js";
 import { UNHELD_WITHIN_MS } from "./turn-judgment-hold.js";
 import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
 import type { CliIo } from "./types.js";
+import {
+  formatWrittenBreakSummary,
+  writtenBreakSummary,
+  type WrittenBreakSummary,
+} from "./written-break-report.js";
 
 const RESULTS = ["kept", "violated", "cleared", "not_judgeable", "unchecked"] as const;
 
@@ -113,6 +119,11 @@ export interface RuleViolationsReport {
    * session; absent where no one read them.
    */
   sendBacks?: SendBackSummary | null;
+  /**
+   * The breaks found in the text the agents committed (ADR-0968); null with `--agent`, as records
+   * are per checkout; absent where no one read them.
+   */
+  writtenBreaks?: WrittenBreakSummary | null;
 }
 
 export function ruleViolationsReport(input: {
@@ -123,6 +134,7 @@ export function ruleViolationsReport(input: {
   now: Date;
   countedRules: readonly string[] | null;
   sendBacks?: SendBackSummary | null;
+  writtenBreaks?: WrittenBreakSummary | null;
   reach?: RuleBreakReach;
   standing: (ruleId: string) => OwnerRuleStanding;
 }): RuleViolationsReport {
@@ -227,6 +239,7 @@ export function ruleViolationsReport(input: {
     violations,
     ...(input.reach === undefined ? {} : { deliveries: input.reach.deliveries }),
     ...(input.sendBacks === undefined ? {} : { sendBacks: input.sendBacks }),
+    ...(input.writtenBreaks === undefined ? {} : { writtenBreaks: input.writtenBreaks }),
   };
 }
 
@@ -266,7 +279,12 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
     lines.push(
       "The rules could not be read, so no violation is shown as counted only; a language break may show as awaiting a hold that never comes.",
     );
-  if (report.violations.length + (report.sendBacks?.sendBacks.length ?? 0) > 0)
+  if (
+    report.violations.length +
+      (report.sendBacks?.sendBacks.length ?? 0) +
+      (report.writtenBreaks?.breaks.length ?? 0) >
+    0
+  )
     lines.push(OWNER_RULE_JUDGMENT_ERROR_TEXT);
   const rules = Object.entries(report.rules);
   if (rules.length > 0) {
@@ -295,6 +313,8 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
       ...ruleDeliveryCountLines(report.deliveries).map((line) => `  ${line}`),
     );
   if (report.sendBacks !== undefined) lines.push(...formatSendBackSummary(report.sendBacks));
+  if (report.writtenBreaks !== undefined)
+    lines.push(...formatWrittenBreakSummary(report.writtenBreaks));
   return `${lines.join("\n")}\n`;
 }
 
@@ -318,7 +338,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
     // The record is the host's: a linked worktree reads the registered checkout's.
     const roots = await resolveCommandRoots(resolve(io.cwd, values.root ?? "."));
     const agentId = values.agent ?? null;
-    const [entries, unrecorded, countedRules, sendBacks] = await settledReads([
+    const [entries, unrecorded, countedRules, sendBacks, writtenBreaks] = await settledReads([
       readTurnJudgments(roots.evidenceRoot, now),
       readUnrecordedTurnJudgments(roots.evidenceRoot, now, now.getTime() - since.getTime()),
       countedOnlyRuleIds({
@@ -329,6 +349,11 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
       agentId === null
         ? readSendBackRecords(roots.evidenceRoot, since).then((read) =>
             sendBackSummary(read, since),
+          )
+        : Promise.resolve(null),
+      agentId === null
+        ? readWrittenRecords(roots.evidenceRoot, since).then((read) =>
+            writtenBreakSummary(read, since),
           )
         : Promise.resolve(null),
     ]);
@@ -353,6 +378,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
       now,
       countedRules,
       sendBacks,
+      writtenBreaks,
       reach,
       standing,
     });

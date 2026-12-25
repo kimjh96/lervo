@@ -573,6 +573,26 @@ describe("health projection from recorded sources", () => {
     expect(formatRepositoryHealth(projectRepositoryHealth(input), healthNow)).toContain(
       "1/3 turns selected governing documents, 0 cited",
     );
+    // A turn whose last message was unavailable cited an unknown number, not 0.
+    const unread = healthActivity(
+      event("terminal.turn.observed", 4, "2026-10-30T00:00:00Z", {
+        selectedCount: 1,
+        pathMentionCount: 0,
+        referenceTelemetry: "unavailable",
+      }),
+    );
+    const partly = projectRepositoryHealth({
+      ...input,
+      history: { ...input.history!, activity: [...input.history!.activity, unread] },
+    });
+    expect(partly.measures.find.value).toMatchObject({
+      pathMentionCount: 0,
+      pathMentionUnknownTurnCount: 1,
+    });
+    expect(validHealthProjection(partly)).toBe(true);
+    expect(formatRepositoryHealth(partly, healthNow)).toContain(
+      "2/4 turns selected governing documents, 0 cited, unknown for 1 turns",
+    );
     // ADR-0852, section 5: each count over its own denominator, with its unknowns apart.
     input.governance = {
       namedTurnCount: 6,

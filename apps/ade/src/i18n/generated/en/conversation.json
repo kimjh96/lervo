@@ -3574,6 +3574,90 @@
       "value": "Updated the workstream"
     }
   ],
+  "notice.command_outgrew_memory": [
+    {
+      "type": 0,
+      "value": "Lervo ended a command that took too much memory ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). "
+    },
+    {
+      "type": 1,
+      "value": "program"
+    },
+    {
+      "type": 0,
+      "value": " and what it started held "
+    },
+    {
+      "type": 1,
+      "value": "held"
+    },
+    {
+      "type": 0,
+      "value": " GB, and one command may take "
+    },
+    {
+      "type": 1,
+      "value": "limit"
+    },
+    {
+      "type": 0,
+      "value": " GB on this computer. Lervo stopped nothing else."
+    }
+  ],
+  "notice.command_outgrew_memory.left": [
+    {
+      "type": 0,
+      "value": "Lervo ended a command that took too much memory, but some of it may still run ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). "
+    },
+    {
+      "type": 1,
+      "value": "program"
+    },
+    {
+      "type": 0,
+      "value": " and what it started held "
+    },
+    {
+      "type": 1,
+      "value": "held"
+    },
+    {
+      "type": 0,
+      "value": " GB, and one command may take "
+    },
+    {
+      "type": 1,
+      "value": "limit"
+    },
+    {
+      "type": 0,
+      "value": " GB on this computer. If the computer stays slow, quit "
+    },
+    {
+      "type": 1,
+      "value": "program"
+    },
+    {
+      "type": 0,
+      "value": " in Activity Monitor."
+    }
+  ],
   "notice.conversation_item_invalid": [
     {
       "type": 0,

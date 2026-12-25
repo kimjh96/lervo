@@ -1,0 +1,63 @@
+import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
+import { stopPastDeadline, WorkDeadlineExceededError } from "@lervo/repository-knowledge";
+
+import { gitTimeLimit } from "./terminal-commit-file-hashes.js";
+
+const run = promisify(execFile);
+
+/**
+ * Runs one Git command in `root`. Past `deadlineAt` (`performance.now()`), it starts none, stops one
+ * still running, and throws `WorkDeadlineExceededError`, so no Git step of a bounded turn end, a hung
+ * one included, outlives the bound.
+ */
+export async function turnGit(
+  root: string,
+  args: string[],
+  deadlineAt: number | undefined,
+  stdin?: string,
+): Promise<string> {
+  stopPastDeadline(deadlineAt);
+  const running = run("git", ["-C", root, ...args], {
+    maxBuffer: 32 * 1024 * 1024,
+    ...gitTimeLimit(deadlineAt),
+  });
+  if (stdin !== undefined) {
+    // A Git that exits before reading its input fails the command itself, which `running` reports.
+    running.child.stdin?.on("error", () => undefined);
+    running.child.stdin?.end(stdin);
+  }
+  try {
+    return (await running).stdout;
+  } catch (error) {
+    // Only the time limit kills it; Git's own failure carries its exit code instead.
+    if ((error as { killed?: boolean }).killed === true)
+      throw new WorkDeadlineExceededError({ cause: error });
+    throw error;
+  }
+}
+
+/** One step of a ref in its reflog; the time is in the reflog's whole seconds. */
+export interface RefStep {
+  hash: string;
+  time: number;
+  subject: string;
+}
+
+/** The steps of `ref`, newest first; none when Git keeps no reflog for it. */
+export async function refSteps(
+  root: string,
+  ref: string,
+  deadlineAt: number | undefined,
+): Promise<RefStep[]> {
+  const output = await turnGit(
+    root,
+    ["reflog", "show", "--date=unix", "--format=%H%x00%gd%x00%gs", ref],
+    deadlineAt,
+  );
+  return output.split("\n").map((line) => {
+    const [hash = "", selector = "", subject = ""] = line.split("\0");
+    return { hash, time: Number(/@\{(\d+)\}$/u.exec(selector)?.[1]), subject };
+  });
+}

@@ -18,7 +18,17 @@ We measured on the owner's Mac on 2026-12-03, reading only. The trigger works: a
 | `reflog_only_commits`                     |        12 |
 | `uncommitted_changes` (conversation open) |         3 |
 
-All 38 `ignored_files` worktrees held `.lervo/state/` and `.lervo/data/`, and 37 held `.claude/settings.local.json`, which held only Lervo's claim handler in all 67 copies on the host. In 22 worktrees, a pnpm workspace package's `node_modules` counted as unmarked: pnpm marks only the root's. In 26, the build's `dist/` counted too, and in 1, `apps/ade/src-tauri/gen/`. Nothing but Lervo's own files and pnpm package directories kept 11 of them. When the sizes were measured later that day, 54 worktrees took 62.2 GiB, and the 14 then left for `reflog_only_commits` held 40.9 GiB of it: a rebase or a reset leaves commits that only the worktree's reflog reaches, and Git itself drops those after 30 days (`gc.reflogExpireUnreachable`).
+What the 38 `ignored_files` worktrees held:
+
+- All 38: `.lervo/state/` and `.lervo/data/`.
+- 37: `.claude/settings.local.json`, which held only Lervo's claim handler in all 67 copies on the host.
+- 22: a pnpm workspace package's `node_modules`, counted as unmarked because pnpm marks only the root's.
+- 26: the build's `dist/`.
+- 1: `apps/ade/src-tauri/gen/`.
+
+Nothing but Lervo's own files and pnpm package directories kept 11 of them.
+
+When the sizes were measured later that day, 54 worktrees took 62.2 GiB, and the 14 then left for `reflog_only_commits` held 40.9 GiB of it. A rebase or a reset leaves commits that only the worktree's reflog reaches, and Git itself drops those after 30 days (`gc.reflogExpireUnreachable`).
 
 The same day, 43 processes ran with their working directory in a conversation worktree. A test fixture, `lervo-orphan-exit`, had run for 36 hours with launchd as its parent. The session host ends what a provider started only when the owner presses Stop. Idle rest, `session.stop`, a mode switch, and the session host's own exit signal the provider alone, and nothing lists what is left.
 
@@ -33,7 +43,36 @@ The same day, 43 processes ran with their working directory in a conversation wo
 
 ## Consequences
 
-- Of the 54 worktrees on 2026-12-03, with 1 to 3, 10 would go at their close, 2 hold uncommitted changes, and 42 (59.9 GiB) are still kept by ignored files. In 37 of them, only a `dist/` that a build made before 4 is left. A worktree whose conversation builds after 4 ships goes.
-- A worktree left when its conversation closed, before this release or after, is tried again each time the resident core starts. When every worktree the conversation left would go now, the same close runs again, by the same rules. Of the 18 left on 2026-12-04, 2 would go that way. The other 16 held a `dist/` built before decision 4. A close again therefore also carries out any untagged `dist/` of a package, whenever and however it was built (beside a tracked `package.json`, with no other repository in it) when the default branch or its upstream holds the worktree's commit, so the build makes it again from there. Like Lervo's files, it is kept beside the report for 30 days and comes back with the restore command. With that, 17 of the 18 go, carrying 930 MiB aside; the last also holds `apps/ade/src-tauri/gen/` and stays listed. A first close never carries an untagged `dist/`.
-- Decision 5 shipped in the session host with [#1025](https://github.com/kimjh96/lervo/pull/1025). Terminal (PTY) sessions are not covered.
-- On 2026-12-04, `lervo workspace start` failed because the workstream branch bindings ([ADR-0682](../../execution/orchestration/governed-work/workstream-concurrency/0682-keep-a-conversations-workstream-across-its-branches.md)) were full: all 256 named branches that still existed, and 452 of the 598 local branches were merged into `origin/main`. 149 of the bindings named merged branches no worktree had checked out. Past the bound, those bindings now go too. When the resident core starts, it also deletes Lervo's own branches (the `lervo/<name>-<6 hex>` branch a launch record names) of conversations that closed or were removed, once the default branch or its upstream holds them and no worktree has them checked out. Before each goes, a ref under `refs/lervo/pruned/` keeps its commit, which a branch the default branch holds only as patch copies needs, and the cleanup report records it with the command that brings it back, for 30 days. Whether a worktree has it checked out is looked at once more right before it goes, and the owner's `conversations_cleaned` item counts the branches deleted. On that day this deleted 1 branch, because the rest were made by agents by hand or belonged to conversations the launch records no longer name. No other branch is ever deleted.
+### Worktrees on 2026-12-03
+
+Of the 54 worktrees, with decisions 1 to 3:
+
+- 10 would go at their close.
+- 2 hold uncommitted changes.
+- 42 (59.9 GiB) are still kept by ignored files. In 37 of them, only a `dist/` that a build made before decision 4 is left.
+
+A worktree whose conversation builds after decision 4 ships goes.
+
+### Closing again
+
+- A worktree left when its conversation closed, before this release or after, is tried again each time the resident core starts. When every worktree the conversation left would go now, the same close runs again, by the same rules.
+- Of the 18 left on 2026-12-04, 2 would go that way. The other 16 held a `dist/` built before decision 4.
+- A close again therefore also carries out any untagged `dist/` of a package, whenever and however it was built (beside a tracked `package.json`, with no other repository in it), when the default branch or its upstream holds the worktree's commit, so the build makes it again from there. Like Lervo's files, it is kept beside the report for 30 days and comes back with the restore command.
+- With that, 17 of the 18 go, carrying 930 MiB aside; the last also holds `apps/ade/src-tauri/gen/` and stays listed.
+- A first close never carries an untagged `dist/`.
+
+### Session programs
+
+Decision 5 shipped in the session host with [#1025](https://github.com/kimjh96/lervo/pull/1025). Terminal (PTY) sessions are not covered.
+
+### Branch bindings and Lervo's own branches
+
+On 2026-12-04, `lervo workspace start` failed because the workstream branch bindings ([ADR-0682](../../execution/orchestration/governed-work/workstream-concurrency/0682-keep-a-conversations-workstream-across-its-branches.md)) were full: all 256 named branches that still existed, and 452 of the 598 local branches were merged into `origin/main`. 149 of the bindings named merged branches no worktree had checked out.
+
+- Past the bound, those bindings now go too.
+- When the resident core starts, it also deletes Lervo's own branches (the `lervo/<name>-<6 hex>` branch a launch record names) of conversations that closed or were removed, once the default branch or its upstream holds them and no worktree has them checked out.
+- Before each goes, a ref under `refs/lervo/pruned/` keeps its commit, which a branch the default branch holds only as patch copies needs, and the cleanup report records it with the command that brings it back, for 30 days.
+- Whether a worktree has it checked out is looked at once more right before it goes.
+- The owner's `conversations_cleaned` item counts the branches deleted.
+- On that day this deleted 1 branch, because the rest were made by agents by hand or belonged to conversations the launch records no longer name.
+- No other branch is ever deleted.
