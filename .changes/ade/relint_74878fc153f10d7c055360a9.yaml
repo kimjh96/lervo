@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_74878fc153f10d7c055360a9"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The app waits up to 10 seconds instead of 2 for the system to say how much memory a command takes, so on a busy Mac a command that takes more than half of the memory is still found and ended."

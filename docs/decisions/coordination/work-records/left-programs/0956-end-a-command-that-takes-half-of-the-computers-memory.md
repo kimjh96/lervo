@@ -17,7 +17,7 @@ Lervo bounded nothing here. ADR-0911 ends what a finished command leaves, and th
 3. **The looks cost little while nothing is large.** The session host reads the process table every 5 seconds while a session works, and every 10 seconds while only terminal sessions run. From an eighth of the limit it looks every half second and asks `footprint`. While no session works, it looks at nothing.
 4. **The agent reads why.** A command that was killed tells its agent only that. So the session host reports the end to the core (`session.command_outgrew`), the core keeps a note, and the session's next tool call or prompt carries it: the program, what the command held, what one command may take, and that the same command ends the same way. The note is given to the subagent or the session that reads first, and to each reader once. `apps/ade/core-link/src/command_outgrew.rs` and `apps/ade/core-link/src/session_report.rs` send the report under the name `apps/ade/core-link/src/names.rs` gives it, only to a core that says it takes it (`apps/ade/core-link/src/lib.rs`); `apps/ade/core-link/tests/fake-resident.sh` plays that core in the tests.
 5. **It acts without asking and says so afterwards.** The diagnostics log names each end, and each stretch in which nobody could look or judge.
-6. **What nobody can tell ends nothing.** A provider that a wrapper started is found by what its processes read as input. While the system does not say that of a child, the child may be the provider, so it is left to run. When `footprint` does not answer within 2 seconds, the command is left to run too, and is measured again half a second later. Its resident memory does not stand in: it counts shared memory once for each process, and would end a command that is within its limit and give its agent a wrong size. A wrong end takes work that nobody can give back, while a missed look is made up by the next one.
+6. **What nobody can tell ends nothing.** A provider that a wrapper started is found by what its processes read as input. While the system does not say that of a child, the child may be the provider, so it is left to run. When `footprint` does not answer within 10 seconds, the command is left to run too, and is measured again half a second later. Its resident memory does not stand in: it counts shared memory once for each process, and would end a command that is within its limit and give its agent a wrong size. A wrong end takes work that nobody can give back, while a missed look is made up by the next one.
 
 ## Alternatives rejected
 
@@ -48,8 +48,20 @@ What `footprint` counts for five Python processes that share one buffer of 60 MB
 
 From an eighth of the limit, which is 1.5 GB on this Mac, the looks come twice a second. For a `rustc` of 1.6 GB, one took 11–12 ms of processor time for the process table and 36–42 ms for `footprint`. That makes about 10% of one core for as long as a command holds that much. It is worked out from single looks, not measured over a build.
 
+How long `footprint` takes on this Mac while agents work, measured on 2026-12-25 with the command line the session host runs. The first row is from 12:20Z to 12:43Z, the others from about 13:45Z:
+
+| Processes   | Load average | Measures | Median | 95th percentile | Longest |
+| ----------- | ------------ | -------- | ------ | --------------- | ------- |
+| One command | 16–48        | 1,682    | 0.15 s | 1.12 s          | 4.25 s  |
+| 2           | 17           | 30       | 0.05 s | 0.08 s          | 0.10 s  |
+| 24          | 17–32        | 30       | 0.41 s | 3.26 s          | 5.04 s  |
+| 95          | 32–34        | 30       | 1.45 s | 2.87 s          | 2.97 s  |
+
+The load average was never below 16, so no time is given for a Mac at rest. The deadline was 2 seconds at first. In those 23 minutes the installed session host said 13 times that it could not measure a command, and in 11 of the 13 a measure of the same kind took more than 2 seconds within 7 seconds of it. A measure that is stopped starts over, so a command whose measure always takes longer was never judged. Hence the 10 seconds, about twice the longest one seen. How many looks were missed is not known, because the log names a stretch of them once.
+
 ## Consequences
 
+- The looks follow each other. While `footprint` does not answer for one command, the other commands wait for their look, up to 10 seconds for each command it does not answer for. Before, they waited up to 2 seconds, and the command itself was not judged.
 - While `footprint` stays unanswered, which a severe shortage of memory may cause, the bound does not act. The diagnostics log says so (`command_unmeasured`), and `provider_unknown` says the same of a child nobody can tell from the provider.
 - A command whose forks write into a large region they share reaches the limit before it really holds that much. `footprint` is the only measure of the system that needs no unsafe code, and at 12 GB this is accepted.
 - A build that holds more than 1.5 GB pays about 10% of one core for being watched. A slower pace would let a command that grows by 1 GB a second pass the limit by more.

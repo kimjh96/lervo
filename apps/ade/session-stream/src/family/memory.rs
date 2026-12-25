@@ -20,9 +20,11 @@ const NEAR_PART: u64 = 8;
 /// The system's program that tells what processes take, compressed memory included.
 #[cfg(target_os = "macos")]
 const FOOTPRINT: &str = "/usr/bin/footprint";
-/// How long that program may take. What it did not tell by then is unknown.
-#[cfg(target_os = "macos")]
-const MEASURE_DEADLINE: Duration = Duration::from_secs(2);
+/// How long that program may take. What it did not tell by then is unknown. On a busy Mac it took
+/// up to 5.04 s (1,772 measures, 2026-12-25), and one that is stopped early starts over at the next
+/// look, so a deadline below what it needs would leave a command unjudged for as long as it runs.
+#[cfg(any(target_os = "macos", test))]
+const MEASURE_DEADLINE: Duration = Duration::from_secs(10);
 
 /// The physical memory of this computer in bytes, or `None` where the system does not say.
 #[cfg(target_os = "macos")]
@@ -268,21 +270,30 @@ fn without_background(mut members: BTreeSet<u32>, now: Option<&Table>) -> BTreeS
 /// which this workspace forbids.
 #[cfg(target_os = "macos")]
 fn footprint(members: &BTreeSet<u32>) -> Option<u64> {
+    let named = |pid: &u32| ["-p".to_owned(), pid.to_string()];
+    let mut measure = std::process::Command::new(FOOTPRINT);
+    measure
+        .args(["-f", "bytes", "--noCategories"])
+        .args(members.iter().flat_map(named));
+    parse_footprint(&told_within(&mut measure, MEASURE_DEADLINE)?)
+}
+
+/// What `program` writes until it ends, or `None` when it takes longer than `deadline`. It is
+/// stopped then.
+#[cfg(any(target_os = "macos", test))]
+fn told_within(program: &mut std::process::Command, deadline: Duration) -> Option<String> {
     use std::io::Read;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::sync::mpsc;
 
-    let named = |pid: &u32| ["-p".to_owned(), pid.to_string()];
-    let mut measure = Command::new(FOOTPRINT)
-        .args(["-f", "bytes", "--noCategories"])
-        .args(members.iter().flat_map(named))
+    let mut running = program
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
     let (told, text) = mpsc::channel();
-    if let Some(mut output) = measure.stdout.take() {
+    if let Some(mut output) = running.stdout.take() {
         std::thread::spawn(move || {
             let mut text = String::new();
             if output.read_to_string(&mut text).is_ok() {
@@ -290,10 +301,10 @@ fn footprint(members: &BTreeSet<u32>) -> Option<u64> {
             }
         });
     }
-    let text = text.recv_timeout(MEASURE_DEADLINE);
-    let _ = measure.kill();
-    let _ = measure.wait();
-    parse_footprint(&text.ok()?)
+    let text = text.recv_timeout(deadline);
+    let _ = running.kill();
+    let _ = running.wait();
+    text.ok()
 }
 
 /// The kernel's own measure of `members`: the share of each in the memory it maps, what is in swap
