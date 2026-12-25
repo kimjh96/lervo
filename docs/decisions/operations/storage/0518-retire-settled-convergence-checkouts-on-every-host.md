@@ -7,6 +7,7 @@ Amends: [ADR-0219](0219-typed-derived-state-retention.md)
 Amended by: [ADR-0534](0534-bound-installed-runtimes-and-convergence-artifacts.md)
 Amended by: [ADR-0597](../../knowledge/maintenance/0597-keep-idle-and-non-owner-residents-off-the-repository.md) (a non-owner keeps checkout retirement and drops debt inspection)
 Amended by: [ADR-0806](0806-retire-the-convergence-checkouts-made-in-the-store-view.md) (checkouts convergence made in the store view are retired too, and prune leaves the view alone)
+Amended by: [ADR-0961](0961-retire-an-integrated-checkout-once-its-stage-is-recorded.md) (an integrated checkout goes once its stage is recorded, before the obligation settles)
 
 ## Context
 

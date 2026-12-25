@@ -31,7 +31,15 @@ describe("convergence workspace retirement decision", () => {
     w: AgentWorkspace,
     a: WorkforceAssignment | undefined,
     obligationSettled = false,
-  ) => convergenceWorkspaceRetirement({ workspace: w, assignment: a, obligationSettled, runRoots });
+    integrationRecorded = false,
+  ) =>
+    convergenceWorkspaceRetirement({
+      workspace: w,
+      assignment: a,
+      obligationSettled,
+      integrationRecorded,
+      runRoots,
+    });
 
   it("retires settled, closed, and superseded checkouts", () => {
     expect(
@@ -45,6 +53,31 @@ describe("convergence workspace retirement decision", () => {
       decide(workspace(), assignment({ status: "leased", lease: { generation: 2 } } as never)),
     ).toBe("lease_superseded");
     expect(decide(workspace(), assignment({ lastLeaseGeneration: 2 }))).toBe("lease_superseded");
+  });
+
+  it("retires an integrated checkout of an open obligation only once its stage is recorded", () => {
+    const integrated = workspace({ state: "integrated", sealedResult: {} as never });
+    const completed = assignment({ status: "completed" });
+    expect(decide(integrated, completed, false, true)).toBe("integration_recorded");
+    // A worker that ended before the stage record reads the checkout's record again.
+    expect(decide(integrated, completed)).toBeNull();
+    // An interrupted retirement resumes for the same reason.
+    expect(
+      decide(
+        workspace({ state: "recovery_required", sealedResult: {} as never }),
+        completed,
+        false,
+        true,
+      ),
+    ).toBe("integration_recorded");
+    expect(
+      decide(
+        integrated,
+        assignment({ status: "leased", lease: { generation: 1 } } as never),
+        false,
+        true,
+      ),
+    ).toBeNull();
   });
 
   it("retires a checkout convergence made in the checkout's view under store authority", () => {

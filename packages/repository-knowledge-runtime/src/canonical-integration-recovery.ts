@@ -26,6 +26,56 @@ import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { hasCanonicalNormalizationLineage } from "./canonical-normalization-lineage.js";
 import { readConvergenceAssignmentResult } from "./convergence-stage-artifact.js";
 
+/** Whether the target holds the bytes of every draft, each landed over what the draft was made from. */
+async function targetHoldsDrafts(
+  context: ConvergenceRuntimeContext,
+  state: KnowledgeConvergenceInput,
+  drafts: readonly CanonicalDraft[],
+  landed: {
+    root: string;
+    target: string;
+    plan: WorkspaceIntegrationPlan;
+    delegation: Awaited<ReturnType<typeof assertConvergenceDelegation>>;
+  },
+): Promise<boolean> {
+  const { root, target, plan, delegation } = landed;
+  for (const draft of drafts) {
+    if (!pathWithinConvergenceRoots(draft.path, delegation.canonicalRoots))
+      throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
+    recordSynchronousGitProcess(["show"]);
+    const after = sha256(
+      execFileSync("git", ["-C", root, "show", `${target}:${draft.path}`], {
+        maxBuffer: 256 * 1024,
+        stdio: ["ignore", "pipe", "pipe"],
+      }),
+    );
+    let before: string | null = null;
+    recordSynchronousGitProcess(["show"]);
+    try {
+      before = sha256(
+        execFileSync("git", ["-C", root, "show", `${plan.targetBeforeCommit}:${draft.path}`], {
+          maxBuffer: 256 * 1024,
+          stdio: ["ignore", "pipe", "pipe"],
+        }),
+      );
+    } catch (error) {
+      if ((error as { status?: number }).status !== 128) throw error;
+    }
+    if (
+      after !== sha256(draft.content) ||
+      !(await hasCanonicalNormalizationLineage(
+        context,
+        state,
+        draft.path,
+        before,
+        draft.beforeHash,
+      ))
+    )
+      return false;
+  }
+  return true;
+}
+
 /** Observes a completed exact ref effect. It neither advances Git nor revives its old lease. */
 export async function inspectRetainedCanonicalIntegration(
   context: ConvergenceRuntimeContext,
@@ -115,9 +165,10 @@ export async function inspectRetainedCanonicalIntegration(
   )
     throw new KnowledgeConvergenceRuntimeError("knowledge_effect_uncertain");
   const source = await readWorkspace(root, sealed.workspaceId);
+  // Only an integrated workspace names its attempt, and its record keeps the name and the seal after
+  // retention removed the checkout (ADR-0961).
   if (
-    source?.workspace.state !== "integrated" ||
-    source.workspace.integrationEvidenceId !== attempt.attemptId ||
+    source?.workspace.integrationEvidenceId !== attempt.attemptId ||
     source.workspace.sealedResult?.resultArtifactHash !== sealed.resultHash
   )
     return null;
@@ -145,40 +196,8 @@ export async function inspectRetainedCanonicalIntegration(
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
   if (target !== attempt.targetAfterCommit) return null;
-  for (const draft of drafts) {
-    if (!pathWithinConvergenceRoots(draft.path, delegation.canonicalRoots))
-      throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
-    recordSynchronousGitProcess(["show"]);
-    const after = sha256(
-      execFileSync("git", ["-C", root, "show", `${target}:${draft.path}`], {
-        maxBuffer: 256 * 1024,
-        stdio: ["ignore", "pipe", "pipe"],
-      }),
-    );
-    let before: string | null = null;
-    recordSynchronousGitProcess(["show"]);
-    try {
-      before = sha256(
-        execFileSync("git", ["-C", root, "show", `${plan.targetBeforeCommit}:${draft.path}`], {
-          maxBuffer: 256 * 1024,
-          stdio: ["ignore", "pipe", "pipe"],
-        }),
-      );
-    } catch (error) {
-      if ((error as { status?: number }).status !== 128) throw error;
-    }
-    if (
-      after !== sha256(draft.content) ||
-      !(await hasCanonicalNormalizationLineage(
-        context,
-        state,
-        draft.path,
-        before,
-        draft.beforeHash,
-      ))
-    )
-      return null;
-  }
+  if (!(await targetHoldsDrafts(context, state, drafts, { root, target, plan, delegation })))
+    return null;
   const completionContent = {
     schemaVersion: 1 as const,
     status: "integrated" as const,

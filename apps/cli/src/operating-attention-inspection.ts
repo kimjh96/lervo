@@ -45,6 +45,7 @@ import { readRepositoryHealth } from "./repository-health-reader.js";
 import { readCasRetentionAttention } from "./cas-retention-attention.js";
 import { readKnowledgeStoreFoldAttention } from "./knowledge-store-fold-attention.js";
 import { readKnowledgeStoreViewAttention } from "./knowledge-store-view-attention.js";
+import { readUnreadIntegrationAttention } from "./unread-integration-attention.js";
 import { readWakeChannelAttention } from "./wake-channel-attention.js";
 import { observeCliResidents } from "./cli-resident-inspection.js";
 import { readWorkAttention } from "./work-attention.js";
@@ -213,6 +214,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
         readCasRetentionAttention(input.repositoryRoot, observedAt),
         readKnowledgeStoreViewAttention(input.repositoryRoot),
         readKnowledgeStoreFoldAttention(input.repositoryRoot),
+        readUnreadIntegrationAttention(input.repositoryRoot),
       ]).then((issues) => issues.flat()),
       readStaleGitIndexLock(input.repositoryRoot),
       listKeptSaves(input.repositoryRoot).catch(() => null),

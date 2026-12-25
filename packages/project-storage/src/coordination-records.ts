@@ -289,6 +289,34 @@ export class RepositoryCoordinationRecords {
   }
 
   /**
+   * Each record of the collection on its own: those that read, and the IDs of those that do not,
+   * such as a file cut short or one with an unsafe mode. For a caller that can go on without one
+   * record and names it; `list` refuses the whole collection instead.
+   */
+  async listReadable<T>(collection: RepositoryCoordinationCollection): Promise<{
+    records: { recordId: string; record: RepositoryCoordinationRecord<T> }[];
+    unreadable: string[];
+  }> {
+    const recordIds = await this.recordIds(collection);
+    try {
+      return { records: await this.recordsOf<T>(collection, recordIds, "all"), unreadable: [] };
+    } catch {
+      // One of them does not read. Reading each alone finds which.
+    }
+    const records: { recordId: string; record: RepositoryCoordinationRecord<T> }[] = [];
+    const unreadable: string[] = [];
+    for (const recordId of recordIds) {
+      try {
+        const record = await this.read<T>(collection, recordId);
+        if (record !== null) records.push({ recordId, record });
+      } catch {
+        unreadable.push(recordId);
+      }
+    }
+    return { records, unreadable };
+  }
+
+  /**
    * The records for which `settled` does not hold. `settled` must name a final state: a record it
    * holds for never changes again, so later listings skip it by its ID without reading its file,
    * and their cost follows the open records instead of every record ever kept.
