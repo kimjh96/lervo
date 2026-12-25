@@ -129,6 +129,13 @@
       "disposition": "cohesive"
     },
     {
+      "path": "packages/repository-knowledge/src/agent-memory-delivery.ts",
+      "contentHash": "sha256:a33ad9d56ce9679745ad70387554a3f75275cbed079d2b448e8db7d48a620549",
+      "responsibility": "Pure selection of the agent memory a session receives at each moment",
+      "rationale": "Session start, a read or action, a recall, and a handoff choose from the same entries under one contract: what rests or was already given is left out, the same canon note and acknowledgement line go with each text, and one selection shape reports what was loaded and cut. The module reads no store, clock, or anchor; the store read, anchor states, and the canon check live in their own modules. A split by moment would copy the shared text layout and the given-once rule.",
+      "disposition": "cohesive"
+    },
+    {
       "path": "packages/repository-knowledge/src/compiler.ts",
       "contentHash": "sha256:5b29caa079173472798eb6336bf48275493d8a91021e51c25d760b6d1a16d477",
       "responsibility": "Deterministic structural knowledge compiler",

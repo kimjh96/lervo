@@ -18,10 +18,11 @@ use std::time::{Duration, Instant};
 
 pub use carried::CarriedFamily;
 use commands::Commands;
-pub use leftovers::{Left, Program, Why};
+pub use leftovers::{Left, Program, Waits, Why};
 use leftovers::{Told, is_daemon};
 #[cfg(unix)]
 pub use memory::{Judgement, Large, MemoryLook, MemoryWatch, Outgrown, physical_memory};
+pub use provider::Inputs;
 use provider::Provider;
 pub(crate) use table::RUN;
 use table::{Mark, Process, Table, table};
@@ -125,6 +126,8 @@ pub struct Family {
     commands: Commands,
     /// The processes the provider is, as the last look found them: `provider` first.
     provider_is: BTreeSet<u32>,
+    /// Those with each child that may be the provider as well, because nobody told what it reads.
+    provider_may_be: BTreeSet<u32>,
     looked_for: Provider,
 }
 
@@ -144,6 +147,7 @@ impl Family {
             held: BTreeMap::new(),
             commands: Commands::default(),
             provider_is: BTreeSet::from([root.pid]),
+            provider_may_be: BTreeSet::from([root.pid]),
             looked_for: Provider::default(),
         }
     }

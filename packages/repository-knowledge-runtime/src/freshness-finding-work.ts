@@ -276,6 +276,9 @@ export async function processFreshnessFindings(input: {
       },
     });
     if (outcome === null) continue;
+    // ADR-0791, ADR-0972: the pages answered so far wait for the cycle that asks the rest.
+    if ("carried" in outcome && outcome.carried !== undefined)
+      state.pageAnswers = { ...state.pageAnswers, [digest]: outcome.carried };
     if (outcome.status === "deferred") {
       // ADR-0587: a call abandoned for an upgrade is charged; it may have spent tokens.
       tokensObserved += outcome.tokensObserved ?? 0;
@@ -285,9 +288,6 @@ export async function processFreshnessFindings(input: {
     }
     if (outcome.status === "skipped_for_budget") {
       skippedForBudget += 1;
-      // ADR-0791: the pages answered so far wait for a later day; today pays what they spent.
-      if (outcome.carried !== undefined)
-        state.pageAnswers = { ...state.pageAnswers, [digest]: outcome.carried };
       tokensObserved += outcome.tokensObserved ?? 0;
       state.budget.tokensUsed += outcome.tokensObserved ?? 0;
       continue;

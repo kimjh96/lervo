@@ -9,6 +9,7 @@ import { readPrivate, writePrivate } from "./instruction-capture-private-file.js
  * came back, until the step next succeeds, and the CLI shows it as `agent_memory_step_failed`.
  * `origins` is the subject origin backfill the cycle runs first, and `cycle` the whole cycle around
  * the steps: its import, the store it opens, and the turns it reads.
+ * `canon` is the check against the owner rules, which runs beside the cycle (ADR-0973).
  */
 export const AGENT_MEMORY_STEPS = [
   "origins",
@@ -19,6 +20,7 @@ export const AGENT_MEMORY_STEPS = [
   "anchors",
   "failed_checks",
   "rise",
+  "canon",
   "cycle",
 ] as const;
 export type AgentMemoryStep = (typeof AGENT_MEMORY_STEPS)[number];

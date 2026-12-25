@@ -1418,6 +1418,20 @@ describe("lervo work (ADR-0700)", () => {
     const after = await at.store((storage) => readWorkLedger(storage).records.get(record.itemId));
     expect(after).toMatchObject({ revision: record.revision, result: null, with: party(at.orin) });
     expect(await memory(at.root, at.orin)).toEqual([]);
+    // A path nothing is at is refused before the change too, with a code of its own (pli_86f36fb3).
+    const gone = await at.run(
+      at.orin,
+      "done",
+      "--learned",
+      lesson,
+      "--learned-path",
+      "src/gone.ts",
+    );
+    expect(gone).toMatchObject({ code: 1, error: { code: "work_learned_path_missing" } });
+    expect(gone.text).toContain("Nothing was changed");
+    expect(
+      await at.store((storage) => readWorkLedger(storage).records.get(record.itemId)),
+    ).toMatchObject({ revision: record.revision, result: null });
     // The same command with a subject records the result and keeps the lesson.
     const kept = await at.run(
       at.orin,

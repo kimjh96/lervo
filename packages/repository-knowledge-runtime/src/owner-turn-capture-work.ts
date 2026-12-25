@@ -114,8 +114,6 @@ export async function runOwnerTurnCaptureWork(input: {
   signal: AbortSignal;
   liveWorkPending(): Promise<boolean>;
   providerQuantum?: { remaining: number };
-  /** ADR-0574: whether an upgrade waits. A step of several calls asks it between them. */
-  yieldToUpgrade?: () => Promise<boolean>;
   /**
    * Applies the owner rules capture and intake stored (ADR-0545), between capture and scope
    * derivation, so a rule this cycle captured is due for derivation in the same cycle, placed
@@ -136,7 +134,6 @@ export async function runOwnerTurnCaptureWork(input: {
     signal: input.signal,
     liveWorkPending: input.liveWorkPending,
     ...(input.providerQuantum === undefined ? {} : { providerQuantum: input.providerQuantum }),
-    ...(input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade }),
     noteDeferredCall(stage: string, reason: GovernedCallDeferral) {
       const reasons = (deferredCalls[stage] ??= {});
       reasons[reason] = (reasons[reason] ?? 0) + 1;
@@ -258,8 +255,7 @@ export async function runOwnerTurnCaptureWork(input: {
 /**
  * One agent memory cycle. ADR-0542: transcript reading is the resident's, so the hook bundle never
  * loads the cycle's module. A cycle that throws, from its import or from a part outside its own
- * steps (opening the store, reading or settling a queued turn, or checking entries against the
- * owner rules), is kept as the `cycle` step until a cycle runs through (owner rule rule_71ba2fb3).
+ * steps (opening the store, reading or settling a queued turn), is kept as the `cycle` step until a cycle runs through (owner rule rule_71ba2fb3).
  * Only a storage with no repository root, which has nowhere to keep it, throws to the caller.
  */
 async function runAgentMemoryUpkeep(

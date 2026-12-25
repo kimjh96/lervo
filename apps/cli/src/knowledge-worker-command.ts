@@ -20,6 +20,7 @@ import { knowledgeWorkerFailureLine } from "./knowledge-worker-failure.js";
 import { untilTerminated } from "./process-termination.js";
 import { asCliResident } from "./cli-resident-record.js";
 import { residentLogConditions } from "./resident-log-conditions.js";
+import { residentMemoryCheckLine } from "./resident-memory-check-line.js";
 import {
   residentLogStamper,
   stampedTextLine,
@@ -153,6 +154,15 @@ export async function runKnowledgeWorkerCommand(
                 options.refreshHealth!(storage.paths.repositoryRoot, movedAt),
             }),
         onCycle: (result) => io.stdout(`${JSON.stringify({ ...stamp(), result })}\n`),
+        onMemoryCheck: (result) =>
+          io.stdout(
+            residentMemoryCheckLine({
+              stamp: stamp(),
+              repositoryRoot: storage.paths.repositoryRoot,
+              result,
+              conditions: conditions(),
+            }),
+          ),
         onFailure: (error, subject) =>
           io.stderr(
             knowledgeWorkerFailureLine(

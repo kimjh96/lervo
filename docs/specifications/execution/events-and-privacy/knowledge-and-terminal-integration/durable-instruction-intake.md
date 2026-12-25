@@ -93,6 +93,8 @@ When grounding fails, the rule text is missing, or the fidelity check cannot run
 
 Grounding failure reasons remain `semantic_resolution_failed` plus one stage reason: `semantic_resolution_provider_timed_out`, `semantic_resolution_provider_unavailable`, `semantic_resolution_provider_process_failed`, `semantic_resolution_proposal_invalid`, or `semantic_resolution_resolver_failed`. No reason carries provider output.
 
+An applied rule can carry the reason `placement_mark_unkept`: the rule is in force, but whether the mark that has its scope placed in the background was written could not be recorded, so the attention report cannot name a failure of it. The [operating-attention report contract](../../operating-attention/report-contract.md) defines the step.
+
 ## Storage and application
 
 A checked rule is stored as a local candidate containing the normalized typed instruction, exact proposed Markdown and hash, source snapshot and instruction-catalog digest, plan coordinates, and request and resolver digests. The candidate never contains the raw request.

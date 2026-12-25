@@ -4,12 +4,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use super::super::table::{Mark, Table, read_environment};
-use super::super::{Family, Left, Program, Root, Why, alive};
+use super::super::{Family, Left, Program, Root, Waits, Why, alive};
 use super::{before, commands, looked, pids, root, seen, table};
 
 fn held(found: &Left) -> Vec<(u32, Option<u32>)> {
     let held = found.held.iter();
-    held.map(|(program, child)| (program.pid, *child)).collect()
+    held.map(|(program, waits)| (program.pid, waits.on()))
+        .collect()
 }
 
 #[test]
@@ -323,6 +324,125 @@ fn tells_what_a_command_left_behind_a_wrapper_and_keeps_a_servers() {
     untold.commands.note(&during, &untold.provider_is);
     let (_, tell) = untold.sort_left(&later, Instant::now(), 10);
     assert!(tell.contains(&51));
+}
+
+/// Finds the provider in `table` as a look does whose system tells what `inputs` says.
+fn finds(family: &mut Family, table: &Table, inputs: fn(&[u32]) -> BTreeMap<u32, String>) {
+    family.find_provider(table, inputs);
+    family.note(table);
+}
+
+fn tells_nothing(_: &[u32]) -> BTreeMap<u32, String> {
+    BTreeMap::new()
+}
+
+/// The wrapper 19 and the provider 20 read the same input, and every other process its own.
+fn tells_of_the_wrapper(pids: &[u32]) -> BTreeMap<u32, String> {
+    let input = |pid: &u32| match pid {
+        19 | 20 => "host".to_owned(),
+        own => own.to_string(),
+    };
+    pids.iter().map(|pid| (*pid, input(pid))).collect()
+}
+
+/// 20 is a tool server of the provider 19.
+fn tells_of_a_server(pids: &[u32]) -> BTreeMap<u32, String> {
+    pids.iter().map(|pid| (*pid, pid.to_string())).collect()
+}
+
+#[test]
+fn holds_what_is_left_while_nobody_tells_the_provider_and_names_that() {
+    let (during, root) = behind_a_wrapper(before());
+    let (mut later, _) = behind_a_wrapper(commands());
+    let mut family = Family::of(&root, None);
+    finds(&mut family, &during, tells_nothing);
+    finds(&mut family, &later, tells_nothing);
+    let (found, tell) = family.sort_left(&later, Instant::now(), 10);
+    assert!(tell.is_empty());
+    let on_20 = Waits::Provider(Some(20));
+    let of = |found: &Left, pid| {
+        let mut held = found.held.iter();
+        held.find(|(one, _)| one.pid == pid)
+            .map(|(_, waits)| *waits)
+    };
+    assert_eq!(of(&found, 51), Some(on_20));
+    assert_eq!(of(&found, 53), Some(on_20), "nobody can read it");
+    // It is said once.
+    let (found, _) = family.sort_left(&later, Instant::now(), 10);
+    assert_eq!(found, Left::default());
+    // No look saw the command, whose shell ended: only 21 may have started it, or 20.
+    let mut unseen = Family::of(&root, None);
+    finds(&mut unseen, &later, tells_nothing);
+    let (found, _) = unseen.sort_left(&later, Instant::now(), 10);
+    assert_eq!(of(&found, 51), Some(Waits::Unseen), "the command 21 runs");
+    for pid in [21, 22, 23] {
+        later.remove(&pid);
+    }
+    let mut unseen = Family::of(&root, None);
+    finds(&mut unseen, &later, tells_nothing);
+    let (found, tell) = unseen.sort_left(&later, Instant::now(), 10);
+    assert_eq!(of(&found, 51), Some(Waits::Provider(None)));
+    assert!(tell.is_empty());
+}
+
+#[test]
+fn notes_for_a_later_look_what_one_that_told_nothing_saw() {
+    let (during, root) = behind_a_wrapper(before());
+    // Without the run's name, only the note says whose 55 and 56 are.
+    let (left, _) = behind_a_wrapper(with_a_clean_environment(commands()));
+    let mut family = Family::of(&root, None);
+    finds(&mut family, &during, tells_nothing);
+    finds(&mut family, &left, tells_of_the_wrapper);
+    let (_, tell) = family.sort_left(&left, Instant::now(), 10);
+    assert_eq!(tell, vec![55, 56]);
+    // Once 20 turns out to be a tool server, what it started stays with it.
+    let mut family = Family::of(&root, None);
+    finds(&mut family, &during, tells_nothing);
+    finds(&mut family, &left, tells_of_a_server);
+    let (found, tell) = family.sort_left(&left, Instant::now(), 10);
+    assert!(tell.is_empty());
+    let waits: Vec<Waits> = found.held.iter().map(|(_, waits)| *waits).collect();
+    assert_eq!(waits, [Waits::Starter(20); 2]);
+}
+
+#[test]
+fn never_takes_what_lervo_runs_behind_the_session_for_the_provider() {
+    let (mut during, root) = behind_a_wrapper(before());
+    let (left, _) = behind_a_wrapper(with_a_clean_environment(commands()));
+    let mut family = Family::of(&root, None);
+    // A look finds the provider before it reads the environments, which tell Lervo's own.
+    family.find_provider(&during, tells_nothing);
+    during.get_mut(&20).unwrap().mark = Mark::Background;
+    family.note(&during);
+    assert_eq!(family.provider_may_be, BTreeSet::from([19]));
+    finds(&mut family, &left, tells_nothing);
+    let (found, tell) = family.sort_left(&left, Instant::now(), 10);
+    assert!(tell.is_empty() && held(&found).is_empty());
+}
+
+/// A look met 20 with the provider's input, and the one that saw the command was told nothing.
+#[test]
+fn takes_no_child_for_the_provider_because_an_earlier_look_did() {
+    let (during, root) = behind_a_wrapper(before());
+    let (later, _) = behind_a_wrapper(commands());
+    let mut start = during.clone();
+    start.retain(|pid, _| *pid <= 20);
+    let last = |inputs| {
+        let mut family = Family::of(&root, None);
+        finds(&mut family, &start, tells_of_the_wrapper);
+        finds(&mut family, &during, tells_nothing);
+        finds(&mut family, &later, inputs);
+        let (found, tell) = family.sort_left(&later, Instant::now(), 10);
+        let waits = found.held.iter().find(|(one, _)| one.pid == 51);
+        (tell, waits.map(|(_, waits)| *waits))
+    };
+    assert_eq!(
+        last(tells_nothing),
+        (vec![], Some(Waits::Provider(Some(20))))
+    );
+    // 20 is a tool server that had no input of its own yet when it was met.
+    assert_eq!(last(tells_of_a_server), (vec![], Some(Waits::Starter(20))));
+    assert_eq!(last(tells_of_the_wrapper), (vec![51, 53, 54], None));
 }
 
 /// Two providers in the kernel session of a session host whose leader ended: 20, which left 92,

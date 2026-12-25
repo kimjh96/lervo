@@ -918,6 +918,11 @@ it("settles an obligation whose effects keep being undone as attention after thr
       dependencyHash: expect.stringMatching(/^sha256:[a-f0-9]{64}$/u),
     });
     expect(records.at(-1)).toBe(undone[0]);
+    // ADR-0967: every restart has inputs of its own, also apart from the restarts before it.
+    const inputs = records
+      .filter((record) => record.state === "current")
+      .map((record) => record.inputArtifactHash);
+    expect(new Set(inputs).size).toBe(inputs.length);
     // Three rewinds restarted assessment; the fourth undo stopped the obligation.
     expect(f.calls.filter((stage) => stage === "assessment")).toHaveLength(4);
     const settled = records.length;

@@ -37,7 +37,7 @@ export function opacityParts(sheets) {
  */
 export const MAIN_THREAD_OPACITY = new Set([
   "packages/ui/src/StatusRing/StatusRing.module.css",
-  "apps/ade/src/features/conversation/view/StatusLine.module.css",
+  "packages/ui/src/LineDot/LineDot.module.css",
 ]);
 
 /**

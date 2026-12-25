@@ -17,7 +17,9 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { readKnowledgeContent, readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
-import { storeMemo } from "./knowledge-store-memo.js";
+
+// Reading has its own state, the memo; it stays named here for the modules that read and write.
+export { readAgentMemory, type StoredAgentMemory } from "./agent-memory-read.js";
 
 /**
  * An agent's memory in the knowledge store (ADR-0693): one `agent_memory` item per agent and
@@ -324,65 +326,4 @@ async function writeOnBase(
       if (decision.failureCode === "base_superseded") return "moved";
       throw new AgentMemoryError("agent_memory_invalid", decision.detail);
   }
-}
-
-export interface StoredAgentMemory {
-  itemId: string;
-  contentHash: string;
-  entry: AgentMemoryEntry;
-  /** The store version in which this entry became current. */
-  version: number;
-}
-
-/**
- * Each store's parsed entries by content hash, kept across the store's opens (pli_95283bb6).
- * Content never changes under its hash, so a long-lived reader, such as the context server that
- * opens the store for every hook it serves or the anchor cycle that reads it several times a pass,
- * reads and verifies each entry once, not on every read; every entry used to be read from disk each
- * time (pli_1592bd40). A read keeps only the hashes the store names now, so the memo never holds
- * more than the store. Readers share the entries, so they are frozen.
- */
-const parsed = storeMemo<Map<string, AgentMemoryEntry>>();
-
-function frozen<T>(value: T): T {
-  if (typeof value !== "object" || value === null || Object.isFrozen(value)) return value;
-  Object.freeze(value);
-  for (const field of Object.values(value)) frozen(field);
-  return value;
-}
-
-/**
- * An agent's current entries, or every agent's for `null`, newest first. An entry whose content
- * cannot be read or parsed is named in `unreadable`, never guessed at.
- */
-export async function readAgentMemory(
-  storage: KnowledgeStoreStorage,
-  agentId: string | null,
-): Promise<{ entries: StoredAgentMemory[]; unreadable: string[] }> {
-  const ledger = readKnowledgeStore(storage);
-  const known = parsed.get(storage);
-  const kept = new Map<string, AgentMemoryEntry>();
-  const entries: StoredAgentMemory[] = [];
-  const unreadable: string[] = [];
-  for (const item of ledger.items.values()) {
-    if (item.kind !== "agent_memory") continue;
-    const entry =
-      known?.get(item.contentHash) ??
-      kept.get(item.contentHash) ??
-      (await readKnowledgeContent(storage, item.contentHash).then(
-        (bytes) => frozen(parseAgentMemoryEntry(bytes)),
-        () => null,
-      ));
-    if (entry === null) {
-      unreadable.push(item.itemId);
-      continue;
-    }
-    kept.set(item.contentHash, entry);
-    if (agentId !== null && entry.agentId !== agentId) continue;
-    const version = ledger.history.get(item.itemId)?.at(-1)?.version ?? ledger.version;
-    entries.push({ itemId: item.itemId, contentHash: item.contentHash, entry, version });
-  }
-  parsed.set(storage, kept);
-  entries.sort((left, right) => right.version - left.version);
-  return { entries, unreadable };
 }

@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use lervo_session_protocol::codec::MessageCodec;
+use lervo_session_stream::family::Inputs;
 use lervo_session_transport::handshake::HostIdentity;
 use lervo_session_transport::token::Token;
 
@@ -102,6 +103,7 @@ impl<C: Core> Host<C> {
             watchers: self.watch.clone(),
             room: self.room.clone(),
             ask: self.ask.subscribe(),
+            inputs: Inputs::default(),
         }
     }
 

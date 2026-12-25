@@ -16,7 +16,6 @@ import {
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
 import { changeReviewDeferred } from "./change-review-admission.js";
 import { createChangeReviewHost } from "./change-review-host.js";
-import { createConvergenceRuntimeHost } from "./host.js";
 import { convergenceRuntimeContext } from "./convergence-runtime-context.js";
 import { convergenceRecoveryStatus } from "./recovery-status.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
@@ -28,7 +27,6 @@ import { runNonOwnerCycle } from "./non-owner-cycle.js";
 import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 import { inspectConvergenceDebt } from "./status.js";
-import { processConvergenceByWriteRoute } from "./convergence-write-route.js";
 import { isUpgradePreemption, withUpgradeSignal } from "./upgrade-preemption.js";
 import {
   readMaintenanceObservation,
@@ -52,8 +50,7 @@ import { compactConvergenceWorkforce } from "./workforce-retention.js";
 import { compactConvergenceWorkspaces } from "./workspace-retention.js";
 import { withStopCauseStatus } from "./stage-failure-cause.js";
 import { workerCycleBoundaries } from "./worker-cycle-boundaries.js";
-import { convergenceStageTurn } from "./convergence-stage-turn.js";
-import { convergenceStageAdmitted } from "./stage-admission-wait.js";
+import { runConvergenceTurn } from "./convergence-turn.js";
 import type { OwnerRuleApply } from "./owner-turn-step-failures.js";
 
 /**
@@ -242,7 +239,6 @@ async function runKnowledgeWorkerCycle(
     withProcessCostScope("owner_turns", () =>
       runOwnerTurnCaptureWork({
         ...callContext,
-        ...upgradePreemption,
         applyOwnerStatedInstructions,
         providerQuantum: ownerTurnQuantum,
       }),
@@ -264,10 +260,10 @@ async function runKnowledgeWorkerCycle(
     ...(input.sourceObservation === undefined
       ? {}
       : { sourceObservation: input.sourceObservation }),
-    providerQuantum,
   };
-  const contextFor = (storage: ProjectStorage) => convergenceRuntimeContext(shared, storage);
-  const context = contextFor(input.storage);
+  const contextFor = (storage: ProjectStorage, calls: { remaining: number }) =>
+    convergenceRuntimeContext({ ...shared, providerQuantum: calls }, storage);
+  const context = contextFor(input.storage, providerQuantum);
   const freshnessContext = {
     ...upgradePreemption,
     ...callContext,
@@ -330,20 +326,14 @@ async function runKnowledgeWorkerCycle(
     let convergence: KnowledgeConvergenceStatus;
     try {
       convergence = await withProcessCostScope("convergence", () =>
-        processConvergenceByWriteRoute({
-          storage: input.storage,
-          workerId: input.workerId,
-          writableEventSchemaVersion: input.storage.writableEventSchemaVersion ?? 1,
-          host: (storage) => createConvergenceRuntimeHost(contextFor(storage)),
+        runConvergenceTurn({
+          cycle: input,
+          callContext,
+          contextFor,
+          shared: providerQuantum,
+          maximumCalls: input.maximumConvergenceCallsPerTurn ?? callsPerTurn,
           maximumStages: stagesPerTurn(input.maximumStages, delegation),
-          shouldStop: upgradeWaiting,
-          ...convergenceStageTurn({
-            now: Date.now,
-            admitted: boundaries.at((stage) =>
-              convergenceStageAdmitted(context, input.storage.events, stage),
-            ),
-            contended: input.shouldYield,
-          }),
+          boundaries,
         }),
       );
     } catch (error) {

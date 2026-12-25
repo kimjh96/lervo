@@ -1,6 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { readAgentMemory, type StoredAgentMemory } from "@lervo/repository-knowledge-runtime";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
@@ -16,6 +17,7 @@ import {
   prepareLearned,
   refusedFirstText,
 } from "../src/work-learned.js";
+import { learnedPaths } from "../src/work-learned-paths.js";
 import { chooseLearnedSubject } from "../src/work-learned-subject.js";
 
 vi.mock("@lervo/repository-knowledge-runtime", async (actual) => {
@@ -40,6 +42,17 @@ const lesson = (subject: string, paths: string[], subjectFrom?: "paths"): Stored
       ...(subjectFrom === undefined ? {} : { subjectFrom }),
     },
   }) as unknown as StoredAgentMemory;
+
+/** A checkout with an empty file at each of `files`. */
+async function checkoutWith(files: readonly string[]): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "lervo-learned-path-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  for (const file of files) {
+    await mkdir(dirname(join(root, file)), { recursive: true });
+    await writeFile(join(root, file), "");
+  }
+  return root;
+}
 
 describe("what an agent learned, kept with its work command (ADR-0726 decision 1)", () => {
   it("refuses filler and keeps a lesson that says something", () => {
@@ -373,6 +386,16 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
   it("names a subject a key spells, or refuses up front, for .changes and root files (pli_cb221ec2)", async () => {
     // The agent has no lesson yet; nothing is read but its own entries.
     vi.mocked(readAgentMemory).mockResolvedValue({ entries: [], unreadable: [] });
+    const repositoryRoot = await checkoutWith([
+      ".changes/relint_c7797300f1ecb1f33969ac66.yaml",
+      ".changes/a.yaml",
+      "AGENTS.md",
+      "README.md",
+      "apps/cli/src/work-learned.ts",
+      "packages/repository-knowledge/src/agent-memory-subject.ts",
+      "packages/repository-knowledge/test/agent-memory-subject.test.ts",
+      "pnpm-lock.yaml",
+    ]);
     const request = (paths: string[]) => ({
       text: "A release intent beside two packages names the lesson from the packages.",
       paths,
@@ -381,7 +404,7 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
       agent: { agentId: `agt_${"a".repeat(24)}`, workspaceId: `wsp_${"b".repeat(24)}` },
       sessionDigest: `sha256:${"c".repeat(64)}`,
       seen: NOTHING_SEEN,
-      repositoryRoot: "/repo",
+      repositoryRoot,
       storage: null as never,
       readPlanLedger: null as never,
       now: new Date("2026-12-07T10:00:00.000Z"),
@@ -410,7 +433,6 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     // Root files alone name nothing: refused before the work changes, naming the way out.
     for (const paths of [
       ["README.md", "AGENTS.md"],
-      ["./"],
       [".changes/a.yaml", "pnpm-lock.yaml"],
     ]) {
       const refused = await prepareLearned(request(paths));
@@ -451,7 +473,9 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
       agent: { agentId: `agt_${"a".repeat(24)}`, workspaceId: `wsp_${"b".repeat(24)}` },
       sessionDigest: `sha256:${"c".repeat(64)}`,
       seen: { shown: {}, delivered: [{ [mentions.itemId]: mentions.contentHash }] },
-      repositoryRoot: "/repo",
+      repositoryRoot: await checkoutWith([
+        "docs/specifications/knowledge/work-records/release-order.md",
+      ]),
       storage: null as never,
       readPlanLedger: null as never,
       now: new Date("2026-12-09T02:00:00.000Z"),
@@ -484,10 +508,8 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
   });
 
   it("reads a --learned-path the checkout has as a directory as that directory, slash or not (pli_9d9575ab)", async () => {
-    const root = await mkdtemp(join(tmpdir(), "lervo-learned-path-"));
-    onTestFinished(() => rm(root, { recursive: true, force: true }));
-    await mkdir(join(root, "apps/cli/src/work"), { recursive: true });
-    await writeFile(join(root, "apps/cli/src/work-learned.ts"), "");
+    const root = await checkoutWith(["apps/cli/src/work-learned.ts"]);
+    await mkdir(join(root, "apps/cli/src/work"));
     vi.mocked(readAgentMemory).mockResolvedValue({ entries: [], unreadable: [] });
     onTestFinished(() => {
       vi.mocked(readAgentMemory).mockReset();
@@ -511,15 +533,65 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
       expect(await prepared([given]), given).toMatchObject({
         entry: { subject: "apps/cli/src/work", scope: { paths: ["apps/cli/src/work/"] } },
       });
-    // A file, a path the checkout lacks, and a glob stay as given.
+    // A file and a glob stay as given.
     for (const [given, subject] of [
       ["apps/cli/src/work-learned.ts", "apps/cli/src"],
-      ["apps/cli/src/gone", "apps/cli/src"],
       ["apps/cli/src/work/**", "apps/cli/src/work"],
     ] as const)
       expect(await prepared([given]), given).toMatchObject({
         entry: { subject, scope: { paths: [given] } },
       });
+  });
+
+  it("refuses a --learned-path that nothing is at, and keeps a glob and a path only the commit has (pli_86f36fb3)", async () => {
+    const root = await checkoutWith(["apps/cli/src/work.ts", "apps/cli/src/later/only.ts"]);
+    const git = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+          .concat(["-c", "core.hooksPath=/dev/null"])
+          .concat(args),
+        { cwd: root, encoding: "utf8" },
+      ).trim();
+    git("init", "-q");
+    git("add", ".");
+    git("commit", "-qm", "one");
+    const commit = git("rev-parse", "HEAD");
+    await rm(join(root, "apps/cli/src/later"), { recursive: true });
+    const given = (paths: string[], named: string | null = null) =>
+      learnedPaths({ repositoryRoot: root, paths, commit: named });
+
+    // memory_b3bbce0e kept a path nothing was at, so no read or write ever brought its lesson.
+    const missing = {
+      code: "work_learned_path_missing",
+      refusal: expect.stringContaining("--learned-path apps/cli/src/gone.ts"),
+    };
+    expect(await given(["apps/cli/src/work.ts", "apps/cli/src/gone.ts"])).toEqual(missing);
+    expect(await given(["apps/cli/src/gone.ts"], commit)).toEqual(missing);
+    // A path below a file, and a directory written with its slash, are looked up too.
+    for (const path of ["apps/cli/src/work.ts/below", "apps/cli/gone/"])
+      expect(await given([path]), path).toMatchObject({ code: "work_learned_path_missing" });
+
+    expect(await given(["apps/cli/src/gone*.ts", "apps/gone/**"])).toEqual({
+      paths: ["apps/cli/src/gone*.ts", "apps/gone/**"],
+    });
+    // Work whose commit is not checked out here names what the commit has.
+    expect(await given(["apps/cli/src/later", "apps/cli/src/later/only.ts"])).toMatchObject({
+      code: "work_learned_path_missing",
+    });
+    expect(await given(["apps/cli/src/later", "apps/cli/src/later/only.ts"], commit)).toEqual({
+      paths: ["apps/cli/src/later/", "apps/cli/src/later/only.ts"],
+    });
+
+    // What cannot be looked up is not known to be missing, and is never kept as if it were there.
+    expect(await given([`apps/${"n".repeat(300)}`])).toEqual({
+      code: "work_learned_path_unreadable",
+      refusal: expect.stringContaining("ENAMETOOLONG"),
+    });
+    expect(await given(["apps/cli/src/gone.ts"], "0".repeat(40))).toEqual({
+      code: "work_learned_path_unreadable",
+      refusal: expect.stringContaining("git ls-tree"),
+    });
   });
 
   it("keeps nothing for `none`, and says why filler or an unknown kind is not kept", async () => {

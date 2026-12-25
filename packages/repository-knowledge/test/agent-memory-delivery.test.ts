@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   AGENT_MEMORY_ACK_LINE,
   AGENT_MEMORY_START_SHARE,
+  agentMemorySelectedBy,
   anchorKey,
   selectAgentMemoryAtStart,
   selectAgentMemoryForAction,
@@ -370,6 +371,27 @@ describe("agent memory delivery (ADR-0693)", () => {
         characterLimit: 1500,
       }).selectedMemoryIds,
     ).toEqual([]);
+  });
+
+  it("tells what a call selects from the entry, the trigger, and what was given alone", () => {
+    const inScope = stored(1, { scope: { paths: ["packages/schemas/src/"], actions: ["merge"] } });
+    const reads = (path: string) => ({ kind: "read" as const, paths: [path] });
+    const read = reads("packages/schemas/src/event.ts");
+    expect(agentMemorySelectedBy(inScope, read, {})).toBe(true);
+    expect(agentMemorySelectedBy(inScope, { kind: "action", action: "merge" }, {})).toBe(true);
+    expect(agentMemorySelectedBy(inScope, reads("apps/cli/src/main.ts"), {})).toBe(false);
+    // Given in this version it is not selected again; a later version is.
+    const given = { [inScope.itemId]: inScope.contentHash };
+    expect(agentMemorySelectedBy(inScope, read, given)).toBe(false);
+    expect(
+      agentMemorySelectedBy({ ...inScope, contentHash: stored(2).contentHash }, read, given),
+    ).toBe(true);
+    // An entry without a scope waits for a start or a recall, never for a call.
+    expect(agentMemorySelectedBy(stored(3), read, {})).toBe(false);
+    // Nor does a call wake an entry that rests.
+    const dormant = { reason: "retired" as const, at: "2026-12-01T10:30:00.000Z" };
+    const resting = { ...inScope, entry: { ...inScope.entry, dormant } };
+    expect(agentMemorySelectedBy(resting, read, {})).toBe(false);
   });
 
   it("gives every text of an unmerged entry, and asks its agent to write them as one (ADR-0726)", () => {
