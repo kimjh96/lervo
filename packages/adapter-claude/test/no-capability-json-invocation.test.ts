@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { describeNoCapabilityJsonStrategyContract } from "../../adapter-contract/test/no-capability-json-strategy.contract.js";
+import { claudeHostedModels } from "../src/hosted-models.js";
 import { claudeNoCapabilityJsonInvocationStrategy as strategy } from "../src/no-capability-json-invocation.js";
 
 const BASE = [
@@ -59,6 +60,14 @@ describeNoCapabilityJsonStrategyContract(strategy, {
 const schema = { requested: '{"type":"object"}', nativeSubset: '{"type":"object","x":1}' };
 
 describe("Claude no-capability JSON runs", () => {
+  it("names its fast and balanced models as the hosted tiers do, and they differ", () => {
+    expect([strategy.fastModel, strategy.balancedModel]).toEqual([
+      claudeHostedModels.fast.model,
+      claudeHostedModels.balanced.model,
+    ]);
+    expect(strategy.balancedModel).not.toBe(strategy.fastModel);
+  });
+
   it("passes the role effort, system prompt, requested schema, and model as print flags", () => {
     expect(
       strategy.instructedRun({

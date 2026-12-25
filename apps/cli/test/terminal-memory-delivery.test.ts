@@ -251,7 +251,7 @@ describe("agent memory through terminal hooks (ADR-0693)", () => {
     });
     const start = (await sessionStart(root, "compact")).hookSpecificOutput!.additionalContext!;
     expect(start).toContain(
-      "Lervo could not deliver knowledge at this start (unexpected_error). Read the owner rules now with `lervo knowledge rules`.",
+      "Lervo could not deliver knowledge at this start (unexpected_error). Read the owner rules now with `lervo knowledge rules` and `lervo knowledge rules show <rule-id>`.",
     );
     expect(start).not.toContain("Your memory (non-canonical");
     const after = await readTerminalKnowledgeSession(root, "claude", hookSession);

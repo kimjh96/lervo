@@ -33,6 +33,7 @@ import { outgrownCommandLines } from "./terminal-outgrown-command.js";
 import { endedWithEveryReplyRules, everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 import { startRuleLineCheck } from "./rule-line-check.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
+import { startWrittenCheck } from "./written-check.js";
 
 /** How long a knowledge hook may take before it answers with nothing. */
 export const KNOWLEDGE_HOOK_BUDGET_MS = 3000;
@@ -65,14 +66,18 @@ export async function answerKnowledgeHook(
   else {
     io.answer(answer);
     // ADR-0854: a served call's line check starts once the call is answered; the hook never waits
-    // for its judgment, which the context server keeps parked.
-    if (openAsk !== undefined) lineCheckAfterAnswer(input, provider, io.cwd, openAsk);
+    // for its judgment, which the context server keeps parked. The check of what the checkout's new
+    // commits wrote starts the same way (ADR-0968).
+    if (openAsk !== undefined) checksAfterAnswer(input, provider, io.cwd, openAsk);
   }
   await shown();
 }
 
-/** Starts the line check of the session's new words, when the call is the session agent's own. */
-function lineCheckAfterAnswer(
+/**
+ * Starts the line check of the session's new words, and the check of the checkout's new commits, when
+ * the call is the session agent's own.
+ */
+function checksAfterAnswer(
   input: ParsedPreToolUseInput,
   provider: TerminalIntegrationProvider,
   cwd: string,
@@ -80,10 +85,12 @@ function lineCheckAfterAnswer(
 ): void {
   const reading = knowledgeReading(provider);
   const { transcriptPath, subagentId, providerSessionId } = input;
-  if (reading?.turnMessages === undefined || transcriptPath === undefined) return;
   if (subagentId !== undefined) return;
+  const roots = resolveTerminalRoots(input.workingDirectory ?? cwd);
+  void startWrittenCheck(roots, { provider, providerSessionId }, openAsk);
+  if (reading?.turnMessages === undefined || transcriptPath === undefined) return;
   void startRuleLineCheck(
-    resolveTerminalRoots(input.workingDirectory ?? cwd),
+    roots,
     { provider, providerSessionId, transcriptPath, reading },
     { openAsk, now: () => new Date(), clock: () => performance.now() },
   );

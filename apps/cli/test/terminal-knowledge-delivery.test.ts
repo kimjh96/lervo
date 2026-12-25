@@ -176,7 +176,7 @@ describe("knowledge delivery through terminal hooks (ADR-0687)", () => {
       await putBack();
     }
     expect(start).toMatch(
-      /Lervo could not deliver knowledge at this start \([a-z_]+\)\. Read the owner rules now with `lervo knowledge rules`\./u,
+      /Lervo could not deliver knowledge at this start \([a-z_]+\)\. Read the owner rules now with `lervo knowledge rules` and `lervo knowledge rules show <rule-id>`\./u,
     );
     expect((await read()).hookSpecificOutput?.additionalContext).toContain("Split CLI modules");
   });

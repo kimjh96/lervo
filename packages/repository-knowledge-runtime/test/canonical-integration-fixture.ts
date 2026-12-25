@@ -110,14 +110,14 @@ export async function canonicalIntegrationFixture(
       return settleReceipt(context, state, stage);
     },
   };
-  const cycle = () =>
+  const cycle = (maximumStages = 8) =>
     processKnowledgeConvergence({
       events: f.events,
       artifacts: f.artifacts,
       host,
       workerId: "canonical-integration-fixture",
       writableEventSchemaVersion: 4,
-      maximumStages: 8,
+      maximumStages,
     });
   let direct: Promise<KnowledgeConvergenceInput> | null = null;
   return {

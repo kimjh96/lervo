@@ -32,7 +32,8 @@ export interface HealthActivity {
   type: string;
   occurredAt: string;
   selectedCount: number;
-  pathMentionCount: number;
+  /** Null when the turn's last message was unavailable, so what it cited is unknown. */
+  pathMentionCount: number | null;
   /**
    * Whether a prepared turn's context carried a convergence stop line (ADR-0852 decision 7). Null
    * when the event cannot say: another type, or a schema version that records no line.
@@ -85,6 +86,7 @@ export function healthActivity(event: EventEnvelope): HealthActivity {
   const payload = event.payload as {
     selectedCount?: unknown;
     pathMentionCount?: unknown;
+    referenceTelemetry?: unknown;
     convergenceStopShown?: unknown;
   };
   const recordsStopLine =
@@ -94,7 +96,8 @@ export function healthActivity(event: EventEnvelope): HealthActivity {
     type: event.type,
     occurredAt: event.occurredAt,
     selectedCount: counted(payload.selectedCount),
-    pathMentionCount: counted(payload.pathMentionCount),
+    pathMentionCount:
+      payload.referenceTelemetry === "unavailable" ? null : counted(payload.pathMentionCount),
     stopShown: recordsStopLine ? payload.convergenceStopShown !== undefined : null,
   };
 }
