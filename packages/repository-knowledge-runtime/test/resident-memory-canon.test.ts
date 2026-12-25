@@ -12,6 +12,7 @@ const result = (change: Partial<AgentMemoryCanonResult>): AgentMemoryCanonResult
   released: 0,
   failed: 0,
   calls: 0,
+  noGap: 0,
   due: 0,
   ended: "none_due",
   deferral: null,
@@ -65,6 +66,14 @@ it("reports a deferred pass that made no call, and no pass that had nothing to d
   await r.canon.run();
   expect(r.checks).toEqual([deferred]);
   expect(r.deadlines).toHaveLength(1);
+});
+
+it("reports a pass that found no gap in its whole time, and goes on", async () => {
+  const starved = result({ noGap: 30, due: 3, ended: "time_spent" });
+  const r = resident([starved]);
+  await r.canon.run();
+  expect(r.checks).toEqual([starved]);
+  expect(r.deadlines).toEqual([START + 1_000]);
 });
 
 it("reports each failure and tries again later each time, and a cycle's end does not bring it forward", async () => {

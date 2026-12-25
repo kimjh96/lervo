@@ -51,8 +51,9 @@ export function residentMemoryCanon(input: {
       const result = await input.check();
       failures = 0;
       if (result === null) return;
-      if (result.calls + result.checked + result.failed > 0 || result.ended === "deferred")
-        input.onCheck(result);
+      // A pass that found no gap in its whole time did nothing and is reported for that.
+      const putOff = result.noGap > 0 || result.ended === "deferred";
+      if (putOff || result.calls + result.checked + result.failed > 0) input.onCheck(result);
       if (result.ended === "time_spent") armIn(NEXT_PASS_MILLISECONDS);
       if (result.ended === "deferred") armIn(DEFERRED_RETRY_MILLISECONDS);
     } catch (error) {

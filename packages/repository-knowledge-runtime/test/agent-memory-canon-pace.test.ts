@@ -205,11 +205,24 @@ describe("the pace of the check against canon (ADR-0973)", () => {
     await lessons(storage, ["a"]);
     const pass = paced(storage);
     governed.mockResolvedValueOnce({ status: "deferred", reason: "knowledge_foreground_yield" });
-    expect(await pass.run()).toMatchObject({ calls: 2, checked: 1, failed: 0, deferral: null });
+    expect(await pass.run()).toMatchObject({
+      ...{ calls: 2, noGap: 1, checked: 1, failed: 0 },
+      deferral: null,
+    });
     expect(pass.waits).toEqual([10_000, 30_000]);
     const ids = governed.mock.calls.map(([input]) => input.call.captureId);
     expect(ids[1]).toBe(ids[0]);
     expect(ids[2]).not.toBe(ids[0]);
+  });
+
+  it("counts each time it found no gap, so a pass that made no call does not look idle", async () => {
+    const storage = await project();
+    await lessons(storage, ["a"]);
+    governed.mockResolvedValue({ status: "deferred", reason: "knowledge_foreground_yield" });
+    expect(await paced(storage).run()).toMatchObject({
+      ...{ calls: 0, noGap: 30, due: 1 },
+      ended: "time_spent",
+    });
   });
 
   it("ends the pass, naming the reason, when a gap would not let the call run", async () => {

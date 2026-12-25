@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { BESIDE_CYCLES_PURPOSE } from "../src/foreground-share.js";
 import {
@@ -100,3 +100,34 @@ it("does not run while its provider is paused", async () => {
   await expect(h.beside("/repo/a")).rejects.toMatchObject({ code: "knowledge_provider_paused" });
   expect(h.rows()).toEqual([]);
 });
+
+// Nothing drops a live process's row but its own release: one that gave up on a locked database
+// would stop the check on the whole host, and its repository's calls, until the process ends.
+it("ends a call whose release found the database locked, once the lock is gone", async () => {
+  const h = await host();
+  const beside = await h.beside("/repo/a");
+  const holder = new DatabaseSync(resolve(h.input.directory, "admission.sqlite"));
+  holder.exec("BEGIN IMMEDIATE");
+  // Not thrown: it would take the place of the answer the call received.
+  await beside!.release();
+  holder.exec("ROLLBACK");
+  holder.close();
+  expect(h.rows()).toHaveLength(1);
+  await vi.waitFor(() => expect(h.rows()).toEqual([]), { timeout: 8_000, interval: 200 });
+  const next = await h.beside("/repo/b");
+  await next!.release();
+}, 20_000);
+
+it("throws any other failure of a release under its own name, and still ends the call", async () => {
+  const h = await host();
+  const cycle = await h.cycle("/repo/a");
+  const path = resolve(h.input.directory, "admission.sqlite");
+  const refuse = new DatabaseSync(path);
+  refuse.exec(
+    "CREATE TRIGGER refuse BEFORE DELETE ON requests BEGIN SELECT RAISE(ROLLBACK, 'refused'); END",
+  );
+  await expect(cycle!.release()).rejects.toThrow("refused");
+  refuse.exec("DROP TRIGGER refuse");
+  refuse.close();
+  await vi.waitFor(() => expect(h.rows()).toEqual([]), { timeout: 8_000, interval: 200 });
+}, 20_000);

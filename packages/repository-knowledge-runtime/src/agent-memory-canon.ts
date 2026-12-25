@@ -78,6 +78,8 @@ export interface AgentMemoryCanonResult {
   failed: number;
   /** Provider calls that ran, whatever they gave. */
   calls: number;
+  /** Times a call was refused because another background call ran, and was asked again. */
+  noGap: number;
   /** Entries still due a call when the pass ended. */
   due: number;
   ended: AgentMemoryCanonEnd;
@@ -280,6 +282,7 @@ export async function checkAgentMemoryAgainstCanon(
     released: 0,
     failed: 0,
     calls: 0,
+    noGap: 0,
     due: 0,
     ended: "none_due",
     deferral: null,
@@ -318,7 +321,8 @@ export async function checkAgentMemoryAgainstCanon(
       ended = "deferred";
       break;
     }
-    if (judged.status !== "deferred") result.calls += 1;
+    if (judged.status === "deferred") result.noGap += 1;
+    else result.calls += 1;
     if (judged.status === "judged") {
       const asked = part.map(agentMemoryCanonRuleKey);
       if (!(await takeVerdict(pass, item, asked, judged.verdict))) due.shift();
