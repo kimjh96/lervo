@@ -12,6 +12,6 @@ A holder renews a ten-minute lease every minute. A dead or expired holder never 
 
 The upgrade's lease lasts two hours, so a starved event loop cannot let it lapse during one follower run. The upgrade calls `confirm()` before each stage that changes the repository or a service, and once more before it reports a result. A lost admission fails the command with `knowledge_cycle_admission_lost`, and an unconfirmed one with `knowledge_cycle_admission_unconfirmed`; both name the stages already applied ([ADR-0577](../../../../../decisions/distribution/0577-keep-the-upgrade-exclusion-through-event-loop-stalls.md)).
 
-Admission orders full cycles only. It grants no provider, write or currency authority. Provider admission retains its own two-call limit.
+Admission orders full cycles only. It grants no provider, write or currency authority. Work that only waits for an outside answer does not belong in it: the resident reads the day's CI runs for the daily owner rule report beside full cycles, and the cycle only counts the runs that reading kept ([ADR-0959](../../../../../decisions/knowledge/maintenance/admission/0959-read-the-days-ci-runs-outside-the-full-cycle.md)). Provider admission retains its own two-call limit.
 
 Within a cycle, discovery reuses the repository observation while the repository fence and the latest knowledge materialization are unchanged. Only its event-derived half refreshes after a stage ([ADR-0486](../../../../../decisions/knowledge/semantics/0486-regenerate-stale-semantic-candidates-and-reuse-repository-observation.md)).
