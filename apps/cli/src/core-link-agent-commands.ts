@@ -13,7 +13,7 @@ import {
   type WorkforceAgent,
 } from "@lervo/agent-workforce";
 import { lervoAgentIds, loadConvergenceDelegation } from "@lervo/repository-knowledge-runtime";
-import { RoleContractError } from "@lervo/roles";
+import { roleCatalog, RoleContractError } from "@lervo/roles";
 import { RepositoryRegistryError } from "@lervo/repository-registry";
 
 import { hireAgent } from "./agent-hire.js";
@@ -29,7 +29,6 @@ import { defaultHostedProvider, hostedProviderModels } from "./hosted-session-ad
 import { mutateWorkforceState } from "./workforce-mutation.js";
 import { CommandFailure } from "./command-error-output.js";
 import { locateProject } from "./project-service.js";
-import { roleCatalog } from "./role-catalog.js";
 import { coreLinkRoleCommands, runCoreLinkRoleCommand } from "./core-link-role-commands.js";
 
 /**

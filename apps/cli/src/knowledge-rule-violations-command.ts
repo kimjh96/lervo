@@ -10,6 +10,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import {
+  instructionBrokenByMessage,
   OWNER_RULE_JUDGMENT_ERROR_SAMPLE,
   OWNER_RULE_JUDGMENT_ERROR_TEXT,
   type OwnerRuleJudgmentErrorSample,
@@ -132,6 +133,13 @@ export function ruleViolationsReport(input: {
   const reachOf = (violation: TurnJudgmentViolation) =>
     input.reach === undefined ? {} : { reach: input.reach.of(violation) };
   const counted = new Set(input.countedRules ?? []);
+  // Words already shown are never held, whichever rule a hold of the same turn named (ADR-0770),
+  // and so for a message that broke the agent's own instruction (ADR-0852).
+  const neverHeld = (violation: TurnJudgmentViolation) =>
+    counted.has(violation.ruleId) || instructionBrokenByMessage(violation);
+  const holdNamed = (violation: TurnJudgmentViolation, heldFor: readonly string[] | undefined) =>
+    !instructionBrokenByMessage(violation) &&
+    (heldFor?.includes(violation.ruleId) ?? !counted.has(violation.ruleId));
   // A later turn of the session tells whether a held turn's second `Stop` passed, so it reads
   // every agent's and every time's entries.
   const unjudgedCorrections = uncheckedCorrections(input.entries, input.now);
@@ -159,9 +167,9 @@ export function ruleViolationsReport(input: {
     for (const violation of entry.violations) {
       // An entry held for another rule is marked `held`, yet its hold never named a counted
       // break, so that break was neither held nor put right.
-      const isCounted = counted.has(violation.ruleId);
+      const isCounted = neverHeld(violation);
       // The entry says which rules its hold named (ADR-0945); one written before does not.
-      const held = entry.held === true && (entry.heldFor?.includes(violation.ruleId) ?? !isCounted);
+      const held = entry.held === true && holdNamed(violation, entry.heldFor);
       violations.push({
         at: entry.at,
         agentId: entry.agentId,
@@ -193,14 +201,12 @@ export function ruleViolationsReport(input: {
         index: violation.index,
         quote: violation.quote,
         found: "after_hold",
-        held:
-          afterHold!.heldBy !== undefined &&
-          (afterHold!.heldFor?.includes(violation.ruleId) ?? !counted.has(violation.ruleId)),
-        counted: counted.has(violation.ruleId),
+        held: afterHold!.heldBy !== undefined && holdNamed(violation, afterHold!.heldFor),
+        counted: neverHeld(violation),
         ruleEnded: endedOf(violation.ruleId),
         holdAwaited:
           afterHold!.heldBy === undefined &&
-          !counted.has(violation.ruleId) &&
+          !neverHeld(violation) &&
           endedOf(violation.ruleId) !== true &&
           awaited(entry),
         putRight: null,

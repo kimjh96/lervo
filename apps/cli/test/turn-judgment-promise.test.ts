@@ -357,7 +357,7 @@ describe("a promise in the last message with no open record (ADR-0747)", () => {
 
   it("gives no requirement to a session no Lervo agent runs", async () => {
     const { root, ports, input, calls } = await yunaTurn({});
-    ports.agent = async () => null;
+    ports.agent = async () => ({ status: "none" });
     expect(await turnJudgmentAtStop(input, ports)).toBeNull();
     expect((calls[0]!.request as JudgmentRequest).untrustedRules).toHaveLength(1);
     expect((await record(root))[0]).toMatchObject({ status: "judged", agentId: null });

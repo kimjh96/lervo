@@ -51,23 +51,38 @@ export function rolePersona(role: RoleDefaultSource): DefaultInstructionText[] {
 
 /**
  * The repository's default instructions for every team agent: `{ "schemaVersion": 1,
- * "instructions": [{ "kind", "text" }] }`. A repository without the file gives none, and a file
- * that is not exactly that, or holds a text an instruction may not, gives none either: a default is
- * never guessed.
+ * "instructions": [{ "kind", "text" }] }`. A repository without the file gives none. Any other file
+ * that is not exactly that, cannot be read, or holds a text an instruction may not, rejects, so a
+ * caller that judges by them never takes unread defaults for none (ADR-0852, section 3).
  */
-export async function readAgentDefaults(repositoryRoot: string): Promise<DefaultInstructionText[]> {
+export async function requireAgentDefaults(
+  repositoryRoot: string,
+): Promise<DefaultInstructionText[]> {
   let source: string;
   try {
     source = await readFile(resolve(repositoryRoot, AGENT_DEFAULTS_PATH), "utf8");
-  } catch {
-    return [];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
   }
-  if (Buffer.byteLength(source) > MAXIMUM_DEFAULTS_FILE_BYTES) return [];
+  const defaults = parsedAgentDefaults(source);
+  if (defaults === null)
+    throw new Error(`${AGENT_DEFAULTS_PATH} is not a readable default instruction file.`);
+  return defaults;
+}
+
+/** The same defaults for what an agent is shown or given: a file that cannot be read gives none. */
+export const readAgentDefaults = (repositoryRoot: string): Promise<DefaultInstructionText[]> =>
+  requireAgentDefaults(repositoryRoot).catch(() => []);
+
+/** The defaults `source` holds, or null when it is not exactly a default instruction file. */
+function parsedAgentDefaults(source: string): DefaultInstructionText[] | null {
+  if (Buffer.byteLength(source) > MAXIMUM_DEFAULTS_FILE_BYTES) return null;
   let value: unknown;
   try {
     value = JSON.parse(source);
   } catch {
-    return [];
+    return null;
   }
   const file = value as { schemaVersion?: unknown; instructions?: unknown } | null;
   if (
@@ -77,7 +92,7 @@ export async function readAgentDefaults(repositoryRoot: string): Promise<Default
     !Array.isArray(file.instructions) ||
     file.instructions.length > MAXIMUM_AGENT_INSTRUCTIONS
   )
-    return [];
+    return null;
   const items = file.instructions as { kind?: unknown; text?: unknown }[];
   return items.every(
     (item) =>
@@ -87,7 +102,7 @@ export async function readAgentDefaults(repositoryRoot: string): Promise<Default
       validAgentInstructionText(item.text),
   )
     ? items.map((item) => ({ kind: item.kind as AgentInstructionKind, text: item.text as string }))
-    : [];
+    : null;
 }
 
 /**
