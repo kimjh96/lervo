@@ -20,7 +20,7 @@ One attempt at a rule, which grounds, plans, and checks it, is `apps/cli/src/dur
 The owner often names a subject once and then gives an order without repeating it. A rule written from the order alone holds everywhere ([ADR-0951](../../../../decisions/knowledge/documents/capture/0951-read-what-the-owner-was-talking-about-before-writing-the-rule.md)). Intake therefore also reads the owner's messages before the quoted ones: `ownerTurnsBefore` in `packages/repository-knowledge-runtime/src/instruction-capture-owner-turn.ts` takes at most 4 kept messages the owner sent to the same agent, the nearest first, each with the reply it answered, and at most the last 2 KiB of each text. Several quoted messages share the 4. A message whose agent is unknown, or that is no longer kept, has none, and neither has a rule a person states at a terminal.
 
 - **Grounding** gets them as prior turns, oldest first, before the reply the quoted words answered (`apps/cli/src/durable-instruction-grounding.ts`).
-- **The check** gets them as `untrustedEarlierTurns`. They show what the words are about, and back no obligation of their own: a rule that states one only they state is refused.
+- **The check** gets them as `untrustedEarlierTurns`. They show what the words are about, and back no obligation of their own: a rule that states one only they state is refused, unless the owner's words correct, narrow, widen, or explain an instruction the owner gave in one of them. An agent reply never backs one.
 - **Storing** ignores them. The rule's [source](#who-said-it) and time come from the quoted messages only, and no event carries them.
 
 ## Correcting a rule from its kept words
