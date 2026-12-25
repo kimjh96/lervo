@@ -648,15 +648,13 @@ describe("the daily owner rule report (ADR-0743)", () => {
       day: "2026-12-06",
       pruned: 0,
     });
-    // Scanned before the CI read, so the report's read time bounds when the scan ran (Bora).
-    expect(actionChecks.mock.invocationCallOrder[0]).toBeLessThan(ci.mock.invocationCallOrder[0]!);
+    // The CI results come first: a cycle that waits for them has scanned nothing (ADR-0962).
+    expect(ci.mock.invocationCallOrder[0]).toBeLessThan(actionChecks.mock.invocationCallOrder[0]!);
     expect(actionChecks).toHaveBeenCalledWith({
       from: "2026-12-05T23:50:00.000Z",
       to: "2026-12-07T00:10:00.000Z",
       afterSeq: 0,
     });
-    // The usage scan bounds a later one the same way (ADR-0875).
-    expect(judgmentCost.mock.invocationCallOrder[0]).toBeLessThan(ci.mock.invocationCallOrder[0]!);
     expect(judgmentCost).toHaveBeenCalledWith("2026-12-06", [
       expect.objectContaining({ turnKey: "t1" }),
     ]);
@@ -707,6 +705,27 @@ describe("the daily owner rule report (ADR-0743)", () => {
     });
   });
 
+  it("scans and writes nothing while the day's CI runs are still being read (ADR-0962)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
+    roots.push(root);
+    await writeTurnJudgments(root, [], { now, waitMs: 1000 });
+    const actionChecks = vi.fn();
+    const judgmentCost = vi.fn();
+    expect(
+      await runOwnerRuleDayReportCycle({
+        root,
+        now,
+        rules: async () => ({ rules, unreadable: [] }),
+        ci: async () => ({ status: "waiting" }),
+        actionChecks,
+        judgmentCost,
+      }),
+    ).toEqual({ status: "waiting_for_ci", day: "2026-12-06" });
+    expect(actionChecks).not.toHaveBeenCalled();
+    expect(judgmentCost).not.toHaveBeenCalled();
+    expect(await readOwnerRuleDayReport(root, "2026-12-06")).toBeNull();
+  });
+
   it("writes the report with the ci counts unread when the CI read throws", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
     roots.push(root);
@@ -720,7 +739,10 @@ describe("the daily owner rule report (ADR-0743)", () => {
       },
     });
     const written = await readOwnerRuleDayReport(root, "2026-12-06");
-    expect(written?.ci).toEqual({ status: "unreadable", reason: "the CI read failed" });
+    expect(written?.ci).toEqual({
+      status: "unreadable",
+      reason: "ci_read_failed: the CI read failed",
+    });
     expect(written?.rules.find((row) => row.ruleId === "rule_ci")?.points?.[0]).toMatchObject({
       kept: null,
       violated: null,

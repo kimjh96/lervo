@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { REPOSITORY_KNOWLEDGE_OUTBOX_DESTINATION } from "@lervo/repository-knowledge";
 import { holdRepository, releaseRepositoryHold } from "@lervo/repository-registry";
 
+import { writeCiReadingState } from "../src/owner-rule-ci-runs.js";
 import { convergenceSourceFingerprint } from "../src/source-fingerprint.js";
 import { writeResidentCycleState } from "../src/resident-cycle-state.js";
 import { PRACTICE_ROOT } from "../src/practice-store.js";
@@ -179,6 +180,26 @@ it("changes when the owner holds or releases a repository (ADR-0595)", async () 
     else process.env.LERVO_USER_STATE_DIRECTORY = previous;
     await rm(state, { recursive: true, force: true });
   }
+});
+
+it("changes when the reading of a day's CI runs ends, and not while it fails (ADR-0962)", async () => {
+  const f = await fixture(true);
+  fixtures.push(f);
+  const fence = await observer(f);
+  const failing = {
+    day: "2026-12-06",
+    since: "2026-12-07T00:11:00.000Z",
+    failures: 1,
+    code: "forge_unanswered" as const,
+  };
+  await writeCiReadingState(f.root, { settled: null, failing });
+  await fence.unchanged("a failed reading");
+  await fence.changed("a reading that ended", () =>
+    writeCiReadingState(f.root, {
+      settled: { day: "2026-12-06", status: "read", workflows: ["a.yml"], runs: 3 },
+      failing: null,
+    }),
+  );
 });
 
 it("keys an unreadable practice state by its file, with no clock window to wake for (ADR-0602)", async () => {
