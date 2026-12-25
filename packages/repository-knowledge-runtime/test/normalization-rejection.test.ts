@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import {
   compileConfiguredDocumentNormalizationCandidate,
+  DocumentNormalizationAnswerRefusedError,
   sha256,
   type DocumentNormalizationCandidate,
   type DocumentNormalizationEnvelope,
@@ -16,6 +17,7 @@ import { normalizationReviewContract } from "../src/normalization-review.js";
 import {
   normalizationAdmission,
   normalizationRejections,
+  recordNormalizationAnswerRefusal,
   recordNormalizationLinkRejections,
   recordNormalizationRejections,
   recordNormalizationVerificationRejections,
@@ -349,6 +351,60 @@ it("parks under a null command when the private result could not be read", () =>
   ).toMatchObject({
     kind: "exhausted",
     parked: { reason: "verification_failed", verification: { failedCommand: null } },
+  });
+});
+
+const refuseAnswer = (records: Record<string, unknown>) =>
+  recordNormalizationAnswerRefusal(
+    stored(records as never),
+    new DocumentNormalizationAnswerRefusedError("The answer kept a wiki link.", {
+      sourcePath: "docs/a.md",
+      sourceContentHash: HASH_A,
+    }),
+  );
+
+it("counts refused answers apart and parks the document under its own reason (ADR-0952)", () => {
+  const once = refuseAnswer(REVIEWED);
+  expect(once).toEqual({
+    "docs/a.md": {
+      ...REVIEWED["docs/a.md"],
+      answer: {
+        attempts: 1,
+        reasons: ["The answer kept a wiki link."],
+        evaluationContract: "adr-0532:aaaa",
+      },
+    },
+  });
+  expect(normalizationAdmission("docs/a.md", HASH_A, once["docs/a.md"])).toMatchObject({
+    kind: "regenerate",
+    feedback: { attempt: 3, reasons: ["Lost a rule.", "The answer kept a wiki link."] },
+  });
+  const admission = normalizationAdmission("docs/a.md", HASH_A, refuseAnswer(once)["docs/a.md"]);
+  expect(admission).toMatchObject({
+    kind: "exhausted",
+    parked: {
+      reason: "answer_refused",
+      attempts: 3,
+      answer: { evaluationContract: "adr-0532:aaaa" },
+    },
+  });
+  expect(admission).not.toHaveProperty("parked.verification");
+});
+
+it("forgets refused answers under new logic and keeps what a reviewer rejected (ADR-0952)", () => {
+  const refused = refuseAnswer(REVIEWED);
+  const only = refuseAnswer({});
+  expect(stored(only).size).toBe(1);
+  logic.contract = "adr-0532:bbbb";
+  expect(Object.fromEntries(stored(refused))).toEqual(REVIEWED);
+  expect(stored(only).size).toBe(0);
+});
+
+it("names the failed verification when both refused the document (ADR-0952)", () => {
+  const both = refuse(refuseAnswer(refuseAnswer({})));
+  expect(normalizationAdmission("docs/a.md", HASH_A, both["docs/a.md"])).toMatchObject({
+    kind: "exhausted",
+    parked: { reason: "verification_failed", attempts: 3 },
   });
 });
 

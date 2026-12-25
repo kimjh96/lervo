@@ -105,6 +105,10 @@ routes:
     path: knowledge/semantics/canonical-review
     priority: 97
     description: "How the canonical review of a convergence workset retries, settles, and keeps its progress: review contexts that cannot load, failures whose cause repeats, and progress carried across superseded obligations."
+  - id: knowledge.semantics.normalization
+    path: knowledge/semantics/normalization
+    priority: 97
+    description: "How content normalization goes on when what the provider wrote for a document is refused: refused answers, counted generations, and parked documents."
   - id: knowledge.repository.canonicalization.scope
     path: knowledge/repository/canonicalization/scope
     priority: 97

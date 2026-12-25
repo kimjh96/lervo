@@ -31,7 +31,7 @@ Validation rejects inline coordinates in portable skill material, as required by
 
 Outputs end with exactly one newline. Newly introduced trailing spaces, tabs, or blank lines are rejected. Exact source lines may retain required trailing whitespace only through protected material.
 
-Root README routes agents to `AGENTS.md`; wiki links become portable Markdown. Skill descriptions may be localized without changing identity. Canonical instruction frontmatter remains exact. Further condensation requires exact human review.
+Root README routes agents to `AGENTS.md`; wiki links become portable Markdown. Double brackets that inline, fenced, or indented code shows are not links and stay as they are ([ADR-0952](../../decisions/knowledge/semantics/normalization/0952-go-on-past-a-document-whose-answers-the-contract-refuses.md)). Skill descriptions may be localized without changing identity. Canonical instruction frontmatter remains exact. Further condensation requires exact human review.
 
 Skill resource hashes bind lifecycle and approval; scripts and assets are not rewritten. When reviewed skill prose changes a content-bound project package, the same transaction deterministically refreshes its Lervo manifest content hashes. Manifests are package metadata, not lifecycle resources. Normalization records bind the resulting prose, scripts, references, and assets without becoming immediately stale from the required metadata update.
 

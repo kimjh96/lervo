@@ -21,7 +21,7 @@ import {
   parkLifecyclePlan,
 } from "./lifecycle-plan-parking.js";
 import { commitSettledOutputsAtBoundary } from "./settled-output-boundary.js";
-import { reopenVerificationParkedDocuments } from "./normalization-readmission.js";
+import { reopenRefusedDocuments } from "./normalization-readmission.js";
 import { nextLifecyclePlan } from "./lifecycle-next-plan.js";
 import { convergenceAssessmentSources, obligationCapturedSources } from "./assessment-scope.js";
 import {
@@ -74,7 +74,7 @@ export async function verifyConvergenceLifecycle(
       stageData: { canonicalRejection: null },
       proof: { status: "retained_rejection_isolated" },
     });
-  const reopened = await reopenVerificationParkedDocuments(context, state);
+  const reopened = await reopenRefusedDocuments(context, state);
   if (reopened !== null) return reopened;
   const candidates = await resolveConvergenceCandidates(context, state, assertLease);
   if (candidates !== null) return candidates;
