@@ -77,7 +77,7 @@ export async function readCaptureAssessmentInputs(
         : { validatePrecedingWork: practice.validateDisclosure }),
       request: {
         ...(practice === null ? {} : { precedingWork: practice.data }),
-        ...(await captureTurnRequest(root, capture)),
+        ...(await captureTurnRequest(root, capture, context.now())),
         openPlanItems,
         semanticCatalog: {
           ...catalog.semanticCatalog,
