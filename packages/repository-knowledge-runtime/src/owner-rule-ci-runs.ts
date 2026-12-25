@@ -1,5 +1,5 @@
 // The workflow runs the resident has read for the daily owner rule report, and how the reading of a
-// day ended (ADR-0959). Host-private and rebuildable: GitHub holds the runs, and this keeps what a
+// day ended (ADR-0962). Host-private and rebuildable: GitHub holds the runs, and this keeps what a
 // reading learned, so a run that ended is asked about once. One file per UTC day the runs were
 // created on, one appended line per reading of a run; the last line of a run stands. A line cut by
 // a stop is skipped, so its run is read again.

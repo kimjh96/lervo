@@ -5,7 +5,7 @@ import { ResidentDeadlineTimer } from "./resident-deadline-timer.js";
  * its own next reconciliation as well as before each cycle, so a cycle waiting for host-wide
  * admission cannot starve it; the
  * health projection refreshes at its age bound; the reconcile deadline is the next due time or a
- * failure retry; ADR-0660's retention deadline runs a retention-only slice; ADR-0959's CI deadline
+ * failure retry; ADR-0660's retention deadline runs a retention-only slice; ADR-0962's CI deadline
  * reads the day's workflow runs. A wall-clock step or a sleep only ever makes a deadline late, never early: the
  * timer fires on the monotonic clock and then hands over only names whose wall-clock moment has
  * passed, re-arming for the rest.

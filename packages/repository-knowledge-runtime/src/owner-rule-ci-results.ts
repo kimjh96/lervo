@@ -1,5 +1,5 @@
 // ADR-0743, the `ci` point: what the workflow jobs a rule's `ci` point names did on a UTC day. The
-// resident reads the day's runs through `gh` outside its cycle (ADR-0959); the cycle that writes the
+// resident reads the day's runs through `gh` outside its cycle (ADR-0962); the cycle that writes the
 // day's report records from those runs each job that finished that day as the rule's `ci` result:
 // `kept` for success, `violated` for failure. A job that was skipped, cancelled, or is still running
 // says nothing of the rule. Runs that could not be read leave the day's `ci` counts unread, never

@@ -1,4 +1,4 @@
-// ADR-0959: when the resident reads the day's workflow runs for the daily owner rule report. It
+// ADR-0962: when the resident reads the day's workflow runs for the daily owner rule report. It
 // runs beside full cycles and takes no admission: it only asks GitHub and keeps what it answered,
 // so no other repository waits for it. The end of a reading wakes the cycle whose report waits.
 import {

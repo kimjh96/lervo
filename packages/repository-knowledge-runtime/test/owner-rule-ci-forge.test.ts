@@ -10,7 +10,7 @@ const page = (total: number, ids: number[]) =>
 const ids = (from: number, count: number) => Array.from({ length: count }, (_, at) => from + at);
 const windowOf = (args: string[]) => /created=([^&]+)/u.exec(args[1]!)![1]!;
 
-describe("the forge read of a day's workflow runs (ADR-0785, ADR-0959)", () => {
+describe("the forge read of a day's workflow runs (ADR-0785, ADR-0962)", () => {
   it("asks gh for the day's runs and every attempt's jobs, through every page", async () => {
     const run = vi.fn(async (args: string[]) =>
       args[1]!.includes("/jobs")

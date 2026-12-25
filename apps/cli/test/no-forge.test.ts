@@ -28,7 +28,7 @@ const MAY = [
   // Names git subcommands to count their cost; it runs none.
   /^packages\/repository-knowledge\/src\/process-cost-git-command\.ts$/u,
   // The resident reads the day's CI jobs for the daily rule report, like host-follow a resident
-  // observation; no work record, turn, or memory reads or waits for it (ADR-0785, ADR-0959).
+  // observation; no work record, turn, or memory reads or waits for it (ADR-0785, ADR-0962).
   /^packages\/repository-knowledge-runtime\/src\/owner-rule-ci-forge\.ts$/u,
   // The resident reads the checks of commits whose push has settled, in the background, and writes
   // what failed as the pusher's lesson; no agent is called, no record moves, and nothing waits for

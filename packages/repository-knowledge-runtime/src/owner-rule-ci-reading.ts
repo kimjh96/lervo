@@ -1,4 +1,4 @@
-// ADR-0959: one reading of the workflow runs a day's owner rule report needs, outside the resident's
+// ADR-0962: one reading of the workflow runs a day's owner rule report needs, outside the resident's
 // full cycle, whose one slot on the Mac every repository waits for. It reads one `gh` answer at a
 // time and keeps each run as it is read, so a reading cut short, refused, or run again asks only for
 // runs not stored yet and for runs that had not ended.

@@ -9,7 +9,7 @@ import { startAutonomousKnowledgeWorker } from "../src/loop.js";
 import { runOwnerRuleCiReading } from "../src/owner-rule-ci-reading.js";
 import { runResidentCycle } from "../src/resident-cycle.js";
 
-// ADR-0959: the CI runs of the day's rule report are read while a cycle waits or works, and the end
+// ADR-0962: the CI runs of the day's rule report are read while a cycle waits or works, and the end
 // of the reading brings one more cycle. Each cycle's end arms the next reading, and a stop waits for
 // the one that runs, so no reading writes into a checkout its resident has left.
 vi.mock("../src/resident-cycle.js", async (original) => ({

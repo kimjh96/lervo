@@ -648,7 +648,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
       day: "2026-12-06",
       pruned: 0,
     });
-    // The CI results come first: a cycle that waits for them has scanned nothing (ADR-0959).
+    // The CI results come first: a cycle that waits for them has scanned nothing (ADR-0962).
     expect(ci.mock.invocationCallOrder[0]).toBeLessThan(actionChecks.mock.invocationCallOrder[0]!);
     expect(actionChecks).toHaveBeenCalledWith({
       from: "2026-12-05T23:50:00.000Z",
@@ -705,7 +705,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
     });
   });
 
-  it("scans and writes nothing while the day's CI runs are still being read (ADR-0959)", async () => {
+  it("scans and writes nothing while the day's CI runs are still being read (ADR-0962)", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
     roots.push(root);
     await writeTurnJudgments(root, [], { now, waitMs: 1000 });

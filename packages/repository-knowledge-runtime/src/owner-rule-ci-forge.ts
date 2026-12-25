@@ -1,4 +1,4 @@
-// The forge read of a day's workflow runs and their jobs (ADR-0785, ADR-0959). The port speaks of
+// The forge read of a day's workflow runs and their jobs (ADR-0785, ADR-0962). The port speaks of
 // runs and jobs; the adapter below asks GitHub through `gh`. A listing is whole or it fails: GitHub
 // lists at most 1,000 runs of one query and counts the rest without a word, so a window it counts
 // more in is read in halves.
