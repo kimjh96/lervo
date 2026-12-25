@@ -10,6 +10,11 @@ export interface MemberLane {
   readonly window: ConversationWindow;
 }
 
+/** What the timeline takes of a joined agent's lane: whose session it is, and its items. */
+export interface MemberRows extends Pick<MemberLane, "agentId" | "sessionId"> {
+  readonly window: Pick<ConversationWindow, "items">;
+}
+
 /** The conversation as one timeline, and the agent that said or did each item. */
 export interface RoomView {
   readonly window: ConversationWindow;
@@ -61,7 +66,7 @@ export const recordedSender: SenderOf = (item) => item.fromAgentId;
 export function roomView(
   lead: ConversationWindow,
   leadAgentId: string | null,
-  members: readonly MemberLane[],
+  members: readonly MemberRows[],
   senderOf: SenderOf = recordedSender,
 ): RoomView {
   if (members.length === 0) {

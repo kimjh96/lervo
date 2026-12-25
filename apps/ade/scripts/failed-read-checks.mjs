@@ -5,6 +5,7 @@
 /* global document -- handed to the page */
 import assert from "node:assert/strict";
 
+import { assertCardGlass } from "./card-glass-on-page.mjs";
 import { settle } from "./page-settle.mjs";
 
 /** The code the room's reads are refused with (`harness/main-area/team-room.ts`). */
@@ -47,6 +48,8 @@ export const failedReadChecks = (theme, open) => [
       );
       const off = await cardOffCenter(page);
       assert.ok(off <= 1, `${theme}: the card stands ${off} px off the middle of its jump`);
+      // The failure's card and the reply card: the two parts that wear the card glass.
+      await assertCardGlass(page, `a failed jump, ${theme}`, 2);
       await page.evaluate(() => {
         document.querySelector('[role="log"]').scrollTop = 0;
       });

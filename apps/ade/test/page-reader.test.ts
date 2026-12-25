@@ -14,6 +14,7 @@ import { RecentWindows } from "../src/features/conversation/model/recent";
 import { RoomMembers } from "../src/features/conversation/model/room-members";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
 import { useConversationStore } from "../src/features/conversation/model/store";
+import { settled } from "../src/features/conversation/model/window";
 import type { SessionHost } from "../src/ports";
 
 const SESSION = "ses_1";
@@ -197,10 +198,13 @@ describe("a conversation opened while its reply grows", () => {
         );
         await opening;
         runFrames();
-        expect(texts(useConversationStore.getState().window.items)).toEqual(["Earlier", shown]);
+        expect(texts(settled(useConversationStore.getState().window).items)).toEqual([
+          "Earlier",
+          shown,
+        ]);
         session.say(delta(4, "!"));
         runFrames();
-        expect(texts(useConversationStore.getState().window.items)).toEqual([
+        expect(texts(settled(useConversationStore.getState().window).items)).toEqual([
           "Earlier",
           `${shown}!`,
         ]);

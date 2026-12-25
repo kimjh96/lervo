@@ -6,11 +6,11 @@ import { useAgentStore } from "../../agents";
 import { useWorkspaceStore, visibleStatus } from "../../workspaces";
 import { activityOf, onWorkingLine } from "../model/activity";
 import { backgroundLineOf } from "../model/background-line";
-import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import { type LineAgent, turnStartedAt } from "../model/working-line";
 import type { LeadActivity } from "./lead-activity";
 import { activityText } from "./messages";
+import { useMemberRows } from "./window-rows";
 
 /**
  * The working line's people: the lead and each agent that joined, with what each does, waits on,
@@ -22,7 +22,7 @@ export function useConversationLine(input: {
 }) {
   const { sessionId, leadAgentId } = input;
   const intl = useIntl();
-  const lanes = useRoomStore((store) => store.members);
+  const lanes = useMemberRows();
   const statuses = useWorkspaceStore((store) => store.statuses);
   const activities = useWorkspaceStore((store) => store.activities);
   const backgrounds = useWorkspaceStore((store) => store.backgrounds);
@@ -47,7 +47,7 @@ export function useConversationLine(input: {
               background: backgrounds[sessionId],
             },
           ]),
-      ...Object.values(lanes).map((lane) => ({
+      ...lanes.map((lane) => ({
         agentId: lane.agentId,
         name: nameOf(lane.agentId),
         working: visibleStatus(statuses[lane.sessionId]) === "working",
@@ -75,7 +75,7 @@ export function useConversationLine(input: {
                 startedAtMs: turnStartedAt(leadItems),
               },
             ];
-      const members = Object.values(lanes).flatMap((lane): LineAgent[] => {
+      const members = lanes.flatMap((lane): LineAgent[] => {
         const status = statuses[lane.sessionId];
         const session = activities[lane.sessionId];
         const waits = visibleStatus(status) === "needsYou";

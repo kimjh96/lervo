@@ -401,6 +401,7 @@ export {
   type OwnerRuleJudgmentErrorSample,
 } from "./owner-rule-turn-judgment-error.js";
 export * from "./turn-promise-requirement.js";
+export * from "./agent-instruction-subject.js";
 export * from "./knowledge-rule-scope-derivation.js";
 export * from "./knowledge-rule-scope-lifecycle.js";
 export {

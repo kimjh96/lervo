@@ -6,6 +6,7 @@ import {
   type AgentWorkspace,
   type AssignmentPathRefusal,
 } from "@lervo/agent-workforce";
+import { roleCatalog } from "@lervo/roles";
 
 import type { ClaimHolder } from "./claim-contract.js";
 import {
@@ -13,7 +14,6 @@ import {
   hostedLaunchRecordsPath,
   latestHostedLaunch,
 } from "./hosted-launch-records.js";
-import { roleCatalog } from "./role-catalog.js";
 import { sessionLabel } from "./session-label.js";
 import { workstreamTitle } from "./workstream-title.js";
 

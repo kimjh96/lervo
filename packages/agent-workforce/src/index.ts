@@ -52,6 +52,11 @@ export {
   type EffectiveAgentInstruction,
   type RoleDefaultSource,
 } from "./role-default-instructions.js";
+export {
+  agentRoleDefaults,
+  readAgentInstructionsInForce,
+  type AgentInstructionInForce,
+} from "./agent-instructions-in-force.js";
 export * from "./agent-model.js";
 export {
   CONVERSATION_TASK_TYPE,

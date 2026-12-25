@@ -273,6 +273,7 @@ export {
   type TurnJudgmentViolation,
 } from "./owner-rule-turn-judgments.js";
 export { turnAwaitsResident } from "./owner-rule-turn-rejudge-target.js";
+export { agentInstructionSubjects } from "./agent-instruction-subjects.js";
 export {
   judgedTurnWords,
   judgedWords,
@@ -781,10 +782,10 @@ export {
   type OwnerRuleDayReportPoint,
   type OwnerRuleDayReportPointResults,
   type OwnerRuleDayReportRow,
-  type OwnerRuleTurnJudgeCounts,
   type ReportedRule,
   type ReportedRules,
 } from "./owner-rule-day-report.js";
+export type { OwnerRuleTurnJudgeCounts } from "./owner-rule-turn-judge-counts.js";
 export { readActionCheckRecords } from "./owner-rule-action-check-reads.js";
 export { ownerRuleActionCheckSection } from "./owner-rule-action-check-section.js";
 export {

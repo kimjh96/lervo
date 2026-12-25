@@ -138,7 +138,9 @@ describe("owner_rule_repeated (ADR-0744)", () => {
       actor: "owner",
       consequence: null,
       waitingSince: null,
-      recommendation: expect.stringMatching(/^None asked: agt_juno keeps breaking rule_c57d/u),
+      recommendation: expect.stringMatching(
+        /^None asked: agt_juno keeps breaking owner rule rule_c57d/u,
+      ),
       inspectCommand: "lervo knowledge rules violations --agent agt_juno",
     });
     // It clears once the day holds fewer than three of the agent's turns.
@@ -245,12 +247,15 @@ describe("the second step in an agent's prompt (ADR-0744)", () => {
     roots.push(root);
     await writeTurnJudgments(root, entries, { now, waitMs: 1000 });
     const lines = (of: TerminalWorkSession | undefined) =>
-      ownerRuleRepeatPromptLines(root, of, now, async () => ({
-        authority: "store",
-        emptyHost: false,
-        unreadable: [],
-        rules: [knowledgeRuleProfile(LANGUAGE, "# Answer in Korean\n", "sha256:r")!],
-      }));
+      ownerRuleRepeatPromptLines(root, of, now, {
+        rules: async () => ({
+          authority: "store",
+          emptyHost: false,
+          unreadable: [],
+          rules: [knowledgeRuleProfile(LANGUAGE, "# Answer in Korean\n", "sha256:r")!],
+        }),
+        instructions: async () => [],
+      });
 
     const [mira] = await lines(session("agt_mira"));
     expect(mira).toBe(

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1a852fc9a834709e882f601a"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background knowledge upkeep: lervo project add says it started, its notice is always kept, a cut start leaves no files, and an unreadable project folder is named with its reason"

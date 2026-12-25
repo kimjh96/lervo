@@ -8,12 +8,14 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
+mod held_answer;
 mod programs;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use held_answer::while_slow_waits;
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{Core, CoreReport, FailureCode, StreamDecoder};
 use programs::{install, install_stand_in};
@@ -294,15 +296,14 @@ async fn counts_a_sent_request_that_waits_for_its_answer_across_a_swap() {
     let mut decoder = resident.core.decoder(&launch);
     decoder.send("hi").await;
     decoder.output(b"finish\n").await;
-    // Between turns, the decoder sends "slow", which the process answers a second late; the
-    // installed CLI changes while the request waits.
-    let swap = async {
-        tokio::time::sleep(Duration::from_millis(300)).await;
+    // Between turns, the decoder sends "slow", which the process holds; the installed CLI
+    // changes while the request waits.
+    let swap = while_slow_waits(&resident.starts, async {
         let mut text = std::fs::read_to_string(&resident.program).unwrap();
         text.push_str("# upgraded\n");
         install(&resident.program, &text);
         assert!(!resident.core.follow_install().await);
-    };
+    });
     tokio::join!(decoder.send("slow"), swap);
     let swapped = resident
         .reports
