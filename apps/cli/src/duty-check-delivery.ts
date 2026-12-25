@@ -42,8 +42,8 @@ interface GivenDelivery {
  * The request for the duties of the text this answer gave, or null for none: an answer that gave
  * none, a call that is not the session agent's own, a turn outside a trial or in its other half,
  * or an answer without room. Past its budget the request does not go out and its place is taken
- * back; that work is reported abandoned as `duty_check`. Never throws: a trial that does not read
- * asks nothing, and `lervo knowledge duties report` says so.
+ * back, in either arm; that work is reported abandoned as `duty_check`. Never throws: a trial that
+ * does not read asks nothing, and `lervo knowledge duties report` says so.
  */
 export async function dutyCheckAfterAnswer(
   { transcriptPath, subagentId, providerSessionId, toolUseId }: ParsedPreToolUseInput,
@@ -95,9 +95,10 @@ export async function dutyCheckAfterAnswer(
       const placed = placeAnswer(current, given);
       return { turn: placed.turn, result: placed.asks };
     });
-    if (asks !== true) return null;
-    if (!abandoned.aborted) return request;
-    // The hook answered without the request: this text had no check, so it is no place of the arm.
+    if (asks === null) return null;
+    if (!abandoned.aborted) return asks ? request : null;
+    // The hook answered before this finished. An asked turn got no request there, so it is no place;
+    // a control turn gives its place back too, or the arms would lose different ones.
     await change((current) => ({
       turn: current && withoutUnsentPlace(current, given),
       result: null,
