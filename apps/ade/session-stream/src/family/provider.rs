@@ -102,17 +102,16 @@ impl Provider {
 
 /// Tells what processes read as their standard input.
 #[derive(Clone, Debug)]
+#[cfg_attr(not(target_os = "macos"), derive(Default))]
 pub struct Inputs {
     #[cfg(target_os = "macos")]
     lsof: PathBuf,
 }
 
+#[cfg(target_os = "macos")]
 impl Default for Inputs {
     fn default() -> Self {
-        #[cfg(target_os = "macos")]
-        return Self::told_by(PathBuf::from(LSOF));
-        #[cfg(not(target_os = "macos"))]
-        Self {}
+        Self::told_by(PathBuf::from(LSOF))
     }
 }
 
