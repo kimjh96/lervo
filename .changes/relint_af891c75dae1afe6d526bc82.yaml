@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_af891c75dae1afe6d526bc82"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Stop telling an agent to keep an owner rule that ended: its earlier breaks leave the prompt and the attention report, and stay in the judgment record"

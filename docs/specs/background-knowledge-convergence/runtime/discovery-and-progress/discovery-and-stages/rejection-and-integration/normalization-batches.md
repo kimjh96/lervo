@@ -8,6 +8,12 @@ A normalization batch that cannot be applied never keeps the documents behind it
 
 A document another writer holds is left out while any other is free. `packages/repository-knowledge-runtime/src/convergence-path-hold.ts` reads the holds through the same rule that would refuse the claim, and the obligation's own assignments do not count. The generation proof names the held documents and their holders in `heldPaths`. When every document is held, the choice ignores the holds and apply waits for the holder.
 
+## Answers the contract refuses
+
+Lervo checks what the provider wrote before it becomes a candidate. When the provider was asked for one document and the check refuses the answer, `packages/repository-knowledge/src/document-normalization-answer-refusal.ts` names the document and its bytes, and `packages/repository-knowledge-runtime/src/normalization-answer-settlement.ts` counts one refused generation with the reason ([ADR-0952](../../../../../../decisions/knowledge/semantics/normalization/0952-go-on-past-a-document-whose-answers-the-contract-refuses.md)). Generation goes on with `answer_refused` in the proof. A call that failed, timed out, or never reached the provider is not a refused answer and stops the stage.
+
+`packages/repository-knowledge-runtime/src/answer-refusal.ts` binds the refusal to the evaluation contract that made it, because the check itself can be wrong. The rules under "Refusals by the repository's verification" about the shared limit, another contract, and readmission hold for it too. A document parked with refused answers and no verification refusal shows `answer_refused`.
+
 ## Settling a batch at apply
 
 `packages/repository-knowledge-runtime/src/normalization-apply-settlement.ts` decides how a batch leaves apply without being applied. `packages/repository-knowledge-runtime/src/normalization-rejection.ts` counts the rejections.
@@ -26,9 +32,9 @@ A document another writer holds is left out while any other is free. `packages/r
 A suite that passes without the batch shows that the failure needs the batch. It does not show why: the rewrite can be bad, or Lervo can have applied a good one badly. `packages/repository-knowledge-runtime/src/verification-refusal.ts` therefore binds each refusal to the evaluation contract that made it and to the failed command.
 
 - Refusals and review rejections share the limit of three generations. A document parked with a refusal shows `verification_failed` and the failed command.
-- Under another evaluation contract a refusal no longer counts. `packages/repository-knowledge-runtime/src/normalization-readmission.ts` then returns the obligation from `lifecycle_verification` to `normalization_generation`, once per contract, with `verification_parking_reopened` in the proof.
+- Under another evaluation contract a refusal no longer counts. `packages/repository-knowledge-runtime/src/normalization-readmission.ts` then returns the obligation from `lifecycle_verification` to `normalization_generation`, once per contract, with `refusal_parking_reopened` in the proof.
 - Review rejections still count under new logic.
 
 ## Progress across obligations
 
-When discovery supersedes an obligation, `packages/repository-knowledge-runtime/src/convergence-progress-carry.ts` hands the successor the normalization cursor and every rejection whose document keeps the rejected bytes. A changed document starts without its earlier rejections. A verification refusal carries only under the logic that made it. A generated batch and its approval do not carry.
+When discovery supersedes an obligation, `packages/repository-knowledge-runtime/src/convergence-progress-carry.ts` hands the successor the normalization cursor and every rejection whose document keeps the rejected bytes. A changed document starts without its earlier rejections. A verification or answer refusal carries only under the logic that made it. A generated batch and its approval do not carry.

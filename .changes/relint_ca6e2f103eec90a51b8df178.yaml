@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ca6e2f103eec90a51b8df178"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Words that say an owner rule again in other words keep their time on the rule they name, once the check agrees, so older words can no longer correct that rule."

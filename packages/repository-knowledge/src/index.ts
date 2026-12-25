@@ -82,6 +82,7 @@ export type {
 export * from "./document-normalization-observation.js";
 export * from "./document-normalization-workset.js";
 export * from "./document-normalization.js";
+export { DocumentNormalizationAnswerRefusedError } from "./document-normalization-answer-refusal.js";
 export { markDocumentNormalizationCallRefused } from "./document-normalization-split-retry.js";
 export * from "./document-normalization-record-source.js";
 export * from "./document-format-ownership.js";

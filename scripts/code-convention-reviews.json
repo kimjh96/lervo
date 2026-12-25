@@ -144,9 +144,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:c11bba273cf9f8011433dd782398e5bea4c9c0c841825632f8fe8b97809d6690",
+      "contentHash": "sha256:4ef33db7c2f5d10455e0a362b580201214d9476c611ba19e39d75da9119276c7",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split rule (ADR-0752), and bridge record rebinding (ADR-0912) are separate modules. The compiler applies the shared coverage guard before provider calls; ADR-0604 treats a same-snapshot mismatch as stale, and ADR-0653 asks the split layout about oversized documents.",
+      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split rule (ADR-0752), bridge record rebinding (ADR-0912), and the refused-answer error (ADR-0952) are separate modules. The compiler applies the shared coverage guard before provider calls; ADR-0604 treats a same-snapshot mismatch as stale, and ADR-0653 asks the split layout about oversized documents.",
       "disposition": "cohesive"
     },
     {

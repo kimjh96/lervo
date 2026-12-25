@@ -168,8 +168,8 @@ export async function carriedParkedSources(
 
 /**
  * Parked sources that still bind the given bytes. A changed source, a changed layout capacity,
- * changed target bytes, or new logic after a verification refusal readmits it; a lifecycle plan
- * stays parked by its own plan hash.
+ * changed target bytes, or new logic after a verification or answer refusal readmits it; a lifecycle
+ * plan stays parked by its own plan hash.
  */
 export async function boundParkedSources(
   root: string | undefined,
