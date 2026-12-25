@@ -2,7 +2,8 @@
 // the command names, or the paths the agent gives with `--learned-path`. A given path that is a
 // directory in the checkout is written as one, with a trailing slash, so the subject Lervo names
 // from it is that directory and not its parent (pli_9d9575ab). A lesson is delivered only at its
-// paths, so a path that is neither here nor in the named commit is refused (pli_86f36fb3).
+// paths, so each is kept in the form delivery matches, and a path that is neither here nor in the
+// named commit is refused (pli_86f36fb3).
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -10,15 +11,17 @@ import { promisify } from "node:util";
 import { execFile } from "@lervo/bounded-process";
 import { lessonPaths } from "@lervo/repository-knowledge";
 
+import { lessonPathForm } from "./lesson-path-form.js";
+
 const run = promisify(execFile);
 
 /** The files a commit changed, from Git; none when it cannot be read. */
 export async function commitFiles(repositoryRoot: string, commit: string): Promise<string[]> {
-  return run("git", ["show", "--name-only", "--pretty=format:", commit], {
+  return run("git", ["show", "--name-only", "-z", "--pretty=format:", commit], {
     cwd: repositoryRoot,
     timeout: 5_000,
   }).then(
-    ({ stdout }) => stdout.split("\n").filter((line) => line.trim() !== ""),
+    ({ stdout }) => stdout.split("\0").filter((path) => path.trim() !== ""),
     () => [],
   );
 }
@@ -27,6 +30,11 @@ export async function commitFiles(repositoryRoot: string, commit: string): Promi
 export const LEARNED_PATH_MISSING = "work_learned_path_missing";
 /** The code of a refusal for a `--learned-path` that could not be looked up. */
 export const LEARNED_PATH_UNREADABLE = "work_learned_path_unreadable";
+
+/** The code of a refusal for a `--learned-path` outside the repository. */
+export const LEARNED_PATH_OUTSIDE = "work_learned_path_outside";
+/** The code of a refusal for a `--learned-path` that is the whole repository. */
+export const LEARNED_PATH_WHOLE = "work_learned_path_whole_repository";
 
 /** A lesson's paths, or why one that was given cannot be a path of it. */
 export type LearnedPaths =
@@ -67,18 +75,36 @@ async function inCommit(repositoryRoot: string, commit: string, path: string): P
   }
 }
 
+/** Why a path has no form delivery could match. */
+const NO_FORM = {
+  outside: (path: string) => ({
+    code: LEARNED_PATH_OUTSIDE,
+    refusal: `--learned-path ${path} is outside this repository, where no lesson is delivered. Give a path inside it, or give no path and name the lesson with --learned-new-subject <name>.`,
+  }),
+  whole: (path: string) => ({
+    code: LEARNED_PATH_WHOLE,
+    refusal: `--learned-path ${path} is the whole repository, which is no place to deliver a lesson at. Give the folders or files it is about, or give no path and name the lesson with --learned-new-subject <name>.`,
+  }),
+} as const;
+
 /**
- * Given paths, each a directory written with a trailing slash when there is a directory there. A
- * file and a glob stay as given. A path the checkout lacks is looked for in the named commit; one
- * that is in neither would keep a lesson no read or write ever brings, so it is refused.
+ * Given paths in the form delivery matches, a directory with a trailing slash. A path the checkout
+ * lacks is looked for in the named commit; one that is in neither would keep a lesson no read or
+ * write ever brings, so it is refused.
  */
 export async function givenPaths(
   repositoryRoot: string,
   paths: readonly string[],
   commit: string | null,
 ): Promise<LearnedPaths> {
+  const formed: string[] = [];
+  for (const given of paths) {
+    const form = await lessonPathForm(repositoryRoot, given);
+    if ("not" in form) return NO_FORM[form.not](given);
+    formed.push(form.path);
+  }
   const found = await Promise.all(
-    paths.map(async (path): Promise<readonly [string, Found]> => {
+    formed.map(async (path): Promise<readonly [string, Found]> => {
       if (isGlob(path)) return [path, "file"];
       const here = await inCheckout(repositoryRoot, path);
       return [
@@ -101,7 +127,7 @@ export async function givenPaths(
     };
   return {
     paths: found.map(([path, at]) =>
-      at === "directory" && !path.endsWith("/") ? `${path}/` : path,
+      isGlob(path) ? path : `${path.replace(/\/$/u, "")}${at === "directory" ? "/" : ""}`,
     ),
   };
 }

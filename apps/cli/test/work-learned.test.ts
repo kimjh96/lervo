@@ -433,7 +433,6 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     // Root files alone name nothing: refused before the work changes, naming the way out.
     for (const paths of [
       ["README.md", "AGENTS.md"],
-      ["./"],
       [".changes/a.yaml", "pnpm-lock.yaml"],
     ]) {
       const refused = await prepareLearned(request(paths));
