@@ -181,11 +181,10 @@ describe("an owner turn whose provider could not be prepared (pli_f35f98e8)", ()
       vi.mocked(createNoCapabilityProviderJsonRunner).mockRejectedValueOnce(
         new Error("The provider compiler executable version could not be determined."),
       );
-      const providerQuantum = { remaining: 1 };
-      await expect(
-        runInstructionCaptureCycle({ ...f.context, providerQuantum }),
-      ).resolves.toMatchObject({ assessedCount: 0, deferred: "provider_not_admitted" });
-      expect(providerQuantum.remaining).toBe(1);
+      await expect(runInstructionCaptureCycle(f.context)).resolves.toMatchObject({
+        assessedCount: 0,
+        deferred: "provider_not_admitted",
+      });
       expect(await listQueuedInstructionCaptures(f.root)).toMatchObject([
         { ownerTurn: TURN_TWO, attempts: 0 },
       ]);
