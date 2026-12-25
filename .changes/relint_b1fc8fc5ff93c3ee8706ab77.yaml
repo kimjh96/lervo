@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_b1fc8fc5ff93c3ee8706ab77"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Start knowledge upkeep from the pull request base when the checked-out default branch is behind and lacks the Lervo setup, and say to pull when origin already has it."

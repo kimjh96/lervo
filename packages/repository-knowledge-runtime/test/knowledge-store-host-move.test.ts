@@ -1,8 +1,10 @@
 // The host half of the knowledge store move (ADR-0935): a repository's rules and knowledge reach
 // the store without a forge, a remote, or one changed repository byte.
-import { rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { chmod, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { knowledgeCleanupPending } from "../src/knowledge-store-cleanup-pending.js";
@@ -15,14 +17,18 @@ import { restoreKnowledgeStoreMigration } from "../src/knowledge-store-migration
 import {
   applyKnowledgeStoreMigration,
   knowledgeStoreMigrationStatus,
+  planKnowledgeStoreMigration,
 } from "../src/knowledge-store-migration.js";
+import { readKnowledgeStore } from "../src/knowledge-store.js";
 import { listKnowledgeRules } from "../src/knowledge-store-reads.js";
 import {
   extra,
   extraPath,
   fixture,
   git,
+  lineageRecord,
   mergePull,
+  normalizationRecord,
   publicationPullRequest,
   removeKnowledgeStoreMigrationFixtures,
   ruleId,
@@ -126,6 +132,41 @@ it.each(["no remote", "an empty remote"])(
   },
 );
 
+/** Writes one record of each kind Lervo leaves behind; nobody commits them. */
+async function untrackedRecords(made: Fixture) {
+  const records = [normalizationRecord(), lineageRecord(made, "docs/old.md", "docs/guide.md")];
+  for (const { path, text } of records) await write(made.checkout, path, text);
+  return records;
+}
+
+it.each(["untracked", "ignored", "without a remote"])(
+  "moves the records Lervo wrote and nobody committed: %s",
+  async (kind) => {
+    const made = await fixture();
+    if (kind === "ignored")
+      await write(made.checkout, ".git/info/exclude", ".lervo/knowledge/source-lineage/\n");
+    const records = await untrackedRecords(made);
+    if (kind === "without a remote") git(made.checkout, "remote", "remove", "origin");
+    const before = repositoryState(made);
+    const planned = await planKnowledgeStoreMigration(offline(made), { record: false });
+    expect(planned.blockers).toEqual([]);
+    const moved = await moveKnowledgeToHostStore(offline(made));
+    expect(moved).toMatchObject({ planId: planned.plan.planId, movedItemCount: 6 });
+    expect(moved.verification.checks.filter((check) => check.result !== "passed")).toEqual([]);
+    expect(repositoryState(made)).toEqual(before);
+    for (const { path, text } of records) {
+      const item = planned.plan.items.find((candidate) => candidate.path === path)!;
+      expect(item.from).toEqual({ source: "checkout" });
+      expect(planned.plan.history.find((entry) => entry.itemId === item.itemId)?.commits).toEqual(
+        [],
+      );
+      const held = readKnowledgeStore(made.storage).items.get(item.itemId)!;
+      expect(held.contentHash).toBe(sha256(new TextEncoder().encode(text)));
+      expect(await readFile(join(made.checkout, path), "utf8")).toBe(text);
+    }
+  },
+);
+
 const checkoutOnly: [string, (made: Fixture) => Promise<string>][] = [
   [
     "a new rule nobody committed",
@@ -191,14 +232,225 @@ const checkoutOnly: [string, (made: Fixture) => Promise<string>][] = [
   ],
 ];
 
-it.each(checkoutOnly)("moves nothing while the checkout holds %s", async (_name, change) => {
+const notLervosOwn: [string, (made: Fixture) => Promise<string>][] = [
+  [
+    "a record someone annotated",
+    async ({ checkout }) => {
+      const { path, text } = normalizationRecord();
+      await write(checkout, path, `# checked by hand\n${text}`);
+      return path;
+    },
+  ],
+  [
+    "a committed record someone edited",
+    async ({ checkout }) => {
+      const { path, text } = normalizationRecord();
+      await write(checkout, path, text);
+      git(checkout, "add", "-A");
+      git(checkout, "commit", "--quiet", "-m", "docs: record a normalization");
+      git(checkout, "push", "--quiet", "origin", "main");
+      await write(checkout, path, normalizationRecord("docs/reviewed.md").text);
+      return path;
+    },
+  ],
+  [
+    "another version of a record the base branch holds, untracked on this branch",
+    async ({ checkout }) => {
+      const { path, text } = normalizationRecord();
+      await write(checkout, path, text);
+      git(checkout, "add", "-A");
+      git(checkout, "commit", "--quiet", "-m", "docs: record a normalization");
+      git(checkout, "push", "--quiet", "origin", "main");
+      git(checkout, "checkout", "--quiet", "-b", "topic");
+      git(checkout, "rm", "--quiet", "--cached", path);
+      git(checkout, "commit", "--quiet", "-m", "chore: untrack the record");
+      await write(checkout, path, text.replace("profile: reference", "profile: guide"));
+      return path;
+    },
+  ],
+  [
+    "a leftover copy of a record the base branch deleted",
+    async ({ checkout }) => {
+      const { path, text } = normalizationRecord();
+      await write(checkout, path, text);
+      git(checkout, "add", "-A");
+      git(checkout, "commit", "--quiet", "-m", "docs: record a normalization");
+      git(checkout, "rm", "--quiet", path);
+      git(checkout, "commit", "--quiet", "-m", "docs: drop the normalization");
+      git(checkout, "push", "--quiet", "origin", "main");
+      await write(checkout, path, text);
+      return path;
+    },
+  ],
+  [
+    "a leftover copy of a record another clone dropped before a pull merged it",
+    async ({ checkout, remote }) => {
+      const { path, text } = normalizationRecord();
+      const other = `${checkout}-other`;
+      git(checkout, "clone", "--quiet", remote, other);
+      await write(other, path, text);
+      git(other, "add", "-A");
+      git(other, "commit", "--quiet", "-m", "docs: record a normalization");
+      git(other, "rm", "--quiet", path);
+      git(other, "commit", "--quiet", "-m", "docs: drop the normalization");
+      git(other, "push", "--quiet", "origin", "main");
+      await rm(other, { recursive: true });
+      await write(checkout, "docs/local.md", "# Local work\n");
+      git(checkout, "add", "-A");
+      git(checkout, "commit", "--quiet", "-m", "docs: work here");
+      git(checkout, "pull", "--quiet", "--no-rebase", "--no-edit", "origin", "main");
+      git(checkout, "push", "--quiet", "origin", "main");
+      await write(checkout, path, text);
+      return path;
+    },
+  ],
+  [
+    "a leftover copy of a record only a merge commit deleted",
+    async ({ checkout }) => {
+      const { path, text } = normalizationRecord();
+      await write(checkout, path, text);
+      git(checkout, "add", "-A");
+      git(checkout, "commit", "--quiet", "-m", "docs: record a normalization");
+      git(checkout, "checkout", "--quiet", "-b", "side");
+      await write(checkout, "docs/side.md", "# Side\n");
+      git(checkout, "add", "-A");
+      git(checkout, "commit", "--quiet", "-m", "docs: work aside");
+      git(checkout, "checkout", "--quiet", "main");
+      git(checkout, "merge", "--quiet", "--no-ff", "--no-commit", "side");
+      git(checkout, "rm", "--quiet", "-f", path);
+      git(checkout, "commit", "--quiet", "-m", "Merge side");
+      git(checkout, "push", "--quiet", "origin", "main");
+      await write(checkout, path, text);
+      return path;
+    },
+  ],
+  [
+    "a link where a record belongs",
+    async ({ checkout }) => {
+      const { path, text } = normalizationRecord();
+      await write(checkout, "elsewhere.yaml", text);
+      await write(checkout, path, "");
+      await rm(join(checkout, path));
+      await symlink(join(checkout, "elsewhere.yaml"), join(checkout, path));
+      return path;
+    },
+  ],
+  [
+    "a lineage record that contradicts a committed one",
+    async (made) => {
+      const { checkout } = made;
+      const committed = lineageRecord(made, "docs/old.md", "docs/guide.md");
+      await write(checkout, committed.path, committed.text);
+      git(checkout, "add", "-A");
+      git(checkout, "commit", "--quiet", "-m", "docs: record a move");
+      git(checkout, "push", "--quiet", "origin", "main");
+      const other = lineageRecord(made, "docs/old.md", "docs/reviewed.md");
+      await write(checkout, other.path, other.text);
+      return other.path;
+    },
+  ],
+];
+
+it.each([...checkoutOnly, ...notLervosOwn])(
+  "moves nothing while the checkout holds %s",
+  async (_name, change) => {
+    const made = await fixture();
+    const path = await change(made);
+    await expect(moveKnowledgeToHostStore(offline(made))).rejects.toMatchObject({
+      code: "knowledge_store_migration_blocked",
+      blockers: [{ code: "knowledge_store_migration_checkout_differs", path }],
+    });
+    expect(authority(made)).toBe("repository");
+  },
+);
+
+/** Keeps the checkout's files and leaves its clone only the newest pushed commit. */
+async function makeShallow({ checkout, remote }: Fixture): Promise<void> {
+  const shallow = `${checkout}-shallow`;
+  git(checkout, "clone", "--quiet", "--depth", "1", `file://${remote}`, shallow);
+  await rm(join(checkout, ".git"), { recursive: true });
+  await rename(join(shallow, ".git"), join(checkout, ".git"));
+  await rm(shallow, { recursive: true });
+}
+
+it("holds Lervo's own record in a shallow clone, and moves it once the history is whole", async () => {
   const made = await fixture();
-  const path = await change(made);
+  const { checkout } = made;
+  const { path, text } = normalizationRecord();
+  await write(checkout, "docs/later.md", "# Later\n");
+  git(checkout, "add", "-A");
+  git(checkout, "commit", "--quiet", "-m", "docs: a commit past the boundary");
+  git(checkout, "push", "--quiet", "origin", "main");
+  await makeShallow(made);
+  await write(checkout, path, text);
   await expect(moveKnowledgeToHostStore(offline(made))).rejects.toMatchObject({
-    code: "knowledge_store_migration_blocked",
-    blockers: [{ code: "knowledge_store_migration_checkout_differs", path }],
+    blockers: [{ code: "knowledge_store_migration_history_shallow", path }],
   });
   expect(authority(made)).toBe("repository");
+  git(checkout, "fetch", "--quiet", "--unshallow", "origin");
+  await moveKnowledgeToHostStore(offline(made));
+  expect(authority(made)).toBe("store");
+});
+
+/** A pushed base whose history holds a dropped record. */
+async function droppedRecord({ checkout }: Fixture): Promise<string> {
+  const { path, text } = normalizationRecord();
+  await write(checkout, path, text);
+  git(checkout, "add", "-A");
+  git(checkout, "commit", "--quiet", "-m", "docs: keep a record");
+  git(checkout, "rm", "--quiet", path);
+  git(checkout, "commit", "--quiet", "-m", "docs: drop the record");
+  await write(checkout, "docs/later.md", "# Later\n");
+  git(checkout, "add", "-A");
+  git(checkout, "commit", "--quiet", "-m", "docs: a commit past the boundary");
+  git(checkout, "push", "--quiet", "origin", "main");
+  return path;
+}
+
+/** Runs a fetch right before or after the deletions are read from Git, as another program might. */
+async function fetchWhileRead(
+  { checkout, remote }: Fixture,
+  when: "before" | "after",
+  depth: string,
+): Promise<void> {
+  const programs = `${checkout}-programs`;
+  const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const fetch = `"${real}" -C "${checkout}" fetch --quiet ${depth} "file://${remote}" main`;
+  await write(
+    programs,
+    "git",
+    `#!/bin/sh
+case " $* " in
+  *" --diff-filter=D "*)
+    ${when === "before" ? fetch : ":"}
+    "${real}" "$@"
+    answered=$?
+    ${when === "after" ? fetch : ":"}
+    exit $answered
+    ;;
+esac
+exec "${real}" "$@"
+`,
+  );
+  await chmod(join(programs, "git"), 0o755);
+  vi.stubEnv("PATH", `${programs}:${process.env.PATH}`);
+}
+
+it.each([
+  ["became whole only after it was read", "after", "--unshallow", "false"],
+  ["was cut off before it was read", "before", "--depth=1", "true"],
+] as const)("does not call a history whole that %s", async (_name, when, depth, shallowAfter) => {
+  const made = await fixture();
+  const { checkout } = made;
+  const path = await droppedRecord(made);
+  if (when === "after") await makeShallow(made);
+  await write(checkout, path, normalizationRecord().text);
+  await fetchWhileRead(made, when, depth);
+  await expect(moveKnowledgeToHostStore(offline(made))).rejects.toMatchObject({
+    blockers: [{ code: "knowledge_store_migration_history_shallow", path }],
+  });
+  expect(authority(made)).toBe("repository");
+  expect(git(checkout, "rev-parse", "--is-shallow-repository").trim()).toBe(shallowAfter);
 });
 
 it("never moves by itself what the owner restored or another host's store holds", async () => {

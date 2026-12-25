@@ -4,6 +4,7 @@ import {
   reportsAnswerEnds,
   reportsBackground,
   reportsTurnEnds,
+  reportsUptakes,
   type HostedBackgroundTask,
   type HostedDecodedEvent,
   type HostedStreamDecoder,
@@ -205,9 +206,13 @@ export class CoreLinkWork {
     return {};
   }
 
-  /** A turn of the session ended on the core this one replaced; answered once it is passed on. */
-  async turnEnded(sessionId: string): Promise<object> {
-    await this.link?.endedElsewhere(sessionId);
+  /**
+   * A turn of the session ended on the core this one replaced, or, `unread`, where no core read its
+   * end; answered once it is passed on.
+   */
+  async turnEnded(sessionId: string, unread: boolean): Promise<object> {
+    if (unread) await this.link?.endedUnread(sessionId);
+    else await this.link?.endedElsewhere(sessionId);
     return {};
   }
 
@@ -218,6 +223,8 @@ export class CoreLinkWork {
     events: readonly HostedDecodedEvent[],
     background: readonly HostedBackgroundTask[] | null,
   ): WorkDue {
+    // Taken also where nothing follows the turns, since an untaken list would only grow.
+    const uptakes = reportsUptakes(decoder) ? decoder.takeUptakes() : null;
     if (this.link === undefined || sessionId === undefined) return null;
     const ends = reportsTurnEnds(decoder) ? decoder.takeTurnEnds() : [];
     // An app that did not ask for them leaves them with the decoder.
@@ -227,7 +234,7 @@ export class CoreLinkWork {
     const answers = reportsAnswerEnds(decoder) ? decoder.takeAnswerEnds() : [];
     // Read before the output is passed on, which ends the turn and queues its own steps.
     const place = this.link.placeOf(sessionId);
-    const turns = this.link.output(sessionId, events, ends, tasks, answers);
+    const turns = this.link.output(sessionId, events, ends, tasks, answers, uptakes);
     if (ends.length > 0 || tasks === 0) return { sessionId, turns, place };
     this.track(
       turns.then(

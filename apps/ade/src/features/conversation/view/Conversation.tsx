@@ -320,16 +320,18 @@ export function Conversation(props: {
           </div>
         </div>
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>
-          <Presence arrival="rise" className={styles.jump}>
-            {live ? null : (
-              <div className={styles.jumpStack}>
-                <LatestFailureCard />
+          {/* Each glass is its own `Presence`'s child: one inside a wrapper that rose would fade by
+              its opacity, and WebKit draws no blur on it then (ADE motion, principle 13). */}
+          <div className={styles.jump}>
+            <LatestFailureCard live={live} />
+            <Presence arrival="rise">
+              {live ? null : (
                 <FloatingButton onClick={jump}>
                   <FormattedMessage id="conversation.jumpToLatest" />
                 </FloatingButton>
-              </div>
-            )}
-          </Presence>
+              )}
+            </Presence>
+          </div>
           {props.dock(live)}
         </div>
       </div>

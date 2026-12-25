@@ -116,11 +116,12 @@ export const workspaceListResultSchema = {
     workspaces: { type: "array", maxItems: 1000, items: workspaceSummarySchema },
     /**
      * The application commands this core answers, and the core-link requests it advertises, such
-     * as `session.exited`. An older core omits it and answers only the base commands.
+     * as `session.exited`. An older core omits it and answers only the base commands. The session
+     * host records every name, however many, so a core may name more than an older contract did.
      */
     commands: {
       type: "array",
-      maxItems: 64,
+      maxItems: 128,
       uniqueItems: true,
       items: { type: "string", pattern: "^[a-z]+(\\.[a-z_]+)+$", maxLength: 64 },
     },

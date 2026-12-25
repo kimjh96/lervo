@@ -56,6 +56,9 @@ impl LinkDecoder {
                         .map_err(|_| Failure::new(FailureCode::ApplicationFailed))?,
                     None => Vec::new(),
                 };
+                if !bytes.is_empty() {
+                    self.question_over();
+                }
                 Ok((bytes, decoded))
             }
             CoreLinkResponse::CoreFailedResponse(response) => {

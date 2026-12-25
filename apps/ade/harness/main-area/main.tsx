@@ -55,8 +55,9 @@ import { loadEarlier } from "./earlier-pages";
 import { growJoined, joinReplying, RowReads, rowsTaken, useDrawCount } from "./grown-text";
 import { awaitJoined, joinedAgents } from "./joined-agents";
 import { indexHolds, liveArrivals, readIndex, useSends } from "./live-arrivals";
+import { failOpen, OpenFailurePlace } from "./pane-failure";
 import { pagesRead, readBack, readWhole } from "./read-back";
-import { jumpToLatest, showTeamRoom } from "./team-room";
+import { jumpToLatest, readRoomToItsEnd, showTeamRoom } from "./team-room";
 import {
   followRoomAnew,
   leadAnswers,
@@ -134,6 +135,7 @@ function Workspace(props: { working: boolean }) {
       <PaneHeader title={TITLE} />
       <div className={pane.pane}>
         <RowReads />
+        <OpenFailurePlace />
         <ToolLinesProvider conversation={CONVERSATION}>
           <Conversation
             onLoadEarlier={loadEarlier}
@@ -310,6 +312,8 @@ const page = {
   show,
   showAgentsWork,
   showTeamRoom,
+  readRoomToItsEnd,
+  failOpen,
   showWaitingReply,
   setStatuses,
   followRoomAnew,

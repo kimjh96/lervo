@@ -10,12 +10,15 @@ import {
   KNOWLEDGE_STORE_EMPTY_HOST_NOTICE,
   knowledgeRuleEnforcementLines,
   knowledgeRuleEveryReply,
+  knowledgeRuleInForce,
   knowledgeRuleUnscoped,
   type KnowledgeRuleScopeAnsweredBy,
   type KnowledgeUseCount,
   type KnowledgeUseMeasurement,
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
+
+import { formatRuleChecks } from "./knowledge-rule-check-format.js";
 
 /** Shown wherever this host holds none of a moved repository's knowledge (ADR-0687, "A fresh host"). */
 export const EMPTY_KNOWLEDGE_STORE_NOTICE = KNOWLEDGE_STORE_EMPTY_HOST_NOTICE;
@@ -156,18 +159,39 @@ export function formatKnowledgeRule(
               `--- Pending owner choice ${index + 1}, not in effect ---\n${pending.trimEnd()}`,
           ),
         ].join("\n");
-  const scope =
-    rule.profile === undefined
+  const { profile } = rule;
+  const ended = profile !== undefined && !knowledgeRuleInForce(profile.state);
+  const standing =
+    profile === undefined
       ? ""
-      : `${formatRuleScope(rule.profile.ruleId, rule.profile)}\n${formatRuleRelations(rule.profile, rule.merged ?? [])}`;
-  return `${text}\n${scope}${formatRuleSource(source)}`;
+      : `${ended ? formatRuleEnd(profile) : formatRuleScope(profile.ruleId, profile)}\n${formatRuleRelations(profile, rule.merged ?? [])}`;
+  return `${text}\n${standing}${formatRuleSource(source, ended)}`;
+}
+
+/** Why a superseded or retired rule is out of force, what replaced it, and how to bring it back. */
+function formatRuleEnd(profile: StoredKnowledgeRuleProfile): string {
+  const why =
+    profile.state === "superseded"
+      ? profile.supersededBy === null
+        ? "another rule replaced it; which one is unknown"
+        : `${profile.supersededBy} replaced it; read that one with \`lervo knowledge rules show ${profile.supersededBy}\``
+      : profile.retiredBecause === "owner_said"
+        ? "the owner ended it"
+        : profile.retiredBecause === "scope_gone"
+          ? "what it applied to is gone"
+          : "it was retired; why is unknown";
+  return [
+    "--- Ended ---",
+    `Not in force: ${why}.`,
+    `Lervo no longer delivers it. Bring it back with \`lervo knowledge rules restore ${profile.ruleId}\`.`,
+  ].join("\n");
 }
 
 /** Who said each sentence of a rule, as this Mac keeps it; shown only here, never written to Git. */
-function formatRuleSource(source: RuleSource | null): string {
+function formatRuleSource(source: RuleSource | null, ended: boolean): string {
   const heading = "--- Who said it (kept on this Mac only) ---";
   if (source === null)
-    return `${heading}\nNot confirmed: this Mac keeps no source for this rule. It stays in force; Lervo takes back only a rule shown not to be the owner's.\n`;
+    return `${heading}\nNot confirmed: this Mac keeps no source for this rule.${ended ? "" : " It stays in force; Lervo takes back only a rule shown not to be the owner's."}\n`;
   const when = (index: number | null): string => {
     const message = index === null ? undefined : source.messages[index];
     if (message === undefined) return "";
@@ -202,7 +226,7 @@ function formatRuleSource(source: RuleSource | null): string {
         : `Stated again${at}:\n${quoted([text])}\n`;
     })
     .join("");
-  return `${heading}\n${lines.join("\n")}\nThe owner's words behind it:\n${quoted(first)}\n${newest}`;
+  return `${heading}\n${lines.join("\n")}\nThe owner's words behind it:\n${quoted(first)}\n${newest}${formatRuleChecks(source.checks)}`;
 }
 
 export function formatKnowledgeSkills(input: {

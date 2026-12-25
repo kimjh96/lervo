@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e09e1dd89eb3cd4d6a379c61"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Bring a conversation worktree's claim handler to the host launcher whenever a session there opens or is joined, so writes in a worktree started during an upgrade no longer start the whole CLI each time."

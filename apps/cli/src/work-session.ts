@@ -26,6 +26,12 @@ export class WorkSession<End> {
   private given: Given[] = [];
   /** The owner stopped the turn that runs: its end, however late, says nothing more. */
   private stopped = false;
+  /**
+   * What ran was judged without its end, which no core had read (`turns.ended` with `unread`). Its
+   * provider may still tell that end, so the next one may be that, and not the end of what was
+   * given since ({@link takesLateEnd}).
+   */
+  private unread = false;
   /** An end that was taken for the stopped turn's, and the messages that turn was made of. */
   private taken: {
     readonly of: Set<string | null>;
@@ -103,6 +109,29 @@ export class WorkSession<End> {
     if (this.running) return false;
     this.stopped = false;
     this.taken = null;
+    return true;
+  }
+
+  /** What ran was judged as ended, though no core had read its end. */
+  judgedUnread(): void {
+    this.unread = true;
+  }
+
+  /**
+   * Whether the first of `ends` turns that ended now is one {@link judgedUnread} already judged. It
+   * then closes nothing that was given since. `uptakes` counts the ends before each work the
+   * provider took up, or is null when the provider shows none: an end after the provider took up
+   * work is also of that work, as without this mark.
+   */
+  takesLateEnd(ends: number, uptakes: readonly number[] | null): boolean {
+    if (!this.unread) return false;
+    const tookUp = uptakes === null || uptakes.includes(0);
+    if (tookUp || ends > 0) this.unread = false;
+    if (tookUp || ends === 0) return false;
+    // The provider wrote on before that end came, which looked like a turn it began by itself. The
+    // app that says `unread` numbers every message, so what has no number is only that.
+    this.given = this.given.filter(({ id }) => id !== null);
+    if (!this.running) this.stopped = false;
     return true;
   }
 

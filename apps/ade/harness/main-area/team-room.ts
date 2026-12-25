@@ -37,6 +37,11 @@ const said = (itemId: string, createdAtMs: number): ConversationItem => ({
   text: `Reply ${itemId} names what failed.`,
 });
 
+/** Brings the room's window to the live end, as the later pages the reader reads down to do. */
+export function readRoomToItsEnd(): void {
+  flushSync(() => room?.set((shown) => ({ window: { ...shown.window, hasLater: false } })));
+}
+
 /** Shows the room, and refuses the read of the page before it as it opens. */
 export async function showTeamRoom(): Promise<void> {
   const delivered: ConversationItem = {
