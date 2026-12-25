@@ -104,6 +104,12 @@ export const workspaceSummarySchema = {
 } as const;
 
 /**
+ * The most names a core may advertise while session hosts through 0.27.23 are in use: they refuse
+ * the whole workspace list past it, so the conversations would not show.
+ */
+export const ADVERTISED_NAMES_FIRST_BOUND = 64;
+
+/**
  * `workspace.list`: the workspaces with a hosted launch on this host, the pinned ones first, the
  * latest pinned on top, then latest activity first: when a conversation began or an agent joined
  * it. Reopening a conversation does not move it.
@@ -116,8 +122,8 @@ export const workspaceListResultSchema = {
     workspaces: { type: "array", maxItems: 1000, items: workspaceSummarySchema },
     /**
      * The application commands this core answers, and the core-link requests it advertises, such
-     * as `session.exited`. An older core omits it and answers only the base commands. The session
-     * host records every name, however many, so a core may name more than an older contract did.
+     * as `session.exited`. An older core omits it and answers only the base commands. Session hosts
+     * through 0.27.23 refuse a list of more than {@link ADVERTISED_NAMES_FIRST_BOUND}.
      */
     commands: {
       type: "array",

@@ -18,6 +18,8 @@ import {
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
+import { formatRuleChecks } from "./knowledge-rule-check-format.js";
+
 /** Shown wherever this host holds none of a moved repository's knowledge (ADR-0687, "A fresh host"). */
 export const EMPTY_KNOWLEDGE_STORE_NOTICE = KNOWLEDGE_STORE_EMPTY_HOST_NOTICE;
 
@@ -224,7 +226,7 @@ function formatRuleSource(source: RuleSource | null, ended: boolean): string {
         : `Stated again${at}:\n${quoted([text])}\n`;
     })
     .join("");
-  return `${heading}\n${lines.join("\n")}\nThe owner's words behind it:\n${quoted(first)}\n${newest}`;
+  return `${heading}\n${lines.join("\n")}\nThe owner's words behind it:\n${quoted(first)}\n${newest}${formatRuleChecks(source.checks)}`;
 }
 
 export function formatKnowledgeSkills(input: {

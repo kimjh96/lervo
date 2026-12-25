@@ -6,7 +6,7 @@
 //! the OS releases it when the session host exits, however it exits. A program that takes over in
 //! place keeps the claims of the one before it (`in_place`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,6 +18,8 @@ use sha2::{Digest, Sha256};
 
 /// How often a claim retries a file another session host removed between its open and its lock.
 const REMOVED_RETRIES: usize = 3;
+/// What a claim file's name ends with, after the digest of its session's identifier.
+const CLAIM_EXTENSION: &str = "lock";
 
 /// Why a session could not be claimed.
 #[derive(Debug, thiserror::Error)]
@@ -84,6 +86,11 @@ impl Claims {
         Ok(())
     }
 
+    /// Whether this session host claims `session`.
+    pub(crate) fn holds(&self, session: &str) -> bool {
+        self.held().contains_key(session)
+    }
+
     /// Releases the claim of `session` when it still belongs to `generation`: the process that
     /// generation started ended, and no later one took the claim over. Removing the file before
     /// unlocking it keeps the directory as large as the claims held.
@@ -96,6 +103,27 @@ impl Claims {
         {
             let _ = fs::remove_file(&claim.path);
         }
+    }
+
+    /// The sessions other session hosts claim, by the digest their claim files are named by. It
+    /// looks without a lock, since even a short one would refuse a claim made meanwhile, so the
+    /// file of a host that was killed counts until a claim or a `sweep` takes it. Blocking.
+    pub(crate) fn elsewhere(&self) -> io::Result<Vec<String>> {
+        let held = self.held();
+        let own: HashSet<&Path> = held.values().map(|claim| claim.path.as_path()).collect();
+        let mut digests = Vec::new();
+        for entry in fs::read_dir(&self.directory)? {
+            let path = entry?.path();
+            if !own.contains(path.as_path())
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension == CLAIM_EXTENSION)
+                && let Some(digest) = path.file_stem().and_then(|stem| stem.to_str())
+            {
+                digests.push(digest.to_owned());
+            }
+        }
+        Ok(digests)
     }
 
     /// Lets the next program inherit every claim. `take_back` undoes it.
@@ -209,7 +237,7 @@ fn same_file(path: &Path, _file: &File) -> bool {
 fn file_name(session: &str) -> String {
     let digest = Sha256::digest(session.as_bytes());
     let hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-    format!("{hex}.lock")
+    format!("{hex}.{CLAIM_EXTENSION}")
 }
 
 #[cfg(test)]
@@ -227,6 +255,21 @@ mod tests {
         assert!(first.claim("ses_1", 1).is_ok());
         assert!(matches!(second.claim("ses_1", 1), Err(ClaimError::Held)));
         assert!(second.claim("ses_2", 1).is_ok());
+    }
+
+    #[test]
+    fn names_the_sessions_only_other_hosts_claim() {
+        let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let (first, second) = (claims(&directory), claims(&directory));
+        assert!(first.claim("ses_1", 1).is_ok());
+        assert!(second.claim("ses_2", 1).is_ok());
+        // SHA-256 of "ses_1", which the core computes from the session it knows.
+        let digest = "46bf2fa87b4820eabd28fa94f4fa05e629c2c41e5a37f59ce44f6882c3447c36";
+        assert_eq!(second.elsewhere().ok(), Some(vec![digest.to_owned()]));
+        // Looking takes nothing from the host that claims it.
+        assert!(matches!(second.claim("ses_1", 1), Err(ClaimError::Held)));
+        first.release("ses_1", 1);
+        assert_eq!(second.elsewhere().ok(), Some(Vec::new()));
     }
 
     #[test]

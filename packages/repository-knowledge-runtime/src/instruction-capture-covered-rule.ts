@@ -14,11 +14,13 @@ import {
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import type { QueuedInstructionCapture } from "./instruction-capture-queue.js";
+import { ruleSourceCheck } from "./instruction-capture-rule-check.js";
 import { keepRestatedOwnerWords, turnsSaidSince } from "./instruction-capture-rule-restated.js";
 import {
   newestSaidAt,
   readRuleSource,
   rulePathsSaidAfter,
+  type RuleSourceTurn,
 } from "./instruction-capture-rule-source.js";
 import { sourceTurns } from "./instruction-capture-source-turns.js";
 import type { CoveredRuleUnknown, InstructionCaptureState } from "./instruction-capture-state.js";
@@ -69,13 +71,30 @@ export async function settleCoveredRule(input: {
   input.state.budget.tokensToday += check.tokens;
   if (check.status !== "agree") return "covered_rule_unconfirmed";
   const { statement, exceptions } = rule;
-  await keepRestatedOwnerWords(root, {
+  const agreed = { ...check, verdict: check.status };
+  return keepRuleStatedAgain(root, {
     ruleId,
     statement,
     exceptions,
     turns,
-    quotes: [],
+    check: agreed,
     now: input.now,
   });
+}
+
+/** Dates a rule in force by the owner's words the check agreed state it again, with what it compared. */
+export async function keepRuleStatedAgain(
+  root: string,
+  input: {
+    ruleId: string;
+    statement: string;
+    exceptions: readonly string[];
+    turns: readonly RuleSourceTurn[];
+    check: Parameters<typeof ruleSourceCheck>[1];
+    now: Date;
+  },
+): Promise<"covered"> {
+  const check = ruleSourceCheck("stated_again", input.check, input.now);
+  await keepRestatedOwnerWords(root, { ...input, quotes: [], check });
   return "covered";
 }

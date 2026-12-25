@@ -238,8 +238,9 @@ impl Core for CoreLink {
         &self,
         workspace_id: &str,
         mode: Option<ConversationMode>,
+        claimed: Vec<String>,
     ) -> Result<Launch, Failure> {
-        self.open_workspace(workspace_id, mode).await
+        self.open_workspace(workspace_id, mode, claimed).await
     }
 
     /// Sends a base command to any resident process and any other command only to the process

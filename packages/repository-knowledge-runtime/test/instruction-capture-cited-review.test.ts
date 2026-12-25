@@ -15,6 +15,14 @@ import { rejudgeCitedWithinBudget } from "../src/instruction-capture-cited-revie
 import { recordRuleSource } from "../src/instruction-capture-rule-source.js";
 import { emptyInstructionCaptureState } from "../src/instruction-capture-state.js";
 import { fixture } from "./fixture.js";
+import { ruleSourceCheck, type RuleCheckOccasion } from "../src/instruction-capture-rule-check.js";
+
+const checked = (occasion: RuleCheckOccasion) =>
+  ruleSourceCheck(
+    occasion,
+    { verdict: "agree", reasonIds: [] },
+    new Date("2026-12-01T00:00:00.000Z"),
+  );
 
 const opened: Array<{ storage: { close(): Promise<void> }; directory: string }> = [];
 afterEach(async () => {
@@ -64,6 +72,7 @@ describe("judging a rule whose cited section changed (ADR-0809)", () => {
           contentHash: citedSectionHash(citedSectionText(convention(agreed), HEADING)!),
         },
       ],
+      check: checked("registered"),
       now,
     });
     // The section changes, so the rule waits for a judgment.

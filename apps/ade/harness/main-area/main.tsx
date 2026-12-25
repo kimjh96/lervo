@@ -42,7 +42,8 @@ import type { ViewMove } from "../../src/ports/view-moves";
 import { growJoined, join, RowReads, rowsTaken, useDrawCount } from "./joined-agent";
 
 import { loadEarlier, showAgentsWork, standsAtLiveEnd } from "./agents-work";
-import { jumpToLatest, showTeamRoom } from "./team-room";
+import { failOpen, OpenFailurePlace } from "./pane-failure";
+import { jumpToLatest, readRoomToItsEnd, showTeamRoom } from "./team-room";
 import {
   followRoomAnew,
   leadAnswers,
@@ -201,6 +202,7 @@ function Workspace(props: { working: boolean }) {
       <PaneHeader title={TITLE} />
       <div className={pane.pane}>
         <RowReads />
+        <OpenFailurePlace />
         <ToolLinesProvider conversation={CONVERSATION}>
           <Conversation
             onLoadEarlier={loadEarlier}
@@ -334,6 +336,8 @@ const page = {
   show,
   showAgentsWork,
   showTeamRoom,
+  readRoomToItsEnd,
+  failOpen,
   showWaitingReply,
   setStatuses,
   followRoomAnew,

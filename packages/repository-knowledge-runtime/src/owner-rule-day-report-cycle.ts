@@ -1,5 +1,5 @@
-// ADR-0743: how the knowledge resident writes the previous UTC day's rule report: once, after it
-// reads the day's CI jobs, and with the reports past their retention removed.
+// ADR-0743: how the knowledge resident writes the previous UTC day's rule report: once, after the
+// day's CI jobs were read, and with the reports past their retention removed.
 import { randomUUID } from "node:crypto";
 import { chmod, lstat, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -11,6 +11,7 @@ import {
   ownerRuleActionCheckSection,
 } from "./owner-rule-action-check-section.js";
 import type { OwnerRuleCiRead } from "./owner-rule-ci-results.js";
+import { ownerRuleCiUnread } from "./owner-rule-ci-unread.js";
 import {
   OWNER_RULE_REPORT_RETENTION_DAYS,
   OWNER_RULE_REPORTS_DIRECTORY,
@@ -58,7 +59,9 @@ export type OwnerRuleDayReportCycleResult =
   | { status: "written"; day: string; pruned: number }
   | { status: "present" | "judgments_unreadable"; day: string }
   /** The day's action checks are counted only once checks of its last actions can have arrived. */
-  | { status: "waiting"; day: string; until: string };
+  | { status: "waiting"; day: string; until: string }
+  /** The resident still reads the day's CI jobs outside the cycle; the end of that wakes a cycle. */
+  | { status: "waiting_for_ci"; day: string };
 
 /** Removes the reports of days before the retention window; other files are left as they are. */
 async function pruneReports(root: string, day: string): Promise<number> {
@@ -79,14 +82,18 @@ async function pruneReports(root: string, day: string): Promise<number> {
  * cycle tries again, since a report written without the judgments would stand for the day; a rule
  * that cannot be read is named in the report, never left out unseen. With `actionChecks`, the
  * report waits until the pair window after the day has passed, so an action that began at the
- * day's end is counted with the checks that came after midnight.
+ * day's end is counted with the checks that came after midnight. It also waits for the reading of
+ * the day's CI jobs, and asks for that before any store scan, so a cycle that waits scans nothing.
  */
 export async function runOwnerRuleDayReportCycle(input: {
   root: string;
   now: Date;
   rules: () => Promise<ReportedRules>;
   /** Records the day's CI results of the rules in force and says how they were read. */
-  ci?: (day: string, rules: readonly ReportedRule[]) => Promise<OwnerRuleCiRead>;
+  ci?: (
+    day: string,
+    rules: readonly ReportedRule[],
+  ) => Promise<OwnerRuleCiRead | { status: "waiting" }>;
   /** Reads the action check records of a window from the knowledge store (ADR-0855). */
   actionChecks?: (window: {
     from: string;
@@ -114,8 +121,13 @@ export async function runOwnerRuleDayReportCycle(input: {
     input.rules(),
   ]);
   if (record.status === "unreadable") return { status: "judgments_unreadable", day };
-  // The store scan runs before the CI read, whose time has no bound: a later day's scan starts
-  // after this one's newest record only when this report's read time bounds when it ran.
+  // The CI results go into the day's point results before they are read for the report. They come
+  // from runs already on this Mac: a read of unbounded time here would part the store scans below
+  // from the report's read time, which bounds where a later day's scans start.
+  const ci = await input
+    .ci?.(day, rules.rules.filter(reportedRuleInForce))
+    .catch(() => ownerRuleCiUnread("ci_read_failed"));
+  if (ci?.status === "waiting") return { status: "waiting_for_ci", day };
   const scan = input.actionChecks;
   const actionChecks =
     scan === undefined
@@ -129,13 +141,6 @@ export async function runOwnerRuleDayReportCycle(input: {
   const judgmentCost = await input.judgmentCost?.(day, record.entries);
   const ruleDeliveries = await input.ruleDeliveries?.(day);
   const sendBacks = await input.sendBacks?.(day, record.entries);
-  // The CI results go into the day's point results before they are read for the report.
-  const ci =
-    input.ci === undefined
-      ? undefined
-      : await input
-          .ci(day, rules.rules.filter(reportedRuleInForce))
-          .catch((): OwnerRuleCiRead => ({ status: "unreadable", reason: "the CI read failed" }));
   const pointResults = await readOwnerRulePointResults(input.root, day);
   await writeReport(
     input.root,

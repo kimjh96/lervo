@@ -10,14 +10,16 @@ import {
   readCitedSection,
   storedRuleText,
   type CitedSectionText,
+  type DurableInstructionCrossCheckRequest,
+  type DurableInstructionCrossCheckVerdict,
   type GroundedDurableInstruction,
 } from "@lervo/repository-knowledge";
-import type { ProviderJsonRequest } from "@lervo/schemas";
 
 import {
   queueCitedRestatement,
   RESTATEMENT_REASON_PREFIX,
 } from "./instruction-capture-restatement.js";
+import { ruleSourceCheck } from "./instruction-capture-rule-check.js";
 import {
   citingRuleSources,
   writeRuleSourceCitations,
@@ -27,7 +29,7 @@ import {
 
 /** What the independent check answered about one rule; `deferred` stops the pass. */
 export type CitedRuleJudgment =
-  | { status: "judged"; verdict: "agree" | "disagree" | "unclear"; reasonIds: string[] }
+  | ({ status: "judged" } & DurableInstructionCrossCheckVerdict)
   | { status: "failed" }
   | { status: "deferred"; reason: string };
 
@@ -182,7 +184,7 @@ export async function rejudgeCitedRules(input: {
   repositoryRoot: string;
   /** An active rule's stored text by its generated path; null when it is not in force. */
   readRule: (path: string) => Promise<string | null>;
-  ask: (request: ProviderJsonRequest) => Promise<CitedRuleJudgment>;
+  ask: (request: DurableInstructionCrossCheckRequest) => Promise<CitedRuleJudgment>;
   /** Whether the budget still has room for one more call; a full budget ends the pass. */
   canAsk?: () => boolean;
   now: Date;
@@ -202,12 +204,9 @@ export async function rejudgeCitedRules(input: {
     if (!due && !marked) continue;
     if (returned(sections)) {
       // A section back at the text the rule agreed with diverges no more, whatever the others do.
-      await writeRuleSourceCitations(
-        root,
-        source,
-        withoutReturned(sections),
-        source.citedJudgmentFailedAt,
-      );
+      await writeRuleSourceCitations(root, source, withoutReturned(sections), {
+        failedAt: source.citedJudgmentFailedAt,
+      });
       if (!due) continue;
     }
     const content = await input.readRule(
@@ -248,7 +247,7 @@ export async function rejudgeCitedRules(input: {
     );
     if (answer.status === "deferred") return { judged, deferred: answer.reason };
     if (answer.status === "failed") {
-      await writeRuleSourceCitations(root, source, withoutReturned(sections), at);
+      await writeRuleSourceCitations(root, source, withoutReturned(sections), { failedAt: at });
       judged.push({ ruleId: source.ruleId, outcome: "failed" });
       continue;
     }
@@ -280,6 +279,7 @@ export async function rejudgeCitedRules(input: {
               at,
             },
       ),
+      { check: ruleSourceCheck("sections_changed", answer, input.now) },
     );
     judged.push({ ruleId: source.ruleId, outcome: agreed ? "reanchored" : "diverged" });
   }

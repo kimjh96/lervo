@@ -12,7 +12,8 @@ import {
 } from "@lervo/ui";
 
 import { useApplicationCommands } from "../../../ports";
-import { changeFailureCode, closeAgentSheet, editRole, removeRole } from "../model/roles";
+import { changeFailureCode, editRole, removeRole } from "../model/roles";
+import { closeAgentSheet } from "../model/sheets";
 import { useAgentStore } from "../model/store";
 import { RoleFields, type RoleWords, wordsReady } from "./RoleFields";
 

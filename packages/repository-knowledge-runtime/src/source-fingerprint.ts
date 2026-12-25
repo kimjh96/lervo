@@ -10,6 +10,7 @@ import type { OutboxStore } from "@lervo/storage-contract";
 
 import { observeConvergenceQueue } from "./convergence-queue-observation.js";
 import { captureExchangeFence } from "./instruction-capture-exchange-wait.js";
+import { readCiReadingState } from "./owner-rule-ci-runs.js";
 import { baseBranchIdentityElsewhere, repositoryHeadIdentity } from "./repository-head-identity.js";
 import { earliestMoment, residentLocalWake } from "./resident-local-wake.js";
 import { convergenceSourceCaptureSettings } from "./source-capture-settings.js";
@@ -294,6 +295,9 @@ export async function convergenceSourceFingerprint(input: {
         // ADR-0595: the host hold store lives outside the repository, so a hold or its release
         // changes the fence explicitly and wakes a backed-off held resident.
         repositoryHolds: metadata(defaultRepositoryHoldPath()),
+        // ADR-0962: the CI runs of the day's rule report are read outside the cycle; the end of a
+        // reading changes the fence, so the cycle that writes the waiting report runs.
+        ciReading: readCiReadingState(input.repositoryRoot).settled,
         // The daily skill usage window; `localWakeAt` wakes the resident when it rolls over.
         terminalSkillsDay: new Date(now - offset).toISOString().slice(0, 10),
       }),

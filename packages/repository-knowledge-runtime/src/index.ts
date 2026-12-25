@@ -464,6 +464,11 @@ export {
   type CorrectedRule,
   type RuleCorrectionRefusal,
 } from "./instruction-capture-correction.js";
+export {
+  ruleSourceCheck,
+  type RuleCheckOccasion,
+  type RuleSourceCheck,
+} from "./instruction-capture-rule-check.js";
 export { keepRestatedOwnerWords, restatedOwnerWords } from "./instruction-capture-rule-restated.js";
 export {
   citingRuleSources,
@@ -827,14 +832,6 @@ export {
   type OwnerRulePointOutcome,
   type OwnerRulePointResult,
 } from "./owner-rule-point-results.js";
-export {
-  ghOwnerRuleCiForge,
-  ownerRuleCiJobReferences,
-  recordOwnerRuleCiResults,
-  type OwnerRuleCiForge,
-  type OwnerRuleCiJob,
-  type OwnerRuleCiRead,
-} from "./owner-rule-ci-results.js";
 export { ownerRuleRepeats, type OwnerRuleRepeat } from "./owner-rule-repeats.js";
 export { runOwnerRuleRepeatCycle } from "./owner-rule-repeat-cycle.js";
 export {

@@ -1,14 +1,27 @@
 // `room.join` continues the session of an agent that runs, when the session host names it
 // (Lervo ADE rooms, "Several sessions of one agent"), and what a repeated join does.
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+  truncate,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { advertisedCoreRequestNames } from "@lervo/session-host-contract";
+import { advertisedCoreRequestNames, MAXIMUM_NAMED_SESSIONS } from "@lervo/session-host-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { claudeTranscriptPath } from "@lervo/adapter-claude";
+import { HOSTED_TRANSCRIPT_BOUND_BYTES } from "@lervo/adapter-contract";
 import { registerAgent } from "@lervo/agent-workforce";
 import { terminalHookRuntimeStorePath } from "@lervo/repository-knowledge";
 
@@ -30,7 +43,6 @@ import { retireHostedWorkspace } from "../src/hosted-workspace-retire.js";
 import { listWorkspaces } from "../src/workspace-list-service.js";
 import { runCli } from "../src/main.js";
 import { startWorkspaceFromInstruction as startWorkspace } from "../src/workspace-launch-service.js";
-import { MAXIMUM_RUNNING_SESSIONS } from "../src/room-session-choice.js";
 import { joinWorkspaceRoom as joinRoom } from "../src/workspace-room.js";
 import { ensureHostTerminalLauncher, hostTerminalLauncherPath } from "../src/terminal-runtime.js";
 import { openWorkspace } from "../src/workspace-open-service.js";
@@ -217,7 +229,7 @@ describe("room.join for an agent with several sessions in the conversation", () 
 
   it("ignores a list that is no array of session IDs or is too long, and still joins", async () => {
     const { workspaceId, agentId, working } = await twoSessions();
-    const tooLong = Array.from({ length: MAXIMUM_RUNNING_SESSIONS + 1 }, () => working);
+    const tooLong = Array.from({ length: MAXIMUM_NAMED_SESSIONS + 1 }, () => working);
     for (const runningSessionIds of [working, { 0: working }, tooLong, [7, null]])
       expect((await joinWorkspaceRoom({ workspaceId, agentId, runningSessionIds })).sessionId).toBe(
         IDLE,
@@ -226,6 +238,44 @@ describe("room.join for an agent with several sessions in the conversation", () 
     expect(
       (await joinWorkspaceRoom({ workspaceId, agentId, runningSessionIds: atBound })).sessionId,
     ).toBe(working);
+  });
+});
+
+/** How a session host names the session it claims, as its claim file is named. */
+const claimDigest = (sessionId: string) => createHash("sha256").update(sessionId).digest("hex");
+
+describe("room.join when another session host claims one of the agent's sessions", () => {
+  it("answers with the claimed session, past the bound too, and starts none in its place", async () => {
+    const { workspaceId, agentId, working, newest } = await twoSessions();
+    const { launch } = await joinWorkspaceRoom({
+      workspaceId,
+      agentId,
+      runningSessionIds: [working],
+    });
+    const { workingDirectory } = launch;
+    const transcript = claudeTranscriptPath({ sessionId: working, workingDirectory });
+    await truncate(transcript, HOSTED_TRANSCRIPT_BOUND_BYTES);
+    const turn = {
+      workspaceId,
+      agentId,
+      instruction: "And on a 429 without the header?",
+      carriesContinues: true,
+    };
+
+    const claimedSessionDigests = [claimDigest(working)];
+    const joined = await joinRoom({ ...turn, claimedSessionDigests });
+    expect(joined).toMatchObject({ sessionId: working, resumed: true });
+    expect(joined.continues).toBeUndefined();
+    expect(await newest()).toBe(working);
+    expect((await stat(transcript)).size).toBe(HOSTED_TRANSCRIPT_BOUND_BYTES);
+
+    // The session the asking session host runs itself comes first.
+    const own = await joinRoom({ ...turn, claimedSessionDigests, runningSessionIds: [IDLE] });
+    expect(own.sessionId).toBe(IDLE);
+
+    // Without the claim, as from a session host that names none, it rests and rotates.
+    const rotated = await joinRoom(turn, knows(working));
+    expect(rotated).toMatchObject({ resumed: false, continues: working });
   });
 });
 

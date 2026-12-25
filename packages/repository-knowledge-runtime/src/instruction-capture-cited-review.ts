@@ -7,8 +7,8 @@ import {
   parseDurableInstructionCrossCheckResponse,
   stableId,
   type DurableInstructionCatalogInspection,
+  type DurableInstructionCrossCheckRequest,
 } from "@lervo/repository-knowledge";
-import type { ProviderJsonRequest } from "@lervo/schemas";
 
 import {
   runGovernedCaptureCallOnAdmission,
@@ -37,7 +37,7 @@ export async function rejudgeCitedWithinBudget(
   const root = context.storage.paths.repositoryRoot;
   if (!captureBudgetAvailable(state.budget)) return { deferred: null, judgedCount: 0 };
   const store = await readStoreInstructionPlanning(root);
-  const ask = async (request: ProviderJsonRequest): Promise<CitedRuleJudgment> => {
+  const ask = async (request: DurableInstructionCrossCheckRequest): Promise<CitedRuleJudgment> => {
     // The catalog is a whole-repository read, so it is read only once the call is admitted.
     const call = await runGovernedCaptureCallOnAdmission<never>({
       context,
@@ -59,7 +59,10 @@ export async function rejudgeCitedWithinBudget(
     state.budget.tokensToday += call.status === "assessed" ? (call.usage?.totalTokens ?? 0) : 0;
     if (call.status !== "assessed") return { status: "failed" };
     try {
-      return { status: "judged", ...parseDurableInstructionCrossCheckResponse(call.value) };
+      return {
+        status: "judged",
+        ...parseDurableInstructionCrossCheckResponse(call.value, request),
+      };
     } catch {
       return { status: "failed" };
     }

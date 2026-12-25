@@ -82,7 +82,7 @@ export const coreLinkHandlers: CoreLinkHandlers = {
   roomAnswers,
   readWork,
   readAttention: readOwnerAttention,
-  openWorkspace: (workspaceId, mode, carried) => openWorkspace(workspaceId, mode, carried),
+  openWorkspace,
   createDecoder: createHostedStreamDecoder,
   readTranscript: (workspaceId, read) => transcripts.read(workspaceId, read),
   retireWorkspace: (workspaceId, options) =>

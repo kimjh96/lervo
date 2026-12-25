@@ -18,7 +18,7 @@ import {
 } from "./hosted-launch-records.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
 import { sessionNames } from "./hosted-session-environment.js";
-import { planSessionLaunch } from "./hosted-session-rotation.js";
+import { launchContinues, planSessionLaunch } from "./hosted-session-rotation.js";
 import { prepareLaunchWithSessionPrompt } from "./hosted-session-prompt.js";
 import {
   hostedSessionHooks,
@@ -31,6 +31,8 @@ import {
   transcriptRemovalJournal,
 } from "./hosted-transcript-removals.js";
 import { pendingStart, pendingStartsPath } from "./room-starts.js";
+import { runningSessions } from "./running-sessions.js";
+import { processNamesSession } from "./session-processes.js";
 import { locateWorkspaceSession, recordEvents, recordLaunch } from "./workspace-launch-service.js";
 
 export interface WorkspaceOpenResult {
@@ -46,8 +48,8 @@ export interface WorkspaceOpenResult {
   /** Whether the repository took the `launch_prepared` event (`hosted_events_inactive` otherwise). */
   hostedEvents: HostedSessionEventOutcome | "unavailable";
   /**
-   * The workspace's earlier session, which this new session continues because its provider record
-   * reached the bound (ADR-0821). The session host keeps that session's conversation as this
+   * The workspace's earlier session, which this session, new or not run yet, continues because its
+   * provider record reached the bound (ADR-0821). The session host keeps that session's conversation as this
    * one's.
    */
   continues?: string;
@@ -64,12 +66,14 @@ async function startWaits(workspaceId: string, agentId: string | undefined): Pro
 
 /**
  * Prepares the launch that continues a workspace's hosted session: a resume where the provider
- * supports one, otherwise a new session in the same worktree.
+ * supports one, otherwise a new session in the same worktree. `claimedSessionDigests` names the
+ * sessions other session hosts claim, as the session host that opens it sends them.
  */
 export async function openWorkspace(
   workspaceId: string,
   requestedMode?: HostedConversationMode,
   carried = false,
+  claimedSessionDigests: readonly string[] = [],
 ): Promise<WorkspaceOpenResult> {
   const { previous, workingDirectory, adapter, repositoryRoot } =
     await locateWorkspaceSession(workspaceId);
@@ -80,7 +84,8 @@ export async function openWorkspace(
   // it; otherwise it starts under its ID and waits for the owner's first message. One whose record
   // reached the bound starts under a new ID that continues it and waits the same way (ADR-0821),
   // when `carried` says the session host carries the conversation there; a terminal start does not.
-  // The session host opens only a session that does not run.
+  // The session host opens only a session it does not run itself. One another session host claims
+  // resumes under its ID, so the session host refuses it and nothing takes its place.
   const plan = await planSessionLaunch({
     adapter,
     session: {
@@ -90,13 +95,13 @@ export async function openWorkspace(
       workspaceId: previous.workspaceId,
       agentId: previous.agentId,
     },
-    runs: false,
+    runs: runningSessions({ claimedSessionDigests }).anywhere,
+    processNames: processNamesSession,
     carried,
     repositoryRoot,
     noteRemoval: transcriptRemovalJournal(hostedTranscriptRemovalsPath(), () => new Date()),
   });
   const resume = plan.continuation === "resume";
-  const rotates = plan.continuation === "rotate";
   if (plan.continuation === "start" && (await startWaits(workspaceId, previous.agentId)))
     throw new CommandFailure(
       "workspace_not_started",
@@ -183,6 +188,6 @@ export async function openWorkspace(
     transcript: resume && hasTranscriptReader(adapter),
     launch,
     hostedEvents,
-    ...(rotates ? { continues: previous.sessionId } : {}),
+    ...launchContinues(plan, carried),
   };
 }

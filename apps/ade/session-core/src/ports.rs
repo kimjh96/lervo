@@ -8,8 +8,8 @@ use std::future::Future;
 use std::path::PathBuf;
 
 pub use crate::deliveries::{
-    CallSink, ConversationNotice, CoreCall, DeliveredTurn, RUNNING_SESSIONS, RoomDelivery, Running,
-    RunningTurns, StopHeard, TurnOutcome, TurnReport,
+    CLAIMED_SESSIONS, CallSink, ConversationNotice, CoreCall, DeliveredTurn, RUNNING_SESSIONS,
+    RoomDelivery, Running, RunningTurns, StopHeard, TurnOutcome, TurnReport,
 };
 use crate::signals::{BackgroundCounts, BackgroundTask, TurnActivity};
 use crate::status::SessionEvent;
@@ -220,11 +220,13 @@ pub trait Core: Send + Sync + 'static {
     }
 
     /// Prepares the agent session of an existing workspace (`session.open`), in `mode` when the
-    /// interface asks for one and otherwise in the workspace's last mode.
+    /// interface asks for one and otherwise in the workspace's last mode. `claimed` names the
+    /// sessions other session hosts claim (`CLAIMED_SESSIONS`).
     fn open(
         &self,
         workspace_id: &str,
         mode: Option<ConversationMode>,
+        claimed: Vec<String>,
     ) -> impl Future<Output = Result<Launch, Failure>> + Send;
 
     /// Runs an application command such as `workspace.start` (`application.command`).
@@ -354,6 +356,7 @@ impl Core for Disconnected {
         &self,
         _workspace_id: &str,
         _mode: Option<ConversationMode>,
+        _claimed: Vec<String>,
     ) -> Result<Launch, Failure> {
         Err(Failure::new(FailureCode::ApplicationUnavailable))
     }
