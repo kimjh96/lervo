@@ -2,12 +2,13 @@
 //! (ADR-0956), and tells the core, whose next words to the agent say why. The other commands, the
 //! provider, and its turn go on. While no session works, nothing is looked at.
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use lervo_session_core::ports::{CommandOutgrew, ConversationMode, Core};
 use lervo_session_protocol::Identifier;
-use lervo_session_stream::family::{MemoryLook, MemoryWatch, Outgrown};
+use lervo_session_stream::family::{MemoryLook, MemoryWatch, Outgrown, Unknown};
 use tokio::task::JoinSet;
 
 use crate::diagnostics::{Diagnostics, Field};
@@ -50,7 +51,7 @@ pub(crate) async fn follow<C: Core>(host: Weak<Host<C>>, memory: Option<u64>) {
         return;
     };
     let mut watch = MemoryWatch::new(limit);
-    let mut readable = true;
+    let mut said = BTreeSet::new();
     loop {
         let Some(working) = working(&host).await else {
             return;
@@ -69,17 +70,15 @@ pub(crate) async fn follow<C: Core>(host: Weak<Host<C>>, memory: Option<u64>) {
             return;
         };
         watch = back;
-        // Said once, not at each look, until the table can be read again.
-        if look.is_none() && readable {
-            unwatched(&diagnostics, "process_table_unreadable");
+        let causes = unseen(look.as_ref());
+        // Each is said once, not at every look, until a look is without it.
+        for cause in causes.difference(&said) {
+            unwatched(&diagnostics, cause);
         }
-        readable = look.is_some();
-        let look = look.unwrap_or(MemoryLook {
-            near: false,
-            outgrown: Vec::new(),
-        });
+        said = causes;
+        let near = look.as_ref().is_some_and(|look| look.near);
         let mut ending = JoinSet::new();
-        for outgrown in look.outgrown {
+        for outgrown in look.into_iter().flat_map(|look| look.outgrown) {
             let session = working
                 .providers
                 .iter()
@@ -90,7 +89,7 @@ pub(crate) async fn follow<C: Core>(host: Weak<Host<C>>, memory: Option<u64>) {
         }
         // Waited for, so the next look does not find a command that is ending.
         while ending.join_next().await.is_some() {}
-        tokio::time::sleep(if look.near { NEAR_PACE } else { working.pace }).await;
+        tokio::time::sleep(if near { NEAR_PACE } else { working.pace }).await;
     }
 }
 
@@ -167,6 +166,18 @@ async fn end<C: Core>(host: Weak<Host<C>>, session: Identifier, outgrown: Outgro
     let core = Arc::clone(&host.core);
     // The core may be starting; the looks go on meanwhile.
     tokio::spawn(async move { core.command_outgrew(&outgrew).await });
+}
+
+/// Why a look left commands unjudged, as codes.
+fn unseen(look: Option<&MemoryLook>) -> BTreeSet<&'static str> {
+    let Some(look) = look else {
+        return BTreeSet::from(["process_table_unreadable"]);
+    };
+    let cause = |unknown: &Unknown| match unknown {
+        Unknown::Provider => "provider_unknown",
+        Unknown::Memory => "command_unmeasured",
+    };
+    look.unknown.iter().map(cause).collect()
 }
 
 fn unwatched(diagnostics: &Diagnostics, cause: &'static str) {

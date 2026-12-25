@@ -285,10 +285,10 @@ A count that is not a non-negative integer, a `startLine` below 1, or a `kind` o
     - Fields: `session`; `pid` and `program`, the number and file name of its largest program; `megabytes`, what the command held; `limitMegabytes`; `tookMs`, how long ending it took; and `ended`, 1 when none of its processes was left, else 0.
     - Privacy: identifiers, numbers, and one file name. No arguments and no path.
     - Failure meaning: `ended` 0 means some of it may still run and hold memory. Repeated entries of one session mean its agent starts the same command again.
-  - **`session.command_memory_unwatched`.** Nobody looks at what commands take.
-    - Fields: `cause`, a code. `memory_unknown`: the system did not say how much memory there is. `task_failed`: the look itself failed. `process_table_unreadable`: the process table could not be read; the looks go on, and the next entry comes only after the table was readable again.
+  - **`session.command_memory_unwatched`.** What some or all commands take is not known, so they are left to run.
+    - Fields: `cause`, a code. `memory_unknown`: the system did not say how much memory there is. `task_failed`: the look itself failed. `process_table_unreadable`: the process table could not be read. `provider_unknown`: the system did not say whether a child is a command or the provider behind a wrapper. `command_unmeasured`: the system did not say what a command takes. After the last three the looks go on, and the next entry of that cause comes only after a look without it.
     - Privacy: codes only.
-    - Failure meaning: a command can take all of the memory. After the first two causes that holds until the session host starts again.
+    - Failure meaning: a command can take all of the memory. After the first two causes that holds for every command until the session host starts again, after `process_table_unreadable` for every command until the table is read, and after the last two only for the commands nobody could judge.
   - **`session.command_outgrew_unreported`.** A command was ended for its memory, and no resident process took the report.
     - Fields: `session`, and `cause`: a cause of `session.exit_unreported`, or `core_takes_no_report` when the process is too old for it.
     - Privacy: identifiers and codes only.

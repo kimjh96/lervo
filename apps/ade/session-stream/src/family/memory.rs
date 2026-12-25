@@ -1,6 +1,7 @@
 //! What one command of a provider takes of the computer's memory, and ending a command that took
 //! more than its share. A command is a child of the provider with everything that child started,
-//! whatever its programs are called; the provider itself is none.
+//! whatever its programs are called; the provider itself is none. What nobody can tell, whose
+//! process it is or what it holds, ends nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -8,7 +9,7 @@ use std::time::Duration;
 use super::commands::{child, reaches};
 use super::leftovers::Program;
 use super::provider::{Provider, inputs};
-use super::table::{Table, processes_with_resident, table};
+use super::table::{Table, processes, processes_with_resident, table};
 use super::{BETWEEN_ROUNDS, ROUNDS, alive, background, signal};
 
 /// A provider whose commands hold less than this part of the limit resident is not measured
@@ -19,7 +20,7 @@ const NEAR_PART: u64 = 8;
 /// The system's program that tells what processes take, compressed memory included.
 #[cfg(target_os = "macos")]
 const FOOTPRINT: &str = "/usr/bin/footprint";
-/// How long that program may take before the resident memory stands in for its answer.
+/// How long that program may take. What it did not tell by then is unknown.
 #[cfg(target_os = "macos")]
 const MEASURE_DEADLINE: Duration = Duration::from_secs(2);
 
@@ -41,6 +42,10 @@ pub struct MemoryWatch {
     limit: u64,
     /// Which processes each provider is, by its first process.
     providers: BTreeMap<u32, Provider>,
+    /// What processes read as their input.
+    inputs: fn(&[u32]) -> BTreeMap<u32, String>,
+    /// What processes take together, where the system tells.
+    measure: fn(&BTreeSet<u32>) -> Option<u64>,
 }
 
 /// What one look saw.
@@ -48,6 +53,17 @@ pub struct MemoryLook {
     /// Whether some provider's commands hold enough to be looked at again soon.
     pub near: bool,
     pub outgrown: Vec<Outgrown>,
+    /// What nobody could tell of commands that hold as much, which were left to run.
+    pub unknown: BTreeSet<Unknown>,
+}
+
+/// What nobody could tell of a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Unknown {
+    /// Whether it is a command, or the provider behind a wrapper.
+    Provider,
+    /// What it takes.
+    Memory,
 }
 
 /// A command that takes more memory than its limit.
@@ -66,6 +82,8 @@ impl MemoryWatch {
         Self {
             limit,
             providers: BTreeMap::new(),
+            inputs,
+            measure: footprint,
         }
     }
 
@@ -82,27 +100,66 @@ impl MemoryWatch {
         let mut look = MemoryLook {
             near: !near.is_empty(),
             outgrown: Vec::new(),
+            unknown: BTreeSet::new(),
         };
         for first in near {
-            let is = self.providers.entry(first).or_default();
-            let is = is.processes(&now, first, inputs);
-            for members in commands(&now, &is).into_values() {
-                if sum(&members, &resident) < self.limit / NEAR_PART
-                    || taken(&members, &resident) <= self.limit
-                {
+            let provider = self.providers.entry(first).or_default();
+            let provider = provider.processes(&now, first, self.inputs);
+            for (command, members) in commands(&now, &provider.is) {
+                let held: u64 = members.iter().filter_map(|pid| resident.get(pid)).sum();
+                if held < self.limit / NEAR_PART {
                     continue;
                 }
-                // Only now are the environments worth reading, which tell Lervo's own programs.
-                let members = without_background(members);
-                let bytes = taken(&members, &resident);
-                if bytes > self.limit
-                    && let Some(outgrown) = Outgrown::of(&now, &resident, first, &members, bytes)
-                {
-                    look.outgrown.push(outgrown);
+                if provider.unsure.contains(&command) {
+                    look.unknown.insert(Unknown::Provider);
+                    continue;
+                }
+                match self.beyond(&now, members) {
+                    Ok(Some((members, bytes))) => {
+                        let outgrown = Outgrown::of(&now, &resident, first, &members, bytes);
+                        look.outgrown.extend(outgrown);
+                    }
+                    Ok(None) => {}
+                    Err(unknown) => {
+                        look.unknown.insert(unknown);
+                    }
                 }
             }
         }
         Some(look)
+    }
+
+    /// Those of a command's `members` that may be ended, and what they take, when that is more
+    /// than the limit.
+    fn beyond(
+        &self,
+        seen: &Table,
+        members: BTreeSet<u32>,
+    ) -> Result<Option<(BTreeSet<u32>, u64)>, Unknown> {
+        if self.taken(seen, &members)? <= self.limit {
+            return Ok(None);
+        }
+        // Only now are the environments worth reading, which tell Lervo's own programs.
+        let members = without_background(members, table().as_ref());
+        let bytes = self.taken(seen, &members)?;
+        Ok((bytes > self.limit).then_some((members, bytes)))
+    }
+
+    /// What `members` take together as the system accounts it, compressed memory included. Memory
+    /// they share counts once, but in full for each fork that wrote into it. Their resident memory
+    /// is no answer in its place: it counts shared memory once for each process.
+    fn taken(&self, seen: &Table, members: &BTreeSet<u32>) -> Result<u64, Unknown> {
+        if members.is_empty() {
+            return Ok(0);
+        }
+        if let Some(bytes) = (self.measure)(members) {
+            return Ok(bytes);
+        }
+        // Nothing is told of a command that ended meanwhile, and it takes nothing.
+        let started = |pid: &u32| Some((*pid, seen.get(pid)?.started.clone()));
+        let started = members.iter().filter_map(started).collect();
+        let ended = processes().is_some_and(|now| alive(&now, &started).is_empty());
+        if ended { Ok(0) } else { Err(Unknown::Memory) }
     }
 }
 
@@ -196,25 +253,15 @@ fn commands(table: &Table, provider: &BTreeSet<u32>) -> BTreeMap<u32, BTreeSet<u
     commands
 }
 
-/// `members` without what Lervo runs behind a session. Without a table nobody can tell, so none
-/// is left to end.
-fn without_background(mut members: BTreeSet<u32>) -> BTreeSet<u32> {
-    let Some(now) = table() else {
+/// `members` without what Lervo runs behind a session in `now`. Without a table nobody can tell,
+/// so none is left to end.
+fn without_background(mut members: BTreeSet<u32>, now: Option<&Table>) -> BTreeSet<u32> {
+    let Some(now) = now else {
         return BTreeSet::new();
     };
-    let spared = background(&now, &BTreeSet::new());
+    let spared = background(now, &BTreeSet::new());
     members.retain(|pid| !spared.contains(pid));
     members
-}
-
-fn sum(members: &BTreeSet<u32>, resident: &BTreeMap<u32, u64>) -> u64 {
-    members.iter().filter_map(|pid| resident.get(pid)).sum()
-}
-
-/// What `members` take together: what the system accounts to them, compressed memory included and
-/// shared memory once, or their resident memory where it does not say.
-fn taken(members: &BTreeSet<u32>, resident: &BTreeMap<u32, u64>) -> u64 {
-    footprint(members).unwrap_or_else(|| sum(members, resident))
 }
 
 /// The system's own measure of `members`. Asking the kernel directly would take unsafe code,
@@ -225,9 +272,6 @@ fn footprint(members: &BTreeSet<u32>) -> Option<u64> {
     use std::process::{Command, Stdio};
     use std::sync::mpsc;
 
-    if members.is_empty() {
-        return None;
-    }
     let named = |pid: &u32| ["-p".to_owned(), pid.to_string()];
     let mut measure = Command::new(FOOTPRINT)
         .args(["-f", "bytes", "--noCategories"])
@@ -252,9 +296,30 @@ fn footprint(members: &BTreeSet<u32>) -> Option<u64> {
     parse_footprint(&text.ok()?)
 }
 
-#[cfg(not(target_os = "macos"))]
+/// The kernel's own measure of `members`: the share of each in the memory it maps, what is in swap
+/// included. One that ended or belongs to another user has none.
+#[cfg(target_os = "linux")]
+fn footprint(members: &BTreeSet<u32>) -> Option<u64> {
+    let shares = members.iter().filter_map(|pid| {
+        let text = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok()?;
+        parse_share(&text)
+    });
+    shares.reduce(|sum, share| sum + share)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn footprint(_members: &BTreeSet<u32>) -> Option<u64> {
     None
+}
+
+/// The bytes a `smaps_rollup` tells as the share of its process.
+#[cfg(any(target_os = "linux", test))]
+fn parse_share(text: &str) -> Option<u64> {
+    let told = |name: &str| {
+        let rest = text.lines().find_map(|line| line.strip_prefix(name))?;
+        rest.split_whitespace().next()?.parse::<u64>().ok()
+    };
+    Some((told("Pss:")? + told("SwapPss:").unwrap_or(0)) * 1024)
 }
 
 /// The bytes `footprint -f bytes --noCategories` tells: its summary of several processes, which

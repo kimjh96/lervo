@@ -3,6 +3,7 @@
 // A failing setup step should stop the test at once, so this test module may unwrap.
 #![allow(clippy::unwrap_used)]
 
+use std::collections::BTreeSet;
 use std::process::{self, Child, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,12 +14,13 @@ use lervo_session_core::ports::{
 };
 use lervo_session_protocol::Identifier;
 use lervo_session_protocol::codec::MessageCodec;
+use lervo_session_stream::family::{MemoryLook, Unknown};
 use lervo_session_transport::handshake::HostIdentity;
 use lervo_session_transport::token::Token;
 use serde_json::{Map, Value};
 use tokio::sync::{mpsc, watch};
 
-use super::follow;
+use super::{follow, unseen};
 use crate::claims::Claims;
 use crate::diagnostics::Diagnostics;
 use crate::host::{Host, Kept};
@@ -192,4 +194,18 @@ async fn says_that_nothing_is_watched_where_the_memory_is_unknown() {
     follow(Arc::downgrade(&running.host), None).await;
     let entry = running.logged("session.command_memory_unwatched").await;
     assert_eq!(entry["cause"], "memory_unknown");
+}
+
+#[test]
+fn names_why_a_look_left_commands_unjudged() {
+    let mut look = MemoryLook {
+        near: true,
+        outgrown: Vec::new(),
+        unknown: BTreeSet::new(),
+    };
+    assert!(unseen(Some(&look)).is_empty());
+    look.unknown = BTreeSet::from([Unknown::Provider, Unknown::Memory]);
+    let causes = BTreeSet::from(["command_unmeasured", "provider_unknown"]);
+    assert_eq!(unseen(Some(&look)), causes);
+    assert_eq!(unseen(None), BTreeSet::from(["process_table_unreadable"]));
 }
