@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_01b36942829b1960c1d3ae12"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the host knowledge resident running while every checkout is held or none is registered, so a repaired checkout is picked up again"
