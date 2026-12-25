@@ -2,7 +2,12 @@
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { DocumentNormalizationAnswerRefusedError, sha256 } from "@lervo/repository-knowledge";
+import {
+  canonicalJson,
+  DocumentNormalizationAnswerRefusedError,
+  sha256,
+  stableId,
+} from "@lervo/repository-knowledge";
 import type { KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -158,6 +163,34 @@ async function obligation(
     },
     noProviderCall: () => expect(readFile(f.log)).rejects.toMatchObject({ code: "ENOENT" }),
   };
+}
+
+/** Records the baseline event that every assignment of the obligation is bound to. */
+async function openObligation({ context, state }: Awaited<ReturnType<typeof obligation>>) {
+  const { obligationId, baseline, snapshotHash } = state;
+  const requestedAt = new Date().toISOString();
+  context.storage.events.append({
+    eventId: stableId("evt", [obligationId, "baseline"], 32),
+    projectId: baseline.projectId,
+    runId: `run_${sha256(obligationId).slice(7, 39)}`,
+    sessionId: `ses_${sha256(obligationId).slice(7, 39)}`,
+    actor: { kind: "system" },
+    schemaVersion: 4,
+    policyVersion: baseline.policyHash,
+    type: "repository.knowledge.baseline.requested",
+    occurredAt: requestedAt,
+    payload: {
+      obligationId,
+      sourceSnapshotId: stableId("ksrc", snapshotHash),
+      sourceSnapshotHash: snapshotHash,
+      policyHash: baseline.policyHash,
+      debtDigest: sha256("debt"),
+      delegationHash: baseline.delegationHash,
+      debtCounts: { canonicalization: 0, normalization: 2, lifecycle: 0, historical: 0 },
+      inputArtifactHash: (await context.storage.artifacts.put(canonicalJson(state))).contentHash,
+      requestedAt,
+    },
+  });
 }
 
 const parkedAt = (path: string, contentHash: string) => ({
@@ -388,14 +421,20 @@ it("does not turn a cancelled run into a failed turn", async () => {
 });
 
 // ADR-0976: these ends write nothing but a stage receipt, so their check awaits.
-it.each(["a failed turn", "a refused answer"])(
+it.each([
+  [
+    "a failed turn",
+    () => coded("knowledge_compile_failed"),
+    { status: "turn_failed", failureCode: "knowledge_compile_failed" },
+  ],
+  ["a refused answer", refusedAnswer, { status: "answer_refused", path: FIRST }],
+])(
   "ends %s after an awaited source check, and not once a source changed",
-  async (what) => {
+  async (_what, failure, proof) => {
     const end = async (changed?: Error) => {
       const scene = await obligation(2);
-      const failure =
-        what === "a failed turn" ? coded("knowledge_compile_failed") : refusedAnswer(scene.state);
-      compilation.failure = failure;
+      await openObligation(scene);
+      compilation.failure = failure(scene.state);
       let checked = false;
       Object.assign(scene.context, {
         assertSourceExact: () => {
@@ -409,9 +448,11 @@ it.each(["a failed turn", "a refused answer"])(
       });
       const result = await scene.generate();
       expect(checked).toBe(true);
-      return result;
+      return { result, proof: await scene.proof(result) };
     };
-    expect(await end()).toMatchObject({ state: "current", nextStage: "assessment" });
+    const ended = await end();
+    expect(ended.result).toMatchObject({ state: "current", nextStage: "assessment" });
+    expect(ended.proof).toMatchObject(proof);
     const changed = coded("source_bytes_changed");
     await expect(end(changed)).rejects.toBe(changed);
   },
