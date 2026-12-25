@@ -44,6 +44,8 @@ const glassOf = (page) =>
         const filter = glass.backdropFilter || glass.webkitBackdropFilter;
         return {
           kind,
+          fill: `${own.backgroundColor} ${own.backgroundImage}`,
+          fillWanted: `${computed(surface, "background-color", "transparent")} none`,
           blur: Number.parseFloat(/blur\(([\d.]+)px\)/u.exec(filter)?.[1] ?? "0"),
           sides: [glass.top, glass.right, glass.bottom, glass.left].map(Number.parseFloat),
           cut: glass.clipPath,
@@ -90,7 +92,7 @@ const lengthenedByGlass = (page) =>
 
 /**
  * Asserts that `scene` shows, at rest, floating surfaces of exactly the `kinds` given, one name for
- * each surface, and that each blurs what lies behind it, takes it from the blur's reach past every
+ * each surface, and that each has no fill of its own, blurs what lies behind it, takes it from the blur's reach past every
  * side, is cut back to the surface's own shape, is capped, and stands on its depth's shadow. The
  * reach lengthens nothing that scrolls.
  */
@@ -103,6 +105,7 @@ export async function assertGlass(page, scene, kinds) {
   );
   for (const glass of surfaces) {
     const name = `${scene}: the ${glass.kind}`;
+    assert.equal(glass.fill, glass.fillWanted, `${name} has a fill of its own under its glass`);
     assert.equal(glass.blur, BLUR, `${name} blurs by ${glass.blur} px, not ${BLUR} px`);
     assert.ok(
       glass.sides.every((side) => side === -REACH),

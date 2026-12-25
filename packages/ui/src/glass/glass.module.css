@@ -9,8 +9,8 @@
    fell to 4.02:1 on a card (pli_e26182a6) and a menu's faint words to 4.43:1 (pli_55cead45).
 
    A cap over that layer holds what comes through it to one tone, darker or lighter by the mode, so
-   words stay readable over a bright image. Text behind the glass never reaches the cap and keeps
-   its shape. */
+   words stay readable over a bright image. Text of regular weight behind the glass keeps its shape
+   under the cap; lines of dense semibold text behind a card reach it and show as that one tone. */
 .card,
 .pill,
 .menu,
@@ -18,6 +18,9 @@
   isolation: isolate;
   border: 0;
   border-radius: var(--glass-corner);
+  /* The glass layer holds the fill. One here, such as the grey a browser gives a button, would lie
+     behind that layer and be all it lets through. */
+  background: none;
 }
 
 /* A surface that hangs over the window sets its own position, which wins over this one. */

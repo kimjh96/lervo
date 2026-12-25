@@ -1,6 +1,6 @@
 // The one material of a floating surface, read from its own stylesheet (ADE craft rules, 1; ADE design
 // system, "Elevation and material"). Each kind of surface is a box with its depth's shadow and no
-// glass of its own, a glass layer under what it holds that reaches past its edge, and a cap over that
+// glass or fill of its own, since a browser gives a button a grey one that hid all behind it, a glass layer under what it holds that reaches past its edge, and a cap over that
 // layer. On the surface's own box, WebKit stretches the row at the edge inward as it blurs, so text
 // the edge crossed smeared into the surface (pli_e26182a6, pli_55cead45); without the cap, a bright
 // image behind a surface took its words under 4.5:1 (pli_55cead45).
@@ -68,8 +68,10 @@ function kindViolations(sheet, kind, { shadow, fill }) {
   const lacks = [];
   if (held(surface, ["box-shadow"]) !== `var(--shadow-${shadow})`)
     lacks.push(`.${kind} floats without its depth's shadow, --shadow-${shadow}`);
-  if (declares(surface, "backdrop-filter", /^(?!none\b)/u) || declares(surface, FILL))
+  if (declares(surface, "backdrop-filter", /^(?!none\b)/u))
     lacks.push(`.${kind} draws glass on its own box, which smears what its edge crosses`);
+  if (held(surface, FILL) !== "none")
+    lacks.push(`.${kind} does not take its own fill away, which would lie behind its glass`);
   if (held(glass, FILL) !== `var(--color-surface-${fill})`)
     lacks.push(`.${kind}::before is not on --color-surface-${fill}`);
   if (!BLUR.test(held(glass, ["backdrop-filter"])))

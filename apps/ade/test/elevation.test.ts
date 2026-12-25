@@ -161,9 +161,15 @@ describe("the elevation check", () => {
     });
 
     it("draws no glass on a surface's own box, and each kind takes its depth's shadow", () => {
-      expect(changed("isolation: isolate;", "background: var(--color-surface-floating);")).toEqual(
-        each(" draws glass on its own box, which smears what its edge crosses"),
+      expect(
+        changed("isolation: isolate;", "backdrop-filter: blur(var(--glass-overlay-blur));"),
+      ).toEqual(each(" draws glass on its own box, which smears what its edge crosses"));
+      const filled = each(" does not take its own fill away, which would lie behind its glass");
+      expect(changed("background: none;", "background: var(--color-surface-floating);")).toEqual(
+        filled,
       );
+      // A button left alone keeps the grey its browser gives it.
+      expect(changed("background: none;", "")).toEqual(filled);
       expect(changed("var(--shadow-window)", "var(--shadow-menu)")).toEqual([
         `${GLASS}: .window floats without its depth's shadow, --shadow-window`,
       ]);
