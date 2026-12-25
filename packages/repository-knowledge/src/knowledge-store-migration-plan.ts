@@ -95,7 +95,12 @@ export interface KnowledgeStoreMigrationBlocker {
      * The checkout holds other bytes than the plan moves: uncommitted, or on a branch the base
      * lacks. The store would not have them, so they would stop applying (ADR-0935).
      */
-    | "knowledge_store_migration_checkout_differs";
+    | "knowledge_store_migration_checkout_differs"
+    /**
+     * An untracked record Lervo wrote, in a shallow clone: whether the base branch deleted it lies
+     * beyond the history the clone holds, and taking it could bring it back (ADR-0935, decision 9).
+     */
+    | "knowledge_store_migration_history_shallow";
   path: string;
 }
 

@@ -280,7 +280,7 @@ export async function collectKnowledgeStoreMigrationPlan(
         .filter((item) => item.kind === "citation" && item.entry.path.endsWith(".yaml"))
         .map(({ entry }) => ({ path: entry.path, bytes: blobs.get(entry.blob)! })),
   });
-  for (const { path, kind, bytes } of untracked) {
+  for (const { path, kind, bytes } of untracked.records) {
     const blob = sha256(bytes);
     blobs.set(blob, Buffer.from(bytes));
     byPath.set(path, { entry: { path, blob }, kind, from: { source: "checkout" }, revision: null });
@@ -326,7 +326,14 @@ export async function collectKnowledgeStoreMigrationPlan(
           : [],
     });
   }
-  blockers.push(...(await checkoutKnowledgeBlockers(input.repositoryRoot, baseRevision, items)));
+  blockers.push(
+    ...(await checkoutKnowledgeBlockers(
+      input.repositoryRoot,
+      baseRevision,
+      items,
+      untracked.historyUnknown,
+    )),
+  );
   const history = await planHistory(input, items, byPath);
   const inboundLinks = await planInboundLinks(input.repositoryRoot, baseRevision, items);
   const pendingCandidateIds = (await listDurableInstructionCandidates(input.evidenceRoot)).map(

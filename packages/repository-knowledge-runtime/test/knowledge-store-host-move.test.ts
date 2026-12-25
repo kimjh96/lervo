@@ -1,6 +1,6 @@
 // The host half of the knowledge store move (ADR-0935): a repository's rules and knowledge reach
 // the store without a forge, a remote, or one changed repository byte.
-import { readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { sha256 } from "@lervo/repository-knowledge";
@@ -282,6 +282,48 @@ const notLervosOwn: [string, (made: Fixture) => Promise<string>][] = [
     },
   ],
   [
+    "a leftover copy of a record another clone dropped before a pull merged it",
+    async ({ checkout, remote }) => {
+      const { path, text } = normalizationRecord();
+      const other = `${checkout}-other`;
+      git(checkout, "clone", "--quiet", remote, other);
+      await write(other, path, text);
+      git(other, "add", "-A");
+      git(other, "commit", "--quiet", "-m", "docs: record a normalization");
+      git(other, "rm", "--quiet", path);
+      git(other, "commit", "--quiet", "-m", "docs: drop the normalization");
+      git(other, "push", "--quiet", "origin", "main");
+      await rm(other, { recursive: true });
+      await write(checkout, "docs/local.md", "# Local work\n");
+      git(checkout, "add", "-A");
+      git(checkout, "commit", "--quiet", "-m", "docs: work here");
+      git(checkout, "pull", "--quiet", "--no-rebase", "--no-edit", "origin", "main");
+      git(checkout, "push", "--quiet", "origin", "main");
+      await write(checkout, path, text);
+      return path;
+    },
+  ],
+  [
+    "a leftover copy of a record only a merge commit deleted",
+    async ({ checkout }) => {
+      const { path, text } = normalizationRecord();
+      await write(checkout, path, text);
+      git(checkout, "add", "-A");
+      git(checkout, "commit", "--quiet", "-m", "docs: record a normalization");
+      git(checkout, "checkout", "--quiet", "-b", "side");
+      await write(checkout, "docs/side.md", "# Side\n");
+      git(checkout, "add", "-A");
+      git(checkout, "commit", "--quiet", "-m", "docs: work aside");
+      git(checkout, "checkout", "--quiet", "main");
+      git(checkout, "merge", "--quiet", "--no-ff", "--no-commit", "side");
+      git(checkout, "rm", "--quiet", "-f", path);
+      git(checkout, "commit", "--quiet", "-m", "Merge side");
+      git(checkout, "push", "--quiet", "origin", "main");
+      await write(checkout, path, text);
+      return path;
+    },
+  ],
+  [
     "a link where a record belongs",
     async ({ checkout }) => {
       const { path, text } = normalizationRecord();
@@ -320,6 +362,29 @@ it.each([...checkoutOnly, ...notLervosOwn])(
     expect(authority(made)).toBe("repository");
   },
 );
+
+it("holds Lervo's own record in a shallow clone, and moves it once the history is whole", async () => {
+  const made = await fixture();
+  const { checkout, remote } = made;
+  const { path, text } = normalizationRecord();
+  await write(checkout, "docs/later.md", "# Later\n");
+  git(checkout, "add", "-A");
+  git(checkout, "commit", "--quiet", "-m", "docs: a commit past the boundary");
+  git(checkout, "push", "--quiet", "origin", "main");
+  const shallow = `${checkout}-shallow`;
+  git(checkout, "clone", "--quiet", "--depth", "1", `file://${remote}`, shallow);
+  await rm(join(checkout, ".git"), { recursive: true });
+  await rename(join(shallow, ".git"), join(checkout, ".git"));
+  await rm(shallow, { recursive: true });
+  await write(checkout, path, text);
+  await expect(moveKnowledgeToHostStore(offline(made))).rejects.toMatchObject({
+    blockers: [{ code: "knowledge_store_migration_history_shallow", path }],
+  });
+  expect(authority(made)).toBe("repository");
+  git(checkout, "fetch", "--quiet", "--unshallow", "origin");
+  await moveKnowledgeToHostStore(offline(made));
+  expect(authority(made)).toBe("store");
+});
 
 it("never moves by itself what the owner restored or another host's store holds", async () => {
   const made = await fixture();

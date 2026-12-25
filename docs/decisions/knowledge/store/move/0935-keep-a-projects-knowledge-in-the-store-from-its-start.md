@@ -29,10 +29,10 @@ The command was also more than such a project needs. It moves the knowledge and 
 8. **The way back stays** while Lervo runs the move by itself. An automatic effect needs an undo, so step 5 of ADR-0708, which removes `lervo knowledge store restore`, waits for a decision that gives the move another one.
 9. **Lervo's own untracked records move from the folder** (amended 2026-12-25). Before the move, upkeep wrote normalization and lineage records into the checkout and left them for a commit. On 2026-12-25, 2 of the 8 repositories on the owner's Mac could not move for that reason alone: 36 records (2 and 34), and no owner rule. The plan now takes such a file from the checkout, with its bytes and no Git history, when all of this holds:
    - its kind has a proof of authorship in `packages/repository-knowledge/src/knowledge-record-authorship.ts`: the record is valid at its path, its ID is the one Lervo derives, and its bytes are the YAML form Lervo writes. Normalization and lineage records have one. Owner rules, learned skills, and every other kind have none;
-   - the base branch never deleted that path, so a leftover copy does not bring a dropped record back;
+   - the base branch never deleted that path, so a leftover copy does not bring a dropped record back. Lervo asks every commit, those a merge brought in and the merges themselves included. A shallow clone does not hold the whole history, so there the record holds the move as `knowledge_store_migration_history_shallow` until `git fetch --unshallow`;
    - its lineage agrees with the lineage the base branch holds. Untracked lineage moves together or not at all.
 
-   Everything else still holds the move, a tracked record with a local edit included. A value the ID does not cover, changed by hand without changing the YAML form, passes the proof. The store and the backup keep those exact bytes. Git's log does not list a deletion made only inside a merge commit, so a leftover of one passes too.
+   Everything else still holds the move, a tracked record with a local edit included. A value the ID does not cover, changed by hand without changing the YAML form, passes the proof. The store and the backup keep those exact bytes.
 
 ## Consequences
 
@@ -52,7 +52,7 @@ The command was also more than such a project needs. It moves the knowledge and 
 
 ## Verification
 
-- `packages/repository-knowledge-runtime/test/knowledge-store-host-move.test.ts`: the host half, its blockers and holds, and repositories without a remote, a commit, or a forge, and rules Git ignores.
+- `packages/repository-knowledge-runtime/test/knowledge-store-host-move.test.ts`: the host half, its blockers and holds, deletions a merge or a shallow clone hides, and repositories without a remote, a commit, or a forge, and rules Git ignores.
 - `packages/repository-knowledge/test/knowledge-record-authorship.test.ts`: which records Lervo can prove its own.
 - `apps/cli/test/knowledge-store-plan-format.test.ts`: the plan output counts the records taken from the checkout.
 - `packages/repository-knowledge-runtime/test/knowledge-store-migration-restore.test.ts`: a restore takes `store` out of a policy no cleanup wrote, and puts back a record no commit held.
