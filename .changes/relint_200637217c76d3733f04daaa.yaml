@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_200637217c76d3733f04daaa"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Check agents' memory against the owner rules beside the knowledge cycles, one call every 30 seconds, so the check keeps pace with what agents write"

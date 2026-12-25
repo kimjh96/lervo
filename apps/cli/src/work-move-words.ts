@@ -68,6 +68,44 @@ export interface KeptWords {
   readonly text: string;
 }
 
+/** Whose words an exchange holds. */
+const giverOf = ({ by }: WorkExchange): WorkAgent => ({
+  kind: "agent",
+  agentId: by.agentId,
+  workspaceId: by.workspaceId,
+});
+
+/** The exchanges of one kind kept after this revision, by anyone but `to`, oldest first. */
+function keptSince(
+  exchanges: readonly WorkExchange[],
+  revision: number,
+  to: WorkAgent,
+  kind: "reason" | "answer",
+): WorkExchange[] {
+  return exchanges.filter(
+    (exchange) =>
+      exchange[kind] === true && exchange.revision > revision && !sameParty(giverOf(exchange), to),
+  );
+}
+
+/** A reason with the cause of the change it was given for: a `problem` verdict, or a return. */
+export interface KeptReason extends KeptWords {
+  readonly cause: WorkCause | null;
+}
+
+/** The reasons kept after this revision, by anyone but `to`, oldest first, each with its cause. */
+export function keptReasonsSince(
+  exchanges: readonly WorkExchange[],
+  revision: number,
+  to: WorkAgent,
+): KeptReason[] {
+  return keptSince(exchanges, revision, to, "reason").map((exchange) => ({
+    by: giverOf(exchange),
+    text: exchange.text,
+    cause: exchange.cause,
+  }));
+}
+
 /**
  * The reasons, or the answers, the call to `to` carries: those kept since the record's last call
  * reached its session, by anyone but `to`, oldest first.
@@ -78,10 +116,8 @@ export function keptWordsFor(
   to: WorkAgent,
   kind: "reason" | "answer" = "reason",
 ): KeptWords[] {
-  return exchanges.flatMap((exchange) => {
-    const { revision, by, text } = exchange;
-    const from: WorkAgent = { kind: "agent", agentId: by.agentId, workspaceId: by.workspaceId };
-    const kept = exchange[kind] === true && revision > called && !sameParty(from, to);
-    return kept ? [{ by: from, text }] : [];
-  });
+  return keptSince(exchanges, called, to, kind).map((exchange) => ({
+    by: giverOf(exchange),
+    text: exchange.text,
+  }));
 }

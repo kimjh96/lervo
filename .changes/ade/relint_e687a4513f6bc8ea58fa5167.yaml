@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e687a4513f6bc8ea58fa5167"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Show in the conversation when Lervo ended a command for its memory, with what it held and the limit, and keep a reply whole when a Lervo line arrives while it streams"

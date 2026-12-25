@@ -4,6 +4,11 @@
 use std::collections::BTreeSet;
 #[cfg(any(target_os = "macos", test))]
 use std::time::Duration;
+#[cfg(target_os = "macos")]
+use std::time::Instant;
+
+#[cfg(target_os = "macos")]
+use super::super::told::told_until;
 
 /// The system's program that tells what processes take, compressed memory included.
 #[cfg(target_os = "macos")]
@@ -23,36 +28,10 @@ pub(super) fn footprint(members: &BTreeSet<u32>) -> Option<u64> {
     measure
         .args(["-f", "bytes", "--noCategories"])
         .args(members.iter().flat_map(named));
-    parse_footprint(&told_within(&mut measure, MEASURE_DEADLINE)?)
-}
-
-/// What `program` writes until it ends, or `None` when it takes longer than `deadline`. It is
-/// stopped then.
-#[cfg(any(target_os = "macos", test))]
-fn told_within(program: &mut std::process::Command, deadline: Duration) -> Option<String> {
-    use std::io::Read;
-    use std::process::Stdio;
-    use std::sync::mpsc;
-
-    let mut running = program
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let (told, text) = mpsc::channel();
-    if let Some(mut output) = running.stdout.take() {
-        std::thread::spawn(move || {
-            let mut text = String::new();
-            if output.read_to_string(&mut text).is_ok() {
-                let _ = told.send(text);
-            }
-        });
-    }
-    let text = text.recv_timeout(deadline);
-    let _ = running.kill();
-    let _ = running.wait();
-    text.ok()
+    parse_footprint(&told_until(
+        &mut measure,
+        Instant::now() + MEASURE_DEADLINE,
+    )?)
 }
 
 /// The kernel's own measure of `members`: the share of each in the memory it maps, what is in swap
