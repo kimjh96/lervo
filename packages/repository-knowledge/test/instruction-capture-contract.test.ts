@@ -534,6 +534,26 @@ describe("practice field isolation (ADR-0543)", () => {
     ).toThrow(TypeError);
   });
 
+  it("reads the rule covered words name, and nothing for a missing or malformed name (ADR-0938)", () => {
+    const covered = {
+      schemaVersion: 1,
+      captureClass: "durable_instruction",
+      durableInstruction: { ...rule, conflict: "covered" },
+      decision: null,
+      reasonIds: [],
+      practice: null,
+      planItems: [],
+      closedPlanItems: [],
+    };
+    const path = `docs/instructions/generated/rule_${"a".repeat(24)}.md`;
+    expect(parseInstructionCaptureAssessment({ ...covered, coveredBy: path }).coveredBy).toBe(path);
+    for (const coveredBy of [undefined, null, " ", 7, [path]])
+      expect(parseInstructionCaptureAssessment({ ...covered, coveredBy })).toMatchObject({
+        coveredBy: null,
+        durableInstruction: { conflict: "covered" },
+      });
+  });
+
   it("names the rule a candidate restates, which its instruction lists as replaced (ADR-0938)", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-restating-candidate-"));
     roots.push(root);
