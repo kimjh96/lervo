@@ -11,6 +11,7 @@ import {
   selectEvidenceCandidates,
   type EvidenceOmission,
   type InteractiveKnowledgeEvidence,
+  type QualityPassage,
   collectInteractiveKnowledgeSources,
   withRetrievalPreparationBudget,
   type RepositoryQualityInput,
@@ -34,11 +35,12 @@ import {
   knowledgeQueryResultLines,
   knowledgeQueryUnpreparedLine,
 } from "./knowledge-query-output.js";
+import { appliedRuleLines } from "./knowledge-query-applied-rules.js";
 import { knowledgeQueryRetrieval } from "./knowledge-query-retrieval.js";
 import { recordKnowledgeQueryTurnSelection } from "./knowledge-query-turn-selection.js";
 import { governingPreference, repositoryPathsNamedIn } from "./governing-preference.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
-import { ruleFolderRetired, storeOwnerRules } from "./store-owner-rules.js";
+import { storeOwnerRules } from "./store-owner-rules.js";
 
 /** Exit code of a query that ran but could not prepare its recommendations. */
 const RECOMMENDATIONS_NOT_PREPARED_EXIT = 3;
@@ -64,14 +66,6 @@ function queryAppliedInstructions(
     maximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
     targets: { artifactKinds: values.artifact ?? [], requestedActions: values.action ?? [] },
   });
-}
-
-/** Where to read the full rules: the store's reader once the rule folder is gone. */
-async function appliedRulesHint(repositoryRoot: string): Promise<string> {
-  const where = (await ruleFolderRetired(repositoryRoot))
-    ? "with `lervo knowledge rules show <rule-id>`"
-    : "in docs/instructions/generated/";
-  return `Inspect applicable full rules ${where}; use --path for known targets. Keep conditions and exceptions intact.`;
 }
 
 /** The context-quality preparation bound to the recommendations the query found. */
@@ -121,6 +115,7 @@ function recommendationLines(
   retrieval: Awaited<ReturnType<typeof knowledgeQueryRetrieval>>,
   knowledgeBuild: "built" | "not_built",
   evidence: InteractiveKnowledgeEvidence,
+  passages: readonly QualityPassage[],
   omittedPassages: readonly EvidenceOmission[],
   omittedWords: readonly string[],
 ): string[] {
@@ -129,6 +124,7 @@ function recommendationLines(
         retrieval.result,
         knowledgeBuild,
         evidence,
+        passages,
         omittedPassages,
         omittedWords,
       )
@@ -285,14 +281,10 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
               retrieval,
               knowledgeBuild,
               evidence,
+              quality?.passages ?? [],
               omittedPassages ?? [],
               projection.omittedWords,
             ),
-            `Applied owner instructions: ${instructions.report.status}; ${instructions.report.preparedCount} complete clauses prepared; ${instructions.report.omittedCount ?? "unknown"} omitted; provider delivery unobserved.`,
-            ...(instructions.report.status === "complete"
-              ? []
-              : [await appliedRulesHint(repositoryRoot)]),
-            ...(instructions.context ? [instructions.context] : []),
             ...(quality === null
               ? []
               : [
@@ -307,10 +299,11 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
                     "Artifact verification: not run; the recommendations it is verified against were not prepared.",
                   ]
                 : []),
-            ...(quality?.passages ?? []).map(
-              (passage) =>
-                `Exact evidence (${passage.path}; ${passage.contentHash}):\n${passage.content}`,
-            ),
+            ...(await appliedRuleLines({
+              repositoryRoot,
+              instructions,
+              inOpenTurn: turn !== null,
+            })),
             "",
           ].join("\n"),
     );

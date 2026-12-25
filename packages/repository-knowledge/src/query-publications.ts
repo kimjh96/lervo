@@ -9,6 +9,11 @@ import type { StoredConcept, StoredValue } from "./store-reader.js";
  */
 const UNSEARCHABLE_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 
+/** Text as a search corpus takes it: each unsearchable character as a space. */
+export function searchableText(text: string): string {
+  return text.replace(UNSEARCHABLE_CHARACTERS, " ");
+}
+
 /** A publication's text as a query reads it. */
 export interface PublicationText {
   /** The decoded text with each unsearchable character as a space. */
@@ -53,9 +58,7 @@ export async function readKnowledgeQueryPublications(
         return {
           file,
           concept,
-          content: new TextDecoder("utf-8", { fatal: true })
-            .decode(bytes)
-            .replace(UNSEARCHABLE_CHARACTERS, " "),
+          content: searchableText(new TextDecoder("utf-8", { fatal: true }).decode(bytes)),
           contentHash: sha256(bytes),
           byteCount: bytes.byteLength,
         };

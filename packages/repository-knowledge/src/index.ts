@@ -411,6 +411,7 @@ export {
   type StructuralConceptNearBound,
 } from "./concept-registry-read.js";
 export * from "./knowledge-store-items.js";
+export { searchableText } from "./query-publications.js";
 export * from "./knowledge-use-measurement.js";
 export * from "./knowledge-store-ledger.js";
 export * from "./knowledge-store-fold.js";

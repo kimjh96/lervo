@@ -74,14 +74,17 @@ it("accounts for every recommended document: its exact text, or the reason it ha
     bytes: expect.any(Number),
     maximumBytes: MAX_CONTEXT_SOURCE_BYTES,
   });
-  expect(omitted.map(({ reason }) => reason)).toContain("evidence_rank_limit");
+  // Every other document fits, however far down it ranks.
+  expect(new Set(answer.passages.map(({ path }) => path)).size).toBe(6);
 });
 
-it("names the documents left without exact text before the owner rules", async () => {
+it("shows the documents' passages, then names those left without, before the owner rules", async () => {
   const { query } = await fixture();
   const output = await query();
   const beforeRules = output.slice(0, output.indexOf("Applied owner instructions:"));
+  const passage = beforeRules.indexOf("| One zebrafish note number 0.");
+  expect(passage).toBeGreaterThan(0);
+  expect(beforeRules.indexOf("evidence_over_budget: ")).toBeGreaterThan(passage);
   expect(beforeRules).toMatch(/^evidence_over_budget: .*docs\/long-section\.md/mu);
   expect(beforeRules).toMatch(/^evidence_source_too_large: .*docs\/large-file\.md/mu);
-  expect(beforeRules).toMatch(/^evidence_rank_limit: /mu);
 });
