@@ -69,7 +69,7 @@ const contrast = (one: Rgba, other: Rgba) => {
 
 interface Tokens {
   color: Record<string, unknown>;
-  opacity: { tint: { pressed: { $value: number } } };
+  opacity: { tint: Record<"hover" | "pressed", { $value: number }> };
 }
 const tokens = JSON.parse(await readFile(join(PACKAGE_ROOT, TOKEN_FILE), "utf8")) as Tokens;
 
@@ -106,5 +106,21 @@ describe("the cap of floating glass", () => {
       "chosen",
     ).toBeGreaterThanOrEqual(TEXT);
     expect(contrast(primary, over(pressed, cap)), "held down").toBeGreaterThanOrEqual(TEXT);
+  });
+
+  // The floating button's cap takes a step of the primary color under the pointer and one more while
+  // it is held down, so its words take the primary color then (`FloatingButton`).
+  it.each(["light", "dark"] as const)("keeps the floating button's words readable, %s", (mode) => {
+    const primary = color(["text", "primary"], mode);
+    const { hover, pressed } = tokens.opacity.tint;
+    const pointed = mix(primary, hover.$value, color(["surface", "floatingCap"], mode));
+    const held = mix(primary, pressed.$value, pointed);
+    expect(
+      contrast(color(["text", "secondary"], mode), pointed),
+      "under the pointer",
+    ).toBeGreaterThanOrEqual(TEXT);
+    expect(contrast(color(["text", "primary"], mode), held), "held down").toBeGreaterThanOrEqual(
+      TEXT,
+    );
   });
 });
