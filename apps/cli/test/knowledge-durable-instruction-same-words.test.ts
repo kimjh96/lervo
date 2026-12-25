@@ -8,10 +8,7 @@ import {
   recordOwnerTurn,
   type KnowledgeRuleScopeAsk,
 } from "@lervo/repository-knowledge-runtime";
-import {
-  listDurableInstructionCandidates,
-  MAXIMUM_SAME_WORDS_RULES,
-} from "@lervo/repository-knowledge";
+import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
 import { describe, expect, it, vi } from "vitest";
 
 import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
@@ -182,25 +179,6 @@ describe("which stored rules intake compares (ADR-0977)", () => {
 
     expect(result).toMatchObject({ status: "stored", ruleId: waiting.ruleId, candidate: null });
     expect(await listDurableInstructionCandidates(root)).toHaveLength(1);
-  });
-
-  it("judges the rules one request cannot show in the next one", async () => {
-    const root = await storeRepository();
-    await storedRule(root, WORDS, FIRST, YESTERDAY);
-    const none = model({ [SAME_WORDS]: statedBy("none of them") });
-    for (let step = 1; step <= MAXIMUM_SAME_WORDS_RULES; step += 1)
-      await again(root, none.ask, instruction(`Step ${step}`, `Follow step ${step}.`));
-    const shown: string[][] = [];
-    const { ask } = model({
-      [SAME_WORDS]: (request) => {
-        shown.push(request.storedRules!.map(({ title }) => title));
-        return statedBy(shown.length === 1 ? "none of them" : shown.at(-1)![0]!)(request);
-      },
-    });
-
-    expect((await again(root, ask)).result).toMatchObject({ status: "current" });
-    expect(shown.map((titles) => titles.length)).toEqual([MAXIMUM_SAME_WORDS_RULES, 1]);
-    expect(new Set(shown.flat()).size).toBe(MAXIMUM_SAME_WORDS_RULES + 1);
   });
 
   it("leaves out a waiting correction, which can still settle without a rule", async () => {

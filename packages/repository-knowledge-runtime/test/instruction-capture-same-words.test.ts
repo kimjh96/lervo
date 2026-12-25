@@ -5,7 +5,11 @@ import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { generatedRulePath, listDurableInstructionCandidates } from "@lervo/repository-knowledge";
+import {
+  generatedRulePath,
+  listDurableInstructionCandidates,
+  MAXIMUM_SAME_WORDS_RULES,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { applyDurableInstructionCandidate } from "../src/durable-instruction-apply.js";
@@ -82,7 +86,7 @@ async function scene() {
     sameWords: (plan: unknown) =>
       writeFile(resolve(directory, "same-words-plan.json"), JSON.stringify(plan)),
     /** Reads a rule from one part of the message `messageId`. */
-    async reads(rule: PlannedRule, messageId = MESSAGE) {
+    async reads(rule: PlannedRule, messageId = MESSAGE, now = new Date()) {
       const ownerTurn = `${rule.statement} (${messageId})`;
       answers[digest(ownerTurn)] = {
         crossCheck: "agree",
@@ -117,9 +121,9 @@ async function scene() {
         precedingAgentTurn: null,
         conversation: null,
         messageId,
-        now: new Date(),
+        now,
       });
-      return cycle();
+      return cycle(now);
     },
     async checks() {
       const log = await readFile(resolve(directory, "instruction-capture-calls.jsonl"), "utf8");
@@ -243,6 +247,29 @@ describe("a rule another rule from the same message already states (ADR-0977)", 
     expect(await f.checks()).toHaveLength(1);
     expect((await spent()) - unchecked).toBe(unchecked + CHECK_TOKENS);
   });
+
+  it("is judged against the rules one request cannot show in the next one", async () => {
+    const f = await scene();
+    // The background reads a bounded number of messages an hour, so the readings spread over some.
+    const start = Date.now();
+    const hourOf = (step: number) => new Date(start + Math.floor(step / 8) * 60 * 60 * 1_000);
+    for (let step = 0; step <= MAXIMUM_SAME_WORDS_RULES; step += 1) {
+      const rule = { title: `Step ${step}`, statement: `Follow step ${step}.` };
+      await f.reads(rule, MESSAGE, hourOf(step));
+    }
+    const waiting = await f.waiting();
+    expect(waiting).toHaveLength(MAXIMUM_SAME_WORDS_RULES + 1);
+    const last = waiting.sort((a, b) => a.ruleId.localeCompare(b.ruleId)).at(-1)!;
+    await f.sameWords({ [AGAIN.title]: { nearest: last.instruction.title } });
+
+    const now = hourOf(MAXIMUM_SAME_WORDS_RULES);
+    expect(await f.reads(AGAIN, MESSAGE, now)).toMatchObject({ coveredCount: 1 });
+    expect((await f.checks()).slice(-2).map(({ storedRuleCount }) => storedRuleCount)).toEqual([
+      MAXIMUM_SAME_WORDS_RULES,
+      1,
+    ]);
+    // One reading for each stored rule, so a slow host needs more than the usual limit.
+  }, 90_000);
 
   it("is never compared with a rule of another message", async () => {
     const f = await scene();
