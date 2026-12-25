@@ -32,6 +32,7 @@ import {
   extraPath,
   fixture,
   git,
+  normalizationRecord,
   removeKnowledgeStoreMigrationFixtures,
   ruleId,
   rulePath,
@@ -165,6 +166,24 @@ describe("a knowledge store migration from the checkout's own main (pli_b0304b57
     );
     expect(forge.pulls).toEqual([]);
     expect(git(remote, "rev-parse", "main").trim()).toBe(pushedBefore);
+  });
+
+  it("names only what it put back when a record no commit held never left the folder", async () => {
+    const setup = await fixture();
+    const { checkout, context } = setup;
+    await unpushedRule(setup);
+    const record = normalizationRecord();
+    await write(checkout, record.path, record.text);
+    const { planId, cleanupCommit } = await applyKnowledgeStoreMigration(context);
+    expect(cleanupCommit).toBe(head(checkout));
+    const restored = await restoreKnowledgeStoreMigration(context, { planId });
+    expect(restored).toMatchObject({
+      state: "restored",
+      restoredFiles: expect.arrayContaining([rulePath, extraPath]),
+      keptFiles: [],
+    });
+    expect((restored as { restoredFiles: string[] }).restoredFiles).not.toContain(record.path);
+    expect(await readFile(join(checkout, record.path), "utf8")).toBe(record.text);
   });
 
   // pli_38f9113d: kimjh96.github.io held no knowledge file, so its plan had nothing to back up.
