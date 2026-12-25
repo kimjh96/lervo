@@ -2,15 +2,18 @@
 //! (ADR-0956), and tells the core, whose next words to the agent say why. The other commands, the
 //! provider, and its turn go on. While no session works, nothing is looked at.
 
+mod judging;
+
 use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use lervo_session_core::ports::{CommandOutgrew, ConversationMode, Core};
 use lervo_session_protocol::Identifier;
-use lervo_session_stream::family::{MemoryLook, MemoryWatch, Outgrown, Unknown};
+use lervo_session_stream::family::{Judgement, Large, MemoryLook, MemoryWatch, Outgrown};
 use tokio::task::JoinSet;
 
+use self::judging::Judging;
 use crate::diagnostics::{Diagnostics, Field};
 use crate::host::Host;
 use crate::session::SessionHandle;
@@ -41,8 +44,12 @@ struct Working {
 }
 
 /// Watches the commands of every working session until the host ends. `memory` is this
-/// computer's, or `None` where the system does not say; then no command is watched.
-pub(crate) async fn follow<C: Core>(host: Weak<Host<C>>, memory: Option<u64>) {
+/// computer's, or `None` where the system does not say; then no command is watched. `judge` measures
+/// one command and may take long. Neither the looks nor another command wait for it.
+pub(crate) async fn follow<C: Core, J>(host: Weak<Host<C>>, memory: Option<u64>, judge: J)
+where
+    J: Fn(Large) -> Judgement + Clone + Send + 'static,
+{
     let Some(diagnostics) = host.upgrade().map(|host| host.diagnostics.clone()) else {
         return;
     };
@@ -51,6 +58,7 @@ pub(crate) async fn follow<C: Core>(host: Weak<Host<C>>, memory: Option<u64>) {
         return;
     };
     let mut watch = MemoryWatch::new(limit);
+    let mut judging = Judging::default();
     let mut said = BTreeSet::new();
     loop {
         let Some(working) = working(&host).await else {
@@ -70,26 +78,55 @@ pub(crate) async fn follow<C: Core>(host: Weak<Host<C>>, memory: Option<u64>) {
             return;
         };
         watch = back;
-        let causes = unseen(look.as_ref());
-        // Each is said once, not at every look, until a look is without it.
-        for cause in causes.difference(&said) {
-            unwatched(&diagnostics, cause);
-        }
-        said = causes;
         let near = look.as_ref().is_some_and(|look| look.near);
-        let mut ending = JoinSet::new();
-        for outgrown in look.into_iter().flat_map(|look| look.outgrown) {
+        let causes = unseen(look.as_ref());
+        for large in judging.unjudged(look.map(|look| look.large).unwrap_or_default()) {
             let session = working
                 .providers
                 .iter()
-                .find(|(_, provider)| *provider == outgrown.provider);
+                .find(|(_, provider)| *provider == large.provider);
             if let Some((session, _)) = session {
-                ending.spawn(end(host.clone(), session.clone(), outgrown, limit));
+                let (host, session, judge) = (host.clone(), session.clone(), judge.clone());
+                judging.begin(large.command, settle(host, session, large, limit, judge));
             }
         }
-        // Waited for, so the next look does not find a command that is ending.
-        while ending.join_next().await.is_some() {}
-        tokio::time::sleep(if near { NEAR_PACE } else { working.pace }).await;
+        let rest = tokio::time::sleep(if near { NEAR_PACE } else { working.pace });
+        tokio::pin!(rest);
+        loop {
+            let mut causes = causes.clone();
+            causes.extend(judging.unmeasured().then_some("command_unmeasured"));
+            // Each is said once, not at every look, until it is over.
+            for cause in causes.difference(&said) {
+                unwatched(&diagnostics, cause);
+            }
+            said = causes;
+            tokio::select! {
+                () = &mut rest => break,
+                () = judging.one_settled() => {}
+            }
+        }
+    }
+}
+
+/// Judges `large`, a command of `session`, and ends it at once when it outgrew `limit`. Returns
+/// whether somebody could tell what it takes.
+async fn settle<C: Core, J>(
+    host: Weak<Host<C>>,
+    session: Identifier,
+    large: Large,
+    limit: u64,
+    judge: J,
+) -> bool
+where
+    J: Fn(Large) -> Judgement + Send + 'static,
+{
+    match tokio::task::spawn_blocking(move || judge(large)).await {
+        Ok(Judgement::Outgrown(outgrown)) => {
+            end(host, session, outgrown, limit).await;
+            true
+        }
+        Ok(Judgement::Within) => true,
+        Ok(Judgement::Unmeasured) | Err(_) => false,
     }
 }
 
@@ -170,14 +207,11 @@ async fn end<C: Core>(host: Weak<Host<C>>, session: Identifier, outgrown: Outgro
 
 /// Why a look left commands unjudged, as codes.
 fn unseen(look: Option<&MemoryLook>) -> BTreeSet<&'static str> {
-    let Some(look) = look else {
-        return BTreeSet::from(["process_table_unreadable"]);
+    let cause = match look {
+        None => Some("process_table_unreadable"),
+        Some(look) => look.unsure.then_some("provider_unknown"),
     };
-    let cause = |unknown: &Unknown| match unknown {
-        Unknown::Provider => "provider_unknown",
-        Unknown::Memory => "command_unmeasured",
-    };
-    look.unknown.iter().map(cause).collect()
+    cause.into_iter().collect()
 }
 
 fn unwatched(diagnostics: &Diagnostics, cause: &'static str) {
