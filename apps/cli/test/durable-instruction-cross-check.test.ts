@@ -4,20 +4,26 @@ import { DEFAULT_MODEL_SELECTION } from "@lervo/execution-contract";
 
 const opened = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 const requested = vi.hoisted(() => [] as unknown[]);
+const REQUEST = vi.hoisted(() => ({ kind: "the request" }));
+const ANSWER = vi.hoisted(() => ({ kind: "the answer" }));
+const read = vi.hoisted(() => [] as unknown[][]);
 vi.mock("@lervo/repository-knowledge-compiler", async (load) => ({
   ...(await load<typeof import("@lervo/repository-knowledge-compiler")>()),
   createNoCapabilityProviderJsonRunner: async (options: Record<string, unknown>) => {
     opened.push(options);
-    return { resolve: async () => ({}) };
+    return { resolve: async () => ANSWER };
   },
 }));
 vi.mock("@lervo/repository-knowledge", async (load) => ({
   ...(await load<typeof import("@lervo/repository-knowledge")>()),
   durableInstructionCrossCheckRequest: (input: unknown) => {
     requested.push(input);
-    return {};
+    return REQUEST;
   },
-  parseDurableInstructionCrossCheckResponse: () => ({ verdict: "agree" }),
+  parseDurableInstructionCrossCheckResponse: (...given: unknown[]) => {
+    read.push(given);
+    return { verdict: "agree" };
+  },
 }));
 
 const { crossCheckDurableInstruction } = await import("../src/durable-instruction-cross-check.js");
@@ -62,4 +68,15 @@ it("asks the check with everything it was given about the owner's words (ADR-095
     ...(about as never as Omit<Parameters<typeof crossCheckDurableInstruction>[0], "provider">),
   });
   expect(requested.at(-1)).toEqual(about);
+});
+
+it("reads the answer against the request it answers (ADR-0959)", async () => {
+  read.length = 0;
+  await crossCheckDurableInstruction({
+    provider: "claude",
+    ownerText: "Use Korean for owner-facing responses.",
+    instruction: {} as never,
+    readSelection: async () => ({ ...DEFAULT_MODEL_SELECTION, revision: 1 }),
+  });
+  expect(read).toEqual([[ANSWER, REQUEST]]);
 });

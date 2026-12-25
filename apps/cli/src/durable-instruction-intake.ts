@@ -15,6 +15,8 @@ import {
   recordCorrectedRuleSource,
   recordRuleSource,
   restatedWordsOf,
+  ruleSourceCheck,
+  type RuleSourceCheck,
 } from "@lervo/repository-knowledge-runtime";
 
 import { applyDurableInstructionCandidate } from "./durable-instruction-apply.js";
@@ -115,6 +117,7 @@ export async function intakeDurableInstruction(
           exceptions: instruction.exceptions,
           turns: input.owner.turns,
           quotes: input.owner.quotes,
+          check: ruleSourceCheck("stated_again", fidelity.verdict, input.now),
           now: input.now,
         });
       await clearHeldOwnerRule(input.repositoryRoot, proposed);
@@ -179,7 +182,12 @@ export async function intakeDurableInstruction(
             }),
       }),
     });
-    await recordIntakeSource(input, candidate.ruleId, instruction);
+    await recordIntakeSource(
+      input,
+      candidate.ruleId,
+      instruction,
+      ruleSourceCheck("registered", fidelity.verdict, input.now),
+    );
     // Only now is the rule kept elsewhere; a held item cleared before it could be lost with it.
     await clearHeldOwnerRule(input.repositoryRoot, proposed);
   } finally {
@@ -204,6 +212,7 @@ async function recordIntakeSource(
   input: DurableInstructionIntakeInput,
   ruleId: string,
   instruction: GroundedDurableInstruction,
+  check: RuleSourceCheck,
 ): Promise<void> {
   const rule = {
     ruleId,
@@ -214,6 +223,7 @@ async function recordIntakeSource(
       heading,
       contentHash,
     })),
+    check,
     now: input.now,
   };
   const { corrects, turns, quotes } = input.owner;

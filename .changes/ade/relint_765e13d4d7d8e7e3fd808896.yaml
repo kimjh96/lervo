@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_765e13d4d7d8e7e3fd808896"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "When the output that held a turn's end is lost, the app tells the core that nobody read the end, so the agent gets its next work instead of waiting for its session to end."

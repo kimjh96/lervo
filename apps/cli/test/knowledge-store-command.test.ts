@@ -48,6 +48,14 @@ import {
   storeCommandIo,
   storeCommandRepository,
 } from "./knowledge-store-command-fixture.js";
+import { ruleSourceCheck, type RuleCheckOccasion } from "@lervo/repository-knowledge-runtime";
+
+const agreed = (occasion: RuleCheckOccasion) =>
+  ruleSourceCheck(
+    occasion,
+    { verdict: "agree", reasonIds: [] },
+    new Date("2026-12-01T00:00:00.000Z"),
+  );
 
 const execute = promisify(execFile);
 const roots: string[] = [];
@@ -120,6 +128,7 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
         },
       ],
       quotes: [words],
+      check: agreed("registered"),
       now: new Date("2026-12-02T10:00:00.000Z"),
     });
     expect(await readRuleSource(root, ruleId)).toMatchObject({ ownerWords: [words] });
@@ -166,6 +175,7 @@ describe("lervo knowledge rules, skills, and ack (ADR-0687)", () => {
         },
       ],
       quotes: [],
+      check: agreed("registered"),
       now: new Date("2026-12-02T10:00:00.000Z"),
     });
     const audited = io(root);

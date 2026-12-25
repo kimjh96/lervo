@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9d62939d9ac18aac20056512"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "End a command that takes more than half of the computer's memory, and leave the turn and its other commands running"

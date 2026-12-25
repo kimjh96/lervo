@@ -463,6 +463,11 @@ export {
   type CorrectedRule,
   type RuleCorrectionRefusal,
 } from "./instruction-capture-correction.js";
+export {
+  ruleSourceCheck,
+  type RuleCheckOccasion,
+  type RuleSourceCheck,
+} from "./instruction-capture-rule-check.js";
 export { keepRestatedOwnerWords, restatedOwnerWords } from "./instruction-capture-rule-restated.js";
 export {
   citingRuleSources,
