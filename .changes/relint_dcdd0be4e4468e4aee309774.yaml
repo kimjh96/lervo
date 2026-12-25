@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_dcdd0be4e4468e4aee309774"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Judge each line of a session once when a turn's Stop was never observed, and refuse a --learned-path that nothing is at."
