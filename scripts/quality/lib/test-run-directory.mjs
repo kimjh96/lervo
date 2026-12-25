@@ -1,6 +1,7 @@
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { setTimeout } from "node:timers/promises";
 
 /**
  * ADR-0602: macOS gives each user a temporary directory too deep for a Unix socket path, so test
@@ -16,8 +17,9 @@ export function testTemporaryDirectory() {
 
 const PREFIX = "lervo-test-run-";
 const RUN = new RegExp(`^${PREFIX}(\\d+)-`, "u");
-// Node retries while a worker's last write lands in a folder that is being removed.
-const REMOVAL = { recursive: true, force: true, maxRetries: 5, retryDelay: 100 };
+// A worker's last write can land in a folder that is being removed, so a removal is tried again.
+const REMOVAL_TRIES = 5;
+const REMOVAL_PAUSE_MS = 100;
 
 /** Whether `pid` still runs; a process this user may not signal does. */
 function runs(pid) {
@@ -30,6 +32,25 @@ function runs(pid) {
 }
 
 /**
+ * Removes a run's folder, or names it when it cannot: a folder that stays is no test's failure.
+ * The tries are counted here because Node's `maxRetries` counts them again at every folder level,
+ * and one file that may not be removed then holds a run for minutes.
+ */
+async function removeRun(directory) {
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return await rm(directory, { recursive: true, force: true });
+    } catch (error) {
+      if (tries === REMOVAL_TRIES) {
+        console.warn(`A test run's folder stays: ${directory} (${error?.code ?? "unknown"})`);
+        return;
+      }
+      await setTimeout(REMOVAL_PAUSE_MS);
+    }
+  }
+}
+
+/**
  * Removes the folders of runs whose process is gone. A killed run removes nothing itself, so the
  * next run does; a folder whose process number another program took stays until that one ends.
  */
@@ -37,11 +58,7 @@ async function removeEndedRuns(parent) {
   for (const entry of await readdir(parent, { withFileTypes: true })) {
     const pid = Number(RUN.exec(entry.name)?.[1]);
     if (!entry.isDirectory() || !Number.isSafeInteger(pid) || pid < 1 || runs(pid)) continue;
-    try {
-      await rm(resolve(parent, entry.name), REMOVAL);
-    } catch (error) {
-      console.warn(`An ended test run's folder stays: ${entry.name} (${error?.code ?? "unknown"})`);
-    }
+    await removeRun(resolve(parent, entry.name));
   }
 }
 
@@ -54,5 +71,5 @@ export default async function setup({ provide }) {
   await removeEndedRuns(parent);
   const directory = await mkdtemp(resolve(parent, `${PREFIX}${process.pid}-`));
   provide("lervoTestRunDirectory", directory);
-  return () => rm(directory, REMOVAL);
+  return () => removeRun(directory);
 }
