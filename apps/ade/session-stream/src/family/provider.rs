@@ -5,16 +5,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(target_os = "macos")]
-use std::path::PathBuf;
-#[cfg(any(target_os = "macos", all(unix, test)))]
-use std::{
-    io::Read,
-    process::{Command, Stdio},
-    sync::mpsc,
-    time::Instant,
-};
+use std::{path::PathBuf, process::Command, time::Instant};
 
 use super::table::{Process, Table};
+#[cfg(target_os = "macos")]
+use super::told::told_until;
 
 /// The system's program that tells what a process has open.
 #[cfg(target_os = "macos")]
@@ -154,30 +149,6 @@ impl Inputs {
             processes.iter().filter_map(input).collect()
         }
     }
-}
-
-/// What `program` writes until it closes its output, or `None` when it has not by `until`: a part
-/// may end inside a line. It is stopped then, and nothing waits for it to be gone.
-#[cfg(any(target_os = "macos", all(unix, test)))]
-fn told_until(program: &mut Command, until: Instant) -> Option<String> {
-    let mut running = program
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let mut output = running.stdout.take()?;
-    let (told, bytes) = mpsc::channel();
-    std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        if output.read_to_end(&mut bytes).is_ok() {
-            let _ = told.send(bytes);
-        }
-    });
-    let bytes = bytes.recv_timeout(until.saturating_duration_since(Instant::now()));
-    let _ = running.kill();
-    std::thread::spawn(move || running.wait());
-    Some(String::from_utf8_lossy(&bytes.ok()?).into_owned())
 }
 
 /// The fields of `lsof -F ptdn`: a line `p<pid>`, then the type, the device, and the name of its
