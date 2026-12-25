@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_f252bbb2f3417b11a8031bc9"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The start screen loads less: the steps only the project window and the agents' sheets take load with those windows."

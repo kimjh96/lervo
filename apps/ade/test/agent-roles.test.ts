@@ -3,13 +3,12 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   changeFailureCode,
-  closeAgentSheet,
   hireWithRole,
   moveAgentRole,
-  openHireSheet,
   ownRole,
   removeRole,
 } from "../src/features/agents/model/roles";
+import { closeAgentSheet, openHireSheet } from "../src/features/agents/model/sheets";
 import { useAgentStore } from "../src/features/agents/model/store";
 import { type ApplicationCommands, ImageFailure, RequestFailure } from "../src/ports";
 
