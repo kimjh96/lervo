@@ -378,6 +378,7 @@ describe("attention authority at consequential effects", () => {
         brokenAgain: 1,
         notKnown: 1,
         undelivered: 4,
+        ruleEnded: 0,
         foundOnlyByLineCheck: 5,
       },
     },

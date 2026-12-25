@@ -98,6 +98,15 @@ describe("ruleSendBackCounts at the next tool call", () => {
     expect(rows[0]!.foundAt.at(-1)).toBe(at("09:30"));
   });
 
+  it("counts a break whose rule ended before its delivery apart from the waiting ones", () => {
+    const { rows } = ruleSendBackCounts(
+      read([item({ endedAt: at("09:05") }), item({})]),
+      [entry()],
+      { from, to },
+    );
+    expect(rowOf(rows)!.nextCall).toMatchObject({ sentBack: 0, undelivered: 1, ruleEnded: 1 });
+  });
+
   it("names the agent by the turn, then by the one agent of the transcript, else as unknown", () => {
     const entries = [
       entry({ violations: [] }),

@@ -199,15 +199,24 @@ describe("the Stop hold contract (ADR-0770)", () => {
       ["rule_language", { text: "Owner rule rule_language:\n# The conversation is Korean." }],
       ["rule_other", { text: "Owner rule rule_other:\n# No TODO marker." }],
     ]);
+    const standing = () => "in_force" as const;
     const kinds = {
       owner: [rule("rule_other")],
       promise: [rule(TURN_PROMISE_REQUIREMENT_ID)],
       both: [rule("rule_other"), rule(TURN_PROMISE_REQUIREMENT_ID)],
     };
     for (const [kind, violations] of Object.entries(kinds)) {
-      const own = turnJudgmentHoldText([{ earlierTurnEndedAt: null, violations, ruleText }]);
+      const own = turnJudgmentHoldText([
+        { earlierTurnEndedAt: null, violations, ruleText, standing },
+      ]);
       const earlier = turnJudgmentHoldText([
-        { earlierTurnEndedAt: "2026-12-08T00:00:00.000Z", afterHold: true, violations, ruleText },
+        {
+          earlierTurnEndedAt: "2026-12-08T00:00:00.000Z",
+          afterHold: true,
+          violations,
+          ruleText,
+          standing,
+        },
       ]);
       for (const text of [own, earlier]) {
         expect(text, kind).not.toBeNull();
@@ -217,7 +226,7 @@ describe("the Stop hold contract (ADR-0770)", () => {
       }
     }
     expect(
-      turnJudgmentHoldText([{ earlierTurnEndedAt: null, violations: [], ruleText }]),
+      turnJudgmentHoldText([{ earlierTurnEndedAt: null, violations: [], ruleText, standing }]),
     ).toBeNull();
   });
 });

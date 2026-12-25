@@ -3,17 +3,30 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import {
+  changeKnowledgeRule,
   claimLineCheck,
   finishLineCheck,
   readSendBackRecord,
   type JudgedWords,
 } from "@lervo/repository-knowledge-runtime";
-import { afterEach, describe, expect, it } from "vitest";
+import { knowledgeStoreDirectory, openKnowledgeStoreStorage } from "@lervo/project-storage";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { OWNER_RULE_MAY_HAVE_ENDED } from "../src/ended-owner-rules.js";
 import { sendBackWithinHook } from "../src/rule-send-back-delivery.js";
+import { migrateRulesToStore, storeCommandRepository } from "./knowledge-store-command-fixture.js";
 
 const roots: string[] = [];
+const configured = process.env.LERVO_USER_STATE_DIRECTORY;
+let home = "";
+beforeEach(async () => {
+  home = await mkdtemp(resolve(tmpdir(), "lervo-send-back-home-"));
+  roots.push(home);
+  process.env.LERVO_USER_STATE_DIRECTORY = home;
+});
 afterEach(async () => {
+  if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
+  else process.env.LERVO_USER_STATE_DIRECTORY = configured;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -21,10 +34,49 @@ const now = new Date("2026-12-20T09:00:00.000Z");
 const session = { provider: "claude" as const, providerSessionId: "session-1" };
 const RULE_TEXT = "Conversation language is Korean, without exception.";
 
+const ENDED = `rule_${"d".repeat(24)}`;
+const REPLACED = `rule_${"b".repeat(24)}`;
+const KEPT = `rule_${"c".repeat(24)}`;
+
+/** A repository whose owner ended one rule, replaced another by a third, and keeps the third. */
+async function repositoryWithEndedRules(): Promise<string> {
+  const root = await storeCommandRepository(roots, "# Rule a\n");
+  await migrateRulesToStore(
+    root,
+    new Map([ENDED, REPLACED, KEPT].map((ruleId) => [ruleId, `# ${ruleId}\n\nKeep it.\n`])),
+    home,
+  );
+  const storage = await openKnowledgeStoreStorage(root, { home });
+  try {
+    for (const [ruleId, ending] of [
+      [ENDED, { toState: "retired", reason: "owner_said" }],
+      [REPLACED, { toState: "superseded", reason: "newer_statement", supersededBy: KEPT }],
+    ] as const)
+      await changeKnowledgeRule(storage, {
+        ruleId,
+        now,
+        request: { kind: "state", by: "owner", evidenceRefs: [], ...ending },
+      });
+  } finally {
+    await storage.close();
+  }
+  return root;
+}
+
+const marks = async (root: string) =>
+  (await readSendBackRecord(root, session))!.sendBacks.map((item) => [
+    item.quote,
+    item.endedAt !== undefined,
+    item.deliveredAt !== undefined,
+  ]);
+
 /** A session whose line check found `quotes` broken in its transcript. */
-async function sessionWithBreaks(quotes: string[]) {
-  const root = await mkdtemp(resolve(tmpdir(), "lervo-send-back-delivery-"));
-  roots.push(root);
+async function sessionWithBreaks(
+  quotes: string[],
+  { root: given, ruleIds = [] }: { root?: string; ruleIds?: readonly string[] } = {},
+) {
+  const root = given ?? (await mkdtemp(resolve(tmpdir(), "lervo-send-back-delivery-")));
+  if (given === undefined) roots.push(root);
   const transcriptPath = resolve(root, "session.jsonl");
   await writeFile(transcriptPath, "{}\n".repeat(10));
   const size = (await stat(transcriptPath)).size;
@@ -35,12 +87,15 @@ async function sessionWithBreaks(quotes: string[]) {
       { path: transcriptPath, size, now },
       { waitMs: 200 },
     );
-    const violations = quotes.map((quote) => ({ ruleId: "rule_language", quote }));
+    const violations = quotes.map((quote, at) => ({
+      ruleId: ruleIds[at] ?? "rule_language",
+      quote,
+    }));
     const judged: JudgedWords = {
       source: "line_check",
       path: transcriptPath,
       range: { start: 0, end: size },
-      subjects: new Map([["rule_language", RULE_TEXT]]),
+      subjects: new Map(violations.map(({ ruleId }) => [ruleId, RULE_TEXT])),
       violations,
       send: violations,
       words: true,
@@ -102,5 +157,49 @@ describe("a tool call that delivers the session's send-backs (ADR-0854)", () => 
       ),
     ).toBeNull();
     expect((await readSendBackRecord(root, session))!.sendBacks[0]!.deliveredAt).toBeUndefined();
+  });
+});
+
+describe("a tool call after the owner ended a rule its send-backs name (ADR-0955)", () => {
+  it("is not denied for an ended or replaced rule, and the record says why", async () => {
+    const root = await repositoryWithEndedRules();
+    const { input } = await sessionWithBreaks(["One.", "Two."], {
+      root,
+      ruleIds: [ENDED, REPLACED],
+    });
+    expect(await sendBackWithinHook(input, () => true)).toBeNull();
+    expect(await marks(root)).toEqual([
+      ["One.", true, false],
+      ["Two.", true, false],
+    ]);
+  });
+
+  it("is denied for the rule in force alone, though the ended ones came first", async () => {
+    const root = await repositoryWithEndedRules();
+    const { input } = await sessionWithBreaks(["One.", "Two.", "Three.", "Four."], {
+      root,
+      ruleIds: [ENDED, ENDED, REPLACED, KEPT],
+    });
+    const reason = await sendBackWithinHook(input, () => true);
+    expect(reason).toContain(`Owner rule ${KEPT}:`);
+    expect(reason).toContain("words you already wrote break an owner rule.");
+    expect(reason).not.toContain(ENDED);
+    expect(reason).not.toContain(REPLACED);
+    expect(reason).not.toContain(OWNER_RULE_MAY_HAVE_ENDED);
+    expect(await marks(root)).toEqual([
+      ["One.", true, false],
+      ["Two.", true, false],
+      ["Three.", true, false],
+      ["Four.", false, true],
+    ]);
+  });
+
+  it("is denied with the doubt said when the rules cannot be read, and marks none ended", async () => {
+    const root = await repositoryWithEndedRules();
+    const { input } = await sessionWithBreaks(["One."], { root, ruleIds: [ENDED] });
+    await rm(knowledgeStoreDirectory("prj_knowledgecmd01", home), { recursive: true });
+    const reason = await sendBackWithinHook(input, () => true);
+    expect(reason).toContain(`Owner rule ${ENDED}: "${RULE_TEXT}" ${OWNER_RULE_MAY_HAVE_ENDED}`);
+    expect(await marks(root)).toEqual([["One.", false, true]]);
   });
 });

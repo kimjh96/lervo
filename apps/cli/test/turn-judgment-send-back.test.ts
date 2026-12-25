@@ -76,11 +76,14 @@ async function toldOnce() {
   await updateSendBackRecord(
     turn.root,
     session,
-    (current) => ({ record: takeUndelivered(current!, now, 1).record, result: null }),
+    (current) => ({ record: takeUndelivered(current!, now, 1, noneEnded).record, result: null }),
     { waitMs: 200 },
   );
   return turn;
 }
+
+/** No rule of these scenes has ended. */
+const noneEnded = () => false;
 
 const sendBacks = async (root: string) =>
   (await readSendBackRecord(root, session))?.sendBacks.map(({ quote, at, outcome }) => ({
@@ -171,7 +174,7 @@ describe("a last message the transcript does not hold yet, after a send-back (AD
     await updateSendBackRecord(
       turn.root,
       session,
-      (current) => ({ record: takeUndelivered(current!, now, 1).record, result: null }),
+      (current) => ({ record: takeUndelivered(current!, now, 1, noneEnded).record, result: null }),
       { waitMs: 200 },
     );
     const held = await turnJudgmentAtStop(turn.input, turn.ports);

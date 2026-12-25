@@ -14,6 +14,12 @@ const followed = (counts: HeldRuleCounts | NextCallRuleCounts) =>
 
 const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
+/** Breaks a rule's end kept from delivery. A report written before Lervo told them apart has none. */
+const endedPart = ({ ruleEnded }: Partial<NextCallRuleCounts>) =>
+  ruleEnded === undefined || ruleEnded === 0
+    ? ""
+    : ` · ${ruleEnded} not delivered, their rule ended`;
+
 /** The day report's send-back lines. */
 export function ruleSendBackLines(section: OwnerRuleDayReport["sendBacks"]): string[] {
   if (section === undefined) return [`${HEADING}: not recorded when this report was written.`];
@@ -36,7 +42,7 @@ export function ruleSendBackLines(section: OwnerRuleDayReport["sendBacks"]): str
     ...section.rules.flatMap(({ ruleId, held, nextCall }) => [
       `  ${ruleId}`,
       `    at the turn's end: ${counted(held.sentBack, "turn")} · ${followed(held)}${held.unnamed === 0 ? "" : ` · ${held.unnamed} more held, for which rule not recorded`}`,
-      `    at the next tool call: ${counted(nextCall.sentBack, "break")} · ${followed(nextCall)} · not yet delivered ${nextCall.undelivered} · ${nextCall.foundOnlyByLineCheck} in no turn judgment`,
+      `    at the next tool call: ${counted(nextCall.sentBack, "break")} · ${followed(nextCall)} · not yet delivered ${nextCall.undelivered}${endedPart(nextCall)} · ${nextCall.foundOnlyByLineCheck} in no turn judgment`,
     ]),
     ...short,
   ];

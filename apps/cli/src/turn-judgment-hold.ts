@@ -5,9 +5,11 @@
 // hold and its marks come from one write. ADR-0770: a break of the conversation language is
 // counted and never held, since the message that broke it is already shown and a hold could only
 // ask for it again. ADR-0854: a break the session's send-back record already carries is never held
-// either; it goes back once, at the session's next tool call.
+// either; it goes back once, at the session's next tool call. ADR-0955: a break of a rule the owner
+// has ended is never held, and one whose rule's state could not be read is held and says so.
 import type { RuleSendBackTurnPart, TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
 
+import type { OwnerRuleStanding } from "./ended-owner-rules.js";
 import { turnJudgmentHoldText, type HeldTurnViolations } from "./turn-judgment-hold-text.js";
 
 /** The session's turns whose violations no hold reached, taken by one hold, oldest first. */
@@ -28,7 +30,8 @@ export interface ViolationPlace {
 
 /**
  * Whether a violation recorded at `place` is never held: a rule placed in `every_reply` that fixes
- * the conversation language (ADR-0770), or a break the send-back record carries (ADR-0854).
+ * the conversation language (ADR-0770), a break the send-back record carries (ADR-0854), or a rule
+ * the owner has ended (ADR-0955).
  */
 export type CountedOnly = (
   violation: Pick<Violation, "ruleId" | "at">,
@@ -40,6 +43,17 @@ export function languageRules(
   rules: ReadonlyMap<string, { fixedLanguage?: string | undefined }>,
 ): CountedOnly {
   return ({ ruleId }) => rules.get(ruleId)?.fixedLanguage !== undefined;
+}
+
+/** A violation either check names is never held. */
+export const eitherOf =
+  (one: CountedOnly, other: CountedOnly): CountedOnly =>
+  (violation, place) =>
+    one(violation, place) || other(violation, place);
+
+/** The rules the owner has ended, as `CountedOnly`; one whose state is unknown is still held. */
+export function endedRules(standing: (ruleId: string) => OwnerRuleStanding): CountedOnly {
+  return ({ ruleId }) => standing(ruleId) === "ended";
 }
 
 const holdable = (violations: readonly Violation[], countedOnly: CountedOnly, at: ViolationPlace) =>
@@ -88,6 +102,10 @@ const hasUnheld = (entry: TurnJudgmentEntry, countedOnly: CountedOnly) => {
   const unheld = unheldViolations(entry, countedOnly);
   return unheld.turn.length > 0 || unheld.afterHold.length > 0;
 };
+
+/** Every owner rule `entries` record a violation of, before a hold and after one. */
+export const violatedRuleIds = (entries: readonly TurnJudgmentEntry[]): string[] =>
+  ruleIdsOf(entries.flatMap((item) => [...item.violations, ...(item.afterHold?.violations ?? [])]));
 
 /**
  * The session's entries of the last day with a violation no hold reached, oldest first. The own
@@ -176,21 +194,23 @@ export async function recordAndHold(
     own: TurnJudgmentEntry;
     unheld: readonly TurnJudgmentEntry[];
     ruleText: HeldTurnViolations["ruleText"];
+    standing: HeldTurnViolations["standing"];
     countedOnly: CountedOnly;
     hold: boolean;
   },
 ): Promise<string | null> {
-  const { own, unheld, ruleText, countedOnly, hold } = judged;
+  const { own, unheld, countedOnly, hold } = judged;
+  const about = { ruleText: judged.ruleText, standing: judged.standing };
   // A counted violation is never held: a turn that broke only those is recorded with no hold.
   const ownNamed = (item: TurnJudgmentEntry) =>
     holdable(item.violations, countedOnly, violationPlace(item, "turn"));
   const named = (item: TurnJudgmentEntry): HeldTurnViolations[] => {
     if (item.turnKey === own.turnKey)
-      return [{ earlierTurnEndedAt: null, violations: ownNamed(item), ruleText }];
+      return [{ earlierTurnEndedAt: null, violations: ownNamed(item), ...about }];
     const { turn, afterHold } = unheldViolations(item, countedOnly);
     return [
-      { earlierTurnEndedAt: item.at, violations: turn, ruleText },
-      { earlierTurnEndedAt: item.at, afterHold: true, violations: afterHold, ruleText },
+      { earlierTurnEndedAt: item.at, violations: turn, ...about },
+      { earlierTurnEndedAt: item.at, afterHold: true, violations: afterHold, ...about },
     ];
   };
   const given: { reason: string | null } = { reason: null };

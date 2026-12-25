@@ -81,6 +81,27 @@ describe("the send-back store (ADR-0854)", () => {
     expect(await readSendBackRecords(at, new Date(0))).toEqual({ records: [], unreadable: 1 });
   });
 
+  it("reads a send-back its rule's end kept back, and refuses one both ended and delivered", async () => {
+    const at = await root();
+    await sendBackJudgedWords(at, session, judged());
+    const file = join(directory(at), (await readdir(directory(at)))[0]!);
+    const kept = JSON.parse(await readFile(file, "utf8")) as { sendBacks: object[] };
+    const write = (fields: object) =>
+      writeFile(
+        file,
+        JSON.stringify({ ...kept, sendBacks: [{ ...kept.sendBacks[0], ...fields }] }),
+      );
+    const endedAt = now.toISOString();
+    await write({ endedAt });
+    expect((await readSendBackRecord(at, session))?.sendBacks).toMatchObject([{ endedAt }]);
+    for (const broken of [{ endedAt: 1 }, { endedAt, deliveredAt: endedAt, deliveredOffset: 1 }]) {
+      await write(broken);
+      await expect(readSendBackRecord(at, session)).rejects.toBeInstanceOf(
+        SendBackRecordUnreadableError,
+      );
+    }
+  });
+
   it("keeps at most its bound of sessions, the least recently changed going first", async () => {
     const at = await root();
     for (let index = 0; index <= MAXIMUM_SEND_BACK_SESSIONS; index += 1)
