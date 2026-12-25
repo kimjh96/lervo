@@ -205,3 +205,18 @@ it("restores by hand a backup whose effect was cut off before one of its files",
   await restoreEffectBackup({ repositoryRoot: root, backupId });
   expect([await at(PAGE), await at(OTHER)]).toEqual([BEFORE, BEFORE]);
 });
+
+it("restores by hand a backup whose undo was cut off while a file was out of its place", async () => {
+  const files = [PAGE, OTHER].map((path) => resolve(root, path));
+  const { backupId } = await takeEffectBackup({
+    repositoryRoot: root,
+    effect: "working_tree_effect",
+    reason: "cut off",
+    files,
+    writes: new Map(files.map((path) => [path, sha256(AFTER)])),
+  });
+  await save(OTHER, AFTER);
+  await rm(resolve(root, PAGE));
+  await restoreEffectBackup({ repositoryRoot: root, backupId });
+  expect([await at(PAGE), await at(OTHER)]).toEqual([BEFORE, BEFORE]);
+});

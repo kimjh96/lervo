@@ -33,7 +33,9 @@ Commands such as `lervo migrate knowledge --apply` run a durable write inside a 
 
 Four cases are not covered. A planned file that a person deletes meanwhile is put back. Bytes that an open editor writes into a file after it was moved aside and compared are lost. On a disk without hard links, a save between the look and the move is not caught. A change of only a file's mode is not reset. When the undo itself is cut off, `.lervo/state/knowledge/undo-*` stays, because it may hold the only copy of a save.
 
-`apps/cli/test/working-tree-effect-save.test.ts`, `packages/repository-knowledge-runtime/test/knowledge-effect-guard.test.ts`, and `packages/repository-knowledge-runtime/test/lifecycle-planned-writes.test.ts` cover this.
+An undo writes the old content next to the path before it takes the written file out, so a full disk leaves the path as it was. An undo that is cut off between those two moves leaves one path absent, and the backup still reads `taken`. `lervo state restore <backup-id>` then puts every path back: for such a backup an absent file is no conflict.
+
+`apps/cli/test/working-tree-effect-save.test.ts`, `packages/repository-knowledge/test/planned-write-undo.test.ts`, `packages/repository-knowledge-runtime/test/knowledge-effect-guard.test.ts`, and `packages/repository-knowledge-runtime/test/lifecycle-planned-writes.test.ts` cover this.
 
 ## Clean-up
 

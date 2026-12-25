@@ -182,12 +182,14 @@ export async function sealEffectBackup(
 /**
  * Whether a file holds something its effect did not leave there. An effect cut off before its seal
  * may not have reached the file, or may have put it back, so the content from before it is no
- * change either.
+ * change either. Nor is an absent file: an undo takes the written file out before it puts the old
+ * one in, and restoring over nothing loses no save.
  */
 async function fileChanged(entry: FileEntry, state: BackupManifest["state"]): Promise<boolean> {
   if (entry.afterHash === undefined) return false;
   const now = await fileHash(entry.path);
-  return now !== entry.afterHash && !(state === "taken" && now === entry.beforeHash);
+  if (now === entry.afterHash) return false;
+  return state !== "taken" || (now !== null && now !== entry.beforeHash);
 }
 
 /** Reads and checks every file's copy, so a damaged one is found before the first write. */

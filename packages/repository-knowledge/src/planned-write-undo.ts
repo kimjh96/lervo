@@ -74,8 +74,11 @@ async function undoWrite(
   const target = resolve(root, path);
   const now = identity(await readPathContent(target));
   if (now === identity(before)) return true;
+  if (now !== null && now !== written) return false;
+  // The copy is written while the path still holds something, so a full disk leaves it as it is.
+  const copy = resolve(scratch, `before-${index}`);
+  if (before !== null) await placeCopy(before, copy);
   if (now !== null) {
-    if (now !== written) return false;
     const aside = resolve(scratch, `written-${index}`);
     // A save that arrived between the look and the move goes back.
     if ((await moveAside(target, aside)) && identity(await readPathContent(aside)) !== written) {
@@ -83,10 +86,7 @@ async function undoWrite(
       return false;
     }
   }
-  if (before === null) return true;
-  const copy = resolve(scratch, `before-${index}`);
-  await placeCopy(before, copy);
-  return placeIfFree(copy, target);
+  return before === null || placeIfFree(copy, target);
 }
 
 /**
