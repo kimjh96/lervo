@@ -95,7 +95,11 @@ export const coreLinkHandlers: CoreLinkHandlers = {
       return await recordHostedSessionExit(sessionId, exitCode);
     } finally {
       // A crash runs no `Stop`, so the lead's exit reconciles its conversation's claims.
-      await reconcileExitedSession(sessionId);
+      const { unverified } = await reconcileExitedSession(sessionId);
+      if (unverified !== undefined)
+        process.stderr.write(
+          `Lervo could not check what session ${sessionId} changed before it exited (${unverified}).\n`,
+        );
     }
   },
   recordOutgrownCommand: (sessionId, command) => recordOutgrownCommand(sessionId, command),
