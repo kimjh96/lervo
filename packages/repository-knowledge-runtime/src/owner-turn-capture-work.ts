@@ -21,7 +21,7 @@ import { judgmentCostSection } from "./judgment-cost-section.js";
 import { readRuleDeliveries } from "./rule-delivery-reads.js";
 import { ruleDeliverySection } from "./rule-delivery-section.js";
 import { readActionCheckRecords } from "./owner-rule-action-check-reads.js";
-import { ghOwnerRuleCiForge, recordOwnerRuleCiResults } from "./owner-rule-ci-results.js";
+import { recordOwnerRuleCiResults } from "./owner-rule-ci-results.js";
 import { readOwnerRuleDayReport, readReportedRules } from "./owner-rule-day-report.js";
 import {
   runOwnerRuleDayReportCycle,
@@ -149,21 +149,22 @@ export async function runOwnerTurnCaptureWork(input: {
   const turnJudgment = await step("turn_judgment", () => drainOwnerRuleTurnRejudges(context)).catch(
     (): OwnerTurnCaptureWorkResult["turnJudgment"] => ({ status: "unavailable" }),
   );
-  // ADR-0743: no provider call, so it runs whether or not a turn runs. The day's CI jobs are read
-  // through `gh` once, when the day's report is written.
+  // ADR-0743: no provider call, so it runs whether or not a turn runs. The day's CI jobs come from
+  // the runs the resident read outside the cycle (ADR-0962); until then the report waits.
   const ruleReport = await step("rule_report", () => {
     const root = input.storage.paths.repositoryRoot;
+    const now = context.now();
     return runOwnerRuleDayReportCycle({
       root,
-      now: context.now(),
+      now,
       rules: () => readReportedRules(root),
       ci: (day, rules) =>
         recordOwnerRuleCiResults({
           root,
           day,
+          now,
           rules,
           ciChecks: () => readKnowledgeRuleCiChecks(root),
-          forge: ghOwnerRuleCiForge(root),
         }),
       actionChecks: (window) => readActionCheckRecords(root, window),
       judgmentCost: (day, entries) =>

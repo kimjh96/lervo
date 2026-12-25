@@ -9,6 +9,7 @@ import { resolve } from "node:path";
 
 import { CommandFailure } from "./command-error-output.js";
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { isRegisteredWorktree } from "./registered-worktree.js";
 import { workspacePathFor } from "./workspace-start.js";
 import { listWorktreesOrNone, type WorktreeListing } from "./workspace-start-effects.js";
 
@@ -51,12 +52,19 @@ export async function worktreesIn(
   return found;
 }
 
-/** The worktree of a session whose launch record names `branch`, from one worktree listing. */
+/**
+ * The worktree of a session whose launch record names `branch`, as `worktreeIn` finds it. One that
+ * stands where Lervo made it is known from its own Git entry; only another asks for the
+ * repository's `listing`, whose time grows with every worktree the repository has.
+ */
 export async function worktreeOfRecord(
   repositoryRoot: string,
   record: { readonly branch: string },
+  listing: () => Promise<WorktreeListing> = () => listWorktreesOrNone(repositoryRoot),
 ): Promise<string | null> {
-  return worktreeIn(await listWorktreesOrNone(repositoryRoot), repositoryRoot, record.branch);
+  const made = workspacePathFor(repositoryRoot, record.branch);
+  if (await isRegisteredWorktree(repositoryRoot, made)) return made;
+  return worktreeIn(await listing(), repositoryRoot, record.branch);
 }
 
 /**
