@@ -1,4 +1,4 @@
-# ADR-0970: Rerun a few held heads at a time
+# ADR-0971: Rerun a few held heads at a time
 
 Status: `proposed`
 Decision date: 2026-12-25

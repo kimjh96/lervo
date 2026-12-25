@@ -22,7 +22,7 @@
 //           changed with no Code quality run since, as GitHub's `edited` event for it can be
 //           missing (pli_57ba1bc5). Then, also after `hold`, it reruns the run that the newest open hold
 //           of each open head names, once that run ended with the hold open, a few heads at a
-//           time (ADR-0970), or fails the holds when GitHub will not run
+//           time (ADR-0971), or fails the holds when GitHub will not run
 //           it again. A draft waits until it is ready. A run whose pull request moved to another head is
 //           not rerun: the rerun would cancel the run of the current head.
 //           Neither is one beside another queued or running run of its head (ADR-0899).

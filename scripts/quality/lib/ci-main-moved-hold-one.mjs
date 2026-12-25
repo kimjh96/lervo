@@ -1,6 +1,6 @@
 // Holding one pull request head on a `main` commit (ADR-0786): the required check on the head is
 // opened as in progress, naming the head's Code quality run (ADR-0802). It asks for no rerun; the
-// sweep that follows every hold starts them, a few at a time (ADR-0970). A push to `main` and a base
+// sweep that follows every hold starts them, a few at a time (ADR-0971). A push to `main` and a base
 // change no event reported both hold this way.
 import {
   headSuperseded,

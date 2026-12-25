@@ -685,7 +685,7 @@ describe("#1391 replayed on the main that took e6831f286", () => {
         output: { title: MAIN_MOVED_HOLD_TITLE },
       },
     );
-    // The hold is the only write; the sweep alone starts reruns, a few at a time (ADR-0970).
+    // The hold is the only write; the sweep alone starts reruns, a few at a time (ADR-0971).
     assert.deepEqual(writesOf(calls), [`POST repos/${repository}/check-runs`]);
     // The hold names the run the sweep reruns if it ends with the hold still open.
     assert.equal(created.body.output.text, holdText(501));
@@ -993,8 +993,8 @@ describe("holding on a push", () => {
     );
   });
 
-  it("holds every affected head before the sweep reruns any, two at once (ADR-0970)", async () => {
-    // Until ADR-0970 each of these pushes reran every affected head at once: up to 12 reruns stood
+  it("holds every affected head before the sweep reruns any, two at once (ADR-0971)", async () => {
+    // Until ADR-0971 each of these pushes reran every affected head at once: up to 12 reruns stood
     // before the 20 runners on 2026-12-25.
     const heads = ["1", "2", "3"].map((digit) => digit.repeat(40));
     const routes = {
@@ -1747,7 +1747,7 @@ describe("settling in the verification job", () => {
       [
         `GET repos/${repository}/commits/${head1391}/check-runs`,
         `PATCH repos/${repository}/check-runs/31`,
-        // The verdict makes room for the next held head (ADR-0970).
+        // The verdict makes room for the next held head (ADR-0971).
         `POST repos/${repository}/actions/workflows/code-quality-main-moved.yml/dispatches`,
       ],
     );
@@ -2043,7 +2043,7 @@ describe("sweeping the open heads", () => {
     );
   });
 
-  describe("a few reruns at once (ADR-0970)", () => {
+  describe("a few reruns at once (ADR-0971)", () => {
     /** Sweeps `heads`: each has a run attempt, its start and status, and whether it is a draft. */
     async function sweepHeads(heads, routes = {}) {
       const listed = heads.map((head, index) => ({

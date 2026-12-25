@@ -1,7 +1,7 @@
 // The sweep of `ci-main-moved.mjs` (ADR-0802): reruns a pull request run that ended while a hold of
 // its head was still open. A hold names the run that settles it, so nothing waits for that run to
 // end; the sweep looks for ended ones on a schedule, on a dispatch from a verification job that had
-// holds, and after every push's holds. It alone starts these reruns, a few at a time (ADR-0970).
+// holds, and after every push's holds. It alone starts these reruns, a few at a time (ADR-0971).
 import {
   attemptStartedAt,
   holdRequest,
@@ -27,7 +27,7 @@ export const MAIN_MOVED_WORKFLOW = "code-quality-main-moved.yml";
 const SWEEP_GRACE_ROUNDS = 6;
 const SWEEP_GRACE_MS = 20_000;
 /**
- * How many held heads verify again at once (ADR-0970). A full run asks for about ten of the
+ * How many held heads verify again at once (ADR-0971). A full run asks for about ten of the
  * account's 20 runners, and on 2026-12-25 up to 12 reruns stood in the queue together.
  */
 const HELD_RERUN_LIMIT = 2;
