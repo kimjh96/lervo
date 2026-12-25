@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_901966fac0f1685c7d4bbbc1"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The command that brings a closed worktree back works after a close was killed while Git removed the worktree."

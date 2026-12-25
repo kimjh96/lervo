@@ -228,6 +228,37 @@ describe("recording a worktree as its conversation closes (ADR-0703)", () => {
     expect(await inWorktree()).toBe("only");
   });
 
+  it.each([
+    ["on its branch", false],
+    ["on its commit", true],
+  ])("brings back %s a worktree whose close died as Git removed it", async (_, detached) => {
+    if (detached) git(worktree, "checkout", "-q", "--detach");
+    git(worktree, "commit", "-q", "--allow-empty", "-m", "its own");
+    const head = git(worktree, "rev-parse", "HEAD");
+    await ignored();
+    // The folder went, and Git still lists the worktree.
+    await closing([".env"], [], async () => void (await rm(worktree, { recursive: true })));
+    expect(git(root, "worktree", "list", "--porcelain")).toContain(`worktree ${worktree}\n`);
+    execFileSync("sh", ["-c", (await report()).removed[0]!.restore[0]!], { stdio: "ignore" });
+    expect(git(worktree, "rev-parse", "HEAD")).toBe(head);
+    expect(git(worktree, "branch", "--show-current")).toBe(detached ? "" : "lervo/closing-abcdef");
+    expect(git(worktree, "status", "--porcelain", "--untracked-files=no")).toBe("");
+    expect(await inWorktree()).toBe("only");
+  });
+
+  it.each([
+    ["clean", null],
+    ["holding a file again", "again"],
+  ])("does not bring one back over a worktree that stands, %s", async (_, text) => {
+    await ignored();
+    await closing([".env"]);
+    if (text !== null) await ignored(text);
+    const { restore } = (await report()).removed[0]!;
+    expect(() => execFileSync("sh", ["-c", restore[0]!], { stdio: "ignore" })).toThrow();
+    expect(git(worktree, "branch", "--show-current")).toBe("lervo/closing-abcdef");
+    expect(await inWorktree()).toBe(text);
+  });
+
   it("keeps what an ended close holds when another worktree at its path closes", async () => {
     await ignored("first");
     const commits = dropped();
