@@ -118,7 +118,7 @@ fn a_takeover_put_off_names_the_session_that_did_not_stand_still() {
     let program = place.file("lervo-session-host");
     copy_program(Path::new(PROGRAM), &program);
     // The provider stops in the middle of a line.
-    let provider = "read line; printf half; exec sleep 300\n";
+    let provider = "read line; printf half; while [ -d \"$(dirname \"$0\")\" ]; do sleep 1; done\n";
     std::fs::write(place.file("provider.sh"), provider).unwrap();
     let _host = place.start(&program, "own");
     place.until("core.log", "decoder.output", 1);
@@ -144,8 +144,8 @@ fn a_session_host_that_was_not_replaced_outlives_a_provider_that_closed_its_inpu
     copy_program(Path::new(PROGRAM), &program);
     // The provider ends its turn with its input closed, so the next turn is written to nobody.
     let provider = "d=$(dirname \"$0\"); read line; echo turn >> $d/provider.log
-while [ ! -e $d/go ]; do sleep 0.1; done
-exec 0<&-; echo done; exec sleep 60\n";
+while [ -d $d ] && [ ! -e $d/go ]; do sleep 0.1; done
+exec 0<&-; echo done; while [ -d $d ]; do sleep 1; done\n";
     std::fs::write(place.file("provider.sh"), provider).unwrap();
     let mut host = place.start(&program, "own");
     place.until("provider.log", "turn", 1);
@@ -168,17 +168,18 @@ fn a_session_taken_over_still_ends_what_its_finished_command_left() {
     let provider = "d=$(dirname \"$0\"); echo $$ > $d/provider.pid
 read line; echo turn >> $d/provider.log
 perl -MPOSIX -e 'setsid(); exec @ARGV' sh -c \"nohup /bin/sleep 400 > /dev/null 2>&1 < /dev/null &
-echo \\$! > $d/left.pid; while [ ! -e $d/stop ]; do sleep 0.1; done\" &
-while [ ! -s $d/left.pid ]; do sleep 0.1; done
+echo \\$! > $d/left.pid; while [ -d $d ] && [ ! -e $d/stop ]; do sleep 0.1; done\" &
+while [ -d $d ] && [ ! -s $d/left.pid ]; do sleep 0.1; done
 sleep 1; echo done
 while read line; do echo turn >> $d/provider.log; done\n";
     std::fs::write(place.file("provider.sh"), provider).unwrap();
     let _host = place.start(&program, "own");
+    place.until("left.pid", "", 1);
+    let left = Left(place.lines("left.pid", "")[0].clone());
     place.until("provider.log", "turn", 2);
     // The end of the first turn was looked at by then; no entry says so.
     std::thread::sleep(Duration::from_secs(3));
     std::fs::write(place.file("stop"), "").unwrap();
-    let left = Left(place.lines("left.pid", "")[0].clone());
     // The session ends below before the new program's core said what it takes.
     std::fs::write(place.file("late"), "").unwrap();
     install(&program, ":");

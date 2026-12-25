@@ -168,15 +168,18 @@ async fn says_that_nobody_tells_the_provider_from_what_it_started() {
 /// has none that the system tells of. Only then it starts three programs through launchers, which
 /// end once a look saw them. No step waits for a time: a look is over once the diagnostics log
 /// tells of a daemon that was started for it. The server opens nothing after it closed its input,
-/// because what it opened would be its input then.
+/// because what it opened would be its input then. It goes on at each byte of a pipe that the
+/// provider holds, and ends when the provider does, so a scene that fails leaves no server.
 const MET_EARLY: &str = r#"code='
 import os, signal, subprocess, sys, time
 path = sys.argv[2]
+def told_to_go_on():
+    if not os.read(int(sys.argv[4]), 1):
+        sys.exit()
 wait = "python3 -c \"import time; time.sleep(60)\""
-if sys.argv[3:] == ["server"]:
-    signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGUSR1])
+if sys.argv[3:4] == ["server"]:
     print("ready", flush=True)
-    signal.sigwait([signal.SIGUSR1])
+    told_to_go_on()
     os.close(0)
     leaves = wait + " >/dev/null 2>&1 & echo $! >>" + path + ".new; wait"
     launchers = []
@@ -187,7 +190,7 @@ if sys.argv[3:] == ["server"]:
             os.open("/dev/null", os.O_RDONLY)
             os.execv("/bin/sh", ["/bin/sh", "-c", leaves])
         launchers.append(launcher)
-    signal.sigwait([signal.SIGUSR1])
+    told_to_go_on()
     for launcher in launchers:
         os.kill(launcher, signal.SIGKILL)
         os.waitpid(launcher, 0)
@@ -209,16 +212,18 @@ def looked():
         print("ran", flush=True)
         time.sleep(0.2)
     os.kill(daemon, signal.SIGKILL)
-server = [sys.executable, "-c", sys.argv[1], sys.argv[1], path, "server"]
-server = subprocess.Popen(server, stdout=subprocess.PIPE)
+go_on, tell = os.pipe()
+server = [sys.executable, "-c", sys.argv[1], sys.argv[1], path, "server", str(go_on)]
+server = subprocess.Popen(server, stdout=subprocess.PIPE, pass_fds=[go_on])
+os.close(go_on)
 print("started", flush=True)
 server.stdout.readline()
 looked()
-server.send_signal(signal.SIGUSR1)
+os.write(tell, b"1")
 while read(path + ".new").count("\n") < 3:
     time.sleep(0.05)
 looked()
-server.send_signal(signal.SIGUSR1)
+os.write(tell, b"2")
 server.stdout.readline()
 os.rename(path + ".new", path)
 sys.stdin.readline()
