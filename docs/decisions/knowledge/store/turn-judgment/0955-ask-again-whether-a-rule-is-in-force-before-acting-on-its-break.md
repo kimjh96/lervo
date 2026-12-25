@@ -34,4 +34,6 @@ Cause: each place decided from a record that says how the rule stood when its wo
 
 The read opens the knowledge store. On a copy of the lervo store (411 MB, load average 23), 39 reads in one process took 14 to 30 ms at the median and 33 to 118 ms at the 95th percentile over three runs. The first read of a process took 170 ms, 218 ms, and 2.8 s, the last with a cold disk cache. A tool call waits at most 200 ms for it, so a first read can end as unknown, and the denial then says so. A call with no waiting send-back reads nothing.
 
+The 200 ms limit is a timer, so it cannot cut a read that blocks the process, as opening the store file does. A read that blocks past delivery's whole budget, 500 ms, ends the delivery: that call runs, the send-back stays undelivered, and a later call delivers it. In a review run with a store that blocked for 1.4 seconds at each open, three calls passed this way and the first call after the store answered fast was denied.
+
 An owner can end a rule between the last read and the answer. That moment stays open.

@@ -139,11 +139,15 @@ describe("a violation of a rule the owner has ended (ADR-0955)", () => {
     expect(answered).toBe(1);
   });
 
-  it("holds nothing for a rule the owner ends while the turn is judged, and keeps the break", async () => {
+  it.each([
+    ["and an earlier turn broke it too", [judged("turn-before", "Broken an earlier turn.")]],
+    // Nothing else asks about the rule here, so only the turn's own break can.
+    ["and no earlier turn broke it", []],
+  ])("holds nothing for a rule ended while the turn is judged, %s", async (_name, earlier) => {
     let judging = false;
     const judge = twoRuleJudge();
     const { reason, own, byKey } = await nextStop(
-      [judged("turn-before", "Broken an earlier turn.")],
+      earlier,
       async (call) => {
         judging = true;
         return judge(call);
@@ -157,7 +161,7 @@ describe("a violation of a rule the owner has ended (ADR-0955)", () => {
     expect(reason).toBeNull();
     expect(own).toMatchObject({ violations: [{ quote: "All English here." }] });
     expect(own.held).toBeUndefined();
-    expect(byKey("turn-before").held).toBeUndefined();
+    for (const { turnKey } of earlier) expect(byKey(turnKey).held).toBeUndefined();
   });
 
   it("says so in the hold when whether the rule ended could not be read", async () => {

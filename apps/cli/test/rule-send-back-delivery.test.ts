@@ -10,11 +10,23 @@ import {
   type JudgedWords,
 } from "@lervo/repository-knowledge-runtime";
 import { knowledgeStoreDirectory, openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OWNER_RULE_MAY_HAVE_ENDED } from "../src/ended-owner-rules.js";
 import { sendBackWithinHook } from "../src/rule-send-back-delivery.js";
 import { migrateRulesToStore, storeCommandRepository } from "./knowledge-store-command-fixture.js";
+
+/** Whether the rules' store answers, and what a caller that finds it silent is told. */
+const rulesStore = vi.hoisted(() => ({ silent: false, asked: () => undefined as void }));
+vi.mock("@lervo/project-storage", async (original) => {
+  const real = await original<typeof import("@lervo/project-storage")>();
+  const open: typeof real.openReadOnlyKnowledgeStoreStorage = (...input) => {
+    if (!rulesStore.silent) return real.openReadOnlyKnowledgeStoreStorage(...input);
+    rulesStore.asked();
+    return new Promise(() => undefined);
+  };
+  return { ...real, openReadOnlyKnowledgeStoreStorage: open };
+});
 
 const roots: string[] = [];
 const configured = process.env.LERVO_USER_STATE_DIRECTORY;
@@ -25,6 +37,8 @@ beforeEach(async () => {
   process.env.LERVO_USER_STATE_DIRECTORY = home;
 });
 afterEach(async () => {
+  vi.useRealTimers();
+  rulesStore.silent = false;
   if (configured === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
   else process.env.LERVO_USER_STATE_DIRECTORY = configured;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -200,6 +214,25 @@ describe("a tool call after the owner ended a rule its send-backs name (ADR-0955
     await rm(knowledgeStoreDirectory("prj_knowledgecmd01", home), { recursive: true });
     const reason = await sendBackWithinHook(input, () => true);
     expect(reason).toContain(`Owner rule ${ENDED}: "${RULE_TEXT}" ${OWNER_RULE_MAY_HAVE_ENDED}`);
+    expect(await marks(root)).toEqual([["One.", false, true]]);
+  });
+
+  it("waits 200 ms for the rules, then is denied with the doubt said", async () => {
+    const root = await repositoryWithEndedRules();
+    const { input } = await sessionWithBreaks(["One."], { root, ruleIds: [KEPT] });
+    // Only the test moves this clock, so a busy machine cannot use up delivery's own 500 ms.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const asked = new Promise<void>((done) => (rulesStore.asked = done));
+    rulesStore.silent = true;
+    let answered = false;
+    const call = sendBackWithinHook(input, () => true).finally(() => (answered = true));
+    await asked;
+    await vi.advanceTimersByTimeAsync(199);
+    expect(answered).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    // The clock stands still from here: a read with no limit of its own would never let it answer.
+    const reason = await call;
+    expect(reason).toContain(`Owner rule ${KEPT}: "${RULE_TEXT}" ${OWNER_RULE_MAY_HAVE_ENDED}`);
     expect(await marks(root)).toEqual([["One.", false, true]]);
   });
 });
