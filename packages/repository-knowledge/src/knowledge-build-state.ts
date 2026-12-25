@@ -7,6 +7,22 @@ import { legacyStructuralManifestPath, structuralManifestPath } from "./structur
 import type { KnowledgeMigrationPlan } from "./types.js";
 
 /**
+ * Whether the operation leaves nobody's words behind: it changes nothing, creates a file, or
+ * replaces or deletes bytes the plan knows as Lervo's own. Unknown bytes count as someone's
+ * (ADR-0933).
+ */
+export function replacesOnlyLervoBytes(operation: {
+  action: string;
+  replacesLervoBytes?: true;
+}): boolean {
+  return (
+    operation.action === "unchanged" ||
+    operation.action === "create" ||
+    operation.replacesLervoBytes === true
+  );
+}
+
+/**
  * Whether this checkout holds an applied structural generation. Git ignores every generated
  * output, so a fresh clone starts without one even when the repository is fully initialized.
  */

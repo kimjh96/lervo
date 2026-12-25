@@ -4,14 +4,21 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
+mod held_answer;
+mod programs;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use held_answer::while_slow_waits;
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
-    ConversationMode, Core, CoreCall, Decoded, DeliveredTurn, FailureCode, ListChange, Running,
-    StreamDecoder,
+    CommandOutgrew, ConversationMode, Core, CoreCall, CoreReport, Decoded, DeliveredTurn,
+    FailureCode, ListChange, Running, StreamDecoder, TranscriptMark,
 };
 use lervo_session_core::signals::{BackgroundCounts, BackgroundKind, BackgroundTask, TurnActivity};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue, PeerOrigin};
+use programs::{install, install_stand_in};
 use serde_json::{Map, Value, json};
 
 fn core(program: &str) -> CoreLink {
@@ -79,7 +86,7 @@ async fn runs_commands_and_maps_their_launches_and_failures() {
         .unwrap_err();
     assert_eq!(failure.code, FailureCode::WorkspaceStartFailed);
     assert_eq!(failure.stage.as_deref(), Some("workstream"));
-    let missing = core.open("wsp_2", None).await.unwrap_err();
+    let missing = core.open("wsp_2", None, Vec::new()).await.unwrap_err();
     assert_eq!(missing.code, FailureCode::WorkspaceNotFound);
 }
 
@@ -109,7 +116,7 @@ async fn decodes_through_the_resident_process() {
 #[tokio::test]
 async fn reads_transcript_pages_through_the_resident_process() {
     let core = core("fake-resident.sh");
-    let first = core.transcript("wsp_1", 0, 500).await.unwrap();
+    let first = core.transcript("wsp_1", None, None, 0, 500).await.unwrap();
     assert!(!first.complete);
     assert_eq!(
         first.items,
@@ -121,8 +128,74 @@ async fn reads_transcript_pages_through_the_resident_process() {
             created_at_ms: 5,
         }]
     );
-    let last = core.transcript("wsp_1", 1, 500).await.unwrap();
+    let last = core.transcript("wsp_1", None, None, 1, 500).await.unwrap();
     assert!(last.complete && last.items.is_empty());
+}
+
+/// The user message a stand-in transcript page holds.
+fn user_message(text: &str, created_at_ms: u64) -> Input {
+    Input::Item {
+        content: Content::UserMessage {
+            text: text.to_owned(),
+            images: None,
+        },
+        created_at_ms,
+    }
+}
+
+#[tokio::test]
+async fn resumes_a_transcript_read_only_of_a_process_that_advertised_it() {
+    // ADR-0824: a process that advertised `transcript.resume` hears `resume` and `after`, and
+    // its pages carry the mark or a lost one.
+    let reports = std::env::temp_dir().join(format!(
+        "lervo-transcript-resume-{}.log",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_file(&reports);
+    let core = reporting("resumes", &reports);
+    core.command("workspace.list", none()).await.unwrap();
+    let whole = core.transcript("wsp_1", None, None, 0, 500).await.unwrap();
+    assert_eq!(whole.items, [user_message("from the terminal", 5)]);
+    assert_eq!(
+        whole.resume,
+        Some(TranscriptMark {
+            after: "m1".to_owned(),
+            settled: 1
+        })
+    );
+    let resumed = core
+        .transcript("wsp_1", None, Some("m1"), 0, 500)
+        .await
+        .unwrap();
+    assert_eq!(resumed.items, [user_message("after the mark", 6)]);
+    assert_eq!(resumed.resume.map(|mark| mark.settled), Some(0));
+    assert!(!resumed.after_lost);
+    let lost = core
+        .transcript("wsp_1", None, Some("gone"), 0, 500)
+        .await
+        .unwrap();
+    assert!(lost.after_lost && lost.complete && lost.items.is_empty());
+    let asked = collected(&reports, "transcript.read");
+    assert_eq!(asked.len(), 3);
+    assert!(asked.iter().all(|request| request["resume"] == json!(true)));
+    assert_eq!(asked[0].get("after"), None);
+    assert_eq!(asked[1]["after"], json!("m1"));
+
+    // Any other process never hears either: a read from a mark is lost without asking it.
+    let _ = std::fs::remove_file(&reports);
+    let core = reporting("origins", &reports);
+    core.command("workspace.list", none()).await.unwrap();
+    let whole = core.transcript("wsp_1", None, None, 0, 500).await.unwrap();
+    assert_eq!(whole.resume, None);
+    let lost = core
+        .transcript("wsp_1", None, Some("m1"), 0, 500)
+        .await
+        .unwrap();
+    assert!(lost.after_lost && lost.items.is_empty());
+    let asked = collected(&reports, "transcript.read");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].get("resume"), None);
+    let _ = std::fs::remove_file(&reports);
 }
 
 #[tokio::test]
@@ -142,7 +215,7 @@ async fn reads_where_a_crossed_turn_came_from_and_again_after_the_process_ends()
     };
     // A conversation reads its transcript before any list, so the read itself learns what the
     // process advertises.
-    let page = core.transcript("wsp_1", 0, 500).await.unwrap();
+    let page = core.transcript("wsp_1", None, None, 0, 500).await.unwrap();
     assert_eq!(page.items, [crossed()]);
     core.command("workspace.list", none()).await.unwrap();
     // The process that advertised `decoder.peer_origin` ends; the record still names it until the
@@ -152,7 +225,7 @@ async fn reads_where_a_crossed_turn_came_from_and_again_after_the_process_ends()
         .await
         .unwrap_err();
     assert_eq!(crashed.code, FailureCode::ApplicationUnavailable);
-    let again = core.transcript("wsp_1", 0, 500).await.unwrap();
+    let again = core.transcript("wsp_1", None, None, 0, 500).await.unwrap();
     assert_eq!(again.items, [crossed()]);
 }
 
@@ -162,7 +235,7 @@ async fn reads_who_sent_a_delivered_turn_only_of_a_process_that_advertised_it() 
     // that advertised `decoder.peer_sender` hears `peerSender`; any other would end the link.
     for (name, sender) in [("senders", Some("agt_yuna")), ("origins", None)] {
         let core = release("fake-resident.sh", name);
-        let page = core.transcript("wsp_1", 0, 500).await.unwrap();
+        let page = core.transcript("wsp_1", None, None, 0, 500).await.unwrap();
         let [
             Input::Item {
                 content: Content::PeerMessage { from_agent_id, .. },
@@ -238,6 +311,7 @@ async fn reports_a_missing_resident_process_without_failing_the_session() {
         initial_images: Vec::new(),
         environment_remove: Vec::new(),
         transcript: false,
+        continues: None,
     };
     let (input, shown) = core.decoder(&launch).send("hi").await;
     assert!(input.is_empty());
@@ -281,14 +355,15 @@ async fn rejects_a_result_that_breaks_its_schema() {
 
 #[tokio::test]
 async fn reports_an_exit_only_to_a_process_that_advertised_it() {
-    for (release, expected) in [("current", 1), ("older", 0)] {
+    // The first exit comes before any workspace list, as when a session taken over in place ends
+    // before the new program reached a core: the process is asked first, and the exit is not lost.
+    for (release, expected) in [("current", 2), ("older", 0)] {
         let reports = std::env::temp_dir().join(format!(
             "lervo-exit-reports-{release}-{}.log",
             std::process::id()
         ));
         let _ = std::fs::remove_file(&reports);
         let core = reporting(release, &reports);
-        // Nothing is advertised before the first workspace list, so nothing is sent.
         core.session_exited(
             "0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c",
             Some(137),
@@ -312,6 +387,65 @@ async fn reports_an_exit_only_to_a_process_that_advertised_it() {
             assert_eq!(report["kind"], "session.exited");
             assert_eq!(report["exitCode"], 137);
         }
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn says_that_no_core_took_an_exit() {
+    let core = CoreLink::new("/nonexistent/lervo".to_owned(), Vec::new()).unwrap();
+    let reported = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = std::sync::Arc::clone(&reported);
+    core.report_to(std::sync::Arc::new(move |report| {
+        kept.lock().unwrap().push(report);
+    }));
+    core.session_exited(SESSION, Some(0), None, None).await;
+    let unreported = CoreReport::SessionExitUnreported {
+        session_id: SESSION.to_owned(),
+        cause: "advertisement_unknown",
+    };
+    assert!(reported.lock().unwrap().contains(&unreported));
+}
+
+#[tokio::test]
+async fn hands_a_command_that_outgrew_to_a_process_that_takes_it_and_logs_it_otherwise() {
+    let outgrew = CommandOutgrew {
+        session_id: SESSION.to_owned(),
+        program: "Python".to_owned(),
+        bytes: 13_000_000_000,
+        limit_bytes: 12_884_901_888,
+        ended: true,
+    };
+    for (release, cause) in [
+        ("outgrown", None),
+        ("current", Some("core_takes_no_report")),
+    ] {
+        let name = format!("lervo-command-outgrew-{release}-{}.log", std::process::id());
+        let reports = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_file(&reports);
+        let core = reporting(release, &reports);
+        let logged = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = std::sync::Arc::clone(&logged);
+        core.report_to(std::sync::Arc::new(move |report| {
+            kept.lock().unwrap().push(report);
+        }));
+        core.command_outgrew(&outgrew).await;
+        let taken = collected(&reports, "session.command_outgrew");
+        let unreported = cause.map(|cause| CoreReport::CommandOutgrewUnreported {
+            session_id: SESSION.to_owned(),
+            cause,
+        });
+        assert_eq!(taken.len(), usize::from(cause.is_none()), "{release}");
+        if let Some(report) = taken.first() {
+            assert_eq!(report["program"], "Python");
+            assert_eq!(report["bytes"], 13_000_000_000_u64);
+            assert_eq!(report["limitBytes"], 12_884_901_888_u64);
+            assert_eq!(report["ended"], true);
+        }
+        let logged = logged.lock().unwrap();
+        let of_command =
+            |report: &&CoreReport| matches!(report, CoreReport::CommandOutgrewUnreported { .. });
+        assert_eq!(logged.iter().find(of_command), unreported.as_ref());
         let _ = std::fs::remove_file(&reports);
     }
 }
@@ -393,6 +527,7 @@ async fn names_the_session_on_decoder_open_only_to_a_process_that_advertised_it(
             initial_images: Vec::new(),
             environment_remove: Vec::new(),
             transcript: false,
+            continues: None,
         };
         let (input, _) = core.decoder(&launch).send("hi").await;
         assert!(!input.is_empty(), "{release}: the decoder did not open");
@@ -500,15 +635,12 @@ async fn names_a_session_its_start_launched_before_any_workspace_list() {
 fn installed(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let directory =
         std::env::temp_dir().join(format!("lervo-core-link-{name}-{}", std::process::id()));
+    // An earlier run's process may have had the same ID.
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let program = directory.join("lervo");
-    std::fs::copy(
-        format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR")),
-        &program,
-    )
-    .unwrap();
+    install_stand_in(&program);
     let starts = directory.join("starts");
-    let _ = std::fs::remove_file(&starts);
     (program, starts)
 }
 
@@ -528,27 +660,7 @@ fn following(program: &std::path::Path, starts: &std::path::Path) -> CoreLink {
 fn upgrade(program: &std::path::Path) {
     let mut text = std::fs::read_to_string(program).unwrap();
     text.push_str("# upgraded\n");
-    replace(program, &text);
-}
-
-/// Puts `text` in place of the executable at `program`, as an installer renames a new file over
-/// the old one. The text reaches the file through `cp`, so this process never holds the new file
-/// open for writing: on Linux, a process started from a file that a forked child of another test
-/// still holds open for writing fails with `ETXTBSY`, which made follow checks flaky in CI.
-fn replace(program: &std::path::Path, text: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    let name = program.file_name().unwrap().to_string_lossy().into_owned();
-    let source = program.with_file_name(format!("{name}.source"));
-    let staged = program.with_file_name(format!("{name}.staged"));
-    std::fs::write(&source, text).unwrap();
-    let copied = std::process::Command::new("cp")
-        .arg(&source)
-        .arg(&staged)
-        .status()
-        .unwrap();
-    assert!(copied.success());
-    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::rename(&staged, program).unwrap();
+    install(program, &text);
 }
 
 fn started(starts: &std::path::Path) -> usize {
@@ -646,28 +758,50 @@ async fn exited(trace: &std::path::Path, count: usize) -> Vec<String> {
     ended()
 }
 
-/// Checks that no decoder lost its state: no process was asked about a decoder it never opened,
-/// and every request inside a turn went to the process the turn started on.
-fn assert_turns_stayed(trace: &std::path::Path) {
+/// Checks that each decoder's requests went where it stood: no process was asked about a
+/// decoder it never opened, and none about a decoder that had opened on a newer process since, so
+/// a replaced process decoded nothing more of it.
+fn assert_requests_followed_opens(trace: &std::path::Path) {
     let lines = trace_lines(trace);
     assert!(
         lines.iter().all(|(_, kind, _)| kind != "not_found"),
         "{lines:?}"
     );
-    let mut turns = std::collections::HashMap::new();
+    let mut opened = std::collections::HashMap::new();
     for (pid, kind, decoder) in &lines {
         match kind.as_str() {
-            "decoder.send" => {
-                turns.insert(decoder.clone(), pid.clone());
+            "decoder.open" => {
+                opened.insert(decoder.clone(), pid.clone());
             }
-            "decoder.output" | "decoder.interrupt" | "decoder.answer" => {
-                if let Some(started) = turns.get(decoder) {
-                    assert_eq!(started, pid, "{decoder} left its turn's process: {lines:?}");
-                }
+            "decoder.send" | "decoder.output" | "decoder.interrupt" | "decoder.answer" => {
+                assert_eq!(
+                    opened.get(decoder),
+                    Some(pid),
+                    "{decoder} was asked of a process it left: {lines:?}"
+                );
             }
             _ => {}
         }
     }
+}
+
+/// The pids of the processes `decoder` opened on, in order.
+fn opens_of(trace: &std::path::Path, decoder: &str) -> Vec<String> {
+    trace_lines(trace)
+        .into_iter()
+        .filter(|(_, kind, named)| kind == "decoder.open" && named == decoder)
+        .map(|(pid, _, _)| pid)
+        .collect()
+}
+
+/// The output each process received, as `(pid, Base64 data)`, in order.
+fn outputs(starts: &std::path::Path) -> Vec<(String, String)> {
+    std::fs::read_to_string(starts.with_extension("outputs"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .map(|(pid, data)| (pid.to_owned(), data.to_owned()))
+        .collect()
 }
 
 /// The pid of the process `decoder` first opened on.
@@ -680,8 +814,12 @@ fn opened_on(trace: &std::path::Path, decoder: &str) -> String {
 }
 
 #[tokio::test]
-async fn swaps_at_once_and_lets_the_old_process_finish_the_turn_and_line_it_holds() {
-    let (core, program, starts, trace) = traced("drain");
+async fn swaps_at_once_and_moves_a_turn_off_the_old_process_at_its_next_line_boundary() {
+    // pli_394cf43f: on 2026-12-20 a replaced 0.102.14 process kept every decoder inside a turn,
+    // decoded each turn's end, and failed 26 work-record writes, because 0.103.0 had already
+    // written records of a schema it cannot read. A replaced process now writes nothing more.
+    let (core, program, starts, trace) = traced_as("move", "moving");
+    let _ = std::fs::remove_file(starts.with_extension("outputs"));
     let launch = core
         .command("workspace.start", arguments("go"))
         .await
@@ -693,29 +831,99 @@ async fn swaps_at_once_and_lets_the_old_process_finish_the_turn_and_line_it_hold
     held.output(b"par").await;
     upgrade(&program);
     assert!(!core.follow_install().await, "the installed CLI started");
-    assert_eq!(started(&starts), 2, "a held turn does not delay the swap");
-    // New work reaches the new process while the old one still holds a turn and a line.
+    assert_eq!(started(&starts), 2, "a held line does not delay the swap");
+    let old = opened_on(&trace, "dec_1");
+    // New work reaches the new process while the old one still holds a line.
     let mut fresh = core.decoder(&launch);
     fresh.send("hi").await;
-    // Stopping the held turn reaches the process that runs it, not the current one.
+    assert_ne!(old, opened_on(&trace, "dec_2"));
+    // Stopping the turn mid-line reaches the process that holds the line.
     held.interrupt().await.unwrap();
-    held.output(b"tial\n").await;
-    held.output(b"finish\n").await;
-    let ended = exited(&trace, 1).await;
-    assert_eq!(
-        ended,
-        [opened_on(&trace, "dec_1")],
-        "the old process ended once settled"
+    // The line's rest goes to the old process; the turn's end in the same output, to the new one.
+    let decoded = held.output(b"tial\nfinish\n").await;
+    assert!(
+        decoded.contains(&Decoded::Status(SessionEvent::TurnFinished)),
+        "{decoded:?}"
     );
-    assert_ne!(opened_on(&trace, "dec_1"), opened_on(&trace, "dec_2"));
-    // Between turns the held decoder moves to the current process.
-    held.send("again").await;
-    let opens = trace_lines(&trace)
+    assert!(
+        decoded.contains(&Decoded::Reset { lost: false }),
+        "the move loses no line: {decoded:?}"
+    );
+    assert_eq!(
+        exited(&trace, 1).await,
+        std::slice::from_ref(&old),
+        "the old process ended"
+    );
+    let new = std::fs::read_to_string(&starts)
+        .unwrap()
+        .lines()
+        .nth(1)
+        .unwrap()
+        .to_owned();
+    assert_eq!(opens_of(&trace, "dec_1"), [old.clone(), new.clone()]);
+    // The new process heard that the turn runs, so it stops the turn and judges its end.
+    assert!(
+        trace_lines(&trace).contains(&(new.clone(), "in_turn".to_owned(), "dec_1".to_owned())),
+        "{:?}",
+        trace_lines(&trace)
+    );
+    // The old process decoded only the line it held, and never the turn's end.
+    let finish = STANDARD.encode(b"finish\n");
+    assert_eq!(
+        outputs(&starts),
+        [
+            (old.clone(), STANDARD.encode(b"par")),
+            (old, STANDARD.encode(b"tial\n")),
+            (new, finish),
+        ]
+    );
+    assert_requests_followed_opens(&trace);
+}
+
+#[tokio::test]
+async fn moves_a_turn_whose_output_ends_at_a_line_off_a_replaced_process_and_lets_it_end() {
+    // The decoder at a line boundary inside a turn holds nothing: the swap lets the old process
+    // end at once, and the turn's next output opens on the current one, which stops the turn.
+    let (core, program, starts, trace) = traced_as("move-boundary", "moving");
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    let mut running = core.decoder(&launch);
+    running.send("hi").await;
+    running.output(b"text\n").await;
+    let old = opened_on(&trace, "dec_1");
+    upgrade(&program);
+    assert!(!core.follow_install().await, "the installed CLI started");
+    assert_eq!(
+        exited(&trace, 1).await,
+        std::slice::from_ref(&old),
+        "no turn holds it"
+    );
+    // A stop asked before any more output opens the decoder on the current process.
+    let (stop, _) = running.interrupt().await.unwrap();
+    assert!(!stop.is_empty(), "the current process stops the turn");
+    let new = std::fs::read_to_string(&starts)
+        .unwrap()
+        .lines()
+        .nth(1)
+        .unwrap()
+        .to_owned();
+    assert_eq!(opens_of(&trace, "dec_1"), [old, new.clone()]);
+    let interrupts: Vec<_> = trace_lines(&trace)
         .into_iter()
-        .filter(|(_, kind, decoder)| kind == "decoder.open" && decoder == "dec_1")
-        .count();
-    assert_eq!(opens, 2);
-    assert_turns_stayed(&trace);
+        .filter(|(_, kind, _)| kind == "decoder.interrupt")
+        .map(|(pid, _, _)| pid)
+        .collect();
+    assert_eq!(interrupts, [new]);
+    let decoded = running.output(b"finish\n").await;
+    assert!(
+        decoded.contains(&Decoded::Status(SessionEvent::TurnFinished)),
+        "{decoded:?}"
+    );
+    assert_requests_followed_opens(&trace);
 }
 
 /// The processes that were told a session's turn ended, by pid, within `wait`.
@@ -789,6 +997,8 @@ async fn tells_the_process_that_replaced_another_of_a_turn_that_ended_on_the_old
     );
     runs.store(true, std::sync::atomic::Ordering::SeqCst);
     held.send("again").await;
+    // A message whose text streams holds the old process, so the turn ends there.
+    held.output(b"stream\n").await;
     upgrade(&program);
     assert!(!core.follow_install().await, "the installed CLI started");
     watching(&mut calls, 1).await;
@@ -809,6 +1019,70 @@ async fn tells_the_process_that_replaced_another_of_a_turn_that_ended_on_the_old
     held.turn_ended();
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert_eq!(told_ended(&trace, std::time::Duration::ZERO).await.len(), 1);
+}
+
+/// The processes that were told another process is asked for the turns, by pid, within `wait`.
+async fn told_unwatched(trace: &std::path::Path, wait: std::time::Duration) -> Vec<String> {
+    let told = || -> Vec<String> {
+        trace_lines(trace)
+            .into_iter()
+            .filter(|(_, kind, _)| kind == "turns.unwatch")
+            .map(|(pid, _, _)| pid)
+            .collect()
+    };
+    let _ = tokio::time::timeout(wait, async {
+        while told().is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    told()
+}
+
+#[tokio::test]
+async fn tells_the_process_it_replaced_that_its_turns_are_no_longer_heard() {
+    // pli_3c8d04bb: on 2026-12-18 between 13:57Z and 14:19Z two replaced processes kept looking
+    // at the records and logged 30 work_call_given lines for calls the session host dropped, since
+    // it hears turns only from the process it asked last.
+    let (core, program, starts, trace) = traced_as("turns-unwatch", "draining");
+    let (sender, mut calls) = tokio::sync::mpsc::unbounded_channel();
+    core.report_calls(
+        Box::new(move |call| {
+            let _ = sender.send(call);
+        }),
+        Box::new(Running::default),
+    );
+    core.command("workspace.list", none()).await.unwrap();
+    watching(&mut calls, 1).await;
+    // The first process asked is told nothing: no other was asked before it.
+    assert_eq!(
+        told_unwatched(&trace, std::time::Duration::from_millis(300)).await,
+        Vec::<String>::new()
+    );
+    let launch = core
+        .command("workspace.start", arguments("go"))
+        .await
+        .unwrap()
+        .launch
+        .unwrap();
+    // A turn inside a streaming message keeps the old process running after the swap.
+    let mut held = core.decoder(&launch);
+    held.send("hi").await;
+    held.output(b"stream\n").await;
+    upgrade(&program);
+    assert!(!core.follow_install().await, "the installed CLI started");
+    watching(&mut calls, 1).await;
+    let told = told_unwatched(&trace, std::time::Duration::from_secs(5)).await;
+    let first = std::fs::read_to_string(&starts)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .to_owned();
+    assert_eq!(told, [first], "only the process asked before");
+    assert_eq!(opened_on(&trace, "dec_1"), told[0]);
+    held.output(b"finish\n").await;
+    held.turn_ended();
 }
 
 #[tokio::test]
@@ -872,14 +1146,14 @@ async fn completes_each_swap_while_turns_overlap_without_pause() {
         std::mem::swap(&mut running, &mut next);
     }
     running.output(b"finish\n").await;
-    assert_turns_stayed(&trace);
+    assert_requests_followed_opens(&trace);
 }
 
 #[tokio::test]
 async fn keeps_a_turn_that_opens_while_a_swap_happens_on_its_process() {
     // Orin's review of #773: a decoder between turns asked its process to start one, a swap made
     // another process current meanwhile, and the old one ended before the answer's turn held it.
-    let (core, program, _starts, trace) = traced("swap-mid-request");
+    let (core, program, starts, trace) = traced("swap-mid-request");
     let launch = core
         .command("workspace.start", arguments("go"))
         .await
@@ -889,11 +1163,10 @@ async fn keeps_a_turn_that_opens_while_a_swap_happens_on_its_process() {
     let mut decoder = core.decoder(&launch);
     decoder.send("hi").await;
     decoder.output(b"finish\n").await;
-    let swap = async {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let swap = while_slow_waits(&starts, async {
         upgrade(&program);
         assert!(!core.follow_install().await, "the installed CLI started");
-    };
+    });
     let ((_, decoded), ()) = tokio::join!(decoder.send("slow"), swap);
     assert!(
         decoded
@@ -904,7 +1177,7 @@ async fn keeps_a_turn_that_opens_while_a_swap_happens_on_its_process() {
     decoder.output(b"tail\n").await;
     decoder.output(b"finish\n").await;
     exited(&trace, 1).await;
-    assert_turns_stayed(&trace);
+    assert_requests_followed_opens(&trace);
 }
 
 #[tokio::test]
@@ -914,14 +1187,14 @@ async fn keeps_the_old_process_when_the_new_executable_exits_at_once() {
     let core = following(&program, &starts);
     core.command("workspace.list", none()).await.unwrap();
     let complete = std::fs::read_to_string(&program).unwrap();
-    replace(&program, "#!/bin/sh\nexit 1\n");
+    install(&program, "#!/bin/sh\nexit 1\n");
     assert!(
         core.follow_install().await,
         "the outdated process still takes new work"
     );
     assert!(core.command("provider.list", none()).await.is_ok());
     assert_eq!(started(&starts), 1, "the outdated process kept serving");
-    replace(&program, &format!("{complete}# upgraded\n"));
+    install(&program, &format!("{complete}# upgraded\n"));
     assert!(
         !core.follow_install().await,
         "a later check starts the installed one"
@@ -956,7 +1229,6 @@ async fn keeps_the_old_process_when_the_new_executable_cannot_start() {
 /// does. Renaming the staged file over `program` installs it and leaves the running process its
 /// own script.
 fn silent(program: &std::path::Path, gate: &std::path::Path) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::remove_file(gate);
     let script = format!(
         "#!/bin/sh\n[ -n \"$3\" ] && printf 'started\\n' >> \"$3\"\n\
@@ -966,8 +1238,7 @@ fn silent(program: &std::path::Path, gate: &std::path::Path) -> std::path::PathB
         env!("CARGO_MANIFEST_DIR"),
     );
     let staged = program.with_file_name("lervo.next");
-    std::fs::write(&staged, script).unwrap();
-    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+    install(&staged, &script);
     staged
 }
 
@@ -1119,11 +1390,10 @@ async fn keeps_a_decoders_process_when_a_base_command_answers_during_the_swap() 
     decoder.output(b"finish\n").await;
     std::fs::rename(&next, &program).unwrap();
     let check = checking(&core, &starts).await;
-    let swap = async {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let swap = while_slow_waits(&starts, async {
         std::fs::write(&gate, "").unwrap();
         assert!(!check.await.unwrap(), "the new process answered");
-    };
+    });
     let list = core.command("workspace.list", none());
     let ((_, decoded), listed, ()) = tokio::join!(decoder.send("slow"), list, swap);
     assert!(listed.is_ok());
@@ -1137,7 +1407,7 @@ async fn keeps_a_decoders_process_when_a_base_command_answers_during_the_swap() 
     decoder.output(b"tail\n").await;
     decoder.output(b"finish\n").await;
     assert_eq!(exited(&trace, 1).await, [opened_on(&trace, "dec_1")]);
-    assert_turns_stayed(&trace);
+    assert_requests_followed_opens(&trace);
 }
 
 /// The requests of `kind` a stand-in collected, in order.
@@ -1328,7 +1598,8 @@ async fn asks_for_questions_and_answers_them_only_through_a_process_that_adverti
             .await
             .unwrap();
         assert_eq!(bytes, b"Blue\n");
-        assert_eq!(shown.len(), 1);
+        // The owner's words, and the turn that goes on.
+        assert_eq!(shown.len(), 2);
         let _ = std::fs::remove_file(&reports);
     }
 }

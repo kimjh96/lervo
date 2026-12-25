@@ -1,102 +1,43 @@
 import { createHash } from "node:crypto";
-import { dirname, resolve } from "node:path";
 
-import type { HostedConversationMode, HostedLaunch } from "@lervo/adapter-contract";
+import type { HostedLaunch } from "@lervo/adapter-contract";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
-import { defaultRepositoryRegistryPath } from "@lervo/repository-registry";
 
 import { noteHostedLaunchEvictions } from "./hosted-launch-evictions.js";
+import {
+  conversationOf,
+  isConversationLead,
+  isHostedLaunchRecord,
+  leadsItsWorkspace,
+  type HostedLaunchRecord,
+} from "./hosted-launch-record.js";
+import { HOSTED_LAUNCH_RECORD_LIMIT, hostedLaunchRecordsPath } from "./hosted-launch-place.js";
+import { noteHostedLaunchRestore } from "./hosted-launch-restores.js";
+import { restoredRecords, restoreOf, type ReplacedFile } from "./hosted-launch-restoration.js";
 import { retainRecords } from "./hosted-launch-retention.js";
+import { unreadFile } from "./hosted-launch-set-aside.js";
 import { withPrivateFileLock } from "./private-file-lock.js";
+import type { ContinuedSessions } from "./session-lineage.js";
 import type { HostedWorkspaceBase } from "./workspace-base.js";
 
 export type { HostedWorkspaceBase };
+export {
+  conversationOf,
+  HOSTED_LAUNCH_RECORD_LIMIT,
+  hostedLaunchRecordsPath,
+  isConversationLead,
+  isHostedLaunchRecord,
+  leadsItsWorkspace,
+};
+export type { HostedLaunchRecord };
 
-/**
- * Records kept per host; `retainRecords` chooses which. Lervo 0.73.0 and earlier keep the newest
- * this many by appending, so the bound stays the same for a host that rolls back.
- */
-export const HOSTED_LAUNCH_RECORD_LIMIT = 256;
 export const HOSTED_LAUNCH_FILE_BYTES = 1024 * 1024;
 
-/**
- * What Lervo prepared for one hosted launch (Lervo ADE sessions, "Launch descriptor record").
- * It holds identifiers and digests only: no instruction text, environment values, credentials, or
- * absolute paths. The project and branch locate the workspace's worktree again.
- */
-export interface HostedLaunchRecord {
-  schemaVersion: 1;
-  workspaceId: string;
-  sessionId: string;
-  provider: string;
-  projectId: string;
-  branch: string;
-  conversationMode: HostedConversationMode;
-  argumentDigest: string;
-  settingsDigest: string | null;
-  mcpConfigDigest: string | null;
-  preparedAt: string;
-  /** The project's work-record change count at launch, when it could be read (pli_e0cb9916). */
-  workChanges?: number;
-  /**
-   * The conversation's latest activity the conversation list orders by: when it began, or when an
-   * agent joined it. Reopening a conversation, or resuming a joined agent's session, keeps the
-   * time it had, so opening a conversation never moves it in the list. Records without it count
-   * their `preparedAt`.
-   */
-  listedAt?: string;
-  /** Where the workspace started; records from before Lervo 0.47.7 have none. */
-  base?: HostedWorkspaceBase;
-  /**
-   * The Lervo terminal hooks the launch added for events the worktree's project settings lack,
-   * and whether they run the host launcher or, on an older install, the CLI (ADR-0632, S2a).
-   * `everyReply` marks the ADR-0728 group added for the tools the knowledge handler does not
-   * answer. Absent when the project hooks every event and runs that group.
-   */
-  terminalHooks?: { events: string[]; via: "launcher" | "cli"; everyReply?: true };
-  /**
-   * The agent whose session this is, and every agent the conversation started with (Lervo ADE
-   * agents, "Participants and sessions"). Absent for a conversation started without agents.
-   */
-  agentId?: string;
-  participants?: string[];
-  /**
-   * The team agent that started the conversation (Lervo ADE rooms, slice 2): its lead, or the
-   * teammate that handed it to the lead (ADR-0657).
-   */
-  startedBy?: string;
-  /**
-   * `read` for an agent that joined the conversation (Lervo ADE rooms, "Participants and their
-   * sessions"). Absent for the lead, whose session writes.
-   */
-  access?: "read";
-  /**
-   * The conversation a member workspace belongs to (ADR-0661): a member's session writes in its
-   * own workspace, which this record names by `workspaceId` and `branch`, and takes part in the
-   * conversation named here. Absent for a conversation's own records.
-   */
-  room?: string;
-  /**
-   * The conversation this one is a sub-conversation of (ADR-0666): the conversation whose agent
-   * started it. Its reports to that agent go there. Absent for a top-level conversation.
-   */
-  parent?: string;
-  /**
-   * Whether the conversation's session host answers the agents' questions with choices (Lervo ADE
-   * sessions, "Questions"), so its native sessions ask through the provider's stream.
-   */
-  questions?: true;
-  /**
-   * When `lervo workspace retire` removed the record's workspace. A retired workspace's records
-   * leave first once the host keeps more than its bound; an open one's newest stay.
-   */
-  retiredAt?: string;
-}
-
-/** The host's record file, next to the repository registry in the user state directory. */
-export function hostedLaunchRecordsPath(environment: NodeJS.ProcessEnv = process.env): string {
-  return resolve(dirname(defaultRepositoryRegistryPath(environment)), "hosted-launches.json");
-}
+/** What removing a workspace reads of its launch record: which one it is, and where it belongs. */
+export type HostedPlace = Pick<
+  HostedLaunchRecord,
+  "workspaceId" | "projectId" | "branch" | "room" | "parent"
+>;
 
 /** A digest of the launch's program and arguments; the arguments may hold the instruction. */
 export function launchArgumentDigest(launch: HostedLaunch): string {
@@ -104,30 +45,78 @@ export function launchArgumentDigest(launch: HostedLaunch): string {
   return `sha256:${hash.digest("hex")}`;
 }
 
-export function isHostedLaunchRecord(value: unknown): value is HostedLaunchRecord {
-  if (value === null || typeof value !== "object") return false;
-  const record = value as Record<string, unknown>;
-  return (
-    record.schemaVersion === 1 &&
-    ["workspaceId", "sessionId", "provider", "projectId", "branch", "preparedAt"].every(
-      (key) => typeof record[key] === "string",
-    ) &&
-    (record.conversationMode === "native" || record.conversationMode === "cli") &&
-    (record.listedAt === undefined || typeof record.listedAt === "string") &&
-    (record.workChanges === undefined || Number.isSafeInteger(record.workChanges)) &&
-    (record.access === undefined || record.access === "read") &&
-    (record.room === undefined || typeof record.room === "string") &&
-    (record.parent === undefined || typeof record.parent === "string") &&
-    (record.questions === undefined || record.questions === true) &&
-    (record.retiredAt === undefined || typeof record.retiredAt === "string")
-  );
+/**
+ * Which records of a continued session (ADR-0821) a read returns. The file keeps them; every reader
+ * that chooses or identifies a session drops them, and only a reader of who wrote a past record,
+ * such as the move of old work records (ADR-0700), or a write, which must not lose them, keeps them.
+ */
+export type ContinuedSessionRecords = "dropped" | "kept";
+
+/**
+ * The record file, for a reader that must tell a file that does not read from one without the
+ * record it seeks. `entries` are the file's records in order, a malformed one included so that a
+ * reader can refuse its own. `since` is when the file began without the records before it, because
+ * there was no file or it did not read: whatever is older may have had a record that is not here.
+ * Null for a file from before Lervo wrote it.
+ */
+export type HostedLaunchFile =
+  | { readonly status: "absent" }
+  | { readonly status: "unreadable" }
+  | {
+      readonly status: "read";
+      readonly entries: readonly unknown[];
+      readonly since: string | null;
+    };
+
+export async function readHostedLaunchFile(
+  path: string,
+  continued: ContinuedSessionRecords = "dropped",
+): Promise<HostedLaunchFile> {
+  const file = await readPrivateJsonFile(path, HOSTED_LAUNCH_FILE_BYTES);
+  if (file.status === "absent") return { status: "absent" };
+  const { records, since } =
+    file.status === "read"
+      ? ((file.value ?? {}) as { records?: unknown; since?: unknown })
+      : { records: null, since: null };
+  if (!Array.isArray(records)) return { status: "unreadable" };
+  return {
+    status: "read",
+    entries: continued === "kept" ? records : withoutContinued(records),
+    since: typeof since === "string" ? since : null,
+  };
 }
 
+/**
+ * The well-formed records, without a continued session's. Those of a file that does not read as a
+ * whole are the ones that still do, so its conversations stay listed before a write replaces it.
+ */
 export async function readHostedLaunchRecords(path: string): Promise<HostedLaunchRecord[]> {
-  const file = await readPrivateJsonFile(path, HOSTED_LAUNCH_FILE_BYTES);
-  if (file.status !== "read") return [];
-  const records = (file.value as { records?: unknown }).records;
-  return Array.isArray(records) ? records.filter(isHostedLaunchRecord) : [];
+  return withoutContinued(await wellFormedRecords(path));
+}
+
+/**
+ * The sessions other sessions continue (ADR-0821), which {@link readHostedLaunchRecords} leaves
+ * out. A choice by who worked last needs them, because their work is their successor's. Where two
+ * sessions continue one, the record written last names the successor.
+ */
+export async function readContinuedSessions(path: string): Promise<ContinuedSessions> {
+  const records = await wellFormedRecords(path);
+  const marked = records.flatMap(({ sessionId, continuedBy }) =>
+    continuedBy === undefined ? [] : [[sessionId, continuedBy] as const],
+  );
+  const naming = records.flatMap(({ sessionId, continues }) =>
+    continues === undefined ? [] : [[continues, sessionId] as const],
+  );
+  return new Map([...marked, ...naming]);
+}
+
+/** Every well-formed record, a continued session's too. */
+async function wellFormedRecords(path: string): Promise<HostedLaunchRecord[]> {
+  const file = await readHostedLaunchFile(path, "kept");
+  if (file.status === "read") return file.entries.filter(isHostedLaunchRecord);
+  if (file.status === "absent") return [];
+  const unread = await unreadFile(path).catch(() => null);
+  return unread === null ? [] : restoredRecords(unread.text);
 }
 
 /** The newest record of any session of `agentId`, or null when it has none. */
@@ -140,46 +129,73 @@ export async function latestHostedLaunchOfAgent(
   );
 }
 
-/**
- * The conversations `agentId` leads, by workspace ID, newest first: those whose launch records name
- * it with write access. A joined agent's read-access records and a member's workspace in another
- * agent's conversation (ADR-0661) are not its own conversations.
- */
-export async function conversationsLedBy(path: string, agentId: string): Promise<string[]> {
-  const led = (await readHostedLaunchRecords(path)).filter(
-    (record) => record.agentId === agentId && leadsItsWorkspace(record),
-  );
-  return [...new Set(led.map((record) => record.workspaceId).reverse())];
-}
-
-/** The kept records of conversations `agentId` started (Lervo ADE rooms, slice 2). */
-export async function conversationsStartedBy(
-  path: string,
-  agentId: string,
-): Promise<HostedLaunchRecord[]> {
-  return (await readHostedLaunchRecords(path)).filter((record) => record.startedBy === agentId);
-}
-
 /** The time a record places its conversation in the list (`listedAt`, or its launch). */
 export function listedTime(record: HostedLaunchRecord): string {
   return record.listedAt ?? record.preparedAt;
 }
 
 /**
+ * What a write starts from. A file that does not read is set aside first, so nothing of it is lost,
+ * and the write goes on from the records in it that still read.
+ */
+async function readForRewrite(
+  path: string,
+  at: string,
+): Promise<{ entries: readonly unknown[]; since: string | null; replaced?: ReplacedFile }> {
+  let file = await readHostedLaunchFile(path, "kept");
+  if (file.status === "unreadable") {
+    const unread = await unreadFile(path);
+    // The first read may have failed for a moment only.
+    file = await readHostedLaunchFile(path, "kept");
+    if (file.status === "unreadable") {
+      const keptPath = await unread.setAside();
+      const records = restoredRecords(unread.text);
+      return { entries: records, since: at, replaced: { keptPath, text: unread.text, records } };
+    }
+  }
+  return file.status === "read" ? file : { entries: [], since: at };
+}
+
+/** How a write changes the records: each known one by `revise`, then `added` at the end. */
+interface RecordsChange {
+  readonly revise?: (record: HostedLaunchRecord) => HostedLaunchRecord;
+  readonly added?: readonly HostedLaunchRecord[];
+}
+
+/**
  * Rewrites the records under the file's lock, keeping at most the bound (`retainRecords`), and
- * notes each record an open conversation lost to it.
+ * notes each record an open conversation lost to it. An entry of a shape this version does not know
+ * stays as it is, in its place and outside the bound: another version of Lervo wrote it, within a
+ * bound of its own, and this one never adds any.
  */
 async function rewriteRecords(
   path: string,
-  change: (records: HostedLaunchRecord[]) => HostedLaunchRecord[] | Promise<HostedLaunchRecord[]>,
+  { revise = (record) => record, added = [] }: RecordsChange,
 ): Promise<void> {
   await withPrivateFileLock(path, async () => {
-    const { kept, evicted } = retainRecords(
-      await change(await readHostedLaunchRecords(path)),
+    const at = new Date().toISOString();
+    const { entries, since, replaced } = await readForRewrite(path, at);
+    const changed = markContinued([
+      ...entries.map((entry) => (isHostedLaunchRecord(entry) ? revise(entry) : entry)),
+      ...added,
+    ]);
+    const known = changed.flatMap((entry, index) =>
+      isHostedLaunchRecord(entry) ? [{ entry, index }] : [],
+    );
+    const { kept, keptAt, evicted } = retainRecords(
+      known.map(({ entry }) => entry),
       HOSTED_LAUNCH_RECORD_LIMIT,
     );
-    await writePrivateJsonFile(path, { schemaVersion: 1, records: kept });
-    const at = new Date().toISOString();
+    const stays = new Map(kept.map((record, at) => [known[keptAt[at]!]!.index, record]));
+    await writePrivateJsonFile(path, {
+      schemaVersion: 1,
+      ...(since === null ? {} : { since }),
+      records: changed.flatMap((entry, index) =>
+        isHostedLaunchRecord(entry) ? (stays.get(index) ?? []) : [entry],
+      ),
+    });
+    if (replaced !== undefined)
+      await noteHostedLaunchRestore(path, replaced.keptPath, await restoreOf(path, replaced));
     await noteHostedLaunchEvictions(
       path,
       evicted.map((record) => ({
@@ -193,9 +209,56 @@ async function rewriteRecords(
   });
 }
 
-/** Adds `record`, keeping at most `HOSTED_LAUNCH_RECORD_LIMIT` records. */
+/**
+ * Adds `record`, keeping at most `HOSTED_LAUNCH_RECORD_LIMIT` records. A record that continues a
+ * session (ADR-0821) takes that session's place in every choice: the write marks the continued
+ * session's records `continuedBy`, and reading drops them. The file keeps them for the move of old
+ * work records, which names who wrote a past record by its session.
+ */
 export async function recordHostedLaunch(path: string, record: HostedLaunchRecord): Promise<void> {
-  await rewriteRecords(path, (records) => [...records, record]);
+  await rewriteRecords(path, { added: [record] });
+}
+
+/**
+ * `entries` with each record of a session that another record continues marked `continuedBy` that
+ * record's session. A mark already written stays.
+ */
+function markContinued(entries: readonly unknown[]): unknown[] {
+  const continuing = continuingRecords(entries);
+  if (continuing.length === 0) return [...entries];
+  return entries.map((kept) => {
+    if (!isHostedLaunchRecord(kept) || kept.continuedBy !== undefined) return kept;
+    const successor = continuing.find((record) => continues(record, kept));
+    return successor === undefined ? kept : { ...kept, continuedBy: successor.sessionId };
+  });
+}
+
+/** The records that say their session continues another. */
+function continuingRecords(entries: readonly unknown[]): HostedLaunchRecord[] {
+  return entries.filter(isHostedLaunchRecord).filter((record) => record.continues !== undefined);
+}
+
+/**
+ * `entries` without the records of a continued session: those marked `continuedBy`, and those of a
+ * session another record continues that no write has marked yet, such as a pair Lervo 0.102.9 or
+ * earlier wrote. A malformed entry stays for its reader to judge.
+ */
+function withoutContinued<Entry>(entries: readonly Entry[]): Entry[] {
+  const continuing = continuingRecords(entries);
+  return entries.filter(
+    (kept) =>
+      !isHostedLaunchRecord(kept) ||
+      (kept.continuedBy === undefined && !continuing.some((record) => continues(record, kept))),
+  );
+}
+
+/** Whether `kept` is a record of the session `record` continues, in the same workspace. */
+function continues(record: HostedLaunchRecord, kept: HostedLaunchRecord): boolean {
+  return (
+    record.continues !== undefined &&
+    kept.sessionId === record.continues &&
+    kept.workspaceId === record.workspaceId
+  );
 }
 
 /** Marks the records of a removed workspace retired, at `at`, so they leave first. */
@@ -204,13 +267,12 @@ export async function markHostedWorkspaceRetired(
   workspaceId: string,
   at: string,
 ): Promise<void> {
-  await rewriteRecords(path, (records) =>
-    records.map((record) =>
+  await rewriteRecords(path, {
+    revise: (record) =>
       record.workspaceId !== workspaceId || record.retiredAt !== undefined
         ? record
         : { ...record, retiredAt: at },
-    ),
-  );
+  });
 }
 
 /** Every kept record of a workspace, in record order: its lead's, its readers', and its members'. */
@@ -280,120 +342,4 @@ export async function latestHostedLaunch(
     records.findLast((record) => record.workspaceId === workspaceId && record.access !== "read") ??
     null
   );
-}
-
-/**
- * Whether a record is its workspace's own writer: a conversation's lead, or a member in its member
- * workspace. A joined agent that reads in the lead's worktree is neither.
- */
-function leadsItsWorkspace(record: HostedLaunchRecord): boolean {
-  return record.access === undefined && record.room === undefined;
-}
-
-/** Whether `record` is the lead's session of the conversation `workspaceId`. */
-export function isConversationLead(record: HostedLaunchRecord, workspaceId: string): boolean {
-  return record.workspaceId === workspaceId && leadsItsWorkspace(record);
-}
-
-/** The conversation a session takes part in: its member workspace's conversation, or its own. */
-export function conversationOf(record: HostedLaunchRecord): string {
-  return record.room ?? record.workspaceId;
-}
-
-/**
- * The newest record of each agent's session in the conversation `workspaceId`: its lead's, then
- * each member's, in the order the agents joined. A member's record names its own workspace and
- * the conversation as `room` (ADR-0661). A conversation started without agents has none.
- */
-export async function roomSessionRecords(
-  path: string,
-  workspaceId: string,
-): Promise<HostedLaunchRecord[]> {
-  const newest = new Map<string, HostedLaunchRecord>();
-  for (const record of await readHostedLaunchRecords(path))
-    if (conversationOf(record) === workspaceId && record.agentId !== undefined) {
-      // A re-inserted key keeps its first place, so an agent stays where it joined.
-      newest.set(record.agentId, record);
-    }
-  return [...newest.values()].sort(
-    (a, b) =>
-      Number(!isConversationLead(a, workspaceId)) - Number(!isConversationLead(b, workspaceId)),
-  );
-}
-
-/**
- * Every session each agent has in the conversation `workspaceId`, oldest first by the session's
- * newest record, so an agent's last session is the one {@link roomSessionRecords} names. An agent
- * gains a second session when it joins again, such as after its member worktree was removed.
- */
-export async function roomSessionsByAgent(
-  path: string,
-  workspaceId: string,
-): Promise<Map<string, string[]>> {
-  const sessions = new Map<string, string[]>();
-  for (const record of await readHostedLaunchRecords(path)) {
-    if (conversationOf(record) !== workspaceId || record.agentId === undefined) continue;
-    const others = (sessions.get(record.agentId) ?? []).filter((id) => id !== record.sessionId);
-    sessions.set(record.agentId, [...others, record.sessionId]);
-  }
-  return sessions;
-}
-
-/**
- * The newest record of each session `agentId` has in the conversation `workspaceId`, oldest
- * first, so the last is the one {@link roomSessionRecords} names.
- */
-export async function agentSessionRecords(
-  path: string,
-  workspaceId: string,
-  agentId: string,
-): Promise<HostedLaunchRecord[]> {
-  const newest = new Map<string, HostedLaunchRecord>();
-  for (const record of await readHostedLaunchRecords(path))
-    if (conversationOf(record) === workspaceId && record.agentId === agentId) {
-      // A session prepared again moves to the end.
-      newest.delete(record.sessionId);
-      newest.set(record.sessionId, record);
-    }
-  return [...newest.values()];
-}
-
-/** The member workspaces of the conversation `workspaceId`, by their own workspace IDs. */
-export async function memberWorkspacesOf(path: string, workspaceId: string): Promise<string[]> {
-  return [
-    ...new Set(
-      (await readHostedLaunchRecords(path))
-        .filter((record) => record.room === workspaceId)
-        .map((record) => record.workspaceId),
-    ),
-  ];
-}
-
-/** Every session the kept records name for `workspaceId`, oldest first. */
-export async function hostedSessionsOfWorkspace(
-  path: string,
-  workspaceId: string,
-): Promise<string[]> {
-  return [
-    ...new Set(
-      (await readHostedLaunchRecords(path))
-        .filter((record) => record.workspaceId === workspaceId)
-        .map((record) => record.sessionId),
-    ),
-  ];
-}
-
-/**
- * The newest lead record of each sub-conversation of `workspaceId` (ADR-0666), newest first: the
- * conversations its agents started from it.
- */
-export async function subConversationsOf(
-  path: string,
-  workspaceId: string,
-): Promise<HostedLaunchRecord[]> {
-  const newest = new Map<string, HostedLaunchRecord>();
-  for (const record of await readHostedLaunchRecords(path))
-    if (record.parent === workspaceId && leadsItsWorkspace(record))
-      newest.set(record.workspaceId, record);
-  return [...newest.values()].reverse();
 }

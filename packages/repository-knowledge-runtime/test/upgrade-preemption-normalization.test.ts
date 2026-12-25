@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
-import { fixture } from "./fixture.js";
+import { fixture, NO_REQUESTED_COMPARISON } from "./fixture.js";
 
 /** Every normalization generation call the stage asked for, including split retries. */
 const normalizationCallAttempts: string[] = [];
@@ -94,7 +94,11 @@ it(
       });
       if (result.status === "busy") break;
     }
-    expect(result).toEqual({ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" });
+    expect(result).toEqual({
+      status: "busy",
+      reason: "knowledge_cycle_yielded_to_upgrade",
+      comparedRequests: NO_REQUESTED_COMPARISON,
+    });
     expect(callStartedAt).not.toBeNull();
     // The cycle stopped long before the call's timeout.
     expect(Date.now() - callStartedAt!).toBeLessThan(120_000);

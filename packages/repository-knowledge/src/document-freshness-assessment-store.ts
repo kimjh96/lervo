@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { canonicalJson, sha256 } from "./integrity.js";
-import type { DocumentFreshnessAssessmentV1 } from "./document-freshness-assessment.js";
+import {
+  MAXIMUM_FRESHNESS_DEPENDENCY_PATHS,
+  type DocumentFreshnessAssessmentV1,
+} from "./document-freshness-assessment.js";
 import { documentFreshnessAssessmentEventId } from "./document-freshness-event-identity.js";
 import { openReadOnlyProjectStorage } from "@lervo/project-storage";
 
@@ -51,12 +54,16 @@ export async function readDocumentFreshnessAssessments(root: string): Promise<Re
         typeof a.reviewerIdentity === "string" &&
         typeof a.verificationContractHash === "string" &&
         Array.isArray(a.dependency?.objects) &&
-        a.dependency.objects.length <= 256 &&
+        a.dependency.objects.length <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
         a.dependency.objects.every(
           (object) =>
             relativePath(object.path) &&
             (object.objectName === null || typeof object.objectName === "string"),
         ) &&
+        (a.dependency.directories === undefined ||
+          (Array.isArray(a.dependency.directories) &&
+            a.dependency.directories.length <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
+            a.dependency.directories.every(relativePath))) &&
         Array.isArray(a.dependency.evidence) &&
         a.dependency.evidence.length <= 256 &&
         a.dependency.evidence.every((item) => relativePath(item.path) && HASH.test(item.hash)) &&

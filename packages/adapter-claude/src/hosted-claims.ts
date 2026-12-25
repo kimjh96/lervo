@@ -7,16 +7,18 @@ import { readdirSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 
 import {
+  HOOK_NO_ANSWER,
   type HostedBranchTarget,
+  type HostedHeadMove,
   type HostedClaimAnswering,
   type HostedClaimDecision,
   type HostedWriteIntent,
   type HostedWriteTarget,
   MAX_CLAIM_REASON_CHARACTERS,
 } from "@lervo/adapter-contract";
-import { shellStatements } from "@lervo/adapter-contract/shell";
+import { shellStatements, shellWordsFromCommand } from "@lervo/adapter-contract/shell";
 
-import { gitBranchTargets } from "./git-branch-targets.js";
+import { gitBranchTargets, gitHeadMove } from "./git-branch-targets.js";
 
 const FILE_TOOLS: Readonly<Record<string, "file_path" | "notebook_path">> = {
   Edit: "file_path",
@@ -107,9 +109,15 @@ function expandedGlob(operand: string, directory: string): string[] | null {
     : matched.map((entry) => resolve(parent, entry));
 }
 
-/** The targets for an operand, or null when it cannot be resolved to a path. */
-function targets(operand: string, directory: string, kind: "file" | "directory") {
+/**
+ * The targets for an operand, or null when it cannot be resolved to a path: the shell expands it,
+ * or it is relative and `from`, the directory the statement runs in, is null for unknown.
+ */
+function targets(operand: string, from: string | null, kind: "file" | "directory") {
   if (operand.includes("$") || operand.includes("`") || operand.startsWith("~")) return null;
+  if (from === null && !isAbsolute(operand)) return null;
+  // An absolute operand reads the same from every directory.
+  const directory = from ?? "/";
   const wildcard = operand.search(WILDCARD);
   if (wildcard >= 0) {
     const expanded = expandedGlob(operand, directory);
@@ -218,15 +226,34 @@ function written(words: readonly string[]): { operand: string; kind: "file" | "d
 }
 
 /**
- * The targets a shell command writes, following a leading `cd` and reading its redirections, and
- * the branches its `git` statements push to or detach onto.
+ * The directory a `cd` with `operands` moves to from `directory`, or null when its words do not
+ * name exactly one: none, an option or `-`, a word the shell expands, a glob that does not match
+ * one name, or a relative path from a directory that is itself unknown.
+ */
+function movedDirectory(operands: readonly string[], directory: string | null): string | null {
+  const [operand] = operands;
+  if (operand === undefined || operands.length !== 1 || operand.startsWith("-")) return null;
+  // Asked for a file, a glob that matches nothing still answers with a directory, the folder before
+  // it, where the `cd` does not go.
+  const moved = targets(operand, directory, "file");
+  return moved?.length === 1 && moved[0]!.kind === "file" ? moved[0]!.path : null;
+}
+
+/**
+ * The targets a shell command writes, following each `cd` and reading its redirections, and the
+ * branches its `git` statements push to or detach onto. After a `cd` whose directory cannot be
+ * read, a relative path is unknown until a `cd` to an absolute one, never the session's own file.
+ * A `cd` in a subshell holds until the subshell's `)`.
  */
 function shellIntent(command: string, workingDirectory: string): HostedWriteIntent {
   const writeTargets: HostedWriteTarget[] = [];
   const branches: HostedBranchTarget[] = [];
-  let directory = workingDirectory;
+  // A switch is on disk, so it outlasts the subshell it runs in.
+  const headMoves: HostedHeadMove[] = [];
+  // The directory of the shell and of each subshell open inside it, innermost last.
+  const directories: (string | null)[] = [workingDirectory];
   let undetected = false;
-  const add = (operand: string, kind: "file" | "directory") => {
+  const add = (operand: string, directory: string | null, kind: "file" | "directory") => {
     // An operand that starts like an operator, such as `>>>>>`, is a misread word, not a path.
     const found = /^[<>]/u.test(operand) ? null : targets(operand, directory, kind);
     if (found === null) undetected = true;
@@ -235,6 +262,11 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
         if (!item.path.startsWith("/dev/")) writeTargets.push({ ...item, operand });
   };
   for (const statement of shellStatements(command)) {
+    const closed = statement.closed ?? [];
+    for (let open = statement.opened ?? 0; open > 0; open -= 1)
+      directories.push(directories.at(-1) ?? null);
+    const inner = directories.length - 1;
+    const directory = directories[inner] ?? null;
     const words: string[] = [];
     for (let at = 0; at < statement.words.length; at += 1) {
       const word = statement.words[at]!;
@@ -250,16 +282,24 @@ function shellIntent(command: string, workingDirectory: string): HostedWriteInte
       }
       const operator = redirect[1]!;
       const operand = redirect[2] !== "" ? redirect[2] : statement.words[(at += 1)];
-      if (operand !== undefined && !namesDescriptor(operator, operand)) add(operand, "file");
+      if (operand !== undefined && !namesDescriptor(operator, operand)) {
+        // A redirection after a subshell's `)`, as in `(cd x) > a`, is the outer shell's.
+        const outer = closed.filter((before) => before <= at).length;
+        add(operand, directories[inner - outer] ?? null, "file");
+      }
     }
-    if (words[0] === "cd" && words[1] !== undefined) {
-      const moved = targets(words[1], directory, "directory");
-      if (moved === null || moved.length !== 1) undetected = true;
-      else directory = moved[0]!.path;
-      continue;
+    const invoked = shellWordsFromCommand(words);
+    if (invoked[0] === "cd") {
+      const moved = movedDirectory(invoked.slice(1), directory);
+      if (moved === null) undetected = true;
+      directories[inner] = moved;
+    } else {
+      for (const { operand, kind } of written(invoked)) add(operand, directory, kind);
+      branches.push(...gitBranchTargets(invoked, directory, workingDirectory, headMoves));
+      const move = gitHeadMove(invoked, directory, workingDirectory);
+      if (move !== null) headMoves.push(move);
     }
-    for (const { operand, kind } of written(words)) add(operand, kind);
-    branches.push(...gitBranchTargets(words, directory));
+    directories.length -= closed.length;
   }
   return {
     toolClass: "shell",
@@ -304,7 +344,7 @@ export function claudeWriteIntent(
  */
 export function claudeClaimAnswer(decision: HostedClaimDecision): string {
   if (decision.decision !== "deny") {
-    if (decision.notice === undefined || decision.notice === "") return "{}\n";
+    if (decision.notice === undefined || decision.notice === "") return HOOK_NO_ANSWER;
     return `${JSON.stringify({
       hookSpecificOutput: {
         hookEventName: "PreToolUse",

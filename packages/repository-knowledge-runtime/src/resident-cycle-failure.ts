@@ -1,7 +1,11 @@
 import type { ResidentCycleFailure } from "./resident-cycle-state.js";
 
 export const RESIDENT_FAILURE_CODE = /^[a-z][a-z0-9_]{2,80}$/u;
-const TYPED_FAILURES = new Set(["RepositoryKnowledgeError", "KnowledgeConvergenceRuntimeError"]);
+const TYPED_FAILURES = new Set([
+  "RepositoryKnowledgeError",
+  "KnowledgeConvergenceRuntimeError",
+  "RepositorySnapshotError",
+]);
 
 /** ADR-0465: only Lervo-authored messages may enter owner-only local diagnostics. */
 export function residentCycleFailure(

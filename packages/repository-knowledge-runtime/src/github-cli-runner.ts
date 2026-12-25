@@ -1,6 +1,7 @@
 // The one `gh` boundary of this package: the knowledge store migration's forge and the GitHub
 // evidence readers run `gh` through it. Its failures reject with `gh`'s own error and stderr.
-import { execFile } from "node:child_process";
+
+import { execFile } from "@lervo/bounded-process";
 
 import { rememberedToolEnvironment } from "./tool-environment.js";
 

@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-04
 Amends: [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md), [ADR-0464](../0464-report-document-drift-and-historical-documents.md), [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0700](../../../coordination/work-records/0700-call-agents-only-when-work-changes.md) (a second reason a `Stop` blocks once)
+Amended by: [ADR-0887](0887-compare-trees-in-the-resident-check.md), [ADR-0940](0940-keep-a-settled-suspicion-settled-when-its-set-is-dropped.md)
 Related: [ADR-0631](../links/0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)
 Evidence: [Replay of change-time freshness checks](../../../../evidence/quality/document-freshness-change-gate-replay.md)
 
@@ -87,7 +88,7 @@ A suspicion is settled when the document is **updated** (its bytes changed in th
 
 ADR-0700 lets only the overlap check refuse a turn's end. This block concerns the turn's own change, not leftover work; without it, an agent that commits and stops never sees what it made suspect.
 
-The resident computes suspicions when HEAD advances with commits no turn end checked, such as commits by people, `unmanaged` sessions, turns that never reached `Stop`, and merges from other machines. They enter the background queue at once, with a notice. No step reads GitHub or a pull request; the inputs are local Git, Lervo's hooks, and the Lervo store.
+The resident computes suspicions when HEAD gains commits no turn end checked: by people, `unmanaged` sessions, turns that never reached `Stop`, or merges from elsewhere. They enter the background queue at once, with a notice. No step reads GitHub or pull requests; inputs are local Git, Lervo's hooks, and its store.
 
 ### 5. Where the provider budget goes
 

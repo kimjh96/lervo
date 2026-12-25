@@ -17,7 +17,7 @@ import {
   writeDocumentBytes,
   type FreshnessStorage,
 } from "./freshness-document-io.js";
-import { appendFreshnessEvent, recordFreshnessRejection } from "./freshness-events.js";
+import { appendFreshnessCandidateEvent, recordFreshnessRejection } from "./freshness-events.js";
 import { writeFreshnessCandidate } from "./freshness-state-store.js";
 import { freshnessDependenciesCurrent } from "./freshness-dependencies.js";
 
@@ -110,10 +110,10 @@ async function settleFreshnessApply(input: {
   });
   const next: DocumentFreshnessCandidateV1 = { ...input.next, commitHash };
   await writeFreshnessCandidate(input.storage.paths.repositoryRoot, next);
-  appendFreshnessEvent({
+  appendFreshnessCandidateEvent({
     storage: input.storage,
     type: "document.freshness.candidate.applied",
-    correlationId: next.candidateId,
+    candidate: next,
     coordinate: [input.beforeHash, next.appliedHash],
     occurredAt: next.updatedAt,
     payload: {

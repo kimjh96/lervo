@@ -275,6 +275,31 @@ describe("concurrent writers on one subject (ADR-0726 decision 5)", () => {
       },
     });
 
+  it.each(["current", "written", "repeated"] as const)(
+    "keeps a shared version off its paths when only the %s text holds without them",
+    async (hinted) => {
+      const storage = await project(22);
+      const origin = { pathsFrom: "answered_turn" as const };
+      const write = (text: string, session: string, marked: boolean, base?: string) =>
+        recordAgentMemory(storage, {
+          entry: { ...lesson(text, session), ...(marked ? origin : {}) },
+          checkEvidence: verified,
+          ...(base === undefined
+            ? {}
+            : { expectedContentHash: base, ifBaseMoved: "keep_both" as const }),
+        });
+      const base = await write("The base.", "0", false);
+      await write("The first text.", "1", hinted === "current", base.contentHash);
+      const second = await write("The second text.", "2", hinted === "written", base.contentHash);
+      expect(second.unmerged).toHaveLength(1);
+      const stored = async () => (await readAgentMemory(storage, agentId)).entries[0]!.entry;
+      expect((await stored()).pathsFrom).toBe(hinted === "repeated" ? undefined : "answered_turn");
+      // A text already kept adds no text, and what either write rests on still counts.
+      await write("The first text.", "3", hinted === "repeated", base.contentHash);
+      expect((await stored()).pathsFrom).toBe("answered_turn");
+    },
+  );
+
   it("keeps both texts when two sessions write one subject from the same base", async () => {
     const storage = await project(22);
     const base = await recordAgentMemory(storage, {

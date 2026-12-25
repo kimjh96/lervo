@@ -6,7 +6,7 @@
 
 When no delivery was claimed and the event head is unchanged, closing status reuses the opening baseline. The runtime host reuses a discovered baseline for later dependency checks while the repository digest and event head remain unchanged.
 
-Baseline discovery captures source bytes once, bracketing capture with the repository digest. It reports `source_bytes_changed` when the digest moved. `inspectRepositoryKnowledgeCurrency` accepts the already prepared knowledge scan. `snapshotHash`, `policyHash`, `debtDigest` and every event payload are computed exactly as before.
+Baseline discovery captures source bytes once, bracketing capture with the repository digest. It reports `source_bytes_changed` when the digest moved. That capture awaits its Git processes and gives other repositories' work a turn after every 64 files ([ADR-0894](../../../../../decisions/knowledge/maintenance/cycle-observation/0894-wait-for-git-without-holding-the-other-repositories.md)); the bracketing digests catch a change that lands in between. `inspectRepositoryKnowledgeCurrency` accepts the already prepared knowledge scan. `snapshotHash`, `policyHash`, `debtDigest` and every event payload are computed exactly as before.
 
 ## Private source hash cache
 

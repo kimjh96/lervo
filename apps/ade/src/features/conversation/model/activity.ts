@@ -23,7 +23,10 @@ export type Activity =
  * or a tool that runs. Otherwise the turn simply works. Before 2026-12-02 that last case read
  * "Thinking", which the agent may not have been doing.
  */
-export function activityOf(window: ConversationWindow, session?: SessionActivity): Activity {
+export function activityOf(
+  window: Pick<ConversationWindow, "items">,
+  session?: SessionActivity,
+): Activity {
   if (session !== undefined && session.state !== "working") {
     if (session.state !== "retrying") return { kind: session.state };
     return {

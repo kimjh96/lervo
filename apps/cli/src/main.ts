@@ -12,6 +12,7 @@ import { inspectDoctorEnvironment } from "./doctor-environment.js";
 import { inspectOperatingAttention } from "./operating-attention-inspection.js";
 import { runInitCommand, initUsage } from "./init-command.js";
 export { ensureStartupHostTerminalRuntime } from "./terminal-runtime.js";
+export { runWithCheckoutLervoShared } from "./checkout-lervo-command.js";
 import { executeManagedRun } from "./managed-run.js";
 import {
   createAssignedManagedDeliberationExecutor,

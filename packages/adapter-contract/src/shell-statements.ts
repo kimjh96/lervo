@@ -24,6 +24,14 @@ export type Words = {
    * expansion, as `$x` or a backtick not after `\`.
    */
   readonly expandedBodies?: readonly boolean[];
+  /** How many subshells the statement opens before its command; absent for none. */
+  readonly opened?: number;
+  /**
+   * For each subshell that closes in the statement, how many of its words come before the `)`:
+   * `(ls) > a` closes one after its first word. Absent for none. A `)` alone on its line belongs
+   * to the statement before it.
+   */
+  readonly closed?: readonly number[];
 };
 
 /** A statement as it is read, with whether each word holds a quote or a `\`. */
@@ -139,10 +147,20 @@ function startsExpansion(command: string, at: number): boolean {
 }
 
 /**
- * Words that keep the next in a command's place, where `(` opens a subshell: a reserved word, or
- * `(` itself; and `time`'s `-p`.
+ * Words that keep the next in a command's place, where `(` opens a subshell: a reserved word, with
+ * any subshell's `(` before it, as in `({` and `(if`; `(` itself; and `time`'s `-p`.
  */
-const LEADS_COMMAND = /^(?:!|time|-p|if|then|else|elif|do|while|until|\{|\(+)$/u;
+const LEADS_COMMAND = /^(?:\(+|\(*(?:!|time|-p|if|then|else|elif|do|while|until|\{))$/u;
+
+/**
+ * A statement's words from its command on, without the reserved words and the subshell `(`s before
+ * it: `(cd`, `then cd`, and `({ cd` all start with `cd`.
+ */
+export function shellWordsFromCommand(words: readonly string[]): string[] {
+  const first = words.findIndex((word) => !LEADS_COMMAND.test(word));
+  if (first === -1) return [];
+  return [words[first]!.replace(/^\(+/u, ""), ...words.slice(first + 1)];
+}
 
 /**
  * Whether a `(` after `words`, and after `word` when one has started, opens a subshell: in a
@@ -154,15 +172,29 @@ function commandPosition(words: readonly string[], word: string | null): boolean
 }
 
 /**
+ * Whether the `(` at `at` opens an arithmetic command, `((n > 1))`, whose `>` compares and writes
+ * no file: a second `(` follows it, and the two close together. `((ls > a); ls)` closes them apart,
+ * so the shell reads two subshells there.
+ */
+function opensArithmetic(command: string, at: number): boolean {
+  return command[at + 1] === "(" && command[pairEnd(command, at + 1) + 1] === ")";
+}
+
+/**
  * Splits a command into statements at `;`, `&&`, `||`, `|`, `&`, and line ends, outside quotes,
  * and keeps each here-document body with the statement that opened it. The `|` of `>|`, which
  * writes over a file the shell would protect, and the `&` of `&>`, `2>&1`, and `<&0`, which
  * redirect, stay in their words. An unquoted `$(…)`, `${…}`, `<(…)`, `>(…)`, or backtick
  * substitution stays in its word whole, as the shell reads it: `cat $(true )old/x` is one word
  * after `cat`, not two (ADR-0743). So does a `(…)` group outside a command's place, which zsh
- * reads as a glob: `npm --s(c|x)r=./s.sh` is one word, not a pipe (ADR-0761). Inside double
+ * reads as a glob: `npm --s(c|x)r=./s.sh` is one word, not a pipe (ADR-0761), and so does an
+ * arithmetic command, `((n > 1))`. The `)` that closes an open subshell ends its last word and is in
+ * none: `(ls > a)` writes `a`. The statement goes on after it, as `(ls) > a` does. A `)` with no
+ * subshell open stays in its word, so a `case` branch's `rm)` names no command; inside a subshell
+ * the reader cannot tell a branch's `)` from the subshell's. Inside double
  * quotes, `\\` keeps `$`, a backtick, `"`, or `\\` as written, and drops a line end, as the shell
- * does. Each statement records which words and bodies the shell may make other than written.
+ * does. Each statement records which words and bodies the shell may make other than written, and
+ * the subshells it opens and closes.
  */
 export function shellStatements(command: string): Words[] {
   const all: Scanned[] = [];
@@ -177,6 +209,11 @@ export function shellStatements(command: string): Words[] {
   let quotes = false;
   let quote: "'" | '"' | null = null;
   let started = false;
+  // The subshells opened and not yet closed: only their `)` ends a word.
+  let subshells = 0;
+  // Those the current statement opens, and the word count at each it closes.
+  let opened = 0;
+  let closed: number[] = [];
   const endWord = () => {
     if (started) {
       words.push(word);
@@ -191,7 +228,22 @@ export function shellStatements(command: string): Words[] {
   };
   const endStatement = () => {
     endWord();
-    if (words.length > 0) all.push({ words, expanded, quoted });
+    const last = all.at(-1);
+    if (words.length > 0)
+      all.push({
+        words,
+        expanded,
+        quoted,
+        ...(opened === 0 ? {} : { opened }),
+        ...(closed.length === 0 ? {} : { closed }),
+      });
+    else if (closed.length > 0 && last !== undefined)
+      all[all.length - 1] = {
+        ...last,
+        closed: [...(last.closed ?? []), ...closed.map(() => last.words.length)],
+      };
+    opened = 0;
+    closed = [];
     words = [];
     expanded = [];
     quoted = [];
@@ -227,19 +279,26 @@ export function shellStatements(command: string): Words[] {
       expands = true;
       started = true;
       at = end;
-    } else if (char === "(" && !commandPosition(words, started ? word : null)) {
+    } else if (
+      char === "(" &&
+      (!commandPosition(words, started ? word : null) || opensArithmetic(command, at))
+    ) {
       const end = pairEnd(command, at);
       word += command.slice(at, end + 1);
       bare += command.slice(at, end + 1);
       started = true;
       at = end;
     } else if (char === " " || char === "\t") endWord();
-    else if (char === "\n") {
+    else if (char === ")" && subshells > 0) {
+      endWord();
+      subshells -= 1;
+      closed.push(words.length);
+    } else if (char === "\n") {
       endStatement();
-      const opened = hereDocuments(all.slice(lineStart));
-      if (opened.length > 0) {
-        const { bodies, next } = hereDocumentBodies(command, at, opened);
-        opened.forEach(({ statement, expands: bodyMayExpand }, index) => {
+      const documents = hereDocuments(all.slice(lineStart));
+      if (documents.length > 0) {
+        const { bodies, next } = hereDocumentBodies(command, at, documents);
+        documents.forEach(({ statement, expands: bodyMayExpand }, index) => {
           const opener = all[lineStart + statement]!;
           all[lineStart + statement] = {
             ...opener,
@@ -268,6 +327,10 @@ export function shellStatements(command: string): Words[] {
       if (char === "=" && !started && /^[^\s;&|<>=]$/u.test(following)) expands = true;
       word += char;
       // A `(` here is a subshell's, in a command's place, never a glob's group.
+      if (char === "(") {
+        subshells += 1;
+        opened += 1;
+      }
       bare += char === "(" ? "_" : char;
       started = true;
     }
@@ -285,6 +348,23 @@ function withoutRedirections(statement: readonly string[]): string[] {
     else if (redirect[1] === "") at += 1;
   }
   return words;
+}
+
+/**
+ * The files a statement's output redirections write, as its words name them. A descriptor, as in
+ * `2>&1` or `>&-`, is no file, and neither is a device such as `/dev/null`.
+ */
+export function shellOutputFiles(statement: readonly string[]): string[] {
+  const files: string[] = [];
+  for (let at = 0; at < statement.length; at += 1) {
+    const redirect = /^\d*(&>>|&>|>>|>\||>&|>)(.*)$/u.exec(statement[at]!);
+    if (redirect === null) continue;
+    const file = redirect[2] === "" ? statement[(at += 1)] : redirect[2];
+    if (file === undefined || file.startsWith("/dev/")) continue;
+    if (redirect[1] === ">&" && /^(?:\d+-?|-)$/u.test(file)) continue;
+    files.push(file);
+  }
+  return files;
 }
 
 /** How many of `words` are leading variable assignments. */

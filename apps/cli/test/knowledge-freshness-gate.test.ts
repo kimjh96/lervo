@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { readlinkSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +11,7 @@ import {
   RELATION_WEB_STATE_PATH,
   writeRelationWebStore,
 } from "../../../packages/repository-knowledge/src/relation-web-store.js";
-import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-suspicion-store.js";
+import { readDocumentFreshnessUncheckedChanges } from "../../../packages/repository-knowledge/src/document-freshness-unchecked-store.js";
 import { buildRelationWeb } from "../../../packages/repository-knowledge/src/relation-web.js";
 
 import { runKnowledgeCommand } from "../src/knowledge-command.js";
@@ -20,7 +21,8 @@ import {
   freshnessNoticeAtCommit,
 } from "../src/knowledge-freshness-gate.js";
 import { GATE_WORK_UNTIL_MS, runKnowledgeGate } from "../src/knowledge-gate-command.js";
-import { knowledgeGitHookScript } from "../src/knowledge-git-hooks.js";
+import { GATE_SECONDS, knowledgeGitHookScript } from "../src/knowledge-git-hooks.js";
+import { heldOwnerRuleDeletion } from "../src/knowledge-rule-deletion-gate.js";
 import { knowledgeReading } from "../src/terminal-knowledge-reading.js";
 
 const roots: string[] = [];
@@ -129,6 +131,49 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(again.err()).toContain("has no open freshness suspicion");
   });
 
+  it("says it is unknown what is suspect when the recorded suspicions cannot be read", async () => {
+    const root = await stagedCodeChange();
+    await runKnowledgeGate(["--action", "commit"], io(root).io, environment);
+    await writeFile(
+      resolve(root, ".lervo/state/knowledge/freshness-suspicions/sets.json"),
+      '{"schemaVersion":',
+    );
+    const listed = io(root);
+    expect(await runKnowledgeFreshness(["suspects"], listed.io)).toBe(1);
+    expect(listed.out()).toBe("");
+    expect(listed.err()).toContain("[freshness_suspicions_unreadable]");
+    const confirmed = io(root);
+    expect(
+      await runKnowledgeFreshness(["confirm", "docs/architecture/system.md"], confirmed.io),
+    ).toBe(1);
+    expect(confirmed.err()).toContain(
+      "[freshness_suspicions_unreadable] Lervo could not read the recorded suspicions, so it is unknown whether docs/architecture/system.md is suspect.",
+    );
+  });
+
+  it("names its decision before it prints the documents, which the suspicion set keeps either way", async () => {
+    // The hook acts on a named decision at its deadline, so a notice printed after that is not
+    // shown at the commit; the documents stay suspect in the store for `suspects` to list.
+    const root = await stagedCodeChange();
+    const claim = resolve(root, ".git/lervo/checks/lervo-gate.abcdefghij");
+    await mkdir(dirname(claim), { recursive: true });
+    const run = io(root);
+    const named: string[] = [];
+    const stderr = run.io.stderr;
+    run.io.stderr = (message: string) => {
+      if (message.includes("which this commit changes")) named.push(readlinkSync(claim));
+      return stderr(message);
+    };
+    expect(
+      await runKnowledgeGate(["--action", "commit", "--claim", claim], run.io, environment),
+    ).toBe(0);
+    expect(named).toEqual(["allowed"]);
+    expect(await readlink(claim)).toBe("allowed");
+    const listed = io(root);
+    expect(await runKnowledgeFreshness(["suspects"], listed.io)).toBe(0);
+    expect(listed.out()).toContain("docs/architecture/system.md  open (commit_gate)");
+  });
+
   it("checks a commit at the provider hook only where Lervo's pre-commit hook does not run", async () => {
     const root = await stagedCodeChange();
     const commit = [{ kind: "action" as const, action: "commit" as const }];
@@ -203,6 +248,208 @@ describe("ADR-0716 commit gate in the CLI", () => {
     });
     expect(notice).toContain("(deadline_exceeded)");
     expect(listed).toBe(false);
+  });
+
+  // Under load the gate's time was gone before its document check began, and 67 of 71 such misses
+  // named no start, so no turn end could make up for them (pli_a46381fb).
+  it("names the commit's start in a miss with no time left, and none once the hook let it run", async () => {
+    const root = await stagedCodeChange();
+    const head = execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" });
+    const claims = await mkdtemp(resolve(tmpdir(), "lervo-gate-claims-"));
+    roots.push(claims);
+    const gate = (id: string) =>
+      runKnowledgeGate(
+        ["--action", "commit", "--claim", resolve(claims, id)],
+        io(root).io,
+        environment,
+        new Date(),
+        performance.now(),
+      );
+    expect(await gate("in-time")).toBe(0);
+    // The hook stopped waiting before the gate read HEAD, which may be on the new commit by then.
+    await symlink("deadline", resolve(claims, "too-late"));
+    expect(await gate("too-late")).toBe(0);
+    expect(
+      (await readDocumentFreshnessUncheckedChanges(root)).map(({ failedStep, baseRevision }) => ({
+        failedStep,
+        baseRevision,
+      })),
+    ).toEqual([
+      { failedStep: "before_check", baseRevision: head.trim() },
+      { failedStep: "before_check", baseRevision: undefined },
+    ]);
+  });
+
+  it("names the commit HEAD was on in a miss, also from a linked worktree's hook (pli_a46381fb)", async () => {
+    const root = await stagedCodeChange();
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+    const linked = resolve(root, "../", `${basename(root)}-linked`);
+    roots.push(linked);
+    const first = git("rev-parse", "HEAD");
+    git("worktree", "add", "-q", "-b", "side", linked);
+    git("commit", "-q", "-m", "chore: go on");
+    const second = git("rev-parse", "HEAD");
+    const miss = (workingDirectory: string) =>
+      freshnessNoticeAtCommit({
+        workingDirectory,
+        now: new Date(),
+        listPaths: () => Promise.reject(new Error("no listing")),
+      });
+    await miss(root);
+    // Git names its directory to a hook of a linked worktree.
+    vi.stubEnv(
+      "GIT_DIR",
+      execFileSync("git", ["-C", linked, "rev-parse", "--absolute-git-dir"], {
+        encoding: "utf8",
+      }).trim(),
+    );
+    try {
+      await miss(linked);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    // This project is not registered on the host, so the linked worktree keeps its own record.
+    const starts = async (checkout: string) =>
+      (await readDocumentFreshnessUncheckedChanges(checkout)).map((item) => item.baseRevision);
+    expect([await starts(root), await starts(linked)]).toEqual([[second], [first]]);
+  });
+
+  /** A `PATH` whose Git runs `script` first. */
+  async function gitRunningFirst(script: (folder: string) => string) {
+    const folder = await mkdtemp(resolve(tmpdir(), "lervo-gate-git-"));
+    roots.push(folder);
+    const git = execFileSync("/usr/bin/which", ["git"], { encoding: "utf8" }).trim();
+    await writeFile(resolve(folder, "git"), `#!/bin/sh\n${script(folder)}\nexec '${git}' "$@"\n`, {
+      mode: 0o755,
+    });
+    return { folder, path: `${folder}:${process.env.PATH}` };
+  }
+
+  /** Runs the commit gate with a Git that runs `script` first, in an AI's session. */
+  async function gateWithGit(
+    root: string,
+    script: (folder: string) => string,
+    claim: string[] = [],
+  ) {
+    const { folder, path } = await gitRunningFirst(script);
+    vi.stubEnv("PATH", path);
+    const run = io(root);
+    try {
+      const session = { ...environment, PATH: path, CLAUDE_CODE_SESSION_ID: "session-1" };
+      expect(await runKnowledgeGate(["--action", "commit", ...claim], run.io, session)).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    return { folder, err: run.err() };
+  }
+
+  it("lists what is staged once, and the rules' folder for the rule check (pli_a46381fb)", async () => {
+    const root = await stagedCodeChange();
+    const { folder, err } = await gateWithGit(root, (at) => `printf '%s\\n' "$*" >> '${at}/calls'`);
+    expect(err).toContain("docs/architecture/system.md:3");
+    const listings = (await readFile(resolve(folder, "calls"), "utf8"))
+      .split("\n")
+      .filter((call) => /(?:^| )diff .*--cached/u.test(call));
+    expect(listings).toHaveLength(2);
+    expect(listings.filter((call) => call.includes("docs/instructions/generated"))).toHaveLength(1);
+  });
+
+  it("stops waiting for a Git that does not list the staged paths, and records the miss", async () => {
+    const root = await stagedCodeChange();
+    // The whole list ends only once the gate has returned; the rule check's own list is not held up.
+    const { folder, err } = await gateWithGit(
+      root,
+      (at) =>
+        `case "$*" in *instructions/generated*) ;; *" diff --cached "*) while [ -d '${at}' ] && [ ! -e '${at}/returned' ]; do sleep 0.05; done ;; esac`,
+    );
+    await writeFile(resolve(folder, "returned"), "");
+    expect(err).toContain("Lervo could not check documents for this commit");
+    expect(await readDocumentFreshnessUncheckedChanges(root)).toMatchObject([
+      { enforcementPoint: "commit_gate", failedStep: "staged_paths" },
+    ]);
+  });
+
+  /** Stages an owner rule beside the code change, and its deletion once it is committed. */
+  async function stageOwnerRule(root: string, change: "added" | "deleted"): Promise<void> {
+    const rule = `docs/instructions/generated/rule_${"a".repeat(24)}.md`;
+    await mkdir(dirname(resolve(root, rule)), { recursive: true });
+    await writeFile(resolve(root, rule), "# Use Korean.\n");
+    execFileSync("git", ["-C", root, "add", rule]);
+    if (change === "added") return;
+    execFileSync("git", ["-C", root, "commit", "-q", "-m", "docs: add a rule"]);
+    execFileSync("git", ["-C", root, "rm", "-q", rule]);
+  }
+
+  /** The Git process `script` left its ID of is gone, well before its sleep would end by itself. */
+  async function expectGitEnded(folder: string): Promise<void> {
+    const pid = Number(await readFile(resolve(folder, "pid"), "utf8"));
+    expect(pid).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(/ESRCH/u), {
+      timeout: 10_000,
+      interval: 50,
+    });
+  }
+
+  const hangIn = (calls: string) => (at: string) =>
+    `case "$*" in ${calls} echo $$ > '${at}/pid'; exec sleep 60 ;; esac`;
+
+  it("ends a Git that hangs in the whole list with the document check (pli_a46381fb)", async () => {
+    const { folder } = await gateWithGit(
+      await stagedCodeChange(),
+      hangIn(`*instructions/generated*) ;; *" diff --cached "*)`),
+    );
+    await expectGitEnded(folder);
+  });
+
+  it.each([
+    ["the rules' folder list", `*instructions/generated*)`],
+    ["a read of one rule's bytes", `*" rev-parse -q --verify MERGE_HEAD"*)`],
+  ])("ends a rule check's Git that hangs in %s, and fails the check", async (_name, calls) => {
+    const root = await stagedCodeChange();
+    await stageOwnerRule(root, "added");
+    const { folder, path } = await gitRunningFirst(hangIn(calls));
+    vi.stubEnv("PATH", path);
+    try {
+      const session = { ...environment, PATH: path, CLAUDE_CODE_SESSION_ID: "session-1" };
+      await expect(
+        // Long enough for a loaded host to start the Git that hangs, far short of its 60 seconds.
+        heldOwnerRuleDeletion(root, session, performance.now() + 4_000),
+      ).rejects.toThrow();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    await expectGitEnded(folder);
+  });
+
+  it("records a rule change that a slow Git lists after the hook's wait as a late hold", async () => {
+    const root = await stagedCodeChange(false);
+    await stageOwnerRule(root, "deleted");
+    const checks = resolve(root, ".git/lervo/checks");
+    await mkdir(checks, { recursive: true });
+    const claim = resolve(checks, "check-1");
+    // The hook has let the commit go, and Git answers only after the whole of the hook's wait.
+    await symlink("deadline", claim);
+    await gateWithGit(
+      root,
+      () => `case "$*" in *instructions/generated*) sleep ${GATE_SECONDS + 0.5} ;; esac`,
+      ["--claim", claim],
+    );
+    const marker = await readFile(resolve(root, ".git/lervo/failed-open"), "utf8");
+    expect(marker).toMatch(/deadline check-1 held/u);
+    expect(marker).not.toContain("check_failed");
+  });
+
+  it("lists the staged paths when less than a second is left", async () => {
+    const root = await stagedCodeChange();
+    // A gate whose acknowledgement took more than half a second leaves less than the listing's
+    // second, and almost never a whole number of milliseconds.
+    const notice = await freshnessNoticeAtCommit({
+      workingDirectory: root,
+      now: new Date(),
+      until: performance.now() + 999.5,
+    });
+    expect(notice).toContain("docs/architecture/system.md:3");
   });
 
   it("bounds `lervo knowledge gate` by its process's time, as the hook's watchdog counts", async () => {

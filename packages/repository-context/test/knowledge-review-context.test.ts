@@ -574,8 +574,9 @@ describe("canonical review context", () => {
       serializeRepositoryKnowledgePolicy(defaultRepositoryKnowledgePolicy),
     );
     await fixtureFile(root, "AGENTS.md", "# Repository instructions\n");
+    // ADR-0819: past 64 rules discovery once refused the whole folder, and every review stopped.
     const rules = Array.from(
-      { length: 14 },
+      { length: 65 },
       (_, index) => `docs/instructions/generated/rule_${String(index).padStart(24, "0")}.md`,
     );
     for (const [index, path] of rules.entries())

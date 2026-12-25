@@ -1,5 +1,6 @@
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 import type { readDocumentFreshnessAssessments } from "./document-freshness-assessment-store.js";
 import type { DocumentFreshnessFindingSuspicionInput } from "./document-freshness-finding.js";
@@ -12,10 +13,8 @@ import {
   recordResidentDocumentFreshnessSuspicions,
   type ResidentFreshnessCheck,
 } from "./document-freshness-resident-check.js";
-import {
-  readDocumentFreshnessSuspicionStore,
-  readDocumentFreshnessUncheckedStore,
-} from "./document-freshness-suspicion-store.js";
+import { readDocumentFreshnessSuspicionStore } from "./document-freshness-suspicion-store.js";
+import { readDocumentFreshnessUncheckedStore } from "./document-freshness-unchecked-store.js";
 import { sha256 } from "./integrity.js";
 
 /**
@@ -50,12 +49,26 @@ export function suspicionChangedPaths(
 export interface DocumentFreshnessQueueHealth {
   /** This cycle's resident check of commits no turn end checked. */
   resident: ResidentFreshnessCheck;
-  /** Sets the store dropped for capacity since it began; none is dropped silently. */
-  droppedSetCount: number;
-  /** Changes a gate or the resident could not check, kept for the turn end or the resident. */
-  uncheckedCount: number;
-  /** Unchecked changes dropped past the bound since the store began; none is dropped silently. */
-  droppedUncheckedCount: number;
+  /** Sets dropped since the store began; null when unknown, as when it could not be read. */
+  droppedSetCount: number | null;
+  /** Suspicions still open in them; null when unknown, as when an older store did not say. */
+  droppedOpenSuspicionCount: number | null;
+  /**
+   * Changes a gate or the resident could not check, kept for the turn end or the resident. Null,
+   * like the counts below, when the store that keeps them could not be read.
+   */
+  uncheckedCount: number | null;
+  /** When the newest kept unchecked change was missed; null when none is kept or known. */
+  lastUncheckedAt: string | null;
+  /**
+   * How many of them are ranges of the resident. The resident is the last check, so one it did not
+   * clear waits for its retry or, when its start is lost, for a check from the covered HEAD.
+   */
+  residentUncheckedCount: number | null;
+  /** Unchecked changes dropped since the store began; none is dropped silently. */
+  droppedUncheckedCount: number | null;
+  /** How many of the dropped are ranges of the resident; null when an older store did not say. */
+  droppedResidentUncheckedCount: number | null;
 }
 
 /** The queue as the freshness stage reads it, with its health. */
@@ -73,10 +86,17 @@ export async function queuedLivingSuspicions(
   head: string,
   now: Date,
   recordRoots: readonly string[],
+  assembledCommit: string | null,
 ): Promise<DocumentFreshnessQueueReading> {
-  const resident = await recordResidentDocumentFreshnessSuspicions({ root, head, now }).catch(
-    (): ResidentFreshnessCheck => ({ status: "unchecked", reasonCode: "store_unavailable" }),
-  );
+  const resident = await recordResidentDocumentFreshnessSuspicions({
+    root,
+    head,
+    now,
+    assembledCommit,
+  }).catch((): ResidentFreshnessCheck => ({
+    status: "unchecked",
+    reasonCode: "store_unavailable",
+  }));
   const [store, unchecked] = await Promise.all([
     readDocumentFreshnessSuspicionStore(root),
     readDocumentFreshnessUncheckedStore(root),
@@ -85,13 +105,23 @@ export async function queuedLivingSuspicions(
   for (const item of queuedDocumentFreshnessSuspicions(store.sets, now))
     if (!documentFreshnessRecord(item.document.documentPath, recordRoots))
       queued.set(item.document.documentPath, item);
+  const kept = unchecked.unreadable === null ? unchecked.changes : null;
   return {
     queued,
     health: {
       resident,
       droppedSetCount: store.droppedSetCount,
-      uncheckedCount: unchecked.changes.length,
+      droppedOpenSuspicionCount: store.droppedOpenSuspicionCount,
+      uncheckedCount: kept?.length ?? null,
+      lastUncheckedAt:
+        kept
+          ?.map((change) => change.occurredAt)
+          .sort()
+          .at(-1) ?? null,
+      residentUncheckedCount:
+        kept?.filter((change) => change.enforcementPoint === "resident").length ?? null,
       droppedUncheckedCount: unchecked.droppedCount,
+      droppedResidentUncheckedCount: unchecked.droppedResidentCount,
     },
   };
 }

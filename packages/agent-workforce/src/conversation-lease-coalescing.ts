@@ -13,12 +13,13 @@ export function minimalPathCover(paths: Iterable<string>): string[] {
 }
 
 /**
- * Lervo ADE coordination's last resort past a conversation's bound: the candidates are the
- * directories below the root that hold an entry. Take the deepest candidate that covers at least
- * two entries, overlaps no other holder, and stays inside the agent's responsibility, breaking ties
- * by path order; replace the entries below it with it; repeat until the set fits. Coalescing never
- * raises a candidate's count, so one pass in that order applies the rule exactly, in time linear in
- * the entries times their depth. Returns null when no candidate makes the set fit.
+ * The last resort past a lease's bound, a conversation's (Lervo ADE coordination) or a background
+ * knowledge assignment's: the candidates are the directories below the root that hold an entry.
+ * Take the deepest candidate that covers at least two entries, overlaps no other holder, and stays
+ * inside the agent's responsibility, breaking ties by path order; replace the entries below it with
+ * it; repeat until the set fits. Coalescing never raises a candidate's count, so one pass in that
+ * order applies the rule exactly, in time linear in the entries times their depth. Returns null
+ * when no candidate makes the set fit.
  */
 export function coalesceLeaseEntries(input: {
   entries: Iterable<string>;

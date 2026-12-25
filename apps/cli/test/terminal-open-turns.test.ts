@@ -152,6 +152,25 @@ it("keeps an unclosed turn's start for the judgment of the prompt that replaces 
   expect(await singleOpenTerminalTurn(path, now)).toMatchObject({ judgeFrom: at(100) });
 });
 
+it("keeps the knowledge store's sequence at the prompt, and binds no marker whose sequence is malformed", async () => {
+  const path = await root();
+  await openTerminalTurn(path, { ...marker("a"), knowledgeSeqAtPrompt: 0 });
+  expect(await singleOpenTerminalTurn(path, now)).toMatchObject({ knowledgeSeqAtPrompt: 0 });
+  for (const knowledgeSeqAtPrompt of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    await openTerminalTurn(path, { ...marker("a"), knowledgeSeqAtPrompt });
+    expect(await singleOpenTerminalTurn(path, now)).toMatchObject({ knowledgeSeqAtPrompt: 0 });
+  }
+});
+
+it("keeps the knowledge store's digest of the session, and binds no marker whose digest is malformed", async () => {
+  const path = await root();
+  const knowledgeSessionDigest = `sha256:${"e".repeat(64)}`;
+  await openTerminalTurn(path, { ...marker("a"), knowledgeSessionDigest });
+  expect(await singleOpenTerminalTurn(path, now)).toMatchObject({ knowledgeSessionDigest });
+  await openTerminalTurn(path, { ...marker("a"), knowledgeSessionDigest: "session-1" });
+  expect(await singleOpenTerminalTurn(path, now)).toMatchObject({ knowledgeSessionDigest });
+});
+
 it("starts a turn's judgment where its marker says, or at a first prompt's absent transcript", () => {
   const at = (offset: number) => ({
     path: "/tmp/session.jsonl",

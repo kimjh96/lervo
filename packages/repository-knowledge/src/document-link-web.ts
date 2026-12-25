@@ -16,21 +16,8 @@ export interface DocumentLinkWeb {
   broken: { path: string; line: number; target: string }[];
   /** Current canonical documents that no other document links to. */
   orphans: string[];
-  /** An `Amends:` header link whose target does not link back. */
-  missingBacklinks: { path: string; target: string }[];
   /** Documents whose links reached the extraction bound; findings may be incomplete. */
   truncated: string[];
-}
-
-const AMENDS = /^Amends:.*$/mu;
-
-/** Links on the `Amends:` header line, resolved like every other link (encoding included). */
-function amendedTargets(path: string, content: string): string[] {
-  const header = AMENDS.exec(content.slice(0, 4096))?.[0];
-  if (header === undefined) return [];
-  return extractDocumentReferences({ path, content: header, markdownLinksOnly: true }).map(
-    (reference) => reference.target,
-  );
 }
 
 /**
@@ -48,36 +35,24 @@ export function buildDocumentLinkWeb(input: DocumentLinkWebInput): DocumentLinkW
       }) === null,
   );
   const inbound = new Map<string, number>();
-  const linksFrom = new Map<string, Set<string>>();
   const broken: DocumentLinkWeb["broken"] = [];
   const truncated: string[] = [];
   let linkCount = 0;
   for (const document of current) {
-    const targets = new Set<string>();
     const references = extractDocumentReferences({ ...document, markdownLinksOnly: true });
     // A document at the bound may hide further links, so the web reports it as incomplete.
     if (references.length >= MAXIMUM_DOCUMENT_REFERENCES) truncated.push(document.path);
     for (const reference of references) {
       linkCount += 1;
-      targets.add(reference.target);
       if (!input.trackedPaths.has(reference.target))
         broken.push({ path: document.path, line: reference.line, target: reference.target });
       else if (reference.target !== document.path)
         inbound.set(reference.target, (inbound.get(reference.target) ?? 0) + 1);
     }
-    linksFrom.set(document.path, targets);
   }
   const orphans = current
     .map((document) => document.path)
     .filter((path) => input.canonical(path) && (inbound.get(path) ?? 0) === 0);
-  const missingBacklinks: DocumentLinkWeb["missingBacklinks"] = [];
-  for (const document of current)
-    for (const target of amendedTargets(document.path, document.content)) {
-      const back = linksFrom.get(target);
-      // A missing or historical target is a broken link or a frozen record, not a back-link gap.
-      if (back !== undefined && !back.has(document.path))
-        missingBacklinks.push({ path: document.path, target });
-    }
   const byPath = (left: { path: string }, right: { path: string }) =>
     left.path < right.path ? -1 : left.path > right.path ? 1 : 0;
   return {
@@ -86,6 +61,5 @@ export function buildDocumentLinkWeb(input: DocumentLinkWebInput): DocumentLinkW
     linkCount,
     broken: broken.sort(byPath),
     orphans: orphans.sort(),
-    missingBacklinks: missingBacklinks.sort(byPath),
   };
 }

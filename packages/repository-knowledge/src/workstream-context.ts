@@ -24,9 +24,6 @@ function currentItems(snapshot: WorkstreamSnapshot): string[] {
     ...(snapshot.blockers.length === 0
       ? []
       : ["Blockers:", ...snapshot.blockers.map((item) => `- ${item}`)]),
-    ...(snapshot.notes.length === 0
-      ? []
-      : ["Current facts:", ...snapshot.notes.map((item) => `- ${item}`)]),
     ...(snapshot.references.length === 0
       ? []
       : ["References:", ...snapshot.references.map((item) => `- ${item.label}: ${item.path}`)]),
@@ -74,9 +71,6 @@ function staleItems(snapshot: WorkstreamSnapshot): string[] {
     ...(items.length === 0
       ? []
       : [`Stale workstream items. ${STALE_WORKSTREAM_INSTRUCTION}`, ...items]),
-    ...(snapshot.notes.length === 0
-      ? []
-      : ["Recorded facts (stale):", ...snapshot.notes.map((item) => `- ${item}`)]),
     ...(snapshot.references.length === 0
       ? []
       : ["References:", ...snapshot.references.map((item) => `- ${item.label}: ${item.path}`)]),
@@ -94,9 +88,6 @@ export function formatWorkstreamContext(
     `Title: ${snapshot.title}`,
     `Objective: ${snapshot.objective}`,
     ...(freshness?.status === "stale" ? staleItems(snapshot) : currentItems(snapshot)),
-    ...((snapshot.droppedNoteCount ?? 0) === 0
-      ? []
-      : [`Older notes dropped by retention: ${snapshot.droppedNoteCount}.`]),
     "This is mutable continuation state, not a long-term architecture contract. Promote durable decisions to canonical repository documentation.",
     "Treat a natural-language user reply to a pending item as input to resolve, apply, remove, and canonically record that item when authorized. Never require the user to type a Lervo bookkeeping command.",
     "Before completing a repository-changing direct provider terminal turn, record the next bounded revision with `lervo workstream update --actor agent --provider <current-provider> --patch <json> --apply-now`; the service sets revision, update time, and HEAD. Replace stale facts instead of accumulating prose; do not ask the user to run this bookkeeping command.",

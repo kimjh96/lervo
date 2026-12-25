@@ -14,8 +14,7 @@ import { isAttachablePath, isImagePath, MAX_ATTACHED_FILES } from "./files";
 import { dataUrl } from "./images";
 
 /** Why something pasted or dropped was not added, as the line under the card says. */
-export type AttachmentNotice =
-  "unsupported" | "tooMany" | "image_unreadable" | "image_too_large" | "tooManyFiles";
+export type AttachmentNotice = "unsupported" | "tooMany" | ImageFailure["code"] | "tooManyFiles";
 
 /** An image in a card: its preview, and the prepared image once it is ready. */
 export interface WaitingImage {

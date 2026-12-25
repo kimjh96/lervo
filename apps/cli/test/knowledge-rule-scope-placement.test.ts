@@ -78,7 +78,10 @@ function every(calls: string[], answer: "agree" | "low" | "fail" = "agree"): Kno
     calls.push(stage);
     if (answer === "fail") return { status: "failed" };
     if (stage === "check")
-      return { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } };
+      return {
+        status: "answered",
+        value: { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] },
+      };
     return {
       status: "answered",
       value: {
@@ -369,7 +372,7 @@ describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
     expect(calls).toEqual(["derive", "check"]);
   });
 
-  it("places a just-captured rule within one cycle while a turn runs and the share is spent (ADR-0733)", async () => {
+  it("places a just-captured rule within one cycle while a turn runs and the share goes to another class (ADR-0733, ADR-0810)", async () => {
     const root = await stored();
     const admissionDirectory = await mkdtemp(resolve(tmpdir(), "lervo-placement-admission-"));
     roots.push(admissionDirectory);
@@ -403,14 +406,36 @@ describe("placing an owner rule's scope where it is written (ADR-0732)", () => {
       koreanId,
       sha256(new TextEncoder().encode(captured)),
     );
-    // Capture spent the share: a call that is not a placement waits for 15 minutes.
+    // Two minutes ago capture took the share while owner-turn work in another repository asked and
+    // was refused; that work now waits between retries, so no request is queued, yet the open share
+    // goes to its class first (ADR-0810) and a call that is not a placement yields to it.
+    const asked = new Date(Date.now() - 2 * 60_000);
     const spent = await acquireKnowledgeProviderAdmission({
       repositoryRoot: root,
       provider: "claude",
       liveWorkPending: async () => true,
       directory: admissionDirectory,
+      now: () => asked,
     });
+    await expect(
+      acquireKnowledgeProviderAdmission({
+        repositoryRoot: `${root}-other`,
+        provider: "claude",
+        liveWorkPending: async () => true,
+        directory: admissionDirectory,
+        shareClass: "owner_turns",
+        now: () => asked,
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_foreground_yield" });
     await spent!.release();
+    await expect(
+      acquireKnowledgeProviderAdmission({
+        repositoryRoot: root,
+        provider: "claude",
+        liveWorkPending: async () => true,
+        directory: admissionDirectory,
+      }),
+    ).rejects.toMatchObject({ code: "knowledge_foreground_yield" });
     const calls: string[] = [];
     // Each call goes through the host's real admission, as the resident's governed call does.
     const admitted = (): KnowledgeRuleScopeAsk => async (call) => {

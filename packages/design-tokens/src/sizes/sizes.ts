@@ -35,6 +35,7 @@ export const sizes = {
     "note": 20.8,
     "meta": 17.5,
     "caption": 16.1,
+    "markCount": 9.5,
     "mono": 22.75
   }
 } as const;

@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { ProjectProfileError } from "@lervo/project";
 import { RepositoryRegistryError } from "@lervo/repository-registry";
 
+import { KNOWLEDGE_UPKEEP_STARTED } from "./knowledge-continuity-onboarding-text.js";
 import {
   addProject,
   ProjectAddError,
@@ -104,7 +105,14 @@ async function runProjectSetup(
         : { kind: "new", name: values.new!, into },
   );
   const view = addedProjectView(added);
-  return print(view, `${view.displayName} is a project at ${view.root}`);
+  const { knowledgeUpkeepStarted } = added;
+  return print(
+    { ...view, knowledgeUpkeepStarted },
+    [
+      `${view.displayName} is a project at ${view.root}`,
+      ...(knowledgeUpkeepStarted ? [KNOWLEDGE_UPKEEP_STARTED] : []),
+    ].join("\n"),
+  );
 }
 
 async function run(args: string[], io: CliIo): Promise<number> {

@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   CLAUDE_SESSION_MARKERS,
@@ -155,7 +155,71 @@ const lines = [
   },
 ];
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("Claude Code transcripts", () => {
+  it("measures and removes a session's transcript, and holds none for a session never run", async () => {
+    const configuration = await mkdtemp(join(tmpdir(), "lervo-claude-transcript-"));
+    try {
+      vi.stubEnv("CLAUDE_CONFIG_DIR", configuration);
+      const adapter = createClaudeHostedSessionAdapter();
+      expect(await adapter.sessionRecordBytes(session)).toBeNull();
+      expect(await adapter.keepsSessionRecord(session)).toBe(false);
+      await adapter.removeSessionRecord(session);
+
+      const path = claudeTranscriptPath(session, { CLAUDE_CONFIG_DIR: configuration });
+      await mkdir(join(path, ".."), { recursive: true });
+      await writeFile(path, "x".repeat(1234));
+      expect(await adapter.sessionRecordBytes(session)).toBe(1234);
+      expect(await adapter.keepsSessionRecord(session)).toBe(true);
+
+      // Its subagents' transcripts and kept tool results sit in a directory named by the session,
+      // which Claude Code's own cleanup leaves; another session's record beside it stays.
+      const kept = join(path, "..", session.sessionId);
+      await mkdir(join(kept, "subagents"), { recursive: true });
+      await writeFile(join(kept, "subagents", "agent-a.jsonl"), "x");
+      await mkdir(join(kept, "tool-results"), { recursive: true });
+      const other = join(path, "..", "other-session");
+      await mkdir(other);
+      await writeFile(`${other}.jsonl`, "x");
+
+      // The directory alone is still something to remove, though no record to resume.
+      await rm(path);
+      expect(await adapter.sessionRecordBytes(session)).toBeNull();
+      expect(await adapter.keepsSessionRecord(session)).toBe(true);
+      await writeFile(path, "x");
+
+      await adapter.removeSessionRecord(session);
+      expect(await adapter.sessionRecordBytes(session)).toBeNull();
+      expect(await adapter.keepsSessionRecord(session)).toBe(false);
+      await expect(stat(kept)).rejects.toMatchObject({ code: "ENOENT" });
+      expect((await stat(other)).isDirectory()).toBe(true);
+      expect((await stat(`${other}.jsonl`)).size).toBe(1);
+    } finally {
+      await rm(configuration, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses to look for or remove a record whose session ID is not one name", async () => {
+    const configuration = await mkdtemp(join(tmpdir(), "lervo-claude-transcript-"));
+    try {
+      vi.stubEnv("CLAUDE_CONFIG_DIR", configuration);
+      const adapter = createClaudeHostedSessionAdapter();
+      const projects = join(configuration, "projects");
+      await mkdir(projects, { recursive: true });
+      for (const sessionId of ["", ".", "..", "a/b"])
+        for (const asked of [adapter.keepsSessionRecord, adapter.removeSessionRecord])
+          await expect(asked({ ...session, sessionId })).rejects.toThrow(
+            "Lervo could not find the session record",
+          );
+      expect((await stat(projects)).isDirectory()).toBe(true);
+    } finally {
+      await rm(configuration, { recursive: true, force: true });
+    }
+  });
+
   it("names the transcript file from the working directory and the session", () => {
     expect(claudeTranscriptPath(session, { CLAUDE_CONFIG_DIR: "/home/me/.claude" })).toBe(
       "/home/me/.claude/projects/-Users-me-orca-lervo-wt-work-3b756e/01c2ec6c-85b1-4314-8dd6-4a7ab3389659.jsonl",
@@ -172,7 +236,9 @@ describe("Claude Code transcripts", () => {
         [...lines.map((line) => JSON.stringify(line)), "{not json", ""].join("\n"),
       );
       const items = [];
-      for await (const item of readClaudeTranscript(session, { CLAUDE_CONFIG_DIR: configuration }))
+      for await (const { resumeAfter: _resumeAfter, ...item } of readClaudeTranscript(session, {
+        CLAUDE_CONFIG_DIR: configuration,
+      }))
         items.push(item);
       expect(items).toEqual([
         { content: { kind: "user_message", text: "테스트" }, createdAtMs: Date.parse(at(1)) },
@@ -298,7 +364,9 @@ describe("Claude Code transcripts", () => {
       ];
       await writeFile(path, turns.map((line) => JSON.stringify(line)).join("\n"));
       const items = [];
-      for await (const item of readClaudeTranscript(session, { CLAUDE_CONFIG_DIR: configuration }))
+      for await (const { resumeAfter: _resumeAfter, ...item } of readClaudeTranscript(session, {
+        CLAUDE_CONFIG_DIR: configuration,
+      }))
         items.push(item);
       const agent = (second: number, text: string) => ({
         content: { kind: "agent_message", text },
@@ -315,6 +383,50 @@ describe("Claude Code transcripts", () => {
         { ...agent(6, "Recorded. All 12 tests pass."), endsAnswer: true, endsTurn: true },
         { content: { kind: "user_message", text: "Thanks." }, createdAtMs: Date.parse(at(8)) },
         { ...agent(9, "You are welcome."), endsAnswer: true },
+      ]);
+    } finally {
+      await rm(configuration, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a message sent while a turn ran, which Claude Code keeps only as a queued command", async () => {
+    const queued = (second: number, attachment: Record<string, unknown>) => ({
+      type: "attachment",
+      timestamp: at(second),
+      attachment: { type: "queued_command", ...attachment },
+    });
+    const configuration = await mkdtemp(join(tmpdir(), "lervo-claude-transcript-"));
+    try {
+      const path = claudeTranscriptPath(session, { CLAUDE_CONFIG_DIR: configuration });
+      await mkdir(join(path, ".."), { recursive: true });
+      const written = [
+        queued(1, { commandMode: "prompt", prompt: "@Bora pli_32c5a706 닫아" }),
+        queued(2, { commandMode: "prompt", prompt: [{ type: "text", text: "이것도 봐 주세요" }] }),
+        // Claude Code's own: a background task's notification, by mode or by origin.
+        queued(3, { commandMode: "task-notification", prompt: "<task-notification>" }),
+        queued(4, {
+          commandMode: "prompt",
+          origin: { kind: "task-notification", producer: "session-task" },
+          prompt: "<task-notification>",
+        }),
+        { type: "attachment", timestamp: at(5), attachment: { type: "hook_success" } },
+      ];
+      await writeFile(path, written.map((line) => JSON.stringify(line)).join("\n"));
+      const items = [];
+      // Only which messages the read gives counts here, not where a later read may resume.
+      for await (const { resumeAfter: _resumeAfter, ...item } of readClaudeTranscript(session, {
+        CLAUDE_CONFIG_DIR: configuration,
+      }))
+        items.push(item);
+      expect(items).toEqual([
+        {
+          content: { kind: "user_message", text: "@Bora pli_32c5a706 닫아" },
+          createdAtMs: Date.parse(at(1)),
+        },
+        {
+          content: { kind: "user_message", text: "이것도 봐 주세요" },
+          createdAtMs: Date.parse(at(2)),
+        },
       ]);
     } finally {
       await rm(configuration, { recursive: true, force: true });

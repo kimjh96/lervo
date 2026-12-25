@@ -6,9 +6,14 @@ import type { SkillManifest } from "@lervo/schemas";
 import { hashSkillPackage } from "@lervo/skills";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { RepositoryFileReadCache } from "../src/file-read-cache.js";
 import { defaultRepositoryKnowledgePolicy } from "../src/policy.js";
+import { PreparationCacheStore } from "../src/preparation-cache-shards.js";
 import { scanRepositoryKnowledge } from "../src/scanner.js";
 import { SKILL_CONTRACT_SOURCE_UNIT_ADAPTER } from "../src/skill-contract-source-units.js";
+import { SourceUnitCache } from "../src/source-unit-cache.js";
+import type { RepositoryKnowledgeScan, RepositorySourceUnitIdentity } from "../src/types.js";
+import { scanWithUnitCache, unitIdentities } from "./source-unit-cache-scan.js";
 
 const roots: string[] = [];
 
@@ -80,6 +85,45 @@ describe("project skill contract source units", () => {
     );
     expect(units).toHaveLength(2);
     expect(SKILL_CONTRACT_SOURCE_UNIT_ADAPTER).toBe("lervo-skill-contract-v1+skill-schema-v1");
+  });
+
+  it("keeps skill units for a contract whose readings and units the next process reuses", async () => {
+    const { root } = await fixture();
+    const input = {
+      repositoryRoot: root,
+      projectId: "prj_skillcontractsource",
+      policy: defaultRepositoryKnowledgePolicy,
+      observeRevision: async () => ({
+        status: "unavailable" as const,
+        reason: "git_head_unavailable" as const,
+      }),
+    };
+    const skillUnits = (scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>) =>
+      unitIdentities(scan).units.filter((unit) => unit.unitKind === "skill_contract");
+    const full = await scanRepositoryKnowledge(input);
+    // A clock past every fixture file's racy window, as a later query sees it.
+    const later = () => Date.now() + 60_000;
+    const readings = new RepositoryFileReadCache(null, later);
+    const units = new SourceUnitCache();
+    await scanWithUnitCache({ ...input, fileReadCache: readings }, units);
+    const store = new PreparationCacheStore(root, later);
+    expect(await store.write([["file-reads", readings.snapshot()]])).toEqual([]);
+    const reused = await scanWithUnitCache(
+      {
+        ...input,
+        fileReadCache: new RepositoryFileReadCache(
+          await new PreparationCacheStore(root, later).read("file-reads"),
+          later,
+        ),
+      },
+      new SourceUnitCache(units.snapshot()),
+    );
+    // The contract's text stays on disk; its stored units alone would drop its skill units.
+    expect(
+      reused.sources.find((source) => source.path.endsWith("SKILL.md"))?.contentRetention,
+    ).toBe("deferred");
+    expect(skillUnits(full)).toHaveLength(2);
+    expect(skillUnits(reused)).toEqual(skillUnits(full));
   });
 
   it("fails closed when package bytes no longer match the manifest content hash", async () => {

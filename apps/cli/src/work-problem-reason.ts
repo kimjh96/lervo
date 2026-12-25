@@ -17,8 +17,8 @@ import { answerText } from "./work-answer-words.js";
 import { problemReasonOf } from "./work-command-arguments.js";
 import {
   keepMoveWords,
-  keptWordsFor,
-  type KeptWords,
+  keptReasonsSince,
+  type KeptReason,
   type MoveWordsInput,
 } from "./work-move-words.js";
 import { readWorkWords, type WorkExchange } from "./work-words-store.js";
@@ -48,8 +48,7 @@ export async function keepProblemReason(
   const missed = await keepMoveWords(
     problemRecords(input.move),
     input,
-    "reason",
-    reason,
+    { kind: "reason", text: reason, cause: "problem" },
     environment,
   );
   return missed === null
@@ -65,11 +64,12 @@ export const readProblemReasons = (itemId: string): Promise<WorkExchange[]> =>
  * The problem that made a record the agent's move, as its list shows it (pli_dddb9e67): the
  * reasons others kept with the change that called it, so a session that lost the call's words,
  * such as after a compaction, still reads why. `lost` names who gave each problem whose reason
- * this host no longer keeps, beside the reasons it kept (Orin, #1588).
+ * this host no longer keeps, beside the reasons it kept (Orin, #1588). A returned result's reason
+ * stands beside them with its own cause; a return needs none, so a missing one is not said lost.
  */
 export interface ProblemStanding {
   readonly itemId: string;
-  readonly reasons: readonly KeptWords[];
+  readonly reasons: readonly KeptReason[];
   readonly lost: readonly WorkParty[];
 }
 
@@ -91,7 +91,7 @@ export async function problemsOf(
     records.map(async (record): Promise<ProblemStanding | null> => {
       const exchanges = await readWorkWords(record.itemId, directory);
       const answered = ledger.answered.get(answeredKey(record.itemId, to)) ?? 0;
-      const reasons = keptWordsFor(exchanges, answered, to, "reason");
+      const reasons = keptReasonsSince(exchanges, answered, to);
       const kept = new Set(exchanges.flatMap((words) => (words.reason ? [words.revision] : [])));
       const given = (ledger.problemsGiven.get(record.itemId) ?? []).filter(
         ({ revision, by }) => revision > answered && !sameParty(by, to),
@@ -110,8 +110,12 @@ export async function problemsOf(
 
 /** A standing problem as a list line says it: each reason's giver and words, then each lost one. */
 export function problemStandingText(problem: ProblemStanding): string {
-  const reasons = problem.reasons.map(({ by, text }) =>
-    answerText(`${partyName(by)} found a problem`, text),
+  // A `return --reason` keeps its reason as a problem does (ADR-0895), but it is no verdict.
+  const reasons = problem.reasons.map(({ by, text, cause }) =>
+    answerText(
+      `${partyName(by)} ${cause === "problem" ? "found a problem" : "sent it back"}`,
+      text,
+    ),
   );
   const lost = problem.lost.map(
     (by) => `${partyName(by)} found a problem; its reason was not kept on this host`,

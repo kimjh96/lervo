@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { terminalHookFailureReasons, validateSchema } from "@lervo/schemas";
 import { RepositorySnapshotError } from "@lervo/orchestrator";
 import { TerminalStageObservation } from "../src/terminal-stage-observation.js";
-import { budgetTerminalStages, terminalHookFailureReason } from "../src/terminal-hook-budget.js";
+import {
+  budgetTerminalStages,
+  TerminalHookFailure,
+  terminalHookFailureReason,
+} from "../src/terminal-hook-budget.js";
 import { TerminalWorkspaceIsolationError } from "../src/terminal-workspace-contract.js";
 
 function payload() {
@@ -66,6 +70,17 @@ describe("terminal stage failure contract", () => {
       "repository_snapshot_failed",
     );
     expect(terminalHookFailureReason({ code: "/private/path" })).toBe("unexpected_error");
+  });
+
+  it("names the first failure of an aggregate, the one that failed the hook's work", () => {
+    const deadline = new TerminalHookFailure("hook_deadline_exceeded");
+    expect(terminalHookFailureReason(new AggregateError([deadline, new Error("write")]))).toBe(
+      "hook_deadline_exceeded",
+    );
+    expect(terminalHookFailureReason(new AggregateError([new Error("first"), deadline]))).toBe(
+      "unexpected_error",
+    );
+    expect(terminalHookFailureReason(new AggregateError([]))).toBe("unexpected_error");
   });
 
   it("settles concurrent stage wrappers before finalizing failure telemetry", async () => {

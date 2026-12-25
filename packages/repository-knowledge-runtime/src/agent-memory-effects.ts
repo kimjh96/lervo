@@ -16,14 +16,48 @@ import { appendKnowledgeStoreEvent } from "./knowledge-store.js";
  */
 const PAGE = 500;
 
-/** The entries whose text a delivery gave the turn's session between its prompt and its `Stop`. */
-function reachedItems(store: KnowledgeStoreStorage, turn: QueuedAgentMemoryTurn): Set<string> {
-  const reached = new Set<string>();
-  const session = turn.knowledgeSessionDigest ?? null;
-  if (session === null) return reached;
-  const started = Date.parse(turn.startedAt);
-  const ended = Date.parse(turn.enqueuedAt);
-  for (let afterSeq = 0; ;) {
+/** What one read of the deliveries found for a cycle's turns. */
+export interface ReachedItems {
+  /** For each turn, by `contextEventId`, the entries whose text reached its session. */
+  readonly byTurn: ReadonlyMap<string, ReadonlySet<string>>;
+  /**
+   * Turns whose prompt did not keep the store's sequence, so the read started at the store's first
+   * delivery for them; 0 when every turn's window was known.
+   */
+  readonly fromStart: number;
+}
+
+/**
+ * For each turn, by `contextEventId`, the entries whose text a delivery gave its session between
+ * its prompt and its `Stop`. The deliveries are read once for all the turns of a cycle: one read
+ * per turn cost a full read of the store's deliveries each, 81 s under the resident's Background
+ * priority on the axli store of 89,729 deliveries, so a cycle of 49 turns held its stage for over
+ * an hour (pli_8eed97c4). The read lists only the deliveries after the lowest store sequence the
+ * turns kept at their prompts, through the store's per-type sequence index, so its cost follows
+ * the turns' windows, not the store's history (pli_0411f564). A turn that kept none is read from the
+ * store's start and counted. A turn with no session digest reached nothing, and with no such turn
+ * nothing is read.
+ */
+export function readReachedItems(
+  store: KnowledgeStoreStorage,
+  turns: readonly QueuedAgentMemoryTurn[],
+): ReachedItems {
+  const bySession = new Map<string, { turn: QueuedAgentMemoryTurn; reached: Set<string> }[]>();
+  const reached = new Map<string, Set<string>>();
+  let fromStart = 0;
+  let after = Infinity;
+  for (const turn of turns) {
+    const session = turn.knowledgeSessionDigest ?? null;
+    if (session === null) continue;
+    const items = new Set<string>();
+    reached.set(turn.contextEventId, items);
+    bySession.set(session, [...(bySession.get(session) ?? []), { turn, reached: items }]);
+    const seq = turn.knowledgeSeqAtPrompt ?? null;
+    if (seq === null) fromStart += 1;
+    after = Math.min(after, seq ?? 0);
+  }
+  if (bySession.size === 0) return { byTurn: reached, fromStart };
+  for (let afterSeq = after; ;) {
     const page = store.events.list({
       afterSeq,
       limit: PAGE,
@@ -35,13 +69,19 @@ function reachedItems(store: KnowledgeStoreStorage, turn: QueuedAgentMemoryTurn)
         occurredAt?: unknown;
         loadedMemory?: unknown;
       };
+      const waiting =
+        typeof payload.sessionDigest === "string"
+          ? bySession.get(payload.sessionDigest)
+          : undefined;
+      if (waiting === undefined || !Array.isArray(payload.loadedMemory)) continue;
       const at = typeof payload.occurredAt === "string" ? Date.parse(payload.occurredAt) : NaN;
-      if (payload.sessionDigest !== session || !(at >= started && at <= ended)) continue;
-      if (!Array.isArray(payload.loadedMemory)) continue;
-      for (const load of payload.loadedMemory as { itemId?: unknown; form?: unknown }[])
-        if (typeof load.itemId === "string" && load.form === "text") reached.add(load.itemId);
+      for (const { turn, reached: items } of waiting) {
+        if (!(at >= Date.parse(turn.startedAt) && at <= Date.parse(turn.enqueuedAt))) continue;
+        for (const load of payload.loadedMemory as { itemId?: unknown; form?: unknown }[])
+          if (typeof load.itemId === "string" && load.form === "text") items.add(load.itemId);
+      }
     }
-    if (page.length < PAGE) return reached;
+    if (page.length < PAGE) return { byTurn: reached, fromStart };
     afterSeq = page.at(-1)!.seq;
   }
 }
@@ -51,11 +91,13 @@ export async function recordTurnEffects(input: {
   store: KnowledgeStoreStorage;
   turn: QueuedAgentMemoryTurn;
   read: AgentMemoryTurnRead;
+  /** What `readReachedItems` found for this turn. */
+  reached: ReadonlySet<string>;
   /** Whether the work a reached entry is about was found wanting by the time the turn ended. */
   corrected: (stored: StoredAgentMemory) => boolean;
   now: Date;
 }): Promise<number> {
-  const reached = reachedItems(input.store, input.turn);
+  const { reached } = input;
   if (reached.size === 0) return 0;
   const entries = new Map(
     (await readAgentMemory(input.store, null)).entries.map((stored) => [stored.itemId, stored]),
@@ -98,19 +140,24 @@ function restsOnReverted(stored: StoredAgentMemory, reverts: readonly RevertPair
   return commitsOf(stored).some((sha) => reverts.some((pair) => sameCommit(pair.reverted, sha)));
 }
 
-const planItemsOf = (stored: StoredAgentMemory): string[] =>
-  stored.entry.anchors.flatMap((anchor) => (anchor.kind === "plan_item" ? [anchor.itemId] : []));
+/** The work an entry is about. A review's reason names it as evidence only, never as an anchor. */
+const planItemsOf = ({ entry }: StoredAgentMemory): string[] =>
+  [...entry.anchors, ...entry.source.evidence].flatMap((named) =>
+    named.kind === "plan_item" ? [named.itemId] : [],
+  );
 
 /**
  * For one settled turn: its effect records. Whether a revert put a result to rest is decided
  * from the base branch's state, by `scanRevertedResults`, never from one turn's commits. A reached
  * entry counts as corrected when its agent holds `feedback` on the same work, recorded after the
- * entry and before the turn ended: a reviewer's `problem` verdict (ADR-0701 decision 4).
+ * entry and before the turn ended: why a review sent it back (ADR-0885, ADR-0895).
  */
 export async function settleTurnEffects(input: {
   store: KnowledgeStoreStorage;
   turn: QueuedAgentMemoryTurn;
   read: AgentMemoryTurnRead;
+  /** What `readReachedItems` found for this turn. */
+  reached: ReadonlySet<string>;
   now: Date;
 }): Promise<void> {
   const feedback = (await readAgentMemory(input.store, input.turn.agentId)).entries.filter(

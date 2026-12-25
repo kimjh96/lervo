@@ -24,7 +24,7 @@ interface Asking {
 function lastTried(context: Asking, record: WorkRecord): number {
   const tried = readWorkHistory(context.storage, record.itemId).findLast(
     ({ cause, by }) =>
-      (cause === "asked" || cause === "handed" || cause === "up") &&
+      (cause === "asked" || cause === "handed" || cause === "up" || cause === "unread") &&
       sameParty(by, context.caller.agent),
   );
   return Date.parse(tried?.occurredAt ?? record.createdAt);

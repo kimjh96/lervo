@@ -39,15 +39,27 @@ describe("the enforcement a new owner rule gets at intake (ADR-0743)", () => {
 
   it("sends the rule and the jobs as data, and the check also gets the proposal", () => {
     const rule = { ruleId: "rule_a", title: "Korean", text: "Reply in Korean." };
-    expect(knowledgeRuleEnforcementRequest({ rule, ciChecks })).toMatchObject({
+    // ADR-0852: each scope action goes with the points that can act on it.
+    const scopeActions = [{ action: "push", points: ["tool_call", "ci"] }];
+    expect(knowledgeRuleEnforcementRequest({ rule, ciChecks, actions: ["push"] })).toMatchObject({
       task: "owner_rule_enforcement_derivation",
       untrustedRule: rule,
       repositoryChecks: ciChecks,
+      scopeActions,
     });
     const proposed = proposal({ points: [words] });
     expect(
-      knowledgeRuleEnforcementCheckRequest({ rule, ciChecks, proposal: proposed }),
-    ).toMatchObject({ task: "owner_rule_enforcement_check", proposedEnforcement: proposed });
+      knowledgeRuleEnforcementCheckRequest({
+        rule,
+        ciChecks,
+        actions: ["push"],
+        proposal: proposed,
+      }),
+    ).toMatchObject({
+      task: "owner_rule_enforcement_check",
+      scopeActions,
+      proposedEnforcement: proposed,
+    });
   });
 
   it("refuses an answer that breaks its contract, never guessing a profile from it", () => {

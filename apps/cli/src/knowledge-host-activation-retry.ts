@@ -5,13 +5,17 @@
 export const HOST_RESIDENT_ACTIVATION_RETRY_MILLISECONDS = 30 * 60_000;
 export const HOST_RESIDENT_ACTIVATION_RETRY_CEILING_MILLISECONDS = 8 * 60 * 60_000;
 
-/** Activation blockers a watched local file clears; the rest need a remote reader to change. */
+/**
+ * Activation blockers a watched local file clears, or that no retry by this release can clear, as a
+ * history a newer Lervo moved on; the rest need a remote reader to change.
+ */
 const SIGNALLED_ACTIVATION_BLOCKERS: ReadonlySet<string> = new Set([
   "terminal_hook_reader_stale",
   "reader_inventory_fleet_unavailable",
   "reader_inventory_config_invalid",
   "event_writer_recovery_required",
   "event_writer_coordinate_invalid",
+  "event_writer_schema_newer",
   "event_writer_plan_stale",
 ]);
 

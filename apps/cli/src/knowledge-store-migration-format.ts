@@ -1,4 +1,5 @@
 // Text output of `lervo knowledge store`: plans, apply and verify receipts, restores, and exchange.
+import type { KnowledgeStoreMigrationSource } from "@lervo/repository-knowledge";
 import type {
   KnowledgeStoreBackupCheck,
   KnowledgeStoreMigrationApplyResult,
@@ -15,7 +16,9 @@ export function formatKnowledgeStoreMigrationPlan(
   const { plan } = result;
   const counts = new Map<string, number>();
   for (const item of plan.items) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
-  const fromPulls = plan.items.filter((item) => item.from.source !== "base_tree").length;
+  const from = (source: KnowledgeStoreMigrationSource["source"]) =>
+    plan.items.filter((item) => item.from.source === source).length;
+  const uncommitted = from("checkout");
   const lines = [
     `Knowledge store plan ${plan.planId}${result.recorded ? " (recorded)" : ""}`,
     `  Base: ${plan.baseBranch} at ${plan.baseRevision.slice(0, 12)}${plan.baseSource === "local" ? " (this checkout's own; nothing is pushed)" : ""}`,
@@ -28,7 +31,10 @@ export function formatKnowledgeStoreMigrationPlan(
       .sort()
       .map(([kind, count]) => ` · ${kind} ${count}`)
       .join("")}`,
-    `  From open publication pull requests: ${fromPulls} item(s) in ${plan.publicationPullRequests.map((pull) => `#${pull.number}`).join(", ") || "none"}`,
+    `  From open publication pull requests: ${from("publication_pull_request")} item(s) in ${plan.publicationPullRequests.map((pull) => `#${pull.number}`).join(", ") || "none"}`,
+    ...(uncommitted === 0
+      ? []
+      : [`  Records Lervo wrote here that no commit holds: ${uncommitted} item(s)`]),
     `  Inbound links to rewrite: ${plan.inboundLinks.length} in ${new Set(plan.inboundLinks.map((link) => link.document)).size} document(s)`,
     `  Owner-rule candidates left queued for the store: ${plan.pendingCandidateIds.length}`,
   ];
@@ -159,6 +165,11 @@ export function formatKnowledgeStoreRestore(result: KnowledgeStoreMigrationResto
         ...(result.keptFiles.length === 0
           ? []
           : [`  Kept as the checkout holds them (other bytes): ${list(result.keptFiles)}`]),
+        ...(result.returnedPolicy
+          ? [
+              "  Set knowledge.authority back to repository in .lervo/knowledge/policy.yaml; commit that file so other checkouts read the repository too",
+            ]
+          : []),
         ...(result.reopenedPublicationPullRequests.length === 0
           ? []
           : [

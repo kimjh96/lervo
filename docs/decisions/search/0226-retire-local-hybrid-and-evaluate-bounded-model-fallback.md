@@ -41,6 +41,28 @@ The lexical-assisted arm passed 13/16 using 52.44% of model-direct tokens, but w
 
 Any v2 experiment must pre-register a narrower evidence-gap trigger, preserve relevant recommended paths during verification, and measure no-hit latency variance. It must not relax v1 thresholds after the observed failure.
 
+## Amendment (2026-12-23): the local projector translates nothing
+
+ADR-0225 and [ADR-0319](engines/0319-keep-lexical-v2-inactive-after-reviewed-real-use-gate.md) refused Korean-to-English aliases. On 2026-10-10 `packages/context/src/task-query-projection.ts` nevertheless gained a fixed table of 13 Korean patterns with English expansions, and its test asserted only the words in that table. The table is removed because those decisions had already refused it. The projector selects and bounds the caller's own words and adds none.
+
+Measured once on 2026-12-23 on this Mac, with the product ranker over the current documents of argo, flemo, shiflo and lervo:
+
+- **Demand.** 1,224 `lervo knowledge query` calls were found in provider transcripts since 2026-12-16. Nine contained Korean, all in lervo, and all nine also carried English paths or identifiers. None of the nine matched any of the 13 patterns, so the table never acted on them: this sample shows no real query that its removal makes worse, and it cannot measure the table's effect.
+- **Labelled cases.** 24 cases, six per repository, were drawn with a fixed seed from cases whose governing documents are known, and Haru translated each into Korean. The language changes the result far more than the table does:
+
+| Cases with an expected document | English | Korean with the table | Korean without it |
+| ------------------------------- | ------- | --------------------- | ----------------- |
+| Top 5, words only               | 13      | 8                     | 7                 |
+| Top 10, words only              | 18      | 8                     | 7                 |
+| Top 5, with target paths        | 11      | 7                     | 8                 |
+| Top 10, with target paths       | 16      | 11                    | 11                |
+
+Only 6 of the 24 translations matched a pattern, so 6 is the denominator for the table's own effect. Of those six, an expected document was in the top 5 for 3 with the table and 2 without it by words only, and for 3 and 4 with target paths.
+
+The remaining Korean gap is the one ADR-0225 describes: lexical matching cannot express translation, and few documents contain Hangul. Of the tracked Markdown files, 24 of 438 in argo, 9 of 167 in flemo, 68 of 330 in shiflo and 20 of 2,085 in lervo do. The gap is not solved here. A cross-language mechanism still needs observed demand and the gates above.
+
+Limits: the demand count covers `lervo knowledge query` calls only. Managed runs pass a person's request to the same projector unchanged (`packages/repository-context/src/managed-search-context.ts`), and how many of those requests are Korean was not measured. The translations are one agent's, so the table shows the size of the gap, not a production rate.
+
 ## Verification
 
 The final pilot binds executed suite digest `sha256:e3a367f295e101affa218bf12069d0e48d75804d66242b7847cb0ba3f5298e28`, corpus digest `sha256:2a98791084cba8c1318fcf1a01d15836cd179bb075fcd92047af6b98633fa7eb`, repository base `bd8f5c7c994078558c6bfc2de2decbdf0463c960`, and raw operator-only report digest `sha256:8c3fce6a24ea3ce1c660e566a994668dacbee444fff15f82428a09ee1e6346ac`.

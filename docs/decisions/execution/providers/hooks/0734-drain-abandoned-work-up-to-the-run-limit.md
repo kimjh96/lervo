@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-06
 Amends: [ADR-0711](0711-exit-a-context-server-process-only-for-work-still-running.md), [resident context socket](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md)
+Amended by: [ADR-0799](0799-free-a-served-stops-slot-while-its-turn-judgment-calls.md)
 Related: [ADR-0722](0722-warm-the-context-server-only-in-a-quiet-time-and-name-the-work-behind-each-exit.md)
 
 ## Context

@@ -24,7 +24,8 @@ export interface CreateProcessProviderOptions {
   strategy: NoCapabilityJsonInvocationStrategy;
   executable?: string;
   environment?: NodeJS.ProcessEnv;
-  identityHash?: string;
+  /** Identifies what can shape an answer, so a stored one is reused only for the same author. */
+  answerHash?: string;
   beforeCall?: () => Promise<void>;
   onCall?: () => Promise<void>;
   model?: string;
@@ -32,6 +33,15 @@ export interface CreateProcessProviderOptions {
   reasoningEffort?: NoCapabilityJsonReasoningEffort;
   systemPrompt?: string;
   timeoutMs?: number;
+}
+
+/** Who answered one call, as far as its run told; what it did not tell is empty or null. */
+export interface ProviderJsonAnswerSource {
+  provider: NoCapabilityJsonProvider;
+  /** The model IDs the run's output names; empty when it names none. */
+  models: string[];
+  /** What the provider CLI answered to `--version` before the call. */
+  cliVersion: string | null;
 }
 
 export interface NoCapabilityProviderJsonRunner {
@@ -43,6 +53,8 @@ export interface NoCapabilityProviderJsonRunner {
   ): Promise<{
     value: unknown;
     usage: ProviderJsonUsage | null;
+    /** Absent from a runner that does not observe who answered. */
+    source?: ProviderJsonAnswerSource;
   }>;
 }
 

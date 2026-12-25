@@ -838,7 +838,8 @@ describe("context preparation", () => {
     await writeFile(resolve(root, "bounded.md"), "12345");
 
     await expect(readRepositoryFile(root, "bounded.md", 4)).rejects.toMatchObject({
-      code: "document_read_failed",
+      code: "document_too_large",
+      contentBound: true,
     });
     await expect(readRepositoryFile(root, "bounded.md", 5)).resolves.toEqual(Buffer.from("12345"));
   });

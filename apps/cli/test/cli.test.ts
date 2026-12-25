@@ -152,7 +152,8 @@ describe("lervo init CLI", () => {
     expect(messages.join("")).toContain(
       "completed: project_identity, capability_repository_migration, knowledge_materialization",
     );
-    expect(await listAgents(root)).toEqual([]);
+    // ADR-0939: the only agent is Lervo's own Knowledge Steward, which is no team member.
+    expect((await listAgents(root)).filter((agent) => agent.origin !== "lervo")).toEqual([]);
     await expect(access(resolve(root, "docs/knowledge/index.md"))).resolves.toBeUndefined();
     await expect(access(resolve(root, "AGENTS.md"))).resolves.toBeUndefined();
   });
@@ -1223,7 +1224,7 @@ describe("lervo trace CLI", () => {
         capability: "event_reader",
         readableEventSchemaVersions: [
           1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
-          26,
+          26, 27, 28, 29, 30, 31, 32,
         ],
       },
       defaultMode: "page",

@@ -13,17 +13,17 @@ describe("product-default search", () => {
       qualificationId: PRODUCT_DEFAULT_SEARCH_QUALIFICATION_ID,
       candidateId: "lexical-v2",
       engine: { id: "lexical", version: 2 },
-      adapterBuildId: "sebuild_e9f2ac9398b0f58d03143e7a",
+      adapterBuildId: "sebuild_ccfd39a98bf598a9fa93b344",
     });
     expect(productDefaultSearchRetrievalPlan).toMatchObject({
       qualificationId: PRODUCT_DEFAULT_SEARCH_QUALIFICATION_ID,
-      supersededPlanIds: ["srplan_db810188acfc08abd0b5bd4a"],
+      supersededPlanIds: ["srplan_db810188acfc08abd0b5bd4a", "srplan_317d592259ccbf6029f534f5"],
       plan: {
-        planId: "srplan_317d592259ccbf6029f534f5",
+        planId: "srplan_63467624965dddc4519e9a68",
         retrieval: {
           candidateId: "lexical-v2",
           engine: { id: "lexical", version: 2 },
-          adapterBuildId: "sebuild_e9f2ac9398b0f58d03143e7a",
+          adapterBuildId: "sebuild_ccfd39a98bf598a9fa93b344",
         },
         fusion: { algorithm: "query_coverage_interleave", version: 1 },
       },

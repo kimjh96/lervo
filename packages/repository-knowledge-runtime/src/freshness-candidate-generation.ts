@@ -17,11 +17,9 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { applyVerifiedFreshness } from "./freshness-auto-apply.js";
-import {
-  freshnessCrossCheckPending,
-  prepareFreshnessCrossCheck,
-  runFreshnessCrossCheck,
-} from "./freshness-cross-check.js";
+import { freshnessUserOwnedBytes } from "./freshness-user-owned-bytes.js";
+import { prepareFreshnessCrossCheck, runFreshnessCrossCheck } from "./freshness-cross-check.js";
+import { freshnessCrossCheckPending } from "./freshness-cross-check-budget.js";
 import {
   freshnessBundleBytes,
   type FreshnessRegenerationEvidence,
@@ -211,6 +209,7 @@ export async function generateFreshnessCandidate(input: {
   const now = context.now().toISOString();
   const oracle = filesystemDocumentFreshnessOracle(root);
   const shared = {
+    ...(await freshnessUserOwnedBytes(root)),
     finding: entry.finding,
     priorityClass: entry.priorityClass,
     source: new Uint8Array(input.content),

@@ -1,5 +1,9 @@
 import { stableId } from "./integrity.js";
-import type { RepositoryKnowledgeScan, RepositorySource } from "./types.js";
+import type {
+  RepositoryKnowledgeScan,
+  RepositorySource,
+  RepositorySourceUnitIdentity,
+} from "./types.js";
 
 export function repositorySourceCanEnterStructuralPublication(source: RepositorySource): boolean {
   return (
@@ -17,7 +21,9 @@ export function repositorySourceCanEnterStructuralPublication(source: Repository
  * version already binds, so only whole-file units enter the identity: an
  * observed-only source (ADR-0544) then fingerprints exactly as a retained one.
  */
-export function repositoryKnowledgePublicationSnapshotId(scan: RepositoryKnowledgeScan): string {
+export function repositoryKnowledgePublicationSnapshotId(
+  scan: RepositoryKnowledgeScan<RepositorySourceUnitIdentity>,
+): string {
   const sources = scan.sources
     .filter(repositorySourceCanEnterStructuralPublication)
     .map(({ content: _content, contentRetention: _retention, ...source }) => source);

@@ -68,9 +68,12 @@ async function answer(
     { cwd: root, stdout: (line) => output.push(line) },
     now,
   );
-  return JSON.parse(output.join("")) as {
-    hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
-  };
+  const text = output.join("");
+  return text === ""
+    ? null
+    : (JSON.parse(text) as {
+        hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
+      });
 }
 
 describe("a push that skips Git's hooks (ADR-0704)", () => {
@@ -80,8 +83,8 @@ describe("a push that skips Git's hooks (ADR-0704)", () => {
       const root = await optedIn();
       await launched("session-1", provider);
       const refused = await answer(root, provider, "git push --no-verify origin HEAD:feature");
-      expect(refused.hookSpecificOutput?.permissionDecision).toBe("deny");
-      expect(refused.hookSpecificOutput?.permissionDecisionReason).toContain(
+      expect(refused?.hookSpecificOutput?.permissionDecision).toBe("deny");
+      expect(refused?.hookSpecificOutput?.permissionDecisionReason).toContain(
         "Lervo recorded this attempt as `git_push_verify_skipped`.",
       );
       expect(await readGitPushVerifySkipped(root, now)).toEqual([
@@ -113,7 +116,7 @@ describe("a push that skips Git's hooks (ADR-0704)", () => {
       "pnpm test && git -C . push --no-verify origin HEAD:x",
     ];
     for (const command of refused)
-      expect((await answer(root, "claude", command)).hookSpecificOutput?.permissionDecision).toBe(
+      expect((await answer(root, "claude", command))?.hookSpecificOutput?.permissionDecision).toBe(
         "deny",
       );
     // Knowledge delivery may still deny one of these for its rules; none is refused as a skip.
@@ -126,7 +129,7 @@ describe("a push that skips Git's hooks (ADR-0704)", () => {
       "git -C core.hooksPath=x push origin HEAD:x",
     ])
       expect(
-        (await answer(root, "claude", command)).hookSpecificOutput?.permissionDecisionReason ?? "",
+        (await answer(root, "claude", command))?.hookSpecificOutput?.permissionDecisionReason ?? "",
       ).not.toContain("git_push_verify_skipped");
     // The session no launch record names is recorded without an agent.
     expect((await readGitPushVerifySkipped(root, now)).map((entry) => entry.agentId)).toEqual(
@@ -141,7 +144,7 @@ describe("a push that skips Git's hooks (ADR-0704)", () => {
         await execute("git", ["-C", root, "config", "lervo.repositoryHooks", value]);
       await launched("session-1", "claude");
       const answered = await answer(root, "claude", "git push --no-verify origin HEAD:x");
-      expect(answered.hookSpecificOutput?.permissionDecisionReason ?? "").not.toContain(
+      expect(answered?.hookSpecificOutput?.permissionDecisionReason ?? "").not.toContain(
         "git_push_verify_skipped",
       );
       expect(await readGitPushVerifySkipped(root, now)).toEqual([]);
@@ -157,8 +160,8 @@ describe("a push that skips Git's hooks (ADR-0704)", () => {
     // A directory where the record goes: the atomic rename onto it fails.
     await mkdir(resolve(root, GIT_PUSH_VERIFY_SKIPPED), { recursive: true });
     const refused = await answer(root, "claude", "git push --no-verify origin HEAD:x");
-    expect(refused.hookSpecificOutput?.permissionDecision).toBe("deny");
-    expect(refused.hookSpecificOutput?.permissionDecisionReason).toContain(
+    expect(refused?.hookSpecificOutput?.permissionDecision).toBe("deny");
+    expect(refused?.hookSpecificOutput?.permissionDecisionReason).toContain(
       "Lervo could not record this attempt",
     );
   });

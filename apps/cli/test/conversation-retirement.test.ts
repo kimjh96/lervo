@@ -75,7 +75,7 @@ describe("retiring a conversation's workspace", () => {
   it("releases its lease, removes its records and changed paths, and frees its paths", async () => {
     const { first, second, repository } = app;
     // The first conversation claims, changes, and commits src/a.ts; its Stop records the change.
-    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("");
     await writeFile(resolve(first.worktree, "src/a.ts"), "export const a = 2;\n");
     await git(first.worktree, "add", "-A");
     await git(first.worktree, "commit", "-m", "a");
@@ -85,10 +85,10 @@ describe("retiring a conversation's workspace", () => {
     expect(changes.get(generation!.workspaceId)?.paths).toEqual(["src/a.ts"]);
     expect((await assignmentOf(first.leadAgentId)).lease).not.toBeNull();
     // Its next turn claims src/b.ts and leaves it unwritten.
-    expect(await write(first.sessionId, first.worktree, "src/b.ts")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "src/b.ts")).toBe("");
     // The second conversation claims the committed src/a.ts, which Stop released, but not the
     // src/b.ts the first conversation's live lease holds.
-    expect(await write(second.sessionId, second.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await write(second.sessionId, second.worktree, "src/a.ts")).toBe("");
     expect(await write(second.sessionId, second.worktree, "src/b.ts")).toContain('"deny"');
     await selectWorkstreamIn(first.worktree);
     await selectWorkstreamIn(second.worktree);
@@ -115,7 +115,7 @@ describe("retiring a conversation's workspace", () => {
     );
     await expect(lstat(first.worktree)).rejects.toMatchObject({ code: "ENOENT" });
     // The second conversation now claims the path the retired one held.
-    expect(await write(second.sessionId, second.worktree, "src/b.ts")).toBe("{}\n");
+    expect(await write(second.sessionId, second.worktree, "src/b.ts")).toBe("");
     // Its workstream binding goes; a retired conversation never resumes.
     expect(await boundConversations(repository)).toEqual([second.workspaceId]);
     // The second conversation's records stay.
@@ -191,7 +191,7 @@ describe("retiring a conversation's workspace", () => {
   it("releases a conversation's coordination after the gate closed", async () => {
     const { first, second, repository } = app;
     // The conversation recorded a change while the gate was open; then the gate closed.
-    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("");
     await writeFile(resolve(first.worktree, "src/a.ts"), "export const a = 2;\n");
     await stop(first.sessionId, first.worktree);
     const [generation] = await listConversationWorkspaceGenerations(repository, first.workspaceId);

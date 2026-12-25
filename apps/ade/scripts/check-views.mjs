@@ -40,7 +40,7 @@ const TIMES = [0, 25, 50, 75, 100, 125, 150, 175, 200, 250, 300, 350];
  * surface it reads the opacity of the layers it sits in, its blur radius, its tint's alpha, its
  * transform, and whether both views share it; and how visible the old view's words still are.
  */
-const cross = (page, view) =>
+const cross = (page, view, times = TIMES) =>
   page.evaluate(
     ([name, times]) => {
       const chain = (element) => {
@@ -51,14 +51,17 @@ const cross = (page, view) =>
       };
       const read = (at) => {
         const glass = [...document.querySelectorAll("[data-glass]")].map((element) => {
-          const style = getComputedStyle(element);
+          // A floating surface's glass is the layer under what it holds, not its own box; only the
+          // blur behind a modal is a box of its own.
+          const under = element.getAttribute("data-glass") === "backdrop" ? null : "::before";
+          const style = getComputedStyle(element, under);
           const tint = /rgba?\(([^)]*)\)/u.exec(style.backgroundColor)?.[1].split(",") ?? [];
           return {
             layer: element.closest("[data-leaving]") === null ? "arriving" : "leaving",
             opacity: chain(element),
             blur: Number(/blur\(([\d.]+)px\)/u.exec(style.backdropFilter)?.[1] ?? 0),
             alpha: tint.length === 4 ? Number(tint[3]) : tint.length === 3 ? 1 : 0,
-            transform: style.transform,
+            transform: getComputedStyle(element).transform,
             shared: element.hasAttribute("data-shared"),
           };
         });
@@ -89,7 +92,7 @@ const cross = (page, view) =>
         }),
       };
     },
-    [view, TIMES],
+    [view, times],
   );
 
 /** Shows `from`, lets it settle, then changes to `to`. */
@@ -287,6 +290,32 @@ const checks = {
         isOpenBlur(glass.blur) && glass.alpha > 0.3,
         `the opened glass shows blur ${glass.blur}`,
       );
+  },
+
+  "glass cut off as it opens leaves from what it showed": async (page) => {
+    await page.evaluate(() => globalThis.__views.show("start"));
+    await settle(page);
+    // Held partway through its opening, so a slow runner does not open it whole before the cut.
+    const partway = 75;
+    const { samples } = await cross(page, "first", [partway]);
+    const shown = samples[0].glass;
+    await page.evaluate((at) => {
+      for (const animation of document.getAnimations()) {
+        animation.pause();
+        animation.currentTime = at;
+      }
+    }, partway);
+    const { first } = await cross(page, "start");
+    const left = first.glass.filter((each) => each.layer === "leaving");
+    assert.ok(left.length > 0 && left.length === shown.length, `${left.length} glass left`);
+    left.forEach((glass, index) => {
+      const was = shown[index];
+      assert.ok(was.blur > 1 && was.blur < OPEN_BLUR - 1, `it was not opening: ${was.blur}`);
+      assert.ok(
+        Math.abs(glass.blur - was.blur) < 0.5 && Math.abs(glass.alpha - was.alpha) < 0.02,
+        `it showed blur ${was.blur} and tint ${was.alpha}, and leaves from ${glass.blur} and ${glass.alpha}`,
+      );
+    });
   },
 
   "the reply card both conversations show stays whole while its content changes": async (page) => {

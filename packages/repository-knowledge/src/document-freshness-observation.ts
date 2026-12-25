@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
 import { lstatSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import { loadDecisionTaxonomy, type DecisionTaxonomy } from "@lervo/project";
 
 import { documentFreshnessDocumentOwnership } from "./document-freshness-classification.js";
@@ -32,6 +32,8 @@ import { neverTrackedReferenceTargets } from "./document-freshness-reference-his
 import { recordDocumentLifecycle } from "./document-lifecycle-observation.js";
 import {
   documentFreshnessReferences,
+  freshnessReferenceHistoryTargets,
+  freshnessReferenceMayBeNeverTracked,
   freshnessReferenceMissing,
   markNeverTrackedReferences,
 } from "./document-freshness-references.js";
@@ -200,10 +202,22 @@ function lintCutFindings(lint: KnowledgeLintResult): boolean {
   );
 }
 
+/** The bytes of a regular file within the text bound, or null for anything else. */
+function boundedDocumentBytes(path: string): Buffer | null {
+  try {
+    const stat = lstatSync(path);
+    return stat.isFile() && stat.size <= MAXIMUM_TEXT_BYTES ? readFileSync(path) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function observeDocumentFreshnessFindings(input: {
   repositoryRoot: string;
   now: Date;
   lint?: KnowledgeLintResult;
+  /** The base commit Lervo assembled, when the root is a knowledge store view. */
+  assembledCommit?: string | null;
 }): Promise<DocumentFreshnessObservation> {
   const root = resolve(input.repositoryRoot);
   let head: string;
@@ -234,7 +248,13 @@ export async function observeDocumentFreshnessFindings(input: {
     if (!documentFreshnessRecord(path, recordRoots))
       sources.set(path, (sources.get(path) ?? new Set()).add(source));
   };
-  const reading = await queuedLivingSuspicions(root, head, input.now, recordRoots);
+  const reading = await queuedLivingSuspicions(
+    root,
+    head,
+    input.now,
+    recordRoots,
+    input.assembledCommit ?? null,
+  );
   const queued = reading.queued;
   for (const path of queued.keys()) add(path, "document_suspect");
   for (const issue of lint.issues) {
@@ -261,16 +281,7 @@ export async function observeDocumentFreshnessFindings(input: {
     references: DocumentFreshnessReference[];
   }> = [];
   for (const path of paths.slice(0, MAXIMUM_FINDINGS)) {
-    const bytes = (() => {
-      try {
-        const stat = lstatSync(resolve(root, path));
-        return stat.isFile() && stat.size <= MAXIMUM_TEXT_BYTES
-          ? readFileSync(resolve(root, path))
-          : null;
-      } catch {
-        return null;
-      }
-    })();
+    const bytes = boundedDocumentBytes(resolve(root, path));
     if (bytes === null) continue;
     const content = bytes.toString("utf8");
     documents.push({
@@ -286,14 +297,14 @@ export async function observeDocumentFreshnessFindings(input: {
       references: documentFreshnessReferences({ path, content, oracle }),
     });
   }
-  // ADR-0558: one history lookup for every absent path mention in this observation.
+  // ADR-0558: one history lookup for every absent target in this observation that may need it.
   const neverTracked = await neverTrackedReferenceTargets({
     root,
     head,
     targets: documents.flatMap((document) =>
       document.references
-        .filter((reference) => !reference.resolved && reference.kind === "path_mention")
-        .map((reference) => reference.target),
+        .filter(freshnessReferenceMayBeNeverTracked)
+        .flatMap(freshnessReferenceHistoryTargets),
     ),
   });
   const findings: DocumentFreshnessFindingV1[] = [];

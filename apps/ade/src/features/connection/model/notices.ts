@@ -1,19 +1,22 @@
+import type { AttentionReadResult } from "@lervo/session-host-contract";
+
 import type { ConnectionState } from "../../../ports";
 import type { AppUpdate, HostUpdate } from "./store";
 
 /** The code a session host that could not be started or reached is shown with. */
 export const START_FAILED_CODE = "session_host_unavailable";
-/** The code a resident core that could not be started is shown with. */
+/** The code a resident core that could not be reached is shown with when no reason is known. */
 export const CORE_FAILED_CODE = "core_unavailable";
 
 /**
  * One notice the sidebar footer can show, most urgent kind first (owner-confirmed mockup,
- * 2026-11-30). The first five stay until something is done about them: a failure, an offer, or
- * missing knowledge the owner has to bring here. Each has a detail and counts in "+N". The waits
- * and `restarted` pass by themselves and count in nothing.
+ * 2026-11-30). The waits and `restarted` pass by themselves and count in nothing. Every other kind
+ * stays until something is done about it, has a detail, and counts in "+N": a failure, an offer,
+ * missing knowledge the owner has to bring here, or a problem only a person can solve.
  */
 export type Notice =
-  | { readonly kind: "startFailed"; readonly code: string }
+  /** `of` is what could not start: Try again retries that one. `code` tells why. */
+  | { readonly kind: "startFailed"; readonly of: "sessionHost" | "core"; readonly code: string }
   /** No producer yet: the ADE has no Hub connection state. The slot keeps its place and copy. */
   | { readonly kind: "hubUnreachable"; readonly since: number }
   | { readonly kind: "restartFailed"; readonly code: string }
@@ -24,12 +27,21 @@ export type Notice =
   | { readonly kind: "updated"; readonly stops: number | null }
   /** The current project keeps its Lervo knowledge in the store, and this host has none of it. */
   | { readonly kind: "knowledgeEmpty" }
+  /** One problem only a person can solve; `item.code` says which. */
+  | { readonly kind: "attention"; readonly item: AttentionReadResult["items"][number] }
+  /** Whether something needs a person is not known; `codes` name what could not be checked. */
+  | { readonly kind: "attentionUnread"; readonly codes: readonly string[] }
   | { readonly kind: "restarting" }
   | { readonly kind: "reconnecting" }
   | { readonly kind: "connecting" }
   | { readonly kind: "restarted" };
 
 export type NoticeKind = Notice["kind"];
+
+/** Tells one listed notice from another: only problems share a kind, so each adds its own ID. */
+export function noticeKey(notice: Notice): string {
+  return notice.kind === "attention" ? `attention:${notice.item.id}` : notice.kind;
+}
 
 /** The kinds that wait for something to finish; they show only after the wait's delay. */
 const WAITS: ReadonlySet<NoticeKind> = new Set(["restarting", "reconnecting", "connecting"]);
@@ -44,6 +56,19 @@ export function waits(notice: Notice): boolean {
   return WAITS.has(notice.kind);
 }
 
+/** What a notice's action does: start the core again, reconnect the session host, or restart. */
+export type NoticeAction = "retryCore" | "reconnect" | "restart";
+
+/**
+ * The action `notice`'s button takes. Try again retries what could not start, read from `of` and
+ * never from the code, which names why and differs by cause; every other action restarts for
+ * updates.
+ */
+export function noticeAction(notice: Notice): NoticeAction {
+  if (notice.kind !== "startFailed") return "restart";
+  return notice.of === "core" ? "retryCore" : "reconnect";
+}
+
 /** What the footer's notices are read from. */
 export interface NoticeSources {
   readonly state: ConnectionState;
@@ -51,8 +76,10 @@ export interface NoticeSources {
   readonly appUpdate: AppUpdate;
   /** The core reports the current project's knowledge missing on this host (ADR-0687). */
   readonly knowledgeEmpty: boolean;
-  /** The session host tried its core and could not reach it. */
-  readonly coreUnreachable: boolean;
+  /** Why the session host could not reach its core when it tried, or null while it could. */
+  readonly coreFailure: string | null;
+  /** What only a person can solve for the current project; null while nothing says. */
+  readonly attention: AttentionReadResult | null;
   /** How many turns run now in every conversation: a session host restart stops them. */
   readonly turns: number;
 }
@@ -63,10 +90,12 @@ export interface NoticeSources {
  * connection's, so only one wait is listed.
  */
 export function footerNotices(sources: NoticeSources): readonly Notice[] {
-  const { state, update, appUpdate, knowledgeEmpty, coreUnreachable, turns } = sources;
+  const { state, update, appUpdate, knowledgeEmpty, coreFailure, attention, turns } = sources;
   const notices: Notice[] = [];
-  if (state === "unavailable") notices.push({ kind: "startFailed", code: START_FAILED_CODE });
-  else if (coreUnreachable) notices.push({ kind: "startFailed", code: CORE_FAILED_CODE });
+  if (state === "unavailable")
+    notices.push({ kind: "startFailed", of: "sessionHost", code: START_FAILED_CODE });
+  else if (coreFailure !== null)
+    notices.push({ kind: "startFailed", of: "core", code: coreFailure });
   if (appUpdate.kind === "failed") notices.push({ kind: "restartFailed", code: appUpdate.code });
   else if (update.kind === "failed") notices.push({ kind: "restartFailed", code: update.code });
   // While the window relaunches, its Restart has been pressed, so nothing offers it again.
@@ -77,6 +106,9 @@ export function footerNotices(sources: NoticeSources): readonly Notice[] {
   if (!relaunching && (appPending || update.kind === "available"))
     notices.push({ kind: "updated", stops: hostPending ? turns : null });
   if (knowledgeEmpty) notices.push({ kind: "knowledgeEmpty" });
+  for (const item of attention?.items ?? []) notices.push({ kind: "attention", item });
+  if (attention !== null && attention.unread.length > 0)
+    notices.push({ kind: "attentionUnread", codes: attention.unread });
   if (update.kind === "restarting") notices.push({ kind: "restarting" });
   else if (state === "reconnecting" || state === "connecting") notices.push({ kind: state });
   if (update.kind === "restarted") notices.push({ kind: "restarted" });

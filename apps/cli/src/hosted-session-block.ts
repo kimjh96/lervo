@@ -1,10 +1,12 @@
 // ADR-0728: the session block a hosted launch appends to the provider's system prompt. It holds
 // every owner rule in force with no narrower scope, in full, from the set ADR-0719's hooks read,
-// then the agent's owner instructions and defaults as the room block prints them. Its first line
+// then the agent's owner instructions and defaults, then the room guide, which is the same at every
+// start (ADR-0919). Its first line
 // names only the two digests, never the knowledge version: the version moves without any rule
 // changing, and a changed system prompt makes the provider cache the whole conversation again.
 import { KNOWLEDGE_STORE_EMPTY_HOST_NOTICE, sha256 } from "@lervo/repository-knowledge";
 
+import { roomGuideDigest } from "./room-guide.js";
 import type { LoadedRepositoryRuleSet } from "./terminal-repository-rule-set.js";
 
 /** One rule the block carries in full, by the content hash it was written at. */
@@ -21,6 +23,10 @@ export interface SessionBlock {
   readonly ruleSetDigest: string | null;
   /** The digest of the instruction text, which the room block compares before leaving it out. */
   readonly instructionsDigest: string;
+  /** The room guide's digest, which the room text compares likewise; null without a guide. */
+  readonly guideDigest: string | null;
+  /** What the guide adds to the text, its separator included. */
+  readonly guideCharacters: number;
   /** How many instructions the block carries. */
   readonly instructions: number;
   /** Each carried rule's delivered length, for the size notice. */
@@ -44,6 +50,8 @@ function ruleSetDigest(loaded: LoadedRepositoryRuleSet): string | null {
   );
 }
 
+const SEPARATOR = "\n\n";
+
 const HEADING =
   "Owner rules that apply to every action, in full. They hold for every reply and action in this session. When one changes or no longer applies, Lervo says so in the conversation, and what it says there wins.";
 
@@ -59,6 +67,7 @@ export function sessionBlock(
   loaded: LoadedRepositoryRuleSet,
   instructionText: string | null,
   instructionCount: number,
+  guideText: string | null = null,
 ): SessionBlock | null {
   const { set } = loaded;
   const digest = ruleSetDigest(loaded);
@@ -76,7 +85,8 @@ export function sessionBlock(
             : "",
         ].filter((note) => note !== "");
   const rules = set?.rules ?? [];
-  if (rules.length === 0 && notes.length === 0 && instructionText === null) return null;
+  if (rules.length === 0 && notes.length === 0 && instructionText === null && guideText === null)
+    return null;
   const first = `Lervo session block: owner rules ${digest ?? "unavailable"}; instructions ${instructionsDigest}.`;
   return {
     text: [
@@ -84,10 +94,13 @@ export function sessionBlock(
       ...(rules.length === 0 ? [] : [HEADING, ...rules.map((rule) => rule.block)]),
       ...notes,
       ...(instructionText === null ? [] : [instructionText]),
-    ].join("\n\n"),
+      ...(guideText === null ? [] : [guideText]),
+    ].join(SEPARATOR),
     rules: rules.map((rule) => ({ ruleId: rule.ruleId, contentHash: rule.contentHash })),
     ruleSetDigest: digest,
     instructionsDigest,
+    guideDigest: guideText === null ? null : roomGuideDigest(guideText),
+    guideCharacters: guideText === null ? 0 : SEPARATOR.length + guideText.length,
     instructions: instructionCount,
     ruleCharacters: rules.map((rule) => ({ ruleId: rule.ruleId, characters: rule.block.length })),
   };

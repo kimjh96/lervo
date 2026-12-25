@@ -1,0 +1,247 @@
+{
+  "source": "docs/evidence/quality/knowledge-query-find-2026-12-18.md",
+  "reviewed": [
+    {
+      "case": 1,
+      "purpose": "ADR-0744 promise and owner-rule repeat notice quotes turn judgments; add session to quoted turns in apps/cli/src/owner-rule-repeat-attention.ts turn-judgment-attention.ts",
+      "governing": [
+        "docs/decisions/knowledge/store/0744-escalate-repeated-owner-rule-violations-and-check-lines-at-the-next-tool-call.md",
+        "docs/decisions/coordination/work-records/0747-hold-a-turn-whose-last-message-promises-work-no-record-covers.md",
+        "docs/specifications/knowledge/knowledge-store/delivery.md"
+      ]
+    },
+    {
+      "case": 2,
+      "purpose": "reuse a prepared knowledge query corpus across processes keyed by scan fingerprint and store observation packages/repository-knowledge/src/query.ts scan-fingerprint.ts preparation-cache-shards.ts",
+      "governing": [
+        "docs/decisions/knowledge/maintenance/preparation/0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md",
+        "docs/decisions/knowledge/maintenance/preparation/0831-store-query-preparation-caches-as-keyed-shards.md",
+        "docs/specs/repository-knowledge-query.md"
+      ]
+    },
+    {
+      "case": 3,
+      "purpose": "stamp resident startup failure lines apps/cli/src/knowledge-host-resident-command.ts apps/cli/src/knowledge-worker-command.ts",
+      "governing": [
+        "docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/resident-cycle/cycle-cost.md",
+        "docs/decisions/execution/applications/0555-keep-operating-signals-visible-and-honest.md"
+      ]
+    },
+    {
+      "case": 4,
+      "purpose": "reuse prepared knowledge query corpus across processes packages/repository-knowledge/src/query.ts preparation cache witness",
+      "governing": [
+        "docs/decisions/knowledge/maintenance/preparation/0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md",
+        "docs/decisions/knowledge/maintenance/preparation/0831-store-query-preparation-caches-as-keyed-shards.md",
+        "docs/specs/repository-knowledge-query.md"
+      ]
+    },
+    {
+      "case": 5,
+      "purpose": "document a measurement attribution in an ADR and quality evidence: docs/decisions/knowledge/maintenance/preparation/0835, docs/evidence/quality",
+      "governing": [
+        "docs/decisions/knowledge/maintenance/preparation/0835-walk-a-querys-repository-concurrently-in-recorded-order.md",
+        "docs/evidence/quality/knowledge-query-concurrent-walk.md"
+      ]
+    },
+    {
+      "case": 6,
+      "purpose": "amend ADR-0833 kept parts and write ADR-0836 prepared corpus reuse docs/decisions/knowledge/maintenance/preparation docs/specs/repository-knowledge-query.md docs/evidence/quality",
+      "governing": [
+        "docs/decisions/knowledge/maintenance/preparation/0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md",
+        "docs/specs/repository-knowledge-query.md"
+      ]
+    },
+    {
+      "case": 7,
+      "purpose": "add focused tests for query read recorder failures: unobservable entry makes the record inexact, a failed reuse check does not hold; packages/repository-knowledge/test/query-read-observation.test.ts",
+      "governing": ["docs/specs/repository-knowledge-query.md"]
+    },
+    {
+      "case": 8,
+      "purpose": "separate execution evidence from the knowledge query scan so the prepared corpus key does not change with each tool call; packages/repository-knowledge/src/query.ts impact.ts scanner-intake.ts scan-reuse.ts",
+      "governing": [
+        "docs/decisions/knowledge/maintenance/preparation/0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md",
+        "docs/specs/repository-knowledge-query.md",
+        "docs/roadmap/knowledge/maintenance-recovery-and-speed.md"
+      ]
+    },
+    {
+      "case": 9,
+      "purpose": "core link draining generation work room deliveries looks and work_call trace lines; apps/ade/core-link/src/calls.rs apps/cli/src/work-room-deliveries.ts",
+      "governing": [
+        "docs/specifications/execution/product-surfaces/ade-core-link.md",
+        "docs/specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md",
+        "docs/specifications/knowledge/work-records/reach.md"
+      ]
+    },
+    {
+      "case": 10,
+      "purpose": "keep owner-turn capture results in the knowledge worker busy result when the checkout is off base or the base holds owner commits; packages/repository-knowledge-runtime/src/worker.ts worker-cycle-contract.ts",
+      "governing": [
+        "docs/specifications/knowledge/knowledge-store/agent-memory-entries.md",
+        "docs/specifications/knowledge/instruction-capture/host-convergence.md",
+        "docs/specifications/knowledge/knowledge-store/agent-memory.md"
+      ]
+    },
+    {
+      "case": 11,
+      "purpose": "write performance evidence page docs/evidence/quality and ADR verification limits for knowledge query",
+      "governing": ["docs/roadmap/knowledge/maintenance-recovery-and-speed.md"]
+    },
+    {
+      "case": 12,
+      "purpose": "split source-units cache shards into ids and details; query scan reads unit ids only; code-unit unit order in scanner",
+      "governing": [
+        "docs/decisions/knowledge/maintenance/preparation/0831-store-query-preparation-caches-as-keyed-shards.md",
+        "docs/decisions/knowledge/maintenance/preparation/0839-keep-a-querys-concept-and-publication-reads-across-edits.md",
+        "docs/specs/repository-knowledge-query.md"
+      ]
+    },
+    {
+      "case": 13,
+      "purpose": "split ADE conversation pane failure, start alert, image viewer layer into own modules with render tests; apps/ade/src/features/conversation/view apps/ade/src/features/start/view",
+      "governing": [
+        "docs/foundation/code-convention/separation-of-concerns.md",
+        "docs/specifications/execution/product-surfaces/ade-design-patterns.md",
+        "docs/foundation/ade-convention/quality.md"
+      ]
+    },
+    {
+      "case": 14,
+      "purpose": "lexical v2 search index reuses a prepared search corpus without validating, cloning, or hashing again; packages/search-adapter-lexical-v2/src/indexer.ts packages/search/src/corpus.ts",
+      "governing": [
+        "docs/decisions/knowledge/maintenance/preparation/0837-reuse-a-querys-prepared-corpus-while-what-it-read-holds.md",
+        "docs/decisions/knowledge/maintenance/preparation/0833-prepare-a-query-from-its-own-terms-and-reusable-sidecars.md",
+        "docs/specs/repository-knowledge-query.md"
+      ]
+    },
+    {
+      "case": 15,
+      "purpose": "answer a served Stop before its own turn judgment; hold the violation at the next Stop; apps/cli/src/turn-judgment-stop.ts apps/cli/src/terminal-first-stop.ts ADR-0738 ADR-0784",
+      "governing": [
+        "docs/decisions/knowledge/store/turn-judgment/0784-give-a-served-stop-the-launchers-answer-wait-for-its-turn-judgment.md",
+        "docs/decisions/knowledge/store/turn-judgment/0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md",
+        "docs/decisions/knowledge/store/turn-judgment/0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md"
+      ]
+    },
+    {
+      "case": 16,
+      "purpose": "role checks run at work done and review; verification categories for code work; roles json checks",
+      "governing": [
+        "docs/specifications/execution/authority-and-repository/capability-decisions/role-contracts.md",
+        "docs/decisions/execution/orchestration/0209-versioned-repository-role-contracts.md",
+        "docs/specifications/knowledge/work-records/commands.md"
+      ]
+    },
+    {
+      "case": 17,
+      "purpose": "session host follows its installed executable and replaces itself when no turn runs; apps/ade/session-host/src serve.rs main.rs watch.rs, apps/ade/src/features/connection/model/update.ts, ade-session-host-protocol.md",
+      "governing": [
+        "docs/specifications/execution/product-surfaces/ade-session-host-protocol.md",
+        "docs/specifications/execution/product-surfaces/ade-core-link.md"
+      ]
+    },
+    {
+      "case": 18,
+      "purpose": "carry canonical review rejection retry, isolation and parked sources across superseded knowledge convergence obligations packages/repository-knowledge/src/knowledge-convergence-discovery.ts packages/repository-knowledge-runtime/src/canonical-review.ts",
+      "governing": [
+        "docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/discovery-and-stages/rejection-and-integration/canonical-rejection.md",
+        "docs/specs/background-knowledge-convergence/scheduling-and-events/discovery-and-scheduling/state-contract.md",
+        "docs/decisions/knowledge/semantics/0479-park-rejected-semantic-candidates-and-settle-opaque-assets-by-the-delegation-suite.md"
+      ]
+    },
+    {
+      "case": 19,
+      "purpose": "record installed measurements in docs/evidence/quality and tick a roadmap gate in docs/roadmap/knowledge/maintenance-recovery-and-speed.md",
+      "governing": ["docs/roadmap/knowledge/maintenance-recovery-and-speed.md"]
+    },
+    {
+      "case": 20,
+      "purpose": "resident cycle fails with normalization_budget_exceeded when the provider CLI admission probe spends the delegation call budget",
+      "governing": [
+        "docs/decisions/execution/providers/admission/0536-admit-provider-clis-by-contract.md",
+        "docs/specs/background-knowledge-convergence/runtime/discovery-and-progress/execution-and-admission/admission.md",
+        "docs/specs/background-knowledge-convergence/runtime/events-and-status/provider-pauses-and-probes.md"
+      ]
+    },
+    {
+      "case": 21,
+      "purpose": "record installed product runs as evidence bound to version and revision; installed_app role check reader in apps/cli/src/work-role-checks.ts",
+      "governing": [
+        "docs/decisions/coordination/work-records/0846-judge-the-worker-roles-checks-on-work-done.md",
+        "docs/specifications/execution/authority-and-repository/capability-decisions/role-contracts.md",
+        "docs/specifications/knowledge/work-records/commands.md"
+      ]
+    },
+    {
+      "case": 22,
+      "purpose": "coalesce turn reports in the core's work link queue so a new core's replayed reports do not delay turn ends; apps/cli/src/work-link.ts apps/cli/src/work-room.ts",
+      "governing": [
+        "docs/specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md",
+        "docs/specifications/execution/product-surfaces/ade-core-link.md"
+      ]
+    },
+    {
+      "case": 23,
+      "purpose": "resident rejudge cycle settles a target whose transcript cannot be read: packages/repository-knowledge-runtime/src/owner-rule-turn-rejudge-cycle.ts owner-rule-turn-rejudge-drain.ts",
+      "governing": [
+        "docs/specifications/knowledge/knowledge-store/delivery.md",
+        "docs/decisions/knowledge/store/turn-judgment/0773-judge-every-due-unchecked-turn-in-one-resident-cycle.md",
+        "docs/decisions/knowledge/store/turn-judgment/0745-judge-unchecked-turns-while-turns-run.md"
+      ]
+    },
+    {
+      "case": 24,
+      "purpose": "ADR-0852 section 5: record knowledge.query.answered per query run, observe provider read tool in Stop transcript as loaded agent_read, turn governance counts only selected canon; apps/cli knowledge query, terminal stop, packages/core governance",
+      "governing": [
+        "docs/decisions/execution/grounding/0552-check-changes-against-the-canon-that-names-them.md",
+        "docs/specifications/execution/context-quality/contracts.md"
+      ]
+    }
+  ],
+  "edited": [
+    {
+      "purpose": "coalesce work link looks so record wakes do not queue behind turn ends; apps/cli/src/work-link.ts apps/cli/test/work-link.test.ts",
+      "governing": ["docs/specifications/execution/product-surfaces/ade-core-link.md"]
+    },
+    {
+      "purpose": "log each work look's duration and repository count in the resident: apps/cli/src/work-room.ts work-room-deliveries.ts work-link-resident.ts work-room-port-contract.ts",
+      "governing": ["docs/specifications/knowledge/knowledge-store/agent-memory-entries.md"]
+    },
+    {
+      "purpose": "Record installed measurement in ADR-0823 docs/decisions/knowledge/store/0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md",
+      "governing": [
+        "docs/decisions/knowledge/store/0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md"
+      ]
+    },
+    {
+      "purpose": "work room look reads each conversation context once per look; apps/cli/src/work-room-deliveries.ts work-room-ports.ts room-context.ts",
+      "governing": ["docs/specifications/knowledge/work-records/reach.md"]
+    },
+    {
+      "purpose": "scan unit extraction observes the retrieval deadline abort and yields to timers packages/repository-knowledge/src/scanner-units.ts",
+      "governing": ["docs/specifications/execution/context-quality/runtime-preparation.md"]
+    },
+    {
+      "purpose": "keep owner-turn capture results in the knowledge worker busy result when the checkout is off base or the base holds owner commits; packages/repository-knowledge-runtime/src/worker.ts worker-cycle-contract.ts",
+      "governing": ["docs/specifications/knowledge/knowledge-store/agent-memory-entries.md"]
+    },
+    {
+      "purpose": "turn-end reconciliation at Stop holds a clean worktree as unchecked; apps/cli/src/conversation-turn-reconciliation.ts turn-check-retry.ts",
+      "governing": [
+        "docs/specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md"
+      ]
+    },
+    {
+      "purpose": "cache Git landing judgments in work look, apps/cli/src/work-landed.ts work-room-ports.ts",
+      "governing": ["docs/specifications/knowledge/work-records/approvals.md"]
+    },
+    {
+      "purpose": "coalesce turn reports in the core's work link queue so a new core's replayed reports do not delay turn ends; apps/cli/src/work-link.ts apps/cli/src/work-room.ts",
+      "governing": [
+        "docs/specifications/execution/product-surfaces/ade-core-link/turns-the-core-starts.md"
+      ]
+    }
+  ]
+}

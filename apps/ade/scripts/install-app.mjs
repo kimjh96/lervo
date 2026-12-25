@@ -1,7 +1,8 @@
 // Installs a released ADE on this Mac (fleet release deployment, "The ADE app on this Mac";
 // pli_770246de). It builds the `ade-v` tag in a clean worktree, runs the real-app check there,
 // bundles and signs that same tree, and only then replaces `/Applications/Lervo.app` by rename. The
-// replaced app and an install record naming the tag's commit stay in the release directory.
+// replaced app and an install record naming the tag's commit stay in the release directory; the apps
+// that earlier installs replaced are removed.
 //
 //   pnpm --filter @lervo/ade install:app ade-v0.26.2
 //
@@ -17,6 +18,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -85,6 +87,8 @@ const effects = {
     return join(scratch, "tree");
   },
   exists: existsSync,
+  // A release directory's files; a plain file has none.
+  list: (path) => (statSync(path).isDirectory() ? readdirSync(path) : []),
   mkdir: (path) => mkdirSync(path, { recursive: true }),
   rename: renameSync,
   remove: (path) => rmSync(path, { force: true, recursive: true }),
@@ -105,6 +109,8 @@ try {
     effects,
   );
   process.stdout.write(`${JSON.stringify(record, null, 2)}\n`);
+  for (const { path, reason } of record.earlierReplaced.failed)
+    process.stderr.write(`ade_install_replaced_kept: ${path} could not be removed: ${reason}\n`);
   process.stdout.write(
     "Installed. A Lervo window that is open keeps its build until it restarts; its sidebar offers Restart.\n",
   );

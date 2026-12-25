@@ -13,7 +13,7 @@ describe("Lervo calls in hosted shell lines", () => {
     });
     expect(
       callOf(
-        `lervo workstream update --actor agent --provider claude --patch '{"appendNotes":["a"]}' --apply-now`,
+        `lervo workstream update --actor agent --provider claude --patch '{"nextActions":["a"]}' --apply-now`,
       ),
     ).toEqual({ command: "workstream update" });
     expect(callOf('lervo plan add --title "Tool runs" "Show what each run did"')).toEqual({

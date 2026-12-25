@@ -4,6 +4,7 @@ Status: `accepted`
 Accepted: 2026-12-06 by the owner (pli_819ed4d3)
 Decision date: 2026-12-05
 Amends: [ADR-0693](0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (session-start delivery, what retires an entry, and the notes it removes), [ADR-0701](0701-take-agent-memory-from-work-records-not-from-reading-turns.md) (what becomes memory)
+Amended by: [ADR-0885](agent-memory/0885-keep-why-a-review-sent-work-back-as-its-authors-lesson.md) (a verdict's reason), [ADR-0941](delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md) (a new version starts from the one any context of the session received, a subagent's included)
 
 ## Context
 
@@ -26,14 +27,14 @@ That purpose was cut twice. ADR-0701 took entries from work records to fit the b
 
 ## What this replaces
 
-| Decision                           | Was                                                            | Now                                                                                             |
-| ---------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| ADR-0701 decision 2                | A new `result` entry per finished work, built from its title   | No entry; a session receives its open work's current state from the work ledger (decision 1)    |
-| ADR-0701 decision 4                | A new `feedback` entry per `problem` verdict                   | No entry; the verdict is in the work's state, and the worker's own `--learned` keeps the lesson |
-| ADR-0701 decision 5                | The agent's own words only through `lervo agent memory record` | The agent's own words at every change of its work (decision 1)                                  |
-| ADR-0693 decision 3, session start | Subject lines only, no text                                    | The text of the entries nearest the session's work (decision 2)                                 |
-| ADR-0693 decision 5, retirement    | Dormant only on a revert of the cited commit                   | Also when its paths are gone or it went unused (decision 4)                                     |
-| ADR-0693 decisions 3 and 7, notes  | Removed on paper, still written and injected                   | Removed in code (decision 6)                                                                    |
+| Decision                           | Was                                                            | Now                                                                                          |
+| ---------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| ADR-0701 decision 2                | A new `result` entry per finished work, built from its title   | No entry; a session receives its open work's current state from the work ledger (decision 1) |
+| ADR-0701 decision 4                | A new `feedback` entry per `problem` verdict                   | The reason, on its files (ADR-0885)                                                          |
+| ADR-0701 decision 5                | The agent's own words only through `lervo agent memory record` | The agent's own words at every change of its work (decision 1)                               |
+| ADR-0693 decision 3, session start | Subject lines only, no text                                    | The text of the entries nearest the session's work (decision 2)                              |
+| ADR-0693 decision 5, retirement    | Dormant only on a revert of the cited commit                   | Also when its paths are gone or it went unused (decision 4)                                  |
+| ADR-0693 decisions 3 and 7, notes  | Removed on paper, still written and injected                   | Removed in code (decision 6)                                                                 |
 
 ADR-0701 decisions 1 (no AI reads an agent's turn), 3 (decisions from records of a choice), 6, and 7 stay.
 
@@ -60,7 +61,7 @@ ADR-0701 decisions 1 (no AI reads an agent's turn), 3 (decisions from records of
 
    Growth leads to work, never to a cap (amended 2026-12-06, pli_71aee5ca, pli_f14835b3): four growing weeks mean a way out stopped working, so Lervo asks the agent that maintains it to fix it and closes that work when a later week does not grow, with no product owner or lead in between. It runs once the repository writes event schema 24, whose every reader knows Lervo as a party (pli_3a8cf156); details are in [agent memory entries](../../../specifications/knowledge/knowledge-store/agent-memory-entries.md). Nothing is refused, evicted, or held back. Delivery does not grow with the store: the start share, three recalled entries per prompt, and the per-action budget stay fixed.
 
-5. **Concurrent writes lose no update.** One agent may run several sessions at once, and several agents share a piece of work. Work state is appended, never overwritten: each exchange is its own event, and message texts are content-addressed. Entries are versioned items in the knowledge store, which has one writer and keeps every version (ADR-0687), but its conflict rule, `decideKnowledgeWrite`, checks a write's base only for owner rules and rule profiles, and `recordAgentMemory` checks `expectedContentHash` outside the writer. So `agent_memory` writes now carry their base hash and are decided on it inside the writer. A write whose base moved is kept beside the current text in one version marked `unmerged`, delivered with both, and the agent's next write on that subject merges them. The mechanics are in [agent memory capture](../../../specifications/knowledge/knowledge-store/agent-memory-capture.md).
+5. **Concurrent writes lose no update.** One agent may run several sessions at once, and several agents share a piece of work. Work state is appended, never overwritten: each exchange is its own event, and message texts are content-addressed. Entries are versioned items in the knowledge store, which has one writer and keeps every version (ADR-0687), but its conflict rule, `decideKnowledgeWrite`, checks a write's base only for owner rules and rule profiles, and `recordAgentMemory` checks `expectedContentHash` outside the writer. So `agent_memory` writes now carry their base hash and are decided on it inside the writer. A write whose base moved is kept beside the current text in one version marked `unmerged`, delivered with both, and the agent's next write on that subject merges them.
 
 6. **The conversation note and the notes section go.** The room stops writing `conversation_note` and the room block stops recalling notes. Notes already written expire as ADR-0693 decision 7 says.
 

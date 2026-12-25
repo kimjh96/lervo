@@ -10,7 +10,7 @@ export {
   RepositorySnapshotError,
   type RepositorySnapshotPolicy,
 } from "./repository-snapshot-policy.js";
-import { repositorySnapshotGitHead } from "./repository-snapshot-git.js";
+import { repositorySnapshotGitHead, snapshotCoordinates } from "./repository-snapshot-git.js";
 import {
   freshIgnoredPaths,
   ignoredBy,
@@ -30,6 +30,8 @@ export interface RepositorySnapshot {
   revision: string;
   files: Readonly<Record<string, string>>;
   commits?: Readonly<Record<string, string>>;
+  /** The commits a merge still waiting for its own commit was bringing in; absent without one. */
+  mergeHeads?: readonly string[];
 }
 
 export type CaptureRepositorySnapshot = (
@@ -161,9 +163,10 @@ export async function captureRepositorySnapshotWithCache(input: {
   });
   // Without a previous list, Git's unavailability still rejects before traversal.
   if (previousIgnored === undefined) await freshIgnored;
-  const head = await headRead;
+  let head: string | undefined;
   let nextEntries = new Map<string, CachedSnapshotEntry>();
   try {
+    head = await headRead;
     checkDeadline();
     const rootStats = await lstat(root).catch(() => null);
     if (rootStats === null || !rootStats.isDirectory() || rootStats.isSymbolicLink())
@@ -200,8 +203,6 @@ export async function captureRepositorySnapshotWithCache(input: {
    * Visits a directory's entries and subdirectories concurrently, and returns its files in the
    * order a depth-first walk in sorted name order records them, so a capture's result does not
    * depend on which stat finished first.
-   */
-  /**
    * `directory` is absolute and `prefix` its repository path ("" at the root). Paths are joined as
    * strings: resolving and relativizing every entry cost about 30 ms per capture of this
    * repository, a fifth of the walk.
@@ -374,6 +375,7 @@ export async function captureRepositorySnapshotWithCache(input: {
     throw error;
   }
   checkDeadline();
+  const coordinates = await snapshotCoordinates(root, files, head);
   if (head !== (await repositorySnapshotGitHead(input.repositoryRoot, resolvedPolicy.deadlineMs)))
     throw new RepositorySnapshotError("The Git coordinate changed during snapshot capture.");
   checkDeadline();
@@ -384,9 +386,7 @@ export async function captureRepositorySnapshotWithCache(input: {
     snapshot: {
       revision: sha256(JSON.stringify(canonicalEntries)),
       files,
-      ...(head === undefined
-        ? {}
-        : { commits: Object.fromEntries(Object.keys(files).map((path) => [path, head])) }),
+      ...coordinates,
     },
     state: { cacheKey, entries: nextEntries, ignoredPaths: fresh! },
   };

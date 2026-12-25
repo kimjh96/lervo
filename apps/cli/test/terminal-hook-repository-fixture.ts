@@ -1,7 +1,7 @@
 // A registered repository with Lervo's terminal integration, activated at a writer schema, and
 // the CLI calls that run its hooks and read its events.
 import { execFile } from "node:child_process";
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -52,6 +52,11 @@ export async function terminalHookRepository(schema: number) {
   roots.push(base);
   const state = resolve(base, "state");
   vi.stubEnv("LERVO_USER_STATE_DIRECTORY", state);
+  // Setup reads the host's installed hooks from the home folder. With the real one, a host that has
+  // Lervo installed starts the repository at the newest writer, and `schema` can no longer be set.
+  const home = resolve(base, "home");
+  await mkdir(home);
+  vi.stubEnv("HOME", home);
   const root = resolve(base, "main");
   await git(base, "init", "-q", "--initial-branch", "main", root);
   await writeFile(
@@ -136,5 +141,21 @@ export async function terminalEvents(root: string, types: string[]) {
 }
 
 /** Runs one Claude terminal hook in `cwd` with `input`, through the CLI. */
-export const terminalHook = (cwd: string, input: Record<string, unknown>) =>
-  cli(cwd, ["terminal", "hook", "--provider", "claude", "--contract", "2"], JSON.stringify(input));
+export const terminalHook = (
+  cwd: string,
+  input: Record<string, unknown>,
+  handler?: "--knowledge",
+) =>
+  cli(
+    cwd,
+    [
+      "terminal",
+      "hook",
+      "--provider",
+      "claude",
+      "--contract",
+      "2",
+      ...(handler === undefined ? [] : [handler]),
+    ],
+    JSON.stringify(input),
+  );

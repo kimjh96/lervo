@@ -9,6 +9,14 @@ import {
   recordRuleSource,
   rulesSaidLater,
 } from "../src/instruction-capture-rule-source.js";
+import { ruleSourceCheck, type RuleCheckOccasion } from "../src/instruction-capture-rule-check.js";
+
+const agreed = (occasion: RuleCheckOccasion) =>
+  ruleSourceCheck(
+    occasion,
+    { verdict: "agree", reasonIds: [] },
+    new Date("2026-12-01T00:00:00.000Z"),
+  );
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -37,6 +45,7 @@ describe("who said each sentence of a rule", () => {
         },
       ],
       quotes: [],
+      check: agreed("registered"),
       now: new Date("2026-12-02T10:00:00.000Z"),
     });
     expect(await readRuleSource(root, ruleId)).toMatchObject({
@@ -66,6 +75,7 @@ describe("who said each sentence of a rule", () => {
         },
       ],
       quotes: [],
+      check: agreed("registered"),
       now: new Date("2026-12-02T12:00:00.000Z"),
     });
     const unsourced = `rule_${"c".repeat(24)}`;

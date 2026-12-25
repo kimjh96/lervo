@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,8 +7,6 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { checkoutOnBaseBranch, repositoryBaseBranch } from "../src/checkout-base-branch.js";
 import {
-  DELEGATION_TRACKING_COMMIT_SUBJECT,
-  keepConvergenceDelegationHostLocal,
   mirrorConvergenceDelegation,
   restoreMirroredConvergenceDelegation,
 } from "../src/delegation-tracking.js";
@@ -76,36 +74,14 @@ describe("ADR-0610 base branch", () => {
 describe("ADR-0610 host-local delegation", () => {
   const delegation = ".lervo/knowledge/convergence-delegation.json";
 
-  it("untracks a tracked delegation in one commit that captures no other staged work", async () => {
-    const root = repository({
-      ".lervo/.gitignore": "data/\nstate/\n",
-      [delegation]: '{"providers":["claude"]}\n',
-    });
-    writeFileSync(join(root, "notes.md"), "owner draft\n");
-    git(root, "add", "notes.md");
+  /** The commit older Lervo versions made to untrack the delegation (ADR-0610). */
+  function untrackAsOlderLervo(root: string): void {
+    writeFileSync(join(root, ".lervo/.gitignore"), "knowledge/convergence-delegation.json\n");
+    git(root, "rm", "--cached", "--quiet", "--", delegation);
+    git(root, "add", "--", ".lervo/.gitignore");
+    git(root, "commit", "--quiet", "-m", "chore: keep the convergence delegation host-local");
+  }
 
-    git(root, "checkout", "--quiet", "-b", "feature/owner-work");
-    expect(await keepConvergenceDelegationHostLocal(root)).toBe("held");
-    expect(git(root, "ls-files", delegation)).toBe(delegation);
-    git(root, "checkout", "--quiet", "main");
-
-    expect(await keepConvergenceDelegationHostLocal(root)).toBe("committed");
-    expect(git(root, "log", "-1", "--format=%s")).toBe(DELEGATION_TRACKING_COMMIT_SUBJECT);
-    expect(git(root, "show", "--name-status", "--format=", "HEAD").split("\n").sort()).toEqual([
-      "D\t.lervo/knowledge/convergence-delegation.json",
-      "M\t.lervo/.gitignore",
-    ]);
-    expect(readFileSync(join(root, ".lervo/.gitignore"), "utf8")).toBe(
-      "data/\nstate/\nknowledge/convergence-delegation.json\n",
-    );
-    expect(existsSync(join(root, delegation))).toBe(true);
-    expect(git(root, "ls-files", delegation)).toBe("");
-    expect(git(root, "status", "--porcelain")).toBe("A  notes.md");
-    expect(await keepConvergenceDelegationHostLocal(root)).toBe("current");
-  });
-
-  // The v0.31.0 loop: in a fixed-roots scope the repair undid this commit's ignore line, and the
-  // next resident cycle untracked the delegation again, 14 commits in flemo on 2026-11-22.
   it("restores the mirror once after a pull removed the untracked delegation", async () => {
     const root = repository({
       ".lervo/.gitignore": "data/\nstate/\n",
@@ -113,7 +89,7 @@ describe("ADR-0610 host-local delegation", () => {
     });
     const bytes = Buffer.from('{"providers":["claude"]}\n');
     await mirrorConvergenceDelegation(root, bytes, "sha256:mirror-test");
-    expect(await keepConvergenceDelegationHostLocal(root)).toBe("committed");
+    untrackAsOlderLervo(root);
     rmSync(join(root, delegation));
     expect(Buffer.from((await restoreMirroredConvergenceDelegation(root))!)).toEqual(bytes);
     expect(readFileSync(join(root, delegation))).toEqual(bytes);

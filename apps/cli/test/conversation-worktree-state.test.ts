@@ -162,22 +162,22 @@ describe("what happens to a finished conversation's worktree (ADR-0700)", () => 
   });
 
   it.each([
-    ["a note under a directory named build", "notes/build/mine.md"],
-    ["anything under dist, whatever made it", "pkg/dist/a.js"],
-    ["a build record", "pkg/pkg.tsbuildinfo"],
-    ["a directory named node_modules with no package", "notes/node_modules/mine.md"],
-    ["node_modules no installer wrote", "pkg/node_modules/mine.md"],
-    ["a target nothing marked", "target/mine.md"],
-    ["something else under Lervo's directory", ".lervo/notes.md"],
-    ["an environment file", ".env"],
-  ])("is left for %s", async (_what, path) => {
+    ["a note under a directory named build", "notes/build/mine.md", "notes"],
+    ["anything under dist, whatever made it", "pkg/dist/a.js", "pkg/dist"],
+    ["a build record", "pkg/pkg.tsbuildinfo", "pkg/pkg.tsbuildinfo"],
+    ["what a package that is gone left", "gone/node_modules/x/index.js", "gone"],
+    ["node_modules no installer wrote", "pkg/node_modules/mine.md", "pkg/node_modules"],
+    ["a target nothing marked", "target/mine.md", "target"],
+    ["something else under Lervo's directory", ".lervo/notes.md", ".lervo"],
+    ["an environment file", ".env", ".env"],
+  ])("goes with %s carried out", async (_what, path, carried) => {
     const worktree = await conversation("unknown");
     await packaged(worktree);
     await put(worktree, path);
-    expect(await worktreeState(worktree)).toEqual(leave("ignored_files"));
+    expect(await worktreeState(worktree)).toEqual(carrying(carried));
   });
 
-  it("is left for a node_modules with an installer's mark but no package beside it", async () => {
+  it("carries out a node_modules with an installer's mark but no package beside it", async () => {
     const worktree = await conversation("copied");
     await packaged(worktree);
     // With a tracked file beside it, Git lists the directory itself.
@@ -185,7 +185,7 @@ describe("what happens to a finished conversation's worktree (ADR-0700)", () => 
     git(worktree, "add", ".");
     git(worktree, "commit", "-q", "-m", "notes");
     await put(worktree, "notes/node_modules/.modules.yaml");
-    expect(await worktreeState(worktree)).toEqual(leave("ignored_files"));
+    expect(await worktreeState(worktree)).toEqual(carrying("notes/node_modules"));
   });
 
   it("is left when what a tool marked cannot be looked into", async () => {
@@ -202,11 +202,24 @@ describe("what happens to a finished conversation's worktree (ADR-0700)", () => 
     }
   });
 
-  it("is left for a mark that is not the tool's", async () => {
+  it("is left when what it would carry out cannot be looked into", async () => {
+    const worktree = await conversation("sealed");
+    await packaged(worktree);
+    await put(worktree, "pkg/dist/locked/a.js");
+    const locked = resolve(worktree, "pkg/dist/locked");
+    await chmod(locked, 0o000);
+    try {
+      expect(await worktreeState(worktree)).toEqual(leave("not_checked"));
+    } finally {
+      await chmod(locked, 0o700);
+    }
+  });
+
+  it("carries out what has a mark that is not the tool's", async () => {
     const worktree = await conversation("forged");
     await packaged(worktree);
     await put(worktree, "target/CACHEDIR.TAG", "my notes");
-    expect(await worktreeState(worktree)).toEqual(leave("ignored_files"));
+    expect(await worktreeState(worktree)).toEqual(carrying("target"));
   });
 
   it.each(["dist", "pkg/node_modules", "target"])(
@@ -221,6 +234,10 @@ describe("what happens to a finished conversation's worktree (ADR-0700)", () => 
       git(nested, "init", "-q");
       commit(nested, "inside");
       expect(await worktreeState(worktree)).toEqual(leave("ignored_files"));
+      // Changes a copy keeps hide nothing else (ADR-0867).
+      await writeFile(resolve(worktree, "new.txt"), "new");
+      expect(await worktreeState(worktree)).toEqual(open("uncommitted_changes"));
+      expect(await worktreeState(worktree, "copied")).toEqual(leave("ignored_files"));
     },
   );
 
@@ -246,7 +263,7 @@ describe("what happens to a finished conversation's worktree (ADR-0700)", () => 
     expect(await worktreeState(worktree)).toEqual(leave("not_checked"));
   });
 
-  it("carries Lervo's own files out first, so they never keep it", async () => {
+  it("carries Lervo's own files out like any other", async () => {
     const worktree = await conversation("lervo");
     await packaged(worktree);
     await put(worktree, ".lervo/project.yaml", "schemaVersion: 1\n");
@@ -260,49 +277,21 @@ describe("what happens to a finished conversation's worktree (ADR-0700)", () => 
     await put(worktree, exclude, "/.claude/settings.local.json\n");
     await put(worktree, ".claude/settings.local.json", JSON.stringify(CLAIM_HANDLER));
     expect(await worktreeState(worktree)).toEqual(
-      carrying(".claude/settings.local.json", ".lervo/data", ".lervo/state"),
+      carrying(".claude", ".lervo/data", ".lervo/state"),
     );
   });
 
-  it("carries a Lervo directory Git ignores whole only when it holds nothing else", async () => {
-    const worktree = await conversation("ignored-lervo");
-    await packaged(worktree);
-    await put(worktree, ".lervo/state/cache/snapshot.json");
-    expect(await worktreeState(worktree)).toEqual(carrying(".lervo/state"));
-    await put(worktree, ".lervo/data/events.sqlite");
-    expect(await worktreeState(worktree)).toEqual(carrying(".lervo/data", ".lervo/state"));
-  });
-
-  it("carries out a package's untagged dist in a close again, once the default branch holds it", async () => {
-    const worktree = await conversation("rebuilt");
-    await packaged(worktree);
-    await put(worktree, "pkg/dist/a.js");
-    const again = { buildOutput: true };
-    // Its commit is only on the conversation's branch: the dist may be the only build of it.
-    expect(await worktreeState(worktree, again)).toEqual(leave("ignored_files"));
-    git(root, "merge", "-q", "--ff-only", "lervo/rebuilt-abcdef");
-    expect(await worktreeState(worktree, again)).toEqual(carrying("pkg/dist"));
-    // A first close leaves it, and so does a dist beside no package or with a repository in it.
-    expect(await worktreeState(worktree)).toEqual(leave("ignored_files"));
-    await put(worktree, "notes/keep.md");
-    git(worktree, "add", "notes/keep.md");
-    git(worktree, "commit", "-q", "-m", "notes");
-    git(root, "merge", "-q", "--ff-only", "lervo/rebuilt-abcdef");
-    await put(worktree, "notes/dist/a.js");
-    expect(await worktreeState(worktree, again)).toEqual(leave("ignored_files"));
-    await rm(resolve(worktree, "notes/dist"), { recursive: true });
-    await put(worktree, "pkg/dist/inner/.git/HEAD");
-    expect(await worktreeState(worktree, again)).toEqual(leave("ignored_files"));
-  });
-
-  it("is left for local settings that hold anything of the user's", async () => {
-    const worktree = await conversation("settings");
+  it("carries a directory once when Git also lists a file inside it", async () => {
+    const worktree = await conversation("twice");
     await packaged(worktree);
     const exclude = resolve(git(worktree, "rev-parse", "--git-common-dir"), "info/exclude");
     await put(worktree, exclude, "/.claude/settings.local.json\n");
     const permissions = { ...CLAIM_HANDLER, permissions: { allow: ["Bash(ls)"] } };
     await put(worktree, ".claude/settings.local.json", JSON.stringify(permissions));
-    expect(await worktreeState(worktree)).toEqual(leave("ignored_files"));
+    const state = await worktreeState(worktree);
+    const carry = state.kind === "remove" ? state.carry : [];
+    expect(carry).toHaveLength(1);
+    expect(".claude/settings.local.json".startsWith(carry[0]!)).toBe(true);
   });
 
   it("goes with the node_modules pnpm installed for each package of its workspace", async () => {
@@ -314,10 +303,10 @@ describe("what happens to a finished conversation's worktree (ADR-0700)", () => 
   it.each([
     ["the lockfile pnpm installed from does not name the package", [".", "other"]],
     ["pnpm left no lockfile of what it installed", null],
-  ])("is left for a package's node_modules when %s", async (_what, importers) => {
+  ])("carries out a package's node_modules when %s", async (_what, importers) => {
     const worktree = await workspace("pnpm-other", importers);
     await put(worktree, "pkg/node_modules/x/index.js");
-    expect(await worktreeState(worktree)).toEqual(leave("ignored_files"));
+    expect(await worktreeState(worktree)).toEqual(carrying("pkg/node_modules"));
   });
 
   it("goes with each commit no branch holds, now or before, for its close to keep", async () => {

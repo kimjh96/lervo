@@ -118,9 +118,9 @@ describe("a conversation's lease at its turn's end", () => {
   it("releases a committed path at the next Stop, so another conversation can claim it", async () => {
     app = await claimFixture();
     const { first, second } = app;
-    expect(await write(first.sessionId, first.worktree, "src/citations.toml")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "src/citations.toml")).toBe("");
     await writeFile(resolve(first.worktree, "src/citations.toml"), "[[citation]]\n");
-    expect(await stop(first.sessionId, first.worktree)).toBe("{}\n");
+    expect(await stop(first.sessionId, first.worktree)).toBe("");
     expect(await leasedPaths(app, first.leadAgentId)).toEqual(["src/citations.toml"]);
     // Uncommitted, the change holds the path for every other conversation.
     expect(
@@ -135,9 +135,9 @@ describe("a conversation's lease at its turn's end", () => {
     ).toContain("`src/citations.toml` is claimed by Arin (Developer).");
 
     // Committed, with nothing uncommitted left: the turn's end releases it, merged or not.
-    expect(await stop(first.sessionId, first.worktree)).toBe("{}\n");
+    expect(await stop(first.sessionId, first.worktree)).toBe("");
     expect(await leasedPaths(app, first.leadAgentId)).toEqual([]);
-    expect(await write(second.sessionId, second.worktree, "src/citations.toml")).toBe("{}\n");
+    expect(await write(second.sessionId, second.worktree, "src/citations.toml")).toBe("");
     expect(await leasedPaths(app, second.leadAgentId)).toEqual(["src/citations.toml"]);
     // A writer at schema 16 narrows without the schema 18 event.
     expect(await eventsOf(app.repository, "assignment.lease.narrowed")).toEqual([]);
@@ -145,7 +145,7 @@ describe("a conversation's lease at its turn's end", () => {
     // The first conversation writing the path again claims it again, and an uncommitted change
     // of the second refuses it.
     await writeFile(resolve(second.worktree, "src/citations.toml"), "[[citation]]\nkian = 1\n");
-    expect(await stop(second.sessionId, second.worktree)).toBe("{}\n");
+    expect(await stop(second.sessionId, second.worktree)).toBe("");
     await setLeaseExpired(app, second.leadAgentId);
     expect(
       denialReason(await write(first.sessionId, first.worktree, "src/citations.toml")),
@@ -162,28 +162,28 @@ describe("a conversation's lease at its turn's end", () => {
     const { first, second } = app;
     expect(
       await shell(first.sessionId, first.worktree, "rm -rf src/test && touch src/reviews.json"),
-    ).toBe("{}\n");
+    ).toBe("");
     expect(await leasedPaths(app, first.leadAgentId)).toEqual(["src/reviews.json", "src/test"]);
     await setLeaseExpired(app, first.leadAgentId);
 
     // The turn's end reacquires the lease under the next generation and narrows it to nothing.
-    expect(await stop(first.sessionId, first.worktree)).toBe("{}\n");
+    expect(await stop(first.sessionId, first.worktree)).toBe("");
     expect(await leasedPaths(app, first.leadAgentId)).toEqual([]);
-    expect(await write(second.sessionId, second.worktree, "src/test/health.test.ts")).toBe("{}\n");
-    expect(await write(second.sessionId, second.worktree, "src/reviews.json")).toBe("{}\n");
+    expect(await write(second.sessionId, second.worktree, "src/test/health.test.ts")).toBe("");
+    expect(await write(second.sessionId, second.worktree, "src/reviews.json")).toBe("");
   }, 60_000);
 
   it("leaves overlapping commits of one file to Git, which stops the second merge", async () => {
     app = await claimFixture();
     const { first, second } = app;
-    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("");
     await writeFile(resolve(first.worktree, "src/a.ts"), "export const a = 'arin';\n");
     await commitAll(first.worktree, "arin");
-    expect(await stop(first.sessionId, first.worktree)).toBe("{}\n");
-    expect(await write(second.sessionId, second.worktree, "src/a.ts")).toBe("{}\n");
+    expect(await stop(first.sessionId, first.worktree)).toBe("");
+    expect(await write(second.sessionId, second.worktree, "src/a.ts")).toBe("");
     await writeFile(resolve(second.worktree, "src/a.ts"), "export const a = 'ciel';\n");
     await commitAll(second.worktree, "ciel");
-    expect(await stop(second.sessionId, second.worktree)).toBe("{}\n");
+    expect(await stop(second.sessionId, second.worktree)).toBe("");
 
     await merge(app.repository, first.worktree);
     // The second branch's overlapping commit stops as a conflict instead of replacing the first.
@@ -212,12 +212,12 @@ describe("a conversation's lease at its turn's end", () => {
       await writeFile(resolve(worktree, "src/list.txt"), `${changed.join("\n")}\n`);
       await commitAll(worktree, value);
     };
-    expect(await write(first.sessionId, first.worktree, "src/list.txt")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "src/list.txt")).toBe("");
     await edit(first.worktree, 0, "ONE");
-    expect(await stop(first.sessionId, first.worktree)).toBe("{}\n");
-    expect(await write(second.sessionId, second.worktree, "src/list.txt")).toBe("{}\n");
+    expect(await stop(first.sessionId, first.worktree)).toBe("");
+    expect(await write(second.sessionId, second.worktree, "src/list.txt")).toBe("");
     await edit(second.worktree, 6, "SEVEN");
-    expect(await stop(second.sessionId, second.worktree)).toBe("{}\n");
+    expect(await stop(second.sessionId, second.worktree)).toBe("");
 
     await merge(app.repository, first.worktree);
     await merge(app.repository, second.worktree);
@@ -229,19 +229,19 @@ describe("a conversation's lease at its turn's end", () => {
   it("releases a path the turn claimed but never wrote, and records the narrowing at schema 18", async () => {
     app = await claimFixture(18);
     const { first, second } = app;
-    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("{}\n");
-    expect(await write(first.sessionId, first.worktree, "src/b.ts")).toBe("{}\n");
+    expect(await write(first.sessionId, first.worktree, "src/a.ts")).toBe("");
+    expect(await write(first.sessionId, first.worktree, "src/b.ts")).toBe("");
     await writeFile(resolve(first.worktree, "src/a.ts"), "export const a = 2;\n");
     expect(denialReason(await write(second.sessionId, second.worktree, "src/b.ts"))).toContain(
       "or try again after Arin's current turn ends.",
     );
 
-    expect(await stop(first.sessionId, first.worktree)).toBe("{}\n");
+    expect(await stop(first.sessionId, first.worktree)).toBe("");
     expect(await leasedPaths(app, first.leadAgentId)).toEqual(["src/a.ts"]);
     expect(await eventsOf(app.repository, "assignment.lease.narrowed")).toMatchObject([
       { payload: { expectedPathCount: 1, removedPathCount: 1, cause: "reconcile" } },
     ]);
-    expect(await write(second.sessionId, second.worktree, "src/b.ts")).toBe("{}\n");
+    expect(await write(second.sessionId, second.worktree, "src/b.ts")).toBe("");
     expect(denialReason(await write(second.sessionId, second.worktree, "src/a.ts"))).toContain(
       "`src/a.ts` has an uncommitted change by Arin (Developer): Lervo sees `src/a.ts` modified",
     );

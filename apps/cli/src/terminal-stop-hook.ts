@@ -25,9 +25,9 @@ import {
   pauseTerminalWorkspace,
 } from "./terminal-workspace-lifecycle.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
-import { stopAnswer } from "./terminal-stop-answer.js";
+import { answerStop } from "./terminal-stop-answer.js";
 import { joinStopBlocks } from "./terminal-stop-decision.js";
-import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-record.js";
+import { endTurnRuleChecksAtStop } from "./terminal-turn-rules-stop.js";
 
 /**
  * Knowledge inspections own every `*_inspection_failed` code except the replica service's, which
@@ -236,8 +236,11 @@ export async function completeTerminalHookTurn({
     policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
   });
   // The judgment's reason joins every block, a worker's included, so a turn it records as held
-  // was told why.
-  io.stdout(stopAnswer(joinStopBlocks(blockReason, (await turnJudgment) ?? null)));
+  // was told why. A served `Stop` hands the answer on and ends without waiting for it (ADR-0799).
+  await answerStop(
+    io,
+    (turnJudgment ?? Promise.resolve(null)).then((held) => joinStopBlocks(blockReason, held)),
+  );
   return 0;
 }
 
@@ -296,31 +299,39 @@ async function recordStopObservation({
       environment: process.env,
     }),
   );
-  // ADR-0552: canon naming a changed path that the turn did not consult is shown next turn. A
-  // failure loses only this observation.
-  await timing.measure("turn_governance", () =>
-    recordTurnGovernance({
-      root,
-      turnKey: expectation.contextEventId,
-      changedPaths: observation.changedPaths,
-      selectedPaths: observation.consultedPaths,
-      at: occurredAt,
-    }).catch(() => undefined),
-  );
-  await timing.measure("context_outcomes", () =>
-    // Outcomes read the changed files, so they observe the checkout. A linked worktree's own store
-    // selects no writer, so its outcomes stay unobserved until they can record into `root`.
-    observeHostContextOutcomes({
-      repositoryRoot: executionRoot,
-      origin: "terminal",
-      effects: "read_only",
-      coordinates,
-      task: hostOutcomeTask(
-        "Inspect observed terminal outputs; original task acceptance is unavailable.",
-        observation.changedPaths,
-      ),
-      artifacts: observation.changedPaths.map((path) => ({ kind: "repository" as const, path })),
-    }),
-  );
+  // ADR-0852, section 5: selected canon naming a changed path that the turn did not read before
+  // editing it, or a change canon names made without a query, is shown next turn. A failure loses
+  // only this observation, and the stage's own outcome records it as failed.
+  await timing
+    .measure("turn_governance", () =>
+      recordTurnGovernance({
+        root,
+        session: coordinates.providerSessionDigest,
+        turnKey: expectation.contextEventId,
+        changes: observation.changes,
+        selectedPaths: observation.consultedPaths,
+        steps: observation.steps,
+        query: observation.query,
+        at: occurredAt,
+      }),
+    )
+    .catch(() => undefined);
+  await timing.measure("context_outcomes", async () => {
+    // Outcomes read the changed files, so they observe each checkout that told them. A linked
+    // worktree's own store selects no writer, so its outcomes stay unobserved until they can record
+    // into `root`.
+    for (const { checkout, paths } of observation.changes.told)
+      await observeHostContextOutcomes({
+        repositoryRoot: checkout,
+        origin: "terminal",
+        effects: "read_only",
+        coordinates,
+        task: hostOutcomeTask(
+          "Inspect observed terminal outputs; original task acceptance is unavailable.",
+          [...paths],
+        ),
+        artifacts: paths.map((path) => ({ kind: "repository" as const, path })),
+      });
+  });
   return observation;
 }

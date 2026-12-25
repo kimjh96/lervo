@@ -24,7 +24,10 @@ export interface Files {
   pasted(): Promise<AttachedFile[]>;
   /** Each path as a file, in order; a missing path comes back with `exists` false. */
   describe(paths: readonly string[]): Promise<AttachedFile[]>;
-  /** The bytes of a dropped image file; rejects when it cannot be read or is too large. */
+  /**
+   * The bytes of an image file. Rejects with an `ImageFailure`: `image_too_large` past the shell's
+   * bound, `image_unreadable` when the file could not be read.
+   */
   readImage(path: string): Promise<Blob>;
   /** Shows a file in Finder, selected in its folder. */
   reveal(path: string): void;

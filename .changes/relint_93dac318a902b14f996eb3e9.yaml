@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_93dac318a902b14f996eb3e9"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Take turns between canonical assessment and normalization, so a repository with a long assessment list gets its documents normalized meanwhile"

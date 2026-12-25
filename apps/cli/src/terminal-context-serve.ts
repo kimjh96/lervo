@@ -18,11 +18,12 @@ import {
   type TerminalContextKind,
   type TerminalContextRequest,
 } from "./terminal-context-request.js";
+import { startTerminalContextServer } from "./terminal-context-server.js";
 import {
-  startTerminalContextServer,
   TerminalContextRunBlocked,
   type TerminalContextOverrunReason,
-} from "./terminal-context-server.js";
+  type TerminalContextRunner,
+} from "./terminal-context-serving.js";
 import {
   serveTerminalContextLane,
   type TerminalContextLane,
@@ -34,8 +35,10 @@ import {
   TERMINAL_CONTEXT_LANE_FLAG,
 } from "./terminal-context-lanes.js";
 import { terminalContextExitLine } from "./terminal-context-exit-line.js";
+import { TERMINAL_CONTEXT_SERVER_LANE } from "./terminal-context-holding.js";
 import { runServedTerminalHook } from "./terminal-context-served-hook.js";
 import { terminalContextStats } from "./terminal-context-stats.js";
+import { TERMINAL_HOOK_TIMES_DIRECTORY, terminalHookTimes } from "./terminal-hook-times.js";
 import { terminalContextWarmth, type TerminalContextWarmth } from "./terminal-context-warmth.js";
 import { keepTerminalCachedBase } from "./terminal-cached-base.js";
 
@@ -50,22 +53,44 @@ async function runtimeHash(entry: string): Promise<string> {
 }
 
 /**
- * What a served hook runs: the hook, then, after a prompt, keeping its checkout's base. Only the
- * server warms the checkout it served last; a lane passes no `warmth`. A hook never starts while
- * warming runs: past the wait it is refused, so a tool hook's memory selection time never counts
- * warming's (ADR-0726, "Agent memory performance").
+ * What the warming server runs, and when it may: the hook runs once its warming ended. Warming
+ * never runs beside a hook, which applies its session's values to the whole process. Past the wait
+ * the hook is refused before it starts, so a tool hook's memory selection time never counts
+ * warming's (ADR-0726, "Agent memory performance"). The wait is the request's: it counts in the
+ * whole time, and in neither the client's part nor the hook's run. Admission and the run come
+ * together, so a server that warms cannot take the run without the wait.
+ */
+export function servedTerminalContextWarmRunner(
+  store: string,
+  warmth: TerminalContextWarmth,
+): Required<Pick<TerminalContextRunner, "admit" | "run">> {
+  return {
+    admit: async () => {
+      if (!(await warmth.beforeRequest())) throw new TerminalContextRunBlocked(["warming"]);
+    },
+    run: servedRun(store, warmth),
+  };
+}
+
+/**
+ * What a lane runs: a served hook that warms nothing. A run that warms comes only with its
+ * admission, from `servedTerminalContextWarmRunner`.
  */
 export function servedTerminalContextRun(
   store: string,
-  warmth?: TerminalContextWarmth,
 ): (request: TerminalContextRequest) => Promise<TerminalContextAnswer> {
-  return async (received) => {
-    // Warming never runs beside a hook, which applies its session's values to the whole process.
-    // The wait is part of the hook's time.
-    const waitStartedAt = performance.now();
-    if (warmth !== undefined && !(await warmth.beforeRequest()))
-      throw new TerminalContextRunBlocked(["warming"]);
-    const request = { ...received, elapsed: received.elapsed + performance.now() - waitStartedAt };
+  return servedRun(store, null);
+}
+
+/**
+ * What a served hook runs: the hook, then, after a prompt, keeping its checkout's base. Only the
+ * server warms the checkout it served last.
+ */
+function servedRun(
+  store: string,
+  warmth: TerminalContextWarmth | null,
+): (request: TerminalContextRequest) => Promise<TerminalContextAnswer> {
+  return async (request) => {
     // A tool call's hook is no prompt to come: it neither warms a checkout nor keeps its base.
     if (request.kind === "tool" || request.kind === "tool_end" || request.kind === "tool_failure")
       return runServedTerminalHook(request);
@@ -158,6 +183,18 @@ export async function serveTerminalContext(entry: string): Promise<void> {
   let release = () => undefined as void;
   const hash = await runtimeHash(entry);
   const stats = terminalContextStats(hash, TERMINAL_CONTEXT_LANE_COUNT + 1, store);
+  // The outside timer of whole hooks: no event records a hook's time (pli_75c638ec).
+  const times = terminalHookTimes(resolve(store, TERMINAL_HOOK_TIMES_DIRECTORY), Date.now);
+  const timed = (
+    kind: TerminalContextKind,
+    milliseconds: number | null,
+    clientMilliseconds?: number,
+    runMilliseconds?: number,
+  ) => {
+    if (milliseconds === null) return times.untimed();
+    stats.answered(kind, milliseconds);
+    times.answered(kind, milliseconds, clientMilliseconds, runMilliseconds);
+  };
   let busy = () => false;
   const warmth = terminalContextWarmth({ busy: () => busy() });
   const lanes = startTerminalContextLanes({
@@ -171,25 +208,43 @@ export async function serveTerminalContext(entry: string): Promise<void> {
       }),
     onMessage: (lane, message) => {
       if (message.type === "served") stats.outcome("served", { ...message, lane });
-      else if (message.type === "answered") stats.answered(message.kind, message.milliseconds);
+      else if (message.type === "timed")
+        timed(
+          message.kind,
+          message.milliseconds,
+          message.clientMilliseconds,
+          message.runMilliseconds,
+        );
     },
     onStart: (lane) => stats.started(lane),
     onExit: (lane, exit) => stats.ended(lane, exit),
+    onTimeLost: () => times.untimed(),
   });
   const server = startTerminalContextServer({
     socketPath: TERMINAL_CONTEXT_SOCKET_NAME,
     runtimeHash: hash,
     environment: process.env,
     lanes,
-    onOutcome: (outcome, request) =>
-      stats.outcome(outcome, request === undefined ? undefined : { ...request, lane: 1 }),
-    onAnswered: stats.answered,
-    run: servedTerminalContextRun(store, warmth),
+    onOutcome: (outcome, request) => {
+      stats.outcome(
+        outcome,
+        request === undefined ? undefined : { ...request, lane: TERMINAL_CONTEXT_SERVER_LANE },
+      );
+      if (outcome !== "served") times.untimed();
+    },
+    onTimed: timed,
+    now: Date.now,
+    onBusyDecline: (kind, slots, at) => stats.busyDecline(kind, slots, at),
+    ...servedTerminalContextWarmRunner(store, warmth),
     // Exit so the host starts a fresh server: abandoned work must not reach the next request. Its
     // lanes finish the hooks they hold and exit when their channel closes. The code tells the
     // supervisor that this exit followed served work, so it restarts the server without backing off.
     onOverrun: (reason, kind, running) => {
       release();
+      // A lane still answers the hook it holds, but its time would reach a closed channel.
+      for (let owed = lanes.owedTimes(); owed > 0; owed -= 1) times.untimed();
+      // The exit waits for no write still in flight, the overrun hook's own count included.
+      times.writeBeforeExit();
       exitAfterOverrun(1, reason, kind, running);
     },
     runLimitMs: terminalContextRunLimitMs,
@@ -208,7 +263,7 @@ export async function serveTerminalContext(entry: string): Promise<void> {
     warmth.stop();
     void server
       .finish()
-      .then(() => stats.flush())
+      .then(() => Promise.all([stats.flush(), times.flush()]))
       .then(() => process.exit(0));
   });
   // Keep serving: the listening socket holds the event loop open.
@@ -236,6 +291,7 @@ export async function serveTerminalContextLaneProcess(entry: string, lane: numbe
     channel: process as unknown as TerminalContextLaneChannel,
     runner: {
       run: servedTerminalContextRun(store),
+      now: Date.now,
       // Exit so the server starts a fresh lane: abandoned work must not reach the next request. The
       // code tells the server that this lane did not crash, so it replaces the lane at once.
       onOverrun: (reason, kind, running) => exitAfterOverrun(lane, reason, kind, running),

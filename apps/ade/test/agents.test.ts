@@ -6,6 +6,7 @@ import { showProjectAgents } from "../src/features/agents/model/listing";
 import {
   agentActivity,
   rowBackgroundAgents,
+  rowMarks,
   rowWorkingAgents,
   workingAgents,
   chosenParticipants,
@@ -17,8 +18,12 @@ import {
   teamAgents,
 } from "../src/features/agents/model/decisions";
 import { useAgentStore } from "../src/features/agents/model/store";
+import { backgroundLineOf } from "../src/features/conversation/model/background-line";
 import { turnsRunning, workspaceStatus } from "../src/features/workspaces/model";
 import { type ApplicationCommands, RequestFailure } from "../src/ports";
+
+/** One task a provider left running, as a session's status reports it. */
+const task = { id: "t1", kind: "command" as const, description: "pnpm test", startedAtMs: 1 };
 
 const agent = (displayName: string, origin: "team" | "lervo"): AgentSummary => ({
   agentId: `agt_${displayName.toLowerCase().padEnd(24, "0").slice(0, 24)}`,
@@ -149,7 +154,7 @@ describe("the sidebar's agents", () => {
     );
     expect(agentActivity(elio.agentId, workspaces, { s1: "working" })).toBeNull();
     // Work a provider left running shows as in the background, unless a turn runs or asks.
-    const left = { s2: { tasks: [] } };
+    const left = { s2: { tasks: [task] } };
     expect(agentActivity(ciel.agentId, workspaces, { s1: "idle", s2: "idle" }, left)).toBe(
       "background",
     );
@@ -159,6 +164,10 @@ describe("the sidebar's agents", () => {
     expect(agentActivity(ciel.agentId, workspaces, { s1: "needs_user", s2: "idle" }, left)).toBe(
       "needsYou",
     );
+    // A status that reports no task leaves nothing in the background.
+    expect(
+      agentActivity(ciel.agentId, workspaces, { s1: "idle", s2: "idle" }, { s2: { tasks: [] } }),
+    ).toBeNull();
     // An agent that joined a conversation shows the work of its own session there.
     const room = {
       ...workspace("s3", ciel.agentId),
@@ -175,6 +184,7 @@ describe("the sidebar's agents", () => {
     // the owner's answer included; a status the list no longer names counts nothing (Orin, #1027).
     const statuses = { s3: "working", s4: "needs_user", gone: "working" } as const;
     expect(turnsRunning([room], statuses)).toBe(2);
+    expect(turnsRunning([room], { s3: "starting", s4: "working" })).toBe(2);
     expect(turnsRunning([room], { s3: "idle", s4: "ended", gone: "working" })).toBe(0);
     expect(turnsRunning([], statuses)).toBe(0);
   });
@@ -251,12 +261,61 @@ describe("the agents working in a conversation (2026-11-29)", () => {
     expect(rowWorkingAgents(parent, [sub], idleSub)).toEqual(["agt_yuna"]);
     // Work left in the background joins the row's group, after the working agents, and an agent
     // that also works shows once, as working.
-    const left = { s1: {}, s2: {} };
+    const left = { s1: { tasks: [task] }, s2: { tasks: [task] } };
     expect(rowBackgroundAgents(parent, [sub], idleSub, left)).toEqual(["agt_eren"]);
     expect(rowBackgroundAgents(parent, [sub], { s1: "idle" } as never, left)).toEqual([
       "agt_yuna",
       "agt_eren",
     ]);
     expect(rowBackgroundAgents(parent, [], idleSub, left)).toEqual([]);
+    // The row and the conversation's status line give the same answer for an entry with no task.
+    const noTask = { s1: { tasks: [] }, s2: { tasks: [task] } };
+    expect(rowBackgroundAgents(parent, [sub], { s1: "idle" } as never, noTask)).toEqual([
+      "agt_eren",
+    ]);
+    expect(
+      backgroundLineOf([
+        { agentId: "agt_yuna", name: "Yuna", working: false, background: noTask.s1 },
+        { agentId: "agt_eren", name: "Eren", working: false, background: noTask.s2 },
+      ])?.agents.map((agent) => agent.agentId),
+    ).toEqual(["agt_eren"]);
+  });
+});
+
+describe("a row's group of marks (mockup ade-dot-and-overflow, option C, 2026-12-07)", () => {
+  const crowd = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"].map((id) => ({
+    agentId: `agt_${id}`,
+  }));
+  const ids = (agents: readonly { agentId: string }[]) => agents.map((agent) => agent.agentId);
+
+  it("takes at most three places, the last one counting itself and every agent past it", () => {
+    const shown = [1, 2, 3, 4, 5, 6, 12].map((size) => {
+      const marks = rowMarks(ids(crowd.slice(0, size)), [], crowd);
+      return [size, marks.placed.length, marks.count, marks.named.length];
+    });
+    expect(shown).toEqual([
+      [1, 1, 0, 1],
+      [2, 2, 0, 2],
+      [3, 3, 0, 3],
+      [4, 3, 2, 4],
+      [5, 3, 3, 5],
+      [6, 3, 4, 6],
+      [12, 3, 10, 12],
+    ]);
+  });
+
+  it("places working agents before those left in the background, and names both", () => {
+    const marks = rowMarks(["agt_c", "agt_d"], ["agt_a", "agt_b"], crowd);
+    expect(ids(marks.placed)).toEqual(["agt_c", "agt_d", "agt_a"]);
+    expect(ids(marks.named)).toEqual(["agt_c", "agt_d", "agt_a", "agt_b"]);
+    expect(marks.count).toBe(2);
+    expect(marks.turns).toBe(true);
+    expect(rowMarks([], ["agt_a"], crowd).turns).toBe(false);
+  });
+
+  it("counts only the agents the team lists", () => {
+    const marks = rowMarks(["agt_a", "agt_gone", "agt_b", "agt_c"], [], crowd);
+    expect(ids(marks.named)).toEqual(["agt_a", "agt_b", "agt_c"]);
+    expect(marks.count).toBe(0);
   });
 });

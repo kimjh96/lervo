@@ -1,7 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
 import { providerPauseReprobeAt } from "./provider-pause-backoff.js";
-import { foregroundShareNextAt, latestForegroundShareGrant } from "./foreground-share.js";
 
 export function admissionOwnerAlive(pid: number): boolean {
   try {
@@ -23,7 +22,6 @@ export function queryKnowledgeProviderAdmissionState(
   );
   const reason: "quota" | "authentication" | null =
     pause?.reason === "quota" || pause?.reason === "authentication" ? pause.reason : null;
-  const shareNextAt = foregroundShareNextAt(latestForegroundShareGrant(db), now.getTime());
   return {
     reason,
     nextReprobeAt:
@@ -37,7 +35,5 @@ export function queryKnowledgeProviderAdmissionState(
     ).length,
     observedAt:
       typeof pause?.observed_at === "number" ? new Date(pause.observed_at).toISOString() : null,
-    // ADR-0675: null when the foreground share admits a call now.
-    foregroundShareNextAt: shareNextAt === null ? null : new Date(shareNextAt).toISOString(),
   };
 }

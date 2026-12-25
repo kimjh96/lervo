@@ -1,7 +1,7 @@
 import { readConvergenceOwnerHost } from "./convergence-owner-host.js";
 import { foregroundWorkPending } from "./foreground-admission.js";
 import { probeBackgroundProviderCli } from "./provider-cli-probe-budget.js";
-import { type ProviderCliIdentity } from "./provider-cli-identity.js";
+import { providerCliAnswerHash, type ProviderCliIdentity } from "./provider-cli-identity.js";
 import { resolve } from "node:path";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { assertConvergenceDelegation, loadConvergenceDelegation } from "./delegation.js";
@@ -57,7 +57,7 @@ export async function admittedBackgroundContext<T extends BackgroundProviderCont
 ): Promise<
   T & {
     executable: string;
-    providerCliIdentityHash: string;
+    providerCliAnswerHash: string;
     providerCliIdentity: ProviderCliIdentity;
     modelRoute?: { model: string | null; reasoningEffort: ModelReasoningEffort | null };
   }
@@ -130,7 +130,7 @@ export async function admittedBackgroundContext<T extends BackgroundProviderCont
     ...context,
     provider: selected.provider,
     executable: selected.executable,
-    providerCliIdentityHash: selected.identityHash,
+    providerCliAnswerHash: providerCliAnswerHash(selected),
     providerCliIdentity: selected,
     modelRoute: modelRouteFor(selection, "background", selected.provider),
   };

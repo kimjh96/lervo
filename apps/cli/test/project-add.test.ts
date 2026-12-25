@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 
 import { listRegisteredRepositories } from "@lervo/repository-registry";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cloneFolderName, newProjectFolderName } from "../src/project-add.js";
 import { runCli } from "../src/main.js";
@@ -21,6 +21,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   if (previous === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
   else process.env.LERVO_USER_STATE_DIRECTORY = previous;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -78,6 +79,26 @@ describe("adding a project", () => {
     // The owner's folder is never committed for them.
     expect(git(folder, "rev-list", "-n", "1", "--all")).toBe("");
   });
+
+  it("says once that it started background knowledge upkeep", async () => {
+    const root = await workspace();
+    const add = async (name: string) => {
+      await mkdir(join(root, name));
+      const out: string[] = [];
+      const code = await runCli(["project", "add", "--folder", join(root, name), "--write"], {
+        cwd: root,
+        stdout: (message: string) => out.push(message),
+        stderr: (message: string) => out.push(message),
+      });
+      expect(code).toBe(0);
+      return out.join("");
+    };
+    // As outside a test: `lervo init` inside the command onboards, and its output is not shown.
+    vi.stubEnv("NODE_ENV", "production");
+    const started = "Lervo started background knowledge upkeep for every project on this host.";
+    expect(await add("first")).toContain(started);
+    expect(await add("second")).not.toContain(started);
+  }, 120_000);
 
   it("packages a cloned Lervo project's skills, as lervo init would", async () => {
     const root = await workspace();
@@ -155,8 +176,16 @@ describe("adding a project", () => {
       root,
     );
     expect(cloned).toMatchObject({ code: 0, value: { source: "clone", name: "argo" } });
+    // The same repository again names the clone already there, with or without `.git`.
+    for (const link of [origin, origin.replace(/\.git$/u, ".git/"), origin.replace(/\.git$/u, "")])
+      expect(
+        (await run(["project", "add", "--clone", link, "--into", into, "--write"], root)).value,
+      ).toMatchObject({ error: "project_already_cloned" });
+    // A folder of that name that is no clone of the link is only in the way.
+    const other = join(root, "other", "argo.git");
+    execFileSync("git", ["init", "--quiet", "--bare", other]);
     expect(
-      (await run(["project", "add", "--clone", origin, "--into", into, "--write"], root)).value,
+      (await run(["project", "add", "--clone", other, "--into", into, "--write"], root)).value,
     ).toMatchObject({
       error: "project_folder_exists",
     });

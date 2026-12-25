@@ -57,8 +57,8 @@ export interface RetentionWake {
 }
 
 /**
- * The next retention-only wake after `outcome`. A held or off-base checkout takes no effect, and
- * a finished store has nothing left. A denied turn comes back exactly when told, which is what
+ * The next retention-only wake after `outcome`. A held repository takes no effect, and a
+ * finished store has nothing left. A denied turn comes back exactly when told, which is what
  * keeps its place; live work and busy full cycles back off.
  */
 export function nextRetentionWake(
@@ -79,7 +79,6 @@ export function nextRetentionWake(
   });
   switch (outcome.kind) {
     case "held":
-    case "off_base":
       return { at: null, backoff };
     case "not_due":
       // The rescan or the idle recheck makes a pass due then, with no change to wake for it.

@@ -14,10 +14,20 @@ use tokio::sync::watch;
 mod kept_notices;
 mod ledger;
 mod running;
+mod stop_marks;
 
 use ledger::Ledger;
 pub(crate) use ledger::{Entry, MessageOutcome, Phase};
 use running::Reach;
+use stop_marks::StopMarks;
+
+/// What the owner's words did to their session's stop when they arrived (`Turns::go_on`).
+pub(crate) struct Wrote {
+    /// Whether they lifted a stop.
+    pub(crate) lifted: bool,
+    /// What they keep for `Turns::stopped_since`.
+    pub(crate) arrived: u64,
+}
 
 /// One per session host, shared by its native sessions and its delivery worker.
 pub(crate) struct Turns {
@@ -29,6 +39,9 @@ pub(crate) struct Turns {
     /// Counts each change of how far a turn or message came.
     changed: watch::Sender<u64>,
     ledger: Mutex<Ledger>,
+    /// Which stops came after a message arrived, which the stop the ledger keeps stops telling once
+    /// the owner's next words lift it.
+    stops: Mutex<StopMarks>,
     /// One save at a time, so an older state never replaces a newer one.
     saving: tokio::sync::Mutex<()>,
 }
@@ -44,6 +57,7 @@ impl Turns {
             started: AtomicU64::new(0),
             changed: watch::Sender::new(0),
             ledger: Mutex::new(ledger),
+            stops: Mutex::default(),
             saving: tokio::sync::Mutex::new(()),
         };
         (turns, unreadable)
@@ -89,13 +103,33 @@ impl Turns {
     /// The owner stopped the session, which holds from now on. False when it did before. It is
     /// saved with `save`, so nothing the stop must reach waits for the disk.
     pub(crate) fn stop(&self, session: &str) -> bool {
-        lock(&self.ledger).stop(session, true)
+        let mut ledger = lock(&self.ledger);
+        lock(&self.stops).stopped(session);
+        ledger.stop(session, true)
     }
 
-    /// The owner wrote there again, which holds from now on. False when it was not stopped. It is
-    /// saved with `save`.
-    pub(crate) fn go_on(&self, session: &str) -> bool {
-        lock(&self.ledger).stop(session, false)
+    /// The owner wrote there again, which holds from now on. The lift is saved with `save`.
+    pub(crate) fn go_on(&self, session: &str) -> Wrote {
+        let mut ledger = lock(&self.ledger);
+        // Under the ledger's lock, as `stop` numbers a stop, so no stop comes between the words'
+        // mark and the lift: one before them is theirs to lift, and one after holds for them.
+        let arrived = lock(&self.stops).mark();
+        Wrote {
+            lifted: ledger.stop(session, false),
+            arrived,
+        }
+    }
+
+    /// What the owner's message keeps when it arrives, for `stopped_since`.
+    pub(crate) fn arrived(&self) -> u64 {
+        lock(&self.stops).mark()
+    }
+
+    /// Whether the owner stopped the session since a message that kept `arrived` arrived, also when
+    /// words that came after it lifted that stop, or whether the session is stopped now.
+    pub(crate) fn stopped_since(&self, session: &str, arrived: u64) -> bool {
+        let ledger = lock(&self.ledger);
+        ledger.is_stopped(session) || lock(&self.stops).stopped_after(session, arrived)
     }
 
     /// Saves that the core saved the stop of the session.
@@ -211,9 +245,37 @@ mod tests {
         let after = open(&directory);
         assert_eq!(after.unsaved_stops(), Vec::<String>::new());
         assert!(after.is_stopped("ses_a"));
-        assert!(after.go_on("ses_a"));
+        assert!(after.go_on("ses_a").lifted);
+        assert!(!after.go_on("ses_a").lifted, "it was not stopped");
         assert!(after.save().await);
         assert!(!open(&directory).is_stopped("ses_a"));
+    }
+
+    #[test]
+    fn keeps_a_stop_for_the_message_before_it_when_later_words_lift_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let turns = open(&directory);
+        let waiting = turns.arrived();
+        assert!(turns.stop("ses_a"));
+        let next = turns.go_on("ses_a");
+        assert!(next.lifted);
+        assert!(!turns.is_stopped("ses_a"));
+        assert!(turns.stopped_since("ses_a", waiting));
+        assert!(
+            !turns.stopped_since("ses_a", next.arrived),
+            "the words lifted it"
+        );
+        assert!(!turns.stopped_since("ses_b", waiting));
+        assert!(turns.stop("ses_a"));
+        assert!(
+            turns.stopped_since("ses_a", next.arrived),
+            "it came after the words"
+        );
+        // The stop right after the words holds for them once later words lifted it, too.
+        let later = turns.go_on("ses_a");
+        assert!(later.lifted);
+        assert!(turns.stopped_since("ses_a", next.arrived));
+        assert!(!turns.stopped_since("ses_a", later.arrived));
     }
 
     #[tokio::test]

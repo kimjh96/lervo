@@ -33,7 +33,7 @@ export function agentMemoryStepAttentionItems(
       (failure.step === "cycle"
         ? `in its next cycle; no step of the failed cycle ran after the throw. A cycle that keeps `
         : `when it is next due and the steps after it still ran; a step that keeps `) +
-      `failing is a defect of its module.`,
+      `failing is a defect of its module, unless its code names a cause outside it.`,
   }));
 }
 
@@ -42,6 +42,6 @@ export function agentMemoryStepStep(item: AgentMemoryStepFailedAttentionItemV1) 
   return {
     actor: "knowledge resident",
     waitingSince: item.firstAt,
-    recommendation: `Run ${item.step} again when it is next due; if it keeps failing, fix the cause in its module`,
+    recommendation: `Run ${item.step} again when it is next due; if it keeps failing, fix the cause its code names`,
   };
 }

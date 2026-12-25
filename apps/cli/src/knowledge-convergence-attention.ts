@@ -19,6 +19,10 @@ import {
 } from "./knowledge-convergence-owner-remediation.js";
 import { readConvergenceStageHoldDebt } from "./convergence-stage-hold-debt.js";
 import { continuityAttentionItems } from "./knowledge-continuity-attention.js";
+import {
+  knowledgeStoreMoveAttentionItem,
+  knowledgeStoreMovePending,
+} from "./knowledge-store-move-attention.js";
 import { localBaseAttentionItems } from "./local-base-attention.js";
 
 /** ADR-0466 private state the attention projection reads; absent files mean nothing to report. */
@@ -32,27 +36,33 @@ export interface KnowledgeConvergenceAttentionInput {
   stageHolds?: readonly KnowledgeConvergenceContinuityAttentionItemV1[];
   /** ADR-0704: the base branch record the resident keeps; absent means nothing to report. */
   localBase?: LocalBaseRecord;
+  /** ADR-0708: background knowledge work waits for the move to the store; absent means it does not. */
+  storeMovePending?: boolean;
 }
 
 export async function readKnowledgeConvergenceAttention(
   root: string,
 ): Promise<KnowledgeConvergenceAttentionInput> {
-  const [owner, supersession, continuity, stageHolds, localBase] = await Promise.all([
-    readConvergenceOwnerFence(root),
-    readKnowledgeSupersessionLedger(root),
-    inspectConvergenceContinuity({
-      repositoryRoot: root,
-      policyPath: defaultConvergenceContinuityPolicyPath(),
-    }).catch(() => null),
-    readConvergenceStageHoldDebt(root).catch(() => []),
-    readLocalBaseRecord(root),
-  ]);
+  const [owner, supersession, continuity, stageHolds, localBase, storeMovePending] =
+    await Promise.all([
+      readConvergenceOwnerFence(root),
+      readKnowledgeSupersessionLedger(root),
+      inspectConvergenceContinuity({
+        repositoryRoot: root,
+        policyPath: defaultConvergenceContinuityPolicyPath(),
+      }).catch(() => null),
+      readConvergenceStageHoldDebt(root).catch(() => []),
+      readLocalBaseRecord(root),
+      // A store that does not read is reported by convergence itself.
+      knowledgeStoreMovePending(root).catch(() => false),
+    ]);
   return {
     owner,
     supersession,
     continuity,
     stageHolds,
     localBase,
+    storeMovePending,
   };
 }
 
@@ -67,8 +77,8 @@ const SUPERSESSION_HELD_INSTRUCTIONS: Record<string, string> = {
 };
 
 /**
- * At most one ownership item, the ADR-0704 local base items, one held-supersession item, and the
- * bounded ADR-0469 continuity items. ADR-0708 retired knowledge publication and its items.
+ * At most one ownership item, one item for a pending store move, the ADR-0704 local base items,
+ * one held-supersession item, and the bounded ADR-0469 continuity items. ADR-0708 retired knowledge publication and its items.
  */
 export function knowledgeConvergenceAttentionItems(
   input: KnowledgeConvergenceAttentionInput,
@@ -102,6 +112,7 @@ export function knowledgeConvergenceAttentionItems(
     };
     items.push(item);
   }
+  if (input.storeMovePending === true) items.push(knowledgeStoreMoveAttentionItem());
   items.push(...localBaseAttentionItems(input.localBase ?? {}));
   const held = input.supersession?.held ?? null;
   if (held !== null) {

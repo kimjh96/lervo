@@ -12,8 +12,28 @@ export const KNOWLEDGE_RESIDENT_EVENT_SCHEMA_VERSION = 4;
  * ADR-0470: why a resident that should run for a checkout cannot start yet. A held resident is
  * never silent: it records `attention` with this reason, and its process presence proves it holds,
  * so the doctor, attention, and status report the cause instead of an absent resident.
+ * - `event_schema_outdated`: the checkout's event writer is older than the resident appends.
+ * - `event_schema_newer`: the checkout selects an event schema newer than this release reads, as
+ *   after an upgrade while this release still runs; a Lervo that reads it must serve the checkout.
+ * - `resident_start_failed`: opening the checkout's project storage, activating its writer, or
+ *   starting its resident failed for another reason, such as a damaged writer coordinate; the host
+ *   status names the failure code.
  */
-export type KnowledgeResidentHoldReason = "event_schema_outdated";
+export type KnowledgeResidentHoldReason =
+  "event_schema_outdated" | "event_schema_newer" | "resident_start_failed";
+
+const HOLD_REASONS: ReadonlySet<string> = new Set<KnowledgeResidentHoldReason>([
+  "event_schema_outdated",
+  "event_schema_newer",
+  "resident_start_failed",
+]);
+
+/** Pure: whether a recorded resident reason is a hold, read from heartbeats of any release. */
+export function isKnowledgeResidentHoldReason(
+  value: string | null | undefined,
+): value is KnowledgeResidentHoldReason {
+  return value !== null && value !== undefined && HOLD_REASONS.has(value);
+}
 
 /** Pure: null admits the resident; a reason holds it. */
 export function knowledgeResidentHoldReason(

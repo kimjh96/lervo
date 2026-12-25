@@ -13,7 +13,7 @@ On 2026-11-27 the Mac lervo checkout held nine backups, `schema-5` through `sche
 
 ## Decision
 
-1. **The rollback point always stays.** It is the backup of the writer version that `event-contract.json` selects. An activation replaces the directory for its own target, so this is also the newest backup.
+1. **The rollback point always stays.** _Amended on 2026-12-23: its full copy of the event store does not (see "Amendment (2026-12-23)" below)._ It is the backup of the writer version that `event-contract.json` selects. An activation replaces the directory for its own target, so this is also the newest backup.
 2. **A superseded backup stays 14 days.** _Amended on 2026-11-28: the grace period is zero (see "Amendment" below)._ A backup `schema-<n>` below the selected version was superseded by the next higher backup. That backup was written just before the activation that replaced `n`. Once that backup's `createdAt` is more than 14 days old, `schema-<n>` can be removed. If backups between them were removed earlier, the next higher remaining backup is newer, so the wait only grows longer.
 3. **Any doubt keeps every backup.** Nothing is removed in any of these cases:
    - the selected version cannot be read, or an activation transaction is pending (`event_writer_backup_coordinate_unavailable`);
@@ -21,7 +21,7 @@ On 2026-11-27 the Mac lervo checkout held nine backups, `schema-5` through `sche
    - a backup is above the selected version, because the writer was rolled back (`event_writer_backup_rollback_observed`);
    - any directory from the repository root down to the backup directory is a link or not a directory (`event_writer_backup_root_unsafe`).
 
-   A backup is verified when it holds only the three backup files, all regular files. Its `backup.json` must parse, with `kind: "event_writer_activation_backup"`, its own target version, and a valid `createdAt`. Each file it declares `copied` must be present: the database must start with the SQLite header, and the coordinate must parse. An unverified superseded backup stays. So does one whose supersession date cannot be read, or one dated after its successor (`unverified`, `supersession_unknown`).
+   A backup is verified when it holds only the backup files, all regular files. Its `backup.json` must parse, with `kind: "event_writer_activation_backup"`, its own target version, and a valid `createdAt`. A coordinate it declares `copied` must be present and parse, and one it declares `absent` must be absent. The full copy of an earlier release is not checked, because no rollback reads it. An unverified superseded backup stays. So does one whose supersession date cannot be read, or one dated after its successor (`unverified`, `supersession_unknown`).
 
 4. **`lervo upgrade` prunes, as a Lervo-managed stage.** The `event_writer_backup_retention` stage runs after the event writer stage and before `runtime_retention`, under the same resident exclusion. The plan lists each directory it would remove, with its bytes and the date it was superseded. It also lists each superseded backup it keeps, with the reason and, for the grace period, the date it becomes removable. A repository hold (ADR-0561) holds the stage as `owner_hold`.
 5. **The apply removes only what a fresh plan still names.** Each candidate must match the device and inode the plan bound. The apply checks the backup directory again before each removal. It renames the candidate to `.retired-schema-<n>-<uuid>`, then removes it. An interrupted removal never leaves a damaged `schema-<n>`. The next plan lists the `.retired-*` directory, and its apply removes it. Removal unlinks links and never follows them. Entries that are neither `schema-<n>` nor `.retired-schema-<n>-<uuid>`, such as an activation's `.preparing-*` directory, are never touched. Nothing outside the backup directory is touched.
@@ -36,7 +36,7 @@ On 2026-11-27 the Mac lervo checkout held nine backups, `schema-5` through `sche
 
 ### Event and state
 
-The stage records no event. Its plan state, `stages.eventWriterBackupRetention`, has these fields: `disposition`, `reason`, `selectedSchemaVersion`, `rollbackPoint`, `candidates` (`name`, `identity`, `bytes`, `supersededAt`), `retained` (`name`, `reason`, `until`), `reclaimableBytes`, and `gracePeriodDays`. It holds repository-relative names, sizes, dates and inode numbers, never event content. `deferred` means every backup stays and the stage does not count toward the upgrade's status. `current` means nothing is removable now. `lervo_debt` with `event_writer_backup_retention_failed` appears only in the final plan of an apply whose removal failed; `owner_hold` appears under a repository hold.
+The stage records no event. Its plan state, `stages.eventWriterBackupRetention`, has these fields: `disposition`, `reason`, `selectedSchemaVersion`, `rollbackPoint`, `candidates` (`name`, `kind`, `identity`, `bytes`, `supersededAt`), `retained` (`name`, `reason`, `until`), `reclaimableBytes`, and `gracePeriodDays`. `kind` is `superseded`, `interrupted_removal`, or `database_copy`. It holds repository-relative names, sizes, dates and inode numbers, never event content. `deferred` means every backup stays and the stage does not count toward the upgrade's status. `current` means nothing is removable now. `lervo_debt` with `event_writer_backup_retention_failed` appears only in the final plan of an apply whose removal failed; `owner_hold` appears under a repository hold.
 
 ## Consequences
 
@@ -58,3 +58,25 @@ ADR-0650's rollback procedure restores only the newest backup, so `EVENT_WRITER_
 - An observation the stage cannot complete keeps everything.
 
 A two-step rollback, back past the previous writer version, is no longer possible from local backups. That procedure never existed, and the previous version's readers remain installed.
+
+## Amendment (2026-12-23): no full copy
+
+The rollback point still held a full copy of the event store. On 2026-12-23 the eight registered repositories on the Mac held 1.67 GB of such copies in `schema-32/`: 708 MB in lervo and 671 MB in axli. The owner asked for no backups that only take up disk.
+
+Nothing reads the copy to roll back:
+
+- Activation replaces `event-contract.json` and never writes `events.sqlite`.
+- Recovery of an interrupted activation reads its own transaction directory, not the backup.
+- ADR-0650's rollback restores `event-contract.json` only. It named the copy for a damaged store, where restoring it loses every event recorded since. No code restores it, and no one has tested doing so.
+
+So:
+
+1. **An activation makes no copy of the event store.** `schema-<n>/` holds the previous `event-contract.json`, when there was one, and `backup.json` at `schemaVersion: 2`, which has no `eventDatabase` field. A failure to write them still activates nothing (`event_writer_backup_failed`).
+2. **The retention stage removes the copy an earlier release left in the rollback point.** The plan lists `schema-<n>/events.sqlite` with `kind: "database_copy"`. The apply unlinks that one file when it is still the regular file the plan bound, and leaves the files beside it. Both `backup.json` versions are verified.
+3. **Rule 3 is unchanged.** After a writer rollback, or when the rollback point cannot be verified, the copy stays with everything else.
+
+A CLI from before this change reads `schemaVersion: 2` as unverified and keeps every backup, so running one removes nothing.
+
+What is given up: a damaged `events.sqlite` can no longer be replaced from a snapshot taken at the last activation. That snapshot was never current, and this decision adds no replacement for it. CAS retention still reads any copy that remains (ADR-0585); with none, it has no backup rows to root.
+
+`lervo upgrade` reaches registered repositories only. A checkout that is not registered keeps its old backups.

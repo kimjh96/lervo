@@ -8,12 +8,17 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
+mod held_answer;
+mod programs;
+
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use held_answer::while_slow_waits;
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{Core, CoreReport, FailureCode, StreamDecoder};
+use programs::{install, install_stand_in};
 use serde_json::{Map, Value, json};
 
 /// A stand-in resident process the test may upgrade, its starts, and what the link sent on.
@@ -33,11 +38,7 @@ impl Resident {
         let _ = std::fs::remove_dir_all(&directory);
         std::fs::create_dir_all(&directory).unwrap();
         let program = directory.join("lervo");
-        std::fs::copy(
-            format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR")),
-            &program,
-        )
-        .unwrap();
+        install_stand_in(&program);
         let starts = directory.join("starts");
         let core = CoreLink::new(
             program.display().to_string(),
@@ -197,7 +198,7 @@ async fn reports_a_process_the_session_host_let_go_as_released() {
     // An upgrade swaps the process, and the old one, which nothing holds, is let go.
     let mut text = std::fs::read_to_string(&resident.program).unwrap();
     text.push_str("# upgraded\n");
-    replace(&resident.program, &text);
+    install(&resident.program, &text);
     assert!(!resident.core.follow_install().await);
     assert_eq!(resident.pids().len(), 2);
     // The swap is reported first, with nothing that keeps the old process draining.
@@ -243,7 +244,7 @@ async fn counts_the_turns_that_hold_a_swapped_process_and_not_their_requests() {
     let upgrade = || {
         let mut text = std::fs::read_to_string(&resident.program).unwrap();
         text.push_str("# upgraded\n");
-        replace(&resident.program, &text);
+        install(&resident.program, &text);
     };
     let swaps = || -> Vec<CoreReport> {
         resident
@@ -262,8 +263,10 @@ async fn counts_the_turns_that_hold_a_swapped_process_and_not_their_requests() {
         pinned: 0,
         waiting: 0,
     };
-    // A turn runs on the first process when the installed CLI changes: one turn holds it.
+    // A turn streams a message on the first process when the installed CLI changes: one turn
+    // holds it.
     decoder.send("hi").await;
+    decoder.output(b"stream\n").await;
     upgrade();
     assert!(!resident.core.follow_install().await);
     assert_eq!(swaps(), [swapped(2, 1)]);
@@ -293,15 +296,14 @@ async fn counts_a_sent_request_that_waits_for_its_answer_across_a_swap() {
     let mut decoder = resident.core.decoder(&launch);
     decoder.send("hi").await;
     decoder.output(b"finish\n").await;
-    // Between turns, the decoder sends "slow", which the process answers a second late; the
-    // installed CLI changes while the request waits.
-    let swap = async {
-        tokio::time::sleep(Duration::from_millis(300)).await;
+    // Between turns, the decoder sends "slow", which the process holds; the installed CLI
+    // changes while the request waits.
+    let swap = while_slow_waits(&resident.starts, async {
         let mut text = std::fs::read_to_string(&resident.program).unwrap();
         text.push_str("# upgraded\n");
-        replace(&resident.program, &text);
+        install(&resident.program, &text);
         assert!(!resident.core.follow_install().await);
-    };
+    });
     tokio::join!(decoder.send("slow"), swap);
     let swapped = resident
         .reports
@@ -323,22 +325,44 @@ async fn counts_a_sent_request_that_waits_for_its_answer_across_a_swap() {
     );
 }
 
-/// Puts `text` in place of the executable at `program`, as an installer renames a new file over
-/// the old one. The text reaches the file through `cp`, so this process never holds the new file
-/// open for writing: on Linux, a process started from a file that a forked child of another test
-/// still holds open for writing fails with `ETXTBSY`, which made follow checks flaky in CI.
-fn replace(program: &std::path::Path, text: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    let name = program.file_name().unwrap().to_string_lossy().into_owned();
-    let source = program.with_file_name(format!("{name}.source"));
-    let staged = program.with_file_name(format!("{name}.staged"));
-    std::fs::write(&source, text).unwrap();
-    let copied = std::process::Command::new("cp")
-        .arg(&source)
-        .arg(&staged)
-        .status()
-        .unwrap();
-    assert!(copied.success());
-    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::rename(&staged, program).unwrap();
+/// A resident process that cannot start, as when the session host has no login `PATH`
+/// (2026-12-21, pli_1ba304e2), is logged with why and fails with that reason, not as a bare
+/// unreachable core.
+#[tokio::test]
+async fn logs_why_a_resident_process_could_not_be_started_and_fails_with_it() {
+    let directory =
+        std::env::temp_dir().join(format!("lervo-core-not-started-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&directory);
+    std::fs::create_dir_all(&directory).unwrap();
+    let not_runnable = directory.join("lervo");
+    // Written in place: nobody may run this file, so no start of it depends on who holds it open.
+    std::fs::write(&not_runnable, "#!/bin/sh\n").unwrap();
+    for (program, cause) in [
+        (
+            directory.join("missing").display().to_string(),
+            "core_program_not_found",
+        ),
+        (not_runnable.display().to_string(), "core_program_denied"),
+    ] {
+        let core = CoreLink::new(program.clone(), Vec::new()).unwrap();
+        let reports = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::clone(&reports);
+        core.report_to(Arc::new(move |report| kept.lock().unwrap().push(report)));
+        let failure = core
+            .command("workspace.list", Map::new())
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(failure.code, FailureCode::ApplicationUnavailable);
+        assert_eq!(failure.reason, Some(cause));
+        assert_eq!(
+            reports.lock().unwrap().as_slice(),
+            [CoreReport::CoreNotStarted {
+                generation: 1,
+                program,
+                cause,
+            }]
+        );
+    }
+    let _ = std::fs::remove_dir_all(&directory);
 }

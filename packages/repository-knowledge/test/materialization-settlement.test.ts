@@ -12,6 +12,9 @@ import {
   describeKnowledgeMaterializationOwner,
   KNOWLEDGE_MATERIALIZATION_RECOVERY_COMMAND,
   KNOWLEDGE_MATERIALIZATION_SETTLE_WAIT_MS,
+  formatEnclosingKnowledgeTransaction,
+  ownKnowledgeMaterializationTransaction,
+  parseEnclosingKnowledgeTransaction,
 } from "../src/index.js";
 
 const MARKER = ".lervo/state/knowledge/materialization-transaction";
@@ -191,5 +194,93 @@ describe("knowledge materialization settlement", () => {
     await expect(
       assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root }),
     ).rejects.toThrow(KNOWLEDGE_MATERIALIZATION_RECOVERY_COMMAND);
+  });
+});
+
+describe("a command inside the owner's own transaction (ADR-0484)", () => {
+  it("never waits for the owner that waits for it, and runs the operation once", async () => {
+    const root = await repository();
+    const ownerPid = liveProcess();
+    const journal = await writeMarker(root, ownerPid);
+    const before = await readFile(journal, "utf8");
+    const time = fakeTime();
+    const settlement = createKnowledgeMaterializationSettlement({
+      repositoryRoot: root,
+      enclosing: { ownerPid, planId: PLAN_ID },
+      ...time,
+    });
+
+    await expect(settlement.settle()).resolves.toBe("enclosed");
+    let runs = 0;
+    const refused = Object.assign(new Error("refused"), { code: "knowledge_recovery_required" });
+    await expect(
+      settlement.run(async () => {
+        runs += 1;
+        throw refused;
+      }),
+    ).rejects.toBe(refused);
+    expect(runs).toBe(1);
+    expect(time.sleeps).toEqual([]);
+    expect(await readFile(journal, "utf8")).toBe(before);
+  });
+
+  it("still waits for a transaction that is not the one it runs inside", async () => {
+    const root = await repository();
+    const ownerPid = liveProcess();
+    await writeMarker(root, ownerPid);
+    for (const enclosing of [
+      { ownerPid: ownerPid + 1, planId: PLAN_ID },
+      { ownerPid, planId: `knormplan_${"b".repeat(24)}` },
+      null,
+    ]) {
+      const time = fakeTime();
+      const settlement = createKnowledgeMaterializationSettlement({
+        repositoryRoot: root,
+        enclosing,
+        waitMs: 4_000,
+        ...time,
+      });
+      await expect(settlement.settle()).rejects.toMatchObject({
+        code: "knowledge_materialization_wait_expired",
+      });
+      expect(time.sleeps).toEqual([2_000, 2_000]);
+    }
+  });
+
+  it("lets a guarded read pass only for the owner and plan it names", async () => {
+    const root = await repository();
+    const ownerPid = liveProcess();
+    await writeMarker(root, ownerPid);
+    const guard = (allowedPlanId: string | { ownerPid: number; planId: string }) =>
+      assertNoKnowledgeMaterializationTransaction({ repositoryRoot: root, allowedPlanId });
+
+    await expect(guard({ ownerPid, planId: PLAN_ID })).resolves.toBeUndefined();
+    for (const other of [
+      { ownerPid: ownerPid + 1, planId: PLAN_ID },
+      { ownerPid, planId: `knormplan_${"b".repeat(24)}` },
+      PLAN_ID,
+    ])
+      await expect(guard(other)).rejects.toMatchObject({ code: "knowledge_recovery_required" });
+  });
+
+  it("names only the transaction this process owns", async () => {
+    const root = await repository();
+    const own = () => ownKnowledgeMaterializationTransaction({ repositoryRoot: root });
+    expect(await own()).toBeNull();
+    await writeMarker(root, process.pid);
+    expect(await own()).toEqual({ ownerPid: process.pid, planId: PLAN_ID });
+    const journal = await writeMarker(root, liveProcess());
+    expect(await own()).toBeNull();
+    await writeFile(journal, "{");
+    expect(await own()).toBeNull();
+  });
+
+  it("reads back the identity it hands over and nothing malformed", () => {
+    const value = { ownerPid: 4321, planId: PLAN_ID };
+    expect(parseEnclosingKnowledgeTransaction(formatEnclosingKnowledgeTransaction(value))).toEqual(
+      value,
+    );
+    for (const malformed of [undefined, "", "4321", `:${PLAN_ID}`, `0:${PLAN_ID}`, "12:a b", "12:"])
+      expect(parseEnclosingKnowledgeTransaction(malformed)).toBeNull();
   });
 });

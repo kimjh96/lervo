@@ -4,13 +4,11 @@ import {
   ownerHandoffReferences,
 } from "./supervision-reasoning-references.js";
 
-/** Recent workstream notes carry the live state; older notes stay in the canonical artifact. */
-export const PROMPT_WORKSTREAM_NOTES = 8;
-
 /**
  * The model-facing view of an owner reasoning context. The stored artifact and its canonical
- * verification keep every fact; this view drops the duplicated planning workstream, older notes
- * and the detail of cancelled assignments, which a live decision cannot act on. ADR-0608: it also
+ * verification keep every fact; this view drops the duplicated planning workstream, notes an older
+ * snapshot still carries (retired by ADR-0866), and the detail of cancelled assignments, which a
+ * live decision cannot act on. ADR-0608: it also
  * labels each pending incoming handoff and each result with the short reference a decision cites.
  */
 export function ownerReasoningPromptContext(context: OwnerReasoningContext): unknown {
@@ -20,7 +18,7 @@ export function ownerReasoningPromptContext(context: OwnerReasoningContext): unk
       .filter((assignment) => assignment.status === "cancelled")
       .map((assignment) => assignment.assignmentId),
   );
-  const notes = facts.workstream.notes;
+  const { notes: _retiredNotes, droppedNoteCount: _retiredCount, ...workstream } = facts.workstream;
   const handoffs = ownerHandoffReferences(facts);
   const evidence = ownerEvidenceReferences(facts);
   return {
@@ -39,11 +37,7 @@ export function ownerReasoningPromptContext(context: OwnerReasoningContext): unk
         })),
       })),
       handoffs: { ...facts.handoffs, pendingIncoming: [...handoffs.references] },
-      workstream: {
-        ...facts.workstream,
-        notes: notes.slice(-PROMPT_WORKSTREAM_NOTES),
-        omittedOlderNoteCount: Math.max(0, notes.length - PROMPT_WORKSTREAM_NOTES),
-      },
+      workstream,
       assignments: facts.assignments.map((assignment) =>
         cancelled.has(assignment.assignmentId)
           ? {

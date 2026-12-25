@@ -20,7 +20,6 @@ export * from "./quality-readiness.js";
 
 export {
   GENERATED_INSTRUCTION_DIRECTORY,
-  MAXIMUM_GENERATED_INSTRUCTIONS,
   generatedInstructionPaths,
   readInstructionSource,
   instructionSourceFromBytes,
@@ -35,7 +34,7 @@ export * from "./instruction-packing.js";
 export { resolveInstructionPrecedence } from "./instruction-precedence.js";
 export type { InstructionTargets } from "./instruction-conditions.js";
 
-export { selectEvidenceSections, type ExactEvidenceSection } from "./evidence-sections.js";
+export { evidencePassages, type EvidencePassage } from "./evidence-passages.js";
 export { projectTaskQuery, taskQueryProjectorBuild } from "./task-query-projection.js";
 
 export { protectedMarkdownDigests } from "./protected-markdown.js";

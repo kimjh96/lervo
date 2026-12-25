@@ -14,6 +14,7 @@ export * from "./LervoMark";
 export * from "./LineButton";
 export * from "./ListRow";
 export * from "./Mark";
+export * from "./MarkCount";
 export * from "./MiddleTruncate";
 export * from "./NameField";
 export * from "./PaneHeader";

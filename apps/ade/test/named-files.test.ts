@@ -67,10 +67,9 @@ describe("a file an ADE check names", () => {
 
   it("fails the elevation check when a stylesheet it names is gone", async () => {
     expect(await checkElevation(await emptyRoot())).toEqual([
-      gone("packages/ui/src/Sheet/Sheet.module.css", "elevation"),
+      gone("packages/ui/src/glass/glass.module.css", "elevation"),
       gone("packages/ui/src/ImageViewer/ImageViewer.module.css", "elevation"),
       gone("packages/ui/src/InputCard/InputCard.module.css", "elevation"),
-      gone("packages/ui/src/FloatingCard/FloatingCard.module.css", "elevation"),
       gone("packages/ui/src/Overlay/Overlay.module.css", "elevation"),
       gone("apps/ade/src/app/launch.css", "elevation"),
     ]);

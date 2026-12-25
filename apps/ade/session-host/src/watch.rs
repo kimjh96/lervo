@@ -24,7 +24,7 @@ enum Event {
     /// Whether the resident core runs an executable other than the installed one.
     Core(bool),
     /// Whether the resident core was tried and could not be reached.
-    Unreachable(bool),
+    Unreachable(CoreReach),
     /// A list the interface shows may have changed outside it.
     Lists(ListChange),
 }
@@ -58,8 +58,8 @@ impl WatchSender {
     }
 
     /// Reports whether the resident core could not be reached; watchers hear only a change.
-    pub(crate) fn core_unreachable(&self, unreachable: bool) {
-        let _ = self.0.send(Event::Unreachable(unreachable));
+    pub(crate) fn core_unreachable(&self, reach: CoreReach) {
+        let _ = self.0.send(Event::Unreachable(reach));
     }
 
     /// Tells every watcher to load a list again. Nothing is kept for a later watcher, which
@@ -81,14 +81,33 @@ pub(crate) fn spawn() -> WatchSender {
     WatchSender(sender)
 }
 
+/// Whether the resident core answered when it was last tried, or why it did not, as the session
+/// host's code when it has one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CoreReach {
+    #[default]
+    Reached,
+    Unreachable(Option<&'static str>),
+}
+
+impl CoreReach {
+    /// The `core_unreachable` notice that says this.
+    fn notice(self) -> Option<HostMessage> {
+        match self {
+            Self::Reached => messages::core_unreachable(false, None),
+            Self::Unreachable(reason) => messages::core_unreachable(true, reason),
+        }
+    }
+}
+
 #[derive(Default)]
 struct Watch {
     statuses: HashMap<Identifier, HostMessage>,
     /// Whether the resident core runs an executable other than the installed one; a new watcher
     /// hears it only when it does.
     core_outdated: bool,
-    /// Whether the resident core could not be reached; a new watcher hears it only when it was not.
-    core_unreachable: bool,
+    /// Whether the resident core could be reached; a new watcher hears it only when it was not.
+    core_reach: CoreReach,
     connections: Vec<Output>,
 }
 
@@ -110,9 +129,8 @@ impl Watch {
                     .core_outdated
                     .then(|| messages::core_outdated(true))
                     .flatten();
-                let unreachable = self
-                    .core_unreachable
-                    .then(|| messages::core_unreachable(true))
+                let unreachable = (self.core_reach != CoreReach::Reached)
+                    .then(|| self.core_reach.notice())
                     .flatten();
                 if self
                     .statuses
@@ -137,9 +155,9 @@ impl Watch {
                 }
             }
             Event::Core(_) => {}
-            Event::Unreachable(unreachable) if unreachable != self.core_unreachable => {
-                self.core_unreachable = unreachable;
-                if let Some(message) = messages::core_unreachable(unreachable) {
+            Event::Unreachable(reach) if reach != self.core_reach => {
+                self.core_reach = reach;
+                if let Some(message) = reach.notice() {
                     self.connections.retain(|output| output.send(&message));
                 }
             }
@@ -165,7 +183,7 @@ mod tests {
     use lervo_session_protocol::{HostMessage, Identifier};
     use tokio::sync::mpsc;
 
-    use super::{Event, Watch};
+    use super::{CoreReach, Event, Watch};
     use crate::messages;
     use crate::subscriber::{Outgoing, Output};
 
@@ -220,10 +238,13 @@ mod tests {
         let mut watch = Watch::default();
         let (sender, mut queue) = mpsc::unbounded_channel();
         watch.apply(Event::Watch(Output::new(1, sender)));
-        for unreachable in [true, true, false] {
-            watch.apply(Event::Unreachable(unreachable));
+        let unreached = CoreReach::Unreachable(None);
+        for reach in [unreached, unreached, CoreReach::Reached] {
+            watch.apply(Event::Unreachable(reach));
         }
-        watch.apply(Event::Unreachable(true));
+        watch.apply(Event::Unreachable(unreached));
+        let not_found = CoreReach::Unreachable(Some("core_program_not_found"));
+        watch.apply(Event::Unreachable(not_found));
         let (sender, mut later) = mpsc::unbounded_channel();
         watch.apply(Event::Watch(Output::new(2, sender)));
         let codec = MessageCodec::new().unwrap();
@@ -233,13 +254,30 @@ mod tests {
                 if let HostMessage::NoticeMessage(notice) = codec.decode_host(&payload).unwrap() {
                     assert_eq!(notice.code.as_str(), "core_unreachable");
                     let parameters = serde_json::to_value(&notice.parameters).unwrap();
-                    seen.push(parameters["unreachable"].as_bool().unwrap());
+                    let reason = parameters.get("reason").and_then(|reason| reason.as_str());
+                    seen.push((
+                        parameters["unreachable"].as_bool().unwrap(),
+                        reason.map(str::to_owned),
+                    ));
                 }
             }
             seen
         };
-        assert_eq!(seen(&mut queue), [true, false, true]);
-        assert_eq!(seen(&mut later), [true], "a watcher that comes later");
+        let why = Some("core_program_not_found".to_owned());
+        assert_eq!(
+            seen(&mut queue),
+            [
+                (true, None),
+                (false, None),
+                (true, None),
+                (true, why.clone())
+            ]
+        );
+        assert_eq!(
+            seen(&mut later),
+            [(true, why)],
+            "a watcher that comes later"
+        );
     }
 
     #[test]

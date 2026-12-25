@@ -10,6 +10,42 @@ export interface PreparedRepositorySnapshot extends RepositorySnapshot {
   observationId: string;
 }
 
+/** The repository a prompt's context was prepared against, as the context carries it. */
+export interface PreparedRepositoryCoordinates {
+  repositoryRevision: string;
+  repositoryFiles: RepositorySnapshot["files"];
+  repositoryCommits?: RepositorySnapshot["commits"];
+  repositoryMergeHeads?: RepositorySnapshot["mergeHeads"];
+}
+
+export function preparedRepositoryCoordinates(
+  snapshot: RepositorySnapshot,
+): PreparedRepositoryCoordinates {
+  return {
+    repositoryRevision: snapshot.revision,
+    repositoryFiles: snapshot.files,
+    ...(snapshot.commits === undefined ? {} : { repositoryCommits: snapshot.commits }),
+    ...(snapshot.mergeHeads === undefined ? {} : { repositoryMergeHeads: snapshot.mergeHeads }),
+  };
+}
+
+/** The snapshot a prepared context's coordinates came from, as its observation stores it. */
+export function preparedRepositorySnapshot(
+  observationId: string,
+  context: PreparedRepositoryCoordinates,
+): PreparedRepositorySnapshot {
+  return {
+    schemaVersion: 1,
+    observationId,
+    revision: context.repositoryRevision,
+    files: context.repositoryFiles,
+    ...(context.repositoryCommits === undefined ? {} : { commits: context.repositoryCommits }),
+    ...(context.repositoryMergeHeads === undefined
+      ? {}
+      : { mergeHeads: context.repositoryMergeHeads }),
+  };
+}
+
 const DIRECTORY = ".lervo/state/terminal-integration/prepared-snapshots";
 const MAXIMUM_SNAPSHOTS = 64;
 const MAXIMUM_BYTES = 8 * 1024 * 1024;
@@ -42,6 +78,11 @@ function validate(value: unknown): PreparedRepositorySnapshot {
             !(path in snapshot.files!) ||
             typeof commit !== "string" ||
             !/^[a-f0-9]{40,64}$/u.test(commit),
+        ))) ||
+    (snapshot.mergeHeads !== undefined &&
+      (!Array.isArray(snapshot.mergeHeads) ||
+        !snapshot.mergeHeads.every(
+          (commit) => typeof commit === "string" && /^[a-f0-9]{40,64}$/u.test(commit),
         ))) ||
     !Object.entries(snapshot.files).every(
       ([path, hash]) =>

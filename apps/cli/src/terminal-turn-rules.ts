@@ -16,6 +16,8 @@ import type {
   KnowledgeTurnRulesChecked,
 } from "@lervo/repository-knowledge-runtime";
 
+import type { WritesUnderRules } from "./terminal-held-rules.js";
+
 /** `held`, or why the session did not hold a rule in full when a write its scope selects ran. */
 export type TurnRuleState = "held" | KnowledgeTurnRuleMissing;
 
@@ -62,10 +64,23 @@ function selectedBy(
   );
 }
 
+/** Whether a rule that comes whole for any edited file is still to reach the session. */
+export function editRulesAwaited(
+  rules: readonly KnowledgeRuleProfile[],
+  delivered: Readonly<Record<string, string>>,
+): boolean {
+  return selectedBy(rules, { kind: "written", paths: [] }).some(
+    (rule) =>
+      rule.state !== "dormant" &&
+      rule.weight !== "reference" &&
+      turnRuleState(rule, delivered) !== "held",
+  );
+}
+
 /**
- * The line for a call the hook let run, or null when it wrote nothing: each rule its writes
- * select, held when `delivered`, the set before this call's answer, holds it in full. Text the
- * answer itself carries reaches the model after the call was written, so it does not count.
+ * The line for writes that ran, or null when there are none: each rule the writes select, held when
+ * `delivered` holds it in full. For a call that is the set before its answer: text the answer
+ * itself carries reaches the model after the call was written, so it does not count.
  */
 export function checkedWriteLine(input: {
   rules: readonly KnowledgeRuleProfile[];
@@ -77,7 +92,9 @@ export function checkedWriteLine(input: {
   agentId: string | null;
   now: Date;
 }): TurnWriteLine | null {
-  const writes = input.triggers.filter((trigger) => trigger.kind === "write");
+  const writes = input.triggers.filter(
+    (trigger) => trigger.kind === "write" || trigger.kind === "written",
+  );
   if (writes.length === 0) return null;
   const rules: Record<string, TurnRuleState> = {};
   for (const write of writes)
@@ -90,12 +107,34 @@ export function checkedWriteLine(input: {
     sessionDigest: sha256(input.providerSessionId),
     agentId: input.agentId,
     version: input.version,
-    paths: [...new Set(writes.flatMap((write) => write.paths))],
+    // A possible write selects its rules, but names paths it may never write (ADR-0860).
+    paths: [
+      ...new Set(
+        writes.flatMap((write) =>
+          write.kind === "write" && write.possible === true ? [] : write.paths,
+        ),
+      ),
+    ],
     rules,
   };
 }
 
-/** The line for writes that ran without a check, because their hook did not finish. */
+/** The lines for files a look at the checkout found, one for each set of rules they were written under. */
+export function foundWriteLines(
+  input: Omit<Parameters<typeof checkedWriteLine>[0], "triggers" | "delivered"> & {
+    found: readonly WritesUnderRules[];
+  },
+): TurnWriteLine[] {
+  return input.found.flatMap(({ paths, delivered }) => {
+    const line = checkedWriteLine({ ...input, delivered, triggers: [{ kind: "written", paths }] });
+    return line === null ? [] : [line];
+  });
+}
+
+/**
+ * The line for writes that ran without a check, because their hook did not finish; a call that
+ * may write (ADR-0860) counts, since what it wrote went unchecked as well.
+ */
 export function uncheckedWriteLine(input: {
   calls: readonly { kind: string }[];
   adapter: TerminalIntegrationProvider;

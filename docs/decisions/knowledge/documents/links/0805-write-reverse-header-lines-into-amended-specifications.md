@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-09
 Amends: [ADR-0631](0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md) (the lines come only from a record the web knows as an ADR; a line that would push the record past the documentation bound is not written)
+Amended by: [ADR-0876](0876-leave-reverse-header-lines-out-of-the-documentation-bound.md)
 Related: [ADR-0551](0551-measure-the-document-link-web-deterministically.md)
 
 ## Context
@@ -21,7 +22,7 @@ ADR-0631 also refuses a line that would push a record past the documentation bou
 
 1. **Any current document an ADR amends.** The reverse lines are written into any document the web holds that is not historical and has a `Status:` line, such as a specification. The declaring record must still be an ADR, and each target stays a relative link labeled `ADR-NNNN`. Every other rule of ADR-0631 holds: insert-only, no provider call, the header grammar check, the canonical roots of the delegation, and at most 8 documents per cycle.
 2. **Header slot.** The lines also go after an `As of:` line, the date line that specifications carry under `Status:`.
-3. **The bound applies to a document within it.** A line is refused when the document is within 16,384 bytes and 240 lines and the line would push it past either. A document already past the bound is one the documentation check does not bound, so the line cannot make that check fail.
+3. **The bound applies to a document within it.** A line is refused when the document is within 16,384 bytes and 240 lines and the line would push it past either. A document already past the bound is one the documentation check does not bound, so the line cannot make that check fail. ADR-0876 replaces this item: the bound no longer counts the links that Lervo writes, so no line is refused for it.
 4. **Commit subject.** A specification is named by its file name: `docs: add reverse header lines to ade-rooms.md`. A decision record keeps `docs: add reverse header lines to ADR-NNNN`.
 
 ## States, privacy, and failure meaning

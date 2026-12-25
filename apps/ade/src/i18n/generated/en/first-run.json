@@ -1,0 +1,76 @@
+{
+  "start.firstRun.adding": [
+    {
+      "type": 0,
+      "value": "Adding the folder"
+    }
+  ],
+  "start.firstRun.clone.detail": [
+    {
+      "type": 0,
+      "value": "From GitHub or any Git link"
+    }
+  ],
+  "start.firstRun.clone.title": [
+    {
+      "type": 0,
+      "value": "Clone repository"
+    }
+  ],
+  "start.firstRun.drop": [
+    {
+      "type": 0,
+      "value": "Drop the folder to add it as a project"
+    }
+  ],
+  "start.firstRun.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not add the project ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.firstRun.folder.detail": [
+    {
+      "type": 0,
+      "value": "A project already on this Mac"
+    }
+  ],
+  "start.firstRun.folder.title": [
+    {
+      "type": 0,
+      "value": "Open folder"
+    }
+  ],
+  "start.firstRun.new.detail": [
+    {
+      "type": 0,
+      "value": "Start from an empty folder"
+    }
+  ],
+  "start.firstRun.new.title": [
+    {
+      "type": 0,
+      "value": "New project"
+    }
+  ],
+  "start.firstRun.subtitle": [
+    {
+      "type": 0,
+      "value": "Add a project to start, or drop its folder on this window."
+    }
+  ],
+  "start.firstRun.title": [
+    {
+      "type": 0,
+      "value": "Welcome to Lervo"
+    }
+  ]
+}

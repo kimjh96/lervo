@@ -9,6 +9,7 @@ import {
   knowledgeRuleEnforcementChangeProblem,
   knowledgeRuleEnforcementProblem,
   knowledgeRuleProfileItemId,
+  knowledgeRuleUncoveredActions,
   serializeKnowledgeRuleProfile,
   sha256,
   type KnowledgeRuleEnforcement,
@@ -29,7 +30,8 @@ export interface KnowledgeRuleEnforcementProfileInput {
   noMechanism: KnowledgeRuleEnforcementPointKind[];
   /**
    * The rule text the profile was derived on. With it, the profile is stored only on that text and
-   * only while the text has none: a rule whose text changed, that left the store, or that got a
+   * only while the text has none, or has one Lervo decided that leaves an action of the rule's
+   * scope with no point (ADR-0852): a rule whose text changed, that left the store, or that got a
    * profile meanwhile, the owner's included, is left as it is and listed in `dropped`.
    */
   placeOn?: string;
@@ -125,7 +127,10 @@ interface ProfileChange {
   bytes: Uint8Array;
 }
 
-/** The profile a `placeOn` write may not place: its rule changed or got one meanwhile. */
+/**
+ * The rule a `placeOn` write may place a profile on, or null when its rule changed or got one
+ * meanwhile. A profile Lervo decided that leaves a scope action uncovered is replaced.
+ */
 async function placeable(
   storage: KnowledgeStoreStorage,
   ledger: KnowledgeStoreLedger,
@@ -137,9 +142,12 @@ async function placeable(
       return null;
     throw error;
   });
-  return current !== null && current.basedOn === placeOn && current.enforcement === undefined
-    ? current
-    : null;
+  if (current === null || current.basedOn !== placeOn) return null;
+  const replaceable =
+    current.enforcement === undefined ||
+    (current.enforcement.by === "lervo" &&
+      knowledgeRuleUncoveredActions(current.scope.actions, current.enforcement).length > 0);
+  return replaceable ? current : null;
 }
 
 /**
@@ -167,8 +175,12 @@ async function profileChange(
     evidenceRefs: decider.by === "lervo" ? [...decider.evidenceRefs] : [],
     decidedAt: now.toISOString(),
   };
+  const uncovered = knowledgeRuleUncoveredActions(current.scope.actions, enforcement);
   const problem =
     knowledgeRuleEnforcementProblem(enforcement) ??
+    (uncovered.length === 0
+      ? null
+      : `its scope names ${uncovered.join(", ")}, and no point acts on ${uncovered.length === 1 ? "it" : "them"}; name a point that does, or name one in noMechanism`) ??
     knowledgeRuleEnforcementChangeProblem(
       current.enforcement,
       enforcement,

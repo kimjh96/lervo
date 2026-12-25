@@ -35,15 +35,23 @@ pub(crate) fn from_link(error: &LinkError) -> Failure {
     match error {
         LinkError::Unavailable => Failure::new(FailureCode::ApplicationUnavailable),
         LinkError::Timeout => Failure::new(FailureCode::ApplicationTimeout),
+        LinkError::NotStarted(cause) => {
+            Failure::new(FailureCode::ApplicationUnavailable).because(cause)
+        }
         // The process that advertised the command is gone, so its successor may not know it.
         LinkError::Replaced => unsupported(),
     }
 }
 
-/// Whether `failure` means that the resident process could not be reached at all, rather than
-/// that it refused, timed out, or was replaced by one that may not know the command.
+/// Why the session host refuses a command the running resident process has not advertised.
+const COMMAND_UNSUPPORTED: &str = "command_unsupported";
+
+/// Whether `failure` means that the resident process could not be reached at all, or could not
+/// be started, rather than that it refused, timed out, or was replaced by one that may not know
+/// the command.
 pub(crate) fn unreachable(failure: &Failure) -> bool {
-    failure.code == FailureCode::ApplicationUnavailable && failure.reason.is_none()
+    failure.code == FailureCode::ApplicationUnavailable
+        && failure.reason != Some(COMMAND_UNSUPPORTED)
 }
 
 /// Whether the resident process gave no answer, so the same request may succeed later: it could
@@ -57,7 +65,7 @@ pub(crate) fn unanswered(failure: &Failure) -> bool {
 
 /// The failure for a command the running resident process has not advertised.
 pub(crate) fn unsupported() -> Failure {
-    Failure::new(FailureCode::ApplicationUnavailable).because("command_unsupported")
+    Failure::new(FailureCode::ApplicationUnavailable).because(COMMAND_UNSUPPORTED)
 }
 
 /// The failure for a command result that does not match the command's schema.
@@ -69,7 +77,7 @@ pub(crate) fn result_invalid() -> Failure {
 mod tests {
     use lervo_session_core::ports::FailureCode;
 
-    use super::{from_core, from_link, unanswered};
+    use super::{from_core, from_link, unanswered, unreachable, unsupported};
     use crate::link::LinkError;
 
     #[test]
@@ -93,6 +101,7 @@ mod tests {
             LinkError::Unavailable,
             LinkError::Timeout,
             LinkError::Replaced,
+            LinkError::NotStarted("core_start_failed"),
         ] {
             assert!(unanswered(&from_link(&error)), "{error:?}");
         }
@@ -109,5 +118,15 @@ mod tests {
             from_link(&LinkError::Unavailable).code,
             FailureCode::ApplicationUnavailable
         );
+    }
+
+    #[test]
+    fn keeps_why_a_core_could_not_be_started_and_counts_it_unreachable() {
+        let failure = from_link(&LinkError::NotStarted("core_program_not_found"));
+        assert_eq!(failure.code, FailureCode::ApplicationUnavailable);
+        assert_eq!(failure.reason, Some("core_program_not_found"));
+        assert!(unreachable(&failure) && unanswered(&failure));
+        assert!(unreachable(&from_link(&LinkError::Unavailable)));
+        assert!(!unreachable(&unsupported()));
     }
 }

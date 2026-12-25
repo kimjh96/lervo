@@ -47,7 +47,8 @@ export interface SessionBlockRecord {
 export function sessionBlockMeasure(block: SessionBlock, at: Date): SessionBlockMeasure {
   return {
     at: at.toISOString(),
-    characters: block.text.length,
+    // The room guide is Lervo's own fixed text, which no owner rule or instruction can shorten.
+    characters: block.text.length - block.guideCharacters,
     threshold: SESSION_BLOCK_NOTICE_CHARACTERS,
     rules: block.rules.length,
     instructions: block.instructions,
@@ -59,13 +60,19 @@ export function sessionBlockMeasure(block: SessionBlock, at: Date): SessionBlock
 }
 
 async function readRaw(root: string): Promise<Record<string, unknown>> {
+  const raw = await rawReading(root);
+  return raw === "unreadable" ? {} : raw;
+}
+
+async function rawReading(root: string): Promise<Record<string, unknown> | "unreadable"> {
   const file = await readPrivateJsonFile(resolve(root, SESSION_BLOCK_SIZE), MAXIMUM_BYTES).catch(
     () => null,
   );
+  if (file?.status === "absent") return {};
   const value = file?.status === "read" ? file.value : null;
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
-    : {};
+    : "unreadable";
 }
 
 const counts = (value: Record<string, unknown>, names: readonly string[]) =>
@@ -120,7 +127,18 @@ function uncheckedOf(value: unknown): SessionBlockUnchecked | null {
 
 /** The repository's newest measures; nothing when the file is absent or does not read. */
 export async function readSessionBlockRecord(root: string): Promise<SessionBlockRecord> {
-  const raw = await readRaw(root);
+  return recordOf(await readRaw(root));
+}
+
+/** The same measures, telling a file that is there and does not read from one that is not there. */
+export async function sessionBlockReading(
+  root: string,
+): Promise<SessionBlockRecord | "unreadable"> {
+  const raw = await rawReading(root);
+  return raw === "unreadable" ? raw : recordOf(raw);
+}
+
+function recordOf(raw: Record<string, unknown>): SessionBlockRecord {
   return {
     sessionBlock: measureOf(raw.sessionBlock),
     unsupported: unsupportedOf(raw.unsupported),

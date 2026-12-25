@@ -22,6 +22,7 @@ import {
   type ShellMessage,
 } from "../src/platform/session-host";
 import { type ApplicationCommands, type ListCache, type Lists, RequestFailure } from "../src/ports";
+import { reachedHost } from "./reached-host";
 
 function workspace(id: string, repositoryName: string, preparedAt: string): Workspace {
   return {
@@ -44,6 +45,7 @@ async function connected(answers: Record<string, Record<string, unknown>>) {
   const transport: HostTransport = {
     async connect(onControl) {
       emit = onControl;
+      onControl(reachedHost);
     },
     async send(message) {
       sent.push(message);

@@ -80,7 +80,9 @@ export async function inspectConvergenceContinuity(input: {
     readResidentCycleState(root),
   ]);
   const policyActive = policy.status === "loaded" && policy.policy.state === "active";
-  const expected = delegation.state !== "missing" || policyActive;
+  // ADR-0939: a revoked policy stops the host's residents, so an absent one is no gap.
+  const policyRevoked = policy.status === "loaded" && policy.policy.state === "revoked";
+  const expected = !policyRevoked && (delegation.state !== "missing" || policyActive);
   const findings = [
     ...providerCliFindings(
       await readProviderCliProjection(root),

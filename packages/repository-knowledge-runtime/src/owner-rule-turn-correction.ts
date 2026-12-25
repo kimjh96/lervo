@@ -117,7 +117,12 @@ export async function writeJudgedCorrection(
     judgeCalls: number;
     finished: Date;
   },
-): Promise<{ status: "judged" | "deferred"; turnKey: string }> {
+): Promise<{
+  status: "judged" | "deferred";
+  turnKey: string;
+  /** The held turn's entry as written, or null when nothing was written. */
+  written: TurnJudgmentEntry | null;
+}> {
   const { holder, named, finished } = run;
   const previous = holder.afterHold!;
   const updatedAt = finished.toISOString();
@@ -134,25 +139,27 @@ export async function writeJudgedCorrection(
       await write([
         { ...holder, updatedAt, afterHold: { ...previous, residentJudgeCalls: run.judgeCalls } },
       ]);
-    return { status: "deferred", turnKey };
+    return { status: "deferred", turnKey, written: null };
   }
   const own = rejudgedAfterHold(previous, afterHoldOf(run.result));
+  const corrected: TurnJudgmentEntry = {
+    ...holder,
+    updatedAt,
+    afterHold:
+      own.status === "judged"
+        ? own
+        : { ...own, residentAttempts: run.attempts + 1, residentJudgeCalls: run.judgeCalls },
+  };
   const written = await write([
-    {
-      ...holder,
-      updatedAt,
-      afterHold:
-        own.status === "judged"
-          ? own
-          : { ...own, residentAttempts: run.attempts + 1, residentJudgeCalls: run.judgeCalls },
-    },
+    corrected,
     ...named.map((item) => ({
       ...item,
       updatedAt,
       afterHold: rejudgedAfterHold(item.afterHold!, afterHoldOf(run.result, violatedRuleIds(item))),
     })),
   ]);
+  const recorded = written.length > 0 ? corrected : null;
   return written.length > 0 && own.status === "judged"
-    ? { status: "judged", turnKey }
-    : { status: "deferred", turnKey };
+    ? { status: "judged", turnKey, written: recorded }
+    : { status: "deferred", turnKey, written: recorded };
 }

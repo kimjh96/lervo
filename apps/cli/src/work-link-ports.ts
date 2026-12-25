@@ -2,7 +2,8 @@
 import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import type { WorkArrival, WorkArrivals } from "./work-arrivals.js";
-import type { DeliverySender, EndedWorkTurn, OwnerMessage } from "./work-room.js";
+import type { PartedLook } from "./work-room-look.js";
+import type { DeliverySender, EndedWorkTurn, MessageRead, OwnerMessage } from "./work-room.js";
 
 /** What the link asks of the work room. */
 export interface WorkLinkRoom {
@@ -13,23 +14,23 @@ export interface WorkLinkRoom {
     message?: OwnerMessage,
   ): Promise<void>;
   /** No agent is known to have got the message: its record is not called by itself. */
-  messageNotGiven(context: RoomContext, messageId: string): Promise<void>;
+  messageNotGiven(context: RoomContext, messageId: string, read: MessageRead): Promise<void>;
   /** Its agent never got the message, and the app gave its words back. */
   messageReturned(context: RoomContext, sessionId: string, messageId: string): Promise<void>;
   began(context: RoomContext, sessionId: string, deliveryId: string): Promise<void>;
-  ended(
-    context: RoomContext,
-    sessionId: string,
-    ended: EndedWorkTurn,
-  ): Promise<readonly RoomDelivery[]>;
-  backgroundEnded(context: RoomContext, sessionId: string): Promise<readonly RoomDelivery[]>;
+  /** Judges a turn's end; the next look finds what is due after it. */
+  ended(context: RoomContext, sessionId: string, ended: EndedWorkTurn): Promise<void>;
+  backgroundEnded(context: RoomContext, sessionId: string): Promise<void>;
   /** `ordered`: what came before the stop is marked on disk as before it. */
   stopped(context: RoomContext, ordered: boolean): Promise<void>;
-  cutOff(sessions: WatchedSessions): Promise<readonly RoomDelivery[]>;
-  reported(report: TurnReport): Promise<boolean>;
+  /** The app says which sessions run; the next look settles the turns no session runs any more. */
+  cutOff(sessions: WatchedSessions): Promise<void>;
+  /** How calls went, in the order they came: of each, whether a record has it, or why it failed. */
+  reported(reports: readonly TurnReport[]): Promise<readonly PromiseSettledResult<boolean>[]>;
+  /** Every call due now, found in one step: for what rides an answer, before an app asks. */
   due(): Promise<readonly RoomDelivery[]>;
-  /** The earliest reset time of a usage limit that holds an agent, or wait deadline, or null. */
-  nextReset(): Promise<string | null>;
+  /** A look at the records in parts, each run when it is asked for. */
+  look(): PartedLook;
   /** Of an agent's sessions in a conversation, the one whose turn was recorded last. */
   lastWorked(
     workspaceId: string,
@@ -63,12 +64,14 @@ export interface WorkLinkPorts {
     "left" | "leftUnread" | "keep" | "settled" | "unsure" | "later" | "textOf"
   >;
   newItemId(): string;
-  /** Whether the session's transcript shows the message. */
-  given?(arrival: WorkArrival): Promise<boolean>;
+  /** Whether the session's transcript shows the message; null when there is none Lervo can read. */
+  given?(arrival: WorkArrival): Promise<boolean | null>;
 }
 
 /**
- * What could not be saved, or cannot be recorded in this repository yet. `work_message_unsure`: nobody
+ * What could not be saved, or cannot be recorded in this repository yet. `work_turn_late`: a turn's
+ * end took the records past the core link's bound, so its names and the turns it starts come late
+ * (rule_71ba2fb3). `work_message_unsure`: nobody
  * knows whether the agent got the owner's message, which the line shows. `work_mentions` shows no
  * line: it says which names of the turn's messages a record backs (rule_5a63f674); nor does
  * `work_next`, which says which records the turn named as its next steps (ADR-0731).
@@ -79,6 +82,7 @@ export type WorkNotice =
   | "work_message_unsure"
   | "work_call_unrecorded"
   | "work_turn_unrecorded"
+  | "work_turn_late"
   | "owner_words_unsaved"
   | "work_inactive"
   | "work_mentions"
@@ -87,9 +91,11 @@ export type WorkNotice =
 /**
  * What a line shows: the beginning of a message of the owner's with its number, by which the same
  * message is one line however often it is told, why a repository's records are not active, or the
- * backed names of a turn, each as `<agent ID> <item ID>`.
+ * backed names of a turn, each as `<agent ID> <item ID>`, or the fixed code of why something could
+ * not be saved.
  */
 export type NoticeShown =
   | { readonly text: string; readonly message: string }
   | { readonly reason: string }
+  | { readonly code: string }
   | (Readonly<Record<`mention${number}`, string>> & { readonly turn?: "true" });

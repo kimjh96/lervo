@@ -7,17 +7,26 @@
 // the answer without them, once). The asker reads them wherever it reads the record: its next tool
 // call, its list and turn context, and the call.
 import {
+  answersQuestion,
   questionClosed,
-  sameAgent,
+  sameParty,
+  untoldQuestions,
   type QuestionClosed,
   type WorkAgent,
   type WorkLedger,
   type WorkParty,
+  type WorkRecord,
   partyName,
 } from "@lervo/repository-knowledge";
 
 import { answerTextOf, WorkUsageError } from "./work-command-arguments.js";
-import { keepMoveWords, type MoveWordsInput } from "./work-move-words.js";
+import { type AskedBeforeClose, askedHead, askedIn } from "./work-closed-words.js";
+import {
+  type KeptWords,
+  keepMoveWords,
+  keptWordsFor,
+  type MoveWordsInput,
+} from "./work-move-words.js";
 import { readWorkWords, type WorkExchange } from "./work-words-store.js";
 
 /**
@@ -35,7 +44,7 @@ export function answerOfReturn(
   const text = answer === undefined ? null : answerTextOf(answer);
   if (record === undefined || record.state !== "open") return text;
   const asks = ledger.questions.has(itemId) || record.question;
-  const answers = asks && !sameAgent(record.worker, by);
+  const answers = asks && answersQuestion(record, by);
   if (answers && text === null)
     throw new WorkUsageError(
       `${itemId} is a question ${record.worker.kind === "agent" ? record.worker.agentId : "the owner"} asked: give your answer with --answer <text>, which the asker reads with the record at once.`,
@@ -63,7 +72,7 @@ export async function keepAnswerWords(
     event.type === "plan.work.changed" ? [event.payload.record.itemId] : [],
   );
   const records = [...new Set([input.move.itemId, ...changed])];
-  const missed = await keepMoveWords(records, input, "answer", answer, environment);
+  const missed = await keepMoveWords(records, input, { kind: "answer", text: answer }, environment);
   return missed === null
     ? ""
     : `The answer was written, but its words were not kept for the asker (${missed}). Tell them with an @mention: ${answer}`;
@@ -90,6 +99,56 @@ export function answerAt(
   );
 }
 
+/** A question that ended, as the call that tells it says: its answer's words, and what was asked. */
+export interface QuestionTold {
+  readonly itemId: string;
+  readonly title: string;
+  /** Whether the called agent asked it, so its session knows what the answer is to. */
+  readonly ownQuestion: boolean;
+  /** Null when it was dropped, or when no words of its answer were kept. */
+  readonly answer: KeptWords | null;
+  /** What was asked, when it was asked in a conversation closed since (ADR-0879). */
+  readonly asked: AskedBeforeClose | null;
+}
+
+/**
+ * What the call of `record` to `to` tells of its questions: each that ended since the record's last
+ * call, in the order they ended, and the answers kept with the record itself that none of those
+ * holds. A record that waits for two questions changes only when the last one ends, so the first
+ * answer is read from its question.
+ */
+export async function questionsTold(
+  ledger: WorkLedger,
+  record: WorkRecord,
+  to: WorkAgent,
+  exchanges: readonly WorkExchange[],
+  wordsOf: ((itemId: string) => Promise<readonly WorkExchange[]>) | undefined,
+): Promise<{ questions: QuestionTold[]; answers: KeptWords[] }> {
+  // An agent is not told the answers it gave itself, as when the asker's work came to it.
+  const ended = untoldQuestions(ledger, record).filter(({ itemId }) => {
+    const by = ledger.causedBy.get(itemId);
+    return by === undefined || !sameParty(by, to);
+  });
+  const questions = await Promise.all(
+    ended.map(async (question): Promise<QuestionTold> => {
+      const { itemId, title, revision } = question;
+      const own = (await wordsOf?.(itemId)) ?? [];
+      const by = ledger.causedBy.get(itemId);
+      const text = by === undefined ? null : answerAt(own, revision, by);
+      const answer = by?.kind === "agent" && text !== null ? { by, text } : null;
+      const ownQuestion = sameParty(question.worker, to);
+      return { itemId, title, ownQuestion, answer, asked: askedIn(question, own) };
+    }),
+  );
+  const answers = keptWordsFor(exchanges, ledger.called.get(record.itemId) ?? 0, to, "answer");
+  const told = ({ by, text }: KeptWords): boolean =>
+    questions.some(({ answer }) => answer?.text === text && answer.by.agentId === by.agentId);
+  return {
+    questions: questions.filter(({ answer, asked }) => answer !== null || asked !== null),
+    answers: answers.filter((answer) => !told(answer)),
+  };
+}
+
 /** The answer `by` kept with the record at its revision, read from this host's words. */
 export async function readAnswer(
   record: { readonly itemId: string; readonly revision: number },
@@ -113,6 +172,8 @@ export function answerText(head: string, words: string | null): string {
 /** A record's question another agent ended, with the answer's words when it was answered. */
 export interface QuestionEnded extends QuestionClosed {
   readonly words: string | null;
+  /** What was asked, when it was asked in a conversation closed since (ADR-0879). */
+  readonly asked?: AskedBeforeClose;
 }
 
 /** The question the record's last change ended, read with its words; null when there is none. */
@@ -125,15 +186,20 @@ export async function questionEnded(
   const closed = current === undefined ? null : questionClosed(ledger, current);
   if (closed === null) return null;
   const question = ledger.records.get(closed.questionId)!;
-  const words = closed.how === "answered" ? await readAnswer(question, closed.by, directory) : null;
-  return { ...closed, words };
+  const exchanges = await readWorkWords(question.itemId, directory);
+  const words =
+    closed.how === "answered" ? answerAt(exchanges, question.revision, closed.by) : null;
+  const asked = askedIn(question, exchanges);
+  return { ...closed, words, ...(asked === null ? {} : { asked }) };
 }
 
 /** What the asker reads on the record whose question another agent ended. */
 export function questionEndedText(ended: QuestionEnded): string {
   const question = ended.questionId === ended.itemId ? "" : ` ${ended.questionId}`;
   const head = `${who(ended.by)} ${ended.how} your question${question}`;
-  return ended.how === "dropped" ? head : answerText(head, ended.words);
+  const said = ended.how === "dropped" ? head : answerText(head, ended.words);
+  if (ended.asked === undefined) return said;
+  return `${said}\n  ${answerText(askedHead(ended.asked, partyName(ended.asked.by)), ended.asked.text)}`;
 }
 
 const who = (party: WorkParty): string => partyName(party);

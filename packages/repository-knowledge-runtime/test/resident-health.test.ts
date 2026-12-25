@@ -39,6 +39,26 @@ it("distinguishes an absent, active, failed and stopped resident without inferri
   }
 });
 
+it("reads a database its first writer has opened but not yet given its schema as no resident (pli_acc9d959)", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-resident-health-"));
+  try {
+    // The writer opens the file, which creates it, and only then creates its tables.
+    await recordKnowledgeResidentHealth({ repositoryRoot: root, workerId: "w", state: "stopped" });
+    const path = resolve(root, ".lervo/state/knowledge/resident-health.sqlite");
+    await rm(path);
+    new DatabaseSync(path).close();
+    await chmod(path, 0o600);
+    expect(await inspectKnowledgeResidentHealth(root)).toEqual({
+      status: "not_running",
+      state: null,
+      heartbeatAt: null,
+      reason: "knowledge_resident_absent",
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 it("reuses one write handle and reopens it only when the database file changes (ADR-0599)", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-resident-health-"));
   const path = resolve(root, ".lervo/state/knowledge/resident-health.sqlite");

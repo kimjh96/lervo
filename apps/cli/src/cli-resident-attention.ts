@@ -6,6 +6,14 @@ import {
   HOST_FOLLOW_SYSTEMD_UNIT,
 } from "./host-follow-service-identity.js";
 
+/** The command that restarts each resident on macOS; null where the application offers it. */
+export const CLI_RESIDENT_RESTART_COMMAND: Record<StaleCliResident["resident"], string | null> = {
+  application_serve: null,
+  knowledge_worker: "lervo knowledge worker --watch",
+  knowledge_host_worker: "launchctl kickstart -k gui/$UID/com.lervo.knowledge.host",
+  host_follow: `launchctl kickstart -k gui/$UID/${HOST_FOLLOW_LAUNCHD_LABEL}`,
+};
+
 /**
  * How each resident restarts, as one sentence; something the owner runs started each one. The
  * ADE's session host notice for an outdated core ends with the same outcome as `application_serve`.
@@ -13,11 +21,9 @@ import {
 const RESTART: Record<StaleCliResident["resident"], string> = {
   application_serve:
     "It runs under the Lervo app's session host, which keeps running after the app quits. Pick a moment when no agent is working, then press Restart in the Lervo window's session host notice, or end the lervo-session-host process and reopen the Lervo app; working agents' turns stop, and each conversation continues when you open it",
-  knowledge_worker:
-    "When you choose, stop it (Ctrl-C) and run lervo knowledge worker --watch again in its repository",
-  knowledge_host_worker:
-    "When you choose, restart the knowledge host service (launchctl kickstart -k gui/$UID/com.lervo.knowledge.host, or systemctl --user restart lervo-knowledge-host.service), or run lervo knowledge worker --watch --host again if you started it yourself",
-  host_follow: `When you choose, restart the host follower service (launchctl kickstart -k gui/$UID/${HOST_FOLLOW_LAUNCHD_LABEL}, or systemctl --user restart ${HOST_FOLLOW_SYSTEMD_UNIT})`,
+  knowledge_worker: `When you choose, stop it (Ctrl-C) and run ${CLI_RESIDENT_RESTART_COMMAND.knowledge_worker} again in its repository`,
+  knowledge_host_worker: `When you choose, restart the knowledge host service (${CLI_RESIDENT_RESTART_COMMAND.knowledge_host_worker}, or systemctl --user restart lervo-knowledge-host.service), or run lervo knowledge worker --watch --host again if you started it yourself`,
+  host_follow: `When you choose, restart the host follower service (${CLI_RESIDENT_RESTART_COMMAND.host_follow}, or systemctl --user restart ${HOST_FOLLOW_SYSTEMD_UNIT})`,
 };
 
 /** The command each resident runs, as the owner would recognize it. */

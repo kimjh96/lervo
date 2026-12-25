@@ -59,7 +59,7 @@ export function createNoCapabilityKnowledgeReviewHost(
   governor?: KnowledgeReviewCallGovernor,
   invocation?: Pick<
     CreateProcessProviderOptions,
-    "environment" | "identityHash" | "beforeCall" | "onCall"
+    "environment" | "answerHash" | "beforeCall" | "onCall"
   >,
 ): RepositoryKnowledgeWorkerHost {
   let context: SemanticReviewContextDocument[] = [];

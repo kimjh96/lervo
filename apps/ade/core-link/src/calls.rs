@@ -38,6 +38,15 @@ struct Watched {
     armed: bool,
     /// Whether any process ever agreed.
     ever: bool,
+    /// The process asked last, also after it refused or ended: one asked in vain may still send.
+    last: Option<u64>,
+}
+
+/// A process was asked for its turns. The process asked before it, if another, sends none from
+/// now on: the session host drops its turns, so it is told to stop looking (pli_3c8d04bb).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Asked {
+    pub(crate) before: Option<u64>,
 }
 
 impl Calls {
@@ -71,16 +80,22 @@ impl Calls {
         self.watched().ever
     }
 
-    /// Whether to ask the process of `generation` to send its turns: once per process, and only
-    /// when something listens.
-    pub(crate) fn ask(&self, generation: u64) -> bool {
+    /// Whether to ask the process of `generation` to send its turns: once per process, only when
+    /// something listens, and never one older than the process asked last. Generations only grow,
+    /// so an older one drains; a word of it that comes late, as an answer to a base command it
+    /// still took, would otherwise take the turns back and tell the newer one to stop looking
+    /// (Orin, #1842).
+    pub(crate) fn ask(&self, generation: u64) -> Option<Asked> {
         let mut watched = self.watched();
-        if self.sink.get().is_none() || watched.asked == Some(generation) {
-            return false;
+        let older = watched.last.is_some_and(|last| generation < last);
+        if self.sink.get().is_none() || watched.asked == Some(generation) || older {
+            return None;
         }
+        let before = watched.last.filter(|last| *last != generation);
         watched.asked = Some(generation);
         watched.armed = false;
-        true
+        watched.last = Some(generation);
+        Some(Asked { before })
     }
 
     /// Records whether the process of `generation` sends its turns. A refusal lets its next
@@ -161,7 +176,7 @@ mod tests {
 
     use lervo_session_core::ports::{CoreCall, RoomDelivery, Running};
 
-    use super::Calls;
+    use super::{Asked, Calls};
 
     fn turn(id: &str) -> RoomDelivery {
         RoomDelivery {
@@ -177,25 +192,44 @@ mod tests {
     #[test]
     fn asks_each_process_once_and_hears_only_the_one_asked_last() {
         let calls = Calls::default();
-        assert!(!calls.ask(1), "nothing listens yet");
+        assert_eq!(calls.ask(1), None, "nothing listens yet");
         let seen: Arc<Mutex<Vec<CoreCall>>> = Arc::default();
         let sink = Arc::clone(&seen);
         calls.listen(
             Box::new(move |call| sink.lock().unwrap().push(call)),
             Box::new(Running::default),
         );
-        assert!(calls.ask(1));
-        assert!(!calls.ask(1), "once per process");
+        assert_eq!(calls.ask(1), Some(Asked { before: None }));
+        assert_eq!(calls.ask(1), None, "once per process");
         calls.answered(1, false);
-        assert!(calls.ask(1), "a refusal is asked again");
+        assert_eq!(
+            calls.ask(1),
+            Some(Asked { before: None }),
+            "a refusal is asked again, and nothing else was asked"
+        );
         calls.answered(1, true);
         calls.heard(1, vec![turn("call_1")]);
         // A newer process took over; the old one drains and ends.
-        assert!(calls.ask(2));
+        assert_eq!(
+            calls.ask(2),
+            Some(Asked { before: Some(1) }),
+            "the process asked before sends no more"
+        );
+        assert_eq!(
+            calls.ask(1),
+            None,
+            "a late word of the draining process takes nothing back from the newer one (Orin, #1842)"
+        );
+        assert_eq!(calls.watching(), Some(2));
         calls.answered(1, true);
         calls.heard(1, vec![turn("call_2")]);
         calls.ended(1);
         calls.ended(2);
+        assert_eq!(
+            calls.ask(1),
+            None,
+            "the process asked last ended, and an older one's late word still takes nothing (Orin, #1842)"
+        );
         assert_eq!(
             *seen.lock().unwrap(),
             [CoreCall::Watching, CoreCall::Deliver(turn("call_1"))],
@@ -203,7 +237,11 @@ mod tests {
         );
         assert_eq!(calls.armed(), None);
         assert!(calls.ever_armed());
-        assert!(calls.ask(3));
+        assert_eq!(
+            calls.ask(3),
+            Some(Asked { before: Some(2) }),
+            "also when the one asked before ended, which may have sent nothing"
+        );
         calls.answered(3, true);
         calls.ended(3);
         assert_eq!(

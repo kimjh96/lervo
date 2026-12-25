@@ -79,6 +79,14 @@ const WEIGHTS: readonly KnowledgeRuleWeight[] = ["required", "normal", "referenc
 const STATES: readonly KnowledgeRuleState[] = ["active", "dormant", "superseded", "retired"];
 const PHASES: readonly KnowledgeRulePhase[] = ["design", "implementation", "review"];
 const DORMANCY: readonly KnowledgeRuleDormancy[] = ["scope_unmatched", "imported", "unused"];
+
+/**
+ * Whether a rule in this state is in force (rule lifecycle, "States"): a superseded or retired
+ * rule is never delivered, while a dormant one is still offered by its title line.
+ */
+export function knowledgeRuleInForce(state: KnowledgeRuleState): boolean {
+  return state !== "superseded" && state !== "retired";
+}
 // The bounds applied instruction preparation sets for its `paths` list.
 const MAXIMUM_SCOPE_ENTRIES = 64;
 const MAXIMUM_SCOPE_ENTRY_CHARACTERS = 1024;

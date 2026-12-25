@@ -3,6 +3,9 @@ import type {
   AgentMemoryUnattributedAttentionItemV1,
 } from "./agent-memory-attention.js";
 import type { GitPushVerifySkippedAttentionItemV1 } from "./git-push-attention.js";
+import type { KnowledgeObserverFailedAttentionItemV1 } from "./knowledge-observer-attention.js";
+import type { TurnSettlementFailedAttentionItemV1 } from "./turn-settlement-attention.js";
+import type { DetachedRunRecordUnreadableAttentionItemV1 } from "./detached-run-attention.js";
 import type { RepositoryRuleSetMissedAttentionItemV1 } from "./repository-rule-set-attention.js";
 import type {
   SessionBlockLargeAttentionItemV1,
@@ -19,6 +22,8 @@ import type {
   RuleComplianceUncheckedAttentionItemV1,
   TurnJudgmentsUnreadableAttentionItemV1,
 } from "./owner-rule-turn-attention.js";
+import type { CitedSectionDivergedAttentionItemV1 } from "./cited-section-attention.js";
+import type { OwnerTurnsTooLongAttentionItemV1 } from "./long-owner-turns-attention.js";
 import type { OwnerRuleUnenforcedAttentionItemV1 } from "./owner-rule-enforcement-attention.js";
 import type {
   DenialEffectsUnauditedAttentionItemV1,
@@ -26,12 +31,22 @@ import type {
 } from "./owner-rule-denial-effect-attention.js";
 import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
 import type {
+  KnowledgeCycleSlotAttentionItemV1,
+  KnowledgeCycleSlotUnreadableAttentionItemV1,
+} from "./knowledge-cycle-slot-attention.js";
+import type {
   ConversationCleanupDegradedAttentionItemV1,
   ConversationsCleanedAttentionItemV1,
   ConversationsUnrecoverableAttentionItemV1,
 } from "./conversation-cleanup-attention.js";
+import type { LaunchRecordsSetAsideAttentionItemV1 } from "./launch-records-attention.js";
+import type {
+  KnowledgeStopUnshownAttentionItemV1,
+  KnowledgeStopUnshownUnreadableAttentionItemV1,
+} from "./knowledge-stop-attention.js";
 import type {
   WorkForOwnerAttentionItemV1,
+  WorkLedgerFoldUnkeptAttentionItemV1,
   WorkRecordsUnavailableAttentionItemV1,
   WorkRecordsUnmovedAttentionItemV1,
 } from "./work-attention.js";
@@ -258,15 +273,20 @@ export interface InstructionCaptureBlockedAttentionItemV1 extends OperatingAtten
 
 /**
  * A foreground effect Lervo held instead of applying (ADR-0561): an upgrade stage whose
- * cross-check disagreed, could not run, or did not verify after a restored backup, or a capability
- * package whose stronger check disagreed. Lervo debt shown with its age, never owner work.
+ * cross-check disagreed, could not run, or did not verify after a restored backup, a capability
+ * package whose stronger check disagreed, or a provider transcript a rotated session continues that
+ * could not be removed (ADR-0821). Lervo debt shown with its age, never owner work.
  */
 export interface HeldEffectAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "held_effect";
   state: "lervo_debt";
   effect:
-    "upgrade_knowledge" | "upgrade_terminal_integration" | "capability_install" | "repository_hold";
-  /** A plan ID or capability coordinate; never a path or content. */
+    | "upgrade_knowledge"
+    | "upgrade_terminal_integration"
+    | "capability_install"
+    | "repository_hold"
+    | "provider_transcript_removal";
+  /** A plan ID, a capability coordinate, or a provider session digest; never a path or content. */
   subject: string;
   /** `owner_hold` and `owner_restored` are the owner's own holds; the rest are Lervo debt. */
   reasonCode:
@@ -277,6 +297,7 @@ export interface HeldEffectAttentionItemV1 extends OperatingAttentionItemBaseV1 
     | "user_owned_content"
     | "paths_uncommitted"
     | "commit_unavailable"
+    | "removal_failed"
     | "owner_hold"
     | "owner_restored";
   attempts: number;
@@ -341,6 +362,22 @@ export interface GitIndexLockStaleAttentionItemV1 extends OperatingAttentionItem
   path: string;
   ageSeconds: number;
   /** The lock's last modification time. */
+  since: string;
+}
+
+/**
+ * A person's save that Lervo kept beside a newer one: the file was saved twice while Lervo was
+ * writing it. Only the person knows which text they need, so the item stays until they delete the
+ * kept file. One item per kept file.
+ */
+export interface KnowledgeSaveKeptAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "knowledge_save_kept";
+  state: "action_required";
+  /** The kept file, relative to the repository root. */
+  path: string;
+  /** The file it was saved to, relative to the repository root. */
+  savedPath: string;
+  /** When Lervo kept it. */
   since: string;
 }
 
@@ -477,17 +514,24 @@ export type OperatingAttentionItemV1 =
   | DocumentFreshnessBlockedAttentionItemV1
   | DurableInstructionCandidateAttentionItemV1
   | CapturedDecisionAttentionItemV1
+  | CitedSectionDivergedAttentionItemV1
   | InstructionCaptureBlockedAttentionItemV1
   | TerminalTextsUnreadAttentionItemV1
+  | OwnerTurnsTooLongAttentionItemV1
   | OwnerWordsDroppedAttentionItemV1
   | HeldEffectAttentionItemV1
   | GitIndexLockStaleAttentionItemV1
+  | KnowledgeSaveKeptAttentionItemV1
   | KnowledgeProposalAgedAttentionItemV1
   | KnowledgeProposalUncheckedAttentionItemV1
   | KnowledgeLinksProposedAttentionItemV1
   | WorkRecordsUnmovedAttentionItemV1
+  | WorkLedgerFoldUnkeptAttentionItemV1
   | AgentMemoryUnattributedAttentionItemV1
   | AgentMemoryStepFailedAttentionItemV1
+  | KnowledgeObserverFailedAttentionItemV1
+  | TurnSettlementFailedAttentionItemV1
+  | DetachedRunRecordUnreadableAttentionItemV1
   | WorkspaceWorktreeForeignAttentionItemV1
   | GitHookSkippedUserOwnedAttentionItemV1
   | GitPushVerifySkippedAttentionItemV1
@@ -507,12 +551,17 @@ export type OperatingAttentionItemV1 =
   | StructuralConceptNearBoundAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | HeavyCheckQueueAttentionItemV1
+  | KnowledgeCycleSlotAttentionItemV1
+  | KnowledgeCycleSlotUnreadableAttentionItemV1
   | KnowledgeConvergenceOwnerAttentionItemV1
   | KnowledgePublicationAttentionItemV1
   | KnowledgeConvergenceContinuityAttentionItemV1
   | ConversationsCleanedAttentionItemV1
   | ConversationsUnrecoverableAttentionItemV1
   | ConversationCleanupDegradedAttentionItemV1
+  | LaunchRecordsSetAsideAttentionItemV1
+  | KnowledgeStopUnshownAttentionItemV1
+  | KnowledgeStopUnshownUnreadableAttentionItemV1
   | WorkForOwnerAttentionItemV1
   | WorkRecordsUnavailableAttentionItemV1;
 
@@ -527,7 +576,11 @@ export interface OperatingAttentionReportV1 {
   coverage: {
     workstream: "current" | "missing" | "unavailable";
     canonicalization: "complete" | "unavailable";
-    knowledgeLifecycle: "complete" | "cached" | "unavailable";
+    /**
+     * `complete` was inspected in this call, `cached` was recorded for this exact revision, and
+     * `earlier` was recorded for an earlier one (ADR-0923); a limitation then says when.
+     */
+    knowledgeLifecycle: "complete" | "cached" | "earlier" | "unavailable";
     documentFreshness?: "complete" | "unavailable";
     instructionCapture?: "complete" | "unavailable";
     knowledgeConvergence?: "complete" | "unavailable";

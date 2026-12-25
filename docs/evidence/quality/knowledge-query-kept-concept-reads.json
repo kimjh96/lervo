@@ -1,0 +1,603 @@
+{
+  "decision": "ADR-0839",
+  "candidate": "the change ADR-0839 records, built on 47ab1a751 from the working tree before it was committed",
+  "repository": {
+    "revision": "a4b7e185f",
+    "trackedFiles": 9441,
+    "corpusRecords": 1998,
+    "corpusEntries": 1996,
+    "storedBytes": {
+      "corpusRecords": "19 MB",
+      "witness": "2.8 MB"
+    },
+    "conceptBytesInRecords": 1133712
+  },
+  "conditions": {
+    "nice": 5,
+    "processPerRun": true,
+    "clones": "one APFS clone of this repository at a4b7e185f per build, each with that build's own warm preparation caches",
+    "order": "odd pairs ran the first build listed first and even pairs the other first",
+    "query": "prepare with the product ranker, then answer `preparation cache` with a limit of 5",
+    "edited": "before each pair, one line is appended to docs/architecture/system.md in both clones, then the run waits 2.5 s so the edit is past the racy window",
+    "sharedMachine": "the edited case ran while a mutation run of nine vitest passes shared the machine; both builds of each pair ran under it"
+  },
+  "median": "the mean of the two middle runs",
+  "p95": "nearest rank, the ceil(0.95 n)th value in ascending order: over 16 runs, the largest",
+  "edited": {
+    "before": "a4b7e185f, before ADR-0837",
+    "pairs": 16,
+    "failedRuns": 0,
+    "loadAverageAtEnd": 23.05,
+    "metrics": {
+      "cpuMs": {
+        "before": {
+          "p50": 3302,
+          "p95": 3495
+        },
+        "after": {
+          "p50": 2983,
+          "p95": 3154
+        },
+        "pairsLower": 16,
+        "pairedMedianDifference": -319.5
+      },
+      "wallMs": {
+        "before": {
+          "p50": 6019,
+          "p95": 8051
+        },
+        "after": {
+          "p50": 5801.5,
+          "p95": 7756
+        },
+        "pairsLower": 8,
+        "pairedMedianDifference": 39
+      }
+    },
+    "answerDigests": ["3459f735f103f3a8"],
+    "runs": [
+      {
+        "pair": 1,
+        "build": "before",
+        "cpuMs": 3352,
+        "wallMs": 3994,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 1,
+        "build": "after",
+        "cpuMs": 3018,
+        "wallMs": 4686,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 2,
+        "build": "after",
+        "cpuMs": 2766,
+        "wallMs": 4325,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 2,
+        "build": "before",
+        "cpuMs": 3221,
+        "wallMs": 3999,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 3,
+        "build": "before",
+        "cpuMs": 3442,
+        "wallMs": 5963,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 3,
+        "build": "after",
+        "cpuMs": 3015,
+        "wallMs": 6961,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 4,
+        "build": "after",
+        "cpuMs": 3004,
+        "wallMs": 6355,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 4,
+        "build": "before",
+        "cpuMs": 3495,
+        "wallMs": 8024,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 5,
+        "build": "before",
+        "cpuMs": 3268,
+        "wallMs": 5712,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 5,
+        "build": "after",
+        "cpuMs": 2806,
+        "wallMs": 6228,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 6,
+        "build": "after",
+        "cpuMs": 2953,
+        "wallMs": 5403,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 6,
+        "build": "before",
+        "cpuMs": 3194,
+        "wallMs": 6198,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 7,
+        "build": "before",
+        "cpuMs": 3358,
+        "wallMs": 6075,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 7,
+        "build": "after",
+        "cpuMs": 3154,
+        "wallMs": 6200,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 8,
+        "build": "after",
+        "cpuMs": 3035,
+        "wallMs": 7756,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 8,
+        "build": "before",
+        "cpuMs": 3277,
+        "wallMs": 7233,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 9,
+        "build": "before",
+        "cpuMs": 3450,
+        "wallMs": 6607,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 9,
+        "build": "after",
+        "cpuMs": 3137,
+        "wallMs": 6590,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 10,
+        "build": "after",
+        "cpuMs": 3054,
+        "wallMs": 7581,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 10,
+        "build": "before",
+        "cpuMs": 3333,
+        "wallMs": 8051,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 11,
+        "build": "before",
+        "cpuMs": 3327,
+        "wallMs": 5352,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 11,
+        "build": "after",
+        "cpuMs": 3002,
+        "wallMs": 7014,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 12,
+        "build": "after",
+        "cpuMs": 2922,
+        "wallMs": 5098,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 12,
+        "build": "before",
+        "cpuMs": 3074,
+        "wallMs": 6190,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 13,
+        "build": "before",
+        "cpuMs": 3411,
+        "wallMs": 4123,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 13,
+        "build": "after",
+        "cpuMs": 2889,
+        "wallMs": 4218,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 14,
+        "build": "after",
+        "cpuMs": 2964,
+        "wallMs": 4896,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 14,
+        "build": "before",
+        "cpuMs": 3235,
+        "wallMs": 6659,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 15,
+        "build": "before",
+        "cpuMs": 2746,
+        "wallMs": 3406,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 15,
+        "build": "after",
+        "cpuMs": 2273,
+        "wallMs": 3217,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 16,
+        "build": "after",
+        "cpuMs": 2749,
+        "wallMs": 3347,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 16,
+        "build": "before",
+        "cpuMs": 3063,
+        "wallMs": 5353,
+        "answer": "3459f735f103f3a8"
+      }
+    ]
+  },
+  "unchanged": {
+    "before": "47ab1a751, ADR-0837",
+    "pairs": 16,
+    "failedRuns": 0,
+    "loadAverageAtEnd": 19.89,
+    "metrics": {
+      "cpuMs": {
+        "before": {
+          "p50": 948,
+          "p95": 1021
+        },
+        "after": {
+          "p50": 956.5,
+          "p95": 1031
+        },
+        "pairsLower": 7,
+        "pairedMedianDifference": 5
+      },
+      "wallMs": {
+        "before": {
+          "p50": 1916,
+          "p95": 2943
+        },
+        "after": {
+          "p50": 1653,
+          "p95": 4073
+        },
+        "pairsLower": 10,
+        "pairedMedianDifference": -71.5
+      }
+    },
+    "answerDigests": ["3459f735f103f3a8"],
+    "runs": [
+      {
+        "pair": 1,
+        "build": "before",
+        "cpuMs": 939,
+        "wallMs": 2592,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 1,
+        "build": "after",
+        "cpuMs": 967,
+        "wallMs": 1682,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 2,
+        "build": "after",
+        "cpuMs": 982,
+        "wallMs": 4073,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 2,
+        "build": "before",
+        "cpuMs": 962,
+        "wallMs": 2092,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 3,
+        "build": "before",
+        "cpuMs": 969,
+        "wallMs": 1942,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 3,
+        "build": "after",
+        "cpuMs": 949,
+        "wallMs": 1342,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 4,
+        "build": "after",
+        "cpuMs": 889,
+        "wallMs": 1530,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 4,
+        "build": "before",
+        "cpuMs": 943,
+        "wallMs": 1289,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 5,
+        "build": "before",
+        "cpuMs": 930,
+        "wallMs": 2027,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 5,
+        "build": "after",
+        "cpuMs": 1011,
+        "wallMs": 1666,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 6,
+        "build": "after",
+        "cpuMs": 950,
+        "wallMs": 2345,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 6,
+        "build": "before",
+        "cpuMs": 948,
+        "wallMs": 2032,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 7,
+        "build": "before",
+        "cpuMs": 955,
+        "wallMs": 1890,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 7,
+        "build": "after",
+        "cpuMs": 963,
+        "wallMs": 1545,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 8,
+        "build": "after",
+        "cpuMs": 943,
+        "wallMs": 1531,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 8,
+        "build": "before",
+        "cpuMs": 948,
+        "wallMs": 2098,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 9,
+        "build": "before",
+        "cpuMs": 1021,
+        "wallMs": 1559,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 9,
+        "build": "after",
+        "cpuMs": 967,
+        "wallMs": 1544,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 10,
+        "build": "after",
+        "cpuMs": 944,
+        "wallMs": 1425,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 10,
+        "build": "before",
+        "cpuMs": 962,
+        "wallMs": 1423,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 11,
+        "build": "before",
+        "cpuMs": 948,
+        "wallMs": 1469,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 11,
+        "build": "after",
+        "cpuMs": 920,
+        "wallMs": 1442,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 12,
+        "build": "after",
+        "cpuMs": 1010,
+        "wallMs": 1952,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 12,
+        "build": "before",
+        "cpuMs": 945,
+        "wallMs": 2751,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 13,
+        "build": "before",
+        "cpuMs": 1018,
+        "wallMs": 2943,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 13,
+        "build": "after",
+        "cpuMs": 1028,
+        "wallMs": 2279,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 14,
+        "build": "after",
+        "cpuMs": 886,
+        "wallMs": 1640,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 14,
+        "build": "before",
+        "cpuMs": 930,
+        "wallMs": 1756,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 15,
+        "build": "before",
+        "cpuMs": 938,
+        "wallMs": 1655,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 15,
+        "build": "after",
+        "cpuMs": 947,
+        "wallMs": 1773,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 16,
+        "build": "after",
+        "cpuMs": 1031,
+        "wallMs": 1795,
+        "answer": "3459f735f103f3a8"
+      },
+      {
+        "pair": 16,
+        "build": "before",
+        "cpuMs": 958,
+        "wallMs": 1606,
+        "answer": "3459f735f103f3a8"
+      }
+    ]
+  },
+  "reuseSteps": {
+    "note": "CPU time of each step of a reused corpus, one process per run, six runs per build after the stored key check was removed; the after store step includes loading two modules",
+    "unit": "ms",
+    "before": {
+      "witnessRead": [11.4, 16.2, 14.7, 15.4, 15.3, 13.1],
+      "corpusRead": [88.7, 77.4, 82.7, 77.1, 84.7, 74.1]
+    },
+    "after": {
+      "witnessRead": [12, 16.5, 15, 15.7, 11.1, 11.9],
+      "corpusRead": [94.8, 93.2, 81.7, 88.6, 87.9, 90.3],
+      "keptRecords": [4.5, 6.8, 5.4, 4.3, 5.1, 4.6]
+    },
+    "warmDeserializeMs": {
+      "records": 7.7,
+      "recordsWithoutConcept": 3.2
+    }
+  },
+  "mutations": {
+    "killed": 8,
+    "survived": 1,
+    "survivor": "keeping a concept read whose stamp was racy: the record has no stamp, so the reader leaves it out and no result changes"
+  },
+  "earlierRounds": [
+    {
+      "candidate": "the same change while a reader still computed each record's key again",
+      "edited": {
+        "before": "a4b7e185f",
+        "cpuMs": {
+          "before": {
+            "p50": 3229,
+            "p95": 3503
+          },
+          "after": {
+            "p50": 2793,
+            "p95": 2985
+          },
+          "pairsLower": 15,
+          "pairedMedianDifference": -435.5
+        }
+      },
+      "unchanged": {
+        "before": "47ab1a751",
+        "cpuMs": {
+          "before": {
+            "p50": 945,
+            "p95": 1010
+          },
+          "after": {
+            "p50": 991,
+            "p95": 1049
+          },
+          "pairsLower": 2,
+          "pairedMedianDifference": 43
+        }
+      },
+      "loadAverages": "15 to 23",
+      "outcome": "the unchanged case used more CPU time in 14 of 16 pairs; the key check and the concept deserialization were timed, and the key check was removed"
+    }
+  ]
+}

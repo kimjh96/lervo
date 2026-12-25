@@ -57,6 +57,7 @@ describe("the checks planned for a pushed branch", () => {
       "brand",
       "natural-language",
       "release-completion",
+      "ade-release-intent",
     ]);
   });
 
@@ -164,6 +165,7 @@ describe("the checks planned for a pushed branch", () => {
     assert.deepEqual(command(checks, "commit-lint").slice(-4), ["--from", A, "--to", B]);
     assert.deepEqual(command(checks, "prettier").slice(-2), ["--base", A]);
     assert.deepEqual(command(checks, "release-completion").slice(-2), ["--base", A]);
+    assert.deepEqual(command(checks, "ade-release-intent").slice(-2), ["--base", A]);
   });
 });
 

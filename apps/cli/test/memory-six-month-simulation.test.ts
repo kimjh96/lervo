@@ -358,6 +358,7 @@ async function deliver(
     occasion: `${providerSessionId}:${now.toISOString()}`,
     agentId: agent.agentId,
     conversationId: agent.workspaceId,
+    deadlineMs: Number.POSITIVE_INFINITY,
     now,
   });
   if (shared.current !== null)
@@ -400,12 +401,13 @@ async function acknowledge(
     .map((stored) => stored.itemId);
   if (applied.length === 0) return;
   const ledger = readKnowledgeStore(store);
-  acknowledgeKnowledge(store, {
+  await acknowledgeKnowledge(store, {
     sessionDigest: sha256(providerSessionId),
     agentId: agent.agentId,
     version: ledger.version,
     appliedRuleIds: [],
     checkoutRuleSetDigest: ledger.ruleSetDigest,
+    checkoutRules: [],
     appliedMemoryIds: applied,
     now,
   });

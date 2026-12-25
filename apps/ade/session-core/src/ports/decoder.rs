@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 
+use serde::{Deserialize, Serialize};
+
 use super::{Decoded, DeliveredTurn, Failure, FailureCode, SentImage};
 
 /// A message of the owner's, as the core hears of it.
@@ -14,9 +16,34 @@ pub struct OwnerMessage {
     pub pressed_at_ms: u64,
 }
 
+/// What a decoder leaves for the one that goes on in the next program.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CarriedDecoder {
+    pub provider: String,
+    pub session_id: String,
+    /// Whether a turn runs.
+    pub in_turn: bool,
+    /// What stops the running turn, as the provider reads it.
+    pub stop_input: Option<Vec<u8>>,
+    /// Whether output of the running turn was lost, which may have held its end. A program from
+    /// before 2026-12-25 leaves this out, and carried no such decoder.
+    #[serde(default)]
+    pub unsure: bool,
+}
+
+/// Why a decoder that never moves to another program is not carried.
+const NOT_CARRIED: &str = "decoder_not_carried";
+
 /// Translates between the session host and one provider's structured stream. Provider formats
 /// stay behind this port, so the session host never branches on a provider (invariant 2).
 pub trait StreamDecoder: Send + 'static {
+    /// What a decoder in the program that replaces this one needs to go on. While only this
+    /// decoder can go on without losing output, a fixed code that says why.
+    fn carry(&self) -> Result<CarriedDecoder, &'static str> {
+        Err(NOT_CARRIED)
+    }
+
     /// Encodes the user's text for the provider's standard input, with what to show for it.
     fn send(&mut self, text: &str) -> impl Future<Output = (Vec<u8>, Vec<Decoded>)> + Send;
 

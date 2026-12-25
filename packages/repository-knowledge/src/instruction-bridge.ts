@@ -1,18 +1,10 @@
-import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { parse, stringify } from "yaml";
+import { stringify } from "yaml";
 
-import {
-  conceptRegistryDigests,
-  heldConceptRegistryItems,
-  heldConceptFiles,
-} from "./concept-registry-holds.js";
-import { shardedKnowledgeArtifactPath } from "./artifact-paths.js";
+import { heldConceptRegistryItems, heldConceptFiles } from "./concept-registry-holds.js";
 import {
   createKnowledgeMigrationPlanForScan,
-  matchesRecordedStructuralGeneration,
   scanCompleteConfiguredRepositoryKnowledge,
 } from "./compiler.js";
 import {
@@ -23,12 +15,27 @@ import {
 import { authorizeCurrentRepositoryDocumentLayout } from "./document-layout-enforcement.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import {
-  createInstructionBridgeTarget,
-  type InstructionBridgeTargetClassification,
-} from "./instruction-bridge-target.js";
+  instructionBridgeProfile,
+  parseInstructionBridgeRecord,
+  type InstructionBridgeProfile,
+  type InstructionBridgeProvider,
+} from "./instruction-bridge-record.js";
+import { createInstructionBridgeTarget } from "./instruction-bridge-target.js";
+import {
+  gitIgnoresBridgeTarget,
+  planForIgnoredBridgeTarget,
+} from "./instruction-bridge-ignored-target.js";
+import {
+  bridgeConceptChanges,
+  bridgeRecordLocation,
+  readBridgeCanonical,
+  readBridgeRecord,
+  readOptionalBridgeFile,
+  safeBridgeStructuralOperations,
+  type KnowledgeInstructionBridgePlan,
+} from "./instruction-bridge-plan.js";
 import { upsertRepositoryKnowledgeScanSource } from "./scanner.js";
 import { loadStoredConcepts } from "./store-reader.js";
-import { structuralConceptDirectory } from "./structural-projection.js";
 import {
   RepositoryKnowledgeError,
   type RepositoryKnowledgePreparedScanOptions,
@@ -37,57 +44,7 @@ import {
   type RepositoryKnowledgeScanOptions,
 } from "./types.js";
 
-export type InstructionBridgeProvider = "claude";
-
-export interface InstructionBridgeProfile {
-  profileId: "claude_agents_import_v1";
-  profileVersion: 1;
-  provider: "claude";
-  canonicalPath: "AGENTS.md";
-  targetPath: "CLAUDE.md";
-  blockId: "provider_entry";
-  discoveryContract: "claude-code-memory-import";
-}
-
-export interface KnowledgeInstructionBridgePlan {
-  schemaVersion: 1;
-  planId: string;
-  operationId: string;
-  approvalHash: string;
-  status: "review_required" | "ready" | "current";
-  projectId: string;
-  repositoryRoot: string;
-  sourceSnapshotId: string;
-  afterSourceSnapshotId: string;
-  policyHash: string;
-  coverage: {
-    included: number;
-    excluded: number;
-    unsupported: number;
-    includedBytes: number;
-    complete: boolean;
-  };
-  registryDigest: string;
-  afterRegistryDigest: string;
-  profile: InstructionBridgeProfile;
-  canonical: { path: string; contentHash: string; byteCount: number };
-  target: {
-    path: string;
-    action: "create" | "update" | "unchanged";
-    beforeHash: string | null;
-    afterHash: string;
-    beforeByteCount: number | null;
-    afterByteCount: number;
-    classification: InstructionBridgeTargetClassification;
-    managedContentHash: string;
-  };
-  bridgeId: string;
-  bridgeRecordPath: string;
-  createdConceptIds: string[];
-  updatedConceptIds: string[];
-  deprecatedConceptIds: string[];
-  operations: Array<KnowledgeFileOperation | DurableKnowledgeUserFileOperation>;
-}
+export type { KnowledgeInstructionBridgePlan } from "./instruction-bridge-plan.js";
 
 export interface KnowledgeInstructionBridgeReceipt {
   schemaVersion: 1;
@@ -103,116 +60,13 @@ export interface KnowledgeInstructionBridgeReceipt {
   profileId: InstructionBridgeProfile["profileId"];
   canonicalPathDigest: string;
   targetPathDigest: string;
-  targetAfterHash: string;
+  /** `null` when Git ignores the target and only the record was removed (ADR-0922). */
+  targetAfterHash: string | null;
   bridgeId: string;
   appliedAt: string;
 }
 
 const HASH = /^sha256:[a-f0-9]{64}$/;
-const decoder = new TextDecoder("utf-8", { fatal: true });
-
-const profiles: Readonly<Record<InstructionBridgeProvider, InstructionBridgeProfile>> = {
-  claude: {
-    profileId: "claude_agents_import_v1",
-    profileVersion: 1,
-    provider: "claude",
-    canonicalPath: "AGENTS.md",
-    targetPath: "CLAUDE.md",
-    blockId: "provider_entry",
-    discoveryContract: "claude-code-memory-import",
-  },
-};
-
-export function instructionBridgeProfile(
-  provider: InstructionBridgeProvider,
-): InstructionBridgeProfile {
-  return profiles[provider];
-}
-
-function validExistingBridgeRecord(
-  bytes: Buffer,
-  profile: InstructionBridgeProfile,
-  bridgeId: string,
-): boolean {
-  try {
-    const value = parse(bytes.toString("utf8")) as {
-      schemaVersion?: unknown;
-      bridgeId?: unknown;
-      profile?: {
-        id?: unknown;
-        version?: unknown;
-        provider?: unknown;
-        discoveryContract?: unknown;
-      };
-      canonical?: { path?: unknown; contentHash?: unknown };
-      target?: {
-        path?: unknown;
-        contentHash?: unknown;
-        blockId?: unknown;
-        managedContentHash?: unknown;
-      };
-    } | null;
-    return (
-      value !== null &&
-      typeof value === "object" &&
-      value.schemaVersion === 1 &&
-      value.bridgeId === bridgeId &&
-      value.profile?.id === profile.profileId &&
-      value.profile.version === profile.profileVersion &&
-      value.profile.provider === profile.provider &&
-      value.profile.discoveryContract === profile.discoveryContract &&
-      value.canonical?.path === profile.canonicalPath &&
-      typeof value.canonical.contentHash === "string" &&
-      HASH.test(value.canonical.contentHash) &&
-      value.target?.path === profile.targetPath &&
-      value.target.blockId === profile.blockId &&
-      typeof value.target.contentHash === "string" &&
-      HASH.test(value.target.contentHash) &&
-      typeof value.target.managedContentHash === "string" &&
-      HASH.test(value.target.managedContentHash)
-    );
-  } catch {
-    return false;
-  }
-}
-
-async function safeOptionalFile(path: string, maximumBytes: number): Promise<Buffer | null> {
-  let handle;
-  try {
-    try {
-      const stats = await lstat(path);
-      if (!stats.isFile() || stats.isSymbolicLink() || stats.size > maximumBytes)
-        throw new Error("unsafe file");
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-      throw error;
-    }
-    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    const before = await handle.stat();
-    const bytes = await handle.readFile();
-    const after = await handle.stat();
-    if (
-      !before.isFile() ||
-      before.size > maximumBytes ||
-      before.dev !== after.dev ||
-      before.ino !== after.ino ||
-      before.size !== after.size ||
-      before.mtimeMs !== after.mtimeMs ||
-      bytes.byteLength !== before.size
-    )
-      throw new Error("file changed");
-    return bytes;
-  } catch (error) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_source_unsafe",
-      "The instruction bridge file cannot be read safely.",
-      undefined,
-      { cause: error },
-    );
-  } finally {
-    await handle?.close();
-  }
-}
 
 export function serializableKnowledgeInstructionBridgePlan(
   plan: KnowledgeInstructionBridgePlan,
@@ -225,24 +79,20 @@ export function serializableKnowledgeInstructionBridgePlan(
   };
 }
 
-/** The structural recompile's operations, refused when the recompile is not ready. */
-function safeBridgeStructuralOperations(
-  structural: KnowledgeMigrationPlan,
-): KnowledgeMigrationPlan["operations"] {
-  if (
-    structural.status !== "ready" ||
-    structural.operations.some((item) => item.action === "conflict")
-  )
-    throw new RepositoryKnowledgeError(
-      "knowledge_reconciliation_conflict",
-      "Generated publications cannot be updated safely after the instruction bridge change.",
-      {
-        code: "generated_publication_reconciliation_unsafe",
-        message:
-          "Generated publications cannot be updated safely after the instruction bridge change.",
-      },
-    );
-  return structural.operations;
+/**
+ * A bridge binds the canonical entrypoint's exact bytes. While structural migration still creates
+ * that entrypoint there are no bytes to bind, so the bridge waits (`null`) and is planned from the
+ * snapshot the migration leaves (ADR-0872).
+ */
+export async function planInstructionBridgeAfterMigration(
+  migration: Pick<KnowledgeMigrationPlan, "operations">,
+  input: Parameters<typeof createKnowledgeInstructionBridgePlan>[0],
+): Promise<KnowledgeInstructionBridgePlan | null> {
+  const { canonicalPath } = instructionBridgeProfile(input.provider);
+  const awaitsCanonical = migration.operations.some(
+    (operation) => operation.path === canonicalPath && operation.action === "create",
+  );
+  return awaitsCanonical ? null : createKnowledgeInstructionBridgePlan(input);
 }
 
 export async function createKnowledgeInstructionBridgePlan(input: {
@@ -262,41 +112,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     }),
     loadStoredConcepts(root),
   ]);
-  const scannedCanonical = scan.sources.find((item) => item.path === profile.canonicalPath);
-  let canonical: { contentHash: string; content: string; byteCount: number };
-  if (
-    scannedCanonical?.status === "included" &&
-    scannedCanonical.kind === "instruction" &&
-    scannedCanonical.contentHash !== null &&
-    scannedCanonical.content !== undefined
-  ) {
-    canonical = {
-      contentHash: scannedCanonical.contentHash,
-      content: scannedCanonical.content,
-      byteCount: scannedCanonical.byteCount,
-    };
-  } else {
-    const generatedBytes = await safeOptionalFile(
-      resolve(root, profile.canonicalPath),
-      policy.limits.maxFileBytes,
-    );
-    const generatedHash = generatedBytes === null ? null : sha256(generatedBytes);
-    if (
-      generatedBytes === null ||
-      generatedHash === null ||
-      !(await matchesRecordedStructuralGeneration(root, profile.canonicalPath, generatedHash))
-    ) {
-      throw new RepositoryKnowledgeError(
-        "knowledge_reconciliation_conflict",
-        "Canonical AGENTS.md must be either an included instruction source or an exact recorded Lervo generation.",
-      );
-    }
-    canonical = {
-      contentHash: generatedHash,
-      content: decoder.decode(generatedBytes),
-      byteCount: generatedBytes.byteLength,
-    };
-  }
+  const canonical = await readBridgeCanonical({ root, scan, profile, policy });
   const targetSource = scan.sources.find((item) => item.path === profile.targetPath);
   if (
     targetSource !== undefined &&
@@ -314,7 +130,9 @@ export async function createKnowledgeInstructionBridgePlan(input: {
   // and the recompile leaves its file alone (ADR-0713).
   const held = await heldConceptRegistryItems(root, storedConcepts);
   if (targetSource === undefined) {
-    const existing = await safeOptionalFile(
+    if (await gitIgnoresBridgeTarget(root, profile.targetPath))
+      return planForIgnoredBridgeTarget({ root, policy, scan, storedConcepts, profile, canonical });
+    const existing = await readOptionalBridgeFile(
       resolve(root, profile.targetPath),
       policy.limits.maxFileBytes,
     );
@@ -372,17 +190,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     heldOutputPaths: heldConceptFiles(held),
   });
   const structuralOperations = safeBridgeStructuralOperations(structural);
-  const bridgeId = stableId("kbridge", {
-    projectId: scan.projectId,
-    provider: profile.provider,
-    canonicalPath: profile.canonicalPath,
-    targetPath: profile.targetPath,
-  });
-  const bridgeRecordPath = shardedKnowledgeArtifactPath(
-    ".lervo/knowledge/instruction-bridges",
-    bridgeId,
-    "yaml",
-  );
+  const { bridgeId, bridgeRecordPath } = bridgeRecordLocation(scan.projectId, profile);
   const bridgeRecordContent = stringify(
     {
       schemaVersion: 1,
@@ -403,7 +211,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     },
     { lineWidth: 0, sortMapEntries: true },
   );
-  const bridgeRecordBytes = await safeOptionalFile(resolve(root, bridgeRecordPath), 64 * 1024);
+  const bridgeRecordBytes = await readBridgeRecord(root, bridgeRecordPath);
   const bridgeRecordHash = sha256(bridgeRecordContent);
   const bridgeRecordOperation: KnowledgeFileOperation =
     bridgeRecordBytes === null
@@ -423,7 +231,7 @@ export async function createKnowledgeInstructionBridgePlan(input: {
             mediaType: "application/yaml",
             desiredHash: bridgeRecordHash,
           }
-        : validExistingBridgeRecord(bridgeRecordBytes, profile, bridgeId)
+        : parseInstructionBridgeRecord(bridgeRecordBytes)?.bridgeId === bridgeId
           ? {
               path: bridgeRecordPath,
               action: "update",
@@ -458,24 +266,8 @@ export async function createKnowledgeInstructionBridgePlan(input: {
     bridgeRecordOperation,
     ...(targetOperation === null ? [] : [targetOperation]),
   ];
-  const conceptOperations = structuralOperations.filter(
-    (item) => item.path.startsWith(`${structuralConceptDirectory}/`) && item.action !== "conflict",
-  );
-  const { registryDigest, afterRegistryDigest } = await conceptRegistryDigests(
-    root,
-    storedConcepts,
-    conceptOperations,
-  );
-  const conceptIdFor = (path: string): string =>
-    path.slice(path.lastIndexOf("/") + 1, -".yaml".length);
-  const createdConceptIds = conceptOperations
-    .filter((item) => item.action === "create")
-    .map((item) => conceptIdFor(item.path))
-    .sort();
-  const updatedConceptIds = conceptOperations
-    .filter((item) => item.action === "update")
-    .map((item) => conceptIdFor(item.path))
-    .sort();
+  const { registryDigest, afterRegistryDigest, createdConceptIds, updatedConceptIds } =
+    await bridgeConceptChanges(root, storedConcepts, structuralOperations);
   const operationId = stableId("kinstop", {
     projectId: scan.projectId,
     profile,

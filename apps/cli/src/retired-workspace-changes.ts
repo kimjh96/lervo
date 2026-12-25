@@ -7,7 +7,7 @@
 // and Git's own garbage collection then drops their objects. Lervo pushes only branches, so the
 // copies stay in the repository's local refs.
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -47,12 +47,20 @@ async function git(
   arguments_: readonly string[],
   environment: Record<string, string> = {},
 ): Promise<string> {
+  return (await output(directory, arguments_, environment)).trim();
+}
+
+async function output(
+  directory: string,
+  arguments_: readonly string[],
+  environment: Record<string, string> = {},
+): Promise<string> {
   const { stdout } = await execute("git", ["-C", directory, ...arguments_], {
     encoding: "utf8",
     env: gitEnvironment(environment),
     maxBuffer: MAXIMUM_OUTPUT_BYTES,
   });
-  return stdout.trim();
+  return stdout;
 }
 
 /**
@@ -126,10 +134,56 @@ export interface KeptChanges {
 
 const quoted = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
+/** Runs a Git command on exactly the paths of a NUL-separated list, however many they are. */
+async function onPaths(
+  worktree: string,
+  scratch: string,
+  arguments_: readonly string[],
+  paths: string,
+  index: Record<string, string>,
+): Promise<void> {
+  const list = join(scratch, "paths");
+  await writeFile(list, paths);
+  await git(worktree, [...arguments_, `--pathspec-from-file=${list}`, "--pathspec-file-nul"], {
+    ...index,
+    GIT_LITERAL_PATHSPECS: "1",
+  });
+}
+
 /**
- * Commits the worktree's tracked changes and the untracked files Git does not ignore, except
- * Lervo's own state, through a separate index so the worktree's own index never changes, and
- * points the workspace's ref at it.
+ * The tree of what the worktree's index holds, read from a copy of it. A path in conflict counts as
+ * `HEAD` has it, since no tree can hold its sides.
+ */
+async function stagedTree(worktree: string, scratch: string): Promise<string> {
+  const copy = join(scratch, "staged");
+  const index = { GIT_INDEX_FILE: copy };
+  const own = await git(worktree, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
+  await copyFile(own, copy);
+  const conflicts = (await output(worktree, ["ls-files", "--unmerged", "-z"], index))
+    .split("\0")
+    .filter((entry) => entry !== "")
+    .map((entry) => entry.slice(entry.indexOf("\t") + 1));
+  if (conflicts.length > 0)
+    await onPaths(worktree, scratch, ["reset", "--quiet"], conflicts.join("\0"), index);
+  return git(worktree, ["write-tree"], index);
+}
+
+/** The paths the index only announces (`git add --intent-to-add`), which its tree leaves out. */
+const announced = (worktree: string) =>
+  output(worktree, ["diff-files", "--name-only", "--diff-filter=A", "-z"]);
+
+const commitTree = (worktree: string, tree: string, parents: readonly string[], message: string) =>
+  git(
+    worktree,
+    ["commit-tree", tree, ...parents.flatMap((parent) => ["-p", parent]), "-m", message],
+    IDENTITY,
+  );
+
+/**
+ * Commits the worktree's files as they are, except Lervo's own state, and points the workspace's
+ * ref at it: every file the index holds, also one Git ignores, and the untracked files Git does not
+ * ignore. Staged content that differs from both `HEAD` and the files is a second parent. Separate
+ * indexes do the work, so the worktree's own never changes.
  */
 export async function keepRetiredChanges(
   root: string,
@@ -140,8 +194,12 @@ export async function keepRetiredChanges(
   const scratch = await mkdtemp(join(tmpdir(), "lervo-retire-"));
   try {
     const index = { GIT_INDEX_FILE: join(scratch, "index") };
-    await git(worktree, ["read-tree", "HEAD"], index);
+    const staged = await stagedTree(worktree, scratch);
+    // From a tree and not a copied index, so Git reads every file and trusts no recorded time.
+    await git(worktree, ["read-tree", staged], index);
     await git(worktree, ["add", "--all"], index);
+    const intended = await announced(worktree);
+    if (intended !== "") await onPaths(worktree, scratch, ["add", "--force"], intended, index);
     // Taken out after adding, since a pathspec that names an ignored path fails `git add`.
     await git(
       worktree,
@@ -151,10 +209,16 @@ export async function keepRetiredChanges(
     const tree = await git(worktree, ["write-tree"], index);
     const nested = await nestedWork(worktree, tree);
     if (nested.length > 0) throw new NestedRepositoryChanges(nested);
-    const commit = await git(
+    const parents = ["HEAD"];
+    if (staged !== tree && staged !== (await git(worktree, ["rev-parse", "HEAD^{tree}"])))
+      parents.push(
+        await commitTree(worktree, staged, ["HEAD"], `Staged changes of ${workspaceId}`),
+      );
+    const commit = await commitTree(
       worktree,
-      ["commit-tree", tree, "-p", "HEAD", "-m", `Uncommitted changes of ${workspaceId}`],
-      IDENTITY,
+      tree,
+      parents,
+      `Uncommitted changes of ${workspaceId}`,
     );
     const ref = `${RETIRED_CHANGES_PREFIX}${workspaceId}`;
     await git(root, ["update-ref", ref, commit]);

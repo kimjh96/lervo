@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstat, mkdtemp, readFile, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { committedBlobHashes } from "./committed-blob-hashes.js";
+import { bridgeRecordsAfterReturn, reboundBridgeRecords } from "./integration-target-bridge.js";
 import { LERVO_KNOWLEDGE_COMMITTER_EMAIL } from "./integration-target-absorption.js";
 
 const execute = promisify(execFile);
@@ -34,7 +35,8 @@ export async function workingTreeHash(root: string, path: string): Promise<strin
  * A path whose working-tree bytes no longer equal its integrated draft was discarded or rewritten
  * on the working branch, which is authoritative. Those paths return to `HEAD`'s committed version in
  * a Lervo commit on top of the ref; drafts still awaiting their commit stay. Only exact integrated
- * drafts move, so an owner commit on the ref is never touched.
+ * drafts move, so an owner commit on the ref is never touched. A bridge record follows the
+ * entrypoints that return, whatever the working tree holds for it (ADR-0912).
  */
 export async function restoreDiscardedIntegratedDrafts(input: {
   repositoryRoot: string;
@@ -57,6 +59,17 @@ export async function restoreDiscardedIntegratedDrafts(input: {
     if ((await workingTreeHash(root, path)) !== draft) discarded.push(path);
   }
   if (discarded.length === 0) return [];
+  const records = await bridgeRecordsAfterReturn({
+    repositoryRoot: root,
+    base: input.head,
+    records: await reboundBridgeRecords({
+      repositoryRoot: root,
+      base: input.head,
+      target: input.target,
+      changed,
+    }),
+    returned: discarded,
+  });
   const directory = await mkdtemp(join(tmpdir(), "lervo-integration-index-"));
   try {
     const env = { GIT_INDEX_FILE: join(directory, "index") };
@@ -69,6 +82,13 @@ export async function restoreDiscardedIntegratedDrafts(input: {
       }
       const [meta] = entry.split("\t");
       const [mode, , object] = meta!.split(" ");
+      await git(root, ["update-index", "--add", "--cacheinfo", `${mode},${object},${path}`], env);
+    }
+    for (const [path, content] of records) {
+      const file = join(directory, "record");
+      await writeFile(file, content);
+      const object = await git(root, ["hash-object", "-w", "--no-filters", "--", file]);
+      const [mode] = (await git(root, ["ls-tree", input.head, "--", path])).split(" ");
       await git(root, ["update-index", "--add", "--cacheinfo", `${mode},${object},${path}`], env);
     }
     const tree = await git(root, ["write-tree"], env);
@@ -89,5 +109,5 @@ export async function restoreDiscardedIntegratedDrafts(input: {
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-  return discarded;
+  return [...discarded, ...records.keys()];
 }

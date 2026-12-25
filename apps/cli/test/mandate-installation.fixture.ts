@@ -26,7 +26,6 @@ export async function startWorkstream(root: string, title = "Mandate installatio
     objective: "Install exact reviewed local operating authority.",
     nextActions: ["Review the mandate."],
     blockers: [],
-    notes: [],
     references: [],
     updatedAt: new Date().toISOString(),
   });

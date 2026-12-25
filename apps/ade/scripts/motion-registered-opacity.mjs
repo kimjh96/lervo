@@ -57,3 +57,26 @@ export function mainThreadOpacityViolations(css, file, parts) {
         );
   return violations;
 }
+
+/** A rule with nothing nested in it, as `readSheet` writes each: its selectors and its declarations. */
+const RULE = /([^{}]+)\{([^{}]*)\}/gu;
+
+/**
+ * Each rule that runs an animation in a stylesheet whose opacity reads a registered number, and that
+ * does not make its mark a layer of its own. WebKit repaints such an opacity every frame into the
+ * layer the mark stands on: a sidebar's ring drew the window's 4 MB tiles again on every frame
+ * (ADE motion, "Performance"; pli_6e4f7888).
+ */
+export function unlayeredBreathViolations(css, file) {
+  if (!MAIN_THREAD_OPACITY.has(file)) return [];
+  const violations = [];
+  for (const [, selector, body] of readSheet(css).source.matchAll(RULE))
+    if (
+      /(?:^|[;\s])animation-play-state\s*:\s*running/iu.test(body) &&
+      !/(?:^|[;\s])will-change\s*:\s*opacity/iu.test(body)
+    )
+      violations.push(
+        `${file}: ${selector.trim()} breathes by a registered number without a layer of its own, so every frame repaints what it stands on; add will-change: opacity`,
+      );
+  return violations;
+}

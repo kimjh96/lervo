@@ -110,7 +110,11 @@ export async function claimConversationChunk(
       (item) => item.agentId === input.agentId,
     );
     if (agent === undefined || agent.status !== "active")
-      fail("agent_state_conflict", "Only an active agent can widen its conversation lease.");
+      fail(
+        // Only resuming lifts a suspension; a retired or missing agent is a stale lifecycle.
+        agent?.status === "suspended" ? "agent_suspended" : "agent_state_conflict",
+        "Only an active agent can widen its conversation lease.",
+      );
     assertAgentRoleResolved(agent);
     const assignments = await listAssignments(input.repositoryRoot);
     const judged = {

@@ -426,6 +426,45 @@ describe("the statement's version records the held rules it kept and the ones it
     });
   });
 
+  it.each([
+    ["the rule it restates was retired", OLDER],
+    ["the rule it gives was retired", NEWER],
+  ])("refuses a restatement when, after its plan, %s (ADR-0938)", async (_case, retired) => {
+    const root = await storeWithOlderRule();
+    await withStore(root, async (storage) => {
+      if (retired === NEWER)
+        await writeOwnerKnowledgeRule(storage, {
+          statementId: "kinstruction_orca_stated",
+          ruleId: NEWER,
+          text: newerText,
+          supersedes: [],
+        });
+      await changeKnowledgeRule(storage, {
+        ruleId: retired,
+        request: {
+          kind: "state",
+          toState: "retired",
+          reason: "owner_said",
+          by: "owner",
+          evidenceRefs: [],
+        },
+      });
+      const { version } = readKnowledgeStore(storage);
+      await expect(
+        writeOwnerKnowledgeRule(storage, {
+          statementId: "kinstruction_orca_restated",
+          ruleId: NEWER,
+          text: newerText,
+          supersedes: [OLDER],
+          restates: OLDER,
+        }),
+      ).rejects.toMatchObject({ code: "knowledge_write_raced" });
+      // Nothing was written, so the next plan decides on the rules as they are.
+      expect(readKnowledgeStore(storage).version).toBe(version);
+      expect(await profileOf(storage, retired)).toMatchObject({ state: "retired" });
+    });
+  });
+
   it("does not list a rule a newer statement replaced by name as merged", async () => {
     const root = await storeWithOlderRule();
     await withStore(root, async (storage) => {

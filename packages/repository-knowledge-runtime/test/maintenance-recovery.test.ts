@@ -1,6 +1,7 @@
 import { rm, symlink } from "node:fs/promises";
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  lintRepositoryKnowledge,
   observeDocumentFreshnessFindings,
   readDocumentFreshnessAssessments,
   sha256,
@@ -223,15 +224,14 @@ it("records no cycle event for a review deferred without progress", async () => 
   expect((await listFreshnessCandidates(f.root))[0]!.state).toBe("generated");
   const events = f.eventsOf("document.freshness.cycle.completed").length;
   const calls = (await f.providerCalls()).length;
-  // ADR-0675: another repository's call spent the host's foreground share, so while a turn
-  // runs the review defers before any provider call; the stage stays open and retries.
+  // ADR-0810: another repository's call still holds the host's foreground share, so while a
+  // turn runs the review defers before any provider call; the stage stays open and retries.
   const share = await acquireKnowledgeProviderAdmission({
     repositoryRoot: `${f.root}-other`,
     provider: "claude",
     directory: f.admissionDirectory,
     liveWorkPending: async () => true,
   });
-  await share!.release();
   const busy = () =>
     runDocumentFreshnessCycle({
       context: {
@@ -252,6 +252,7 @@ it("records no cycle event for a review deferred without progress", async () => 
   // ADR-0580: a deferral that spent and settled nothing moves no event head.
   expect(f.eventsOf("document.freshness.cycle.completed")).toHaveLength(events);
   expect(await f.providerCalls()).toHaveLength(calls);
+  await share!.release();
   await f.cycle();
   expect(f.eventsOf("document.freshness.cycle.completed")).toHaveLength(events + 1);
   expect((await f.providerCalls()).slice(calls).map((call) => call.task)).toEqual([
@@ -278,6 +279,91 @@ it("preserves reader-first activation and rejects applying changed evidence", as
   expect(await freshnessDependenciesCurrent(f.root, witness!)).toBe(true);
   await f.write("src/runtime.ts", "export const alive = false;\n");
   expect(await freshnessDependenciesCurrent(f.root, witness!)).toBe(false);
+});
+
+it("keeps a witness current when a directory the document only links gains a file", async () => {
+  const f = await setup();
+  await f.write("docs/decisions/0001-first.md", "# First\n");
+  await f.write("src/runtime.ts", "export const alive = true;\n");
+  await f.write(
+    "docs/specs/runtime.md",
+    "# Runtime\n\nThe runtime of `src/runtime.ts` stays alive.\n\nSee [decisions](../decisions/).\n",
+  );
+  await f.commit("document the runtime");
+  await f.write("src/runtime.ts", "export const alive = true;\nexport const count = 2;\n");
+  await f.commit("add a counter");
+  await f.queueSuspicion("docs/specs/runtime.md", "src/runtime.ts");
+  const observed = await observeDocumentFreshnessFindings({
+    repositoryRoot: f.root,
+    now: new Date(testNow()),
+  });
+  if (observed.status !== "observed") throw new Error("Finding observation unavailable");
+  const finding = observed.findings.find((item) => item.documentPath === "docs/specs/runtime.md")!;
+  const witness = (await captureFreshnessDependencies({ root: f.root, finding, evidence: [] }))!;
+  expect(witness.directories).toEqual(["docs/decisions"]);
+
+  await f.write("docs/decisions/0002-second.md", "# Second\n");
+  expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(true);
+  await f.commit("record a second decision");
+  expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(true);
+
+  await f.remove("docs/decisions");
+  expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(false);
+  await f.commit("remove the decisions");
+  expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(false);
+});
+
+it("settles the staleness report of a document that links a directory until it is no directory", async () => {
+  const f = await setup(5);
+  const path = "docs/specs/runtime.md";
+  await f.write("assets/one.txt", "1\n");
+  await f.write("src/runtime.ts", "export const alive = true;\n");
+  await f.write(
+    path,
+    "# Runtime\n\nThe runtime of `src/runtime.ts` stays alive.\n\nSee [assets](../../assets/).\n",
+  );
+  await f.commit("document the runtime");
+  await f.write("src/runtime.ts", "export const alive = true;\nexport const count = 2;\n");
+  await f.commit("add a counter");
+  const stale = async () =>
+    (await lintRepositoryKnowledge(f.root, { documentStaleness: "evaluate" })).issues.some(
+      (issue) => issue.path === path && issue.code === "document_stale",
+    );
+  expect(await stale()).toBe(true);
+  await f.queueSuspicion(path, "src/runtime.ts");
+  await f.plan({ [path]: { operation: "no_change_needed" } });
+  await f.cycle();
+  await f.cycle();
+  const [record] = await readDocumentFreshnessAssessments(f.root);
+  expect(record?.assessment.dependency.directories).toEqual(["assets"]);
+  expect(await stale()).toBe(false);
+
+  await f.write("assets/two.txt", "2\n");
+  await f.commit("add an asset");
+  expect(await stale()).toBe(false);
+
+  await f.remove("assets");
+  await f.write("assets", "a file now\n");
+  await f.commit("replace the directory with a file");
+  expect(await stale()).toBe(true);
+  expect(await freshnessDependenciesCurrent(f.root, record!.assessment.dependency)).toBe(false);
+});
+
+it("keeps the content of a directory that is itself a changed path in the witness", async () => {
+  const f = await setup();
+  const observed = await history(f, true);
+  const finding = {
+    ...observed,
+    connectedPathChanges: observed.connectedPathChanges.map((change) => ({
+      ...change,
+      path: "src",
+    })),
+  };
+  const witness = (await captureFreshnessDependencies({ root: f.root, finding, evidence: [] }))!;
+  expect(witness.directories).toBeUndefined();
+  await f.write("src/other.ts", "export {};\n");
+  await f.commit("add another source");
+  expect(await freshnessDependenciesCurrent(f.root, witness)).toBe(false);
 });
 
 it("supersedes a legacy owner-authority candidate for regeneration and keeps an applied one", async () => {
@@ -528,8 +614,12 @@ it("finds the document a commit's path change makes suspect at the next cycle (A
   const health = {
     resident: { status: "checked", suspicionSetIds: [expect.stringMatching(/^kfsus_/u)] },
     droppedSetCount: 0,
+    droppedOpenSuspicionCount: 0,
     uncheckedCount: 0,
+    lastUncheckedAt: null,
+    residentUncheckedCount: 0,
     droppedUncheckedCount: 0,
+    droppedResidentUncheckedCount: 0,
   };
   expect((await readFreshnessCycleState(f.root)).suspicionQueue).toEqual(health);
   expect(

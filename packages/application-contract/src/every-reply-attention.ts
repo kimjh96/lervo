@@ -26,8 +26,9 @@ export interface ConversationLanguageMismatchAttentionItemV1 extends OperatingAt
 }
 
 /**
- * ADR-0728: the rules that end each prompt and tool answer are longer than the threshold. Nothing
- * is cut; the item only says so, and clears once they are at or under it.
+ * ADR-0728: the rules that end each prompt answer in full are longer than the threshold; a tool
+ * answer carries their titles (ADR-0822). Nothing is cut; the item only says so, and clears once
+ * they are at or under it.
  */
 export interface EveryReplyRulesLargeAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "every_reply_rules_large";

@@ -11,13 +11,15 @@ import { createRoot } from "react-dom/client";
 import { createIntl, RawIntlProvider } from "react-intl";
 
 import "../../src/app/global.css";
+import { startMotionsOnTheirFrame } from "@lervo/ui";
 import "@lervo/ui/motion.css";
 import { DeltaBuffer } from "../../src/features/conversation/model/deltas";
 import { useConversationStore } from "../../src/features/conversation/model/store";
-import { applyAppended, applyDelta } from "../../src/features/conversation/model/window";
+import { applyAppended, applyDelta, settled } from "../../src/features/conversation/model/window";
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor } from "../../src/i18n/catalog";
+import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import { type Piece, pieces, reply } from "./reply";
 
 const FRAME_MS = 1000 / 60;
@@ -89,8 +91,8 @@ function show(texts: readonly string[]): string[] {
 function complete(): void {
   deltas.release();
   const window = useConversationStore.getState().window;
-  const done = window.items
-    .filter((item) => item.state === "streaming")
+  const done = settled(window)
+    .items.filter((item) => item.state === "streaming")
     .map((item) => ({ ...item, state: "complete" as const }));
   useConversationStore.setState({ window: applyAppended(window, done), grownAt: {} });
 }
@@ -303,19 +305,26 @@ const intl = createIntl({
 });
 const conversation = {};
 const nothing = () => undefined;
+const ADAPTERS = {
+  viewMoves: { record: nothing },
+} satisfies Partial<Adapters> as unknown as Adapters;
 
+startMotionsOnTheirFrame(document);
 createRoot(container).render(
   <RawIntlProvider value={intl}>
-    <ToolLinesProvider conversation={conversation}>
-      <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-        <Conversation
-          onLoadEarlier={nothing}
-          onLoadLater={nothing}
-          onJumpToLatest={nothing}
-          turnOpen
-          dock={() => null}
-        />
-      </div>
-    </ToolLinesProvider>
+    <AdaptersProvider adapters={ADAPTERS}>
+      <ToolLinesProvider conversation={conversation}>
+        <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+          <Conversation
+            onLoadEarlier={nothing}
+            onRetryEarlier={nothing}
+            onLoadLater={nothing}
+            onLiveEnd={nothing}
+            onJumpToLatest={() => Promise.resolve(true)}
+            dock={() => null}
+          />
+        </div>
+      </ToolLinesProvider>
+    </AdaptersProvider>
   </RawIntlProvider>,
 );

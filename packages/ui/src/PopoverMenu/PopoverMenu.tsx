@@ -11,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { useFocusReturn } from "../focus";
+import { glassStyles } from "../glass";
 import { CheckIcon } from "../icons";
 import { overlayStyles, useOverlayClosing } from "../Overlay";
 import {
@@ -153,7 +154,8 @@ export function PopoverMenu(props: {
       aria-label={props.label}
       aria-activedescendant={active >= 0 ? itemId(active) : undefined}
       tabIndex={-1}
-      className={`${styles.menu} ${overlayStyles.glass}`}
+      className={`${glassStyles.menu} ${styles.menu} ${overlayStyles.glass}`}
+      data-glass="menu"
       data-closing={closing ? "" : undefined}
       data-wide={props.wide === true ? "" : undefined}
       style={{ width: anchor.width }}

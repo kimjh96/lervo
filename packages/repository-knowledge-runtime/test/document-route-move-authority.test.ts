@@ -59,6 +59,7 @@ vi.mock("@lervo/repository-knowledge", async (importOriginal) => ({
         action: "update",
         ownership: "user",
         expectedCurrentHash: HASH,
+        desiredHash: HASH,
       })),
     ],
   }),

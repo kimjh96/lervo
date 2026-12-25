@@ -2,11 +2,8 @@
 // conversation"). The worktree and the lead's launch are prepared here, and the lead is given the
 // work as a record (ADR-0700); its call opens the session when the agent's turn ends.
 import { CommandFailure } from "./command-error-output.js";
-import {
-  conversationsStartedBy,
-  hostedLaunchRecordsPath,
-  latestHostedLaunchOfAgent,
-} from "./hosted-launch-records.js";
+import { hostedLaunchRecordsPath, latestHostedLaunchOfAgent } from "./hosted-launch-records.js";
+import { conversationsStartedBy } from "./hosted-launch-conversations.js";
 import { AGENT_STARTS_PER_HOUR, pendingStartsPath, recordPendingStart } from "./room-starts.js";
 import {
   startWorkspaceFromInstruction,

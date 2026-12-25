@@ -5,7 +5,9 @@ import { applyInitPlan, createInitPlan, type InitOperation, type InitPlan } from
 
 import type { CliIo } from "./types.js";
 import { bootstrapOnboarding } from "./init-onboarding.js";
+import { knowledgeContinuityText } from "./knowledge-continuity-onboarding-text.js";
 import { onboardKnowledgeContinuity } from "./knowledge-continuity-onboarding.js";
+import { KNOWLEDGE_POLICY_PATH, onboardKnowledgeStore } from "./knowledge-store-onboarding.js";
 
 export const initUsage =
   "  lervo init [--dry-run] [--minimal|--onboard] [--root <path>] [--name <name>] [--json]";
@@ -103,12 +105,18 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
     if (values.dryRun) return 0;
 
     const result = await applyInitPlan(plan);
-    const onboarding =
-      values.minimal || (process.env.NODE_ENV === "test" && !values.onboard)
-        ? null
-        : await bootstrapOnboarding(root);
-    // ADR-0469 default onboarding: on a host with a continuity policy, join the host registry and
-    // derive owner-host configuration and delegation now; otherwise nothing changes.
+    const onboards = !(values.minimal || (process.env.NODE_ENV === "test" && !values.onboard));
+    // Before the knowledge stages, which write where the project's knowledge lives.
+    const knowledgeStore = onboards
+      ? await onboardKnowledgeStore(root, {
+          policyCreated: plan.operations.some(
+            (operation) =>
+              operation.path === KNOWLEDGE_POLICY_PATH && operation.action === "create",
+          ),
+        })
+      : null;
+    const onboarding = onboards ? await bootstrapOnboarding(root) : null;
+    // ADR-0469, ADR-0939 default onboarding: join the host registry and start background upkeep.
     const knowledgeContinuity =
       onboarding === null || onboarding.status === "blocked"
         ? null
@@ -116,7 +124,14 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
     if (values.json) {
       io.stdout(
         `${JSON.stringify(
-          { schemaVersion: 1, initialization: plan, result, onboarding, knowledgeContinuity },
+          {
+            schemaVersion: 1,
+            initialization: plan,
+            result,
+            knowledgeStore,
+            onboarding,
+            knowledgeContinuity,
+          },
           null,
           2,
         )}\n`,
@@ -128,14 +143,17 @@ export async function runInitCommand(args: string[], io: CliIo): Promise<number>
           ? `Initialized the Lervo project. projectId: ${result.projectManifest.projectId}\n`
           : `The project is already initialized. projectId: ${result.projectManifest.projectId}\n`,
       );
+      if (knowledgeStore !== null)
+        io.stdout(
+          knowledgeStore.status === "store"
+            ? `knowledge: in this host's Lervo store (${knowledgeStore.code})\n`
+            : `knowledge: not in this host's Lervo store yet (${knowledgeStore.code}), so no owner rule is kept here; lervo upgrade --apply tries again\n`,
+        );
       if (onboarding !== null) {
         io.stdout(
           `Onboarding: ${onboarding.status}\ncompleted: ${onboarding.completedStages.join(", ")}\n${onboarding.pendingStage === null ? "" : `pending: ${onboarding.pendingStage}${onboarding.debtReason === undefined ? "" : ` (Lervo debt: ${onboarding.debtReason}; lervo upgrade --apply retries it, no owner action)`}\n`}`,
         );
-        if (knowledgeContinuity !== null)
-          io.stdout(
-            `knowledge continuity: delegation ${knowledgeContinuity.delegation} · owner-host ${knowledgeContinuity.ownerHost}\n`,
-          );
+        if (knowledgeContinuity !== null) io.stdout(knowledgeContinuityText(knowledgeContinuity));
       }
     }
     return 0;

@@ -33,7 +33,7 @@ Preflight never overwrites target bytes it did not review.
 
 When `HEAD` is an ancestor of the integration ref, synchronization looks at each path that only the ref changed. If the ref bytes are an integrated draft, root apply wrote them into the working tree. If the working tree no longer holds those bytes, the working branch discarded or rewrote them.
 
-The working branch is authoritative. Synchronization writes one Lervo commit on top of the ref that sets those paths back to `HEAD`'s committed version, or removes them when `HEAD` has none. Drafts still waiting in the working tree for their commit stay. Bytes that are not exact integrated drafts, such as an owner commit, are never touched. The update is compare-and-swap on the ref's observed value.
+The working branch is authoritative. Synchronization writes one Lervo commit on top of the ref that sets those paths back to `HEAD`'s committed version, or removes them when `HEAD` has none. Drafts still waiting in the working tree for their commit stay. Bytes that are not exact integrated drafts, such as an owner commit, are never touched. The one exception is an instruction bridge record that an integration rebound: it follows its entrypoint ([ADR-0912](../repository/entrypoints/0912-rebind-the-instruction-bridge-in-the-change-that-rewrites-its-entrypoint.md)). The update is compare-and-swap on the ref's observed value.
 
 ### Make pending normalization attention, not a duty
 

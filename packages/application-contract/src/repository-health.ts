@@ -53,6 +53,11 @@ export interface RepositoryHealthProjectionV1 {
       since: string | null;
       owner: string;
       recovery: string;
+      /**
+       * ADR-0921: the end of what the failed verification command printed on each stream. Empty when
+       * it printed nothing; null when it could not be read. Absent when no such command stopped it.
+       */
+      failureOutput?: { stderr: string | null; stdout: string | null };
       residentState: string | null;
     }>;
     longestStop: RepositoryHealthMeasureV1<{
@@ -62,7 +67,13 @@ export interface RepositoryHealthProjectionV1 {
       unreportedMilliseconds: number | null;
     }>;
     freshness: RepositoryHealthMeasureV1<{
+      /** ADR-0887: living documents the freshness stage holds as findings; equals `cycleStale`. */
       stale: number | null;
+      /**
+       * Additive (ADR-0887): documents, records included, whose last verification no longer covers
+       * HEAD or whose review interval elapsed. It counts verification due, never stale documents.
+       */
+      verificationDue?: number | null;
       evaluated: number | null;
       unevaluated: number | null;
       unknown: number | null;
@@ -92,12 +103,21 @@ export interface RepositoryHealthProjectionV1 {
       /**
        * Additive (ADR-0716): the suspicion queue behind the last cycle, null when the cycle did
        * not observe it. `stalledMilliseconds` is how long the stage has not run while findings
-       * remain, once that passes six hours, else null.
+       * remain, once that passes six hours, else null. `lastUncheckedAt` is when the newest
+       * unchecked change was missed, null when none is kept and absent from an older cycle.
+       * `residentUnchecked` is how many unchecked changes are ranges of the resident, the last
+       * check there is; absent from an older cycle. `droppedResident` is how many ranges of the
+       * resident were dropped for capacity, null when changes were dropped and it is unknown
+       * whose; absent when none was. `unchecked` and `residentUnchecked` are null when the store
+       * that keeps those changes could not be read, and `dropped` when the suspicion sets could not.
        */
       suspicionQueue?: {
         findings: number;
-        unchecked: number;
-        dropped: number;
+        unchecked: number | null;
+        lastUncheckedAt?: string | null;
+        residentUnchecked?: number | null;
+        droppedResident?: number | null;
+        dropped: number | null;
         resident: string | null;
         stalledMilliseconds: number | null;
       } | null;
@@ -137,9 +157,33 @@ export interface RepositoryHealthProjectionV1 {
       turnCount?: number;
       selectedTurnCount?: number;
       pathMentionCount?: number;
-      /** ADR-0552 seven-day turns whose changes canon governs, and those that missed it. */
+      /** Turns whose last message was unavailable, so `pathMentionCount` leaves them out. */
+      pathMentionUnknownTurnCount?: number;
+      /**
+       * ADR-0852 section 5 seven-day turns that changed a path canon names, those that ran no
+       * query, and those whose query runs are unknown.
+       */
+      namedTurnCount?: number;
+      noQueryTurnCount?: number;
+      queryUnknownTurnCount?: number;
+      /**
+       * Turns whose changes the canon they selected governs and whose reads were observed, those
+       * that missed it, and those whose reads are unknown.
+       */
       governedTurnCount?: number;
       missedTurnCount?: number;
+      missedUnknownTurnCount?: number;
+      /**
+       * ADR-0862 code paths the seven-day turns changed, summed per turn, and those a canonical
+       * document names; absent when no recorded turn counted them, never zero.
+       */
+      codePathCount?: number;
+      namedPathCount?: number;
+      /**
+       * Seven-day turns with a checkout whose changes could not be told, so no count above holds
+       * them; absent when there is none.
+       */
+      untoldTurnCount?: number;
       /** ADR-0550 last replay over past changes, or null when none is recorded. */
       replay?: {
         observedAt: string;

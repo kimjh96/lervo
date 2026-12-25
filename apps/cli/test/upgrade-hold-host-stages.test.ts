@@ -18,6 +18,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { defaultRepositoryHoldPath } from "@lervo/repository-registry";
 
 import { nodeRuntimesDirectory, pointCurrentNodeRuntime } from "../src/node-runtime-pointer.js";
+import * as workLedgerStage from "../src/upgrade-work-ledger-stage.js";
 import { withIsolatedUpgradeHost } from "./upgrade-host-isolation.js";
 
 // The two service stages reach the host's service manager; their ports are observed here instead.
@@ -253,8 +254,11 @@ describe("host stages under a repository hold (ADR-0561)", () => {
         `lervo-node-launcher-${runtimeName(2).slice(0, 12)}`,
         "node-runtime.js",
       ]);
+      const foldStep = vi.spyOn(workLedgerStage, "applyWorkLedgerFoldStep");
       const applied: string[] = [];
       await runCli(["upgrade", "--apply"], io(root, applied, errors), overrides);
+      // A held repository keeps no work ledger fold either (pli_fd699609).
+      expect(foldStep).not.toHaveBeenCalled();
       const receipt = applied.join("");
 
       // Every host stage applied, and the receipt names them apart from the repository stages.

@@ -17,6 +17,7 @@ import {
   arrivals,
   type NotificationKind,
   notificationFor,
+  runsInBackground,
   sessionsOf,
   visibleStatus,
 } from "./decisions";
@@ -150,9 +151,7 @@ function status(
     backgrounds: keyedAfter(
       store.backgrounds,
       message.sessionId,
-      message.background !== undefined && message.background.tasks.length > 0
-        ? message.background
-        : undefined,
+      runsInBackground(message.background) ? message.background : undefined,
     ),
   });
   // A session the list does not know, such as an agent's that joined a conversation or one in a

@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@babel/parser": "7.29.8",
+    "@lervo/bounded-process": "workspace:*",
     "@lervo/context": "workspace:*",
     "@lervo/core": "workspace:*",
     "@lervo/documents": "workspace:*",
@@ -27,6 +28,7 @@
     "@lervo/filesystem-durability": "workspace:*",
     "@lervo/project": "workspace:*",
     "@lervo/project-storage": "workspace:*",
+    "@lervo/runtime-security": "workspace:*",
     "@lervo/schemas": "workspace:*",
     "@lervo/skills": "workspace:*",
     "@lervo/sqlite-connection": "workspace:*",

@@ -3,14 +3,14 @@ import { useEffect, useMemo, useRef } from "react";
 
 import type { ApplicationCommands, SessionHost } from "../../../ports";
 import { useAgentStore } from "../../agents";
-import { useHostKnows } from "../../connection";
+import { useAskHostKnows, useHostKnows } from "../../connection";
 import { useWorkspaceStore } from "../../workspaces";
 import { mentionablesOf } from "../model/mentionables";
 import { RoomMembers } from "../model/room-members";
 import { roomPause } from "../model/room-pause";
 import { routeTurn } from "../model/room-routing";
-import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
+import { useMemberRows } from "./window-rows";
 
 /**
  * A conversation's room: it follows each joined agent's session, refreshes the list when an agent
@@ -32,7 +32,7 @@ export function useRoom(input: {
     store.workspaces.find((candidate) => candidate.workspaceId === workspaceId),
   );
   const leadAgentId = workspace?.agentId ?? null;
-  const lanes = useRoomStore((store) => store.members);
+  const lanes = useMemberRows();
   const agents = useAgentStore((store) => store.agents);
 
   const participants = workspace?.participants;
@@ -49,15 +49,16 @@ export function useRoom(input: {
     .join(",");
   const room = useRef<RoomMembers | null>(null);
   const follows = useHostKnows("follows");
+  const pagesNameSequence = useAskHostKnows("pageSequence");
   useEffect(() => {
     if (workspaceId === null || sessionId === null || !coreRooms) return;
-    const created = new RoomMembers(host, leadAgentId, follows);
+    const created = new RoomMembers(host, leadAgentId, follows, pagesNameSequence);
     room.current = created;
     return () => {
       created.close();
       if (room.current === created) room.current = null;
     };
-  }, [host, workspaceId, sessionId, coreRooms, leadAgentId, follows]);
+  }, [host, workspaceId, sessionId, coreRooms, leadAgentId, follows, pagesNameSequence]);
   useEffect(() => {
     for (const pair of memberKey === "" ? [] : memberKey.split(",")) {
       const [agentId = "", memberSession = ""] = pair.split("=");
@@ -69,10 +70,7 @@ export function useRoom(input: {
   // "Bounds").
   const leadItems = useConversationStore((store) => store.window.items);
   const pause = useMemo(
-    () =>
-      coreRooms
-        ? roomPause([leadItems, ...Object.values(lanes).map((lane) => lane.window.items)])
-        : null,
+    () => (coreRooms ? roomPause([leadItems, ...lanes.map((lane) => lane.window.items)]) : null),
     [coreRooms, leadItems, lanes],
   );
 

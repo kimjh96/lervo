@@ -3,12 +3,14 @@
 // turns. Text calls nobody. What must outlive the process is in the ledger; this keeps in memory
 // only what a turn is for, what it was shown, and the words of the turns that made changes.
 import {
+  ownerMessageUnread,
   ownerMessageUnsure,
   ownerStopped,
   ownerTookBack,
   ownerWrote,
   shownResults,
   type WorkAgent,
+  type WorkLedger,
   workOf,
   type WorkTurnEnding,
 } from "@lervo/repository-knowledge";
@@ -17,22 +19,21 @@ import type { TurnReport, WatchedSessions } from "./core-link-turn-push.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { addressedBy, callWords, type TurnMessages } from "./room-turn.js";
 import { ownerLine } from "./work-call-text.js";
-import { callMissed, CutOffTurns } from "./work-room-cut-off.js";
+import { CutOffTurns } from "./work-room-cut-off.js";
 import { saveTurnEnd, type TurnEndPart } from "./work-room-turn-end.js";
-import { judgeHeldEndsBehindCalls } from "./work-room-held-calls.js";
 import { HeldEnds } from "./work-room-held-ends.js";
 import { endWatchedWaits } from "./work-room-waits.js";
 import { TurnWords } from "./work-room-words.js";
 import { persistWorkWords } from "./work-words-store.js";
-import { lastWorked, nextRecordTime, readable, recordedSenders } from "./work-room-records.js";
-import {
-  callOf,
-  WorkDeliveries,
-  type DeliverySender,
-  type WorkRoomPorts,
-} from "./work-room-deliveries.js";
+import { type PartedLook, RoomLook } from "./work-room-look.js";
+import { lastWorked, recordedSenders } from "./work-room-records.js";
+import { reportCalls, type ReportsKnown } from "./work-room-reports.js";
+import { callOf, WorkDeliveries, type DeliverySender } from "./work-room-deliveries.js";
+import { timeTurnEnd } from "./work-turn-end-cost.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 
-export { deliveryIdOf, type WorkRoomPorts } from "./work-room-deliveries.js";
+export { deliveryIdOf } from "./work-room-deliveries.js";
+export type { WorkRoomPorts } from "./work-room-port-contract.js";
 export type { DeliverySender } from "./work-room-deliveries.js";
 
 /**
@@ -59,6 +60,9 @@ interface Turn {
   readonly shown: readonly { readonly itemId: string; readonly revision: number }[];
   readonly startedMs: number;
 }
+
+/** Whether the agent read the owner's message: unknown, or never, as its transcript showed. */
+export type MessageRead = "unknown" | "unread";
 
 const partyOf = (context: RoomContext): WorkAgent => ({
   kind: "agent",
@@ -116,6 +120,7 @@ export class WorkRoom {
   ): Promise<void> {
     const root = context.repositoryRoot;
     if (root === undefined) return;
+    if (left === undefined) this.cutOffs.began(sessionId);
     const agent = partyOf(context);
     const running = busy ? await this.turnOf(root, context, sessionId) : null;
     const move = await this.ports.move(
@@ -141,14 +146,17 @@ export class WorkRoom {
   }
 
   /** No agent is known to have got the owner's message: its record is not called by itself. */
-  messageNotGiven(context: RoomContext, messageId: string): Promise<void> {
+  messageNotGiven(context: RoomContext, messageId: string, read: MessageRead): Promise<void> {
+    const mark = (ledger: WorkLedger) =>
+      read === "unread"
+        ? ownerMessageUnread(ledger, messageId, partyOf(context))
+        : ownerMessageUnsure(ledger, messageId);
     return this.inOrder(async () => {
       const root = context.repositoryRoot;
       if (root === undefined) return;
       // Nothing to mark writes nothing, also while the records cannot be written.
-      const marks = ownerMessageUnsure(await this.ports.ledger(root), messageId);
-      if (marks.ok && marks.events.length > 0)
-        await this.ports.move(root, (ledger) => ownerMessageUnsure(ledger, messageId));
+      const marks = mark(await this.ports.ledger(root));
+      if (marks.ok && marks.events.length > 0) await this.ports.move(root, mark);
     });
   }
 
@@ -175,6 +183,7 @@ export class WorkRoom {
     const call = callOf(deliveryId);
     const root = context.repositoryRoot;
     if (call === null || root === undefined) return;
+    this.cutOffs.began(sessionId);
     await this.deliveries.recorded(root, call, await this.ports.sessionDigest(sessionId));
     await this.start(root, sessionId, call.itemId);
   }
@@ -211,8 +220,8 @@ export class WorkRoom {
     return call === undefined ? null : { itemId: call.itemId, shown: [], startedMs: 0 };
   }
 
-  /** A turn ended: what it was for is judged, and the calls that may go out now are answered. */
-  ended(context: RoomContext, sessionId: string, ended: EndedWorkTurn): Promise<RoomDelivery[]> {
+  /** A turn ended: what it was for is judged. A look then finds the calls that may go out. */
+  ended(context: RoomContext, sessionId: string, ended: EndedWorkTurn): Promise<void> {
     return this.inOrder(() => this.endedNow(context, sessionId, ended));
   }
 
@@ -220,7 +229,7 @@ export class WorkRoom {
     context: RoomContext,
     sessionId: string,
     ended: EndedWorkTurn,
-  ): Promise<RoomDelivery[]> {
+  ): Promise<void> {
     // The owner's stop holds at once; a turn whose command still runs goes on by itself. Its words
     // go out with what it called now, so its names are judged now, on the records as its end would
     // leave them: the end may be judged after a later turn began, or be replaced by that turn's end
@@ -230,31 +239,14 @@ export class WorkRoom {
       this.held.hold(sessionId, ended, this.ports.now(), context);
       await this.held.saving(sessionId, () => this.save(context, sessionId, ended, "names"));
     } else await this.judge(context, sessionId, ended, "whole");
-    return this.dueNow();
-  }
-
-  /** The end is saved by now: calls that cannot be read go out with the next change. */
-  private dueNow(): Promise<RoomDelivery[]> {
-    return this.dueAfterCutOffs().catch(() => []);
-  }
-
-  /** Turns cut off before are settled first; a repository still owed gives out nothing yet. */
-  private async dueAfterCutOffs(): Promise<RoomDelivery[]> {
-    const judge = (context: RoomContext, id: string, ended: EndedWorkTurn) =>
-      this.judge(context, id, ended, "held");
-    await judgeHeldEndsBehindCalls(this.ports, this.held, judge);
-    return this.deliveries.due(await this.cutOffs.settle());
   }
 
   /** Nothing the session's last turn started runs any more, and no new turn began. */
-  backgroundEnded(context: RoomContext, sessionId: string): Promise<RoomDelivery[]> {
+  backgroundEnded(context: RoomContext, sessionId: string): Promise<void> {
     return this.inOrder(() => this.backgroundEndedNow(context, sessionId));
   }
 
-  private async backgroundEndedNow(
-    context: RoomContext,
-    sessionId: string,
-  ): Promise<RoomDelivery[]> {
+  private async backgroundEndedNow(context: RoomContext, sessionId: string): Promise<void> {
     const ended = this.held.get(sessionId);
     const root = context.repositoryRoot;
     const running = this.ports.runs(sessionId);
@@ -264,7 +256,6 @@ export class WorkRoom {
     // now, whose own end is judged (Bora, #1057).
     const current = running ? (this.turns.get(sessionId)?.itemId ?? null) : null;
     if (root !== undefined) await endWatchedWaits(this.ports, root, partyOf(context), current);
-    return running ? [] : this.dueNow();
   }
 
   /** Saves the part of a turn's end that is due ({@link TurnEndPart}). */
@@ -281,8 +272,15 @@ export class WorkRoom {
     const at = { root, sessionId, agent: partyOf(context), team: context.team, turn, ...provider };
     const input = this.held.inputOf(sessionId, part);
     const words = callWords(ended, addressedBy(context.team, at.agent.agentId));
-    const { said, waited } = await this.words.saved(this.ports, at, words, part, () =>
-      saveTurnEnd(this.ports, at, ended, part, input),
+    const { ports } = this;
+    const { said, waited } = await timeTurnEnd(
+      part,
+      () => ports.now(),
+      ports.turnEndTimed?.bind(ports),
+      (steps) =>
+        this.words.saved(ports, at, words, part, steps, () =>
+          saveTurnEnd(ports, at, ended, part, input, steps),
+        ),
     );
     if (part === "names") this.held.namesSaved(sessionId, said, waited);
   }
@@ -318,44 +316,33 @@ export class WorkRoom {
   async waitingForOwner(context: RoomContext): Promise<string[]> {
     if (context.repositoryRoot === undefined) return [];
     const ledger = await this.ports.ledger(context.repositoryRoot);
-    return workOf(ledger, partyOf(context)).waitingForOwner.map(ownerLine);
+    return workOf(ledger, partyOf(context)).waitingForOwner.map((record) =>
+      ownerLine(record, ledger.causes.get(record.itemId)),
+    );
   }
 
-  /** The app came back and says which sessions run ({@link CutOffTurns}). */
-  cutOff(sessions: WatchedSessions): Promise<RoomDelivery[]> {
+  /**
+   * The app came back and says which sessions run ({@link CutOffTurns}). The next look settles each
+   * repository's turns cut off before, ahead of its calls.
+   */
+  cutOff(sessions: WatchedSessions): Promise<void> {
+    return this.inOrder(async () => this.cutOffs.owe(sessions));
+  }
+
+  /**
+   * How the session host says calls went, in the order they came ({@link reportCalls}); a report of
+   * no call the records have is not known.
+   */
+  reported(reports: readonly TurnReport[]): Promise<ReportsKnown> {
     return this.inOrder(async () => {
-      this.cutOffs.owe(sessions);
-      return this.dueAfterCutOffs();
-    });
-  }
-
-  /** How the session host says a call went; false when the core has no such call. */
-  reported(report: TurnReport): Promise<boolean> {
-    return this.inOrder(() => this.reportedNow(report));
-  }
-
-  private async reportedNow(report: TurnReport): Promise<boolean> {
-    const call = callOf(report.deliveryId);
-    if (call === null) return false;
-    const { sessionId } = report;
-    if (sessionId !== null && report.outcome !== "written" && !this.ports.runs(sessionId))
-      this.turns.delete(sessionId);
-    for await (const [root, { records }] of readable(this.ports)) {
-      const record = records.get(call.itemId);
-      if (record === undefined || call.revision > record.revision) continue;
-      if (report.outcome === "written") {
-        await this.deliveries.recorded(
-          root,
-          call,
-          await this.ports.sessionDigest(report.sessionId!),
-        );
-        return true;
+      for (const { deliveryId, outcome, sessionId } of reports) {
+        const missed = callOf(deliveryId) !== null && outcome !== "written";
+        if (missed && sessionId !== null && !this.ports.runs(sessionId))
+          this.turns.delete(sessionId);
       }
-      const code = report.outcome === "unknown" ? "unknown" : report.code!;
-      await callMissed(this.ports, root, call, code, record.with);
-      return true;
-    }
-    return false;
+      const began = (sessionId: string) => this.cutOffs.began(sessionId);
+      return reportCalls(this.ports, this.deliveries, began, reports);
+    });
   }
 
   /** The sender of a turn this process made, as its envelope names it; null for Lervo's own. */
@@ -381,13 +368,33 @@ export class WorkRoom {
     });
   }
 
-  /** The next time records move by themselves ({@link nextRecordTime}). */
-  nextReset(): Promise<string | null> {
-    return this.inOrder(() => nextRecordTime(this.ports));
+  /** A look at every repository's records, each of its parts handled in order ({@link RoomLook}). */
+  look(): PartedLook {
+    const look = this.newLook();
+    return { next: () => this.inOrder(() => look.next()) };
   }
 
-  /** Every call that may go out now, one for each agent's conversation. */
+  /** Every call that may go out now, one for each agent's conversation: a whole look at once. */
   due(): Promise<RoomDelivery[]> {
-    return this.inOrder(() => this.dueAfterCutOffs());
+    return this.inOrder(async () => {
+      const look = this.newLook();
+      const due: RoomDelivery[] = [];
+      for (;;) {
+        const { calls, over } = await look.next();
+        due.push(...calls);
+        if (over !== null) return due;
+      }
+    });
+  }
+
+  private newLook(): RoomLook {
+    const { ports, deliveries, cutOffs, held } = this;
+    return new RoomLook({
+      ports,
+      deliveries,
+      cutOffs,
+      held,
+      judge: (context, id, ended) => this.judge(context, id, ended, "held"),
+    });
   }
 }

@@ -36,7 +36,7 @@ it("never lets a protected skill hold the stages after normalization generation"
       delegationHash: `sha256:${"c".repeat(64)}`,
       sources: [{ path: skill, contentHash: `sha256:${"d".repeat(64)}`, kind: "text" }],
     },
-    stageData: {},
+    stageData: { canonicalOffset: 1 },
   } as unknown as KnowledgeConvergenceInput;
   const result = await generateNormalizationBatch(
     {

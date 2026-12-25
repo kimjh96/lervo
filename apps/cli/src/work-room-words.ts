@@ -12,8 +12,10 @@ import {
   type WorkRecord,
 } from "@lervo/repository-knowledge";
 
-import type { WorkRoomPorts } from "./work-room-deliveries.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import type { TurnEndPart } from "./work-room-turn-end.js";
+import type { StepTimes } from "./work-step-times.js";
+import type { TurnEndStep } from "./work-turn-end-cost.js";
 
 /** Calls wait for few busy agents at once; the oldest of more fall back to the transcript. */
 export const MAXIMUM_KEPT_RECORDS = 256;
@@ -52,6 +54,7 @@ export class TurnWords {
     { root, agent }: { readonly root: string; readonly agent: WorkAgent },
     text: string | null,
     part: TurnEndPart,
+    steps: StepTimes<TurnEndStep>,
     save: () => Promise<T>,
   ): Promise<T> {
     const reached =
@@ -64,7 +67,11 @@ export class TurnWords {
       const ledger = await ports.ledger(root);
       this.keep(ledger, agent, itemIds, text);
       // Never a turn end's failure: a miss leaves the calls their words in memory.
-      await this.persist?.({ ledger, agent, itemIds, text }).catch(() => undefined);
+      const { persist } = this;
+      if (persist !== null)
+        await steps
+          .time("words", () => persist({ ledger, agent, itemIds, text }))
+          .catch(() => undefined);
     }
     return saved;
   }

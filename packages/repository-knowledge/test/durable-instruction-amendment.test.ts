@@ -164,4 +164,28 @@ describe("an owner's amendment of one clause (ADR-0707)", () => {
     });
     expect(plain).not.toHaveProperty("amends");
   });
+
+  it("shows the check a corrected rule and its changed clauses, apart from replaced rules (ADR-0938)", () => {
+    const request = durableInstructionCrossCheckRequest({
+      ownerText: OWNER_AMENDMENT_WORDS,
+      precedingAgentTurn: null,
+      replaces: [],
+      corrects: replaced[0]!,
+      instruction: {
+        ...proposed(AMENDED_STATEMENT),
+        authority: "explicit_user",
+        scope: { kind: "repository", paths: [] },
+        replaces: [PATH],
+      } as unknown as GroundedDurableInstruction,
+    });
+    expect(request).toMatchObject({
+      replaces: [],
+      corrects: replaced[0],
+      amends: {
+        changedClauses: [
+          { part: "statement", before: [SHADOW_CLAUSE_BEFORE], after: [SHADOW_CLAUSE_AFTER] },
+        ],
+      },
+    });
+  });
 });

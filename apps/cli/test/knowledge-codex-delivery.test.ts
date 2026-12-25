@@ -5,7 +5,7 @@ import { codexKnowledge } from "@lervo/adapter-codex/knowledge";
 import { KNOWLEDGE_HOOK_TOOLS } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
-import { promptKnowledge } from "../src/terminal-knowledge-hooks.js";
+import { promptKnowledge } from "../src/terminal-session-knowledge.js";
 import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
 import { runTerminalHookCommand } from "../src/terminal-hook-command.js";
 import { DisabledTerminalStageObservation } from "../src/terminal-stage-observation.js";

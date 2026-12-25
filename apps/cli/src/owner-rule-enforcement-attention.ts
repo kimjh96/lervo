@@ -2,7 +2,10 @@
 // repository while an owner rule in force has no machine point checking it, read from each rule's
 // enforcement profile in the store. The owner reads it; it never blocks and asks for no answer.
 import type { OwnerRuleUnenforcedAttentionItemV1 } from "@lervo/application-contract";
-import { knowledgeRuleUnenforced } from "@lervo/repository-knowledge";
+import {
+  knowledgeRuleUncoveredActions,
+  knowledgeRuleUnenforced,
+} from "@lervo/repository-knowledge";
 import {
   readReportedRules,
   reportedRuleInForce,
@@ -17,7 +20,7 @@ export function ownerRuleUnenforcedItems(
 ): OwnerRuleUnenforcedAttentionItemV1[] {
   const rules: UnenforcedRule[] = [
     ...reported.rules.filter(reportedRuleInForce).flatMap((rule): UnenforcedRule[] => {
-      const reason = knowledgeRuleUnenforced(rule.enforcement);
+      const reason = knowledgeRuleUnenforced(rule.enforcement, rule.scope.actions);
       return reason === null
         ? []
         : [
@@ -26,6 +29,7 @@ export function ownerRuleUnenforcedItems(
               title: rule.title,
               reason,
               noMechanism: [...(rule.enforcement?.noMechanism ?? [])],
+              uncoveredActions: knowledgeRuleUncoveredActions(rule.scope.actions, rule.enforcement),
             },
           ];
     }),
@@ -34,6 +38,7 @@ export function ownerRuleUnenforcedItems(
       title: "",
       reason: "unreadable",
       noMechanism: [],
+      uncoveredActions: [],
     })),
   ].sort((left, right) => left.ruleId.localeCompare(right.ruleId));
   if (rules.length === 0) return [];
@@ -105,9 +110,14 @@ export function ownerRuleUnenforcedStep(_item: OwnerRuleUnenforcedAttentionItemV
 export function ownerRuleUnenforcedSummary(item: OwnerRuleUnenforcedAttentionItemV1): string {
   if (item.unreadableStore !== null) return `owner rules not read (${item.unreadableStore})`;
   return item.rules
-    .map(
-      (rule) =>
-        `${rule.ruleId} ${rule.reason}${rule.noMechanism.length === 0 ? "" : ` (${rule.noMechanism.map((point) => `${point}: no_mechanism`).join(", ")})`}`,
-    )
+    .map((rule) => {
+      const notes = [
+        ...(rule.reason === "scope_uncovered"
+          ? rule.uncoveredActions.map((action) => `${action}: no point`)
+          : []),
+        ...rule.noMechanism.map((point) => `${point}: no_mechanism`),
+      ];
+      return `${rule.ruleId} ${rule.reason}${notes.length === 0 ? "" : ` (${notes.join(", ")})`}`;
+    })
     .join(" · ");
 }

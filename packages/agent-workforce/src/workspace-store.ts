@@ -1,4 +1,7 @@
-import { RepositoryCoordinationRecords } from "@lervo/project-storage";
+import {
+  RepositoryCoordinationRecords,
+  type RepositoryCoordinationRecord,
+} from "@lervo/project-storage";
 
 import { AgentWorkforceError } from "./types.js";
 import { isAgentWorkspace, transitionWorkspace } from "./workspace-lifecycle.js";
@@ -217,7 +220,27 @@ export async function readWorkspace(
 
 export async function listWorkspaces(repositoryRoot: string): Promise<AgentWorkspace[]> {
   const records = await RepositoryCoordinationRecords.open(repositoryRoot);
-  const stored = await records.list<AgentWorkspace>("workspaces");
+  return sortedWorkspaces(await records.list<AgentWorkspace>("workspaces"));
+}
+
+/**
+ * The workspaces that are not `removed`. A removed workspace never changes again
+ * (`workspace-lifecycle.ts`), so the listing reads each one's file only until it is known removed;
+ * a hook or command then pays for the live workspaces, not for every one the repository ever had.
+ */
+export async function listLiveWorkspaces(repositoryRoot: string): Promise<AgentWorkspace[]> {
+  const records = await RepositoryCoordinationRecords.open(repositoryRoot);
+  return sortedWorkspaces(
+    await records.listUnsettled<AgentWorkspace>(
+      "workspaces",
+      (value) => isAgentWorkspace(value) && value.state === "removed",
+    ),
+  );
+}
+
+function sortedWorkspaces(
+  stored: readonly RepositoryCoordinationRecord<AgentWorkspace>[],
+): AgentWorkspace[] {
   if (stored.some((record) => !isAgentWorkspace(record.value)))
     invalid("A stored workspace record is invalid.");
   return stored

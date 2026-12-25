@@ -20,6 +20,8 @@ export function repositoryWatchRetryDelay(failures: number): number {
  * A failed repository watch is visible (`repository_watch_unavailable`) until it is armed again,
  * and restarts with exponential backoff from a minute to fifteen; the restart timer is armed
  * only after a failure, and only a watch that stayed armed as long as its delay resets it.
+ * A watch reports no change made before it was armed, so each one that arms, the first and every
+ * restarted one, wakes the resident once to read what it missed.
  */
 export function subscribeKnowledgeWakeups(
   storage: Pick<ProjectStorage, "paths" | "events">,
@@ -61,6 +63,7 @@ export function subscribeKnowledgeWakeups(
         else {
           stopRepository = stop;
           armedAt = Date.now();
+          notify();
         }
       })
       .catch(() => {

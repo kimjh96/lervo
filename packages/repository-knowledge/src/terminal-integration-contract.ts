@@ -38,6 +38,12 @@ export interface TerminalRuntimeAsset {
   content: Uint8Array;
 }
 
+/** A file the runtime loads beside itself, bound by the digest its banner declares (ADR-0857). */
+export interface TerminalRuntimeMember {
+  path: string;
+  content: Uint8Array;
+}
+
 export interface TerminalRuntimeAssetBinding {
   path: TerminalRuntimeAsset["path"];
   contentHash: string;
@@ -107,11 +113,11 @@ export interface TerminalIntegrationInspection {
 }
 
 export const MAXIMUM_CONFIG_BYTES = 256 * 1024;
-/**
- * The host bundle budget also bounds legacy repository artifacts during migration.
- */
-export const TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES = 8 * 1024 * 1024;
-export const TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES = 16 * 1024;
+/** The host bundle budget also bounds legacy repository artifacts during migration. */
+export {
+  terminalHookRuntimeMaximumBytes as TERMINAL_HOOK_RUNTIME_MAXIMUM_BYTES,
+  terminalHookLauncherMaximumBytes as TERMINAL_HOOK_LAUNCHER_MAXIMUM_BYTES,
+} from "@lervo/runtime-security";
 export const FORMAT = {
   insertSpaces: true,
   tabSize: 2,

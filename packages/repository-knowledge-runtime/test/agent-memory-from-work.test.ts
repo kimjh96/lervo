@@ -13,7 +13,7 @@ import {
 import type { ProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { recordWorkMemory, workMemoryEntry } from "../src/agent-memory-from-work.js";
+import { recordWorkMemory, workMemoryEntries } from "../src/agent-memory-from-work.js";
 import { readAgentMemory, type AgentMemoryEvidenceCheck } from "../src/agent-memory-store.js";
 
 const roots: string[] = [];
@@ -49,54 +49,76 @@ async function project(): Promise<ProjectStorage> {
 }
 
 const itemId = `pli_${"c".repeat(24)}`;
+const reviewed = `pli_${"d".repeat(24)}`;
 const worker = { agentId, workspaceId: `wsp_${"b".repeat(24)}` };
 const commit = "e".repeat(40);
 
-describe("agent memory from work records (ADR-0701)", () => {
-  it("records work sent back with a commit as the worker's result, from the record's words", async () => {
-    const storage = await project();
-    const change = {
-      kind: "work_done" as const,
-      worker,
-      item: { itemId, title: "Ship schema 21", doneWhen: "Readers accept schema 21" },
-      commit,
-    };
-    expect(await recordWorkMemory(storage, change, verified, now)).toBeNull();
-    expect(await recordWorkMemory(storage, change, verified, now)).toBeNull();
-    const { entries } = await readAgentMemory(storage, agentId);
-    // The same work merges into one entry.
-    expect(entries).toHaveLength(1);
-    expect(entries[0]?.entry).toMatchObject({
-      subject: `plan/${"c".repeat(24)}`,
-      kind: "result",
-      text: "Ship schema 21. Finished when: Readers accept schema 21",
-      source: { origin: "observed", evidence: [{ kind: "commit", sha: commit }] },
-      anchors: [{ kind: "plan_item", itemId }],
-    });
+describe("agent memory from work (ADR-0701, ADR-0885)", () => {
+  const reason = `R1: ${"the cache drops its oldest entry. ".repeat(30)}Fix it in apps/a.ts.`;
+  const sentBack = (words: string) => ({
+    kind: "sent_back" as const,
+    author: worker,
+    work: { itemId, reviewed, commit, reason: words },
+    paths: ["apps/a.ts"],
   });
 
-  it("refuses a result whose evidence does not show, and says why", async () => {
+  it("keeps the whole reason a review gave as its author's lessons, on its files, once", async () => {
+    const storage = await project();
+    expect(await recordWorkMemory(storage, sentBack(reason), verified, now)).toBeNull();
+    expect(await recordWorkMemory(storage, sentBack(reason), verified, now)).toBeNull();
+    const first = (await readAgentMemory(storage, agentId)).entries;
+    expect(first).toHaveLength(2);
+    for (const { entry } of first)
+      expect(entry).toMatchObject({
+        agentId,
+        kind: "feedback",
+        scope: { paths: ["apps/a.ts"], actions: [] },
+        source: {
+          origin: "observed",
+          evidence: [
+            { kind: "plan_item", itemId },
+            { kind: "plan_item", itemId: reviewed },
+            { kind: "commit", sha: commit },
+          ],
+        },
+        // An anchor on either record would mark the lesson stale once it closes.
+        anchors: [],
+      });
+    expect(first.some(({ entry }) => entry.text.endsWith("Fix it in apps/a.ts."))).toBe(true);
+    // The same review sends the work back again, for another reason: both stay.
+    expect(await recordWorkMemory(storage, sentBack("R2: no test."), verified, now)).toBeNull();
+    expect((await readAgentMemory(storage, agentId)).entries).toHaveLength(3);
+  });
+
+  it("writes no lesson whose evidence does not show, and says why", async () => {
     const storage = await project();
     const missing: AgentMemoryEvidenceCheck = async () => ({ verdict: "missing" });
-    const reason = await recordWorkMemory(
-      storage,
-      {
-        kind: "work_done",
-        worker,
-        item: { itemId, title: "Ship schema 21", doneWhen: "Readers accept it" },
-        commit,
-      },
-      missing,
-      now,
+    expect(await recordWorkMemory(storage, sentBack(reason), missing, now)).toBe(
+      "agent_memory_evidence_missing",
     );
-    expect(reason).not.toBeNull();
     expect((await readAgentMemory(storage, agentId)).entries).toEqual([]);
+  });
+
+  it("keeps a failed check as the pushing agent's lesson, on its files, with the commit", () => {
+    const lesson = {
+      subject: "failed-check/0123456789abcdef",
+      text: 'Check "Test" failed: broke.',
+    };
+    const change = { kind: "check_failed", agent: worker, commit, lesson, paths: ["src/a.ts"] };
+    const entries = workMemoryEntries(change as Parameters<typeof workMemoryEntries>[0], now);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      kind: "feedback",
+      ...lesson,
+      source: { origin: "observed", evidence: [{ kind: "commit", sha: commit }] },
+    });
+    expect(JSON.stringify(entries[0])).toContain("src/a.ts");
   });
 
   it("records a plan close: done as a result, cancelled or superseded as a decision", async () => {
     const closer = worker;
     const item = { itemId, title: "Batch the capture queue" };
-    const done = workMemoryEntry(
+    const done = workMemoryEntries(
       {
         kind: "plan_closed",
         closer,
@@ -108,7 +130,8 @@ describe("agent memory from work records (ADR-0701)", () => {
       },
       now,
     );
-    expect(done).toMatchObject({
+    expect(done).toHaveLength(1);
+    expect(done[0]).toMatchObject({
       kind: "result",
       text: "Batch the capture queue: Merged",
       source: {
@@ -119,7 +142,7 @@ describe("agent memory from work records (ADR-0701)", () => {
         ],
       },
     });
-    const cancelled = workMemoryEntry(
+    const cancelled = workMemoryEntries(
       {
         kind: "plan_closed",
         closer,
@@ -131,38 +154,11 @@ describe("agent memory from work records (ADR-0701)", () => {
       },
       now,
     );
-    expect(cancelled).toMatchObject({
+    expect(cancelled).toHaveLength(1);
+    expect(cancelled[0]).toMatchObject({
       kind: "decision",
       text: 'Cancelled "Batch the capture queue": ADR-0701 removes the queue',
       source: { evidence: [{ kind: "plan_item", itemId }] },
     });
-  });
-
-  it("gives a problem verdict to the worker as feedback without the verdict's words", async () => {
-    const storage = await project();
-    const reviewer = `agt_${"f".repeat(24)}`;
-    expect(
-      await recordWorkMemory(
-        storage,
-        {
-          kind: "review_problem",
-          worker,
-          reviewerAgentId: reviewer,
-          item: { itemId, title: "Ship schema 21" },
-          commit,
-        },
-        verified,
-        now,
-      ),
-    ).toBeNull();
-    const [stored] = (await readAgentMemory(storage, agentId)).entries;
-    expect(stored?.entry).toMatchObject({
-      subject: `review/${"c".repeat(24)}`,
-      kind: "feedback",
-      text: `${reviewer} found a problem with ${commit} of "Ship schema 21".`,
-      anchors: [{ kind: "plan_item", itemId }],
-    });
-    // Nothing goes to the reviewer.
-    expect((await readAgentMemory(storage, reviewer)).entries).toEqual([]);
   });
 });

@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { expect, it } from "vitest";
 import { importBuiltWorkspacePackage, repositoryRoot } from "../lib/installed-cli.mjs";
+import { terminalRuntimeValidatorMembers } from "../lib/terminal-runtime-validation.mjs";
 import { smokeNativeCas } from "../../shared/native-cas-smoke.mjs";
 import { smokeNativeFileSync } from "../../shared/native-file-sync-smoke.mjs";
 
@@ -32,6 +33,15 @@ function hook(entry, provider, root, env, event = "Stop") {
     );
   });
 }
+/** The validator members the built terminal runtime declares, as the store takes them. */
+async function builtMembers() {
+  const members = await terminalRuntimeValidatorMembers(
+    repositoryRoot,
+    resolve(repositoryRoot, "apps/cli/dist"),
+  );
+  return members.map(({ path, content }) => ({ path, content }));
+}
+
 it("installs the launcher and host native bytes, runs both providers from a subdirectory, and rejects native tampering", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-installed-native-hook-"));
   try {
@@ -77,6 +87,7 @@ it("installs the launcher and host native bytes, runs both providers from a subd
       store,
       runtimeContent: fullRuntime,
       assets: runtimeAssets,
+      members: await builtMembers(),
     });
     const pointer = JSON.parse(await readFile(resolve(store, "current.json"), "utf8"));
     const hostDirectory = resolve(store, pointer.directory);
@@ -103,7 +114,7 @@ it("installs the launcher and host native bytes, runs both providers from a subd
     for (const provider of ["codex", "claude"])
       expect(await hook(entry, provider, child, environment)).toMatchObject({
         code: 0,
-        stdout: "{}\n",
+        stdout: "",
       });
     await executeFile("git", ["init", "--quiet"], { cwd: root });
     const cli = resolve(repositoryRoot, "apps/cli/dist/bin.js");
@@ -193,10 +204,12 @@ it("an installed CLI upgrade changes only host runtime bytes across three checko
       process.platform,
       resolve(root, "home"),
     );
+    const members = await builtMembers();
     await knowledge.materializeHostTerminalRuntime({
       store,
       runtimeContent: `${runtime}\n// previous installed build\n`,
       assets,
+      members,
     });
     const checkouts = [];
     for (const name of ["lervo", "flemo", "axli"]) {
@@ -238,6 +251,10 @@ it("an installed CLI upgrade changes only host runtime bytes across three checko
     await execute(process.execPath, [resolve(installed, "bin.js"), "--version"], root);
     const pointer = JSON.parse(await readFile(resolve(store, "current.json"), "utf8"));
     expect(pointer.contentHash).toBe(knowledge.sha256(runtime));
+    // The installed CLI publishes the validator members its runtime declares beside it (ADR-0857).
+    const published = await readdir(resolve(store, pointer.directory));
+    expect(members.length).toBeGreaterThan(0);
+    expect(members.filter(({ path }) => !published.includes(path))).toEqual([]);
     for (const checkout of checkouts) {
       expect((await execute("git", ["status", "--porcelain"], checkout.cwd)).stdout).toBe(
         checkout.status,

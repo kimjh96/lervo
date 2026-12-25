@@ -20,7 +20,7 @@ import {
 } from "../src/delegation.js";
 import { convergenceDelegationScopeHash } from "../src/delegation-scope.js";
 import { reboundConvergenceDelegation } from "../src/delegation-rebinding.js";
-import { fixture } from "./fixture.js";
+import { checkoutFixture } from "./fixture.js";
 import {
   DEFAULT_KNOWLEDGE_SUITE_CONTENT,
   DEFAULT_KNOWLEDGE_SUITE_ID,
@@ -29,14 +29,14 @@ import {
 
 const DAY = 24 * 60 * 60_000;
 
-type Fixture = Awaited<ReturnType<typeof fixture>>;
+type Fixture = Awaited<ReturnType<typeof checkoutFixture>>;
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 async function tracked(authorized: boolean): Promise<Fixture> {
-  const f = await fixture(authorized);
+  const f = await checkoutFixture(authorized);
   cleanups.push(async () => {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });

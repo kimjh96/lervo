@@ -10,11 +10,15 @@ import type { KnowledgeDeliveryTrigger } from "@lervo/repository-knowledge";
 export type TerminalKnowledgeCall =
   | { kind: "session_start" }
   | { kind: "prompt" }
-  | { kind: "read" | "write"; paths: readonly string[] }
+  | { kind: "read"; paths: readonly string[] }
+  /** `possible`: the call may write, and names these paths (ADR-0860). */
+  | { kind: "write"; paths: readonly string[]; possible?: true }
   | {
       kind: "action";
       action: KnowledgeToolAction;
       hooksSkipped?: true;
+      /** Where it runs, when that is not the call's working directory. */
+      directory?: string;
       /** The pull request a `gh pr merge` names (ADR-0712). */
       pullRequest?: number;
       /** The branch a `gh pr merge` names instead of a number (ADR-0725). */
@@ -23,10 +27,6 @@ export type TerminalKnowledgeCall =
       targetUnknown?: true;
       /** The repository a `gh pr merge` names with `--repo` or `-R`, as written. */
       repository?: string;
-      /** A review or comment the call posts to GitHub (ADR-0743, `deny github_review`). */
-      githubPost?: true;
-      /** The title a `gh pr create` or `gh pr edit` sets (ADR-0743, `deny pull_request_title`). */
-      title?: string;
     };
 
 /** The path with links resolved; one that does not exist yet resolves its nearest existing parent. */
@@ -48,7 +48,7 @@ function inside(root: string, path: string): string | null {
  * its place. Only a path outside is compared again with links resolved, as when Claude Code names
  * `/private/tmp/…` for a checkout under `/tmp`.
  */
-async function repositoryPath(executionRoot: string, path: string): Promise<string | null> {
+export async function repositoryPath(executionRoot: string, path: string): Promise<string | null> {
   const within =
     inside(executionRoot, path) ?? inside(await realPath(executionRoot), await realPath(path));
   if (within === null) return null;
@@ -66,8 +66,12 @@ export async function trigger(
 ): Promise<KnowledgeDeliveryTrigger> {
   if (call.kind !== "read" && call.kind !== "write") return call;
   const paths = await Promise.all(call.paths.map((path) => repositoryPath(executionRoot, path)));
-  return {
-    kind: call.kind,
-    paths: paths.filter((path): path is string => path !== null),
-  };
+  const within = paths.filter((path): path is string => path !== null);
+  if (call.kind === "write" && call.possible === true)
+    return { kind: "write", paths: within, possible: true };
+  // A write that names only files outside the checkout edits nothing the rules for editing cover,
+  // such as output kept under `/tmp`: like a read, it holds nothing (ADR-0886).
+  if (call.kind === "write" && call.paths.length > 0 && within.length === 0)
+    return { kind: "read", paths: [] };
+  return { kind: call.kind, paths: within };
 }

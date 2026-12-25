@@ -1,51 +1,17 @@
 import { execFile as execFileCallback } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { loadReleaseIntents, ReleaseIntentError } from "./release-intent.mjs";
+import { workspaceCatalog, workspaceClosure } from "./workspace-closure.mjs";
 
 const execFile = promisify(execFileCallback);
 
 async function git(repositoryRoot, args) {
   const result = await execFile("git", args, { cwd: repositoryRoot });
   return result.stdout.trim();
-}
-
-async function workspaceCatalog(repositoryRoot) {
-  const result = new Map();
-  for (const parent of ["apps", "packages"]) {
-    for (const entry of await readdir(resolve(repositoryRoot, parent), { withFileTypes: true })) {
-      if (!entry.isDirectory()) continue;
-      const directory = `${parent}/${entry.name}`;
-      try {
-        const manifest = JSON.parse(
-          await readFile(resolve(repositoryRoot, directory, "package.json"), "utf8"),
-        );
-        if (typeof manifest.name === "string") result.set(manifest.name, { directory, manifest });
-      } catch (error) {
-        if (error?.code !== "ENOENT") throw error;
-      }
-    }
-  }
-  return result;
-}
-
-function workspaceClosure(catalog, seeds) {
-  const selected = new Set();
-  const pending = [...seeds];
-  while (pending.length > 0) {
-    const name = pending.pop();
-    if (selected.has(name)) continue;
-    const entry = catalog.get(name);
-    if (entry === undefined) continue;
-    selected.add(name);
-    for (const dependencyName of Object.keys(entry.manifest.dependencies ?? {})) {
-      if (catalog.has(dependencyName)) pending.push(dependencyName);
-    }
-  }
-  return [...selected].map((name) => catalog.get(name).directory);
 }
 
 function releasedToolingPath(path) {

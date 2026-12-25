@@ -26,7 +26,9 @@ function fail(): never {
 export async function extractSkillContractUnitDescriptors(input: {
   repositoryRoot: string;
   budgetSkippedPaths?: readonly string[];
-  sources: readonly (RepositorySource & { content: string; contentHash: string })[];
+  sources: readonly (RepositorySource & { contentHash: string })[];
+  /** A source's text; a manifest is the only source whose text descriptors read. */
+  readText: (source: RepositorySource & { contentHash: string }) => Promise<string>;
   /**
    * ADR-0582: each package hash the descriptors rely on. The package reads files the walk never
    * observes, such as Git-ignored or excluded ones, so a scan reuse must hash it again.
@@ -36,9 +38,10 @@ export async function extractSkillContractUnitDescriptors(input: {
   const byPath = new Map(input.sources.map((source) => [source.path, source]));
   const descriptors: SkillContractUnitDescriptor[] = [];
   for (const source of input.sources.filter((item) => manifestPath.test(item.path))) {
+    const text = await input.readText(source);
     let manifest: SkillManifest;
     try {
-      const parsed = JSON.parse(source.content) as unknown;
+      const parsed = JSON.parse(text) as unknown;
       if (!validateSchema("skill", parsed).valid) return fail();
       manifest = parsed as SkillManifest;
     } catch {

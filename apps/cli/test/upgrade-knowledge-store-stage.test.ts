@@ -26,11 +26,11 @@ async function repository(): Promise<string> {
 }
 
 describe("the lervo upgrade knowledge-store stage", () => {
-  it("only reports where the knowledge is unless --knowledge-store asks for the move", async () => {
+  it("defers its own move, unasked, to the run that meets an open rollout condition", async () => {
     const root = await repository();
     expect(await inspectKnowledgeStoreStage(root, false)).toMatchObject({
-      disposition: "current",
-      reason: "knowledge_store_not_requested",
+      disposition: "deferred",
+      reason: "knowledge_store_writer_pending",
       requested: false,
       authority: "repository",
     });
@@ -65,11 +65,11 @@ describe("the lervo upgrade knowledge-store stage", () => {
     });
   });
 
-  it("applies nothing for a stage nobody asked for", async () => {
+  it("applies nothing for a stage that is current", async () => {
     const root = await repository();
     const stage: KnowledgeStoreStage = {
       disposition: "current",
-      reason: "knowledge_store_not_requested",
+      reason: "knowledge_store_restored",
       requested: false,
       authority: "repository",
       planId: null,

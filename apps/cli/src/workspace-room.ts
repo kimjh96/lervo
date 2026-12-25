@@ -1,20 +1,23 @@
 // An agent joining a conversation, and where the owner's turn goes (Lervo ADE rooms).
-import { randomUUID } from "node:crypto";
 
 import type { HostedLaunch } from "@lervo/adapter-contract";
 import { MAXIMUM_ROOM_AGENTS } from "@lervo/session-host-contract";
 
+import { refreshClaimHandler, reportClaimHandlerSkip } from "./claim-handler-settings.js";
 import { CommandFailure } from "./command-error-output.js";
-import { resumesSession } from "./hosted-resume.js";
 import {
-  agentSessionRecords,
   isConversationLead,
   launchArgumentDigest,
   listedTime,
-  roomSessionRecords,
   type HostedLaunchRecord,
 } from "./hosted-launch-records.js";
+import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
+import { launchContinues, planSessionLaunch } from "./hosted-session-rotation.js";
+import {
+  hostedTranscriptRemovalsPath,
+  transcriptRemovalJournal,
+} from "./hosted-transcript-removals.js";
 import {
   hostedSessionHooks,
   settingsFileDigest,
@@ -30,6 +33,9 @@ import {
   startWorkspaceFromInstruction,
 } from "./workspace-launch-service.js";
 import { teamAgents } from "./workspace-participants.js";
+import { chosenRecord, type RoomJoinKnowledge } from "./room-session-choice.js";
+import { runningSessions, type RunningSessions } from "./running-sessions.js";
+import { processNamesSession } from "./session-processes.js";
 import {
   absentWorktree,
   foreignWorktreeFailure,
@@ -60,6 +66,12 @@ export interface RoomJoinResult {
    */
   lead?: true;
   /**
+   * The agent's earlier session, which this session, new or not run yet, continues because its
+   * provider record reached the bound (ADR-0821). The session host keeps that session's conversation as this
+   * one's.
+   */
+  continues?: string;
+  /**
    * The session's worktree could not be found, and why. Only a join that answers a session the
    * session host says runs carries it: the launch then cannot start, and the running process is
    * kept.
@@ -88,65 +100,6 @@ function instructionArgument(arguments_: Record<string, unknown>): string {
   return stringArgument(arguments_, "instruction");
 }
 
-/** The most sessions `runningSessionIds` names; a longer list is ignored. */
-export const MAXIMUM_RUNNING_SESSIONS = 256;
-
-/** What the room knows that a join's choice of session needs. */
-export interface RoomJoinKnowledge {
-  /**
-   * Of an agent's sessions in a conversation, the one that works now or worked last, as the
-   * resident core knows it, or null when it knows none of them.
-   */
-  readonly working: (
-    workspaceId: string,
-    agentId: string,
-    sessionIds: readonly string[],
-  ) => Promise<string | null>;
-}
-
-/**
- * The sessions the session host says run, from `runningSessionIds`: every session it runs,
- * whatever conversation each belongs to. Anything but an array of at most
- * {@link MAXIMUM_RUNNING_SESSIONS} strings is ignored, and the join goes on as without it. The
- * list is used for this one answer: nothing stores it and no event carries it.
- */
-function runningSessions(arguments_: Record<string, unknown>): ReadonlySet<string> {
-  const listed = arguments_.runningSessionIds;
-  if (!Array.isArray(listed) || listed.length > MAXIMUM_RUNNING_SESSIONS) return new Set();
-  return new Set(listed.filter((item): item is string => typeof item === "string"));
-}
-
-/**
- * The agent's session in the conversation that the join continues instead of the one its newest
- * record names, so a turn reaches the session that works and no second session starts beside it
- * (Lervo ADE rooms, "Joining"):
- * 1. a session the session host says runs (`runningSessionIds`). Of several, the one that works
- *    now or worked last, else the one prepared last;
- * 2. else, of the agent's several sessions, the one that worked last, as the core knows it.
- * Only the agent's own sessions in this conversation count, by its launch records. Undefined
- * when neither names one, and the newest record decides as before.
- */
-async function chosenRecord(
-  path: string,
-  workspaceId: string,
-  agentId: string,
-  arguments_: Record<string, unknown>,
-  room: RoomJoinKnowledge | undefined,
-): Promise<{ record: HostedLaunchRecord; runs: boolean } | undefined> {
-  const records = await agentSessionRecords(path, workspaceId, agentId);
-  const worked = async (among: readonly HostedLaunchRecord[]) => {
-    const sessionIds = among.map((record) => record.sessionId);
-    const sessionId = (await room?.working(workspaceId, agentId, sessionIds)) ?? null;
-    return among.find((record) => record.sessionId === sessionId);
-  };
-  const listed = runningSessions(arguments_);
-  const running = records.filter((record) => listed.has(record.sessionId));
-  const runs = running.length === 1 ? running[0] : ((await worked(running)) ?? running.at(-1));
-  if (runs !== undefined) return { record: runs, runs: true };
-  const last = records.length > 1 ? await worked(records) : undefined;
-  return last === undefined ? undefined : { record: last, runs: false };
-}
-
 /**
  * Prepares an agent's session in a conversation (Lervo ADE rooms, "The core link and the session
  * host"). An agent with a session there continues it. Any other active team agent joins as a
@@ -171,15 +124,16 @@ export async function joinWorkspaceRoom(
   const newest = sessions.find((record) => record.agentId === agentId);
   // Only a provider that resumes can continue a session it is told of: for any other, a join
   // starts a new session, so the list and what the core knows are ignored.
+  const running = runningSessions(arguments_);
   const chosen = located.adapter.capabilities.resume
-    ? await chosenRecord(located.path, workspaceId, agentId, arguments_, room)
+    ? await chosenRecord(located.path, workspaceId, agentId, running, room)
     : undefined;
   const runs = chosen?.runs === true;
   const worktreeOf = (record: HostedLaunchRecord) =>
     record.room === undefined
       ? Promise.resolve(located.workingDirectory)
       : worktreeOfRecord(located.repositoryRoot, record);
-  // A session the session host says runs is the answer, whatever else is true. One that only
+  // A session a session host says runs is the answer, whatever else is true. One that only
   // worked last gives way to the newest record when its worktree is gone.
   const kept = chosen !== undefined && (runs || (await worktreeOf(chosen.record)) !== null);
   const own = kept ? chosen.record : newest;
@@ -204,7 +158,7 @@ export async function joinWorkspaceRoom(
     return joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_));
   const worktree = await worktreeOf(own);
   if (worktree !== null)
-    return continueSession(arguments_, own, { ...located, workingDirectory: worktree }, runs);
+    return continueSession(arguments_, own, { ...located, workingDirectory: worktree }, running);
   // A member whose worktree is gone is prepared again, unless its session runs: the session
   // host keeps the running process and ignores the launch, and the answer says why.
   const absent = await absentWorktree(located.repositoryRoot, own);
@@ -217,7 +171,7 @@ export async function joinWorkspaceRoom(
   // The launch must start nothing: not in a directory that may hold the member's work, and not
   // at a path where one could be made meanwhile. It names a path where no directory can be.
   const workingDirectory = unstartableWorktreePath();
-  const joined = await continueSession(arguments_, own, { ...located, workingDirectory }, runs);
+  const joined = await continueSession(arguments_, own, { ...located, workingDirectory }, running);
   return { ...joined, worktree: absent };
 }
 
@@ -269,7 +223,7 @@ async function continueSession(
   arguments_: Record<string, unknown>,
   own: HostedLaunchRecord,
   conversation: LocatedConversation,
-  runs = false,
+  running: RunningSessions,
 ): Promise<RoomJoinResult> {
   const { previous, workingDirectory, adapter, repositoryRoot } = conversation;
   const workspaceId = previous.workspaceId;
@@ -277,17 +231,39 @@ async function continueSession(
   const leads = isConversationLead(own, workspaceId);
   // The lead of a conversation it started opens its prepared session from the delivered turn.
   const starting = leads ? await pendingStart(pendingStartsPath(), workspaceId, agentId) : null;
-  // A session that keeps its ID resumes only when it runs, or when the provider holds a record
-  // of it: one that never ran starts under its ID.
-  const keeps = starting !== null || adapter.capabilities.resume;
-  const resume =
-    starting === null &&
-    keeps &&
-    (runs || (await resumesSession(adapter, { sessionId: own.sessionId, workingDirectory })));
-  const sessionId = keeps ? own.sessionId : randomUUID();
+  // A session that keeps its ID resumes when it runs, or when the provider holds a record of it
+  // under the bound: one that never ran starts under its ID, and one whose record reached the
+  // bound starts under a new ID that continues it (ADR-0821), when the session host says with
+  // `carriesContinues` that it carries the conversation there.
+  const plan =
+    starting === null
+      ? await planSessionLaunch({
+          adapter,
+          session: {
+            sessionId: own.sessionId,
+            workingDirectory,
+            continues: own.continues,
+            workspaceId: own.workspaceId,
+            agentId,
+          },
+          runs: running.anywhere,
+          processNames: processNamesSession,
+          carried: arguments_.carriesContinues === true,
+          repositoryRoot,
+          noteRemoval: transcriptRemovalJournal(hostedTranscriptRemovalsPath(), () => new Date()),
+        })
+      : { continuation: "start" as const, sessionId: own.sessionId, continues: own.continues };
+  const resume = plan.continuation === "resume";
+  const rotates = plan.continuation === "rotate";
+  const { sessionId } = plan;
   const start = resume
     ? ({ kind: "resume" } as const)
     : ({ kind: "new", instruction: instructionArgument(arguments_) } as const);
+  // Before the hooks are read, so the session finds the handler its worktree ends up with.
+  reportClaimHandlerSkip(
+    workingDirectory,
+    await refreshClaimHandler(workingDirectory, adapter.provider),
+  );
   const sessionHooks = hostedSessionHooks(adapter, sessionId);
   const terminal =
     sessionHooks === undefined ? undefined : await hostedTerminalHooks(adapter, workingDirectory);
@@ -299,7 +275,7 @@ async function continueSession(
   const reads = own.access === "read";
   // ADR-0728: each participant's launch builds its own session block from its own instructions.
   const { launch, writeSessionPrompt } = await prepareLaunchWithSessionPrompt(
-    { adapter, repositoryRoot, agentId },
+    { adapter, repositoryRoot, agentId, room: { projectId: previous.projectId, readOnly: reads } },
     {
       sessionId,
       mode: "native",
@@ -320,10 +296,14 @@ async function continueSession(
   const preparedAt = new Date().toISOString();
   // A member's record keeps its own workspace; the lead's, and a reader's, the conversation's.
   // Only the lead's record names the participants the conversation started with.
+  // What a record continues, or what continues it, is its own session's, never copied from another
+  // record.
   const {
     terminalHooks: _terminal,
     participants,
     startedBy,
+    continues: _continues,
+    continuedBy: _continuedBy,
     ...kept
   } = own.room === undefined ? previous : own;
   const record: HostedLaunchRecord = {
@@ -334,13 +314,15 @@ async function continueSession(
     sessionId,
     agentId,
     ...(reads ? { access: "read" as const } : {}),
+    ...(plan.continues === undefined ? {} : { continues: plan.continues }),
     conversationMode: "native",
     argumentDigest: launchArgumentDigest(launch),
     settingsDigest: launch.settingsFile === null ? null : settingsFileDigest(launch.settingsFile),
     preparedAt,
     // Resuming a session, as opening the conversation does, keeps the conversation's place in
-    // the list; a new session of a joined agent is activity.
-    listedAt: resume ? listedTime(own) : preparedAt,
+    // the list, and so does the session that continues it; a new session of a joined agent is
+    // activity.
+    listedAt: resume || rotates ? listedTime(own) : preparedAt,
   };
   await recordLaunch(record, repositoryRoot);
   if (starting !== null) await dropPendingStart(pendingStartsPath(), workspaceId, agentId);
@@ -358,8 +340,10 @@ async function continueSession(
     transcript: false,
     launch,
     hostedEvents,
-    // The lead's own session opens as the conversation's, whether it starts or resumes here.
-    ...(leads && (starting !== null || resume) ? { lead: true as const } : {}),
+    // The lead's own session opens as the conversation's, whether it starts, resumes, or
+    // continues its session here.
+    ...(leads && (starting !== null || resume || rotates) ? { lead: true as const } : {}),
+    ...launchContinues(plan, arguments_.carriesContinues === true),
   };
 }
 

@@ -19,6 +19,9 @@ import { nextAdmissionPoll } from "./full-cycle-admission-store.js";
  */
 export const PRIORITY_ADVANCE_MILLISECONDS = 365 * 24 * 60 * 60_000;
 
+/** The longest delay a Node timer takes; a turn that holds its process attempts again by then. */
+const LONGEST_TIMER_MILLISECONDS = 2 ** 31 - 1;
+
 /**
  * ADR-0602: waits for the first signal that can change an attempt's answer: a wake of this
  * waiter's presence (a release or a departure), the holder's or the waiter ahead's exit, the
@@ -46,6 +49,11 @@ function nextSignal(input: {
     };
     input.signal.addEventListener("abort", finish, { once: true });
     if (input.signal.aborted) return finish();
+    // ADR-0865: the wakes, exit waits and abort deadline a turn listens to never keep the process
+    // alive, so the turn holds it until a signal ends the turn; a process whose only work is this
+    // wait, such as `lervo upgrade --apply`, would otherwise end with the wait unsettled.
+    const hold = setTimeout(finish, LONGEST_TIMER_MILLISECONDS);
+    cancels.push(() => clearTimeout(hold));
     void input.woken?.then(finish);
     const { attempt } = input;
     if (attempt === null || attempt.legacy || input.woken === null) {
@@ -105,6 +113,8 @@ export async function waitForAdmission(input: {
   nonce: string;
   since: number;
   leaseMilliseconds: number;
+  /** ADR-0960: what the holder does from its admission on, when that is one thing. */
+  step?: string;
   /** ADR-0660: admit now or refuse; never insert a waiter row. */
   immediate?: boolean;
   signal: AbortSignal;

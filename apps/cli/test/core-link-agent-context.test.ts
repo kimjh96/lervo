@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { inspectRepositoryCoordinationHome, openProjectStorage } from "@lervo/project-storage";
+import { MAXIMUM_LEARNED_SUMMARY_CHARACTERS } from "@lervo/session-host-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { changedPaths, heldPaths, learnedEntries } from "../src/core-link-agent-context.js";
@@ -137,6 +138,30 @@ describe("what an agent has learned, for its profile", () => {
     await expect(learnedEntries(root, "agt_unknown0000000000000000")).rejects.toMatchObject({
       code: "agent_not_found",
     });
+  });
+
+  it("cuts a long summary between characters, leaving out an emoji the bound would halve", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-agent-learned-cut-"));
+    roots.push(root);
+    expect(await runCli(["init", "--root", root, "--name", "learned"], io(root))).toBe(0);
+    const agentId = await hire(root);
+    const halved = `${"a".repeat(MAXIMUM_LEARNED_SUMMARY_CHARACTERS - 1)}\u{1F600} tail`;
+    const kept = `${"b".repeat(MAXIMUM_LEARNED_SUMMARY_CHARACTERS - 2)}\u{1F600} tail`;
+    await promote(root, agentId, {
+      summary: halved,
+      subject: "halved",
+      observedAt: "2026-11-02T00:00:00.000Z",
+    });
+    await promote(root, agentId, {
+      summary: kept,
+      subject: "kept",
+      observedAt: "2026-11-01T00:00:00.000Z",
+    });
+    const [first, second] = await learnedEntries(root, agentId);
+    expect(first?.summary).toBe("a".repeat(MAXIMUM_LEARNED_SUMMARY_CHARACTERS - 1));
+    // A lone surrogate is the one code point of category Cs a Unicode pattern can match.
+    for (const entry of [first, second]) expect(entry?.summary).not.toMatch(/\p{Cs}/u);
+    expect(second?.summary).toBe(`${"b".repeat(MAXIMUM_LEARNED_SUMMARY_CHARACTERS - 2)}\u{1F600}`);
   });
 
   it("lists the paths an agent holds under a live write lease, sorted, and nothing for others", async () => {

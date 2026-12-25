@@ -110,19 +110,21 @@ describe("measuring agent memory (ADR-0693)", () => {
     deliver(storage, session("2"), itemId, "text");
     deliver(storage, session("3"), itemId, "text");
     // Session 3 acknowledged rules alone: its memory stays unacknowledged, never "used none".
-    acknowledgeKnowledge(storage, {
+    await acknowledgeKnowledge(storage, {
       sessionDigest: session("3"),
       agentId,
       version: 1,
       appliedRuleIds: [],
       checkoutRuleSetDigest: NO_RULES,
+      checkoutRules: [],
     });
-    acknowledgeKnowledge(storage, {
+    await acknowledgeKnowledge(storage, {
       sessionDigest: session("1"),
       agentId,
       version: 1,
       appliedRuleIds: [],
       checkoutRuleSetDigest: NO_RULES,
+      checkoutRules: [],
       appliedMemoryIds: [itemId],
     });
     recordKnowledgeDeliveryObservation(storage, {
@@ -145,17 +147,41 @@ describe("measuring agent memory (ADR-0693)", () => {
     expect(use.bySubject[`${agentId}/apps/layout`]).toMatchObject({ used: 1, shown: 1 });
   });
 
+  it("keeps one observation per delivery named, and says whether it is new (ADR-0900)", async () => {
+    const storage = await project();
+    const observe = (delivery?: string) =>
+      recordKnowledgeDeliveryObservation(
+        storage,
+        {
+          sessionDigest: session("1"),
+          turnDigest: session("9"),
+          version: 1,
+          observedRuleIds: [],
+          unknownRuleIds: [],
+          observedMemoryIds: [],
+          unknownMemoryIds: [],
+        },
+        new Date("2026-12-22T00:00:00.000Z"),
+        delivery,
+      );
+    expect(["a", "a", "b"].map(observe)).toEqual([true, false, true]);
+    expect(
+      storage.events.list({ afterSeq: 0, limit: 10, types: ["knowledge.delivery.observed"] }),
+    ).toHaveLength(2);
+  });
+
   it("records no memory acknowledgement or observation below schema 21", async () => {
     const storage = await project(20);
-    expect(() =>
+    await expect(
       acknowledgeKnowledge(storage, {
         sessionDigest: session("1"),
         agentId,
         version: 0,
         appliedRuleIds: [],
         checkoutRuleSetDigest: NO_RULES,
+        checkoutRules: [],
         appliedMemoryIds: [`memory_${"a".repeat(24)}`],
       }),
-    ).toThrow(KnowledgeStoreError);
+    ).rejects.toThrow(KnowledgeStoreError);
   });
 });
