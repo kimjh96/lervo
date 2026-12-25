@@ -59,6 +59,13 @@ export function isOutsideSharePurpose(purpose: string | undefined): purpose is O
   return (OUTSIDE_SHARE_PURPOSES as readonly string[]).includes(purpose ?? "");
 }
 
+/**
+ * The check of agents' memory against the owner rules, which runs beside full cycles (ADR-0973).
+ * Its calls only fill gaps: admission grants one while no other background call runs, and no other
+ * caller counts it.
+ */
+export const BESIDE_CYCLES_PURPOSE = "agent_memory_canon";
+
 /** The calls that may place one owner rule text outside the share: a proposal and its check. */
 export const OWNER_RULE_PLACEMENT_CALLS = 2;
 

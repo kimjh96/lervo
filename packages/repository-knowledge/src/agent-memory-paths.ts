@@ -43,7 +43,11 @@ export function namedFiles(
   return [...about];
 }
 
-/** Paths a lesson is about, at most the entry's bound: a larger change names its directories. */
+/**
+ * Paths a lesson is about, at most the entry's bound: a larger change names its directories. The
+ * repository itself is never one, since no file's delivery would match it: a file or directory at
+ * its root stays as it is. When too many of those remain, directories stay before files.
+ */
 export function lessonPaths(paths: readonly string[]): string[] {
   let named = [...new Set(paths)];
   while (named.length > AGENT_MEMORY_LIST_LIMIT) {
@@ -51,12 +55,17 @@ export function lessonPaths(paths: readonly string[]): string[] {
       ...new Set(
         named.map((path) => {
           const parts = path.replace(/\/+$/u, "").split("/");
-          return parts.length <= 1 ? "./" : `${parts.slice(0, -1).join("/")}/`;
+          return parts.length <= 1 ? path : `${parts.slice(0, -1).join("/")}/`;
         }),
       ),
     ];
     if (up.length === named.length && up.every((path, at) => path === named[at])) break;
     named = up;
   }
-  return named.slice(0, AGENT_MEMORY_LIST_LIMIT);
+  if (named.length <= AGENT_MEMORY_LIST_LIMIT) return named;
+  const isDirectory = (path: string) => path.endsWith("/");
+  return [...named.filter(isDirectory), ...named.filter((path) => !isDirectory(path))].slice(
+    0,
+    AGENT_MEMORY_LIST_LIMIT,
+  );
 }

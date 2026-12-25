@@ -48,7 +48,7 @@ function inside(root: string, path: string): string | null {
  * its place. Only a path outside is compared again with links resolved, as when Claude Code names
  * `/private/tmp/…` for a checkout under `/tmp`.
  */
-async function repositoryPath(executionRoot: string, path: string): Promise<string | null> {
+export async function repositoryPath(executionRoot: string, path: string): Promise<string | null> {
   const within =
     inside(executionRoot, path) ?? inside(await realPath(executionRoot), await realPath(path));
   if (within === null) return null;

@@ -17,8 +17,14 @@ export function admissionDirectory(directory: string | undefined): string {
   return directory ?? resolve(homedir(), ".lervo", "state", "knowledge-provider-admission");
 }
 
-/** Opens the private admission database and brings an older one up to the current tables. */
-export async function openAdmissionDatabase(directory: string): Promise<DatabaseSync> {
+/**
+ * Opens the private admission database and brings an older one up to the current tables. A
+ * statement waits `busyTimeoutMs` for another process's lock, and blocks the event loop meanwhile.
+ */
+export async function openAdmissionDatabase(
+  directory: string,
+  busyTimeoutMs = SQLITE_BUSY_TIMEOUT_MS,
+): Promise<DatabaseSync> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const parent = await lstat(directory);
   if (!parent.isDirectory() || parent.isSymbolicLink())
@@ -31,7 +37,7 @@ export async function openAdmissionDatabase(directory: string): Promise<Database
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  const db = openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
+  const db = openSqliteDatabase(path, { busyTimeoutMs });
   await chmod(path, 0o600);
   db.exec(`CREATE TABLE IF NOT EXISTS requests (
     repository_hash TEXT PRIMARY KEY, owner_pid INTEGER NOT NULL, requested_at INTEGER NOT NULL,

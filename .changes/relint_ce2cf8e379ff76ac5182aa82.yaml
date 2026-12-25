@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_ce2cf8e379ff76ac5182aa82"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Show, for each owner rule, which of the owner's words the independent check compared with which part of the rule and how it judged them, also when it agreed."

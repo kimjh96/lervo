@@ -1129,3 +1129,49 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     ).toMatchObject([{ count: 1, sentBack: 1, putRight: 0 }]);
   });
 });
+
+describe("a marker that carries a start already judged (pli_8adf0486)", () => {
+  it("judges at the next Stop only the lines after the first one's end", async () => {
+    // The first turn's observation failed, so its judged marker stayed open and the next prompt's
+    // marker took over its start, as in Juno's judgments of 2026-12-25 03:32Z and 05:14Z.
+    const first = await setUp({ lines: [assistant("m1", "First English.")] });
+    await turnJudgmentAtStop(first.input, first.ports);
+    first.transcript.lines.push(assistant("m2", "Second English."));
+    const next = await setUp({
+      lines: first.transcript.lines,
+      contextEventId: "evt_turn000002",
+      markerOffset: 1,
+      judgeFrom: 0,
+    });
+    const path = resolve(first.root, "session.jsonl");
+    const marker = next.ports.marker;
+    next.ports.marker = async (...args) => {
+      const open = await marker(...args);
+      if (open?.transcript == null || open.judgeFrom === undefined) return open;
+      return {
+        ...open,
+        transcript: { ...open.transcript, path },
+        judgeFrom: { ...open.judgeFrom, path },
+      };
+    };
+    const read: [number, number | undefined][] = [];
+    const transcript = next.ports.transcript;
+    next.ports.transcript = async (file, start, end) => {
+      read.push([start, end]);
+      return transcript(file, start, end);
+    };
+    const later = new Date(now.getTime() + 60_000);
+    next.ports.now = () => later;
+    await turnJudgmentAtStop({ ...first.input, transcriptPath: path }, next.ports);
+    const entries = await readTurnJudgments(first.root, later);
+    expect(entries.map(({ transcript: at }) => [at?.start, at?.end])).toEqual([
+      [0, 1],
+      [1, 2],
+    ]);
+    expect(entries.map(({ violations }) => violations.map(({ quote }) => quote))).toEqual([
+      ["First English."],
+      ["Second English."],
+    ]);
+    expect(read).toEqual([[1, 2]]);
+  });
+});

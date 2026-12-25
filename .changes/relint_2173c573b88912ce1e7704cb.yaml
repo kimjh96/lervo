@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2173c573b88912ce1e7704cb"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Showing a replaced or retired owner rule now says that it ended, why, and which rule replaced it, instead of saying it stays in force."

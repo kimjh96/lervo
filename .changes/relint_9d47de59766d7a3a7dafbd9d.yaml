@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9d47de59766d7a3a7dafbd9d"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep the answered pages of a document freshness finding when the next page's provider call is deferred, and reuse them while the finding asks the same, so a finding of several pages finishes one call at a time."

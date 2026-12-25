@@ -20,6 +20,9 @@ vi.mock("../src/owner-rule-ci-reading.js", () => ({
   ownerRuleCiReadingDueAt: vi.fn(async (_root: string, now: number) => now),
   runOwnerRuleCiReading: vi.fn(),
 }));
+vi.mock("../src/resident-memory-canon.js", () => ({
+  startResidentMemoryCanon: () => ({ run: vi.fn(), arm: vi.fn(), settled: async () => undefined }),
+}));
 vi.mock("@lervo/repository-registry", async (original) => ({
   ...(await original<typeof import("@lervo/repository-registry")>()),
   readRepositoryHold: vi.fn(async () => null),

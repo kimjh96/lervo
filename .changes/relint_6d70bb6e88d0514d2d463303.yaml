@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_6d70bb6e88d0514d2d463303"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep each bundle's knowledge ledger fold in its own file, so a commit's document check is not left without time by folding the store again, and name the commit's start in a check that ran out of time so the turn end makes up for it."

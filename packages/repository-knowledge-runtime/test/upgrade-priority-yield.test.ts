@@ -273,48 +273,25 @@ it(
 );
 
 it(
-  "tells the agent memory step of a waiting upgrade, so its several calls can stop between two (ADR-0951)",
-  { timeout: 120_000 },
-  async () => {
-    const f = await fixture(true);
-    fixtures.push(f);
-    vi.mocked(runAgentMemoryCycle).mockClear();
-    const reached = () => vi.mocked(runAgentMemoryCycle).mock.calls.length > 0;
-    await runAutonomousKnowledgeWorker({
-      storage: f.storage,
-      workerId: "resident",
-      provider: "claude",
-      executable: f.executable,
-      admissionDirectory: f.admissionDirectory,
-      yieldToUpgrade: async () => reached(),
-    });
-    const [context] = vi.mocked(runAgentMemoryCycle).mock.calls[0]!;
-    expect(await context.yieldToUpgrade?.()).toBe(true);
-  },
-);
-
-it(
-  "runs practice learning without the lesson check's upgrade sign, so its verification step cannot stop on it (ADR-0951)",
+  "gives no step that calls the provider on its own the upgrade sign, so none stops halfway on it (ADR-0973)",
   { timeout: 120_000 },
   async () => {
     const f = await fixture(true);
     fixtures.push(f);
     vi.mocked(runAgentMemoryCycle).mockClear();
     vi.mocked(runPracticeLearningCycle).mockClear();
-    // The upgrade arrives while practice learning runs, after the last boundary before it.
-    const reached = () => vi.mocked(runPracticeLearningCycle).mock.calls.length > 0;
     await runAutonomousKnowledgeWorker({
       storage: f.storage,
       workerId: "resident",
       provider: "claude",
       executable: f.executable,
       admissionDirectory: f.admissionDirectory,
-      yieldToUpgrade: async () => reached(),
+      yieldToUpgrade: async () => false,
     });
-    const [lessonCheck] = vi.mocked(runAgentMemoryCycle).mock.calls[0]!;
+    const [memory] = vi.mocked(runAgentMemoryCycle).mock.calls[0]!;
     const [practice, mode] = vi.mocked(runPracticeLearningCycle).mock.calls[0]!;
     expect(mode).toBe("write");
-    expect(await lessonCheck.yieldToUpgrade?.()).toBe(true);
+    expect(memory).not.toHaveProperty("yieldToUpgrade");
     expect(practice).not.toHaveProperty("yieldToUpgrade");
   },
 );
