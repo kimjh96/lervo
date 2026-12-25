@@ -61,12 +61,20 @@
   );
 }
 
-/* On a floating card the tint is its glass's (`card-glass`). */
+/* On a floating card the tint is its glass's (`glass`), and its cap's too, or the cap would hide it. */
 .card[data-surface="floating"][data-dropping]::before {
   background: color-mix(
     in srgb,
     var(--color-accent) calc(var(--opacity-tint-dropping) * 100%),
     var(--color-surface-floating-card)
+  );
+}
+
+.card[data-surface="floating"][data-dropping]::after {
+  background: color-mix(
+    in srgb,
+    var(--color-accent) calc(var(--opacity-tint-dropping) * 100%),
+    var(--color-surface-floating-cap)
   );
 }
 

@@ -213,14 +213,20 @@
    within the line, since a minimum width would win over that limit. */
 .opened {
   min-width: min(var(--layout-menu-width), 100%);
+}
+
+/* The lists scroll inside the glass, cut by its corner. */
+.lists {
+  box-sizing: border-box;
   max-height: var(--layout-overlay-max-height);
   overflow: auto;
   overscroll-behavior: contain;
   padding: var(--space-6);
+  border-radius: inherit;
 }
 
 /* A long list takes the focus, so the keys scroll it, with its ring inside its edge. */
-.opened:focus-visible {
+.lists:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-inset);
 }

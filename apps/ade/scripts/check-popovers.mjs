@@ -18,6 +18,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { assertGlass } from "./glass-on-page.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 
 /** How far, in px, a surface that stays may stand from where it opened: rounding only. */
@@ -109,14 +110,14 @@ const CASES = [
 ];
 
 /**
- * Shows a fresh window at the live end with the sidebar at its top, and opens `surface` by a click,
+ * Shows a fresh window in `theme` at the live end with the sidebar at its top, and opens `surface` by a click,
  * or by Return on its focused opener when `byKey`: WebKit never focuses a button a click presses, so
  * only a surface a key opened has a control to give the focus back to.
  */
-async function open(page, surface, site, byKey) {
+async function open(page, surface, site, { byKey, theme = "light" }) {
   await openServed(page, site);
   await page.waitForFunction(() => globalThis.__popovers !== undefined);
-  await page.evaluate(() => globalThis.__popovers.show("light"));
+  await page.evaluate((shown) => globalThis.__popovers.show(shown), theme);
   await page.waitForTimeout(800);
   const opener = page.locator(OPENERS[surface]);
   if (byKey === true) {
@@ -126,9 +127,18 @@ async function open(page, surface, site, byKey) {
   await page.waitForTimeout(400);
 }
 
+/** Asserts what each surface's glass is as it rests open, in each theme. */
+async function checkGlass(page, site) {
+  for (const theme of ["light", "dark"])
+    for (const surface of Object.keys(OPENERS)) {
+      await open(page, surface, site, { theme });
+      await assertGlass(page, `${surface} open, ${theme}`, ["menu"]);
+    }
+}
+
 /** Plays a case and returns its record, read from just before the scroll until the leave ends. */
 async function play(page, site, { surface, scrolls, by, byKey, closes }) {
-  await open(page, surface, site, byKey);
+  await open(page, surface, site, { byKey });
   await page.evaluate((name) => globalThis.__popovers.record(name), surface);
   await page.waitForTimeout(100);
   await wheel(page, scrolls, by);
@@ -239,6 +249,7 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    await checkGlass(page, server);
     for (const each of CASES) {
       const record = await play(page, server, each);
       const failure = judge(record, each);

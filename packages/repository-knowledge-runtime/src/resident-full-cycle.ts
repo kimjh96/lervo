@@ -2,6 +2,7 @@ import { withProcessCostScope } from "@lervo/repository-knowledge";
 
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import { acquireFullCycleAdmission } from "./full-cycle-admission.js";
+import { recordingFullCycleSteps } from "./full-cycle-step.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
 import type { ResidentActivity } from "./resident-activity.js";
 import type { residentHealthWriter } from "./resident-health-writer.js";
@@ -51,15 +52,20 @@ export function residentFullCycle(
       try {
         step.moved();
         if (health.state() !== "running") health.report("running", null);
-        return await runAutonomousKnowledgeWorker({
-          ...input,
-          maximumProviderCallsPerTurn: 1,
-          shouldYield: () => admission.contended(),
-          yieldToUpgrade: () => admission.preempted(),
-          onBoundary: step.moved,
-          signal,
-          ...(observed === null ? {} : { owner: async () => observed }),
-        });
+        return await recordingFullCycleSteps(
+          admission,
+          () =>
+            runAutonomousKnowledgeWorker({
+              ...input,
+              maximumProviderCallsPerTurn: 1,
+              shouldYield: () => admission.contended(),
+              yieldToUpgrade: () => admission.preempted(),
+              onBoundary: step.moved,
+              signal,
+              ...(observed === null ? {} : { owner: async () => observed }),
+            }),
+          { now: Date.now },
+        );
       } finally {
         owned = null;
         await withProcessCostScope("admission_release", () => admission.release());

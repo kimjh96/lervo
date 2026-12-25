@@ -26,6 +26,7 @@ import { readKnowledgeObserverFailures } from "./knowledge-observer-failures.js"
 import { terminalTurnSettlementFailures } from "./terminal-turn-settlement-failures.js";
 import { readAgentMemoryUnattributed } from "./memory-session-agent.js";
 import { readCheckSlotSnapshot } from "./check-slot-attention.js";
+import { readKnowledgeCycleSlot } from "./knowledge-cycle-slot.js";
 import { readInstructionCaptureAttention } from "./instruction-capture-attention-read.js";
 import { readKnowledgeConvergenceAttention } from "./knowledge-convergence-attention.js";
 import { readUnshownStopAttention } from "./knowledge-stop-unshown-attention.js";
@@ -297,6 +298,7 @@ export const inspectOperatingAttention: InspectOperatingAttention = async (input
       unshownStops,
       cliResidents,
       checkSlots: readCheckSlotSnapshot(observedAt),
+      knowledgeCycleSlot: await readKnowledgeCycleSlot(observedAt),
       observedAt,
       ...(health === undefined ? {} : { health }),
     });

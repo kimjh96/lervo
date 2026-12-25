@@ -15,6 +15,7 @@ import { hookStep } from "./hook-attention-step.js";
 import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
 import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
+import { knowledgeCycleSlotStep } from "./knowledge-cycle-slot.js";
 import { knowledgeObserverStep } from "./knowledge-observer-attention.js";
 import {
   isKnowledgeStoreMoveItem,
@@ -62,10 +63,6 @@ export function attributeOperatingAttention(
     case "document_freshness_candidate":
     case "document_freshness_blocked":
       ({ actor, waitingSince, recommendation, inspectCommand } = documentFreshnessStep(item));
-      break;
-    case "document_freshness_applied":
-      actor = "resident freshness cycle";
-      inspectCommand = "lervo knowledge freshness status";
       break;
     // ADR-0561: instruction capture never waits for the owner; each item is Lervo debt.
     case "durable_instruction_candidate":
@@ -136,6 +133,9 @@ export function attributeOperatingAttention(
     case "session_block_unchecked":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
+    case "document_freshness_applied":
+    case "knowledge_cycle_slot":
+    case "knowledge_cycle_slot_unreadable":
     case "knowledge_stop_unshown":
     case "knowledge_stop_unshown_unreadable":
     case "knowledge_convergence_continuity":
@@ -220,6 +220,9 @@ function knowledgeResidentStep(
     OperatingAttentionItemV1,
     {
       kind:
+        | "document_freshness_applied"
+        | "knowledge_cycle_slot"
+        | "knowledge_cycle_slot_unreadable"
         | "knowledge_stop_unshown"
         | "knowledge_stop_unshown_unreadable"
         | "knowledge_convergence_continuity"
@@ -228,6 +231,16 @@ function knowledgeResidentStep(
   >,
 ) {
   switch (item.kind) {
+    case "document_freshness_applied":
+      return {
+        actor: "resident freshness cycle",
+        waitingSince: null,
+        recommendation: "Recover within the existing delegation",
+        inspectCommand: "lervo knowledge freshness status",
+      };
+    case "knowledge_cycle_slot":
+    case "knowledge_cycle_slot_unreadable":
+      return knowledgeCycleSlotStep(item);
     // ADR-0852 decision 7: a stop found after it ended.
     case "knowledge_stop_unshown":
     case "knowledge_stop_unshown_unreadable":

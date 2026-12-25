@@ -59,6 +59,10 @@ import {
   type ForeignWorktree,
 } from "./workspace-worktree-attention.js";
 import { checkSlotAttentionItems } from "./check-slot-attention.js";
+import {
+  type KnowledgeCycleSlot,
+  knowledgeCycleSlotAttentionItems,
+} from "./knowledge-cycle-slot.js";
 import { cliResidentAttentionItems } from "./cli-resident-attention.js";
 import { conversationCleanupAttentionItems } from "./conversation-cleanup-attention.js";
 import type { ReportReading } from "./conversation-cleanup-report.js";
@@ -220,6 +224,8 @@ export interface OperatingAttentionReportInput extends WorkAttention {
   cliResidents?: CliResidentObservation | null;
   /** ADR-0717: the host check slots; null when this host never used them or they do not read. */
   checkSlots?: CheckSlotSnapshot | null;
+  /** ADR-0960: who holds the host's knowledge cycle slot, and who waits for it. */
+  knowledgeCycleSlot?: KnowledgeCycleSlot | null;
   workstreamCoverage?: OperatingAttentionReportV1["coverage"]["workstream"];
   health?: OperatingAttentionReportV1["health"];
   observedAt: Date;
@@ -284,6 +290,7 @@ export function createOperatingAttentionReport(
         ...(input.unshownStops ?? []),
         ...cliResidentAttentionItems(input.cliResidents),
         ...checkSlotAttentionItems(input.checkSlots, input.observedAt),
+        ...knowledgeCycleSlotAttentionItems(input.knowledgeCycleSlot),
         ...workAttentionItems(input),
       ].map((item) => [item.itemId, attributeOperatingAttention(item, input.observedAt)]),
     ).values(),
