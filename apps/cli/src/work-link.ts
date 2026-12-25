@@ -325,7 +325,12 @@ export class WorkLink {
   }
 
   private ended(sessionId: string, session: Session, end: End): Promise<readonly RoomDelivery[]> {
-    const ended = { end, ...takeTurnWords(session.turn), background: session.tasks > 0 };
+    const ended = {
+      end,
+      ...takeTurnWords(session.turn),
+      background: session.tasks > 0,
+      startedMs: session.since,
+    };
     void this.inOrder("turn_end", () => this.messages.turnEnded(sessionId)).catch(() => undefined);
     // The stopped turn says nothing more, but what waited for its last words may start now.
     return session.ended(ended)
@@ -491,6 +496,7 @@ export class WorkLink {
       end: { kind: "cut_off" },
       ...takeTurnWords(session.turn),
       background: false,
+      startedMs: session.since,
     }).catch(() => undefined);
   }
 

@@ -106,6 +106,7 @@ class Host {
       said: [],
       shown: [],
       background: false,
+      startedMs: null,
     });
     this.calls = await this.room.due();
     expect(this.ledger.records.get(itemId)?.state).toBe("open");

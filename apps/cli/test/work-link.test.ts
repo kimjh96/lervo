@@ -83,6 +83,8 @@ function link(
   const failures: string[] = [];
   const turnMessages: (readonly string[])[] = [];
   const turnAnswers: (readonly string[])[] = [];
+  /** When each ended turn began, as its end carried it. */
+  const turnStarts: (number | null)[] = [];
   let due = options.due ?? [];
   // As the room does, it asks the link whether an agent's stop waits to be saved (Bora, #1740).
   // As the room does, it gives nothing out once this process no longer hands calls out (pli_3c8d04bb).
@@ -117,7 +119,8 @@ function link(
       }
     },
     began: async (_c, sessionId, deliveryId) => void did.push(`began ${sessionId} ${deliveryId}`),
-    ended: async (_c, sessionId, { end, text, said: messages, shown, background }) => {
+    ended: async (_c, sessionId, { end, text, said: messages, shown, background, startedMs }) => {
+      turnStarts.push(startedMs);
       turnMessages.push(messages);
       turnAnswers.push(shown);
       const saving = firstSaved;
@@ -217,6 +220,7 @@ function link(
     failures,
     turnMessages,
     turnAnswers,
+    turnStarts,
     timers,
     end,
     change: () => records(),
@@ -244,6 +248,22 @@ describe("a session's turns and the work room (ADR-0700)", () => {
     expect(did).toEqual(["ended juno normal last done"]);
     await end("juno", [{ kind: "limited", until: null }], [finished]);
     expect(did.at(-1)).toBe("ended juno limited - done");
+  });
+
+  it("passes on when a turn began, or that this process did not see it begin (pli_8fc41267)", async () => {
+    const { made, end, turnStarts, setNow } = link();
+    const began = Date.parse("2026-12-02T10:00:00.000Z");
+    made.sent("juno", CALL, false);
+    setNow("2026-12-02T10:01:00.000Z");
+    made.sent("juno", undefined, true);
+    await end("juno", [{ kind: "normal" }], [finished]);
+    made.sent("noel", CALL, false);
+    made.exited("noel");
+    made.watch(() => undefined, { running: ["haru", "mira"], unknown: [] });
+    await end("haru", [{ kind: "normal" }], [finished]);
+    made.exited("mira");
+    await made.settled();
+    expect(turnStarts).toEqual([began, began + 60_000, null, null]);
   });
 
   // Bora on #1167: once a turn end's answer goes at its bound, the session's next output may come
