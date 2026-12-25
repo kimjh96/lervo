@@ -10,6 +10,7 @@ import type { DecisionComparisonStepResult } from "./decision-comparison-step.js
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
 import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 import type { ConvergenceSourceObservation } from "./source-observation.js";
+import type { OwnerRuleApply } from "./owner-turn-step-failures.js";
 
 /** What one knowledge worker cycle is composed from: the resident and detached CLI calls. */
 export interface KnowledgeWorkerCycleInput {
@@ -48,7 +49,7 @@ export interface KnowledgeWorkerCycleInput {
    * ADR-0545, ADR-0561: applies every stored owner-rule candidate. It runs only on the convergence
    * owner, after capture; absent leaves candidates stored.
    */
-  applyOwnerStatedInstructions?: () => Promise<unknown>;
+  applyOwnerStatedInstructions?: OwnerRuleApply;
   /** How convergence observes repository sources; absent, every observation is a full capture. */
   sourceObservation?: ConvergenceSourceObservation;
 }

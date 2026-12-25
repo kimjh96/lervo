@@ -268,6 +268,9 @@ async function applyHere(
       commitHash: applied.commitHash,
       scope: intakeScopeReport(placement, applied.scopePlaced ?? false),
       enforcement: intakeEnforcementReport(enforcement, applied.enforcementPlaced ?? false),
+      ...(applied.placementMarkUnkept === undefined
+        ? {}
+        : { reasonIds: [...stored.reasonIds, "placement_mark_unkept"] }),
     };
   } catch {
     // The stored candidate stays; the resident's next cycle applies it and derives its scope.

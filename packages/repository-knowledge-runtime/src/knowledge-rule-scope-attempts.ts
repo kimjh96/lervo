@@ -2,6 +2,7 @@
 // scope"). A result that changes nothing publishes no version, so the profile cannot say when a
 // retry ran; this host-private record does, and keeps retries from repeating every cycle. It also
 // holds a proposal whose check has not run yet, so no provider call is spent twice.
+import { lervoRelativePaths } from "@lervo/project";
 import { resolve } from "node:path";
 
 import {
@@ -16,7 +17,7 @@ import {
   writePrivate,
 } from "./instruction-capture-private-file.js";
 
-const STATE_ROOT = ".lervo/state/knowledge";
+const STATE_ROOT = lervoRelativePaths.knowledgeState;
 const STATE_FILE = "rule-scope-attempts.json";
 const HASH = /^sha256:[a-f0-9]{64}$/u;
 

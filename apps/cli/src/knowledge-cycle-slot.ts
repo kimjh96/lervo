@@ -9,6 +9,7 @@ import {
   defaultRepositoryRegistryPath,
   listRegisteredRepositories,
 } from "@lervo/repository-registry";
+import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
 /** The slot as a person reads it: the holder by name, and times as ISO instants. */
 export type KnowledgeCycleSlot =
@@ -133,7 +134,7 @@ export function knowledgeCycleSlotSummary(item: KnowledgeCycleSlotAttentionItemV
 /** The slot passes between residents on its own, so nothing waits on a person. */
 export function knowledgeCycleSlotStep(item: SlotItem) {
   return {
-    actor: "knowledge resident",
+    actor: KNOWLEDGE_RESIDENT_ACTOR,
     waitingSince: item.kind === "knowledge_cycle_slot" ? item.waitingSince : null,
     recommendation: "None: the slot passes to the next repository when its holder is done",
     inspectCommand: "lervo knowledge convergence status --json",

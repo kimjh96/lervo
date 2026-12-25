@@ -1,7 +1,8 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
+import { lervoRelativePaths } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { observeProcessCost, withProcessCostScope } from "@lervo/repository-knowledge";
 import { afterAll, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -228,6 +229,30 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     await runOwnerTurnCaptureWork({ ...cycle, applyOwnerStatedInstructions: async () => {} });
     expect((await kept()).map(({ step }) => step)).not.toContain("rule_scope");
     expect((await kept()).map(({ step }) => step)).not.toContain("apply_rules");
+  });
+
+  it("says in its result which outcomes could not be kept, and still runs every step", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-owner-turn-unkept-"));
+    onTestFinished(() => rm(root, { recursive: true, force: true }));
+    const cycle = { ...input, storage: { paths: { repositoryRoot: root } } as ProjectStorage };
+    expect((await runOwnerTurnCaptureWork(cycle)).unkeptOutcomes).toEqual({});
+    // A file where the records' folder goes: they do not read, and none can be written.
+    const records = resolve(root, lervoRelativePaths.knowledgeState);
+    await rm(records, { recursive: true });
+    await writeFile(records, "");
+    vi.mocked(runKnowledgeRuleScopeCycle).mockRejectedValueOnce(new Error("record too large"));
+    order.length = 0;
+    const work = await runOwnerTurnCaptureWork({
+      ...cycle,
+      applyOwnerStatedInstructions: async () => ({ placementMarkUnkept: "EISDIR (step gone)" }),
+    });
+    expect(order).toEqual(["capture", "memory"]);
+    expect(await readOwnerTurnStepFailures(root)).toMatchObject({ status: "unreadable" });
+    expect(work.unkeptOutcomes).toMatchObject({
+      placement_mark: "EISDIR (step gone)",
+      rule_scope: expect.stringMatching(/\(step record too large\)$/u),
+      instruction_capture: expect.stringMatching(/\(step succeeded\)$/u),
+    });
   });
 
   it("keeps nothing of a step that ended because the cycle was told to stop", async () => {

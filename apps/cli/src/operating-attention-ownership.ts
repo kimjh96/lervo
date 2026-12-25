@@ -30,6 +30,7 @@ import { privateRecordStep } from "./private-record-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
 import { launchRecordsStep } from "./launch-records-attention.js";
 import { workStep } from "./work-attention-items.js";
+import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
 const ATTENTION = "lervo application attention --json";
 /** Kinds the owner reads without being asked to act: `actionOwner` is the user, and nothing waits. */
@@ -264,7 +265,7 @@ function knowledgeResidentStep(
       // ADR-0708: this wait ends only with the move, which the resident never makes.
       if (isKnowledgeStoreMoveItem(item)) return knowledgeStoreMoveStep();
       return {
-        actor: "knowledge resident",
+        actor: KNOWLEDGE_RESIDENT_ACTOR,
         waitingSince: item.observedAt,
         recommendation: "Restore continuity within the installed policy limits",
         inspectCommand: "lervo knowledge convergence doctor --json",
@@ -273,7 +274,7 @@ function knowledgeResidentStep(
     // ADR-0704 local base items, which the resident works through itself.
     case "knowledge_publication":
       return {
-        actor: "knowledge resident",
+        actor: KNOWLEDGE_RESIDENT_ACTOR,
         waitingSince: item.firstObservedAt,
         recommendation: "Recover within the existing delegation",
         inspectCommand: "lervo knowledge convergence owner status",
@@ -363,7 +364,7 @@ function convergenceOwnerStep(
 } {
   const retired = item.reason === "convergence_owner_hub_retired";
   return {
-    actor: retired ? "owner" : "knowledge resident",
+    actor: retired ? "owner" : KNOWLEDGE_RESIDENT_ACTOR,
     consequence: retired ? "owner_host_file" : null,
     waitingSince: item.observedAt,
     recommendation: retired

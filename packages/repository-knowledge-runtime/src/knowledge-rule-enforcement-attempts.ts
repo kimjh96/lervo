@@ -4,6 +4,7 @@
 // answers keep failing from spending two provider calls every cycle. It also holds a proposal
 // whose check was held back, so the proposal's call is not spent again, and when a rule's call was
 // last held back, so a rule whose calls keep waiting goes behind the others instead of before them.
+import { lervoRelativePaths } from "@lervo/project";
 import { resolve } from "node:path";
 
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
@@ -14,7 +15,7 @@ import {
   writePrivate,
 } from "./instruction-capture-private-file.js";
 
-const STATE_ROOT = ".lervo/state/knowledge";
+const STATE_ROOT = lervoRelativePaths.knowledgeState;
 const STATE_FILE = "rule-enforcement-attempts.json";
 const LOCK_PATH = `${STATE_ROOT}/${STATE_FILE}.lock`;
 const HASH = /^sha256:[a-f0-9]{64}$/u;

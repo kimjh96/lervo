@@ -5,6 +5,7 @@ import type { ConvergenceContinuity } from "./convergence-continuity.js";
 import type { ConvergenceOwnership } from "./convergence-owner.js";
 import type { ResidentActivity } from "./resident-activity.js";
 import type { runAutonomousKnowledgeWorker } from "./worker.js";
+import type { OwnerRuleApply } from "./owner-turn-step-failures.js";
 
 export type AutonomousKnowledgeWorkerResult = Awaited<
   ReturnType<typeof runAutonomousKnowledgeWorker>
@@ -54,7 +55,7 @@ export interface AutonomousKnowledgeWorkerInput {
    */
   keepLocalBase?: () => Promise<unknown>;
   /** ADR-0545 owner-stated rule application on the convergence owner; absent keeps candidates. */
-  applyOwnerStatedInstructions?: () => Promise<unknown>;
+  applyOwnerStatedInstructions?: OwnerRuleApply;
   /** ADR-0469 delegation and host continuity; it runs before each ownership observation. */
   continuity?: ConvergenceContinuity;
 }

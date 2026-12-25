@@ -22,7 +22,7 @@ import {
 } from "./durable-instruction-restatement-stop.js";
 import { writeOwnerKnowledgeRule } from "./knowledge-owner-writes.js";
 import { markKnowledgeRuleTextForPlacement } from "./knowledge-rule-scope-attempts.js";
-import { runOwnerTurnStep } from "./owner-turn-step-failures.js";
+import { runOwnerTurnStep, type OwnerRuleApplyReport } from "./owner-turn-step-failures.js";
 import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
 import {
   generatedRuleIdOf,
@@ -57,6 +57,8 @@ export interface StoredDurableInstruction {
   scopePlaced: boolean;
   /** Whether the version carried the enforcement profile intake derived for the same text. */
   enforcementPlaced: boolean;
+  /** Why the outcome of the rule's placement mark could not be kept; absent when it was. */
+  placementMarkUnkept?: string;
 }
 
 /**
@@ -137,6 +139,7 @@ export async function applyDurableInstructionByRoute(input: {
   // ADR-0733: a statement applied without its scope is placed outside the foreground share.
   // The rule is in force either way: a mark that could not be written leaves it to the share, and
   // the attention report names the failure until a later mark is written.
+  const mark: OwnerRuleApplyReport = {};
   if (decision.outcome === "publish" && !scopePlaced)
     await runOwnerTurnStep({
       root: () => input.repositoryRoot,
@@ -144,6 +147,9 @@ export async function applyDurableInstructionByRoute(input: {
       now: input.now,
       run: () =>
         markKnowledgeRuleTextForPlacement(input.repositoryRoot, candidate.ruleId, contentHash),
+      unkept: (why) => {
+        mark.placementMarkUnkept = why;
+      },
     });
   const checked = new Set(decision.checkedSupersededRuleIds);
   const isChecked = (path: string) => checked.has(generatedRuleIdOf(path) ?? "");
@@ -155,6 +161,7 @@ export async function applyDurableInstructionByRoute(input: {
     heldReplacementKept: decision.heldKept,
     scopePlaced,
     enforcementPlaced: decision.enforcementCarried,
+    ...mark,
   };
 }
 
@@ -203,5 +210,8 @@ export async function applyCandidateByRoute(
     commitHash: null,
     scopePlaced: stored.scopePlaced,
     enforcementPlaced: stored.enforcementPlaced,
+    ...(stored.placementMarkUnkept === undefined
+      ? {}
+      : { placementMarkUnkept: stored.placementMarkUnkept }),
   };
 }

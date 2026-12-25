@@ -1,5 +1,6 @@
 import type { AgentMemoryStepFailedAttentionItemV1 } from "@lervo/application-contract";
 import type { AgentMemoryStepFailure } from "@lervo/repository-knowledge-runtime";
+import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
 /**
  * One item per memory upkeep step whose latest run failed (owner rule rule_71ba2fb3), until the
@@ -40,7 +41,7 @@ export function agentMemoryStepAttentionItems(
 /** Owner rule rule_71ba2fb3: the resident runs the step again; nobody waits on the item. */
 export function agentMemoryStepStep(item: AgentMemoryStepFailedAttentionItemV1) {
   return {
-    actor: "knowledge resident",
+    actor: KNOWLEDGE_RESIDENT_ACTOR,
     waitingSince: item.firstAt,
     recommendation: `Run ${item.step} again when it is next due; if it keeps failing, fix the cause its code names`,
   };

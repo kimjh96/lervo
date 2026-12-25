@@ -5,6 +5,7 @@ import type {
 import type { DetachedRunReading, OwnerTurnStepFailure } from "@lervo/repository-knowledge-runtime";
 
 import { detachedRunFailuresOf } from "./detached-run-attention.js";
+import { KNOWLEDGE_RESIDENT_ACTOR } from "./knowledge-resident-actor.js";
 
 /** What runs a step again: the next cycle, or for the mark the next rule that needs one. */
 const nextRunOf = (step: OwnerTurnStepFailure["step"]) =>
@@ -50,7 +51,7 @@ export function ownerTurnStepAttentionItems(
 /** Owner rule rule_71ba2fb3: the step runs again by itself; nobody waits on the item. */
 export function ownerTurnStepStep(item: OwnerTurnStepFailedAttentionItemV1) {
   return {
-    actor: "knowledge resident",
+    actor: KNOWLEDGE_RESIDENT_ACTOR,
     waitingSince: item.firstAt,
     recommendation: `Run ${item.step} again ${nextRunOf(item.step)}; if it keeps failing, fix the cause its code names`,
   };

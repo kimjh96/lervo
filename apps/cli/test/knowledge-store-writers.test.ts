@@ -1635,6 +1635,15 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
     });
   });
 
+  it("says that a placement mark's failure could not be kept either (pli_3f687473)", async () => {
+    const root = await clone();
+    await migrate(root);
+    for (const name of ["rule-scope-attempts.json.lock", "owner-turn-steps.json"])
+      await mkdir(resolve(root, ".lervo/state/knowledge", name), { recursive: true });
+    const result = await intake(root, () => async () => ({ status: "failed" }));
+    expect(result).toMatchObject({ status: "applied", reasonIds: ["placement_mark_unkept"] });
+  });
+
   it("reactivates a dormant rule with its event, though its old file is still in the checkout", async () => {
     const root = await clone();
     await migrate(root);

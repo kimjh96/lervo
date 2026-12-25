@@ -8,7 +8,11 @@ import {
 import type { GovernedCallDeferral } from "./instruction-capture-assessment.js";
 import type { AgentMemoryCycleResult, runAgentMemoryCycle } from "./agent-memory-cycle.js";
 import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
-import { runOwnerTurnStep, type OwnerTurnStep } from "./owner-turn-step-failures.js";
+import {
+  runOwnerTurnStep,
+  type OwnerRuleApply,
+  type OwnerTurnStep,
+} from "./owner-turn-step-failures.js";
 import {
   runKnowledgeRuleEnforcementCycle,
   type KnowledgeRuleEnforcementCycleResult,
@@ -72,6 +76,12 @@ export interface OwnerTurnCaptureWorkResult {
    * empty when none was. A stage that made no call and is absent here asked for none.
    */
   deferredCalls: DeferredCalls;
+  /**
+   * The steps whose outcome could not be written to their failure record, each with why and the
+   * outcome; empty when every one was kept. The attention report cannot show such a failure, so the
+   * cycle's own line does (owner rule rule_71ba2fb3).
+   */
+  unkeptOutcomes: Partial<Record<OwnerTurnStep, string>>;
 }
 
 type DeferredCalls = Record<string, Partial<Record<GovernedCallDeferral, number>>>;
@@ -112,9 +122,10 @@ export async function runOwnerTurnCaptureWork(input: {
    * when the cycle is admitted both its calls (ADR-0732). Only the convergence owner or a single
    * host passes it; a failure leaves every candidate stored.
    */
-  applyOwnerStatedInstructions?: (() => Promise<unknown>) | undefined;
+  applyOwnerStatedInstructions?: OwnerRuleApply | undefined;
 }): Promise<OwnerTurnCaptureWorkResult> {
   const deferredCalls: DeferredCalls = {};
+  const unkeptOutcomes: OwnerTurnCaptureWorkResult["unkeptOutcomes"] = {};
   const context = {
     storage: input.storage,
     provider: input.provider,
@@ -144,6 +155,9 @@ export async function runOwnerTurnCaptureWork(input: {
       signal: input.signal,
       run,
       failed,
+      unkept: (why) => {
+        unkeptOutcomes[name] = why;
+      },
     });
   // Each step runs in its own process cost scope under `owner_turns`, so a host log names the step
   // that spent the cycle's CPU (pli_97862789: 1,199 of 1,857 owner-turn CPU seconds had no step).
@@ -152,8 +166,11 @@ export async function runOwnerTurnCaptureWork(input: {
   const instructionCapture = await step("instruction_capture", () =>
     runInstructionCaptureCycle(context),
   );
-  if (input.applyOwnerStatedInstructions !== undefined)
-    await kept("apply_rules", input.applyOwnerStatedInstructions);
+  if (input.applyOwnerStatedInstructions !== undefined) {
+    const applied = await kept("apply_rules", input.applyOwnerStatedInstructions);
+    if (applied?.placementMarkUnkept !== undefined)
+      unkeptOutcomes.placement_mark = applied.placementMarkUnkept;
+  }
   // Rule lifecycle, "Deriving scope": a rule this cycle captured and applied is due in the same
   // cycle, through the path every earlier rule takes.
   const ruleScope = await step("rule_scope", () => runKnowledgeRuleScopeCycle(context));
@@ -234,6 +251,7 @@ export async function runOwnerTurnCaptureWork(input: {
     ruleRepeats,
     denialEffects: denialEffects ?? UNAVAILABLE,
     deferredCalls,
+    unkeptOutcomes,
   };
 }
 
