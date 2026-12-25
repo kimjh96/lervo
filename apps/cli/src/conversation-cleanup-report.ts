@@ -68,19 +68,22 @@ export const carriedDirectories = ({ earlierFiles = [], lervoFiles }: RemovedWor
 /**
  * The command that brings a removed worktree back, at its path: on its branch while that holds the
  * commit it had, and else on that commit. The files carried out of it come back with it, the latest
- * over what an earlier close left.
+ * over what an earlier close left. A close that died while Git removed the worktree can leave it
+ * listed with its folder gone, which `git worktree add` refuses, so that listing goes first. Only
+ * then: Git would remove a clean worktree that stands.
  */
 export function restoreCommand(worktree: RemovedWorktree): string {
   const git = `git -C ${quote(worktree.repositoryRoot)}`;
   const path = quote(worktree.path);
   const head = quote(worktree.headRef);
+  const unlisted = `[ -e ${path} ] || ${git} worktree remove ${path} 2>/dev/null; `;
   const detached = `${git} worktree add --detach ${path} ${head}`;
   const files = carriedDirectories(worktree)
     .map((directory) => ` && cp -Rp ${quote(`${directory}/.`)} ${quote(`${worktree.path}/`)}`)
     .join("");
-  if (worktree.branch === null) return `${detached}${files}`;
+  if (worktree.branch === null) return `${unlisted}${detached}${files}`;
   const branch = quote(`refs/heads/${worktree.branch}`);
-  return `${git} merge-base --is-ancestor ${head} ${branch} 2>/dev/null && ${git} worktree add ${path} ${quote(worktree.branch)} || ${detached}${files}`;
+  return `${unlisted}${git} merge-base --is-ancestor ${head} ${branch} 2>/dev/null && ${git} worktree add ${path} ${quote(worktree.branch)} || ${detached}${files}`;
 }
 
 /** The commands for all of them, the last closed first: one inside another closed before it. */

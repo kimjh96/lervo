@@ -87,14 +87,23 @@ async function setStoreAside(root: string) {
   const database = resolve(root, ".lervo/data/events.sqlite");
   // The WAL holds the newest events until a checkpoint, so it is kept with the database (Bora).
   const files = ["", "-wal", "-shm"].map((suffix) => `${database}${suffix}`);
-  const present = (await Promise.all(files.map(exists))).map((found, index) =>
-    found ? files[index]! : null,
-  );
-  for (const file of present) if (file !== null) await rename(file, `${file}.kept`);
+  // The hook this process ran can still hold the store after its answer. When it closes the store,
+  // SQLite writes the WAL into the database and removes both side files, so one may go at any time.
+  const moved: string[] = [];
+  for (const file of files) {
+    const kept = await rename(file, `${file}.kept`).then(
+      () => true,
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT" || file === database) throw error;
+        return false;
+      },
+    );
+    if (kept) moved.push(file);
+  }
   await writeFile(database, "not a database, so the store cannot be opened\n".repeat(200));
   return async () => {
     for (const file of files) await rm(file, { force: true });
-    for (const file of present) if (file !== null) await rename(`${file}.kept`, file);
+    for (const file of moved) await rename(`${file}.kept`, file);
   };
 }
 

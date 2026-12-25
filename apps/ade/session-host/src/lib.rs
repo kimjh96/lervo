@@ -5,6 +5,7 @@ pub mod arguments;
 mod carried;
 mod carried_limit;
 mod claims;
+mod clock;
 mod command_memory;
 mod connection;
 mod core_errors;

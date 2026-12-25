@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3803b434044f77b00e20ac05"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "A refresh that cannot delete the copy it no longer needs says so with the error code, instead of saying that no copy is kept, and the next effect tries again."
