@@ -108,8 +108,6 @@ apps/ade/src/i18n/generated/
 /docs/architecture/system/project-and-storage.md
 # sha256:1589cad4345711920f1f303fb2306950373aa5ee82cd746246bb088ec1e66144
 /docs/architecture/system/project-and-storage/capability-packages.md
-# sha256:b41d5aa3d9c6298eddc25178a148d3e9162da6b10a2c49b81cc18c9f5c298bde
-/docs/architecture/system/project-and-storage/storage-authority.md
 # sha256:747cbad84f854d188c29d21ee05dbb316fe4d33ef0c07e1e0689ea3534663d54
 /docs/architecture/system/project-and-storage/workforce-and-workspaces.md
 # sha256:f69e647148e91c273db9868062a1b1989c4465ba8d223f833745151130f46870
@@ -632,7 +630,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/canonicalization/0443-load-linked-child-contracts-for-canonical-review.md
 # sha256:c1187e57322e60a32cdf5bc02ff402e8009a3984c5460237d44ad660b94724ac
 /docs/decisions/knowledge/repository/canonicalization/0444-serialize-knowledge-materialization-with-managed-runs.md
-# sha256:662ac17dbfc58ad15fdb44b5d2b2c1fb426940c0fead88e431272f6120d82f05
+# sha256:1333105d39748c7cf47b037dd449b07a0158f50e69ecb872c39cf7d2f8c8bf61
 /docs/decisions/knowledge/repository/canonicalization/0446-retain-integrated-dispositions-across-baseline-supersession.md
 # sha256:d3ceffde12e4af6268d0da2571913ee26f41eb0c505d1083276919cd34a45340
 /docs/decisions/knowledge/repository/canonicalization/0447-close-historical-backlog-by-owner-acceptance.md
@@ -2649,8 +2647,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/recovery-and-retention/assignment-failure-and-retry.md
 # sha256:4ec6d3f5b028989a8cf58867278a7b7cdfbc0db6f4e6d20afb186d7c3d2321d6
 /docs/specs/background-knowledge-convergence/recovery-and-retention/known-effects-and-uncertainty.md
-# sha256:738ed43e76e5fadc285f036ccdb6ffb116afceeeec2112e4c96f08b3389400d2
-/docs/specs/background-knowledge-convergence/recovery-and-retention/workspace-closure-and-retention.md
 # sha256:8d9ebd0ec3ad2f7c6b65dac5adcedd77d326246bc1c95a084c3dfdf60a5c069f
 /docs/specs/background-knowledge-convergence/runtime.md
 # sha256:818cb48abd6892205e1149f45785b73ef23cfb522e5954bb1e33fc79a894355b

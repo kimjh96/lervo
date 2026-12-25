@@ -1,0 +1,11 @@
+import styles from "./LineDot.module.css";
+
+/**
+ * The dot that starts a status line and says its state by color and strength: blue and breathing
+ * while work runs, amber and still while something waits on the person, and blue, still, and faint
+ * while only work left in the background runs. A change of state crosses over. The words beside it
+ * say the same, so assistive technology passes over it.
+ */
+export function LineDot(props: { tone: "working" | "attention" | "background" }) {
+  return <span className={styles.dot} data-tone={props.tone} aria-hidden="true" />;
+}

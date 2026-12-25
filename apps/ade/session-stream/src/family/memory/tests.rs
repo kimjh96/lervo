@@ -3,15 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use super::super::commands::reaches;
 use super::super::signal;
 use super::super::table::{Mark, Process, Table, parse, processes, processes_with_resident};
-use super::{
-    MemoryWatch, Outgrown, Unknown, commands, parse_footprint, parse_share, under,
-    without_background,
-};
+use super::{Judgement, Large, MemoryWatch, Outgrown, commands, seen, under, without_background};
 
 const MEGABYTE: u64 = 1024 * 1024;
 
@@ -50,38 +48,60 @@ fn sums_what_a_provider_started_and_not_the_provider() {
 }
 
 #[test]
-fn reads_the_summary_of_several_processes_and_the_line_of_one() {
-    let one = "Python [7]: 64-bit    Footprint: 200 B (16384 bytes per page)\n\
-               Auxiliary data:\n    phys_footprint: 210 B\n";
-    assert_eq!(parse_footprint(one), Some(200));
-    let two = format!("{one}{one}\nSummary Footprint: 300 B\n");
-    assert_eq!(parse_footprint(&two), Some(300));
-    assert_eq!(parse_footprint("footprint: Unable to find pid"), None);
-}
-
-#[test]
-fn reads_the_share_of_a_process_with_what_is_in_swap() {
-    let told = "Rss:  900 kB\nPss:  300 kB\nPss_Anon:  200 kB\nSwap:  90 kB\nSwapPss:  50 kB\n";
-    assert_eq!(parse_share(told), Some(350 * 1024));
-    assert_eq!(parse_share(""), None);
-}
-
-#[test]
-fn spares_what_lervo_runs_and_everything_when_nobody_can_tell() {
+fn spares_what_lervo_runs() {
     let mut table = running();
     table.get_mut(&22).unwrap().mark = Mark::Background;
     let members = BTreeSet::from([21, 22, 23]);
-    let spared = without_background(members.clone(), Some(&table));
+    let spared = without_background(members, &table);
     assert_eq!(spared, BTreeSet::from([21, 23]));
-    assert!(without_background(members, None).is_empty());
 }
 
 #[test]
 fn takes_nothing_for_a_command_that_ended_before_it_was_measured() {
-    let mut watch = MemoryWatch::new(1);
-    watch.measure = |_| None;
     // The processes of this table ended long ago.
-    assert_eq!(watch.taken(&running(), &BTreeSet::from([21, 22])), Ok(0));
+    let large = Large {
+        provider: 20,
+        command: 21,
+        members: seen(&running(), &BTreeMap::new(), &BTreeSet::from([21, 22])),
+        limit: 1,
+        measure: |_| None,
+        table: || None,
+    };
+    assert!(matches!(large.judge(), Judgement::Within));
+}
+
+#[test]
+fn measures_a_command_once_when_all_of_it_is_its_own() {
+    static MEASURES: AtomicUsize = AtomicUsize::new(0);
+    // Nothing of this table runs, so nothing of it is Lervo's own.
+    let large = Large {
+        provider: 20,
+        command: 21,
+        members: seen(&running(), &BTreeMap::new(), &BTreeSet::from([21, 22])),
+        limit: 1,
+        measure: |_| {
+            MEASURES.fetch_add(1, Ordering::Relaxed);
+            Some(2)
+        },
+        table: || Some(running()),
+    };
+    assert!(matches!(large.judge(), Judgement::Outgrown(_)));
+    assert_eq!(MEASURES.load(Ordering::Relaxed), 1);
+}
+
+/// Some of what was measured may be Lervo's own, so a command over its limit is neither ended nor
+/// within it while nobody can tell.
+#[test]
+fn a_command_over_its_limit_is_unmeasured_while_nobody_reads_the_processes() {
+    let large = Large {
+        provider: 20,
+        command: 21,
+        members: seen(&running(), &BTreeMap::new(), &BTreeSet::from([21, 22])),
+        limit: 1,
+        measure: |_| Some(2),
+        table: || None,
+    };
+    assert!(matches!(large.judge(), Judgement::Unmeasured));
 }
 
 /// A provider of a test. Nothing it started runs on after the test, a failed one included.
@@ -181,14 +201,19 @@ fn session(leader: u32) -> Vec<u32> {
     within.map(|(pid, _)| *pid).collect()
 }
 
-/// Holds about 60 MB in a shell variable, stopped, so it leaves no process of its own behind.
-const HOLDS: &str = "x=$(head -c 60000000 /dev/zero | tr \"\\0\" x); kill -STOP $$; echo $x";
+/// Holds about 60 MB, stopped, and starts nothing of its own. A shell variable takes seconds of
+/// processor time to fill with as much, which a busy computer stretches past what a test waits.
+const HOLDS: &str = "exec python3 -c \"import os, signal; held = bytes([1]) * 60_000_000; \
+                     os.kill(os.getpid(), signal.SIGSTOP)\"";
 
 fn outgrown(watch: &mut MemoryWatch, provider: u32) -> Outgrown {
     let until = Instant::now() + Duration::from_secs(30);
     loop {
-        if let Some(outgrown) = watch.look(&[provider]).unwrap().outgrown.pop() {
-            return outgrown;
+        for large in watch.look(&[provider]).unwrap().large {
+            assert_eq!(large.provider, provider);
+            if let Judgement::Outgrown(outgrown) = large.judge() {
+                return outgrown;
+            }
         }
         assert!(Instant::now() < until, "no command outgrew the limit");
         std::thread::sleep(Duration::from_millis(50));
@@ -207,7 +232,6 @@ fn ends_the_command_that_outgrew_and_no_other() {
     let limit = 40 * MEGABYTE;
     let outgrown = outgrown(&mut MemoryWatch::new(limit), provider.id());
     assert!(outgrown.bytes > limit && outgrown.bytes < 100 * limit);
-    assert_eq!(outgrown.provider, provider.id());
     assert!(outgrown.end(Duration::from_millis(200)));
     assert_eq!(children(provider.id()), 1);
     assert!(provider.first.try_wait().unwrap().is_none());
@@ -219,7 +243,7 @@ fn leaves_commands_within_the_limit() {
     let look = MemoryWatch::new(200 * MEGABYTE)
         .look(&[provider.id()])
         .unwrap();
-    assert!(!look.near && look.outgrown.is_empty());
+    assert!(!look.near && look.large.is_empty());
 }
 
 #[test]
@@ -239,28 +263,33 @@ fn ends_no_provider_behind_a_wrapper_and_only_its_command_that_outgrew() {
     assert_eq!(children(*provider), 1);
 }
 
-/// Looks with `watch` until it says what it does not know, and expects both commands to run on.
-fn leaves_all_for(mut watch: MemoryWatch, unknown: Unknown) {
-    let mut provider = provider(&[HOLDS, "kill -STOP $$; true"]);
-    provider.holding(55 * MEGABYTE);
-    let look = watch.look(&[provider.id()]).unwrap();
-    assert!(look.near && look.outgrown.is_empty());
-    assert_eq!(look.unknown, BTreeSet::from([unknown]));
-    assert_eq!(children(provider.id()), 2);
-}
-
 #[test]
-fn ends_nothing_that_may_be_the_provider() {
+fn judges_nothing_that_may_be_the_provider() {
+    let mut provider = provider(&[HOLDS]);
+    provider.holding(55 * MEGABYTE);
     let mut watch = MemoryWatch::new(40 * MEGABYTE);
     watch.inputs = |_| BTreeMap::new();
-    leaves_all_for(watch, Unknown::Provider);
+    let look = watch.look(&[provider.id()]).unwrap();
+    assert!(look.near && look.unsure && look.large.is_empty());
 }
 
 #[test]
-fn ends_nothing_that_nobody_could_measure() {
+fn says_of_a_command_that_nobody_could_measure_it() {
+    let mut provider = provider(&[HOLDS]);
+    provider.holding(55 * MEGABYTE);
     let mut watch = MemoryWatch::new(40 * MEGABYTE);
     watch.measure = |_| None;
-    leaves_all_for(watch, Unknown::Memory);
+    assert!(matches!(
+        &judged(watch, provider.id())[..],
+        [Judgement::Unmeasured]
+    ));
+}
+
+/// What `watch` says of each large command of `provider` in one look.
+fn judged(mut watch: MemoryWatch, provider: u32) -> Vec<Judgement> {
+    let look = watch.look(&[provider]).unwrap();
+    assert!(look.near && !look.unsure);
+    look.large.into_iter().map(Large::judge).collect()
 }
 
 #[test]
@@ -271,10 +300,8 @@ fn counts_shared_memory_once() {
          break\ntime.sleep(60)",
     );
     provider.holding(250 * MEGABYTE);
-    let look = MemoryWatch::new(150 * MEGABYTE)
-        .look(&[provider.id()])
-        .unwrap();
-    assert!(look.near && look.outgrown.is_empty() && look.unknown.is_empty());
+    let judged = judged(MemoryWatch::new(150 * MEGABYTE), provider.id());
+    assert!(matches!(&judged[..], [Judgement::Within]));
 }
 
 /// Python that starts a program Lervo runs behind a session, which runs `{}`.
@@ -289,10 +316,8 @@ fn counts_nothing_that_lervo_runs_behind_a_session() {
     );
     let mut provider = python(&format!("{behind}time.sleep(60)"));
     provider.holding(60 * MEGABYTE);
-    let look = MemoryWatch::new(40 * MEGABYTE)
-        .look(&[provider.id()])
-        .unwrap();
-    assert!(look.near && look.outgrown.is_empty() && look.unknown.is_empty());
+    let judged = judged(MemoryWatch::new(40 * MEGABYTE), provider.id());
+    assert!(matches!(&judged[..], [Judgement::Within]));
 }
 
 #[test]

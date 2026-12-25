@@ -163,22 +163,34 @@
       "reason": "Each turn waits on one signal: its own wake, the holder's or ahead waiter's exit, the lease's exact expiry, or abort. A retry timer is armed only while an earlier release's holder or waiter is present or under lock contention (ADR-0602). Each turn also holds its process with one timer at the longest Node delay, cleared when the turn ends (ADR-0865)."
     },
     {
-      "path": "packages/repository-knowledge-runtime/src/full-cycle-admission.ts",
+      "path": "packages/repository-knowledge-runtime/src/full-cycle-admission-hold.ts",
       "kind": "interval",
       "count": 1,
       "reason": "Admission lease renewal while a full cycle holds the slot; it ends with the cycle."
     },
     {
-      "path": "packages/repository-knowledge-runtime/src/full-cycle-admission.ts",
+      "path": "packages/repository-knowledge-runtime/src/full-cycle-admission-hold.ts",
       "kind": "loop",
       "count": 2,
       "reason": "Release and confirmation retries under lock contention while a holder releases or confirms; bounded by the lease (ADR-0577). Waiting itself is signal-driven (ADR-0602)."
+    },
+    {
+      "path": "packages/repository-knowledge-runtime/src/full-cycle-step.ts",
+      "kind": "rearm",
+      "count": 1,
+      "reason": "Writes the step of a running full cycle 5 seconds after it changed; armed again only when the write failed or the step changed meanwhile, never while a step lasts, and it ends with the cycle (ADR-0960)."
     },
     {
       "path": "packages/repository-knowledge-runtime/src/knowledge-worker-wakeups.ts",
       "kind": "rearm",
       "count": 1,
       "reason": "Restarts the repository watch with exponential backoff (1 to 15 minutes) after it failed; armed only after a failure, which is visible as repository_watch_unavailable."
+    },
+    {
+      "path": "packages/repository-knowledge-runtime/src/provider-admission-release.ts",
+      "kind": "rearm",
+      "count": 1,
+      "reason": "Retry of a failed release of one admitted provider call, from five seconds doubling to five minutes; armed only after a failure and ended by the release (ADR-0973). Nothing else drops a live process's row."
     },
     {
       "path": "packages/repository-knowledge-runtime/src/provider-call.ts",

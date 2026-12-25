@@ -7,11 +7,12 @@ use std::time::Duration;
 
 use lervo_session_core::signals::BackgroundCounts;
 use lervo_session_core::status::SessionEvent;
-use lervo_session_core::transcript::{Content, Input, Transcript};
+use lervo_session_core::transcript::{Content, Transcript};
 use lervo_session_protocol::RequestFailedMessageCode;
 use lervo_session_stream::StreamProcess;
 use tokio::sync::mpsc;
 
+use crate::clock::now_ms;
 use crate::index::Index;
 use crate::items::to_wire;
 use crate::messages;
@@ -254,10 +255,10 @@ impl<D: StreamDecoder> Native<D> {
                 code,
                 parameters,
                 created_at_ms,
-            } => self.apply(vec![Decoded::Conversation(Input::Item {
-                content: Content::LervoNotice { code, parameters },
-                created_at_ms: created_at_ms.unwrap_or_else(now_ms),
-            })]),
+            } => {
+                let content = Content::LervoNotice { code, parameters };
+                self.show_beside(content, created_at_ms.unwrap_or_else(now_ms));
+            }
             Command::Deliver { delivery_id, .. } => self.too_late(delivery_id),
             Command::OwnerStopped { .. }
             | Command::Input(_)
@@ -314,14 +315,6 @@ impl<D: StreamDecoder> Native<D> {
         }
         self.flush(&mut pending);
     }
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-        })
 }
 
 #[cfg(test)]

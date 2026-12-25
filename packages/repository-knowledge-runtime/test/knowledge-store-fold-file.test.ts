@@ -1,7 +1,14 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { FileSystemCas } from "@lervo/cas";
@@ -16,6 +23,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { acknowledgeKnowledge } from "../src/knowledge-acknowledgement.js";
+import { readKnowledgeStoreFoldNote } from "../src/knowledge-store-fold-file.js";
 
 const roots: string[] = [];
 const opened: { close(): unknown }[] = [];
@@ -50,8 +58,18 @@ async function store(opens: number): Promise<KnowledgeStoreStorage[]> {
   return handles;
 }
 
-/** Where the specification keeps a store's ledger fold: `ledger/fold.json` in its directory. */
-const keptFoldPath = (storeDirectory: string) => resolve(storeDirectory, "ledger", "fold.json");
+/** The folds kept beside a store: `ledger/fold-<code>.json`, one for each code that kept one. */
+function keptFolds(storeDirectory: string): string[] {
+  const folder = resolve(storeDirectory, "ledger");
+  return existsSync(folder) ? readdirSync(folder).map((name) => resolve(folder, name)) : [];
+}
+
+/** The one fold kept beside a store that one code read. */
+function keptFoldPath(storeDirectory: string): string {
+  const paths = keptFolds(storeDirectory);
+  expect(paths).toEqual([expect.stringMatching(/\/ledger\/fold-[0-9a-f]{64}\.json$/u)]);
+  return paths[0]!;
+}
 
 /** A directory the store's files are kept in, as the host store keeps them beside its events. */
 async function directory(): Promise<string> {
@@ -114,7 +132,7 @@ it("folds a new process on from the fold kept beside the store, to the ledger a 
   const [writer, reader] = await store(2);
   const kept = { ...writer!, directory: await directory() };
   for (let session = 1; session <= 300; session += 1) await acknowledge(kept, session);
-  expect(existsSync(keptFoldPath(kept.directory))).toBe(true);
+  expect(keptFolds(kept.directory)).toHaveLength(1);
 
   const read = await readInNewProcess({ ...reader!, directory: kept.directory });
   // The fold is replaced once a read folds 256 past it, so at most that many and the one it ends
@@ -129,7 +147,7 @@ it("keeps no fold for a store with fewer ledger events than one replacement cove
   const [writer] = await store(1);
   const kept = { ...writer!, directory: await directory() };
   for (let session = 1; session <= 20; session += 1) await acknowledge(kept, session);
-  expect(existsSync(keptFoldPath(kept.directory))).toBe(false);
+  expect(keptFolds(kept.directory)).toEqual([]);
 });
 
 /** A store with a fold kept beside it and its ledger events' count. */
@@ -143,7 +161,7 @@ async function keptStore(): Promise<{ storage: KnowledgeStoreStorage; directory:
 
 // A fold is reused only by the code that made it: an install of another release may fold events
 // differently, so a fold its code did not make is folded again from the store's first event.
-it("folds from the start when the kept fold was made by other code", async () => {
+it("folds from the start when the fold under this code's name was made by other code", async () => {
   const { storage, directory: storeDirectory } = await keptStore();
   const path = keptFoldPath(storeDirectory);
   const file = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
@@ -153,22 +171,29 @@ it("folds from the start when the kept fold was made by other code", async () =>
   expect(read.ledger).toEqual(await foldedFromStart(storage));
 });
 
-// The code identity is the stat of each fold module, so a rebuild of one, even in place, changes it.
-// The fold modules are pointed at a file of the test's own, which it rewrites as a rebuild would.
-it("folds from the start once a fold module the kept fold's code came from is rebuilt", async () => {
-  const [writer, reader] = await store(2);
-  for (let session = 1; session <= 300; session += 1) await acknowledge(writer!, session);
-  const storeDirectory = await directory();
-  const foldModule = resolve(await directory(), "fold-module.js");
-  writeFileSync(foldModule, "export {};\n");
+/** Runs `act` with the fold module pointed at `foldModule`, a file of the test's own. */
+async function asCodeOf<T>(foldModule: string, act: () => Promise<T>): Promise<T> {
   vi.doMock("@lervo/repository-knowledge", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@lervo/repository-knowledge")>()),
     KNOWLEDGE_STORE_FOLD_MODULES: [pathToFileURL(foldModule).href],
   }));
   try {
-    const kept = { ...reader!, directory: storeDirectory };
+    return await act();
+  } finally {
+    vi.doUnmock("@lervo/repository-knowledge");
+  }
+}
+
+// The code identity is the stat of each fold module, so a rebuild of one, even in place, changes it.
+it("folds from the start once a fold module the kept fold's code came from is rebuilt", async () => {
+  const [writer, reader] = await store(2);
+  for (let session = 1; session <= 300; session += 1) await acknowledge(writer!, session);
+  const kept = { ...reader!, directory: await directory() };
+  const foldModule = resolve(await directory(), "fold-module.js");
+  writeFileSync(foldModule, "export {};\n");
+  await asCodeOf(foldModule, async () => {
     await readInNewProcess(kept);
-    expect(existsSync(keptFoldPath(storeDirectory))).toBe(true);
+    expect(keptFolds(kept.directory)).toHaveLength(1);
     // The same code folds on from its own fold.
     expect((await readInNewProcess(kept)).rows).toBeLessThan(300);
 
@@ -176,9 +201,71 @@ it("folds from the start once a fold module the kept fold's code came from is re
     const rebuilt = await readInNewProcess(kept);
     expect(rebuilt.rows).toBeGreaterThanOrEqual(300);
     expect(rebuilt.ledger).toEqual(await foldedFromStart(reader!));
-  } finally {
-    vi.doUnmock("@lervo/repository-knowledge");
-  }
+  });
+});
+
+/** A store of 300 ledger events, read by new processes of the bundles `names`. */
+async function readByBundles(names: readonly string[]) {
+  const [writer, reader] = await store(2);
+  for (let session = 1; session <= 300; session += 1) await acknowledge(writer!, session);
+  const kept = { ...reader!, directory: await directory() };
+  const bundles = await directory();
+  for (const name of names) writeFileSync(resolve(bundles, name), `export const n = "${name}";\n`);
+  return {
+    ledger: resolve(kept.directory, "ledger"),
+    /** The rows a new process of the bundle `name` lists to read the ledger. */
+    rowsOf: (name: string) =>
+      asCodeOf(resolve(bundles, name), async () => (await readInNewProcess(kept)).rows),
+  };
+}
+
+// The CLI, the Git-hook gate, and the terminal hook runtime are bundles of one release with an
+// identity each. With one shared file, each folded the whole store again after another had kept
+// its fold, and the gate's document check had no time left (pli_a46381fb).
+it("lets the bundles of one release fold on from a fold each, whichever kept last", async () => {
+  const names = ["cli.js", "gate.js", "hook.js"];
+  const { ledger, rowsOf } = await readByBundles(names);
+  for (const name of names) expect(await rowsOf(name)).toBeGreaterThanOrEqual(300);
+  expect(readdirSync(ledger)).toHaveLength(3);
+  for (const name of [...names, ...names]) expect(await rowsOf(name)).toBeLessThan(300);
+});
+
+it("removes another code's fold a day after its last write, and only files that are folds", async () => {
+  const { ledger, rowsOf } = await readByBundles(["cli.js", "gate.js"]);
+  const writtenAgo = (name: string, hours: number) => {
+    const at = new Date(Date.now() - hours * 60 * 60 * 1000);
+    writeFileSync(resolve(ledger, name), "{}");
+    utimesSync(resolve(ledger, name), at, at);
+  };
+  const unused = `fold-${"0".repeat(64)}.json`;
+  const recent = `fold-${"1".repeat(64)}.json`;
+  await rowsOf("cli.js");
+  const [own] = readdirSync(ledger);
+  writtenAgo(unused, 25);
+  writtenAgo("fold.json", 25);
+  writtenAgo(recent, 23);
+  writtenAgo("fold-notes.json", 25);
+  await rowsOf("gate.js");
+  const left = readdirSync(ledger);
+  expect(left).not.toContain(unused);
+  expect(left).not.toContain("fold.json");
+  expect(left).toHaveLength(4);
+  expect(left).toEqual(expect.arrayContaining([own, recent, "fold-notes.json"]));
+});
+
+it("notes an unused fold it could not remove, and keeps its own fold all the same", async () => {
+  const { ledger, rowsOf } = await readByBundles(["cli.js"]);
+  // A directory under a fold's name: the file system refuses to remove it as a file.
+  const refusing = resolve(ledger, "fold.json");
+  mkdirSync(refusing, { recursive: true });
+  const unused = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  utimesSync(refusing, unused, unused);
+  expect(await rowsOf("cli.js")).toBeGreaterThanOrEqual(300);
+  expect(readKnowledgeStoreFoldNote(dirname(ledger))).toMatchObject({
+    reason: "unwritable",
+    code: "ERR_FS_EISDIR",
+  });
+  expect(await rowsOf("cli.js")).toBeLessThan(300);
 });
 
 // A process replaces the kept fold once it has folded `FOLD_FILE_EVENTS` (256) past it, not on each

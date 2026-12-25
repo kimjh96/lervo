@@ -233,9 +233,13 @@ describe("ADR-0716 commit gate in the CLI", () => {
     expect(run.err()).toContain(
       "Lervo could not check documents for this commit (deadline_exceeded)",
     );
+    // With no claim to say whether the commit has run, HEAD read past the bound is not its start.
     expect(
-      (await readDocumentFreshnessUncheckedChanges(root)).map((item) => item.reasonCode),
-    ).toEqual(["deadline_exceeded"]);
+      (await readDocumentFreshnessUncheckedChanges(root)).map(({ reasonCode, baseRevision }) => ({
+        reasonCode,
+        baseRevision,
+      })),
+    ).toEqual([{ reasonCode: "deadline_exceeded", baseRevision: undefined }]);
     let listed = false;
     const notice = await freshnessNoticeAtCommit({
       workingDirectory: root,
@@ -248,6 +252,36 @@ describe("ADR-0716 commit gate in the CLI", () => {
     });
     expect(notice).toContain("(deadline_exceeded)");
     expect(listed).toBe(false);
+  });
+
+  // Under load the gate's time was gone before its document check began, and 67 of 71 such misses
+  // named no start, so no turn end could make up for them (pli_a46381fb).
+  it("names the commit's start in a miss with no time left, and none once the hook let it run", async () => {
+    const root = await stagedCodeChange();
+    const head = execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" });
+    const claims = await mkdtemp(resolve(tmpdir(), "lervo-gate-claims-"));
+    roots.push(claims);
+    const gate = (id: string) =>
+      runKnowledgeGate(
+        ["--action", "commit", "--claim", resolve(claims, id)],
+        io(root).io,
+        environment,
+        new Date(),
+        performance.now(),
+      );
+    expect(await gate("in-time")).toBe(0);
+    // The hook stopped waiting before the gate read HEAD, which may be on the new commit by then.
+    await symlink("deadline", resolve(claims, "too-late"));
+    expect(await gate("too-late")).toBe(0);
+    expect(
+      (await readDocumentFreshnessUncheckedChanges(root)).map(({ failedStep, baseRevision }) => ({
+        failedStep,
+        baseRevision,
+      })),
+    ).toEqual([
+      { failedStep: "before_check", baseRevision: head.trim() },
+      { failedStep: "before_check", baseRevision: undefined },
+    ]);
   });
 
   it("names the commit HEAD was on in a miss, also from a linked worktree's hook (pli_a46381fb)", async () => {
@@ -383,7 +417,8 @@ describe("ADR-0716 commit gate in the CLI", () => {
     try {
       const session = { ...environment, PATH: path, CLAUDE_CODE_SESSION_ID: "session-1" };
       await expect(
-        heldOwnerRuleDeletion(root, session, performance.now() + 1_500),
+        // Long enough for a loaded host to start the Git that hangs, far short of its 60 seconds.
+        heldOwnerRuleDeletion(root, session, performance.now() + 4_000),
       ).rejects.toThrow();
     } finally {
       vi.unstubAllEnvs();

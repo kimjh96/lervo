@@ -7,11 +7,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use lervo_session_core::ports::CoreErrors;
 
 use lervo_bounded_log::BoundedLog;
+
+use crate::clock::now_ms;
 
 /// Bytes in the current log file before it rotates. The log keeps the current file and the one
 /// before it, so it never holds more than twice this: 8 MiB on disk. Right after a rotation it
@@ -63,14 +64,6 @@ fn entry(at_ms: u64, generation: u64, bytes: &[u8]) -> String {
         entry.push('\n');
     }
     entry
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
-        })
 }
 
 #[cfg(test)]

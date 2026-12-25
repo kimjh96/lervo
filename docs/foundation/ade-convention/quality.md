@@ -55,6 +55,7 @@ The owner named the core, structure, performance, cloud readiness, localization,
 ## Testing
 
 - Each layer has unit tests for its own decisions. Domain tests need no OS mocks.
+- A Rust crate keeps its tests in its `tests/` folder. A test of the public surface is a file there, which Cargo builds as a crate of its own. A test of private code sits under `tests/unit/`, at the path its module has below `src/` or `examples/`, and the module names it: `#[cfg(test)] #[path = "../../tests/unit/family/provider.rs"] mod tests;`. It stays a child of the module it tests, so nothing becomes `pub` for it, and Cargo builds no separate crate from the subfolder. `cargo test` runs an example's tests only when the crate's `Cargo.toml` sets `test = true` for that example. Many older modules still hold their tests in `src/`; they move apart from other work.
 - The protocol has contract tests in which Rust and TypeScript encode and decode the same fixtures.
 - Provider adapters pass the common contract suite.
 - An end-to-end smoke test starts work from an instruction on each host type.

@@ -9,6 +9,8 @@ import { planWorkspaceCleanup } from "@lervo/orchestrator";
 import { GitWorkspaceHostAdapter } from "@lervo/workspace-host-git";
 // @ts-expect-error The verification scripts are plain ESM.
 import { observeRepositoryChange } from "../../../scripts/distribution/changed-verification/git-changes.mjs";
+import { inspectRetainedCanonicalIntegration } from "../src/canonical-integration-recovery.js";
+import type { CanonicalBatch } from "../src/canonical-review.js";
 import * as workspace from "../src/canonical-workspace.js";
 import { KnowledgeConvergenceRuntimeError } from "../src/failure.js";
 import { compactConvergenceWorkspaces } from "../src/workspace-retention.js";
@@ -212,6 +214,10 @@ it(
       "independent_canonical_review",
     ]);
 
+    // The writer completed and its checkout is integrated, but the stage has recorded nothing.
+    expect(await compactConvergenceWorkspaces(f.storage)).toBe(0);
+    expect((await listWorkspaces(f.root)).every((item) => item.state !== "removed")).toBe(true);
+
     // The runtime host holds the owner's recorded stall while the ref integration cannot be
     // verified, and releases it once it can; the owner then redelivers the same stage input.
     const dependency = latestDependency(f);
@@ -338,5 +344,91 @@ it(
     const registered = git(f.root, "worktree", "list", "--porcelain");
     expect(integrated.some((item) => registered.includes(item.ownerWorkspacePath!))).toBe(false);
     expect(await compactConvergenceWorkspaces(f.storage)).toBe(0);
+  },
+);
+
+it(
+  "retires both checkouts of an open obligation once the stage that integrated them is recorded",
+  { timeout: 60_000 },
+  async () => {
+    const { f, context, cycle, converge } = await harness();
+    // Assessment, review, and canonical integration settle; four stages are still to come.
+    expect(await cycle(3)).toMatchObject({ outstanding: 1 });
+    const integrated = await listWorkspaces(f.root);
+    expect(integrated.map((item) => item.executionKind).sort()).toEqual(["integrator", "worker"]);
+    expect(integrated.every((item) => item.state === "integrated")).toBe(true);
+
+    expect(await compactConvergenceWorkspaces(f.storage)).toBe(2);
+    expect((await listWorkspaces(f.root)).every((item) => item.state === "removed")).toBe(true);
+    expect(integrated.every((item) => !existsSync(item.ownerWorkspacePath!))).toBe(true);
+    expect(await compactConvergenceWorkspaces(f.storage)).toBe(0);
+
+    // A restarted obligation (ADR-0600) still finds what landed, from the records alone.
+    const stage = f.events
+      .list({ limit: 1000 })
+      .find(
+        (event) =>
+          event.type === "repository.knowledge.stage.recorded" &&
+          event.payload.stage === "canonical_integration" &&
+          event.payload.state === "current",
+      )!;
+    const input = JSON.parse(
+      new TextDecoder().decode(
+        await f.artifacts.get(
+          `lervo-cas://sha256/${(stage.payload.inputArtifactHash as string).slice(7)}`,
+        ),
+      ),
+    ) as knowledge.KnowledgeConvergenceInput;
+    const { drafts } = (input.stageData.canonicalBatch as CanonicalBatch).assessment;
+    // The live checkout moved on from this input when the stage landed; only the records matter here.
+    const retained = await inspectRetainedCanonicalIntegration(
+      { ...context, assertSourceCurrent: () => undefined },
+      input,
+      drafts,
+    );
+    expect(retained?.completion).toMatchObject({
+      status: "integrated",
+      attemptId: integrated[0]!.integrationEvidenceId,
+    });
+
+    // The rest of the obligation needs neither checkout.
+    expect(await converge()).toMatchObject({ state: "idle", outstanding: 0 });
+    expect(canonicalizations(f)).toHaveLength(1);
+  },
+);
+
+it(
+  "keeps integrated checkouts while the stage that landed them is not recorded",
+  { timeout: 60_000 },
+  async () => {
+    const { f, cycle, converge } = await harness();
+    // A worker that dies here has landed the integration and completed both assignments.
+    const transact = f.events.transact.bind(f.events);
+    const interrupted = vi.spyOn(f.events, "transact").mockImplementation((run) =>
+      transact((transaction) => {
+        const append = transaction.append.bind(transaction);
+        vi.spyOn(transaction, "append").mockImplementation((event) => {
+          if (
+            event.type === "repository.knowledge.stage.recorded" &&
+            event.payload.stage === "canonical_integration" &&
+            event.payload.state === "current"
+          )
+            throw new Error("The worker ended before the stage was recorded.");
+          return append(event);
+        });
+        return run(transaction);
+      }),
+    );
+    await expect(cycle(3)).rejects.toThrow("The worker ended before the stage was recorded.");
+    interrupted.mockRestore();
+    const landed = await listWorkspaces(f.root);
+    expect(landed.map((item) => item.state)).toEqual(["integrated", "integrated"]);
+
+    expect(await compactConvergenceWorkspaces(f.storage)).toBe(0);
+    expect(landed.every((item) => existsSync(item.ownerWorkspacePath!))).toBe(true);
+
+    expect(await converge()).toMatchObject({ state: "idle", outstanding: 0 });
+    await compactConvergenceWorkspaces(f.storage);
+    expect((await listWorkspaces(f.root)).every((item) => item.state === "removed")).toBe(true);
   },
 );

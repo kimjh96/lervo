@@ -179,7 +179,8 @@ checked); see lervo knowledge convergence status.`
   until a whole page is older than the window, so the 250,000-event scan bound follows the window,
   not the store's age; overflow or failed reads are unknown ([ADR-0804](../../../decisions/execution/grounding/0804-bound-health-history-by-stages-and-the-activity-window.md)). It establishes recorded last injection, seven-day
   reference/preparation counts, and terminal turns with selected documents and
-  path citations. Either managed injection with references or terminal selection
+  path citations, with the turns whose last message was unavailable counted
+  apart as unknown. Either managed injection with references or terminal selection
   with citations proves Find ([ADR-0550](../../../decisions/execution/grounding/0550-measure-find-on-terminal-turns-and-replay-past-changes.md)).
   The last replay over past changes adds recall and precision. The governance
   check adds, over seven days of turns that changed a canon-named path, how many

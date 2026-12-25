@@ -18,6 +18,12 @@ function characterBoundary(text: string, end: number): number {
   return end < text.length && last >= 0xd800 && last <= 0xdbff ? end - 1 : end;
 }
 
+/** A title as the corpus takes it: one line within its bound. */
+export function searchTitle(title: string): string {
+  const line = title.replace(TITLE_CONTROL_CHARACTERS, " ");
+  return line.slice(0, characterBoundary(line, SEARCH_MAX_TITLE_CHARACTERS));
+}
+
 /** Where the part that starts at `start` ends: before a heading, else after a line, else mid-line. */
 function partEnd(text: string, start: number): number {
   const bound = start + SEARCH_MAX_SOURCE_CHARACTERS;
@@ -32,13 +38,12 @@ function partEnd(text: string, start: number): number {
 /** The search sources that together hold one document, in document order. */
 export function searchSourceParts(entry: RepositoryKnowledgeRankerEntry): SearchSourceInput[] {
   const { text } = entry;
-  const title = entry.title.replace(TITLE_CONTROL_CHARACTERS, " ");
   const source = {
     kind: "verified_knowledge" as const,
     sourceId: entry.conceptId,
     contentHash: entry.contentHash,
     path: entry.path,
-    title: title.slice(0, characterBoundary(title, SEARCH_MAX_TITLE_CHARACTERS)),
+    title: searchTitle(entry.title),
     labels: entry.labels,
   };
   const { projectionKey } = entry;

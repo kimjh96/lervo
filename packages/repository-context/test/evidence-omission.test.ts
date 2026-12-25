@@ -5,6 +5,7 @@ import { MAX_CONTEXT_SOURCE_BYTES, type InstructionSource } from "@lervo/context
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { sha256, type KnowledgeQueryHit } from "@lervo/repository-knowledge";
 import { MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS, type ContextQualityRequest } from "@lervo/schemas";
+import { SEARCH_MAX_SOURCES } from "@lervo/search";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { selectEvidenceCandidates } from "../src/evidence-omission.js";
@@ -102,7 +103,7 @@ async function prepareReadme(contentHash: string) {
 }
 
 describe("documents left without exact text", () => {
-  it("reads the first five it can and names an oversized or lower hit", () => {
+  it("reads every hit within the source bound and names a larger one", () => {
     const { candidates, omitted } = selectEvidenceCandidates([
       hit("log.md", MAX_CONTEXT_SOURCE_BYTES + 1),
       hit("exact.md", MAX_CONTEXT_SOURCE_BYTES),
@@ -114,6 +115,7 @@ describe("documents left without exact text", () => {
       "3.md",
       "4.md",
       "5.md",
+      "6.md",
     ]);
     expect(omitted).toEqual([
       {
@@ -122,15 +124,14 @@ describe("documents left without exact text", () => {
         bytes: MAX_CONTEXT_SOURCE_BYTES + 1,
         maximumBytes: MAX_CONTEXT_SOURCE_BYTES,
       },
-      { path: "6.md", reason: "evidence_rank_limit" },
     ]);
   });
 
-  it("names what an earlier document left too few bytes for, and one with no matching section", async () => {
-    const first = `# First\ncancellation ${"x".repeat(300)}\n`;
-    const second = `# Second\ncancellation ${"y".repeat(300)}\n`;
+  it("names what a better passage left too few bytes for, and one with no matching passage", async () => {
+    const first = `cancellation cancellation ${"x".repeat(300)}`;
+    const second = `cancellation ${"y".repeat(600)}`;
     const result = await prepare({
-      documents: { "1.md": first, "2.md": second, "3.md": `# Third\n${"other ".repeat(100)}\n` },
+      documents: { "1.md": first, "2.md": second, "3.md": "other text\n" },
       evidenceMaximumBytes: 400,
     });
     expect(result).toEqual({
@@ -139,12 +140,35 @@ describe("documents left without exact text", () => {
         {
           path: "2.md",
           reason: "evidence_over_budget",
-          bytes: Buffer.byteLength(second),
-          maximumBytes: 400 - Buffer.byteLength(first) - 2,
+          bytes: Buffer.byteLength(`2.md\n| ${second}\n`),
+          maximumBytes: 400 - Buffer.byteLength(`1.md\n| ${first}\n`),
         },
-        { path: "3.md", reason: "evidence_no_matching_section" },
+        { path: "3.md", reason: "evidence_rank_limit" },
       ],
     });
+  });
+
+  it("counts the headings a passage is shown under", async () => {
+    const heading = "long heading ".repeat(20).trim();
+    const documents = { "1.md": `# ${heading}\n\ncancellation\n` };
+    const shown = Buffer.byteLength(`1.md › ${heading}\n| cancellation\n`);
+    expect((await prepare({ documents, evidenceMaximumBytes: shown })).passages).toEqual(["1.md"]);
+    expect(await prepare({ documents, evidenceMaximumBytes: shown - 1 })).toEqual({
+      passages: [],
+      omittedPassages: [
+        { path: "1.md", reason: "evidence_over_budget", bytes: shown, maximumBytes: shown - 1 },
+      ],
+    });
+  });
+
+  it("names a document one search had no room to rank, not as one that matches less", async () => {
+    const blocks = (count: number) => "cancellation\n\n".repeat(count);
+    const { passages, omittedPassages } = await prepare({
+      documents: { "1.md": blocks(SEARCH_MAX_SOURCES), "2.md": blocks(1) },
+      evidenceMaximumBytes: 400,
+    });
+    expect(new Set(passages)).toEqual(new Set(["1.md"]));
+    expect(omittedPassages).toEqual([{ path: "2.md", reason: "evidence_not_ranked" }]);
   });
 
   it("names a document that is already an instruction source", async () => {
@@ -178,21 +202,23 @@ describe("documents left without exact text", () => {
     });
   });
 
-  it("names a document whose sections would pass the bound the prepared rules leave", async () => {
-    const rules = Array.from({ length: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS - 2 }, (_, index) =>
+  it("names a document whose passage would pass the bound the prepared rules leave", async () => {
+    const rules = Array.from({ length: MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS - 1 }, (_, index) =>
       instruction(`docs/instructions/generated/rule_${index.toString(16).padStart(24, "0")}.md`),
     );
-    const document = `${"## Exception\nx\n## Other\ny\n".repeat(3)}## Cancellation\nStop.\n`;
     expect(
       await prepare({
-        documents: { "1.md": document, "2.md": "cancellation\n" },
-        evidenceMaximumBytes: Buffer.byteLength(document) - 1,
+        documents: {
+          "1.md": "cancellation\n",
+          "2.md": `cancellation ${"other words ".repeat(20)}\n`,
+        },
+        evidenceMaximumBytes: 4096,
         instructionMaximumBytes: 1024 * 1024,
         instructions: rules,
       }),
     ).toEqual({
-      passages: ["2.md"],
-      omittedPassages: [{ path: "1.md", reason: "evidence_observation_bound" }],
+      passages: ["1.md"],
+      omittedPassages: [{ path: "2.md", reason: "evidence_observation_bound" }],
     });
   });
 

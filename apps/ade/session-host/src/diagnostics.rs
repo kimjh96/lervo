@@ -6,9 +6,10 @@
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, SyncSender};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use lervo_bounded_log::BoundedLog;
+
+use crate::clock::now_ms;
 
 /// Bytes in the current log file before it rotates. The log keeps the current file and the one
 /// before it, so it never holds more than twice this.
@@ -77,14 +78,6 @@ pub(crate) fn record_now(path: PathBuf, event: &str, fields: &[(&str, Field<'_>)
     if let Ok(mut writer) = BoundedLog::open(path, LOG_FILE_BYTES) {
         let _ = writer.write(&entry(now_ms(), event, fields));
     }
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
-        })
 }
 
 /// Whether `value` can be written as it is: letters, digits, and `_ . : / -`, at most 128.

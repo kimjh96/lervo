@@ -22,7 +22,7 @@ A `canonical_change_candidate` verdict without a target cannot become a null `pe
 
 [ADR-0446](../../../../../decisions/knowledge/repository/canonicalization/0446-retain-integrated-dispositions-across-baseline-supersession.md) defines how a reviewed, integrated disposition outlives its originating snapshot. A decision settles only after independent approval and `current` canonical integration. Approval must match the assessment hash, source hashes, and draft hashes; the reviewer must differ from the generator. The settled decision binds an exact source path, content hash, project, and policy.
 
-Later baselines remove settled source bytes from semantic assessment, recording each removed path, hash, and integration event ID in private `settledAssessments`. `covered` stays settled only while every quoted passage remains in current bytes of its referenced canonical document. Delegation renewal does not invalidate a settled disposition.
+Later baselines remove settled source bytes from semantic assessment, recording each removed path, hash, and integration event ID in private `settledAssessments`. `covered` stays settled only while every quoted passage remains in current bytes of its referenced canonical document. `candidate` ends when a reset puts a document of its batch back to bytes from before its draft, unless a baseline has settled `current` since ([ADR-0967](../../../../../decisions/knowledge/maintenance/admission/0967-assess-a-source-again-when-its-integrated-draft-was-undone.md)). Delegation renewal does not invalidate a settled disposition.
 
 `needs_review`, rejected, and unintegrated decisions never settle. Changed source bytes, a removed quote, a changed policy, or missing private evidence return the source to fresh generation and review.
 

@@ -16,6 +16,7 @@ import {
   type TurnJudgmentEntry,
   unsettled,
 } from "./owner-rule-turn-judgment-entry.js";
+import { withUnjudgedStretch } from "./owner-rule-turn-stretch.js";
 
 // The entry's contract moved to its own module; callers keep importing it from here.
 export {
@@ -191,7 +192,9 @@ async function writeRecord(root: string, text: string): Promise<void> {
  * A writer reads an entry before its calls and writes after them, so `readAs` names the copies it
  * read: an entry whose turn key one of them has is written only while the record still holds
  * that copy, as time alone may have settled it since, and otherwise is dropped, so nothing
- * another writer recorded meanwhile is undone. An entry without an `afterHold` keeps the one the
+ * another writer recorded meanwhile is undone. A turn the record does not hold yet starts where the
+ * session's recorded turns end (`withUnjudgedStretch`), so its writer reads the stretch to judge
+ * back from the record. An entry without an `afterHold` keeps the one the
  * record holds. With `only: "afterHold"`, each entry adds its `afterHold` to the entry the record holds now, where that one has none, and nothing else of it
  * is written: a second `Stop` read its named entries before its calls, and a judgment the
  * resident recorded meanwhile stays. The lock wait is at most `waitMs`; past it this throws the
@@ -234,7 +237,9 @@ export async function writeTurnJudgments(
             // The turn's second `Stop` may have recorded its stretch while the first one judged.
             entry.afterHold === undefined && latest?.afterHold !== undefined
               ? { ...entry, afterHold: latest.afterHold }
-              : entry,
+              : latest === undefined
+                ? withUnjudgedStretch(entry, current)
+                : entry,
           );
         else if (latest !== undefined && latest.afterHold === undefined && entry.afterHold)
           replaced.set(entry.turnKey, {

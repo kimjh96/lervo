@@ -31,6 +31,10 @@ import type {
 } from "./owner-rule-denial-effect-attention.js";
 import type { HeavyCheckQueueAttentionItemV1 } from "./heavy-check-attention.js";
 import type {
+  KnowledgeCycleSlotAttentionItemV1,
+  KnowledgeCycleSlotUnreadableAttentionItemV1,
+} from "./knowledge-cycle-slot-attention.js";
+import type {
   ConversationCleanupDegradedAttentionItemV1,
   ConversationsCleanedAttentionItemV1,
   ConversationsUnrecoverableAttentionItemV1,
@@ -547,6 +551,8 @@ export type OperatingAttentionItemV1 =
   | StructuralConceptNearBoundAttentionItemV1
   | CliResidentStaleAttentionItemV1
   | HeavyCheckQueueAttentionItemV1
+  | KnowledgeCycleSlotAttentionItemV1
+  | KnowledgeCycleSlotUnreadableAttentionItemV1
   | KnowledgeConvergenceOwnerAttentionItemV1
   | KnowledgePublicationAttentionItemV1
   | KnowledgeConvergenceContinuityAttentionItemV1

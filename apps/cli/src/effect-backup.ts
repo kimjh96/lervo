@@ -25,7 +25,12 @@ import { assertHoldsNoSave } from "./held-saves.js";
 
 export type { BackedUpLayoutMove } from "./effect-backup-manifest.js";
 export { compactEffectBackups, type UncompactedBackup } from "./effect-backup-compaction.js";
-export { effectBackupKeptUntil, releaseEffectBackup } from "./effect-backup-retention.js";
+export {
+  deleteReleasedBackups,
+  effectBackupKeptUntil,
+  releaseEffectBackup,
+  type UndeletedBackup,
+} from "./effect-backup-retention.js";
 
 export interface EffectBackup {
   backupId: string;

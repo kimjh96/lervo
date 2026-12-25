@@ -30,6 +30,10 @@ An absent `freshnessPreparation` does not say that the cycle had no preparation 
 
 `{}` means no call was put off. A stage that is absent asked for no call that was put off; it does not say that the stage had nothing due, because a step can stop before it asks. The counts carry no rule, turn or repository text. A line written by a build without this field has no `deferredCalls`, and its reasons are unknown.
 
+### The check of agents' memory
+
+The check runs beside the cycles ([ADR-0973](../../../../../decisions/knowledge/store/agent-memory/0973-check-agents-memory-against-the-owner-rules-beside-the-cycles.md)), so it has a line of its own: `{ at, pid, cliVersion, repositoryRoot, memoryCheck, conditions }`, one per pass of at most five minutes that asked, settled, or failed something, or was put off. `memoryCheck` holds `calls` (provider calls that ran), `noGap`, `checked` (entries settled against every rule), `held`, `released`, `failed`, `due` (entries still due when the pass ended), `ended`, and `deferral`. `ended` is `none_due`, `time_spent`, `deferred`, or `stopped`; `deferral` is one of the reasons above when `ended` is `deferred`, else `null`. A call that waits for a gap is not a deferral: `noGap` counts the times a call was refused because another background call ran, so a pass with `calls` 0 and `ended` `time_spent` found no gap in its whole time. The line carries no path of an entry, no rule, and no text.
+
 `packages/repository-knowledge-runtime/src/instruction-capture-assessment.ts` reports each put-off call where every governed owner-turn call passes, and `packages/repository-knowledge-runtime/src/owner-turn-capture-work.ts` counts them for the cycle. The tests are `packages/repository-knowledge-runtime/test/governed-placement-call.test.ts`, `packages/repository-knowledge-runtime/test/owner-turn-capture-work.test.ts`, and, for a cited rule's judgment that meets a spent call, `packages/repository-knowledge-runtime/test/instruction-capture-cited-review.test.ts`.
 
 ## Scopes
@@ -44,6 +48,8 @@ Scope names are fixed labels in code, joined by `/` and nested at most four deep
 - Nested work: `provider_poll` (the once-per-second check during a provider call), `capture` (one complete source capture), `scan` and `tool_ownership`.
 - Within `terminal_skills`: `catalog` (reading the installed skill catalog), `transcript` (one turn's verified transcript range), `practice_observation` and `usage_refresh` (the skill usage projection).
 - Within `artifact_retention`: `roots` (the retention roots from the event log), `files` (listing the store's objects), `classify`, `references` (reading objects for references) and `sweep`.
+
+While a cycle runs, the first two levels of the scope it is in are also the step shown for the [holder of the full-cycle admission](admission.md) ([ADR-0960](../../../../../decisions/knowledge/maintenance/admission/0960-show-who-holds-the-knowledge-cycle-slot.md)).
 
 Git processes count only in the innermost scope. Wall and CPU time are inclusive: a scope's time also contains its nested scopes.
 

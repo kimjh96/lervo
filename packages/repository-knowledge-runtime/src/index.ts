@@ -153,6 +153,7 @@ export {
   knowledgeStoreViewOf,
 } from "./knowledge-store-view-location.js";
 export { readKnowledgeStoreViewSkips } from "./knowledge-store-view-skips.js";
+export { readUnreadIntegrationAttempts } from "./unread-integration-attempts.js";
 export {
   knowledgeStoreViewInspection,
   knowledgeStoreViewInspectionStorage,
@@ -326,6 +327,38 @@ export {
   type SendBackSession,
 } from "./owner-rule-send-back-store.js";
 export {
+  judgeWrittenFiles,
+  type WrittenJudgment,
+  type WrittenRule,
+} from "./owner-rule-written-judge.js";
+export {
+  claimWrittenCommits,
+  finishWrittenCommit,
+  firstWrittenRecord,
+  followedWrittenBreaks,
+  returnWrittenBreaks,
+  settleWrittenBreaks,
+  takeWrittenBreaks,
+  undeliveredWrittenBreaks,
+  withNewCommits,
+  withOutsideHead,
+  withUnlistedCommits,
+  writtenBreakState,
+  writtenCommitsWait,
+  type OutsideHead,
+  type WrittenBreak,
+  type WrittenBreakState,
+  type WrittenCommit,
+  type WrittenLinePresence,
+  type WrittenRecord,
+} from "./owner-rule-written-record.js";
+export {
+  readWrittenRecord,
+  readWrittenRecords,
+  updateWrittenRecord,
+  type WrittenRecordRead,
+} from "./owner-rule-written-store.js";
+export {
   runKnowledgeRuleScopeCycle,
   type KnowledgeRuleScopeCycleResult,
 } from "./knowledge-rule-scope-cycle.js";
@@ -388,6 +421,7 @@ export { foreignEventsHead, RESIDENT_AUTHORED_EVENT_TYPES } from "./resident-aut
 export { residentWakeKey } from "./convergence-queue-observation.js";
 export { knowledgeCandidateStoreIdentity } from "./source-fingerprint.js";
 export { acquireFullCycleAdmission, type FullCycleAdmission } from "./full-cycle-admission.js";
+export { readFullCycleSlot, type FullCycleSlotReading } from "./full-cycle-slot.js";
 export { inspectAutonomousKnowledgeStatus, readAutonomousKnowledgeStatus } from "./status.js";
 export {
   reobserveConvergence,
@@ -661,6 +695,7 @@ export {
   type LifecycleOperations,
 } from "./lifecycle-plan-scope.js";
 export {
+  baseBranchElsewhere,
   checkoutOnBaseBranch,
   gitVisiblePaths,
   repositoryBaseBranch,

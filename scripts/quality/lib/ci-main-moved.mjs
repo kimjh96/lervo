@@ -257,6 +257,11 @@ export function newestOpenHold(holds) {
     .sort((left, right) => Date.parse(right.started_at) - Date.parse(left.started_at))[0];
 }
 
+/** When the latest attempt of `run` started, in milliseconds; NaN when GitHub gave no time. */
+export function attemptStartedAt(run) {
+  return Date.parse(run.run_started_at ?? run.created_at);
+}
+
 /**
  * What the sweep does for a head with `holds` and `run`, the run its newest open hold names. A run
  * that ends with a hold open settled nothing for it, so the sweep reruns it, but only when the hold
@@ -270,7 +275,7 @@ export function sweepDecision({ holds, run, headSha }) {
   if (!run || run.head_sha !== headSha) return "no_run";
   if (run.status !== "completed") return "running";
   if (headSuperseded(run)) return "superseded";
-  const attempt = Date.parse(run.run_started_at ?? run.created_at);
+  const attempt = attemptStartedAt(run);
   const opened = Date.parse(newest.started_at);
   if (!Number.isFinite(attempt) || !Number.isFinite(opened)) return "stays";
   return opened >= attempt ? "rerun" : "stays";

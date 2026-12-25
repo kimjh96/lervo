@@ -301,19 +301,21 @@ async function recordStopObservation({
   );
   // ADR-0852, section 5: selected canon naming a changed path that the turn did not read before
   // editing it, or a change canon names made without a query, is shown next turn. A failure loses
-  // only this observation.
-  await timing.measure("turn_governance", () =>
-    recordTurnGovernance({
-      root,
-      session: coordinates.providerSessionDigest,
-      turnKey: expectation.contextEventId,
-      changes: observation.changes,
-      selectedPaths: observation.consultedPaths,
-      steps: observation.steps,
-      query: observation.query,
-      at: occurredAt,
-    }).catch(() => undefined),
-  );
+  // only this observation, and the stage's own outcome records it as failed.
+  await timing
+    .measure("turn_governance", () =>
+      recordTurnGovernance({
+        root,
+        session: coordinates.providerSessionDigest,
+        turnKey: expectation.contextEventId,
+        changes: observation.changes,
+        selectedPaths: observation.consultedPaths,
+        steps: observation.steps,
+        query: observation.query,
+        at: occurredAt,
+      }),
+    )
+    .catch(() => undefined);
   await timing.measure("context_outcomes", async () => {
     // Outcomes read the changed files, so they observe each checkout that told them. A linked
     // worktree's own store selects no writer, so its outcomes stay unobserved until they can record

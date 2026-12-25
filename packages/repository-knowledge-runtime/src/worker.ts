@@ -241,7 +241,6 @@ async function runKnowledgeWorkerCycle(
     withProcessCostScope("owner_turns", () =>
       runOwnerTurnCaptureWork({
         ...callContext,
-        ...upgradePreemption,
         applyOwnerStatedInstructions,
         providerQuantum: ownerTurnQuantum,
       }),

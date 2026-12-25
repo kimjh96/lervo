@@ -88,9 +88,9 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:602aff64a2f7c364d5c0592c8e629dd12859b3a88d7f304f7650ff69b053f01f",
+      "contentHash": "sha256:afed433962e3cf01a37d6e1992ffea15b9e51d2acdae23d35d5ce3fa44ce9ba5",
       "responsibility": "Operating attention report V1 contract",
-      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, the launch records', sent work's, the turn judgment's, owner_rule_unenforced, the denial effect audit's, agent memory's, the detached workers', the knowledge stops', and the work items live in their own contract modules and join the union by import.",
+      "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, the launch records', sent work's, the turn judgment's, the denial effect audit's, agent memory's, the knowledge stops', the knowledge cycle slot's, and the work items live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
     },
     {
@@ -126,6 +126,13 @@
       "contentHash": "sha256:3bb4954265db781ad4c21303ef373d8573079ae2d7289b100b619b8de73258e4",
       "responsibility": "Document-layout contract validation",
       "rationale": "Declarative validation of one tracked layout contract: capacity, roles, routes with their prose descriptions, and legacy title terms read only for compatibility all report through the same JSON-pointer issue collector; loading, upgrade, and serialization live in the taxonomy module.",
+      "disposition": "cohesive"
+    },
+    {
+      "path": "packages/repository-knowledge/src/agent-memory-delivery.ts",
+      "contentHash": "sha256:a33ad9d56ce9679745ad70387554a3f75275cbed079d2b448e8db7d48a620549",
+      "responsibility": "Pure selection of the agent memory a session receives at each moment",
+      "rationale": "Session start, a read or action, a recall, and a handoff choose from the same entries under one contract: what rests or was already given is left out, the same canon note and acknowledgement line go with each text, and one selection shape reports what was loaded and cut. The module reads no store, clock, or anchor; the store read, anchor states, and the canon check live in their own modules. A split by moment would copy the shared text layout and the given-once rule.",
       "disposition": "cohesive"
     },
     {

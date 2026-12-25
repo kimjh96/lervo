@@ -19,9 +19,9 @@ export function parkedTurnJudgment<T>(
 ): Promise<T> {
   let readsEnded!: () => void;
   const reading = new Promise<void>((resolve) => (readsEnded = resolve));
-  const judgment = judge(async (provider, deadline) => {
+  const judgment = judge(async (provider, deadline, tier) => {
     try {
-      return await openAsk(provider, deadline);
+      return await openAsk(provider, deadline, tier);
     } finally {
       readsEnded();
     }

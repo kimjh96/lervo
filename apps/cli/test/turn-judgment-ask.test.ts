@@ -3,16 +3,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const runner = vi.hoisted(() => ({
   opened: 0,
+  models: [] as unknown[],
   open: (): Record<string, unknown> => ({}),
 }));
 vi.mock("@lervo/repository-knowledge-compiler", async (original) => ({
   ...(await original<object>()),
-  createNoCapabilityProviderJsonRunner: async () => {
+  createNoCapabilityProviderJsonRunner: async (options: { model?: unknown }) => {
     runner.opened += 1;
+    runner.models.push(options.model);
     return runner.open();
   },
 }));
 
+const { noCapabilityJsonInvocationStrategy } = await import("@lervo/repository-knowledge-runtime");
 const { openTurnJudgmentAsk } = await import("../src/turn-judgment-ask.js");
 
 const usage = { inputTokens: 120, cachedInputTokens: 100, outputTokens: 7 };
@@ -25,6 +28,7 @@ const ask = async (left: number) =>
 describe("a turn judgment's provider call", () => {
   beforeEach(() => {
     runner.opened = 0;
+    runner.models = [];
   });
 
   it("answers with the usage the provider reported", async () => {
@@ -50,5 +54,20 @@ describe("a turn judgment's provider call", () => {
     });
     expect(await ask(60_000)).toEqual({ status: "failed", reason: "call_failed" });
     expect(runner.opened).toBe(1);
+  });
+
+  it("runs the provider's fast tier, and its balanced one when the caller asks for it", async () => {
+    runner.open = () => ({ resolve: async () => ({}) });
+    const deadline = performance.now() + 60_000;
+    const strategy = noCapabilityJsonInvocationStrategy("claude");
+    for (const tier of [undefined, "fast", "balanced"] as const) {
+      const bound = await openTurnJudgmentAsk("claude", deadline, tier);
+      expect(bound.judge.model).toBe(
+        tier === "balanced" ? strategy.balancedModel : strategy.fastModel,
+      );
+      await bound.ask(call);
+    }
+    expect(runner.models).toEqual([strategy.fastModel, strategy.fastModel, strategy.balancedModel]);
+    expect(strategy.balancedModel).not.toBe(strategy.fastModel);
   });
 });
