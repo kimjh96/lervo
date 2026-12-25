@@ -1,7 +1,6 @@
 import type { ImageMark } from "@lervo/session-host-contract";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
-import { useShallow } from "zustand/react/shallow";
 
 import { type PreparedImage, useApplicationCommands, useSessionHost } from "../../../ports";
 import { type HostFeature, useAskHostKnows, useHostKnows } from "../../connection";
@@ -20,16 +19,13 @@ import {
 import { useRoomStore } from "../model/room-store";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
-import { NOTHING_QUEUED, replied, stillQueued } from "../model/turns";
 import { startNotices } from "./StartNotice";
 import { ConversationPane } from "./ConversationPane";
 import { useConversationLine } from "./conversation-line";
 import { useLeadActivity } from "./lead-activity";
 import { BackedWorkProvider } from "./mention-judgment";
+import { useQueuedSince } from "./queued-since";
 import { useRoom } from "./room";
-
-/** How far before the send a reply's item may be stamped, by the core's clock. */
-const QUEUED_SKEW_MS = 1_000;
 
 /** The longest a sent reply's line waits for the turn's status before it lets the reply go. */
 const SENT_WAIT_MS = 5_000;
@@ -219,28 +215,6 @@ function useHeldReply(source: ConversationSource, working: boolean) {
   const holding =
     held?.source === source ? held.holding : sent?.source === source ? "sending" : null;
   return { holding, hold, check, markSent };
-}
-
-/**
- * Since when the replies wait in each session of the conversation whose agent worked as they were
- * sent: such a reply waits for that agent's next step, and at the latest until its turn ends or the
- * conversation changes. It resets during render. `markQueued` marks a reply sent now.
- */
-function useQueuedSince(source: ConversationSource, leadSessionId: string | null) {
-  const members = useRoomStore((store) => store.members);
-  const working = useWorkspaceStore(
-    useShallow((store) => {
-      const works = (sessionId: string) => visibleStatus(store.statuses[sessionId]) === "working";
-      const joined = Object.keys(members).filter(works);
-      return leadSessionId !== null && works(leadSessionId) ? [LEAD_LANE, ...joined] : joined;
-    }),
-  );
-  const [queued, setQueued] = useState({ source, since: NOTHING_QUEUED });
-  const since = queued.source === source ? stillQueued(queued.since, working) : NOTHING_QUEUED;
-  if (queued.source !== source || queued.since !== since) setQueued({ source, since });
-  const markQueued = () =>
-    setQueued({ source, since: replied(since, working, Date.now() - QUEUED_SKEW_MS) });
-  return [since, markQueued] as const;
 }
 
 /**

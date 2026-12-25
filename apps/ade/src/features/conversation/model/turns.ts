@@ -11,14 +11,14 @@ export type QueuedSince = ReadonlyMap<string, number>;
 /** No reply waits. */
 export const NOTHING_QUEUED: QueuedSince = new Map();
 
-/** The waits once the owner replied at `at`, while the agents of the `working` lanes worked. */
-export function replied(since: QueuedSince, working: readonly string[], at: number): QueuedSince {
-  return new Map([...working.map((lane) => [lane, at] as const), ...since]);
+/** The waits once the owner replied at `at`, while the turns of the `running` lanes ran. */
+export function replied(since: QueuedSince, running: readonly string[], at: number): QueuedSince {
+  return new Map([...running.map((lane) => [lane, at] as const), ...since]);
 }
 
-/** The waits of the agents that still work: the same map when every one of them does. */
-export function stillQueued(since: QueuedSince, working: readonly string[]): QueuedSince {
-  const left = [...since].filter(([lane]) => working.includes(lane));
+/** The waits of the lanes whose turns still run: the same map when every one of them does. */
+export function stillQueued(since: QueuedSince, running: readonly string[]): QueuedSince {
+  const left = [...since].filter(([lane]) => running.includes(lane));
   return left.length === since.size ? since : new Map(left);
 }
 
