@@ -40,7 +40,7 @@ An item with no answer, or with the template's placeholder left in it, is unansw
 
 ## While the real window cannot be captured
 
-On this Mac the terminal that runs the agents lacks the Screen Recording permission, so no agent can capture the real window. Until it can, A1 and A2 are answered `Blocked:`, and the answer holds all of these:
+An agent whose terminal lacks the Screen Recording permission cannot capture the real window. One capture tells: `screencapture -l <window ID>` writes the window's picture or fails. Where it fails, A1 and A2 are answered `Blocked:`, and the answer holds all of these:
 
 - **Why.** The missing permission, named as craft rule 17 asks. It is reported, never waited on.
 - **What was checked instead.** The changed components, rendered from the real tokens and components in headless WebKit (the catalog, or the app's page under Playwright), in light and dark, in every state the change touches. Each motion is sampled frame by frame from the same render. Headless WebKit draws no backdrop blur, so a glass surface's frames there prove its timing and space, never its blur.
