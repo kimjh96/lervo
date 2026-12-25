@@ -125,6 +125,16 @@ describe("pruning the shared Rust build cache (pli_8be15a11)", () => {
     expect(existsSync(profile)).toBe(false);
   });
 
+  it("counts the packages whose builds it cannot read, and leaves them", () => {
+    const target = directory();
+    const build = join(target, "debug", "build");
+    const known = join(build, "serde-0123456789abcdef");
+    const unknown = join(build, "own-crate", "0123456789abcdef", "out");
+    for (const path of [known, unknown]) mkdirSync(path, { recursive: true });
+    expect(pruneSharedTarget(target, { now }).unread).toBe(1);
+    expect(existsSync(unknown)).toBe(true);
+  });
+
   it("prunes at most once a day", () => {
     const target = directory();
     expect(pruneDue(target)).toBe(true);

@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -60,16 +60,26 @@ function worktrees() {
   };
 }
 
-/** Runs `command` from `folder` through its wrapper, as a package script does. */
-function run(folder: string, ...command: string[]) {
+/** The environment of a command that no other one started, with `more` set. */
+function environment(more: Record<string, string> = {}) {
   const { CARGO_TARGET_DIR: _, LERVO_SHARED_TARGET_HELD: __, ...env } = process.env;
-  const wrapper = join(folder, "scripts/with-shared-target.mjs");
-  return spawnSync(process.execPath, [wrapper, ...command], { cwd: folder, env, encoding: "utf8" });
+  return { ...env, ...more };
 }
 
+const wrapperOf = (folder: string) => join(folder, "scripts/with-shared-target.mjs");
+
+/** Runs `command` from `folder` through its wrapper, as a package script does. */
+const run = (folder: string, ...command: string[]) => runWith({}, folder, ...command);
+const runWith = (more: Record<string, string>, folder: string, ...command: string[]) =>
+  spawnSync(process.execPath, [wrapperOf(folder), ...command], {
+    cwd: folder,
+    env: environment(more),
+    encoding: "utf8",
+  });
+
 /** What the program says, below what the cache's upkeep prints. */
-const says = (folder: string) =>
-  run(folder, "cargo", "run", "-q", "--offline").stdout.trim().split("\n").at(-1);
+const says = (folder: string, more: Record<string, string> = {}) =>
+  runWith(more, folder, "cargo", "run", "-q", "--offline").stdout.trim().split("\n").at(-1);
 const own = (folder: string, name: string) => `${name} ${join(folder, "named")}`;
 
 describe("worktrees that share one Rust build cache (pli_7aab8f63)", () => {
@@ -86,8 +96,7 @@ describe("worktrees that share one Rust build cache (pli_7aab8f63)", () => {
     const { first, second } = worktrees();
     says(first);
     // As an install does, which holds the cache from one worktree and builds the tag in another.
-    const wrapper = join(second, "scripts/with-shared-target.mjs");
-    const nested = `cd '${second}' && '${process.execPath}' '${wrapper}' cargo run -q --offline`;
+    const nested = `cd '${second}' && '${process.execPath}' '${wrapperOf(second)}' cargo run -q --offline`;
     expect(run(first, "sh", "-c", nested).stdout.trim()).toBe(own(second, "second"));
     expect(says(first)).toBe(own(first, "first"));
   }, 120_000);
@@ -110,5 +119,29 @@ describe("worktrees that share one Rust build cache (pli_7aab8f63)", () => {
     };
     expect(built()).toBe(false);
     expect(readFileSync(join(cache, ".lervo-worktree"), "utf8")).toContain(first);
+  }, 120_000);
+
+  it("run their own code when Cargo keeps what it builds in a folder of its own", () => {
+    const { first, second, cache } = worktrees();
+    const more = { CARGO_BUILD_BUILD_DIR: join(cache, "..", "build-dir") };
+    expect(says(second, more)).toBe(own(second, "second"));
+    expect(says(first, more)).toBe(own(first, "first"));
+    expect(says(second, more)).toBe(own(second, "second"));
+  }, 120_000);
+
+  it("wait for a command whose wrapper was killed, for as long as it goes on", async () => {
+    const { first, second } = worktrees();
+    const started = join(first, "started");
+    const ended = join(first, "ended");
+    const command = `touch '${started}'; sleep 3; touch '${ended}'`;
+    const wrapper = spawn(process.execPath, [wrapperOf(first), "sh", "-c", command], {
+      cwd: first,
+      env: environment(),
+      stdio: "ignore",
+    });
+    await vi.waitFor(() => expect(existsSync(started)).toBe(true), { timeout: 30_000 });
+    wrapper.kill("SIGKILL");
+    expect(existsSync(ended)).toBe(false);
+    expect(run(second, "test", "-e", ended).status).toBe(0);
   }, 120_000);
 });

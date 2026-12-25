@@ -18,6 +18,8 @@ export const INCREMENTAL_UNUSED_MS = 3 * 24 * 60 * 60 * 1000;
 export const UNIT_UNUSED_MS = 14 * 24 * 60 * 60 * 1000;
 /** The file whose time says when the directory was last pruned. */
 const STAMP = ".lervo-pruned";
+/** How Cargo ends the name of a build it keeps directly in a profile's own directories. */
+const UNIT_NAME = /-[0-9a-f]{16}$/u;
 /** The build profiles Cargo keeps in the directory. */
 export const PROFILES = ["debug", "release"];
 
@@ -92,6 +94,17 @@ export function unusedIn(profile, now = Date.now()) {
   return { caches, units };
 }
 
+/**
+ * How many packages a profile holds the builds of in an order this module does not read. From
+ * 1.100, Cargo keeps a unit under `build/<package>/<hash>`, where it kept the outputs of build
+ * scripts alone before, by `<package>-<hash>` (Orin on #2348).
+ */
+function unreadIn(profile) {
+  const directory = join(profile, "build");
+  if (!existsSync(directory)) return 0;
+  return readdirSync(directory).filter((name) => !UNIT_NAME.test(name)).length;
+}
+
 /** Removes one unit's outputs and its fingerprints. */
 function removeUnit(profile, { place, stem }) {
   const directory = join(profile, place);
@@ -129,13 +142,14 @@ export function pruneDue(target, now = Date.now()) {
 /**
  * Prunes the shared directory at `target` at `now`: what has gone unused, then, while it holds
  * more than `bound`, the remaining incremental caches, and then the profiles themselves, which the
- * next build makes again. Answers the bytes before and after, and how many caches and units it
- * dropped as unused.
+ * next build makes again. Answers the bytes before and after, how many caches and units it dropped
+ * as unused, and of how many packages it could not read the builds, which only the bound holds.
  */
 export function pruneSharedTarget(target, { bound = SHARED_TARGET_BOUND, now = Date.now() } = {}) {
   const before = sizeOf(target);
   let caches = 0;
   let units = 0;
+  let unread = 0;
   for (const name of PROFILES) {
     const profile = join(target, name);
     if (!existsSync(profile)) continue;
@@ -145,6 +159,7 @@ export function pruneSharedTarget(target, { bound = SHARED_TARGET_BOUND, now = D
     for (const unit of unused.units) removeUnit(profile, unit);
     caches += unused.caches.length;
     units += unused.units.length;
+    unread += unreadIn(profile);
   }
   if (sizeOf(target) > bound)
     for (const name of PROFILES)
@@ -152,5 +167,5 @@ export function pruneSharedTarget(target, { bound = SHARED_TARGET_BOUND, now = D
   if (sizeOf(target) > bound)
     for (const name of PROFILES) rmSync(join(target, name), { recursive: true, force: true });
   writeFileSync(join(target, STAMP), `${new Date(now).toISOString()}\n`);
-  return { before, after: sizeOf(target), caches, units };
+  return { before, after: sizeOf(target), caches, units, unread };
 }
