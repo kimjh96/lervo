@@ -1,5 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -173,6 +182,26 @@ describe("a start that an earlier run was cut before telling", () => {
     await expect(access(gone)).rejects.toThrow();
   });
 
+  it("is told in this checkout when the path that started it is no folder", async () => {
+    const [root, file] = [await directory(), join(await directory(), "a-file")];
+    await writeFile(file, "");
+    await cutHostUpkeepStart(file);
+    expect(await applyKnowledgeUpkeepStage(root)).toMatchObject({ applied: true });
+    expect(await starts(root)).toHaveLength(1);
+    expect((await inspectKnowledgeUpkeepStage()).reason).toBe("continuity_policy_active");
+  });
+
+  it("stays to be told until a checkout can keep its notice", async () => {
+    const [root, file] = [await directory(), join(await directory(), "a-file")];
+    await writeFile(file, "");
+    await cutHostUpkeepStart(file);
+    const untold = { applied: true, reason: "continuity_start_untold" };
+    expect(await applyKnowledgeUpkeepStage(file)).toEqual(untold);
+    expect(await applyKnowledgeUpkeepStage(root)).toEqual(untold);
+    expect(await starts(root)).toHaveLength(1);
+    expect((await applyKnowledgeUpkeepStage(root)).applied).toBe(false);
+  });
+
   it("is not told once the owner turned upkeep off", async () => {
     const root = await directory();
     await cutHostUpkeepStart(root);
@@ -185,20 +214,29 @@ describe("a start that an earlier run was cut before telling", () => {
   });
 });
 
-describe("a registered project whose folder is away", () => {
-  it("is named in the plan and does not hold the default policy back", async () => {
+describe("a registered project whose folder does not resolve", () => {
+  it("is named in the plan when it is gone, and does not hold the default policy back", async () => {
     const [away, root] = [await registeredProject(), await registeredProject()];
     await rm(away, { recursive: true });
     expect(await run(root, "upgrade")).toContain(
-      `\n  knowledge upkeep: safe_apply (continuity_policy_missing)\n    not looked into, its folder is away: ${away}\n`,
+      `\n  knowledge upkeep: safe_apply (continuity_policy_missing)\n    not looked into, its folder is not there: ${away}\n`,
     );
 
     await rm(root, { recursive: true });
     expect(await inspectKnowledgeUpkeepStage()).toEqual({
       disposition: "current",
       reason: "registered_projects_unresolved",
-      unresolvedRoots: [away, root].sort(),
+      unresolvedRoots: [away, root].sort().map((path) => ({ root: path, code: "ENOENT" })),
     });
+  }, 60_000);
+
+  it("is not called gone when something else keeps Lervo out", async () => {
+    const [looping, root] = [await registeredProject(), await registeredProject()];
+    await rm(looping, { recursive: true });
+    await symlink(looping, looping);
+    expect(await run(root, "upgrade")).toContain(
+      `\n    not looked into, Lervo could not reach its folder (ELOOP): ${looping}\n`,
+    );
   }, 60_000);
 });
 

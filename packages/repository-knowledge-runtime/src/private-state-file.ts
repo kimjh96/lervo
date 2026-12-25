@@ -38,20 +38,29 @@ export async function writePrivateTextFile(path: string, content: string): Promi
 
 /**
  * Creates the file only when absent; returns false when another writer created it first. The whole
- * content appears at once, so a run cut while it writes never leaves a part of the file behind.
+ * content appears at once, so a run cut while it writes never leaves a part of the file at `path`.
+ * It is written to `draftPath` first, beside `path`. A caller that must find the draft of a cut run
+ * again names it; whoever then removes it knows that `path` exists.
  */
-export async function createPrivateJsonFile(path: string, value: unknown): Promise<boolean> {
+export async function createPrivateJsonFile(
+  path: string,
+  value: unknown,
+  draftPath = resolve(dirname(resolve(path)), `.${randomUUID()}.tmp`),
+): Promise<boolean> {
   const target = resolve(path);
-  const temporary = resolve(dirname(target), `.${randomUUID()}.tmp`);
-  await writePrivateJsonFile(temporary, value);
+  await ensurePrivateDirectory(dirname(target));
   try {
-    await link(temporary, target);
+    await writeFile(draftPath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+    await link(draftPath, target);
     return true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "EEXIST") return false;
+    // The draft is gone because another writer created the file and removed what lost to it.
+    if (code === "ENOENT" && (await lstat(target).catch(() => null)) !== null) return false;
     throw error;
   } finally {
-    await rm(temporary, { force: true });
+    await rm(draftPath, { force: true });
   }
 }
 
