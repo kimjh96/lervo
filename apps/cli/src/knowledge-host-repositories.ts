@@ -8,11 +8,20 @@ import {
   listRegisteredRepositories,
 } from "@lervo/repository-registry";
 
+import { errorCode } from "./command-error-output.js";
+
+/** A registered path that did not resolve, so nothing in it was read. */
+export interface UnresolvedRepositoryRoot {
+  /** The path as it was registered. */
+  root: string;
+  /** What the file system answered: `ENOENT` when the folder is not there, else why it is unknown. */
+  code: string;
+}
+
 /** The repository roots a host registered, apart from the ones whose folder it cannot resolve. */
 export interface HostRepositoryRootReading {
   roots: string[];
-  /** Registered paths as written; their folder is away, so nothing in them was read. */
-  unresolved: string[];
+  unresolved: UnresolvedRepositoryRoot[];
 }
 
 /**
@@ -33,16 +42,21 @@ export async function readHostRepositoryRoots(): Promise<HostRepositoryRootReadi
   const resolved = await Promise.all(
     [...roots].map(async (root) => ({
       root,
-      path: await realpath(resolve(root)).catch(() => null),
+      ...(await realpath(resolve(root)).then(
+        (path) => ({ path, code: null }),
+        (error: unknown) => ({ path: null, code: errorCode(error) }),
+      )),
     })),
   );
   return {
     roots: [...new Set(resolved.flatMap(({ path }) => (path === null ? [] : [path])))].sort(),
-    unresolved: resolved.flatMap(({ root, path }) => (path === null ? [root] : [])).sort(),
+    unresolved: resolved
+      .flatMap(({ root, code }) => (code === null ? [] : [{ root, code }]))
+      .sort((left, right) => (left.root < right.root ? -1 : 1)),
   };
 }
 
-/** The roots whose folder is there; a caller that judges a host also names the unresolved ones. */
+/** The roots whose folder resolved; a caller that judges a host also names the unresolved ones. */
 export async function hostRepositoryRoots(): Promise<string[]> {
   return (await readHostRepositoryRoots()).roots;
 }

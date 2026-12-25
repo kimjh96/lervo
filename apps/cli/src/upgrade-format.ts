@@ -99,8 +99,10 @@ function hostStageLines(plan: RepositoryUpgradePlan): string[] {
       (item) => `  remove runtime ${item.name} (${item.bytes} bytes)`,
     ),
     `knowledge upkeep: ${plan.stages.knowledgeUpkeep.disposition} (${plan.stages.knowledgeUpkeep.reason})`,
-    ...plan.stages.knowledgeUpkeep.unresolvedRoots.map(
-      (root) => `  not looked into, its folder is away: ${root}`,
+    ...plan.stages.knowledgeUpkeep.unresolvedRoots.map(({ root, code }) =>
+      code === "ENOENT"
+        ? `  not looked into, its folder is not there: ${root}`
+        : `  not looked into, Lervo could not reach its folder (${code}): ${root}`,
     ),
     `host resident service: ${plan.stages.hostService.disposition} (${plan.stages.hostService.reason})${
       plan.stages.hostService.serviceIdentity === null
