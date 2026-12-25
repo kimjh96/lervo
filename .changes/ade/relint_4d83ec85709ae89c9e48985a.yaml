@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_4d83ec85709ae89c9e48985a"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The scripted core that serves test windows can list a team, so mention checks in a real window can be repeated. The app itself does not change."

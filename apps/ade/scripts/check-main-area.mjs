@@ -15,7 +15,8 @@
 //
 // And it runs the live end's checks (`live-end-checks.mjs`), the list's layer checks
 // (`list-layer-checks.mjs`), the check that a view that left leaves memory too
-// (`left-view-checks.mjs`), and the checks of the record of the view's moves
+// (`left-view-checks.mjs`), the check that a sent message keeps the rows before it
+// (`sent-message-checks.mjs`), and the checks of the record of the view's moves
 // (`view-move-checks.mjs`).
 //
 //   PLAYWRIGHT_SKIP_BROWSER_GC=1 pnpm exec playwright-core install webkit
@@ -31,6 +32,7 @@ import { leftViewChecks } from "./left-view-checks.mjs";
 import { listLayerChecks } from "./list-layer-checks.mjs";
 import { liveEndChecks } from "./live-end-checks.mjs";
 import { settle, watchTimers } from "./page-settle.mjs";
+import { sentMessageChecks } from "./sent-message-checks.mjs";
 import { viewMoveChecks } from "./view-move-checks.mjs";
 
 const HEIGHT = 700;
@@ -307,6 +309,7 @@ const checks = Object.fromEntries(
     ],
     ...listLayerChecks(theme, MESSAGES),
     ...liveEndChecks(theme, (page) => show(page, ENDED, theme)),
+    ...sentMessageChecks(theme, (page) => show(page, ENDED, theme)),
     ...viewMoveChecks(theme, (page) => show(page, ENDED, theme)),
     ...leftViewChecks(theme, (page, messages) => show(page, messages, theme, "tools")),
     [

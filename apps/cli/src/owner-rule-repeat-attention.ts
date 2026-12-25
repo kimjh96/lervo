@@ -13,6 +13,11 @@ import {
   type TurnJudgmentEntry,
 } from "@lervo/repository-knowledge-runtime";
 
+import {
+  OWNER_RULE_MAY_HAVE_ENDED,
+  ownerRuleStandings,
+  type OwnerRulesRead,
+} from "./ended-owner-rules.js";
 import type { TerminalWorkSession } from "./terminal-work-context.js";
 import { judgedTurnPlace } from "./turn-judgment-quote.js";
 
@@ -104,18 +109,31 @@ export const OWNER_RULE_REPEATS_UNREAD =
 
 /**
  * The second-step lines of the agent a session runs as; none for a session that is no agent's, and
- * the unread line when the record exists but could not be read.
+ * the unread line when the record exists but could not be read. A rule that has ended adds no line,
+ * and one whose state could not be read keeps its line, which says so.
  */
 export async function ownerRuleRepeatPromptLines(
   root: string,
   workSession: TerminalWorkSession | undefined,
   now: Date,
+  readRules?: OwnerRulesRead,
 ): Promise<string[]> {
   const agent = await workSession?.agent;
   if (agent === null || agent === undefined) return [];
   const record = await readTurnJudgmentRecord(root, now);
   if (record.status === "unreadable") return [OWNER_RULE_REPEATS_UNREAD];
-  return ownerRuleRepeats(record.entries, now)
-    .filter((repeat) => repeat.agentId === agent.agentId && repeat.step >= 2)
-    .map(ownerRuleRepeatPromptLine);
+  const repeats = ownerRuleRepeats(record.entries, now).filter(
+    (repeat) => repeat.agentId === agent.agentId && repeat.step >= 2,
+  );
+  const standing = await ownerRuleStandings(
+    root,
+    repeats.map((repeat) => repeat.ruleId),
+    readRules,
+  );
+  return repeats.flatMap((repeat) => {
+    const line = ownerRuleRepeatPromptLine(repeat);
+    const rule = standing(repeat.ruleId);
+    if (rule === "ended") return [];
+    return rule === "in_force" ? [line] : [`${line} ${OWNER_RULE_MAY_HAVE_ENDED}`];
+  });
 }

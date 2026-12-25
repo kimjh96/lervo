@@ -2,13 +2,20 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ProjectStorage } from "@lervo/project-storage";
 import { sha256 } from "@lervo/repository-knowledge";
 import type { ProviderCliProbeResult } from "@lervo/repository-knowledge-compiler";
 
 import { assertConvergenceDelegation, loadConvergenceDelegation } from "../src/delegation.js";
 import { inspectDocumentRouteResolutionContext } from "../src/document-route-resolution-context.js";
+import { writePrivateJsonFile } from "../src/private-state-file.js";
 import { pauseKnowledgeProvider } from "../src/provider-admission.js";
+import { resolveAdmittedProviderCli } from "../src/provider-cli-admission.js";
 import { runProviderCliCommand } from "../src/provider-cli-command.js";
+import {
+  PROVIDER_CLI_LOOKUP,
+  type ProviderCliDetectionPorts,
+} from "../src/provider-cli-detection.js";
 import { identifyProviderCli } from "../src/provider-cli-identity.js";
 import { providerCliCacheDirectory, writeProviderCliCache } from "../src/provider-cli-store.js";
 
@@ -17,9 +24,11 @@ vi.mock("../src/delegation.js", () => ({
   loadConvergenceDelegation: vi.fn(),
 }));
 
+const LATER = "2026-12-24T01:00:00.000Z";
 const PROBED_AT = "2026-12-24T00:00:00.000Z";
 let home: string;
 let executable: string;
+const probe = vi.fn<() => Promise<ProviderCliProbeResult>>();
 
 function delegate(providers: readonly string[]): void {
   const loaded = {
@@ -54,14 +63,50 @@ async function recordProbe(result: ProviderCliProbeResult): Promise<void> {
 
 const admitted: ProviderCliProbeResult = { admitted: true, probeResultHash: sha256("no tools") };
 const available = async () =>
-  (await inspectDocumentRouteResolutionContext({ repositoryRoot: home, admissionDirectory: home }))
-    .providerAvailable;
+  (
+    await inspectDocumentRouteResolutionContext({
+      repositoryRoot: home,
+      admissionDirectory: home,
+      home,
+    })
+  ).providerAvailable;
+
+/** The host's own admission, with a login shell that finds only `found` under `loginPath`. */
+async function admit(found: string | null, now: string, loginPath = "/usr/bin:/bin") {
+  const ports: ProviderCliDetectionPorts = {
+    home,
+    shell: "/bin/sh",
+    prefixes: [],
+    command: async (_executable, args) => ({
+      status: "completed",
+      stdout: args.includes(PROVIDER_CLI_LOOKUP)
+        ? `\0${loginPath}\0${found === null ? "" : `${found}\n`}`
+        : "2.1.308 (Claude Code)",
+    }),
+  };
+  const { selected } = await resolveAdmittedProviderCli({
+    storage: {
+      paths: { repositoryRoot: home },
+      manifest: { projectId: "prj_route_context" },
+      writableEventSchemaVersion: 4,
+      events: { get: () => null, append: () => undefined },
+    } as unknown as ProjectStorage,
+    preferred: "claude",
+    allowed: ["claude"],
+    directory: resolve(home, "provider-clis"),
+    ports,
+    probe,
+    now: new Date(now),
+  });
+  return selected;
+}
 
 beforeEach(async () => {
   home = await mkdtemp(resolve(tmpdir(), "lervo-route-context-"));
   executable = resolve(home, "claude");
   await writeFile(executable, "#!/bin/sh\necho 2.1.308\n", { mode: 0o700 });
   delegate(["claude"]);
+  probe.mockReset().mockResolvedValue(admitted);
 });
 afterEach(async () => {
   await rm(home, { recursive: true, force: true });
@@ -88,6 +133,34 @@ it("does not count a provider whose probe this host rejected", async () => {
 it("does not count an admitted provider that was removed since", async () => {
   await recordProbe(admitted);
   await rm(executable);
+  expect(await available()).toBe(false);
+});
+
+it("follows the admission when the login PATH no longer finds a provider left on disk", async () => {
+  expect(await admit(executable, PROBED_AT)).not.toBeNull();
+  expect(await available()).toBe(true);
+
+  expect(await admit(null, LATER)).toBeNull();
+  expect(await available()).toBe(false);
+});
+
+it("counts a provider the login PATH does not find but the owner's override names", async () => {
+  await writePrivateJsonFile(resolve(home, ".lervo/provider-clis.json"), {
+    schemaVersion: 1,
+    executables: { claude: executable },
+  });
+  expect(await admit(null, PROBED_AT)).not.toBeNull();
+  expect(await available()).toBe(true);
+});
+
+it("does not count an admission from another login PATH once the current one is rejected", async () => {
+  expect(await admit(executable, PROBED_AT)).not.toBeNull();
+  probe.mockResolvedValue({
+    admitted: false,
+    reason: "capabilities_exposed",
+    exposedTools: ["exec"],
+  });
+  expect(await admit(executable, LATER, "/bin")).toBeNull();
   expect(await available()).toBe(false);
 });
 
