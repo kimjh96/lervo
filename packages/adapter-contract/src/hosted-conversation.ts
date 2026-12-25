@@ -243,6 +243,13 @@ export interface HostedStreamDecoding {
   createStreamDecoder(): HostedStreamDecoder;
 }
 
+/**
+ * The notice right after an answer that a provider's hook held: the turn was about to end there,
+ * and the hook sent the agent on. A stream decoder emits it, and the core writes it for a
+ * transcript item marked `answerHeld`; a provider that shows no hold never leads to one (ADR-0981).
+ */
+export const ANSWER_HELD = "answer_held";
+
 /** One complete item of a provider's own transcript, as the native conversation shows it. */
 export interface HostedTranscriptItem {
   readonly content: HostedDecodedContent;
@@ -258,6 +265,12 @@ export interface HostedTranscriptItem {
    * end too. A reader that cannot tell omits it.
    */
   readonly endsAnswer?: true;
+  /**
+   * The answer after which a hook of the provider kept the turn open ({@link ANSWER_HELD}): what
+   * the agent writes from here to the turn's end follows an answer already shown. A reader that
+   * cannot tell omits it.
+   */
+  readonly answerHeld?: true;
   /**
    * Where a read can resume to continue right after this item ({@link HostedTranscriptResuming}):
    * an opaque mark, set only where every item before it is final, so a later read from the mark

@@ -1,4 +1,8 @@
-import type { HostedDecodedEvent, HostedStreamDecoder } from "@lervo/adapter-contract";
+import {
+  ANSWER_HELD,
+  type HostedDecodedEvent,
+  type HostedStreamDecoder,
+} from "@lervo/adapter-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CommandFailure } from "../src/command-error-output.js";
@@ -168,5 +172,28 @@ describe("opening a routed decoder", () => {
     expect(core.answer(2)).toMatchObject({ kind: "decoder.decoded", events: [] });
     vi.useRealTimers();
     await core.end();
+  });
+});
+
+describe("a decoder's mark on a held answer (ADR-0981)", () => {
+  it("reaches only a session host that asked for it when it opened the decoder", async () => {
+    const answer = { kind: "item", content: { kind: "agent_message", text: "The answer." } };
+    const mark = {
+      kind: "item",
+      content: { kind: "lervo_notice", code: ANSWER_HELD, parameters: {} },
+    };
+    const data = Buffer.from(JSON.stringify([answer, mark])).toString("base64");
+    const core = link(async () => null);
+    // Two sessions: a second decoder of one session takes the place of its first.
+    const other = "5e6f7a8b-1c2d-4e3f-8a9b-0c1d2e3f4a5b";
+    core.send({ ...open(1, "dec_asks", false), sessionId: other, heldAnswers: true });
+    core.send(open(2, "dec_plain", false));
+    // The session host sends a decoder's output only after its open is answered.
+    await vi.waitFor(() => expect([core.answer(1), core.answer(2)]).not.toContain(undefined));
+    core.send({ kind: "decoder.output", id: 3, decoderId: "dec_asks", data });
+    core.send({ kind: "decoder.output", id: 4, decoderId: "dec_plain", data });
+    await core.end();
+    expect(core.answer(3)).toMatchObject({ events: [answer, mark] });
+    expect(core.answer(4)).toMatchObject({ events: [answer] });
   });
 });

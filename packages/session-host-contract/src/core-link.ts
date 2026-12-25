@@ -106,6 +106,12 @@ export const decoderOpenRequestSchema = request(
      */
     peerSender: { type: "boolean" },
     /**
+     * Whether the interface knows the `answer_held` notice, which marks an answer that a
+     * provider's hook held (ADR-0981); without it the core leaves the notice out. The session host
+     * sends it only to a core that advertised `decoder.held_answers`.
+     */
+    heldAnswers: { type: "boolean" },
+    /**
      * Whether the session host shows the provider's background work, so `decoder.output` answers
      * carry its snapshots. It sends it only to a core that advertised `session.background`.
      */
@@ -220,7 +226,8 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * only to a core that answers them. `decoder.session` names `decoder.open`'s `sessionId`,
  * `decoder.images` names `decoder.send`'s `images`, `workspace.participants` names
  * `workspace.start`'s `participants`, `decoder.peer_origin` names the `peerOrigin` of
- * `decoder.open` and `transcript.read`, `decoder.peer_sender` names their `peerSender`, and `room.running` names `room.join`'s
+ * `decoder.open` and `transcript.read`, `decoder.peer_sender` names their `peerSender`,
+ * `decoder.held_answers` names their `heldAnswers`, and `room.running` names `room.join`'s
  * `runningSessionIds`. `session.background` names `decoder.open`'s `background` and
  * `session.exited`'s `backgroundTasks`, and `session.activity` names `decoder.open`'s `activity`.
  * `decoder.stop_input` names `decoder.open`'s `stopInput`, and `decoder.in_turn` its `inTurn`.
@@ -272,6 +279,7 @@ export const advertisedCoreRequestNames = [
   "session.continues",
   "session.claimed",
   "transcript.resume",
+  "decoder.held_answers",
 ] as const;
 
 /**

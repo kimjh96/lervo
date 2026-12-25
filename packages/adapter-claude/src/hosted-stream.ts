@@ -30,7 +30,7 @@ import {
 } from "./hosted-tool-detail.js";
 import { ClaudeSessionSignals } from "./hosted-session-signals.js";
 import { ClaudeQuestions } from "./hosted-questions.js";
-import { compacted, imagePlaceholders, peerMessage } from "./hosted-stream-items.js";
+import { answerHeld, compacted, imagePlaceholders, peerMessage } from "./hosted-stream-items.js";
 import { blocks, text, type Line } from "./hosted-stream-lines.js";
 import { CLAUDE_HOSTED_USAGE_ACCOUNTING, turnUsage } from "./hosted-usage.js";
 import { asRecord } from "./normalization-utils.js";
@@ -65,6 +65,7 @@ function interruptLine(requestId: string): Uint8Array {
  *   Its per-model usage since the previous result is kept for `takeUsage`, never shown.
  * - Replayed user messages (`--replay-user-messages`) repeat the person's own, which `send`
  *   already showed; one another session sent becomes that session's message.
+ * - The feedback of a Stop hook that held the turn adds the `answer_held` notice after the answer.
  * - A `compact_boundary` line, where Claude Code compacted the conversation, adds the
  *   `context_compacted` notice. Background work (`takeBackground`), what the turn does between
  *   items (`takeActivity`), the messages that ended an answer (`takeAnswerEnds`), and when it took
@@ -206,6 +207,7 @@ export class ClaudeHostedStreamDecoder
           const message = peerMessage(asRecord(line.origin));
           return message === undefined ? [] : [this.item(message)];
         }
+        if (this.signals.answerEnds.holds(line)) return [this.item(answerHeld())];
         return this.toolResults(line);
       case "result":
         return this.result(line);

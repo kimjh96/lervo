@@ -5,19 +5,31 @@
 // session whose process ended. Without that a process refused `decoder.open` after its 256th
 // session.
 import {
+  ANSWER_HELD,
   reportsActivity,
   reportsBackground,
   type HostedBackgroundTask,
+  type HostedDecodedEvent,
   type HostedTurnActivity,
   type HostedStreamDecoder,
   type HostedTurnUsage,
 } from "@lervo/adapter-contract";
 
-/** What a session host reads beside a decoder's events. */
+/** What a session host asked to read that not every one knows. */
 export interface DecoderReads {
+  /** Read beside a decoder's events. */
   readonly background: boolean;
   readonly activity: boolean;
+  /** The `answer_held` notice among them (ADR-0981). */
+  readonly heldAnswers: boolean;
 }
+
+/** What a `decoder.open` asks to read. */
+export const decoderReads = (request: Readonly<Record<string, unknown>>): DecoderReads => ({
+  background: request.background === true,
+  activity: request.activity === true,
+  heldAnswers: request.heldAnswers === true,
+});
 
 /** Sessions remembered as ended; the oldest are dropped past it. */
 const EXITED_KEPT = 1024;
@@ -29,8 +41,7 @@ export class DecoderTable {
   /** Sessions whose process the session host reported as ended, oldest first. */
   private readonly exited = new Set<string>();
   /**
-   * What each decoder's session host asked to read beside its events, as it last opened it:
-   * `decoder.open`'s `background` and `activity`.
+   * What each decoder's session host asked to read, as it last opened it ({@link decoderReads}).
    */
   private readonly reads = new Map<string, DecoderReads>();
   /** Usage of decoders opened before their session was named, by decoder. */
@@ -109,11 +120,25 @@ export class DecoderTable {
   }
 
   /**
-   * What the decoder's session host asked to read beside its events. Recorded only once its open
+   * What the decoder's session host asked to read. Recorded only once its open
    * succeeded, so a refused open leaves no reads behind for that ID.
    */
   setReads(decoderId: string, reads: DecoderReads): void {
     this.reads.set(decoderId, reads);
+  }
+
+  /**
+   * The events of the decoder's output its session host reads: one that did not ask for the
+   * `answer_held` notice would show it as a warning.
+   */
+  readable(decoderId: string, events: readonly HostedDecodedEvent[]): HostedDecodedEvent[] {
+    if (this.reads.get(decoderId)?.heldAnswers === true) return [...events];
+    return events.filter(
+      (event) =>
+        event.kind !== "item" ||
+        event.content.kind !== "lervo_notice" ||
+        event.content.code !== ANSWER_HELD,
+    );
   }
 
   /**
