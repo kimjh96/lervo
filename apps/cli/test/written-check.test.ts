@@ -1,0 +1,209 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
+import type { WrittenFile } from "@lervo/repository-knowledge";
+import {
+  readWrittenRecord,
+  type OwnerRuleTurnAsk,
+  type WrittenRule,
+} from "@lervo/repository-knowledge-runtime";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { checkWrittenCommits, type WrittenCheckPorts } from "../src/written-check.js";
+import type { NewCommit } from "../src/written-commit-files.js";
+
+const roots: string[] = [];
+afterEach(async () => {
+  await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+const RULE: WrittenRule = {
+  ruleId: "rule_values",
+  text: "# Name values\n\nDo not embed literals in logic.",
+  paths: new Set(["a.ts"]),
+};
+const file = (path: string, line = "wait(500);"): WrittenFile => ({
+  path,
+  diff: `diff --git a/${path} b/${path}\n@@ -0,0 +1 @@\n+${line}\n`,
+});
+const literal = {
+  rule: 0,
+  file: 0,
+  quote: "wait(500)",
+  ruleWords: "Do not embed literals",
+  reason: "500 is a literal.",
+};
+const finds: OwnerRuleTurnAsk = async ({ stage }) => ({
+  status: "answered",
+  value:
+    stage === "judge"
+      ? { schemaVersion: 1, breaks: [literal] }
+      : { schemaVersion: 1, reason: "It is.", verdict: "break" },
+});
+
+/** A checkout whose HEAD, commits, and time the test moves, with everything outside it faked. */
+async function checkout() {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-written-check-"));
+  roots.push(root);
+  const state = {
+    head: "base" as string | null,
+    commits: [] as NewCommit[],
+    now: new Date("2026-12-25T10:00:00.000Z"),
+    ask: finds,
+    opened: [] as unknown[][],
+    listed: 0,
+  };
+  const ports: WrittenCheckPorts = {
+    openAsk: async (...input) => {
+      state.opened.push(input);
+      return { judge: { provider: "claude", model: "sonnet" }, ask: (call) => state.ask(call) };
+    },
+    head: async () => state.head,
+    branch: async () => "main",
+    commits: async () => {
+      state.listed += 1;
+      return state.commits;
+    },
+    files: async () => [file("a.ts")],
+    rules: async () => [RULE],
+    now: () => state.now,
+    clock: () => 1_000,
+  };
+  const input = {
+    evidenceRoot: root,
+    executionRoot: root,
+    provider: "claude" as const,
+    providerSessionId: "session-1",
+  };
+  const check = (changed: Partial<WrittenCheckPorts> = {}) =>
+    checkWrittenCommits(input, { ...ports, ...changed });
+  const wrote = (...hashes: string[]) => {
+    state.commits = hashes.map((hash) => ({ hash, previous: "base" }));
+    state.head = hashes.at(-1)!;
+  };
+  return { root, state, check, wrote, record: async () => (await readWrittenRecord(root, root))! };
+}
+
+describe("the check of what a checkout's commits wrote (ADR-0968)", () => {
+  it("judges nothing a checkout held when first seen, and calls no model while HEAD stands", async () => {
+    const { state, check, record } = await checkout();
+    expect(await check()).toBe("first_look");
+    for (let at = 0; at < 3; at += 1) expect(await check()).toBe("nothing_new");
+    expect([state.listed, state.opened]).toEqual([0, []]);
+    expect(await record()).toMatchObject({ head: "base", commits: [], breaks: [] });
+  });
+
+  it("records the break of a new commit once, with its place and rule", async () => {
+    const { root, state, check, wrote, record } = await checkout();
+    await check();
+    wrote("c1");
+    expect(await check()).toBe("finished");
+    expect(state.opened).toEqual([["claude", 1_000 + 180_000, "balanced"]]);
+    expect(await record()).toMatchObject({
+      head: "c1",
+      commits: [{ hash: "c1", state: "done", unread: false }],
+      breaks: [
+        { ruleId: RULE.ruleId, path: "a.ts", quote: "wait(500)", commit: "c1", branch: "main" },
+      ],
+    });
+    expect(await check()).toBe("nothing_new");
+    const calls = await readFile(
+      resolve(root, ".lervo/state/knowledge/judgment-calls/2026-12-25.jsonl"),
+      "utf8",
+    );
+    expect(calls.match(/"source":"written_check"/gu)).toHaveLength(2);
+  });
+
+  it("takes its look's time before HEAD, so a commit made meanwhile is seen next", async () => {
+    const { state, check, record } = await checkout();
+    const looked = state.now.toISOString();
+    await check({
+      head: async () => {
+        state.now = new Date(state.now.getTime() + 60_000);
+        return "base";
+      },
+    });
+    expect((await record()).lookedAt).toBe(looked);
+  });
+
+  it("judges one commit once when two hooks look at the same time", async () => {
+    const { state, check, wrote, record } = await checkout();
+    await check();
+    wrote("c1");
+    const results = await Promise.all([check(), check()]);
+    expect(results.filter((result) => result === "finished")).toHaveLength(1);
+    expect(state.opened).toHaveLength(1);
+    expect((await record()).breaks).toHaveLength(1);
+  });
+
+  it("opens no provider for commits that wrote nothing a rule covers", async () => {
+    const { state, check, wrote, record } = await checkout();
+    await check();
+    wrote("c1", "c2");
+    await check({ files: async (_root, { hash }) => (hash === "c1" ? [] : [file("b.md")]) });
+    expect(state.opened).toEqual([]);
+    expect((await record()).commits).toMatchObject([
+      { state: "done", unread: false },
+      { state: "done", unread: false },
+    ]);
+  });
+
+  it("tries a commit it could not read once more, then says it is unread", async () => {
+    const cannot = async () => {
+      throw new Error("not read");
+    };
+    for (const ports of [{ files: cannot }, { rules: cannot }]) {
+      const { state, check, wrote, record } = await checkout();
+      await check();
+      wrote("c1");
+      await check(ports);
+      expect((await record()).commits).toMatchObject([{ state: "waiting", attempts: 1 }]);
+      await check(ports);
+      expect((await record()).commits).toMatchObject([{ state: "done", unread: true }]);
+      expect(state.opened).toEqual([]);
+    }
+  });
+
+  it("asks again only for the files whose call failed", async () => {
+    const { state, check, wrote, record } = await checkout();
+    const rules = async () => [{ ...RULE, paths: new Set(["a.ts", "b.ts"]) }];
+    const big = "x".repeat(20_000);
+    const files = async () => [file("a.ts"), file("b.ts", big)];
+    const asked: string[][] = [];
+    state.ask = async (call) => {
+      if (call.stage === "check") return finds(call);
+      const { untrustedFiles } = call.request as unknown as { untrustedFiles: { path: string }[] };
+      asked.push(untrustedFiles.map(({ path }) => path));
+      return asked.length === 1 ? { status: "failed", reason: "timeout" } : finds(call);
+    };
+    await check();
+    wrote("c1");
+    // Each file is a part of its own.
+    await check({ rules, files: async () => [file("a.ts", big), (await files())[1]!] });
+    expect((await record()).commits[0]).toMatchObject({ state: "waiting", only: ["a.ts"] });
+    await check({ rules, files });
+    expect(asked).toEqual([["a.ts"], ["b.ts"], ["a.ts"]]);
+    expect(await record()).toMatchObject({
+      commits: [{ state: "done", unchecked: { files: 0 } }],
+      breaks: [{ path: "a.ts" }],
+    });
+  });
+
+  it("leaves its look where it was when Git cannot say what is new", async () => {
+    const { check, wrote, record } = await checkout();
+    await check();
+    wrote("c1");
+    const commits = async () => {
+      throw new Error("no log");
+    };
+    expect(await check({ commits })).toBe("commits_unknown");
+    expect(await record()).toMatchObject({
+      head: "base",
+      unlistedSince: "2026-12-25T10:00:00.000Z",
+    });
+    expect(await check({ head: async () => null })).toBe("head_unknown");
+    expect(await check()).toBe("finished");
+    expect((await record()).unlistedSince).toBeUndefined();
+  });
+});

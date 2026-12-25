@@ -38,12 +38,13 @@ The judgment ran outside the product on 12 commits drawn at random from the 215 
 | Of Orin's 9 places, found            | 4                   | 4                  |
 | Of the 2 with high confidence, found | 0                   | 0                  |
 | Confirmed, not in Orin's list        | 10                  | 9                  |
+| Of those, a break to Bora            | 1                   | 5                  |
 | Of the 8 known breaks, found         | 3, then 1           | 4                  |
 | Calls, failed calls                  | 69, 0               | 41, 0              |
 | Time for all 12                      | 232 s               | 102 s              |
 | Input and output tokens              | 689,450 and 135,976 | 456,584 and 33,620 |
 
-The balanced model found as many of Orin's places and more of the known breaks, in less than half the time. Both miss more than half of what a reader finds. So a commit with nothing sent back is not a commit that keeps the rules, and a review still judges it. Whether the findings Orin did not list are breaks is being checked blind by a second reviewer.
+The balanced model found as many of Orin's places and more of the known breaks, in less than half the time. Both miss more than half of what a reader finds. So a commit with nothing sent back is not a commit that keeps the rules, and a review still judges it. Bora read the 19 findings Orin did not list, among 8 places the judgment had cleared, without seeing which was which. With both readers, 11 of the balanced model's 15 findings are breaks and 4 are not; of the fast model's 17, 8 are and 9 are not. Of the 8 cleared places Bora called 1 a break.
 
 Of 128 commits a turn could be named for, a tool call came at least 90 seconds later in the same turn in 110. For 122 commits no turn could be named, so their share is unknown.
 
