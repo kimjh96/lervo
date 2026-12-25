@@ -9,7 +9,7 @@ After verified integration, an integrator closes its clean checkout under its cu
 Each cycle retires at most eight convergence checkouts on every host, owner or not, under the repository's knowledge worker lock ([ADR-0518](../../../decisions/operations/storage/0518-retire-settled-convergence-checkouts-on-every-host.md)). A checkout qualifies when its record is the exact private path for its assignment, lease generation, and execution kind, and one of these holds:
 
 - `obligation_settled`: the obligation recorded its terminal event and the assignment holds no lease.
-- `integration_recorded`: the assignment completed and holds no lease, and the stage that landed the integration the checkout names as its evidence recorded its result ([ADR-0961](../../../decisions/operations/storage/0961-retire-an-integrated-checkout-once-its-stage-is-recorded.md)). Without the attempt, the baseline event, or the stage record, the checkout stays.
+- `integration_recorded`: the assignment completed and holds no lease, and the stage that landed the integration the checkout names as its evidence recorded its result ([ADR-0961](../../../decisions/operations/storage/0961-retire-an-integrated-checkout-once-its-stage-is-recorded.md)). Without the attempt, the baseline event, or the stage record, the checkout stays. An attempt record that does not read keeps only its own checkouts: the cycle goes on, and attention shows `integration_attempt_unreadable` from `.lervo/state/knowledge/unread-integration-attempts.json` until no checkout stays for it.
 - `assignment_closed`: the assignment is cancelled, or failed after its final permitted attempt, and holds no lease.
 - `lease_superseded`: the checkout never sealed and a later lease generation replaced it.
 

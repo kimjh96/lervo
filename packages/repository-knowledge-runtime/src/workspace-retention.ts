@@ -20,6 +20,11 @@ import { CONVERGENCE_ASSIGNMENT_ATTEMPT_LIMIT } from "./assignment-failure.js";
 import { convergenceRunRoots, convergenceWorkspacePath } from "./convergence-workspace-location.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { recordedIntegrations } from "./recorded-integrations.js";
+import {
+  reportUnreadIntegrationAttempts,
+  unreadIntegrationAttemptsReported,
+  type UnreadIntegrationAttempts,
+} from "./unread-integration-attempts.js";
 
 const RETIREMENT = "convergence_retirement";
 const MAXIMUM_RETIREMENTS_PER_CYCLE = 8;
@@ -158,8 +163,15 @@ type RetentionItem =
   | { kind: "journal"; workspace: AgentWorkspace; journalId: string; integrationTargetRef: string }
   | { kind: "retire"; workspace: AgentWorkspace; reason: ConvergenceWorkspaceRetirementReason };
 
-async function retentionItems(storage: ProjectStorage): Promise<RetentionItem[]> {
-  if ((storage.writableEventSchemaVersion ?? 1) < 4) return [];
+interface RetentionPlan {
+  items: RetentionItem[];
+  /** The integration attempts that did not read, whose checkouts stay (ADR-0961). */
+  unread: UnreadIntegrationAttempts;
+}
+
+async function retentionPlan(storage: ProjectStorage): Promise<RetentionPlan> {
+  if ((storage.writableEventSchemaVersion ?? 1) < 4)
+    return { items: [], unread: { recordIds: [], keptCheckouts: 0 } };
   const root = storage.paths.repositoryRoot;
   const runRoots = await convergenceRunRoots(root);
   const assignments = new Map(
@@ -174,7 +186,7 @@ async function retentionItems(storage: ProjectStorage): Promise<RetentionItem[]>
     .filter(isWorkspaceCleanupJournal);
   const ref = (await loadConvergenceDelegation(root).catch(() => null))?.delegation
     .integrationTarget.ref;
-  const integrationRecorded = recordedIntegrations(storage);
+  const integrations = recordedIntegrations(storage);
   const items: RetentionItem[] = [];
   for (const workspace of await listWorkspaces(root)) {
     const journal = journals.find(
@@ -209,17 +221,21 @@ async function retentionItems(storage: ProjectStorage): Promise<RetentionItem[]>
         !settled &&
         workspace.state !== "removed" &&
         evidenceId !== null &&
-        (await integrationRecorded(obligationId, evidenceId)),
+        (await integrations.isRecorded(obligationId, evidenceId)),
       runRoots,
     });
     if (reason !== null) items.push({ kind: "retire", workspace, reason });
   }
-  return items;
+  return { items, unread: await integrations.unread() };
 }
 
-/** Whether this host holds a convergence checkout that retention would remove now. */
+/** Whether retention would remove a checkout of this host now, or has something else to report. */
 export async function hasConvergenceWorkspaceRetention(storage: ProjectStorage): Promise<boolean> {
-  return (await retentionItems(storage)).length > 0;
+  const { items, unread } = await retentionPlan(storage);
+  return (
+    items.length > 0 ||
+    !(await unreadIntegrationAttemptsReported(storage.paths.repositoryRoot, unread))
+  );
 }
 
 /**
@@ -228,8 +244,10 @@ export async function hasConvergenceWorkspaceRetention(storage: ProjectStorage):
  */
 export async function compactConvergenceWorkspaces(storage: ProjectStorage): Promise<number> {
   const root = storage.paths.repositoryRoot;
+  const { items, unread } = await retentionPlan(storage);
+  await reportUnreadIntegrationAttempts(root, unread);
   let count = 0;
-  for (const item of await retentionItems(storage)) {
+  for (const item of items) {
     if (count >= MAXIMUM_RETIREMENTS_PER_CYCLE) break;
     if (item.kind === "journal") {
       await recoverWorkspaceCleanup({

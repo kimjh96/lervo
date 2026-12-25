@@ -1,6 +1,7 @@
-import { listWorkspaceIntegrationAttempts } from "@lervo/agent-workforce";
+import { listReadableWorkspaceIntegrationAttempts } from "@lervo/agent-workforce";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { stableId } from "@lervo/repository-knowledge";
+import type { UnreadIntegrationAttempts } from "./unread-integration-attempts.js";
 
 const STAGE_RECORDED = "repository.knowledge.stage.recorded";
 const EVENT_PAGE = 1_000;
@@ -35,6 +36,16 @@ function recordedAssignments(
   }
 }
 
+export interface RecordedIntegrations {
+  /** Whether the stage that landed the integration recorded its result. */
+  isRecorded(obligationId: string, integrationEvidenceId: string): Promise<boolean>;
+  /**
+   * The attempt records that did not read, and how many integrations asked about had no readable
+   * attempt meanwhile. Both are empty when nothing was asked.
+   */
+  unread(): Promise<UnreadIntegrationAttempts>;
+}
+
 /**
  * Whether the stage that landed an integration recorded its result (ADR-0961). A completed writer
  * is not enough: an integrator that ends between the ref and the live checkout is resumed under the
@@ -42,26 +53,30 @@ function recordedAssignments(
  *
  * The answer comes from the integration attempt a workspace names as its evidence, whose integrator
  * assignment the stage record names. Attempts and stage records are read once, when first needed.
+ * An attempt that does not read leaves its own checkouts standing and no others.
  */
-export function recordedIntegrations(storage: ProjectStorage) {
-  let integrators: Promise<ReadonlyMap<string, string>> | null = null;
+export function recordedIntegrations(storage: ProjectStorage): RecordedIntegrations {
+  let attempts: ReturnType<typeof listReadableWorkspaceIntegrationAttempts> | null = null;
   const recorded = new Map<string, ReadonlySet<string>>();
-  return async (obligationId: string, integrationEvidenceId: string): Promise<boolean> => {
-    integrators ??= listWorkspaceIntegrationAttempts(storage.paths.repositoryRoot).then(
-      (attempts) =>
-        new Map(
-          attempts
-            .filter((attempt) => attempt.state === "integrated")
-            .map((attempt) => [attempt.attemptId, attempt.integrationAssignmentId]),
-        ),
-    );
-    const integrator = (await integrators).get(integrationEvidenceId);
-    if (integrator === undefined) return false;
-    let assignments = recorded.get(obligationId);
-    if (assignments === undefined) {
-      assignments = recordedAssignments(storage.events, obligationId);
-      recorded.set(obligationId, assignments);
-    }
-    return assignments.has(integrator);
+  let withoutAttempt = 0;
+  return {
+    async isRecorded(obligationId, integrationEvidenceId) {
+      attempts ??= listReadableWorkspaceIntegrationAttempts(storage.paths.repositoryRoot);
+      const attempt = (await attempts).attempts.find(
+        (item) => item.attemptId === integrationEvidenceId,
+      );
+      if (attempt === undefined) withoutAttempt++;
+      if (attempt?.state !== "integrated") return false;
+      let assignments = recorded.get(obligationId);
+      if (assignments === undefined) {
+        assignments = recordedAssignments(storage.events, obligationId);
+        recorded.set(obligationId, assignments);
+      }
+      return assignments.has(attempt.integrationAssignmentId);
+    },
+    async unread() {
+      const recordIds = attempts === null ? [] : (await attempts).unreadable;
+      return { recordIds, keptCheckouts: recordIds.length === 0 ? 0 : withoutAttempt };
+    },
   };
 }
