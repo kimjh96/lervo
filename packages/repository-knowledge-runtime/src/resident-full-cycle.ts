@@ -1,6 +1,7 @@
 import { withProcessCostScope } from "@lervo/repository-knowledge";
 
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
+import { CONVERGENCE_CALLS_PER_TURN } from "./convergence-turn-calls.js";
 import { acquireFullCycleAdmission } from "./full-cycle-admission.js";
 import { recordingFullCycleSteps } from "./full-cycle-step.js";
 import type { AutonomousKnowledgeWorkerInput } from "./loop-options.js";
@@ -58,6 +59,7 @@ export function residentFullCycle(
             runAutonomousKnowledgeWorker({
               ...input,
               maximumProviderCallsPerTurn: 1,
+              maximumConvergenceCallsPerTurn: CONVERGENCE_CALLS_PER_TURN,
               shouldYield: () => admission.contended(),
               yieldToUpgrade: () => admission.preempted(),
               onBoundary: step.moved,

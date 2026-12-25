@@ -3,14 +3,14 @@
 //! leads a group of its own loses every tie to a provider that ended by itself, and only an
 //! earlier look still knows it then. Looks run off the async workers, one row at a time.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use lervo_session_core::content::ToolStatus;
 use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::Identifier;
-use lervo_session_stream::family::{CarriedFamily, Ended, Family, Left, Root, Waits, Why};
+use lervo_session_stream::family::{CarriedFamily, Ended, Family, Inputs, Left, Root, Waits, Why};
 
 use crate::diagnostics::{Diagnostics, Field};
 
@@ -36,8 +36,12 @@ pub(super) struct Known {
     root: Option<Root>,
     session: Identifier,
     diagnostics: Diagnostics,
+    /// Tells the looks what processes read.
+    inputs: Inputs,
     /// Held while the processes are looked at, so only blocking work takes it.
     state: Arc<Mutex<State>>,
+    /// How many ends of the provider wait for `state`. No look goes before them.
+    ends: Arc<AtomicUsize>,
     /// A command ended, and no look started since.
     due: Arc<AtomicBool>,
     /// A row of looks runs.
@@ -49,11 +53,18 @@ pub(super) struct Known {
 }
 
 impl Known {
-    pub(super) fn new(root: Option<Root>, session: Identifier, diagnostics: Diagnostics) -> Self {
+    pub(super) fn new(
+        root: Option<Root>,
+        session: Identifier,
+        diagnostics: Diagnostics,
+        inputs: Inputs,
+    ) -> Self {
         Self {
             root,
             session,
             diagnostics,
+            inputs,
+            ends: Arc::default(),
             state: Arc::default(),
             due: Arc::default(),
             looking: Arc::default(),
@@ -98,9 +109,9 @@ impl Known {
             let Some(root) = &self.root else {
                 return;
             };
-            let mut state = self.state();
-            if !state.over {
-                state.family = Some(Family::during_command(root, state.family.take()));
+            if let Some(mut state) = self.state_to_look() {
+                let family = state.family.take();
+                state.family = Some(Family::during_command(root, family, &self.inputs));
             }
         });
         let _ = noted.await;
@@ -156,11 +167,10 @@ impl Known {
         let Some(root) = &self.root else {
             return false;
         };
-        let mut state = self.state();
-        if state.over {
+        let Some(mut state) = self.state_to_look() else {
             return false;
-        }
-        let (family, looked) = Family::after_command(root, state.family.take());
+        };
+        let (family, looked) = Family::after_command(root, state.family.take(), &self.inputs);
         state.family = Some(family);
         drop(state);
         let Some((left, again)) = looked else {
@@ -240,7 +250,7 @@ impl Known {
     /// without a provider. A blocking call.
     pub(super) fn ask(&self) -> Option<Family> {
         let root = self.root.as_ref()?;
-        let mut state = self.state();
+        let mut state = self.state_to_end();
         state.over = true;
         Some(Family::ask(root, state.family.take()))
     }
@@ -249,10 +259,25 @@ impl Known {
     /// call.
     pub(super) fn end(&self) -> Option<Ended> {
         let root = self.root.as_ref()?;
-        let mut state = self.state();
+        let mut state = self.state_to_end();
         let ended = Family::find_after(root, state.family.take()).end(Instant::now());
         state.over |= ended.provider;
         Some(ended)
+    }
+
+    /// The state for a look, or `None` when the provider is over or its end waits: a look may take
+    /// seconds, and the end finds what runs by itself.
+    fn state_to_look(&self) -> Option<MutexGuard<'_, State>> {
+        let state = self.state();
+        (!state.over && self.ends.load(Ordering::SeqCst) == 0).then_some(state)
+    }
+
+    /// The state for the provider's end, which waits for no look but the one under way.
+    fn state_to_end(&self) -> MutexGuard<'_, State> {
+        self.ends.fetch_add(1, Ordering::SeqCst);
+        let state = self.state();
+        self.ends.fetch_sub(1, Ordering::SeqCst);
+        state
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
