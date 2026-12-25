@@ -178,12 +178,18 @@ fn never_tells_what_a_program_of_lervos_own_left() {
     // The kernel session 50 is one that Lervo runs behind the session, which a hook started.
     let mut during = before();
     during.retain(|pid, process| *pid == 50 || process.session != Some(50));
-    during.get_mut(&50).unwrap().mark = Mark::Background;
-    let mut family = Family::of(&root(), None);
-    family.commands.note(&during, &BTreeSet::from([20]));
+    let mut marked = during.clone();
+    marked.get_mut(&50).unwrap().mark = Mark::Background;
     let left = with_a_clean_environment(commands());
-    let (found, tell) = family.sort_left(&left, Instant::now(), 10);
-    assert!(tell.is_empty() && held(&found).is_empty());
+    // A look may see the program before its mark is there; the next one makes up for it.
+    for looks in [vec![&marked], vec![&during, &marked]] {
+        let mut family = Family::of(&root(), None);
+        for look in looks {
+            family.commands.note(look, &BTreeSet::from([20]));
+        }
+        let (found, tell) = family.sort_left(&left, Instant::now(), 10);
+        assert!(tell.is_empty() && held(&found).is_empty());
+    }
 }
 
 #[test]

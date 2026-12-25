@@ -1,6 +1,6 @@
 //! The process table as `ps` shows it, with what each process's environment says about it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, Stdio};
 
 /// One line of the process table.
@@ -89,7 +89,8 @@ pub(super) fn processes() -> Option<Table> {
 
 pub(super) fn table() -> Option<Table> {
     let mut table = processes()?;
-    read_environments(&mut table);
+    let all = table.keys().copied().collect();
+    read_environments(&mut table, &all);
     Some(table)
 }
 
@@ -105,10 +106,10 @@ fn session(_pid: u32) -> Option<u32> {
     None
 }
 
-/// Reads each environment. Without any, every process is unreadable.
+/// Reads the environment of each of `pids`. One that shows none stays unreadable.
 #[cfg(target_os = "linux")]
-fn read_environments(table: &mut Table) {
-    for (pid, process) in table {
+pub(super) fn read_environments(table: &mut Table, pids: &BTreeSet<u32>) {
+    for (pid, process) in table.iter_mut().filter(|(pid, _)| pids.contains(pid)) {
         let Ok(environment) = std::fs::read(format!("/proc/{pid}/environ")) else {
             continue;
         };
@@ -119,14 +120,15 @@ fn read_environments(table: &mut Table) {
 }
 
 #[cfg(target_os = "macos")]
-fn read_environments(table: &mut Table) {
-    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+pub(super) fn read_environments(table: &mut Table, pids: &BTreeSet<u32>) {
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
     let what = ProcessRefreshKind::nothing()
         .with_cmd(UpdateKind::Always)
         .with_environ(UpdateKind::Always);
     let mut system = System::new();
-    system.refresh_processes_specifics(ProcessesToUpdate::All, true, what);
+    let pids: Vec<Pid> = pids.iter().copied().map(Pid::from_u32).collect();
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, what);
     for (pid, shown) in system.processes() {
         let Some(process) = table.get_mut(&pid.as_u32()) else {
             continue;
@@ -143,7 +145,7 @@ fn read_environments(table: &mut Table) {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn read_environments(_table: &mut Table) {}
+pub(super) fn read_environments(_table: &mut Table, _pids: &BTreeSet<u32>) {}
 
 /// Notes what `environment` says of `process`. The kernel of macOS counts a program's arguments
 /// from its start, so one that wrote one title over all of them, as Node does, shows the first of

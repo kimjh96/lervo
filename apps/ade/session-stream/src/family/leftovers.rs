@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::commands::{Commands, Whose, reaches, starter};
+use super::commands::{Commands, Whose, child, reaches, starter};
 use super::table::{Mark, Process, Table};
 use super::{Root, background};
 
@@ -195,12 +195,16 @@ fn leftovers(
 #[cfg(unix)]
 impl super::Family {
     /// Notes which child of the running provider `root` each kernel session came from, while
-    /// those children run. It tells and finds nothing, so what the session's end ends stays the
-    /// same. A blocking call.
+    /// those children run. It reads the environments of what runs under the provider and of
+    /// nothing else, which tell what Lervo runs behind the session. It tells and finds nothing,
+    /// so what the session's end ends stays the same. A blocking call.
     pub fn during_command(root: &Root, earlier: Option<Self>) -> Self {
         let mut family = Self::of(root, earlier);
-        if let Some(table) = super::table::processes() {
+        if let Some(mut table) = super::table::processes() {
             family.find_provider(&table);
+            let under = |pid: &u32| child(&table, &family.provider_is, *pid).is_some();
+            let under = table.keys().copied().filter(under).collect();
+            super::table::read_environments(&mut table, &under);
             family.commands.note(&table, &family.provider_is);
         }
         family

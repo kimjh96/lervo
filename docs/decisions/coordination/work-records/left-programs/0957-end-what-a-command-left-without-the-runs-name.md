@@ -15,7 +15,7 @@ A program was only looked at when its environment named the run, when an earlier
 
 1. **A program that names no run is of the run whose look noted its kernel session.** It then is sorted as one that names the run is: told when its command ended, held while that command runs, reported as a daemon when something else leads its kernel session. The log gives the same reasons.
 2. **A name still says more than a kernel session.** A program that names another run is that run's, wherever it stands.
-3. **What Lervo runs behind a session gives no note.** A kernel session that a look saw only marked programs in is no command's. So what Lervo's own program leaves there without its mark is not told.
+3. **What Lervo runs behind a session gives no note.** A kernel session that a look saw only marked programs in is no command's. So what Lervo's own program leaves there without its mark is not told. The look at a quiet moment therefore reads the environments too, of what runs under the provider and of nothing else. When a later look finds that one of Lervo's own programs leads a noted kernel session, the note goes.
 4. **What is held with a known child ends with the session.** The session's end knows such a program by its number and start time, as it knows the ones that were told, because its environment does not say whose it is.
 
 ## Alternatives rejected
@@ -23,6 +23,7 @@ A program was only looked at when its environment named the run, when an earlier
 - **Telling every program without a parent that names no run.** Most programs of the Mac are such.
 - **Putting the run's name where a clean environment keeps it**, such as the arguments. The session host does not start these programs.
 - **A list of programs that hide their environment.** It misses the next one.
+- **Reading every environment at a quiet moment**, as the look after a command does. On 2026-12-25 that took 8.4 ms for 721 processes, against 0.04 ms for 5 programs under a provider and 0.32 ms for 40 (medians of 200 reads).
 
 ## Consequences
 

@@ -52,7 +52,7 @@ fn line(table: &Table, ends: impl Fn(u32) -> bool, pid: u32) -> Option<Vec<u32>>
 
 /// The child of `provider` that `pid` came from: a command's shell, or another program of the
 /// provider's, such as a tool server.
-fn child(table: &Table, provider: &BTreeSet<u32>, pid: u32) -> Option<u32> {
+pub(super) fn child(table: &Table, provider: &BTreeSet<u32>, pid: u32) -> Option<u32> {
     line(table, |at| provider.contains(&at), pid)?.pop()
 }
 
@@ -66,18 +66,22 @@ pub(super) fn starter(table: &Table, ours: &BTreeSet<u32>, pid: u32) -> Option<u
 impl Commands {
     /// Notes the child each kernel session in `table` came from, and forgets the sessions that are
     /// over. The provider's own says nothing: the session host and its other providers share it.
-    /// Nor does what Lervo runs behind the session: what that leaves is no command's.
+    /// Nor does what Lervo runs behind the session: what that leaves is no command's. A kernel
+    /// session that turns out to be led by one of those loses its note, which an earlier look
+    /// made before the mark was there to see. The environments of what runs under the provider
+    /// must have been read.
     pub(super) fn note(&mut self, table: &Table, provider: &BTreeSet<u32>) {
         let running = || table.iter().filter(|(_, process)| !process.ended);
         let sessions: BTreeSet<u32> = running()
             .filter_map(|(_, process)| process.session)
             .collect();
-        self.of.retain(|session, _| sessions.contains(session));
+        let spared = background(table, provider);
+        self.of
+            .retain(|session, _| sessions.contains(session) && !spared.contains(session));
         let own: BTreeSet<u32> = provider
             .iter()
             .filter_map(|pid| table.get(pid)?.session)
             .collect();
-        let spared = background(table, provider);
         for (pid, process) in running() {
             if let Some(session) = process.session
                 && !own.contains(&session)
