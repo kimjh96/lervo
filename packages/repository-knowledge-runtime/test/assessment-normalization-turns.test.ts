@@ -10,7 +10,15 @@ import { pathsAwaitingAssessment } from "../src/assessment-normalization-turns.j
 import { CONVERGENCE_DELEGATION_PATH } from "../src/delegation-contract.js";
 import { convergenceDelegationPlanHash } from "../src/delegation.js";
 import { settleRefusedAnswer } from "../src/normalization-answer-settlement.js";
-import { generateNormalizationBatch } from "../src/normalization-generation.js";
+import {
+  documentsReadyForTurn,
+  MAXIMUM_FAILED_NORMALIZATION_TURNS,
+  normalizationTurn,
+} from "../src/normalization-failed-turn.js";
+import {
+  generateNormalizationBatch,
+  normalizationGenerationBatchId,
+} from "../src/normalization-generation.js";
 import { admitPendingNormalization } from "../src/normalization-pending.js";
 import type { ConvergenceRuntimeContext } from "../src/stage-context.js";
 import { casJson } from "./convergence-parking-fixture.js";
@@ -25,6 +33,20 @@ vi.mock("../src/convergence-path-hold.js", async (load) => ({
       .map((path) => ({ path, code: "path_leased" })),
 }));
 
+const assignment = vi.hoisted(() => ({ failure: undefined as Error | undefined }));
+vi.mock("../src/workforce.js", async (load) => {
+  const workforce = await load<typeof import("../src/workforce.js")>();
+  return {
+    ...workforce,
+    withConvergenceAssignment: async (
+      input: Parameters<typeof workforce.withConvergenceAssignment>[0],
+    ) => {
+      if (assignment.failure !== undefined) throw assignment.failure;
+      return workforce.withConvergenceAssignment(input);
+    },
+  };
+});
+
 const FIRST = "docs/specs/runtime.md";
 const SECOND = "docs/specs/z.md";
 const LAST = "src/later.ts";
@@ -32,6 +54,7 @@ const LAST = "src/later.ts";
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 beforeEach(() => {
   holds.paths = [];
+  assignment.failure = undefined;
 });
 afterEach(async () => {
   for (const f of fixtures.splice(0)) {
@@ -104,10 +127,11 @@ async function obligation(
     context,
     generate: () => generateNormalizationBatch(context, state, () => undefined),
     /** The proof the generation stage recorded. */
-    proof: async (result: { input: KnowledgeConvergenceInput }) => {
-      const receipt = result.input.receipts.find(
-        ({ stage }) => stage === "normalization_generation",
-      );
+    proof: async (
+      result: { input: KnowledgeConvergenceInput },
+      recordedStage = "normalization_generation",
+    ) => {
+      const receipt = result.input.receipts.find(({ stage }) => stage === recordedStage);
       const recorded = await casJson<{ proof: unknown }>(f.artifacts, receipt!.artifactHash);
       return recorded.proof;
     },
@@ -243,4 +267,143 @@ it("goes to the next workset after a refused answer and counts the refusal", asy
   expect(between.nextStage).toBe("assessment");
   expect(between.input.stageData.normalizationRejections).toHaveProperty([FIRST]);
   expect((await settle(3)).nextStage).toBe("normalization_generation");
+});
+
+const coded = (code: string, detail: object = {}) =>
+  Object.assign(new Error(`Failed with ${code}.`), { code, ...detail });
+
+it("ends only the turn when a generation fails, and keeps the cause", async () => {
+  assignment.failure = coded("knowledge_compile_failed");
+  const between = await obligation(2);
+  const result = await between.generate();
+  expect(result).toMatchObject({ state: "current", nextStage: "assessment" });
+  const { normalizationBatch, normalizationFailedTurns } = result.input.stageData;
+  expect(normalizationBatch).toBeNull();
+  const [first, second] = between.state.baseline.sources;
+  const failedOnce = { attempts: 1, failureCode: "knowledge_compile_failed" };
+  expect(normalizationFailedTurns).toEqual({
+    [FIRST]: { contentHash: first!.contentHash, ...failedOnce },
+    [SECOND]: { contentHash: second!.contentHash, ...failedOnce },
+  });
+  expect(await between.proof(result)).toMatchObject({
+    status: "turn_failed",
+    failureCode: "knowledge_compile_failed",
+    paths: [FIRST, SECOND],
+    failure: { message: assignment.failure.message },
+  });
+  const after = await obligation(3);
+  await expect(after.generate()).rejects.toBe(assignment.failure);
+});
+
+/** Runs a review stage that fails with `error` for a batch of the first document. */
+async function failedReview(offset: number, error: unknown, abort = false) {
+  const scene = await obligation(offset, {
+    stageData: {
+      normalizationBatch: { paths: [FIRST] },
+      normalizationReview: { context: [] },
+      normalizationAcceptedCandidateId: "candidate",
+      normalizationStaleRegenerations: 1,
+    },
+  });
+  const signal = abort ? AbortSignal.abort() : scene.context.signal;
+  const run = normalizationTurn({
+    context: { ...scene.context, signal },
+    state: scene.state,
+    stage: "normalization_review",
+    paths: [FIRST],
+    assertLease: () => undefined,
+    run: () => Promise.reject(error as Error),
+  });
+  return { ...scene, run };
+}
+
+it.each([
+  ["a failed call", coded("knowledge_compile_failed"), "knowledge_compile_failed"],
+  [
+    "a call out of time",
+    coded("knowledge_compile_failed", { processStatus: "timed_out" }),
+    "knowledge_job_transient_failure",
+  ],
+  ["a spent call budget", coded("normalization_budget_exceeded"), "normalization_budget_exceeded"],
+  ["a failure without a code", new Error("Broken."), "knowledge_stage_failure_unclassified"],
+])("drops the batch of a review that ended with %s", async (_what, error, failureCode) => {
+  const { run, proof } = await failedReview(1, error);
+  const result = await run;
+  expect(result).toMatchObject({
+    nextStage: "assessment",
+    input: {
+      stageData: {
+        normalizationBatch: null,
+        normalizationReview: null,
+        normalizationAcceptedCandidateId: null,
+        normalizationStaleRegenerations: 0,
+        normalizationFailedTurns: { [FIRST]: { attempts: 1, failureCode } },
+      },
+    },
+  });
+  expect(await proof(result, "normalization_review")).toMatchObject({
+    status: "turn_failed",
+    failureCode,
+    failure: { message: (error as Error).message },
+  });
+  await expect((await failedReview(3, error)).run).rejects.toBe(error);
+});
+
+it.each([
+  "knowledge_provider_paused",
+  "provider_not_admitted",
+  "knowledge_capacity_unavailable",
+  "assignment_path_conflict",
+  "knowledge_effect_uncertain",
+  "knowledge_recovery_required",
+  "source_bytes_changed",
+  "knowledge_cancelled",
+])("keeps the handling of %s while assessments remain", async (code) => {
+  const error = coded(code);
+  await expect((await failedReview(1, error)).run).rejects.toBe(error);
+});
+
+it("does not turn a cancelled run into a failed turn", async () => {
+  const error = coded("knowledge_compile_failed");
+  await expect((await failedReview(1, error, true)).run).rejects.toBe(error);
+});
+
+it("takes a failed document after the others, a bounded number of times", () => {
+  const sources = ["a", "b"].map((name) => ({ path: name, contentHash: name, kind: "text" }));
+  const ready = (attempts: Record<string, number>, offset = 1, contentHash?: string) => [
+    ...documentsReadyForTurn(
+      {
+        baseline: { sources },
+        stageData: {
+          canonicalOffset: offset,
+          normalizationFailedTurns: Object.fromEntries(
+            Object.entries(attempts).map(([path, count]) => [
+              path,
+              { contentHash: contentHash ?? path, attempts: count, failureCode: "x" },
+            ]),
+          ),
+        },
+      } as unknown as KnowledgeConvergenceInput,
+      ["a", "b"],
+    ),
+  ];
+  const spent = MAXIMUM_FAILED_NORMALIZATION_TURNS;
+  expect(ready({ a: 1 })).toEqual(["b"]);
+  expect(ready({ a: spent - 1, b: spent })).toEqual(["a"]);
+  expect(ready({ a: spent, b: spent })).toEqual([]);
+  // Other bytes were never tried, and after the last assessment every document is due.
+  expect(ready({ a: spent, b: spent }, 1, "older")).toEqual(["a", "b"]);
+  expect(ready({ a: spent, b: spent }, 2)).toEqual(["a", "b"]);
+});
+
+it("gives a batch that comes back after a failed turn its own call budget", async () => {
+  const { state } = await obligation(2);
+  const batchId = (attempts?: number) => {
+    const { contentHash } = state.baseline.sources[0]!;
+    const turns = attempts && { [FIRST]: { contentHash, attempts, failureCode: "x" } };
+    const stageData = { ...state.stageData, ...(turns && { normalizationFailedTurns: turns }) };
+    return normalizationGenerationBatchId({ ...state, stageData }, [FIRST], []);
+  };
+  expect(new Set([batchId(), batchId(1), batchId(2)]).size).toBe(3);
+  expect(batchId(1)).toBe(batchId(1));
 });

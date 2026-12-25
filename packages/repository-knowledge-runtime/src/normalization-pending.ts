@@ -14,14 +14,15 @@ import {
 } from "./convergence-parking.js";
 import { convergenceHeldPaths } from "./convergence-path-hold.js";
 import { pathWithinConvergenceRoots } from "./delegation.js";
+import { currentSourceHashes, documentsReadyForTurn } from "./normalization-failed-turn.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import { admitNormalizationDocuments, normalizationRejections } from "./normalization-rejection.js";
-import type { captureConvergenceSources } from "./source-capture.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 
 /**
  * The pending documents, split into fresh, regenerating, and parked ones for the exact bytes.
- * `unassessed` counts those left out because their own assessment is still to come (ADR-0958).
+ * `unassessed` counts those left out because their own assessment is still to come, and `putOff`
+ * those whose earlier turn failed while assessments remain (ADR-0958).
  */
 export async function admitPendingNormalization(
   context: ConvergenceRuntimeContext,
@@ -30,12 +31,6 @@ export async function admitPendingNormalization(
   const inspection = await inspectConfiguredDocumentNormalization({
     repositoryRoot: context.storage.paths.repositoryRoot,
   });
-  const sources = new Map(
-    (
-      (state.stageData.sourceCapture as ReturnType<typeof captureConvergenceSources> | undefined)
-        ?.sources ?? state.baseline.sources
-    ).map((source) => [source.path, source.contentHash]),
-  );
   const parked = mergeParkedSources(
     await carriedParkedSources(context.storage, state),
     obligationParkedSources(state),
@@ -43,17 +38,24 @@ export async function admitPendingNormalization(
   const pending = admitNormalizationDocuments(
     // ADR-0594: a protected skill path never holds the pipeline, like a parked document.
     inspection.pendingDocuments.filter(normalizationMayRewrite),
-    sources,
+    currentSourceHashes(state),
     normalizationRejections(state),
     parked,
   );
   const awaiting = pathsAwaitingAssessment(state, parked);
-  const fresh = pending.fresh.filter((path) => !awaiting.has(path));
-  const regenerate = new Map([...pending.regenerate].filter(([path]) => !awaiting.has(path)));
+  const assessed = [...pending.fresh, ...pending.regenerate.keys()].filter(
+    (path) => !awaiting.has(path),
+  );
+  const ready = documentsReadyForTurn(state, assessed);
   return {
     inspection,
-    admission: { fresh, regenerate, parked: pending.parked },
-    unassessed: pending.fresh.length + pending.regenerate.size - fresh.length - regenerate.size,
+    admission: {
+      fresh: pending.fresh.filter((path) => ready.has(path)),
+      regenerate: new Map([...pending.regenerate].filter(([path]) => ready.has(path))),
+      parked: pending.parked,
+    },
+    unassessed: pending.fresh.length + pending.regenerate.size - assessed.length,
+    putOff: assessed.length - ready.size,
   };
 }
 

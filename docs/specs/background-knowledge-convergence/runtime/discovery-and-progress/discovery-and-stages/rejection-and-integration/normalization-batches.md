@@ -12,7 +12,9 @@ A pending document whose own assessment is still to come is left out until then.
 - `documents_held`: another writer holds every ready document.
 - `knowledge_normalization_outside_delegation` or `knowledge_authority_unavailable`: the delegation covers none of them, or its call ceiling is too low for one batch.
 
-After the last assessment, the last three wait as described below. A failure is not a turn; it stops the stage at any time.
+After the last assessment, the last three wait as described below.
+
+`packages/repository-knowledge-runtime/src/normalization-failed-turn.ts` handles a generation or review that fails while assessments remain. A failure that would stop the obligation or be retried in place ends only the turn, with `turn_failed` and its cause in the proof. The failed documents come after every other ready one, and after three failed turns at the same bytes they wait for the last assessment. Failures that wait for someone, need a recovery, or found changed sources keep their own handling. A failed apply stops the stage at any time.
 
 ## Choosing a batch
 
@@ -22,7 +24,7 @@ A document another writer holds is left out while any other is free. `packages/r
 
 ## Answers the contract refuses
 
-Lervo checks what the provider wrote before it becomes a candidate. When the provider was asked for one document and the check refuses the answer, `packages/repository-knowledge/src/document-normalization-answer-refusal.ts` names the document and its bytes, and `packages/repository-knowledge-runtime/src/normalization-answer-settlement.ts` counts one refused generation with the reason ([ADR-0952](../../../../../../decisions/knowledge/semantics/normalization/0952-go-on-past-a-document-whose-answers-the-contract-refuses.md)). Generation goes on with `answer_refused` in the proof. A call that failed, timed out, or never reached the provider is not a refused answer and stops the stage.
+Lervo checks what the provider wrote before it becomes a candidate. When the provider was asked for one document and the check refuses the answer, `packages/repository-knowledge/src/document-normalization-answer-refusal.ts` names the document and its bytes, and `packages/repository-knowledge-runtime/src/normalization-answer-settlement.ts` counts one refused generation with the reason ([ADR-0952](../../../../../../decisions/knowledge/semantics/normalization/0952-go-on-past-a-document-whose-answers-the-contract-refuses.md)). Generation goes on with `answer_refused` in the proof. A call that failed, timed out, or never reached the provider is not a refused answer: it ends the turn while assessments remain, and stops the stage after that.
 
 `packages/repository-knowledge-runtime/src/answer-refusal.ts` binds the refusal to the evaluation contract that made it, because the check itself can be wrong. The rules under "Refusals by the repository's verification" about the shared limit, another contract, and readmission hold for it too. A document parked with refused answers and no verification refusal shows `answer_refused`.
 

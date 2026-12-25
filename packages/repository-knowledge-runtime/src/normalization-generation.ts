@@ -43,6 +43,7 @@ import {
 import { convergenceSourceObservation } from "./source-observation.js";
 import { isUpgradePreemption } from "./upgrade-preemption.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
+import { documentsOfFailedTurns, normalizationTurn } from "./normalization-failed-turn.js";
 import { settleRefusedAnswer } from "./normalization-answer-settlement.js";
 
 export interface NormalizationBatch {
@@ -74,7 +75,7 @@ function normalizationDocumentLimit(state: KnowledgeConvergenceInput, ceiling: n
  * The identity of one generation's call budget. Each regeneration attempt is its own bounded
  * batch; a first generation keeps its identity. ADR-0604: so is a regeneration after a stale
  * candidate, which the apply stage bounds, so a lifecycle move never spends the calls the batch
- * had left for its review.
+ * had left for its review. ADR-0958: and so is a batch that comes back after a failed turn.
  */
 export function normalizationGenerationBatchId(
   state: KnowledgeConvergenceInput,
@@ -82,6 +83,11 @@ export function normalizationGenerationBatchId(
   attempts: readonly (readonly [string, number])[],
 ): string {
   const stale = state.stageData.normalizationStaleCandidateId;
+  const failedTurns = documentsOfFailedTurns(state);
+  const failed = paths.flatMap((path) => {
+    const earlier = failedTurns.get(path);
+    return earlier === undefined ? [] : [[path, earlier.attempts] as const];
+  });
   return sha256(
     canonicalJson([
       state.obligationId,
@@ -89,6 +95,7 @@ export function normalizationGenerationBatchId(
       state.snapshotHash,
       ...(attempts.length ? [attempts] : []),
       ...(typeof stale === "string" ? [{ stale }] : []),
+      ...(failed.length ? [{ failed }] : []),
     ]),
   );
 }
@@ -99,7 +106,10 @@ export async function generateNormalizationBatch(
   assertLease: () => void,
 ): Promise<KnowledgeConvergenceStageResult> {
   const root = context.storage.paths.repositoryRoot;
-  const { inspection, admission, unassessed } = await admitPendingNormalization(context, state);
+  const { inspection, admission, unassessed, putOff } = await admitPendingNormalization(
+    context,
+    state,
+  );
   // ADR-0958: while assessments remain, a turn without a batch goes to the next workset.
   const skipTurn = (reason: string, proof: Record<string, unknown> = {}) =>
     skipNormalizationTurn({
@@ -107,7 +117,7 @@ export async function generateNormalizationBatch(
       state,
       parkedSources: admission.parked,
       reason,
-      proof: { ...proof, unassessedDocuments: unassessed },
+      proof: { ...proof, unassessedDocuments: unassessed, failedTurnDocuments: putOff },
     });
   const waitOrTakeTurns = (reason: string, dependency: unknown) =>
     assessmentRemains(state)
@@ -198,25 +208,34 @@ export async function generateNormalizationBatch(
       "knowledge_authority_unavailable",
       normalizationScopeGap(state, selected),
     );
-  return withConvergenceAssignment({
-    storage: context.storage,
-    provider: admittedContext.provider,
-    stage: "normalization_generation",
-    role: "generator",
+  return normalizationTurn({
+    context,
     state,
+    stage: "normalization_generation",
     paths: bounded,
+    parkedSources: admission.parked,
     assertLease,
-    run: (authority) =>
-      generate(admittedContext, state, bounded, authority, compiler, {
-        feedback: new Map(
-          bounded.flatMap((path) => {
-            const feedback = admission.regenerate.get(path);
-            return feedback === undefined ? [] : [[path, feedback] as const];
+    run: () =>
+      withConvergenceAssignment({
+        storage: context.storage,
+        provider: admittedContext.provider,
+        stage: "normalization_generation",
+        role: "generator",
+        state,
+        paths: bounded,
+        assertLease,
+        run: (authority) =>
+          generate(admittedContext, state, bounded, authority, compiler, {
+            feedback: new Map(
+              bounded.flatMap((path) => {
+                const feedback = admission.regenerate.get(path);
+                return feedback === undefined ? [] : [[path, feedback] as const];
+              }),
+            ),
+            parkedSources: admission.parked,
+            held: work.held,
+            costKey,
           }),
-        ),
-        parkedSources: admission.parked,
-        held: work.held,
-        costKey,
       }),
   });
 }
