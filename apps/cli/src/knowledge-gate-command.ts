@@ -13,6 +13,8 @@ import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
+import { repositorySnapshotGitHead } from "@lervo/orchestrator";
+
 import type { KnowledgeGateAction } from "./knowledge-action-gate.js";
 import { requestDecisionComparisons } from "./decision-comparison-checkout.js";
 import { freshnessNoticeAtCommit, type CommitPathScope } from "./knowledge-freshness-gate.js";
@@ -130,6 +132,9 @@ export async function runKnowledgeGate(
       ? readStagedChanges(workingDirectory, environment, millisecondsUntil(gitUntil))
       : undefined;
   staged?.catch(() => undefined);
+  // Where the commit starts, which a miss names so the turn end can make up for it. Read now, since
+  // a gate past the hook's wait would find HEAD on the commit it is to check.
+  const start = action === "commit" ? commitStart(workingDirectory, gitUntil, claim) : undefined;
   let roots: TerminalRoots | undefined;
   // ADR-0716: every commit that runs is checked once for the documents it makes suspect, also one
   // whose decision came late: past the hook's wait the check records its own miss.
@@ -146,6 +151,7 @@ export async function runKnowledgeGate(
       until,
       roots,
       listPaths,
+      startRevision: async (timeoutMs) => (await within(start!, timeoutMs)) ?? undefined,
     });
     if (notice !== null) io.stderr(`${notice}\n`);
     // ADR-0930: the commit's decision records are compared with older ones by the resident.
@@ -242,16 +248,41 @@ async function stagedPathsWithin(
   staged: Promise<readonly StagedChange[]>,
   timeoutMs: number,
 ): Promise<string[]> {
+  const changes = await within(staged, timeoutMs);
+  if (changes === null) throw new Error("Git did not list the staged paths in time.");
+  return changes.map(({ path }) => path);
+}
+
+/** What `reading` answers, or null once `timeoutMs` passes; with 0, only what it answered before. */
+async function within<T>(reading: Promise<T>, timeoutMs: number): Promise<T | null> {
   const settled = new AbortController();
   try {
-    const changes = await Promise.race([
-      staged,
+    return await Promise.race([
+      reading,
       delay(timeoutMs, null, { signal: settled.signal }).catch(() => null),
     ]);
-    if (changes === null) throw new Error("Git did not list the staged paths in time.");
-    return changes.map(({ path }) => path);
   } finally {
     settled.abort();
+  }
+}
+
+/**
+ * The commit HEAD is on before this commit is made, or null when that is not known: a miss without
+ * a start is kept, while a wrong one could clear a miss nobody made up for. A hook with a claim
+ * takes it before it lets the commit run undecided, so HEAD read while the claim was open is the
+ * start however slow the host is; without a claim, only a read done by `until` counts.
+ */
+async function commitStart(
+  workingDirectory: string,
+  until: number,
+  claim: CheckClaim | undefined,
+): Promise<string | null> {
+  try {
+    const head = await repositorySnapshotGitHead(workingDirectory, until);
+    const before = claim === undefined ? performance.now() <= until : await claim.open();
+    return before ? (head ?? null) : null;
+  } catch {
+    return null;
   }
 }
 
