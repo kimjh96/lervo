@@ -157,6 +157,87 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
     },
   );
 
+  const land = (root: string) => git(root, ["update-ref", "refs/heads/main", "refs/heads/mine"]);
+
+  it.each(["merge --no-ff", "merge --ff", "rebase"])(
+    "keeps a subagent's work taken by %s once the turn lands its own branch on the base",
+    async (way) => {
+      const repo = await onOwnBranch(false);
+      await git(repo.root, [...way.split(" "), "-q", "other"]);
+      await land(repo.root);
+      expect(await authored(repo, repo.preparedHead)).toEqual(["a.md", "e.ts"]);
+    },
+  );
+
+  it("keeps a subagent's work the turn fast-forwarded to and then landed", async () => {
+    const repo = await repository();
+    await git(repo.root, ["checkout", "-q", "-b", "mine"]);
+    await madeElsewhere(repo, false);
+    await git(repo.root, ["merge", "-q", "--ff-only", "other"]);
+    await land(repo.root);
+    // Work `other` held before the turn, c.ts, came with it and stays out.
+    expect(await authored(repo, repo.preparedHead)).toEqual(["e.ts"]);
+  });
+
+  it("leaves out landed work the turn fast-forwarded to, also after it lands its own", async () => {
+    const repo = await repository();
+    await git(repo.root, ["checkout", "-q", "-b", "mine"]);
+    await madeElsewhere(repo, false);
+    await git(repo.root, ["update-ref", "refs/heads/main", "refs/heads/other"]);
+    // The reflog keeps whole seconds, and a step in the same second counts as the turn's.
+    await new Promise((done) => setTimeout(done, 1100));
+    await git(repo.root, ["merge", "-q", "--ff-only", "main"]);
+    await writeFile(join(repo.root, "a.md"), "# A, revised\n");
+    await git(repo.root, ["commit", "-q", "-am", "the turn's change"]);
+    await land(repo.root);
+    expect(await authored(repo, repo.preparedHead)).toEqual(["a.md"]);
+  });
+
+  it.each(["rebase", "merge"])(
+    "leaves out landed work taken by %s after the turn lands its own branch too",
+    async (way) => {
+      const repo = await onOwnBranch(true);
+      await git(repo.root, [way, "-q", "main"]);
+      await land(repo.root);
+      expect(await authored(repo, repo.preparedHead)).toEqual(["a.md"]);
+    },
+  );
+
+  it("leaves out work the turn only checked out before a teammate landed it", async () => {
+    const repo = await onOwnBranch(false);
+    await git(repo.root, ["checkout", "-q", "--detach", "other"]);
+    await git(repo.root, ["checkout", "-q", "mine"]);
+    await git(repo.root, ["update-ref", "refs/heads/main", "refs/heads/other"]);
+    await git(repo.root, ["merge", "-q", "main"]);
+    expect(await authored(repo, repo.preparedHead)).toEqual(["a.md"]);
+  });
+
+  it("leaves out landed work a detached checkout merged", async () => {
+    const repo = await onOwnBranch(true);
+    await git(repo.root, ["checkout", "-q", "--detach"]);
+    await git(repo.root, ["merge", "-q", "main"]);
+    expect(await authored(repo, repo.preparedHead)).toEqual(["a.md"]);
+  });
+
+  it("binds a landed file the turn resolved a conflict in", async () => {
+    const repo = await onOwnBranch(true);
+    await writeFile(join(repo.root, "e.ts"), "export const e = 9;\n");
+    await git(repo.root, ["add", "."]);
+    await git(repo.root, ["commit", "-q", "-m", "the turn's e"]);
+    await expect(git(repo.root, ["merge", "-q", "main"])).rejects.toThrow();
+    await writeFile(join(repo.root, "e.ts"), "export const e = 10;\n");
+    await git(repo.root, ["add", "."]);
+    await git(repo.root, ["commit", "-q", "--no-edit"]);
+    expect(await authored(repo, repo.preparedHead)).toEqual(["a.md", "e.ts"]);
+  });
+
+  it("counts nothing on the base as shared when Git keeps no reflog", async () => {
+    const repo = await onOwnBranch(false);
+    await land(repo.root);
+    await rm(join(repo.root, ".git/logs"), { recursive: true });
+    expect(await authored(repo, repo.preparedHead)).toEqual(["a.md"]);
+  });
+
   it("binds a subagent's branch the turn merged into its own branch, not yet on the base", async () => {
     const repo = await onOwnBranch(false);
     await git(repo.root, ["merge", "-q", "other"]);

@@ -10,7 +10,8 @@ import {
   readPreparedRepositorySnapshot,
   type PreparedRepositorySnapshot,
 } from "./terminal-prepared-snapshot.js";
-import { headBeforeTurn, turnGit } from "./terminal-turn-authored-files.js";
+import { headBeforeTurn } from "./terminal-turn-authored-files.js";
+import { turnGit } from "./terminal-turn-git.js";
 
 /** How a checkout stood when the turn began, as far as the turn's candidate paths need it. */
 export interface CheckoutBeforeTurn {
