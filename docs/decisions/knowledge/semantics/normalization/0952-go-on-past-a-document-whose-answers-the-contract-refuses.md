@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-25
 Amends: [ADR-0479](../0479-park-rejected-semantic-candidates-and-settle-opaque-assets-by-the-delegation-suite.md) (an answer that the contract refuses also counts as a rejected generation), [ADR-0920](../0920-let-normalization-pass-a-batch-it-cannot-apply.md) (new logic also readmits documents whose answers it refused)
+Amended by: [ADR-0958](0958-take-turns-between-canonical-assessment-and-normalization.md) (while assessments remain, a call that failed or timed out ends the turn instead of stopping the stage)
 Related: [ADR-0485](../0485-reevaluate-settled-semantic-candidates-once-per-evaluation-contract.md), [ADR-0604](../0604-share-one-review-contract-per-candidate-and-cache-only-accepted-answers.md), [ADR-0752](../../maintenance/admission/0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md)
 
 ## Context

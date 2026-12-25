@@ -1,5 +1,6 @@
 export * from "./adapter-signals.js";
 export * from "./automatic-workspace-cleanup.js";
+export { boundedConcurrency } from "./bounded-concurrency.js";
 export * from "./managed-context-reference.js";
 export * from "./managed-context-run.js";
 export * from "./managed-provider-run.js";
@@ -17,6 +18,7 @@ export * from "./repository-snapshot-cache.js";
 export * from "./repository-snapshot-file-cache.js";
 export {
   gitCheckedOutBranchFromFiles,
+  gitHeadFromFiles,
   gitMergeHeadsFromFiles,
   repositorySnapshotGitHead,
 } from "./repository-snapshot-git.js";

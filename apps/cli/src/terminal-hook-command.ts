@@ -37,6 +37,7 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 import { unverifiedClaimAnswer } from "./write-claims.js";
 import { rulePartOf } from "./terminal-rule-part-hook.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
+import { writtenTextAtStop } from "./written-text-stop.js";
 
 /**
  * What a hook that failed before answering prints: an empty answer, or for a claim handler, the
@@ -147,6 +148,58 @@ async function refuseIsolatedWorkspace(
   return 0;
 }
 
+/** What names one hook's stages in its records. */
+interface TerminalStageContext {
+  root: string;
+  coordinates: UnmanagedTerminalCoordinates;
+  observationId: string;
+}
+
+/** Records a prompt's or `Stop`'s failure, and answers what no answer was handed for yet. */
+async function answerFailedTurnHook(
+  error: unknown,
+  failed: {
+    io: CliIo;
+    input: { event: "UserPromptSubmit" | "Stop" };
+    startedAt: number;
+    timing: ReturnType<typeof budgetTerminalStages>;
+    stageContext: TerminalStageContext;
+    served: ServedAnswer;
+    repositoryRoot: string | undefined;
+    checkoutRoot: string | undefined;
+    workspaceBinding: TerminalWorkspaceBinding | null;
+  },
+): Promise<number> {
+  const { io, input, served, repositoryRoot } = failed;
+  const failureReason = terminalHookFailureReason(error);
+  const deadline = failed.startedAt + TERMINAL_HOOK_BUDGET_MS;
+  // A delivered prompt needs no fallback, so its base context is never prepared.
+  const baseContext =
+    !served.answered && input.event === "UserPromptSubmit" && repositoryRoot !== undefined
+      ? prepareTerminalBaseContext(repositoryRoot, deadline, failed.checkoutRoot)
+      : Promise.resolve([]);
+  await withinTerminalDeadline(deadline, "failure_record", () =>
+    recordTerminalStageObservation({
+      ...failed.stageContext,
+      hookEvent: input.event,
+      timing: failed.timing,
+      outcome: "failed",
+      failureReason,
+      policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
+    }),
+  ).catch(() => undefined);
+  // A delivered context stays delivered; a failure after it loses only its records. A
+  // `Stop` answered at capture already handed the answer that waits for its judgment.
+  if (served.answered) return 0;
+  if (input.event === "UserPromptSubmit") {
+    const lines = await baseContext;
+    io.stdout(
+      `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: formatDegradedTerminalContext(lines, failureReason, failed.workspaceBinding) } })}\n`,
+    );
+  } else io.stdout(HOOK_NO_ANSWER);
+  return 0;
+}
+
 async function executeTerminalHookCommand(
   args: string[],
   io: CliIo,
@@ -167,14 +220,19 @@ async function executeTerminalHookCommand(
       await timing.observe("session_checkpoint", () =>
         takeSessionCheckpoint(io, provider, input, "stop", startedAt),
       );
+    // ADR-0968: after either `Stop`'s answer, whatever became of the turn's records.
+    const writtenText = () =>
+      writtenTextAtStop(io, provider, input.providerSessionId, services.openTurnJudgmentAsk);
     if (input.event === "Stop" && input.stopHookActive)
-      return answerReenteredStop(input, provider, io, startedAt, services.openTurnJudgmentAsk);
+      return await answerReenteredStop(
+        input,
+        provider,
+        io,
+        startedAt,
+        services.openTurnJudgmentAsk,
+      ).finally(writtenText);
     const coordinates = unmanagedTerminalCoordinates(provider, input);
-    const stageContext: {
-      root: string;
-      coordinates: UnmanagedTerminalCoordinates;
-      observationId: string;
-    } = {
+    const stageContext: TerminalStageContext = {
       root: io.cwd,
       coordinates,
       observationId: newTerminalIdentifier("tobs"),
@@ -259,38 +317,19 @@ async function executeTerminalHookCommand(
         startedAt,
         stageContext,
         served,
-      });
+      }).finally(writtenText);
     } catch (error) {
-      const failureReason = terminalHookFailureReason(error);
-      // A delivered prompt needs no fallback, so its base context is never prepared.
-      const baseContext =
-        !served.answered && input.event === "UserPromptSubmit" && repositoryRoot !== undefined
-          ? prepareTerminalBaseContext(
-              repositoryRoot,
-              startedAt + TERMINAL_HOOK_BUDGET_MS,
-              checkoutRoot,
-            )
-          : Promise.resolve([]);
-      await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "failure_record", () =>
-        recordTerminalStageObservation({
-          ...stageContext,
-          hookEvent: input.event,
-          timing,
-          outcome: "failed",
-          failureReason,
-          policyVersion: TERMINAL_OBSERVATION_POLICY_VERSION,
-        }),
-      ).catch(() => undefined);
-      // A delivered context stays delivered; a failure after it loses only its records. A
-      // `Stop` answered at capture already handed the answer that waits for its judgment.
-      if (served.answered) return 0;
-      if (input.event === "UserPromptSubmit") {
-        const lines = await baseContext;
-        io.stdout(
-          `${JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: formatDegradedTerminalContext(lines, failureReason, workspaceBinding) } })}\n`,
-        );
-      } else io.stdout(HOOK_NO_ANSWER);
-      return 0;
+      return await answerFailedTurnHook(error, {
+        io,
+        input,
+        startedAt,
+        timing,
+        stageContext,
+        served,
+        repositoryRoot,
+        checkoutRoot,
+        workspaceBinding,
+      });
     }
   } catch (error) {
     const failureReason = terminalHookFailureReason(error);

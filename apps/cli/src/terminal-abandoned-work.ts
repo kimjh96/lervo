@@ -67,7 +67,11 @@ export type TerminalWorkName =
   | "unchecked_write"
   /** The context server's own warming, which a hook waits for before it runs. */
   | "warming"
-  | "work_change";
+  | "work_change"
+  /** The check of what the checkout's new commits wrote (ADR-0968), parked from its first call. */
+  | "written_check"
+  /** A tool call's delivery of a break that check found in a file. */
+  | "written_send_back";
 
 let listener: ((work: Promise<unknown>, name: TerminalWorkName) => void) | null = null;
 

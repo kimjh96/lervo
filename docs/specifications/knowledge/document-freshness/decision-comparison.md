@@ -24,7 +24,7 @@ An answer that differs must quote both records word for word; otherwise the pair
 
 Before a lane asks anything, the step asks again each answered pair whose older record's merged decision changed, and adds to a draft that merged the older records that joined the default branch since they were picked for it.
 
-A request ends when its decision is merged, its checkout or its object is gone, or it is 30 days old. When Git cannot run, the request stays.
+A request ends when its decision is merged, its checkout or its object is gone, or it is 30 days old. When Git cannot run, the request stays. Requests whose record still stands at its path in the checkout are answered first, then the others, each oldest first.
 
 `packages/repository-knowledge/src/decision-comparison-store.ts` reads and writes the private state, and `packages/repository-knowledge/src/decision-comparison-rows.ts` says what each row holds. `packages/repository-knowledge/src/decision-comparison-database.ts` owns its file, `.lervo/state/decision-comparisons.sqlite`, and notes when it had to start an unusable one again. One process at a time replaces such a file, under a lock on `decision-comparisons.sqlite.restart-lock` beside it; a process that waited keeps the file another one just started. The next file is complete, with the restart noted in it, before it takes the unusable file's place, so a process that stops midway loses no notice. Opening reads the list of tables, not every page. A step that meets a damaged page behind it fails with its own code and starts the file again, and the next step says so. When the file cannot be started again, the step fails with `decision_comparison_restart_failed` and what stopped it, and the damaged file stays for the next step to try.
 
