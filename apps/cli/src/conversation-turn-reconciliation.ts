@@ -60,6 +60,11 @@ export interface TurnReconciliationInput {
    */
   readonly waitsPath?: string;
   /**
+   * The session exited. Its check only records a wait, which then stays until the session's next
+   * check, and drops none: an earlier turn's wait still has its agent to tell.
+   */
+  readonly exited?: true;
+  /**
    * The resident's check after an unchecked turn (#819): the block reason names every conflict,
    * known or new, and the claim log records no new entry, so the agent's next `Stop` still blocks
    * on a conflict this check found if Lervo's turn never reached the agent.
@@ -129,6 +134,7 @@ export async function reconcileConversationTurn(
         reconciliation === null || reconciliation.status === "skipped"
           ? null
           : (reconciliation.uncommittedPaths ?? null),
+      ...(input.exited === undefined ? {} : { exited: input.exited }),
     }).catch(() => undefined);
   };
   const unverified = async (
@@ -192,7 +198,7 @@ export async function reconcileConversationTurn(
     // Nobody reads the final run's conflicts, so the resident takes up what no log entry holds.
     if (input.final && settlement.failure !== null && settlement.blocking.length > 0)
       return await unverified(settlement.failure, reconciliation);
-    if (input.waitsPath !== undefined)
+    if (input.waitsPath !== undefined && input.exited === undefined)
       await clearTurnCheckWait(input.waitsPath, input.providerSessionId).catch(() => undefined);
     const { blocking } = settlement;
     return {
@@ -247,7 +253,7 @@ async function reconcileHostedSession(
   providerSessionId: string,
   ports: ClaimingConversationPorts,
   allowedMs: number,
-  run: Pick<TurnReconciliationInput, "final" | "resident">,
+  run: Pick<TurnReconciliationInput, "final" | "resident" | "waitsPath" | "exited">,
 ): Promise<TurnReconciliation> {
   const deadline = performance.now() + allowedMs;
   try {
@@ -267,6 +273,14 @@ async function reconcileHostedSession(
     });
   } catch (error) {
     const code = deferralCode(error);
+    if (run.waitsPath !== undefined)
+      await recordTurnCheckWait(run.waitsPath, {
+        sessionId: providerSessionId,
+        workspaceId: "",
+        code,
+        uncommittedPaths: null,
+        ...(run.exited === undefined ? {} : { exited: run.exited }),
+      }).catch(() => undefined);
     return {
       blockReason: run.final ? null : unverifiedReconciliationMessage(code),
       reconciliation: { status: "deferred", code },
@@ -284,13 +298,18 @@ const hostedSessionPorts: ClaimingConversationPorts = {
 /**
  * Reconciles the conversation of a hosted session that exited (`session.exited`), since a crash
  * or a killed process runs no `Stop`. Only a lead's session reconciles; what still conflicts then
- * becomes `unresolved`. It never throws.
+ * becomes `unresolved`. When the check could not run, the turn waits for the resident's check, which
+ * runs once the session is opened again (ADR-0981). It never throws.
  */
 export function reconcileExitedSession(
   providerSessionId: string,
   ports: ClaimingConversationPorts = hostedSessionPorts,
 ): Promise<TurnReconciliation> {
-  return reconcileHostedSession(providerSessionId, ports, EXIT_RECONCILIATION_MS, { final: true });
+  return reconcileHostedSession(providerSessionId, ports, EXIT_RECONCILIATION_MS, {
+    final: true,
+    exited: true,
+    waitsPath: turnCheckWaitsPath(),
+  });
 }
 
 /**

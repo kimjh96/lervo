@@ -91,17 +91,42 @@ it("takes an unreadable launch file for a failure, and a session without a launc
     expect((await check(app.second.sessionId)).unverified).toBe("hosted_launches_unreadable");
 });
 
-it("says which exited session it could not check, and why", async () => {
+it("records an exit it could not check until the session's next check, and logs its code", async () => {
+  const launches = await readFile(hostedLaunchRecordsPath(), "utf8");
   await writeFile(hostedLaunchRecordsPath(), "{");
   const written = vi.spyOn(process.stderr, "write").mockReturnValue(true);
   try {
     await Promise.allSettled([coreLinkHandlers.recordSessionExit(app.second.sessionId, 1)]);
     expect(written.mock.calls.map(([text]) => text)).toContain(
-      `Lervo could not check what session ${app.second.sessionId} changed before it exited (hosted_launches_unreadable).\n`,
+      `session_exit_unchecked code=hosted_launches_unreadable session=${app.second.sessionId}\n`,
     );
   } finally {
     written.mockRestore();
   }
+  const kept = { code: "hosted_launches_unreadable", exited: true, uncommittedPaths: null };
+  expect(await waiting()).toMatchObject(kept);
+  // No turn of an exited session checks again by itself, so its wait outlives the others' hour.
+  const nextWeek = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  expect(await turnCheckWaitOf(turnCheckWaitsPath(), app.second.sessionId, nextWeek)).toMatchObject(
+    kept,
+  );
+  await writeFile(hostedLaunchRecordsPath(), launches);
+  expect((await turn(false)).reconciliation).toMatchObject({ status: "reconciled" });
+  expect(await waiting()).toBeNull();
+});
+
+it("records an exit that could not find its conversation, and an exit that checks drops no wait", async () => {
+  const { second } = app;
+  await writeFile(resolve(second.worktree, "src/z.ts"), "export const z = 1;\n");
+  const registry = resolve(app.root, "state/repositories.json");
+  const known = await readFile(registry, "utf8");
+  await writeFile(registry, "{");
+  const { unverified } = await reconcileExitedSession(second.sessionId);
+  expect(await waiting()).toMatchObject({ code: unverified, exited: true });
+  await writeFile(registry, known);
+  expect((await reconcileExitedSession(second.sessionId)).unverified).toBeUndefined();
+  // The exit has nobody to tell, so the wait stays for the check that tells the agent.
+  expect(await waiting()).toMatchObject({ code: unverified });
 });
 
 it("has nothing to check outside every project, or for a project this host does not register", async () => {

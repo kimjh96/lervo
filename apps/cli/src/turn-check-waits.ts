@@ -36,6 +36,11 @@ export interface TurnCheckWait {
   /** How many uncommitted paths there were, or null when no listing finished. */
   readonly uncommittedCount: number | null;
   readonly recordedAt: string;
+  /**
+   * The check at the session's exit is the one that could not run (ADR-0981). No later turn checks
+   * by itself, so the wait stays until the session's next check, however late it is opened again.
+   */
+  readonly exited?: true;
 }
 
 /** Where the waits live: beside the hosted launch records and the claim log. */
@@ -53,7 +58,8 @@ function isWait(value: unknown): value is TurnCheckWait {
       (Array.isArray(wait.uncommittedPaths) &&
         wait.uncommittedPaths.every((path) => typeof path === "string"))) &&
     (wait.uncommittedCount === null || Number.isSafeInteger(wait.uncommittedCount)) &&
-    typeof wait.recordedAt === "string"
+    typeof wait.recordedAt === "string" &&
+    (wait.exited === undefined || wait.exited === true)
   );
 }
 
@@ -64,6 +70,7 @@ async function readWaits(path: string, now: Date): Promise<TurnCheckWait[]> {
   return (Array.isArray(waits) ? waits.filter(isWait) : []).filter(
     (wait) =>
       wait.code === UNTIL_RESUMED ||
+      wait.exited === true ||
       now.getTime() - Date.parse(wait.recordedAt) < TURN_CHECK_WAIT_MS,
   );
 }
