@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { FormattedMessage, useIntl } from "react-intl";
 import { motion, sizes } from "@lervo/design-tokens";
-import { Popover, Presence, usePopover, useScrollFocus } from "@lervo/ui";
+import { LineDot, Popover, Presence, usePopover, useScrollFocus } from "@lervo/ui";
 
 import type { BackgroundLine } from "../model/background-line";
 import {
@@ -111,7 +111,7 @@ function Line(props: {
     <div ref={line} className={styles.line}>
       {/* The dot comes and goes with the line alone; the announcement says who is on it. */}
       <span className={styles.who}>
-        <span className={styles.dot} data-tone={tone} aria-hidden="true" />
+        <LineDot tone={tone} />
       </span>
       <div ref={room} className={styles.room}>
         {/* The sentence renders once its forms are measured, in the same commit, before the first
