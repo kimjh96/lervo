@@ -302,7 +302,7 @@ export async function deliverTerminalKnowledge(
         appendCallWrites(input, {
           ...rules,
           triggers: denied ? [] : calls,
-          delivered: adjusted.delivered,
+          delivered: launched.session.delivered,
           found: writesByHeldRules(shell.found, adjusted),
           uncheckedCommit: shell.uncheckedCommit && !denied,
         }),

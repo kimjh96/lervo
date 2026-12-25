@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_c953c820fe146ec553570617"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Send an owner rule again when a relaunched session's system prompt no longer carries it, and stop counting that rule as held"

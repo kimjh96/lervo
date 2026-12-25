@@ -1,8 +1,10 @@
 // ADR-0853: whether a rule had reached a session before an act, and in which form. Every delivery
 // names when the session's context was last emptied, so reach is read since the latest start any of
-// them names: what a launch put in the system prompt survives an emptied context, and any other
-// delivery counts only from that start. Without a known start only a launch proves anything, and a
-// record that does not say its forms proves only the rules it loaded whole; the rest is unknown.
+// them names. What a launch put in the system prompt survives an emptied context until another
+// launch replaces it: the hooks record the running launch's rules again in each emptied context, so
+// a launch recorded there is the only one that counts, and within one context a launch names the
+// rules it no longer carries. Without a known start only a launch proves anything, and a record that
+// does not say its forms proves only the rules it loaded whole; the rest is unknown.
 import type { KnowledgeRuleForm } from "@lervo/schemas";
 
 import type { RuleDelivery } from "./rule-delivery-reads.js";
@@ -22,6 +24,18 @@ export interface RuleReach {
 
 export const UNKNOWN_RULE_REACH: RuleReach = { lastForm: "unknown", heldInFull: null };
 
+/** The launch records whose rules the system prompt may still hold, by what later ones say. */
+function launchesHolding(
+  past: readonly RuleDelivery[],
+  ruleId: string,
+  startedAt: number | null,
+): RuleDelivery[] {
+  const launches = past.filter((item) => item.trigger === "launch");
+  const inContext = launches.filter((item) => startedAt !== null && item.at >= startedAt);
+  const running = inContext.length > 0 ? inContext : launches;
+  return running.slice(running.findLastIndex((item) => item.droppedRuleIds.includes(ruleId)) + 1);
+}
+
 /** How `ruleId` had reached one session by `before`, from that session's deliveries. */
 export function ruleReachBefore(input: {
   deliveries: readonly RuleDelivery[];
@@ -33,8 +47,11 @@ export function ruleReachBefore(input: {
     .sort((left, right) => left.at - right.at);
   const starts = past.flatMap((item) => item.contextStartedAt ?? []);
   const startedAt = starts.length === 0 ? null : Math.max(...starts);
-  const held = past.filter(
-    (item) => item.trigger === "launch" || (startedAt !== null && item.at >= startedAt),
+  const launches = launchesHolding(past, input.ruleId, startedAt);
+  const held = past.filter((item) =>
+    item.trigger === "launch"
+      ? launches.includes(item)
+      : startedAt !== null && item.at >= startedAt,
   );
   const formsIn = (item: RuleDelivery): KnowledgeRuleForm[] => [
     ...(item.loadedRuleIds.includes(input.ruleId) ? (["full"] as const) : []),

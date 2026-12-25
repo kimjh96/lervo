@@ -54,6 +54,11 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    */
   contextStartedAt?: string;
   /**
+   * The rules counted as delivered only because this launch's system prompt carries them. The next
+   * launch replaces that prompt, so they are held after it only if it carries them too (ADR-0728).
+   */
+  launchRules?: LaunchHeldRules;
+  /**
    * Set while a command that ran may have written files no look at the checkout accounted for yet
    * (ADR-0886); ended by the look that does, or with the turn.
    */
@@ -73,6 +78,12 @@ export interface TerminalKnowledgeSession extends KnowledgeDeliverySessionState 
    * rules for what the turn wrote back, before its next write (ADR-0908). Ends with the turn.
    */
   writtenRulesDue?: true;
+}
+
+export interface LaunchHeldRules {
+  launchId: string;
+  /** Content hashes by rule. */
+  rules: Record<string, string>;
 }
 
 export interface UnprovenWrites {
@@ -125,7 +136,7 @@ export function emptiedKnowledgeSession(
   session: TerminalKnowledgeSession,
   now: Date,
 ): TerminalKnowledgeSession {
-  const { everyReplyRecorded: _forgotten, unprovenWrites, ...kept } = session;
+  const { everyReplyRecorded: _ending, launchRules: _launch, unprovenWrites, ...kept } = session;
   const unproven = unprovenWrites !== undefined;
   return {
     ...kept,
@@ -191,6 +202,13 @@ function committedElsewhereField(value: unknown): { committedElsewhere?: Committ
     : { committedElsewhere: { since: committed.since, directories } };
 }
 
+function launchRulesField(value: unknown): { launchRules?: LaunchHeldRules } {
+  const launch = value as Partial<LaunchHeldRules> | null | undefined;
+  return typeof launch?.launchId === "string"
+    ? { launchRules: { launchId: launch.launchId, rules: stringRecord(launch.rules) } }
+    : {};
+}
+
 function heldBeforeField(value: unknown): { heldBefore?: HeldRules[] } {
   if (!Array.isArray(value)) return {};
   const held = value.flatMap((entry: Partial<HeldRules> | null): HeldRules[] =>
@@ -210,6 +228,7 @@ function enforcementFields(
   | "contextStartedAt"
   | "everyReplyRecorded"
   | "heldBefore"
+  | "launchRules"
   | "replayFailureTold"
   | "unprovenWrites"
   | "committedElsewhere"
@@ -244,6 +263,7 @@ function enforcementFields(
     ...unprovenWritesField(parsed.unprovenWrites),
     ...committedElsewhereField(parsed.committedElsewhere),
     ...heldBeforeField(parsed.heldBefore),
+    ...launchRulesField(parsed.launchRules),
     ...(parsed.writtenRulesDue === true ? { writtenRulesDue: true as const } : {}),
     ...(writtenPaths.length > 0 ? { writtenPaths } : {}),
   };

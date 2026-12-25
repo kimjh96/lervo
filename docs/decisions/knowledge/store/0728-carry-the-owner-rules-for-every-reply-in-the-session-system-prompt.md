@@ -77,8 +77,16 @@ The first line names only the rule-set digest and the instructions' digest. The 
 - **When evidence counts.** A hook uses the evidence only when its own environment names the same launch ID. A session someone reopens in a terminal with `claude --resume` has no launch ID and no block, so its hooks deliver as ADR-0719 says.
 - **Session start and compaction.** The part handlers of ADR-0719 print no rule that the evidence holds at its current hash. The room text leaves out the instructions that the evidence holds at their current digest.
 - **Tool calls and prompts.** These count those rules as delivered and record them in `knowledge.delivery.recorded` as `loaded` at the launch. Lervo claims `injected` only once a transcript reader shows the text in a request's system blocks, which this decision does not add.
+- **Another launch of the session.** A relaunch that keeps the conversation replaces the system prompt. The session's state names the launch whose rules it counts. When a hook's environment names another launch, or none, the rules only the earlier launch carried stop counting as delivered. Each goes again where it applies, unless the new launch carries it at the same hash. The `launch` record that notes this lists them in `omittedRules` as `not_applicable`. A rule a hook answer gave in the same context stays delivered. Until 2026-12-25 the earlier launch's rules kept counting ([Repeated launches](#repeated-launches)).
+- **A rule narrowed since the launch** counts while it is in force at the hash the launch wrote, because its text is still in the system prompt. Scope decides when a rule is sent, not whether the context holds it.
 - **A rule that changes during a session** is delivered in full at its new hash, as now.
 - **A rule retired or superseded during a session.** The next hook answer says, once, that the rule in the session's system prompt no longer applies, and names its successor if it has one. Each later answer up to the next launch repeats it in one line, `No longer applies: <rule-id>`.
+
+### Repeated launches
+
+On 2026-12-25 Noel read the transcripts of the sessions that edited files in `lervo` and `axli` (pli_89df186a3d57079d00ddd489). Between them, 157 relaunches kept the conversation and changed the rules in the system prompt. In 224 cases a rule still in force with the same text left the prompt, in 27 sessions. Every such rule had been narrowed since the earlier launch. In 32 cases a hook had also given the rule in the same context. No read, edit, commit, or push that such a rule covers followed in the same context, so no harm was found. Three limits apply. 29 transcripts were gone. Files written by a shell command were not counted. Only 34 of the 224 cases had any such act after the drop, so most had little chance to do harm.
+
+The records still said such rules were held. For 2,295 pairs of a change and a rule, the reach of ADR-0853 answered "held" 219 times where the transcript showed the rule was not there.
 
 ### Growth is reported, never cut
 
