@@ -12,22 +12,29 @@ const RESTED_MS = 600;
 /** Where the view rests, in px above the conversation's end. */
 const PLACES = { "at the live end": 0, "further up": 400 };
 
+/**
+ * How late the frame that takes a twitch back comes: at once, or as late as on a loaded machine,
+ * past the time that ends a move at rest.
+ */
+const LATE_MS = { "": 0, " with its next frame late": 300 };
+
 /** Puts room above the mounted rows inside one frame and takes it back inside the next. */
-const twitch = (page) =>
+const twitch = (page, late) =>
   page.evaluate(
-    (by) =>
+    ([by, lateMs]) =>
       new Promise((resolve) => {
         const room = document.createElement("div");
         room.style.height = `${by}px`;
         requestAnimationFrame(() => {
           document.querySelector('[role="log"] [data-index]').before(room);
-          requestAnimationFrame(() => {
+          requestAnimationFrame((at) => {
+            while (performance.now() - at < lateMs);
             room.remove();
             resolve();
           });
         });
       }),
-    TWITCH_PX,
+    [TWITCH_PX, late],
   );
 
 /**
@@ -58,21 +65,23 @@ const recorded = async (page) => {
 };
 
 export const viewMoveChecks = (theme, open) =>
-  Object.entries(PLACES).map(([place, up]) => [
-    `a twitch of one frame ${place} is recorded, and rest is not, in ${theme}`,
-    async (page) => {
-      await open(page);
-      await page.evaluate((by) => {
-        document.querySelector('[role="log"]').scrollTop -= by;
-      }, up);
-      await recorded(page);
-      assert.deepEqual(await recorded(page), [], `${theme}: a view at rest ${place} left a record`);
-      await twitch(page);
-      const moves = await recorded(page);
-      assert.deepEqual(
-        moves.map(({ largest, moved }) => ({ largest, moved })),
-        [{ largest: TWITCH_PX, moved: 0 }],
-        `${theme}: the twitch ${place} left ${JSON.stringify(moves)}`,
-      );
-    },
-  ]);
+  Object.entries(PLACES).flatMap(([place, up]) =>
+    Object.entries(LATE_MS).map(([lateness, late]) => [
+      `a twitch of one frame ${place}${lateness} is recorded, and rest is not, in ${theme}`,
+      async (page) => {
+        await open(page);
+        await page.evaluate((by) => {
+          document.querySelector('[role="log"]').scrollTop -= by;
+        }, up);
+        await recorded(page);
+        assert.deepEqual(await recorded(page), [], `${theme}: rest ${place} left a record`);
+        await twitch(page, late);
+        const moves = await recorded(page);
+        assert.deepEqual(
+          moves.map(({ largest, moved }) => ({ largest, moved })),
+          [{ largest: TWITCH_PX, moved: 0 }],
+          `${theme}: the twitch ${place}${lateness} left ${JSON.stringify(moves)}`,
+        );
+      },
+    ]),
+  );
