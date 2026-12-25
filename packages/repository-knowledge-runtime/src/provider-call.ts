@@ -50,7 +50,7 @@ export async function withKnowledgeProviderAdmission<T>(input: {
   if (quantum !== undefined && quantum.remaining <= 0)
     throw new KnowledgeConvergenceRuntimeError(KNOWLEDGE_TURN_QUANTUM_SPENT);
   await input.authority.assertCurrent();
-  context.assertSourceCurrent(input.state);
+  await context.assertSourceCurrent(input.state);
   const admission = await acquireKnowledgeProviderAdmission({
     repositoryRoot: context.storage.paths.repositoryRoot,
     provider: context.provider,
@@ -84,7 +84,7 @@ export async function withKnowledgeProviderAdmission<T>(input: {
   };
   try {
     await input.authority.assertCurrent();
-    context.assertSourceCurrent(input.state);
+    await context.assertSourceCurrent(input.state);
     // ADR-0587: a waiting upgrade gets the host before this call starts or spends its budget.
     if (await upgradeWaiting(context)) throw upgradePreemptionError();
     await reserveConvergenceProviderCall({
@@ -146,7 +146,7 @@ export async function reviewKnowledgeJson(input: {
 }> {
   input = { ...input, context: await admittedBackgroundContext(input.context) };
   await input.authority.assertCurrent();
-  input.context.assertSourceCurrent(input.state);
+  await input.context.assertSourceCurrent(input.state);
   const cache = {
     root: input.context.storage.paths.repositoryRoot,
     artifacts: input.context.storage.artifacts,

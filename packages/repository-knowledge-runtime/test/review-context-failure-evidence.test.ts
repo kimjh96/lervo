@@ -61,7 +61,7 @@ async function failedAssessment(
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact: () => {},
-    assertSourceCurrent: () => {},
+    assertSourceCurrent: async () => {},
   });
   const failure = await host
     .runStage("assessment", state, () => {})

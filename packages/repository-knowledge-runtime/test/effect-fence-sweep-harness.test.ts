@@ -3,7 +3,10 @@ import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { canonicalJson, type KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
 
-import { assertConvergenceSourceCurrent, assertConvergenceSourceExact } from "../src/host.js";
+import {
+  assertConvergenceSourceCurrent,
+  assertConvergenceSourceExact,
+} from "../src/convergence-source-fence.js";
 import { runOwnerRuleDayReportCycle } from "../src/owner-rule-day-report-cycle.js";
 import { appendPracticeEvent } from "../src/practice-events.js";
 import { captureConvergenceSources } from "../src/source-capture.js";
@@ -94,7 +97,7 @@ it("credits no exact fence with a refusal a later decision check raised", async 
   const result = await sweep(f, async (observation) => {
     // The exact capture sees the edit but nothing compares it; a decision check refuses later.
     observation.exact("sha256:policy");
-    assertConvergenceSourceCurrent(context(observation), state);
+    await assertConvergenceSourceCurrent(context(observation), state);
   });
   expect(result.violations).toContainEqual(expect.stringContaining("no refusal by this fence"));
 });

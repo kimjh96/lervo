@@ -119,8 +119,13 @@ async function obligation(
     signal: new AbortController().signal,
     liveWorkPending: async () => false,
     assertSourceExact: () => undefined,
-    assertSourceCurrent: () => undefined,
-    sourceObservation: { exact: () => capture, current: () => capture, noteChange: () => {} },
+    assertSourceCurrent: async () => undefined,
+    sourceObservation: {
+      exact: () => capture,
+      evidence: async () => capture,
+      current: async () => capture,
+      noteChange: () => {},
+    },
   } as unknown as ConvergenceRuntimeContext;
   return {
     state,

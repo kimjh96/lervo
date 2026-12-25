@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6c5d6887c9a1c207af06e1ff"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Background knowledge work no longer holds up other repositories on a slow Git while it only decides whether to continue"

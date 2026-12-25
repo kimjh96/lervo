@@ -2,12 +2,22 @@
 
 [ADR-0566](../../../../../decisions/operations/services/0566-fence-every-durable-convergence-write-exactly.md) defines these rules.
 
-A source fence compares a complete capture of the repository with the snapshot a convergence state is bound to. A mismatch fails with `source_bytes_changed`. Each fence site is one of two kinds.
+A source fence compares a complete capture of the repository with the snapshot a convergence state is bound to. A mismatch fails with `source_bytes_changed`. Each fence site is one of three kinds.
 
-- **Exact** (`assertSourceExact`, `ConvergenceSourceObservation.exact`): a complete capture taken now. It guards a durable write, the settlement claim, or verification evidence. No unrelated await separates the fence from the first write it guards.
-- **Current** (`assertSourceCurrent`, `ConvergenceSourceObservation.current`): a decision check. It decides whether work is worth doing, or binds a stage receipt that settlement fences again. A wrong "unchanged" answer can waste work, including a provider call, but it can never let a durable write through: the census below puts an exact fence before every write a later step trusts.
+- **Exact** (`assertSourceExact`, `ConvergenceSourceObservation.exact`): a complete capture taken now. It guards a durable write or the settlement claim. No unrelated await separates the fence from the first write it guards.
+- **Evidence** (`ConvergenceSourceObservation.evidence`): a complete capture taken now, and awaited. It binds verification evidence. No write trusts that evidence until its stage receipt and then settlement have checked the sources again.
+- **Current** (`assertSourceCurrent`, `ConvergenceSourceObservation.current`): a decision check, awaited. It decides whether work is worth doing, or binds a stage receipt that settlement fences again. A wrong "unchanged" answer can waste work, including a provider call, but it can never let a durable write through: the census below puts an exact fence before every write a later step trusts.
 
-Both kinds are complete captures today, and both run synchronously: they stop the resident's event loop until Git and the file reads finish. Only discovery's own capture awaits ([ADR-0894](../../../../../decisions/knowledge/maintenance/cycle-observation/0894-wait-for-git-without-holding-the-other-repositories.md)). A context without a `sourceObservation` captures every time. After its own repository effect, a stage calls `noteChange()`, so a later current check observes the repository again.
+All three are complete captures today. Evidence and current captures await their Git and give other repositories' work a turn after every 64 files, as discovery's own capture does ([ADR-0974](../../../../../decisions/knowledge/maintenance/cycle-observation/0974-await-the-checks-that-guard-no-write.md), [ADR-0894](../../../../../decisions/knowledge/maintenance/cycle-observation/0894-wait-for-git-without-holding-the-other-repositories.md)). A current check reads the cancellation signal before and after its capture. A context without a `sourceObservation` captures every time. After its own repository effect, a stage calls `noteChange()`, so a later current check observes the repository again.
+
+## Why an exact fence blocks
+
+An exact fence stops the resident's event loop until Git and the file reads finish. Two reasons keep it so, and every exact site in the table below has one of them.
+
+- **Settlement cannot await.** The host's `assertSettlement` runs inside the synchronous SQLite transaction that appends the settlement, for discovery and for every stage. The transaction must end in the same call.
+- **A write follows at once.** At every other exact site, the next step writes sources, a private workspace, a ref, an artifact or an event. An awaited capture would let other work of this process run between its first file read and that write. The time in which an edit goes unseen would then grow with the work of every other repository.
+
+A blocking capture does not stop writers in other processes. It only keeps that time as short as the capture itself. The boundary fence of the settled-output commit already has awaits before `git add`; the staging fence after them guards the commit.
 
 ## What an exact fence proves
 
@@ -30,30 +40,30 @@ These windows predate the exact and current split and stay out of its scope; [AD
 
 ## Classification
 
-| Site                                                                                     | Kind    | Guards                                                    |
-| ---------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------- |
-| Host settlement (`assertSettlement`)                                                     | Exact   | The durable claim, inside the event lock                  |
-| Settled output commit (`settled-output-boundary.ts`), at the boundary and before staging | Exact   | The knowledge commit                                      |
-| Seal start, each private deletion, link and draft, the seal plan                         | Exact   | Private workspace writes, its commit and the seal plan    |
-| Seal application                                                                         | Exact   | The seal                                                  |
-| Integration candidate and completion                                                     | Exact   | The candidate apply and the integration ref move          |
-| Root apply (`canonical-integration-effect.ts`)                                           | Exact   | Working-tree writes                                       |
-| Provider result (`provider-call.ts`, after the call)                                     | Exact   | The observation artifact, usage event and review cache    |
-| Normalization subset, after an approval or a timed-out review                            | Exact   | The smaller candidate in the candidate store              |
-| Document route classification                                                            | Exact   | Classification records                                    |
-| Normalization generation and apply                                                       | Exact   | Candidate storage and working-tree writes                 |
-| Lifecycle prefix and ordered lifecycle apply                                             | Exact   | Working-tree writes                                       |
-| Lifecycle asset settlement (`lifecycle-final.ts`)                                        | Exact   | The asset settlement record                               |
-| Candidate resolution                                                                     | Exact   | Candidate transitions                                     |
-| Capacity ref retirement (`canonical-integration-stage.ts`)                               | Exact   | The restoring ref commit                                  |
-| Target preflight, before synchronization                                                 | Exact   | Integration ref synchronization, absorption or restore    |
-| Practice retirement and materialization root apply                                       | Exact   | Root deletion or write, its commit and the practice event |
-| Stage verification observation                                                           | Exact   | Verification evidence                                     |
-| Host `prepareStage`, both `assertCurrent` checks, `runStage`                             | Current | Whether a stage runs; settlement fences its result        |
-| Stage receipt                                                                            | Current | The receipt binding, fenced by settlement                 |
-| Provider checks before and during the call                                               | Current | Whether a provider call starts or continues               |
-| Target preflight result, retained integration inspection                                 | Current | Parking and retirement decisions; their effects fence     |
-| Lifecycle currency pair, assessment sources after a lifecycle apply                      | Current | Stable inputs for currency and lint; settlement fences    |
+| Site                                                                                     | Kind     | Guards                                                    |
+| ---------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------- |
+| Host settlement (`assertSettlement`)                                                     | Exact    | The durable claim, inside the event lock                  |
+| Settled output commit (`settled-output-boundary.ts`), at the boundary and before staging | Exact    | The knowledge commit                                      |
+| Seal start, each private deletion, link and draft, the seal plan                         | Exact    | Private workspace writes, its commit and the seal plan    |
+| Seal application                                                                         | Exact    | The seal                                                  |
+| Integration candidate and completion                                                     | Exact    | The candidate apply and the integration ref move          |
+| Root apply (`canonical-integration-effect.ts`)                                           | Exact    | Working-tree writes                                       |
+| Provider result (`provider-call.ts`, after the call)                                     | Exact    | The observation artifact, usage event and review cache    |
+| Normalization subset, after an approval or a timed-out review                            | Exact    | The smaller candidate in the candidate store              |
+| Document route classification                                                            | Exact    | Classification records                                    |
+| Normalization generation and apply                                                       | Exact    | Candidate storage and working-tree writes                 |
+| Lifecycle prefix and ordered lifecycle apply                                             | Exact    | Working-tree writes                                       |
+| Lifecycle asset settlement (`lifecycle-final.ts`)                                        | Exact    | The asset settlement record                               |
+| Candidate resolution                                                                     | Exact    | Candidate transitions                                     |
+| Capacity ref retirement (`canonical-integration-stage.ts`)                               | Exact    | The restoring ref commit                                  |
+| Target preflight, before synchronization                                                 | Exact    | Integration ref synchronization, absorption or restore    |
+| Practice retirement and materialization root apply                                       | Exact    | Root deletion or write, its commit and the practice event |
+| Stage verification observation                                                           | Evidence | Verification evidence                                     |
+| Host `prepareStage`, both `assertCurrent` checks, `runStage`                             | Current  | Whether a stage runs; settlement fences its result        |
+| Stage receipt                                                                            | Current  | The receipt binding, fenced by settlement                 |
+| Provider checks before and during the call                                               | Current  | Whether a provider call starts or continues               |
+| Target preflight result, retained integration inspection                                 | Current  | Parking and retirement decisions; their effects fence     |
+| Lifecycle currency pair, assessment sources after a lifecycle apply                      | Current  | Stable inputs for currency and lint; settlement fences    |
 
 Two sites read before their fence so that no await separates the fence from the write: target preflight reads the integrated-draft ledger, and candidate resolution lists the stored candidates. Integration target synchronization, absorption and the capacity retirement's restore run their own Git reads, so an exact fence runs again immediately before each of their ref writes.
 
