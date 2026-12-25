@@ -155,7 +155,9 @@ describe("the pace of the check against canon (ADR-0951)", () => {
       );
       // Two calls for each entry: four entries in the first cycle, the fifth in the second.
       expect(result).toMatchObject(
-        remaining === 1 ? { calls: 8, checked: 4, due: 1 } : { calls: 2, checked: 1, due: 0 },
+        remaining === 1
+          ? { calls: 8, checked: 4, due: 1, ended: "calls_spent" }
+          : { calls: 2, checked: 1, due: 0, ended: "none_due" },
       );
       expect(providerQuantum.remaining).toBe(remaining);
     }
@@ -176,7 +178,7 @@ describe("the pace of the check against canon (ADR-0951)", () => {
       calls: 3,
       checked: 1,
       due: 1,
-      deferred: false,
+      ended: "time_spent",
     });
     expect(await checkAgentMemoryAgainstCanon(context(storage, clock), storage)).toMatchObject({
       calls: 1,
@@ -193,7 +195,7 @@ describe("the pace of the check against canon (ADR-0951)", () => {
     governed.mockResolvedValueOnce({ status: "deferred", reason: "knowledge_provider_paused" });
     const listed = vi.spyOn(storage.events, "list");
     const deferred = await checkAgentMemoryAgainstCanon(context(storage), storage);
-    expect(deferred).toMatchObject({ calls: 0, due: 3, deferred: true });
+    expect(deferred).toMatchObject({ calls: 0, due: 3, ended: "deferred" });
     const starts = listed.mock.calls.flatMap(([query]) =>
       query?.types?.includes("knowledge.delivery.recorded") ? [query.afterSeq] : [],
     );
@@ -233,5 +235,113 @@ describe("the pace of the check against canon (ADR-0951)", () => {
       files.add((await stat(reachedFile(storage))).ino);
     }
     expect(files.size).toBe(1);
+  });
+
+  it("drops the delivery of an entry that is no longer current, with no new delivery", async () => {
+    const storage = await project();
+    await lessons(storage, ["a"]);
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    const kept = JSON.parse(await readFile(reachedFile(storage), "utf8")) as object;
+    const at = { [`memory_${"f".repeat(24)}`]: "2026-12-01T10:00:00.000Z" };
+    await writeFile(reachedFile(storage), JSON.stringify({ ...kept, at }));
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    expect(JSON.parse(await readFile(reachedFile(storage), "utf8"))).toEqual({ ...kept, at: {} });
+  });
+});
+
+describe("the ways the check against canon stops (ADR-0951)", () => {
+  const checksFile = (storage: ProjectStorage) =>
+    resolve(storage.paths.repositoryRoot, ".lervo/state/knowledge/agent-memory/canon-checks.json");
+  const kept = async (storage: ProjectStorage) => {
+    const state = JSON.parse(await readFile(checksFile(storage), "utf8")) as {
+      judged: object;
+      failed: object;
+    };
+    return { judged: Object.keys(state.judged).length, failed: Object.keys(state.failed).length };
+  };
+  /** Runs `before` ahead of the given call; what it returns takes the place of the answer. */
+  function atCall(
+    call: number,
+    before: () => Promise<Awaited<ReturnType<typeof runGovernedCaptureCall>> | undefined>,
+  ) {
+    const answer = governed.getMockImplementation()!;
+    governed.mockImplementation(async (input) => {
+      const instead = governed.mock.calls.length === call ? await before() : undefined;
+      return instead ?? answer(input);
+    });
+  }
+
+  it("starts no call after the cycle is aborted, and holds the cut call against no entry", async () => {
+    const storage = await project();
+    await lessons(storage, ["a", "b", "c"]);
+    const resident = new AbortController();
+    // As the governed call answers when its signal ends the provider.
+    atCall(3, async () => {
+      resident.abort();
+      return { status: "failed" };
+    });
+    const aborted = { ...context(storage), signal: resident.signal };
+    expect(await checkAgentMemoryAgainstCanon(aborted, storage)).toMatchObject({
+      calls: 3,
+      checked: 1,
+      failed: 0,
+      due: 2,
+      ended: "cycle_aborted",
+    });
+    expect(await kept(storage)).toEqual({ judged: 1, failed: 0 });
+    // The next cycle asks the cut call at once: no failure delays the entry.
+    asked.length = 0;
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    expect(asked).toEqual(["b", "b", "a", "a"]);
+  });
+
+  it("keeps an answer that arrived before the abort", async () => {
+    const storage = await project();
+    await lessons(storage, ["a", "b"]);
+    const resident = new AbortController();
+    atCall(2, async () => {
+      resident.abort();
+      return undefined;
+    });
+    const aborted = { ...context(storage), signal: resident.signal };
+    expect(await checkAgentMemoryAgainstCanon(aborted, storage)).toMatchObject({
+      calls: 2,
+      checked: 1,
+      ended: "cycle_aborted",
+    });
+  });
+
+  it("has every answer on disk before the next call, so an error loses none of them", async () => {
+    const storage = await project();
+    await lessons(storage, ["a", "b", "c", "d", "e"]);
+    let onDisk: Awaited<ReturnType<typeof kept>> | null = null;
+    atCall(8, async () => {
+      // What a process killed here would leave behind.
+      onDisk = await kept(storage);
+      throw new Error("database is locked");
+    });
+    await expect(checkAgentMemoryAgainstCanon(context(storage), storage)).rejects.toThrow(
+      "database is locked",
+    );
+    expect(onDisk).toEqual({ judged: 4, failed: 0 });
+    expect(asked).toEqual(["e", "e", "d", "d", "c", "c", "b"]);
+    asked.length = 0;
+    await checkAgentMemoryAgainstCanon(context(storage), storage);
+    expect(asked).toEqual(["b", "a", "a"]);
+  });
+
+  it("starts no call while an upgrade waits, before the first one and between two", async () => {
+    const storage = await project();
+    await lessons(storage, ["a", "b"]);
+    const run = (yieldToUpgrade: () => Promise<boolean>) =>
+      checkAgentMemoryAgainstCanon({ ...context(storage), yieldToUpgrade }, storage);
+    expect(await run(async () => true)).toMatchObject({ calls: 0, ended: "upgrade_waiting" });
+    expect(await run(async () => asked.length >= 1)).toMatchObject({
+      calls: 1,
+      failed: 0,
+      due: 2,
+      ended: "upgrade_waiting",
+    });
+    expect(await run(async () => false)).toMatchObject({ calls: 3, checked: 2, ended: "none_due" });
   });
 });

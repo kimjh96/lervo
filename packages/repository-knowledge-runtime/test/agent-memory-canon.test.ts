@@ -177,7 +177,7 @@ describe("agent memory against canon (ADR-0693)", () => {
     answer("deferred");
     expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
       checked: 0,
-      deferred: true,
+      ended: "deferred",
     });
     answer(one("consistent", []));
     expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
@@ -394,7 +394,7 @@ describe("agent memory against canon, when a check cannot settle (ADR-0693)", ()
     governed.mockResolvedValueOnce(consistent).mockResolvedValueOnce(deferred);
     expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({
       checked: 0,
-      deferred: true,
+      ended: "deferred",
     });
     governed.mockResolvedValue(consistent);
     expect(await checkAgentMemoryAgainstCanon(context(storage), storage)).toMatchObject({

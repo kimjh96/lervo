@@ -1,7 +1,7 @@
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 
 import { checkAgentMemoryAnchors } from "./agent-memory-anchor-cycle.js";
-import { checkAgentMemoryAgainstCanon } from "./agent-memory-canon.js";
+import { checkAgentMemoryAgainstCanon, type AgentMemoryCanonEnd } from "./agent-memory-canon.js";
 import { createAgentMemoryEvidenceCheck } from "./agent-memory-evidence.js";
 import { failedChecksUnread, keepFailedChecks } from "./agent-memory-failed-checks.js";
 import { readReachedItems, settleTurnEffects } from "./agent-memory-effects.js";
@@ -44,6 +44,8 @@ export type AgentMemoryCycleResult =
       checkedAgainstCanon: number;
       failedAgainstCanon: number;
       dueAgainstCanon: number;
+      /** Why it asked nothing more; `null` when the check itself did not run through. */
+      canonEnded: AgentMemoryCanonEnd | null;
       /** Lessons from checks that failed on pushed commits (ADR-0896), and commits given up unread. */
       failedChecks: number;
       pushedHeadsGivenUp: number;
@@ -82,6 +84,7 @@ export async function runAgentMemoryCycle(
       checkedAgainstCanon: 0,
       failedAgainstCanon: 0,
       dueAgainstCanon: 0,
+      canonEnded: null as AgentMemoryCanonEnd | null,
       failedChecks: 0,
       pushedHeadsGivenUp: 0,
       pushedHeadsWithoutForge: 0,
@@ -125,6 +128,7 @@ export async function runAgentMemoryCycle(
     result.checkedAgainstCanon = canon.checked;
     result.failedAgainstCanon = canon.failed;
     result.dueAgainstCanon = canon.due;
+    result.canonEnded = canon.ended;
     await checkAgentMemoryAnchors({
       root,
       store,

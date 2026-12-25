@@ -2,13 +2,19 @@ import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { observeProcessCost } from "@lervo/repository-knowledge";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
+import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
 import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
 import { readMaintenanceObservation } from "../src/maintenance-observation.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture, NO_REQUESTED_COMPARISON } from "./fixture.js";
+
+vi.mock("../src/agent-memory-cycle.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/agent-memory-cycle.js")>();
+  return { ...actual, runAgentMemoryCycle: vi.fn(actual.runAgentMemoryCycle) };
+});
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
@@ -258,5 +264,26 @@ it(
     expect(ownerRulesApplied).toBe(true);
     expect(scopes["owner_turns/owner_rules"]).toBeDefined();
     expect(scopes.owner_rules).toBeUndefined();
+  },
+);
+
+it(
+  "tells the agent memory step of a waiting upgrade, so its several calls can stop between two (ADR-0951)",
+  { timeout: 120_000 },
+  async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    vi.mocked(runAgentMemoryCycle).mockClear();
+    const reached = () => vi.mocked(runAgentMemoryCycle).mock.calls.length > 0;
+    await runAutonomousKnowledgeWorker({
+      storage: f.storage,
+      workerId: "resident",
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      yieldToUpgrade: async () => reached(),
+    });
+    const [context] = vi.mocked(runAgentMemoryCycle).mock.calls[0]!;
+    expect(await context.yieldToUpgrade?.()).toBe(true);
   },
 );

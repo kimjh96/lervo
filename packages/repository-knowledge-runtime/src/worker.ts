@@ -186,6 +186,24 @@ async function retainConvergenceState(storage: ProjectStorage): Promise<void> {
   });
 }
 
+/** What every provider call of a cycle needs, whichever step makes it. */
+function providerCallContext(
+  input: KnowledgeWorkerCycleInput,
+  signal: AbortSignal,
+  liveWorkPending: () => Promise<boolean>,
+) {
+  return {
+    storage: input.storage,
+    provider: input.provider,
+    ...(input.executable === undefined ? {} : { executable: input.executable }),
+    ...(input.admissionDirectory === undefined
+      ? {}
+      : { admissionDirectory: input.admissionDirectory }),
+    signal,
+    liveWorkPending,
+  };
+}
+
 /**
  * What this cycle's earlier steps found, once each finished: its freshness preparation and the
  * comparisons a commit asked for. Every outcome after them carries this; a cycle that a later
@@ -215,21 +233,15 @@ async function runKnowledgeWorkerCycle(
   // make, so it holds a quantum of its own and cannot spend the one convergence needs.
   const ownerTurnQuantum = { remaining: callsPerTurn };
   const providerQuantum = { remaining: callsPerTurn };
-  const callContext = {
-    storage: input.storage,
-    provider: input.provider,
-    ...(input.executable === undefined ? {} : { executable: input.executable }),
-    ...(input.admissionDirectory === undefined
-      ? {}
-      : { admissionDirectory: input.admissionDirectory }),
-    signal,
-    liveWorkPending,
-  };
+  const callContext = providerCallContext(input, signal, liveWorkPending);
   const practiceContext = { ...callContext, providerQuantum, now: () => new Date() };
+  const upgradePreemption =
+    input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade };
   const ownerTurnWork = (applyOwnerStatedInstructions?: () => Promise<unknown>) =>
     withProcessCostScope("owner_turns", () =>
       runOwnerTurnCaptureWork({
         ...callContext,
+        ...upgradePreemption,
         applyOwnerStatedInstructions,
         providerQuantum: ownerTurnQuantum,
       }),
@@ -245,8 +257,6 @@ async function runKnowledgeWorkerCycle(
       observePractice: () => runPracticeLearningCycle(practiceContext, "observe"),
       upgradeWaiting,
     });
-  const upgradePreemption =
-    input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade };
   const shared = {
     ...upgradePreemption,
     ...callContext,

@@ -21,6 +21,7 @@ import {
 import { knowledgeReviewCallCeiling } from "./change-review-host.js";
 import { acquireKnowledgeProviderAdmission } from "./provider-admission.js";
 import type { OutsideSharePurpose } from "./foreground-share.js";
+import type { UpgradePreemptionSource } from "./upgrade-preemption.js";
 import type { ProviderJsonRequest } from "@lervo/schemas";
 
 export const INSTRUCTION_CAPTURE_STAGE = "instruction_capture";
@@ -31,7 +32,7 @@ const nativeCounterSemantics = {
   claude: "claude.json.result.model-usage",
 } as const;
 
-export interface InstructionCaptureContext {
+export interface InstructionCaptureContext extends UpgradePreemptionSource {
   storage: ProjectStorage;
   provider: "codex" | "claude";
   executable?: string;

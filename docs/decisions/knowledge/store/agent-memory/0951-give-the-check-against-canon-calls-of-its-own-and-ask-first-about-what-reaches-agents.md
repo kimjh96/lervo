@@ -32,10 +32,14 @@ A second defect kept the evidence for that from being read. `unused.json`, the c
 ## Decision
 
 1. **The check has its own calls.** It no longer spends the one call that owner-turn work shares, so the limit of eight a cycle of ADR-0925 is in effect. The limit is not raised. Host admission, the foreground share, provider pauses, and the call ceiling hold as before.
-2. **It is bounded in time.** No call starts later than five minutes into the check, the bound ADR-0773 gives the judgment of unchecked turns, which shares the cycle. The host runs one repository's cycle at a time, so a long check delays every repository.
+2. **It is bounded in time.** No call starts later than five minutes into the check, the bound ADR-0773 gives the judgment of unchecked turns, which shares the cycle. The host runs one repository's cycle at a time, so a long check delays every repository. The bound limits when a call starts: with a last call that runs to its own limit of 120 seconds, the check can take about seven minutes.
 3. **What reached an agent goes first.** The order is the later of when the entry was written and when its text last reached a session. Dormant entries stay last. The times come from the store's delivery events, read on from where the last check stopped, and are kept in `reached.json`. The first read starts at the newest event, so no history is read, and a check that found nothing new writes nothing.
-4. **The cycle says what the check did.** Its result carries the calls made, the entries settled, held, released, and failed, and how many are still due.
+4. **The cycle says what the check did.** Its result carries the calls made, the entries settled, held, released, and failed, how many are still due, and why the check ended.
 5. **The count of unused text is read with the bound its size needs**, one named value for both state files.
+6. **It can stop between two calls.** With one call a cycle there was nothing to stop. Before each call, the check ends when:
+   - the cycle was aborted, because the resident stops or lost ownership. A call the abort cut short says nothing about its entry, so no failure is recorded and nothing delays it; an answer that did arrive is kept.
+   - an upgrade waits for the host. The upgrade gives up after 15 minutes. The judgment of unchecked turns runs before the check in the same cycle, five minutes and a call, and no boundary lies between the two. A call in progress finishes, so the upgrade waits for at most one call of the check.
+7. **Each answer is kept before the next call starts.** The record of checks was written once, after the last call, so an error or a killed process lost up to seven answers, about 77,000 tokens, and the next cycle asked for them again. It now loses at most the one in progress. The record is written up to nine times a cycle instead of once; it was 12 KB in lervo on 2026-12-25 and grows with the entries checked.
 
 In `packages/repository-knowledge-runtime/src/agent-memory-canon.ts` the check holds its bounds, `packages/repository-knowledge-runtime/src/agent-memory-canon-due.ts` the order, `packages/repository-knowledge-runtime/src/agent-memory-reached.ts` the time of the last delivery, and `packages/repository-knowledge-runtime/src/agent-memory-cycle.ts` the result.
 
@@ -69,6 +73,6 @@ It is a replay, not a result. **It does not check every entry.** Most text agent
 
 ## Verification
 
-- `agent-memory-canon-pace.test.ts`: eight calls with the shared call untouched, also when that call is already spent; the bound on time; the order by last delivery; the first read; a damaged record.
-- `agent-memory-cycle.test.ts`: the counts of the result. `agent-memory-retire.test.ts`: a count larger than 64 KB goes on from where it stopped.
+- `agent-memory-canon-pace.test.ts`: eight calls with the shared call untouched, also when that call is already spent; the bound on time; the order by last delivery; the first read; a damaged record; an entry no longer current. For the stops: an abort during a call and after an answer, an error at the eighth call with seven answers on disk, and an upgrade waiting before the first call and between two.
+- `upgrade-priority-yield.test.ts`: a resident cycle tells the check of a waiting upgrade. `agent-memory-cycle.test.ts`: the counts of the result and the reason it ended. `agent-memory-retire.test.ts`: a count larger than 64 KB goes on from where it stopped.
 - On the installed build, one day in lervo and axli apart: entries written or changed, entries settled, the share of delivered texts not checked yet, tokens, cycles, and convergence calls, against 2026-12-24. Until then the effect is unknown.
