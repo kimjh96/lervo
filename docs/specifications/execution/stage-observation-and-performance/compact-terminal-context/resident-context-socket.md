@@ -207,6 +207,15 @@ The first whole UTC day after a release with both fixes (v0.105.6), on the owner
 
 The hook's own run fell by about 70 ms at p95 from 2026-12-22, and the whole time by one bucket. The share over 200 ms is below 2026-12-22 and still above 2026-12-19, the server's part is about 50 ms over that day's, and the 200 ms target is missed. Fewer hooks ran than on 2026-12-22 and a provider limit stopped most agents that night, so how much of the fall is the fixes and how much is less overlap is unknown. `pli_22a1946f` holds the rest of the way to 200 ms.
 
+### Where a tool call's time went on 2026-12-25
+
+`pli_22a1946f` measured v0.105.19 on the owner's Mac with its accumulated stores:
+
+- **Claims that never reached the server.** A worktree's claim handler was written once, at the conversation's start. When the host launcher was not that CLI's own at that moment, the handler ran `lervo terminal hook` for the worktree's whole life: 3 of the 10 worktrees of this repository's agents and 2 of a second project's did. In 25 alternated claims for one read-only `git status` (load average 12.6), that command took 133 ms at p50 and 173 ms at p95, and the launcher's took 34 ms and 39 ms. These calls run in their own process, so the hook times above never counted them. An open or a join now brings the handler to the launcher ([ADE coordination](../../product-surfaces/ade-coordination.md), "Where the handler runs"); the installed result is the number of worktrees still on the CLI's command.
+- **No single step holds the server's part.** In a copy of the same stores, a CPU profile of 120 warm tool calls gave the largest step, agent memory recall, about 4 ms a call. One call at a time took 40–42 ms at p50 and 47–84 ms at p95 (13 calls per tool, load average 12–14); four at once took 74–89 ms and 168–212 ms (52 per tool). Overlap makes the tail, as on 2026-12-22.
+- **Each write starts two Lervo hooks.** `Edit`, `Write`, and `Bash` calls run the knowledge handler and the claim handler at the same time. In the copy, the knowledge hook's server time was 47 ms at p50 and 83 ms at p95 alone, and 51 ms and 101 ms beside its call's claim (96 calls each, load average 16). One handler for both would save at most that difference and one process start, and would join a handler that fails open to one that must not, so they stay two.
+- **Left.** The refresh moves no number in the hook times table, so the 200 ms target stays missed there until a later whole day shows otherwise.
+
 ## Slice 0 results
 
 Measured on the Mac on 2026-11-25 (load average 7 to 9), in one long-lived process against this repository:

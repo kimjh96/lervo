@@ -9,6 +9,7 @@ import {
 import { readNewestConversationWorkspace } from "@lervo/agent-workforce";
 
 import { agentLaunchModel } from "./agent-launch-model.js";
+import { refreshClaimHandler, reportClaimHandlerSkip } from "./claim-handler-settings.js";
 import { CommandFailure } from "./command-error-output.js";
 import {
   launchArgumentDigest,
@@ -102,6 +103,11 @@ export async function openWorkspace(
       "The workspace's session has not run yet; the first turn its lead starts from starts it.",
     );
   const { sessionId } = plan;
+  // Before the hooks are read, so the session finds the handler its worktree ends up with.
+  reportClaimHandlerSkip(
+    workingDirectory,
+    await refreshClaimHandler(workingDirectory, adapter.provider),
+  );
   const sessionHooks = hostedSessionHooks(adapter, sessionId);
   // A conversation that claims keeps claiming when it reopens, even if its worktree lost the
   // handler the start wrote.
