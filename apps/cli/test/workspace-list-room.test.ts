@@ -48,12 +48,15 @@ function quiet(cwd: string) {
   };
 }
 
-/** A registered repository with a committed project manifest, and a stub `claude`. */
-async function repository(): Promise<{ root: string; projectId: string }> {
+/**
+ * A registered repository with a committed project manifest, and a stub `claude`: on a new host,
+ * or beside the repositories of the host whose `state` it is given.
+ */
+async function repository(host?: { state: string }): Promise<{ root: string; projectId: string }> {
   const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-list-room-")));
   roots.push(root);
   const app = resolve(root, "app");
-  const state = resolve(root, "state");
+  const state = host?.state ?? resolve(root, "state");
   const bin = resolve(root, "bin");
   await mkdir(app);
   await mkdir(bin);
@@ -304,5 +307,64 @@ describe("reopening a conversation's member without a turn", () => {
     await expect(
       joinWorkspaceRoom({ workspaceId, agentId: designer.agentId, instruction: "" }),
     ).rejects.toMatchObject({ code: "room_request_invalid" });
+  });
+});
+
+/**
+ * Puts a `git` before the real one that answers `worktree list` only once it was asked
+ * `projects` times, and fails after `seconds`, as it does when the projects are asked in turn.
+ */
+async function gitAnswersTogether(projects: number, seconds: number): Promise<void> {
+  const bin = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-git-together-")));
+  roots.push(bin);
+  const { stdout } = await execute("/usr/bin/which", ["git"]);
+  const script = `#!/bin/sh
+case "$*" in *"worktree list"*)
+  : > "$(mktemp "${bin}/asked-XXXXXX")"
+  tries=0
+  while [ "$(ls "${bin}" | grep -c '^asked-')" -lt ${projects} ]; do
+    tries=$((tries + 1))
+    [ "$tries" -gt ${seconds * 20} ] && exit 1
+    sleep 0.05
+  done
+esac
+exec "${stdout.trim()}" "$@"
+`;
+  await writeFile(resolve(bin, "git"), script, { mode: 0o755 });
+  vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
+}
+
+describe("the time workspace.list takes (ADE performance, the start screen)", () => {
+  it("lists conversations that stand where Lervo made them without Git's listing", async () => {
+    const app = await repository();
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Add a health check endpoint.",
+      repository: app.projectId,
+    });
+    // More answers than are ever asked for, so every listing fails.
+    await gitAnswersTogether(2, 0);
+
+    expect((await listWorkspaces()).workspaces).toMatchObject([
+      { workspaceId: started.workspaceId },
+    ]);
+  });
+
+  it("asks every project at once for worktrees made under another home, in the list's order", async () => {
+    const first = await repository();
+    const state = process.env.LERVO_USER_STATE_DIRECTORY!;
+    const second = await repository({ state });
+    const instruction = "Add a health check endpoint.";
+    const older = await startWorkspaceFromInstruction({ instruction, repository: first.projectId });
+    const newer = await startWorkspaceFromInstruction({
+      instruction,
+      repository: second.projectId,
+    });
+    vi.stubEnv("LERVO_WORKSPACES_HOME", resolve(state, "moved-workspaces"));
+    await gitAnswersTogether(2, 3);
+
+    expect((await listWorkspaces()).workspaces.map(({ workspaceId }) => workspaceId)).toEqual([
+      newer.workspaceId,
+      older.workspaceId,
+    ]);
   });
 });
