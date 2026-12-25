@@ -27,11 +27,12 @@ import {
   type KnowledgeStoreViewLocation,
   type KnowledgeStoreViewRegistration,
 } from "./knowledge-store-view-location.js";
+import { uncommittedKnowledgeSetup } from "./uncommitted-knowledge-setup.js";
 import { recordVerificationBase } from "./verification-base.js";
 
 /**
- * No branch the view may start from holds the repository's Lervo setup, such as before the first
- * commit of it. Upkeep reads committed files only, so there is nothing to build a view on yet. The
+ * No branch the view may start from holds the repository's Lervo setup, and the checkout holds no
+ * uncommitted one to read instead (ADR-0983), such as when only a feature branch committed it. The
  * next step differs when origin's default branch already holds it: then the checkout needs a pull.
  */
 export class KnowledgeStoreViewSetupUncommitted extends Error {
@@ -101,6 +102,21 @@ async function resetIntegrationRef(
 }
 
 /**
+ * The Lervo setup the view's base adds to `head`: none when `head` holds it, else the checkout's
+ * uncommitted one. A setup that origin's default branch already holds is pulled, not read here.
+ */
+async function setupBeside(
+  checkoutRoot: string,
+  head: string,
+): Promise<ReadonlyMap<string, Uint8Array>> {
+  if (await holdsKnowledgeSetup(checkoutRoot, head)) return new Map();
+  const originHoldsSetup = await originHoldsKnowledgeSetup(checkoutRoot);
+  const setup = originHoldsSetup ? null : await uncommittedKnowledgeSetup(checkoutRoot, head);
+  if (setup === null) throw new KnowledgeStoreViewSetupUncommitted(head, originHoldsSetup);
+  return setup;
+}
+
+/**
  * Builds or moves the view of `checkoutRoot` to its current base and returns where it is. The
  * checkout's working tree, index, and branches are never written.
  */
@@ -111,12 +127,8 @@ export async function syncKnowledgeStoreView(
   const location = knowledgeStoreViewLocation(await realpath(checkoutRoot));
   const head = await knowledgeStoreViewHead(location.checkoutRoot, storage);
   if (head === null) throw new Error("The checkout has no commit to build a convergence view on.");
-  if (!(await holdsKnowledgeSetup(location.checkoutRoot, head)))
-    throw new KnowledgeStoreViewSetupUncommitted(
-      head,
-      await originHoldsKnowledgeSetup(location.checkoutRoot),
-    );
-  const base = await knowledgeStoreViewBase(location.checkoutRoot, storage, head);
+  const setup = await setupBeside(location.checkoutRoot, head);
+  const base = await knowledgeStoreViewBase(location.checkoutRoot, storage, head, setup);
   const registration = await readKnowledgeStoreViewRegistration(location);
   const exists = await viewExists(location);
   if (exists && registration?.baseDigest === base.digest && registration.baseCommit !== null) {

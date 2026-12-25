@@ -14,6 +14,17 @@ describe("continuity remediation for resident admission (ADR-0470)", () => {
     expect(remedy).toContain("lastFailure");
   });
 
+  it("names what ends a stop for a missing Lervo setup, which no retry ends (ADR-0983)", () => {
+    const remedy = continuityRemediation({
+      code: "resident_cycle_failed",
+      severity: "attention",
+      detail: "knowledge_store_view_setup_uncommitted",
+    });
+    expect(remedy).toContain("knowledge_store_view_setup_uncommitted");
+    expect(remedy).toContain("merge that branch into the default branch");
+    expect(remedy).not.toContain("retries automatically");
+  });
+
   it("never asks for a Node or a manual worker while the host resident serves the checkout", () => {
     const pending = continuityRemediation({
       code: "continuity_pending",

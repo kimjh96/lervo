@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-24
 Amends: [ADR-0610](../0610-write-lervo-effects-only-on-the-base-branch-as-commits.md) (which branch the knowledge store view starts from while the default branch has no Lervo setup)
+Amended by: [ADR-0983](0983-run-upkeep-from-a-setup-nobody-committed.md) (decision 4: a setup nobody committed is read from the working tree)
 Related: [ADR-0935](../../store/move/0935-keep-a-projects-knowledge-in-the-store-from-its-start.md) (a new project's knowledge starts in the store), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)
 
 ## Context
