@@ -87,37 +87,12 @@ function ratio(numerator: number, denominator: number, unavailableReason: string
   return { numerator, denominator, value: numerator / denominator, reason: null };
 }
 
-function reportForContext(context: EventEnvelope, events: EventEnvelope[]): TerminalTurnCoverage {
-  const payload = object(context.payload);
-  const loaded = payload.loadedDocuments;
-  if (
-    !Array.isArray(loaded) ||
-    context.actor.kind !== "provider" ||
-    context.actor.provider === undefined
-  )
-    throw new DiagnosticsError(
-      "terminal_coverage_invalid",
-      "Terminal context evidence is incomplete.",
-    );
-  const documents = loaded.map((value) => {
-    const item = object(value);
-    return {
-      conceptId: string(item.conceptId),
-      path: string(item.path),
-      contentHash: string(item.contentHash),
-      scope: string(item.scope) as "full" | "prefix",
-      deliveredByteCount: number(item.deliveredByteCount),
-      assurance: string(item.assurance) as "unreviewed" | "human_reviewed",
-      freshness: string(item.freshness) as "current" | "stale" | "unknown",
-    };
-  });
-  const turns = events.filter(
-    (event) =>
-      event.type === "terminal.turn.observed" &&
-      object(event.payload).contextEventId === context.eventId,
-  );
-  const turn = turns.at(-1);
-  const turnPayload = turn === undefined ? null : object(turn.payload);
+/** The references one observed turn recorded, checked against their events. */
+function turnReferences(
+  context: EventEnvelope,
+  events: EventEnvelope[],
+  turnPayload: JsonObject | null,
+) {
   const referencedEventIds =
     turnPayload === null
       ? new Set<string>()
@@ -159,29 +134,77 @@ function reportForContext(context: EventEnvelope, events: EventEnvelope[]): Term
       "Terminal reference counts do not match their event coordinates.",
     );
   }
-  const referenced = new Set(
-    references.map((event) => {
-      const reference = object(event.payload);
-      return `${string(reference.path)}\0${string(reference.contentHash)}`;
-    }),
-  );
-  const pathMentionCount = references.filter(
+  const mentions = references.filter(
     (event) => object(event.payload).referenceKind === "path_mention",
   ).length;
   if (
     turnPayload?.pathMentionCount !== undefined &&
-    number(turnPayload.pathMentionCount) !== pathMentionCount
+    number(turnPayload.pathMentionCount) !== mentions
   ) {
     throw new DiagnosticsError(
       "terminal_coverage_invalid",
       "Terminal path-mention counts do not match their event coordinates.",
     );
   }
-  const telemetry = turnPayload === null ? null : string(turnPayload.referenceTelemetry);
+  const unavailable =
+    turnPayload !== null && string(turnPayload.referenceTelemetry) === "unavailable";
+  // Without the turn's last message its record holds 0 for both, which nothing observed.
+  const observed = unavailable ? null : turnPayload;
+  return {
+    references,
+    unavailable,
+    referenceCount: observed === null ? null : number(observed.referenceCount),
+    pathMentionCount:
+      observed?.pathMentionCount === undefined ? null : number(observed.pathMentionCount),
+  };
+}
+
+function reportForContext(context: EventEnvelope, events: EventEnvelope[]): TerminalTurnCoverage {
+  const payload = object(context.payload);
+  const loaded = payload.loadedDocuments;
+  if (
+    !Array.isArray(loaded) ||
+    context.actor.kind !== "provider" ||
+    context.actor.provider === undefined
+  )
+    throw new DiagnosticsError(
+      "terminal_coverage_invalid",
+      "Terminal context evidence is incomplete.",
+    );
+  const documents = loaded.map((value) => {
+    const item = object(value);
+    return {
+      conceptId: string(item.conceptId),
+      path: string(item.path),
+      contentHash: string(item.contentHash),
+      scope: string(item.scope) as "full" | "prefix",
+      deliveredByteCount: number(item.deliveredByteCount),
+      assurance: string(item.assurance) as "unreviewed" | "human_reviewed",
+      freshness: string(item.freshness) as "current" | "stale" | "unknown",
+    };
+  });
+  const turns = events.filter(
+    (event) =>
+      event.type === "terminal.turn.observed" &&
+      object(event.payload).contextEventId === context.eventId,
+  );
+  const turn = turns.at(-1);
+  const turnPayload = turn === undefined ? null : object(turn.payload);
+  const { references, unavailable, referenceCount, pathMentionCount } = turnReferences(
+    context,
+    events,
+    turnPayload,
+  );
+  const referenced = new Set(
+    references.map((event) => {
+      const reference = object(event.payload);
+      return `${string(reference.path)}\0${string(reference.contentHash)}`;
+    }),
+  );
   const referenceReason =
     turn === undefined
       ? "turn_not_observed"
-      : telemetry === "unavailable"
+      : unavailable
         ? "provider_last_message_unavailable"
         : null;
   const referencedCount = documents.filter((document) =>
@@ -201,20 +224,13 @@ function reportForContext(context: EventEnvelope, events: EventEnvelope[]): Term
     contextHash: string(payload.contextHash),
     selectedCount:
       turnPayload?.selectedCount === undefined ? null : number(turnPayload.selectedCount),
-    // Without the turn's last message its record holds 0 for both, which nothing observed.
-    referenceCount:
-      turnPayload === null || telemetry === "unavailable"
-        ? null
-        : number(turnPayload.referenceCount),
-    pathMentionCount:
-      turnPayload?.pathMentionCount === undefined || telemetry === "unavailable"
-        ? null
-        : number(turnPayload.pathMentionCount),
+    referenceCount,
+    pathMentionCount,
     capabilities: {
       hookContextPreparation: "observed",
       providerContextAcceptance: "unsupported",
       explicitOutputReference:
-        turn === undefined || telemetry === "unavailable"
+        turn === undefined || unavailable
           ? "unavailable"
           : references.length === 0
             ? "supported_no_observation"
