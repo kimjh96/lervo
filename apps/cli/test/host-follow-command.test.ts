@@ -76,6 +76,7 @@ function overrides(
     now: harness.upgrade.now,
     inspectInstallConsumers: harness.upgrade.inspectInstallConsumers,
     readProcessTable: harness.upgrade.readProcessTable,
+    keepLedgerFolds: harness.upgrade.keepLedgerFolds,
     follow: {
       listRepositories: harness.dependencies.listRepositories,
       runRepositoryUpgrade: harness.dependencies.runRepositoryUpgrade,
@@ -93,6 +94,7 @@ const cycleResult = (fields: Partial<HostFollowCycleResult>): HostFollowCycleRes
   pass: null,
   handover: false,
   precededBy: null,
+  ledgerFolds: null,
   consecutiveSourceFailures: 0,
   backoff: 0,
   ...fields,
