@@ -1,7 +1,14 @@
-import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { FileSystemCas } from "@lervo/cas";
@@ -16,6 +23,7 @@ import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { acknowledgeKnowledge } from "../src/knowledge-acknowledgement.js";
+import { readKnowledgeStoreFoldNote } from "../src/knowledge-store-fold-file.js";
 
 const roots: string[] = [];
 const opened: { close(): unknown }[] = [];
@@ -243,6 +251,21 @@ it("removes another code's fold a day after its last write, and only files that 
   expect(left).not.toContain("fold.json");
   expect(left).toHaveLength(4);
   expect(left).toEqual(expect.arrayContaining([own, recent, "fold-notes.json"]));
+});
+
+it("notes an unused fold it could not remove, and keeps its own fold all the same", async () => {
+  const { ledger, rowsOf } = await readByBundles(["cli.js"]);
+  // A directory under a fold's name: the file system refuses to remove it as a file.
+  const refusing = resolve(ledger, "fold.json");
+  mkdirSync(refusing, { recursive: true });
+  const unused = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  utimesSync(refusing, unused, unused);
+  expect(await rowsOf("cli.js")).toBeGreaterThanOrEqual(300);
+  expect(readKnowledgeStoreFoldNote(dirname(ledger))).toMatchObject({
+    reason: "unwritable",
+    code: "ERR_FS_EISDIR",
+  });
+  expect(await rowsOf("cli.js")).toBeLessThan(300);
 });
 
 // A process replaces the kept fold once it has folded `FOLD_FILE_EVENTS` (256) past it, not on each
