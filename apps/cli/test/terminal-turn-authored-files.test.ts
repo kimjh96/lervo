@@ -9,7 +9,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { WorkDeadlineExceededError } from "../../../packages/repository-knowledge/src/work-deadline.js";
 
-import { createdCommits, turnAuthoredFiles } from "../src/terminal-turn-authored-files.js";
+import {
+  createdCommits,
+  turnAuthoredFiles,
+  type TurnEnd,
+} from "../src/terminal-turn-authored-files.js";
 
 const run = promisify(execFile);
 const roots: string[] = [];
@@ -37,9 +41,8 @@ async function files(root: string): Promise<Record<string, string>> {
   const hashes: Record<string, string> = {};
   for (const name of await readdir(root)) {
     if (name === ".git") continue;
-    hashes[name] = createHash("sha256")
-      .update(await readFile(join(root, name)))
-      .digest("hex");
+    const bytes = await readFile(join(root, name));
+    hashes[name] = `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
   }
   return hashes;
 }
@@ -70,7 +73,11 @@ async function createdInTurn(input: Awaited<ReturnType<typeof repository>>) {
   return created && new Set(created.map((commit) => commit.hash));
 }
 
-async function authored(input: Awaited<ReturnType<typeof repository>>, head: string | null) {
+async function authored(
+  input: Awaited<ReturnType<typeof repository>>,
+  head: string | null,
+  end?: TurnEnd,
+) {
   const afterFiles = await files(input.root);
   const bound = await turnAuthoredFiles({
     root: input.root,
@@ -78,6 +85,7 @@ async function authored(input: Awaited<ReturnType<typeof repository>>, head: str
     turnStartedAt: input.turnStartedAt,
     beforeFiles: input.beforeFiles,
     afterFiles,
+    ...(end === undefined ? {} : { end }),
   });
   return Object.keys(afterFiles)
     .concat(Object.keys(input.beforeFiles))
@@ -169,6 +177,41 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
     },
   );
 
+  // The reflog keeps whole seconds, so a step that has to come later waits for the next one.
+  const nextSecond = () => new Promise((done) => setTimeout(done, 1100));
+
+  it("keeps a subagent's work landed by a merge commit the turn's branch then follows", async () => {
+    const repo = await onOwnBranch(false);
+    await git(repo.root, ["merge", "-q", "--no-edit", "other"]);
+    const landing = `${repo.root}-landing`;
+    roots.push(landing);
+    await git(repo.root, ["worktree", "add", "-q", landing, "main"]);
+    await git(landing, ["merge", "-q", "--no-ff", "--no-edit", "mine"]);
+    expect(await authored(repo, repo.preparedHead)).toEqual(["a.md", "e.ts"]);
+    // A teammate's work on top of that landing is not the turn's.
+    await writeFile(join(landing, "f.ts"), "export const f = 1;\n");
+    await git(landing, ["add", "f.ts"]);
+    await git(landing, ["commit", "-q", "-m", "a teammate's work"]);
+    await nextSecond();
+    await git(repo.root, ["merge", "-q", "--ff-only", "main"]);
+    expect(await authored(repo, repo.preparedHead)).toEqual(["a.md", "e.ts"]);
+  });
+
+  it.each(["merge", "rebase"])(
+    "keeps a subagent's work whose own branch lands after the turn took it, then follows by %s",
+    async (way) => {
+      const repo = await onOwnBranch(false);
+      await git(repo.root, ["merge", "-q", "--no-edit", "other"]);
+      await nextSecond();
+      await git(repo.root, ["update-ref", "refs/heads/main", "refs/heads/other"]);
+      expect(await authored(repo, repo.preparedHead)).toEqual(["a.md", "e.ts"]);
+      await git(repo.root, [way, "-q", "main"]);
+      expect(await authored(repo, repo.preparedHead)).toEqual(["a.md", "e.ts"]);
+      await land(repo.root);
+      expect(await authored(repo, repo.preparedHead)).toEqual(["a.md", "e.ts"]);
+    },
+  );
+
   it("keeps a subagent's work the turn fast-forwarded to and then landed", async () => {
     const repo = await repository();
     await git(repo.root, ["checkout", "-q", "-b", "mine"]);
@@ -184,8 +227,8 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
     await git(repo.root, ["checkout", "-q", "-b", "mine"]);
     await madeElsewhere(repo, false);
     await git(repo.root, ["update-ref", "refs/heads/main", "refs/heads/other"]);
-    // The reflog keeps whole seconds, and a step in the same second counts as the turn's.
-    await new Promise((done) => setTimeout(done, 1100));
+    // A step in the same second counts as the turn's.
+    await nextSecond();
     await git(repo.root, ["merge", "-q", "--ff-only", "main"]);
     await writeFile(join(repo.root, "a.md"), "# A, revised\n");
     await git(repo.root, ["commit", "-q", "-am", "the turn's change"]);
@@ -210,6 +253,17 @@ describe("the files a terminal declaration binds (pli_9a96e2a5)", () => {
     await git(repo.root, ["update-ref", "refs/heads/main", "refs/heads/other"]);
     await git(repo.root, ["merge", "-q", "main"]);
     expect(await authored(repo, repo.preparedHead)).toEqual(["a.md"]);
+  });
+
+  it("judges a turn read after its end as it ended, whatever lands later", async () => {
+    const repo = await onOwnBranch(false);
+    await git(repo.root, ["checkout", "-q", "--detach", "other"]);
+    const head = await git(repo.root, ["rev-parse", "HEAD"]);
+    const end = { head, mergeHeads: [], at: new Date() };
+    expect(await authored(repo, repo.preparedHead, end)).toEqual(["e.ts"]);
+    await nextSecond();
+    await git(repo.root, ["update-ref", "refs/heads/main", "refs/heads/other"]);
+    expect(await authored(repo, repo.preparedHead, end)).toEqual(["e.ts"]);
   });
 
   it("leaves out landed work a detached checkout merged", async () => {

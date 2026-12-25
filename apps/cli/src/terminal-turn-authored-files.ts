@@ -80,14 +80,11 @@ function createdIn(steps: readonly RefStep[], started: number, ended: number): C
   });
 }
 
-/** The commits the turn brought its checkout to until `ended`. */
-function takenIn(steps: readonly RefStep[], started: number, ended: number): TakenCommit[] {
-  return steps
-    .filter(
-      ({ time, subject }) => time >= started && time <= ended && !VISITING_ENTRY.test(subject),
-    )
-    .map(({ hash, time, subject }) => ({ hash, time, created: createsCommit(subject) }));
-}
+/** The commits the checkout was brought to since the turn began. */
+const takenIn = (steps: readonly RefStep[], started: number): TakenCommit[] =>
+  steps.filter(
+    ({ hash, time, subject }) => hash !== "" && time >= started && !VISITING_ENTRY.test(subject),
+  );
 
 /**
  * The turn's created commits from HEAD's reflog. Null means the reflog cannot be read, and the
@@ -144,21 +141,24 @@ export function commitStarts(
 }
 
 /**
- * The paths the turn's own commits wrote. They stay the turn's after those commits are merged
- * elsewhere and pulled back, when HEAD is a published commit that already holds their bytes. A
- * commit wrote what differs from where HEAD was before it, so an amended older commit gives only
- * the amendment; a merge wrote only what differs from every parent, such as a resolved conflict.
+ * The paths the turn's commits wrote: those it created and those it took from elsewhere. They stay
+ * the turn's after those commits are merged elsewhere and pulled back, when HEAD is a shared commit
+ * that already holds their bytes. A commit wrote what differs from where HEAD was before it, so an
+ * amended older commit gives only the amendment; a merge wrote only what differs from every parent,
+ * such as a resolved conflict.
  */
 async function committedPaths(
   root: string,
   created: readonly CreatedCommit[],
+  taken: readonly string[],
   deadlineAt: number | undefined,
 ): Promise<string[]> {
-  const steps = created
+  const written = created
     .filter((commit) => !REPLAYING_ENTRY.test(commit.subject))
     .map(({ hash, previous, subject }) =>
       previous === null || MERGING_ENTRY.test(subject) ? hash : `${hash} ${previous}`,
     );
+  const steps = [...written, ...taken];
   if (steps.length === 0) return [];
   return nulList(
     await turnGit(
@@ -170,21 +170,29 @@ async function committedPaths(
   );
 }
 
+/** What the checkout builds on, told apart by whose it is. */
+interface TurnHistory {
+  /** The commits that are not the turn's and that its work, or the checkout itself, stands on. */
+  tips: string[];
+  /** The turn's commits that were made elsewhere, such as on a subagent's branch it merged. */
+  taken: string[];
+}
+
 /**
- * The commits that already existed when the turn began and that the checkout now builds on: the
- * prepared head, the checked-out commit when the turn made none, and every older parent of a
- * commit the turn made, such as the branch it switched to or the base it merged. A merge that still
- * waits for its commit, as while its conflicts are resolved, has already written the files of the
- * commits it brings in, but only `MERGE_HEAD` names them, so they are read as its parents would be.
+ * Reads whose work the checkout builds on. The tips are the prepared head, the checked-out commit
+ * when it is not the turn's, and every parent of a commit of the turn that is not, such as the
+ * branch it switched to or the base it merged. A merge that still waits for its commit, as while its
+ * conflicts are resolved, has already written the files of the commits it brings in, but only
+ * `MERGE_HEAD` names them, so they are read as its parents would be.
  */
-async function preTurnTips(
+async function turnHistory(
   root: string,
   preparedHead: string,
   started: number,
   steps: readonly RefStep[],
   deadlineAt: number | undefined,
   end: TurnEnd | undefined,
-): Promise<string[]> {
+): Promise<TurnHistory> {
   const ended = endSecond(end);
   const created = new Set(createdIn(steps, started, ended).map(({ hash }) => hash));
   const head = end?.head ?? (await turnGit(root, ["rev-parse", "HEAD"], deadlineAt)).trim();
@@ -213,23 +221,22 @@ async function preTurnTips(
         root,
         heads,
         preparedHead,
-        taken: takenIn(steps, started, ended),
+        taken: takenIn(steps, started),
         started,
         ended,
         deadlineAt,
       })
     : new Set<string>();
-  const madeHere = new Set(
-    commits
-      .filter(({ hash, own, late }) => own || (late && unshared.has(hash)))
-      .map(({ hash }) => hash),
-  );
+  const taken = commits
+    .filter(({ hash, late }) => late && unshared.has(hash))
+    .map(({ hash }) => hash);
+  const madeHere = new Set([...commits.filter(({ own }) => own).map(({ hash }) => hash), ...taken]);
   const tips = new Set([preparedHead]);
   for (const tip of heads) if (!madeHere.has(tip)) tips.add(tip);
   for (const commit of commits)
     if (madeHere.has(commit.hash))
       for (const parent of commit.parents) if (!madeHere.has(parent)) tips.add(parent);
-  return [...tips].slice(0, MAXIMUM_TIPS);
+  return { tips: [...tips].slice(0, MAXIMUM_TIPS), taken };
 }
 
 /** The live checkout's paths whose bytes differ from `tip`, with every untracked path. */
@@ -298,8 +305,15 @@ export async function turnAuthoredFiles(input: {
     const started = Math.floor(input.turnStartedAt.getTime() / 1000);
     const steps = (await headSteps(input.root, input.deadlineAt)) ?? [];
     const created = createdIn(steps, started, endSecond(end));
-    const committed = new Set(await committedPaths(input.root, created, input.deadlineAt));
-    const tips = await preTurnTips(input.root, preparedHead, started, steps, input.deadlineAt, end);
+    const { tips, taken } = await turnHistory(
+      input.root,
+      preparedHead,
+      started,
+      steps,
+      input.deadlineAt,
+      end,
+    );
+    const committed = new Set(await committedPaths(input.root, created, taken, input.deadlineAt));
     for (const tip of tips) {
       const differs =
         end === undefined

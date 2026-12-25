@@ -15,9 +15,11 @@ A team can land its work on a local `main` without pushing. No remote holds that
 
 A commit dated after the turn began is the turn's when the checkout's reflog created it, or when nothing shared holds it. Shared means that a remote holds it, or that the local base branch held it before this checkout took it.
 
-The base branch's own reflog tells that order. Each step of the base during the turn brought in the commits it reaches that earlier steps did not. Of those, the commits under one the turn had already taken are the turn landing its own work, a subagent's branch it merged included. The rest came from someone else and are shared.
+The base branch's own reflog tells that order. Each step of the base during the turn brought in the commits it reaches that earlier steps did not. Of those, every commit the turn had already reached through one it had taken is the turn's own work landing, a subagent's branch it merged included. It does not matter who lands that work, or whether it lands with the turn's own branch, through a merge commit, or by itself. The rest came from someone else and are shared.
 
-A turn takes a commit by creating it or by moving its branch to it, as a fast-forward does. A commit it created proves the order by being on the base at all. A commit it only moved to is told by the time of both steps. A `git checkout` and the start of a rebase only visit a commit.
+A turn takes a commit by creating it or by moving its branch to it, as a fast-forward does. The time of both steps tells the order. A `git checkout` and the start of a rebase only visit a commit.
+
+The files of the turn's commits stay its own, those of a subagent's commits it took included. A landing can add a merge commit that is not the turn's and whose files already hold that work, so matching the files of such a commit does not take them from the turn.
 
 On the base branch itself, every commit made or merged is on that branch at once. There only a remote tells shared work from the turn's own. The same holds when Git keeps no reflog of the base, because when the base got a commit is then unknown.
 
@@ -25,13 +27,14 @@ The base branch is the one Lervo already finds for a checkout (`baseBranchElsewh
 
 ## Consequences
 
-- Work a teammate landed on the local base branch before a turn took it is not the turn's. Work the turn took first stays the turn's after it lands its own branch.
+- Work a teammate landed on the local base branch before a turn took it is not the turn's. Work the turn took first stays the turn's after it lands, by whichever branch.
+- A teammate's unlanded branch that the turn merged looks the same as a subagent's, so it counts as the turn's, before and after it lands. Binding too much asks the turn to declare a file it did not write. Binding too little would leave its own work unchecked.
 - Work a subagent landed on the base itself, before the turn took it, is not the turn's.
 - The same holds for a subagent's work that reaches the base first as a new commit, such as a squash.
 - A remote still tells no order: a subagent's work the turn merged and then pushed is not the turn's. That has been so since pli_a833ba95.
-- The reflog keeps whole seconds. When a teammate lands work and the turn fast-forwards to it within the same second, the work counts as the turn's.
+- The reflog keeps whole seconds. When a teammate lands work and the turn fast-forwards to it within the same second, the work counts as the turn's. When the turn merges a subagent's branch and that branch itself lands within the same second, the work does not.
 - A turn judged later is read with the branch the checkout is on then, and with the steps the base took until the turn ended.
-- Replaying the turn above gave 24 changed paths of 24 in its commit. The earlier rule gave 313 in the same replay. In 11 runs on a busy Mac the median was 261 ms, against 180 ms for asking only what the base holds now.
+- Replaying the turn above gave 24 changed paths of 24 in its commit. The earlier rule gave 313 in the same replay. In 5 runs at a system load of about 8.6 the median was 193 ms, and the longest 353 ms.
 - Whether the installed named share leaves such paths out is not measured yet. It is counted from turns recorded after a release carries this rule.
 
 ## Rejected alternatives
@@ -45,7 +48,10 @@ The base branch is the one Lervo already finds for a checkout (`baseBranchElsewh
 `apps/cli/test/terminal-turn-authored-files.test.ts` covers, for a turn on another branch or a detached `HEAD`:
 
 - work a teammate landed that the turn rebased onto, merged, or fast-forwarded to, before and after it lands its own branch;
-- a subagent's work taken by a merge, a rebase, or a fast-forward and then landed;
+- a subagent's work taken by a merge, a rebase, or a fast-forward and then landed with the turn's branch;
+- the same work landed through a merge commit the turn's branch then follows, with a teammate's commit on top that stays out;
+- the same work landed by its own branch, which the turn then merges or rebases onto;
+- a turn read after its end, once work it held has landed;
 - work the turn only checked out before a teammate landed it;
 - a conflict the turn resolved in a landed file;
 - a base branch with no local copy, and one with no reflog.
