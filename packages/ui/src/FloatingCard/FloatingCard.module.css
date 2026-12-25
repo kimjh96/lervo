@@ -1,5 +1,5 @@
 /* A floating card over the conversation, as the reply card is (ADE craft rules, 1; composer mockup
-   v5). Its material is the shared card glass (`card-glass`). */
+   v5). Its material is the shared glass (`glass`). */
 .card {
   box-sizing: border-box;
   color: var(--color-text-primary);

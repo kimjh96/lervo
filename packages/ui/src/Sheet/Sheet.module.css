@@ -1,16 +1,10 @@
 /* A small glass window in the middle of Lervo, over the window blurred behind it, as the image
    viewer blurs it, with labeled fields and its actions. The project, hire, and role sheets use it.
-   It opens and closes by the one overlay motion (`Overlay`, ADE motion, "Overlays"). */
-/* The window is glass: the floating tint over the blurred window, with no drawn edge, and the
-   window's shadow, which gives it its shape (ADE craft rules, 1). */
+   It opens and closes by the one overlay motion (`Overlay`, ADE motion, "Overlays"), on a window's
+   glass (`glass`; ADE craft rules, 1). */
 .sheet {
-  position: relative;
   width: var(--layout-panel-width);
   max-width: 100%;
-  border-radius: var(--radius-xl);
-  background: var(--color-surface-floating);
-  box-shadow: var(--shadow-window);
-  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
 }
 
 /* A sheet without a field takes the focus itself as it opens; the window is not a control, so it

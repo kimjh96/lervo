@@ -102,9 +102,6 @@ function Line(props: {
   const named = props.agents.filter((agent) => agent.name !== null);
   // A long list joins the focus order, so the keys scroll it.
   const scrolls = useScrollFocus<HTMLDivElement>();
-  useEffect(() => {
-    scrolls(open ? list.surface.current : null);
-  }, [open, list.surface, scrolls]);
   // The list hangs from the whole line and rises from it.
   const toggle = () => {
     if (line.current !== null) list.hang(line.current, line.current);
@@ -155,8 +152,10 @@ function Line(props: {
         id={listId}
         className={styles.opened}
       >
-        <Presence>{named.length === 0 ? null : <AgentList agents={props.agents} />}</Presence>
-        <Presence>{background === null ? null : <BackgroundList line={background} />}</Presence>
+        <div ref={scrolls} className={styles.lists}>
+          <Presence>{named.length === 0 ? null : <AgentList agents={props.agents} />}</Presence>
+          <Presence>{background === null ? null : <BackgroundList line={background} />}</Presence>
+        </div>
       </Popover>
     </div>
   );

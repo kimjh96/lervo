@@ -10,7 +10,7 @@ import {
 } from "react";
 import { motion } from "@lervo/design-tokens";
 
-import { cardGlassStyles } from "../card-glass";
+import { glassStyles } from "../glass";
 import { focusFromKeyboard, watchFocusModality } from "../focus";
 import { PaperClipIcon } from "../icons";
 import styles from "./InputCard.module.css";
@@ -52,7 +52,7 @@ export function InputCard(props: {
   return (
     <form
       ref={card}
-      className={floating ? `${cardGlassStyles.card} ${styles.card}` : styles.card}
+      className={floating ? `${glassStyles.card} ${styles.card}` : styles.card}
       data-surface={props.surface}
       // Glass, which a view never fades as a whole (ADE motion, "Changing views").
       data-glass={floating ? "card" : undefined}

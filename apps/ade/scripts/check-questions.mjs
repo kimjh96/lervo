@@ -18,7 +18,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { assertCardGlass } from "./card-glass-on-page.mjs";
+import { assertGlass } from "./glass-on-page.mjs";
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { replyCardChecks } from "./reply-card-checks.mjs";
 
@@ -120,7 +120,7 @@ const checks = Object.fromEntries(
             before.lines.some((line) => line.includes("1 question · Answer below")),
           `${theme}: the conversation keeps no line where each agent asked: ${before.lines}`,
         );
-        await assertCardGlass(page, `a question card, ${theme}`, 2);
+        await assertGlass(page, `a question card, ${theme}`, ["card", "card"]);
         await answerYuna(page, theme);
         await shoot(page, `B-${theme}`);
         // The row's buttons share one least width (ADE craft rules, 5; Orin, pli_5164fc3d).
