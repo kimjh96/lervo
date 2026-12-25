@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -134,3 +134,26 @@ it("deletes a released folder that an earlier run could not delete", async () =>
   await refresh({ [INVENTORY]: "new" });
   expect(await readdir(backups())).toEqual([]);
 });
+
+it.skipIf(process.getuid?.() === 0)(
+  "says that a released backup is still on disk until a later run deletes it",
+  async () => {
+    const left = resolve(backups(), "lbk_0123456789abcdef01234567.released");
+    await mkdir(left, { recursive: true });
+    await writeFile(resolve(left, "file-0"), "old");
+    await chmod(left, 0o500);
+    const held = await refresh({ [INVENTORY]: "new" }).finally(() => chmod(left, 0o700));
+    expect(held.effect).toMatchObject({
+      status: "rebuildable",
+      undeletedBackups: [{ backupId: "lbk_0123456789abcdef01234567", code: "EACCES" }],
+    });
+    expect(generatedEffectLine(held)).toBe(
+      [
+        "Rebuilt 1 generated files that Git ignores. There is nothing to commit.",
+        "Lervo could not delete 1 backup(s) it no longer needs (EACCES). They still take disk space, and the next effect tries again.",
+      ].join("\n"),
+    );
+    expect((await refresh({ [INVENTORY]: "newer" })).effect).not.toHaveProperty("undeletedBackups");
+    expect(await readdir(backups())).toEqual([]);
+  },
+);

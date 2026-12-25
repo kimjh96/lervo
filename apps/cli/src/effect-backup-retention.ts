@@ -1,6 +1,7 @@
 import { readdir, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { errorCode } from "./command-error-output.js";
 import { backupsRoot, isBackupId, readManifest } from "./effect-backup-manifest.js";
 
 /**
@@ -20,29 +21,54 @@ export function effectBackupKeptUntil(createdAt: Date): string {
 /** A released backup's folder on its way out; no backup ID ends like this. */
 const RELEASED_SUFFIX = ".released";
 
+/** The folder of a released backup that is still on disk, because deleting it failed. */
+export interface UndeletedBackup {
+  /** Null when the backups could not be listed. */
+  backupId: string | null;
+  code: string;
+}
+
 /**
- * Deletes a backup nobody was given an undo for (ADR-0933). The rename comes first, so the backup
- * is either whole or gone: false means it could not be released and still works. A folder whose
- * deletion fails after the rename is deleted by a later prune.
+ * Releases a backup nobody was given an undo for (ADR-0933). The rename keeps it either whole or
+ * gone: false means it could not be released and still works. `deleteReleasedBackups` then frees
+ * its space.
  */
 export async function releaseEffectBackup(
   repositoryRoot: string,
   backupId: string,
 ): Promise<boolean> {
   const directory = resolve(backupsRoot(repositoryRoot), backupId);
-  const released = `${directory}${RELEASED_SUFFIX}`;
   try {
-    await rename(directory, released);
+    await rename(directory, `${directory}${RELEASED_SUFFIX}`);
+    return true;
   } catch {
     return false;
   }
-  await removeReleased(released);
-  return true;
 }
 
-/** Best effort: the backup is already gone, and the next prune tries the folder again. */
-async function removeReleased(path: string): Promise<void> {
-  await rm(path, { recursive: true, force: true }).catch(() => undefined);
+/**
+ * Deletes the folder of every released backup, those an earlier effect left behind included. It
+ * returns each one that is still on disk, for the caller to report; the next effect tries again.
+ */
+export async function deleteReleasedBackups(repositoryRoot: string): Promise<UndeletedBackup[]> {
+  const root = backupsRoot(repositoryRoot);
+  let names: string[];
+  try {
+    names = await readdir(root);
+  } catch (error) {
+    return [{ backupId: null, code: errorCode(error) }];
+  }
+  const undeleted: UndeletedBackup[] = [];
+  for (const name of names) {
+    const backupId = name.slice(0, -RELEASED_SUFFIX.length);
+    if (!name.endsWith(RELEASED_SUFFIX) || !isBackupId(backupId)) continue;
+    try {
+      await rm(resolve(root, name), { recursive: true, force: true });
+    } catch (error) {
+      undeleted.push({ backupId, code: errorCode(error) });
+    }
+  }
+  return undeleted;
 }
 
 /**
@@ -59,8 +85,6 @@ export async function pruneBackups(repositoryRoot: string, now: Date): Promise<v
     announced: boolean;
   }> = [];
   for (const id of await readdir(root).catch(() => [] as string[])) {
-    if (id.endsWith(RELEASED_SUFFIX) && isBackupId(id.slice(0, -RELEASED_SUFFIX.length)))
-      await removeReleased(resolve(root, id));
     if (!isBackupId(id)) continue;
     try {
       const manifest = await readManifest(repositoryRoot, id);
