@@ -61,7 +61,11 @@ describe("readersScroll", () => {
       hear: () => reader.heard(element as HTMLElement),
       /** A wheel that turns up by 3 px, and sideways by `deltaX`. */
       turnUp: (scrollsList: () => boolean = () => true, deltaX = 0) => {
-        reader.turnedUp(element as HTMLElement, { deltaX, deltaY: -3 }, scrollsList);
+        reader.wheeled(element as HTMLElement, { deltaX, deltaY: -3 }, scrollsList);
+      },
+      /** A wheel that turns down by 3 px. */
+      turnDown: (scrollsList: () => boolean = () => true) => {
+        reader.wheeled(element as HTMLElement, { deltaX: 0, deltaY: 3 }, scrollsList);
       },
       wentUp: () => reader.wentUp(element as HTMLElement),
       place: () => reader.placeOf(element as HTMLElement),
@@ -205,6 +209,32 @@ describe("readersScroll", () => {
     expect(wentUp()).toBe(false);
   });
 
+  it("takes back a wheel up that no scroll showed once the wheel turns down", () => {
+    const { turnUp, turnDown, wentUp } = atEnd();
+    turnUp();
+    turnDown(() => false);
+    expect(wentUp()).toBe(true);
+    turnDown();
+    expect(wentUp()).toBe(false);
+  });
+
+  it("keeps a scroll up that a scroll showed when the wheel turns down", () => {
+    const { element, turnUp, turnDown, wentUp } = atEnd();
+    turnUp();
+    element.scrollTop -= 9;
+    turnDown();
+    expect(wentUp()).toBe(true);
+  });
+
+  it("reads a wheel up from the place alone once a scroll has shown it", () => {
+    const { element, turnUp, hear, wentUp } = atEnd();
+    turnUp();
+    element.scrollTop -= 3;
+    hear();
+    element.scrollTop += 3;
+    expect(wentUp()).toBe(false);
+  });
+
   it("counts a wheel that goes more sideways than up only once a scroll shows it", () => {
     const { element, turnUp, wentUp } = atEnd();
     turnUp(() => true, 12);
@@ -269,6 +299,9 @@ describe("readersScroll", () => {
     correct(-14);
     element.scrollTop -= 1;
     hear();
+    expect(kept()).toBe(END - 15);
+    // The list becomes so much shorter that where the reader stands is its end.
+    element.scrollHeight -= 15;
     expect(kept()).toBe(END - 15);
   });
 

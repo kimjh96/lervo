@@ -1,6 +1,7 @@
 // A full window of the main area harness that keeps taking items: it stays at its live end
-// with nobody scrolling, and a reader who wheels up slowly leaves it.
-/* global requestAnimationFrame -- handed to the page */
+// with nobody scrolling, and a reader who wheels up slowly leaves it. A reader whose wheel
+// goes back down before any scroll showed it is still followed.
+/* global document, requestAnimationFrame, WheelEvent -- handed to the page */
 import assert from "node:assert/strict";
 
 import { FOLLOWED_MS } from "./live-end-arrivals.mjs";
@@ -19,6 +20,10 @@ const QUIET_ARRIVALS = 160;
 const SLOW_WHEELS = 5;
 const SLOW_WHEEL_PX = 1;
 const FIRST_ARRIVAL = 70_000;
+/** Far from full: a window that keeps every row, so only the reader moves the view off its end. */
+const ROOMY = 100;
+/** Up a little and back down. The browser dropped both, so neither moves the view. */
+const DROPPED_WHEELS = [-1, 1];
 
 /** Brings an item in every `ARRIVES_MS`, each frame held, for `count` items or until told to stop. */
 const startArrivals = (page, count) =>
@@ -51,11 +56,27 @@ const endOf = (page) =>
     above: log.scrollHeight - log.clientHeight - log.scrollTop,
   }));
 
-const openNearlyFull = async (page, theme) => {
-  await page.evaluate(
-    ([items, shown]) => globalThis.__mainArea.show(items, shown),
-    [NEARLY_FULL, theme],
+/** Brings an item in and, in the first frame its row has opened a little, tells of `wheels`. */
+const wheelAsRowOpens = (page, kind, seed, wheels) =>
+  page.evaluate(
+    ([shown, at, turns]) =>
+      new Promise((resolve) => {
+        const log = document.querySelector('[role="log"]');
+        const before = log.scrollHeight;
+        globalThis.__mainArea.arrive(shown, at);
+        const opening = () => {
+          if (log.scrollHeight <= before) return requestAnimationFrame(opening);
+          for (const deltaY of turns)
+            log.dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true }));
+          resolve();
+        };
+        requestAnimationFrame(opening);
+      }),
+    [kind, seed, wheels],
   );
+
+const openWith = async (page, items, theme) => {
+  await page.evaluate(([count, shown]) => globalThis.__mainArea.show(count, shown), [items, theme]);
   await page.waitForTimeout(FOLLOWED_MS);
 };
 
@@ -64,7 +85,7 @@ export const fullWindowChecks = (theme) => [
   [
     `a full window stays at its live end with nobody scrolling as items keep arriving, in ${theme}`,
     async (page) => {
-      await openNearlyFull(page, theme);
+      await openWith(page, NEARLY_FULL, theme);
       await startArrivals(page, QUIET_ARRIVALS);
       await page.waitForFunction(() => !globalThis.__arrivals.going);
       await page.waitForTimeout(FOLLOWED_MS);
@@ -76,7 +97,7 @@ export const fullWindowChecks = (theme) => [
   [
     `a reader who wheels up ${SLOW_WHEEL_PX} px at a time leaves a full window that keeps taking items, in ${theme}`,
     async (page) => {
-      await openNearlyFull(page, theme);
+      await openWith(page, NEARLY_FULL, theme);
       await page.locator('[role="log"]').hover();
       await startArrivals(page, Infinity);
       for (let sent = 0; sent < SLOW_WHEELS; sent += 1) {
@@ -92,6 +113,19 @@ export const fullWindowChecks = (theme) => [
       const { above } = await endOf(page);
       assert.ok(!follows, `${theme}: the view still followed after ${SLOW_WHEELS} wheels up`);
       assert.ok(above >= 1, `${theme}: the view was taken back to the end`);
+    },
+  ],
+  [
+    `a reader who wheels up a little and back down as a row opens is still followed, in ${theme}`,
+    async (page) => {
+      await openWith(page, ROOMY, theme);
+      for (const [at, kind] of KINDS.entries()) {
+        await wheelAsRowOpens(page, kind, FIRST_ARRIVAL + at, DROPPED_WHEELS);
+        await page.waitForTimeout(FOLLOWED_MS);
+        const { follows, above } = await endOf(page);
+        assert.ok(follows, `${theme}: a ${kind} left the reader behind, ${above} px above the end`);
+        assert.ok(above < 1, `${theme}: the view rests ${above} px above the end after a ${kind}`);
+      }
     },
   ],
 ];

@@ -112,9 +112,8 @@ export function useEndInView(input: {
       if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
       onAtEnd(rests(element));
     };
-    const turned = (event: WheelEvent) => {
-      if (event.deltaY >= 0) return;
-      reader.turnedUp(element, event, () => taker.isLists(event, element));
+    const wheeled = (event: WheelEvent) => {
+      reader.wheeled(element, event, () => taker.isLists(event, element));
       if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
     };
     // A block's scroll does not bubble, so it is heard on its way down.
@@ -122,11 +121,11 @@ export function useEndInView(input: {
       if (target instanceof Element && target !== element) taker.scrolled(target);
     };
     onAtEnd(rests(element));
-    element.addEventListener("wheel", turned, { passive: true });
+    element.addEventListener("wheel", wheeled, { passive: true });
     element.addEventListener("scroll", scrolled, { passive: true });
     element.addEventListener("scroll", blockScrolled, { capture: true, passive: true });
     return () => {
-      element.removeEventListener("wheel", turned);
+      element.removeEventListener("wheel", wheeled);
       element.removeEventListener("scroll", scrolled);
       element.removeEventListener("scroll", blockScrolled, { capture: true });
     };
