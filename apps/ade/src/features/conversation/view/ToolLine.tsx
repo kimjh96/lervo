@@ -4,14 +4,13 @@ import {
   readLervoShellLine,
   type ToolDetail,
 } from "@lervo/session-host-contract";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type KeyboardEvent, type ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
-import { MiddleTruncate, Presence, useScrollFocus } from "@lervo/ui";
+import { DisclosureCaret, MiddleTruncate, Presence, useScrollFocus } from "@lervo/ui";
 
 import { commandSummary } from "./command-summary";
 import { LervoSentence } from "./LervoSentence";
 import { toolMessages } from "./messages";
-import { OpeningLine } from "./OpeningLine";
 import { toolCount } from "./tool-count";
 import styles from "./ToolLine.module.css";
 import { useToolLine } from "./ToolLinesProvider";
@@ -288,7 +287,14 @@ export function ToolLine({ item }: { item: ToolItem }) {
     detail !== undefined && (detail.preview !== undefined || lervo !== undefined || shortened);
   return (
     <div className={styles.tool}>
-      <OpeningLine opens={opens} opened={opened} toggle={toggle}>
+      <SummaryRow opens={opens} opened={opened} toggle={toggle}>
+        {/* A call with nothing to show lines up with the others: the caret's place, then its
+            name. A call that gains details as it finishes fades its caret in. */}
+        <span className={styles.caret}>
+          <Presence as="span" enterOnMount={false}>
+            {opens ? <DisclosureCaret open={opened} turn="end-down" /> : null}
+          </Presence>
+        </span>
         {/* What the line says changes in place as the call runs, repeats, finishes, or gains its
             detail: the old words leave, then the new arrive, and the width moves between them
             (ADE motion, "Changing in place", rules 3 and 4). Loaded history shows at once. */}
@@ -312,7 +318,7 @@ export function ToolLine({ item }: { item: ToolItem }) {
             <Summary tool={tool} detail={detail} short={short} />
           )}
         </Presence>
-      </OpeningLine>
+      </SummaryRow>
       {/* Opened details open their space under the line and fade in; closed ones fade out and close
           it, so the line stays where it was pressed. Details open in loaded history show at once
           (ADE motion, "Disclosure"; pli_2ca6971b). */}
@@ -330,5 +336,37 @@ export function ToolLine({ item }: { item: ToolItem }) {
         ) : null}
       </Presence>
     </div>
+  );
+}
+
+/**
+ * The line's summary row: one element whether or not the line opens, so a running call that
+ * finishes and gains details keeps its row, and only its caret and result fade in (ADE motion,
+ * "Changing in place"). A row that opens is a button to the keyboard and assistive technology.
+ */
+function SummaryRow(props: {
+  opens: boolean;
+  opened: boolean;
+  toggle: () => void;
+  children: ReactNode;
+}) {
+  const keys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    event.preventDefault();
+    props.toggle();
+  };
+  return props.opens ? (
+    <div
+      className={styles.summary}
+      role="button"
+      tabIndex={0}
+      aria-expanded={props.opened}
+      onClick={props.toggle}
+      onKeyDown={keys}
+    >
+      {props.children}
+    </div>
+  ) : (
+    <div className={styles.summary}>{props.children}</div>
   );
 }

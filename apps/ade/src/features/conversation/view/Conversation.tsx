@@ -260,7 +260,6 @@ export function Conversation(props: {
             >
               <ListPaces value={paces}>
                 <HeldWordsProvider value={held}>
-                  {" "}
                   {rows.map((row) => {
                     const item = shown[row.index];
                     if (item === undefined) return null;
@@ -281,7 +280,7 @@ export function Conversation(props: {
                       />
                     );
                   })}
-                </HeldWordsProvider>{" "}
+                </HeldWordsProvider>
               </ListPaces>
             </div>
             {/* The list is as long as this mark is far down. A box that tall, given a new height at

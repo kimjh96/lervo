@@ -1,8 +1,22 @@
-/* The words after a held answer (ADR-0981): a closed line's empty words add no gap under it, since
-   the opened words keep their room inside their own fade. */
-.held {
+/* The line that counts the words after a held answer (ADR-0981), in the type and color of a tool
+   line. The opened words keep their room inside their own fade, so a closed line adds no gap. */
+.line {
   display: grid;
   min-width: 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--type-meta-size);
+  line-height: var(--type-meta-line-height);
+}
+
+.caret {
+  display: inline-flex;
+  flex: none;
+  align-self: center;
+  /* As wide as a speaker's mark, with the caret at its middle, as a tool line's is, so the line's
+     words start where a tool's name does. */
+  align-items: center;
+  justify-content: center;
+  width: var(--size-mark-sm);
 }
 
 /* The first message stands under its line. */

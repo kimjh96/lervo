@@ -141,6 +141,6 @@ describe("the line of the words after a held answer", () => {
     expect(draw(words, "w1", ["w1"])).toContain("w1");
     const next = draw(words, "w2", ["w1"]);
     expect(next).toContain("w2");
-    expect(next).not.toContain('role="button"');
+    expect(next).not.toContain("<button");
   });
 });

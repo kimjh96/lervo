@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
-import { Presence } from "@lervo/ui";
+import { DisclosureCaret, LineButton, Presence } from "@lervo/ui";
 
 import styles from "./HeldMessage.module.css";
-import { OpeningLine } from "./OpeningLine";
 import { useToolLine } from "./ToolLinesProvider";
 
 /**
@@ -21,17 +20,22 @@ export function HeldMessage(props: {
   const { first, line, count } = props;
   const [opened, toggle] = useToolLine(line);
   return (
-    <div className={styles.held}>
+    <div>
       {/* motion: Fixed parts */}
       {first ? (
-        <OpeningLine opens opened={opened} toggle={toggle}>
-          {/* The count changes in place as another message joins the line. */}
-          <Presence as="span" enterOnMount={false} contentKey={String(count)}>
-            <span>
-              <FormattedMessage id="conversation.afterAnswer" values={{ count }} />
+        <div className={styles.line}>
+          <LineButton room="hover" width="content" expanded={opened} onClick={toggle}>
+            <span className={styles.caret}>
+              <DisclosureCaret open={opened} turn="end-down" />
             </span>
-          </Presence>
-        </OpeningLine>
+            {/* The count changes in place as another message joins the line. */}
+            <Presence as="span" enterOnMount={false} contentKey={String(count)}>
+              <span>
+                <FormattedMessage id="conversation.afterAnswer" values={{ count }} />
+              </span>
+            </Presence>
+          </LineButton>
+        </div>
       ) : null}
       <Presence dwell={false} enterOnMount={false}>
         {opened ? <div className={first ? styles.first : styles.next}>{props.children}</div> : null}
