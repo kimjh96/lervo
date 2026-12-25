@@ -3,6 +3,7 @@
 // (ADR-0542): its agent, its checkout, and the provider's own last message. Reading the transcript
 // for the last commands runs in the full CLI, started detached. A checkpoint is never a reason to
 // hold a turn or a compaction: it runs within a short deadline, and a miss keeps the previous one.
+import { HOOK_NO_ANSWER } from "@lervo/adapter-contract";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
 import { launchDetachedKnowledgeWorker } from "./detached-knowledge-worker.js";
@@ -74,14 +75,18 @@ export async function takeSessionCheckpoint(
   }).catch(() => false);
 }
 
-/** `PreCompact` answers nothing; it only writes where the session stands. */
+/**
+ * `PreCompact` answers nothing; it only writes where the session stands. A subagent's compaction
+ * says nothing about that, so it writes nothing (ADR-0941).
+ */
 export async function answerPreCompact(
   io: CliIo,
   provider: TerminalIntegrationProvider,
   input: ParsedPreCompactInput,
   startedAt: number,
 ): Promise<number> {
-  await takeSessionCheckpoint(io, provider, input, "pre_compact", startedAt);
-  io.stdout("{}\n");
+  if (input.subagentId === undefined)
+    await takeSessionCheckpoint(io, provider, input, "pre_compact", startedAt);
+  io.stdout(HOOK_NO_ANSWER);
   return 0;
 }

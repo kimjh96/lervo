@@ -1,6 +1,8 @@
 // The independent check that a rule an agent submitted says what the owner said (ADR-0561).
 import {
   replacedRuleTexts,
+  type CitedSectionText,
+  type DurableInstructionCrossCheckVerdict,
   type GroundedDurableInstruction,
   type ReplacedRuleText,
 } from "@lervo/repository-knowledge";
@@ -30,28 +32,37 @@ export async function checkFidelity(input: {
   replaces: readonly ReplacedRuleText[];
   /** Rules the owner stated after these words; the rule must not contradict them. */
   laterRules: readonly ReplacedRuleText[];
+  /** ADR-0809: sections the owner's words adopt; the rule must state what both say together. */
+  citedSections?: readonly CitedSectionText[];
   services: Pick<CliServices, "crossCheckDurableInstruction">;
 }): Promise<
-  | { fidelity: "cross_checked" }
+  | { fidelity: "cross_checked"; verdict: DurableInstructionCrossCheckVerdict }
   | { reasonId: string; checkReasonIds?: string[]; statesNoRule?: boolean }
 > {
   const { owner } = input;
+  const { corrects } = owner;
   const ask = (ownerText: string, ownerTextOmitted: boolean) =>
     input.services.crossCheckDurableInstruction({
       provider: input.provider,
       ownerText,
-      ownerTextOmitted,
+      // The words kept beside a corrected rule may be less than the owner's whole message.
+      ownerTextOmitted: ownerTextOmitted || corrects !== undefined,
       precedingAgentTurn: owner.precedingAgentTurn,
+      earlierTurns: owner.earlierTurns,
       ...(owner.quotes.length === 0 ? {} : { ownerQuotes: owner.quotes }),
       instruction: input.instruction,
       replaces: input.replaces,
       laterRules: input.laterRules,
+      ...(input.citedSections === undefined || input.citedSections.length === 0
+        ? {}
+        : { citedSections: input.citedSections }),
+      ...(corrects === undefined ? {} : { corrects: { path: corrects.path, text: corrects.text } }),
     });
   try {
     let verdict = await ask(owner.excerpt ?? owner.text, owner.excerpt !== null);
     if (verdict.verdict === "unclear" && owner.excerpt !== null)
       verdict = await ask(owner.text, false);
-    if (verdict.verdict === "agree") return { fidelity: "cross_checked" };
+    if (verdict.verdict === "agree") return { fidelity: "cross_checked", verdict };
     // The check's own reasons are kept with the refusal (pli_63203b82), marked as the check's, so
     // whoever submitted the rule sees what to correct, such as an obligation given to another
     // actor.

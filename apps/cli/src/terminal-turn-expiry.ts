@@ -10,6 +10,7 @@ import {
   OPEN_TERMINAL_TURN_EXPIRY_MS,
   removeOpenTerminalTurn,
 } from "./terminal-open-turns.js";
+import { markedTurnKnowledgeLink } from "./terminal-turn-knowledge-link.js";
 import { appendUnobservedTerminalTurnEnd } from "./terminal-unobserved-turn-end.js";
 
 /**
@@ -34,6 +35,7 @@ export async function expireAbandonedTerminalTurns(
             providerSessionDigest: marker.providerSessionDigest,
             contextEventId: marker.contextEventId,
             end: { ending: "expired", reason: "no_end_snapshot" },
+            knowledgeLink: markedTurnKnowledgeLink(marker),
             // The deadline, not the sweep's time, so every sweep records the same turn alike.
             occurredAt: new Date(
               Date.parse(marker.openedAt) + OPEN_TERMINAL_TURN_EXPIRY_MS,

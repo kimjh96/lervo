@@ -13,7 +13,15 @@ import {
 
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
 import { judgeWholeTurn, turnJudgmentAtStop } from "../src/turn-judgment-stop.js";
-import { assistant, now, record, removeRoots, RULE, setUp } from "./turn-judgment-fixture.js";
+import {
+  assistant,
+  now,
+  record,
+  removeRoots,
+  RULE,
+  sendBackUnwritten,
+  setUp,
+} from "./turn-judgment-fixture.js";
 
 afterEach(removeRoots);
 
@@ -197,6 +205,8 @@ describe("a promise in the last message with no open record (ADR-0747)", () => {
     // Yuna's 16:41Z turn, judged after its Stop returned, as the resident judges it (ADR-0796):
     // recorded with no hold. Her next turn's first Stop holds for its promise (ADR-0753).
     const earlier = await yunaTurn({});
+    // Its send-back could not be written, so the hold is what tells it (ADR-0854).
+    earlier.ports.sendBack = sendBackUnwritten;
     await judgeWholeTurn(earlier.input, earlier.ports, false);
     let openWork = [MEMORY_WORK];
     const calls: { stage: string; request: unknown }[] = [];
@@ -347,7 +357,7 @@ describe("a promise in the last message with no open record (ADR-0747)", () => {
 
   it("gives no requirement to a session no Lervo agent runs", async () => {
     const { root, ports, input, calls } = await yunaTurn({});
-    ports.agent = async () => null;
+    ports.agent = async () => ({ status: "none" });
     expect(await turnJudgmentAtStop(input, ports)).toBeNull();
     expect((calls[0]!.request as JudgmentRequest).untrustedRules).toHaveLength(1);
     expect((await record(root))[0]).toMatchObject({ status: "judged", agentId: null });

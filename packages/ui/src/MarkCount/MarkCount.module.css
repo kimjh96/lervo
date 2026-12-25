@@ -1,0 +1,32 @@
+/* A count beside small round marks: a circle as large as a small mark, on the quiet count fill,
+   with secondary tabular figures that fit a sign and one digit inside it, such as "+2" or "9+". */
+.count {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--size-mark-sm);
+  height: var(--size-mark-sm);
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--color-mark-count);
+  color: var(--color-text-secondary);
+  font-size: var(--type-mark-count-size);
+  font-weight: var(--type-mark-count-weight);
+  font-variant-numeric: tabular-nums;
+  line-height: var(--type-mark-count-line-height);
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* The face fills the circle, so an old count and a new one cross in the same place. */
+.face {
+  width: 100%;
+  height: 100%;
+}
+
+.figures {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}

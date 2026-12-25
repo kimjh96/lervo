@@ -334,15 +334,15 @@ describe("a result is never lost on its way up", () => {
     expect(room.record(under)).toMatchObject({ with: yuna, result: { commit: FIRST } });
   });
 
-  it("is not accepted by silence after its requester sent it back twice", () => {
+  it("is not accepted by silence after its requester's send-back sent it up", () => {
     const room = new Room();
     const root = room.owner(yuna);
     const work = room.given(yuna, juno, root);
     const under = room.given(juno, orin, work);
-    room.done(orin, under);
-    room.send(juno, under);
-    room.done(orin, under);
-    room.send(juno, under);
+    for (let turn = 0; turn < 2; turn += 1) {
+      room.done(orin, under, FIRST);
+      room.send(juno, under);
+    }
     expect(room.record(under).with).toEqual(yuna);
     room.calls();
     room.end(yuna, under);

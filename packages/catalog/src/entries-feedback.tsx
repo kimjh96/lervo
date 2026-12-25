@@ -57,9 +57,9 @@ export const feedbackEntries: readonly Entry[] = [
     purpose:
       "Marks a line that opens. It turns with what it opens, over motion.duration.enter as it opens and motion.duration.leave as it closes, on the fade easing.",
     use: [
-      "A tool line, a turn summary, a notice, or a failure that opens its details: closed toward the end",
-      "A footer notice or the project switcher, which open downward: closed pointing down",
-      "A conversation's fold in the sidebar",
+      "A tool line, a notice, or a failure in the conversation, whose details open under it so the line stays where it was pressed: closed toward the end, open pointing down",
+      "A conversation's fold in the sidebar, which opens under it: closed toward the end, open pointing down",
+      "A footer notice or the project switcher, which open downward: closed pointing down, open pointing up",
     ],
     avoid: [
       "A menu or a select, whose arrow stays still",
@@ -68,14 +68,17 @@ export const feedbackEntries: readonly Entry[] = [
     variants: [
       {
         name: "Closed, toward the end",
-        render: () => <DisclosureCaret open={false} closed="end" />,
+        render: () => <DisclosureCaret open={false} turn="end-down" />,
       },
-      { name: "Open", render: () => <DisclosureCaret open closed="end" /> },
+      {
+        name: "Open under the line, pointing down",
+        render: () => <DisclosureCaret open turn="end-down" />,
+      },
       {
         name: "Closed, pointing down",
-        render: () => <DisclosureCaret open={false} closed="down" />,
+        render: () => <DisclosureCaret open={false} turn="down-up" />,
       },
-      { name: "Open, pointing up", render: () => <DisclosureCaret open closed="down" /> },
+      { name: "Open, pointing up", render: () => <DisclosureCaret open turn="down-up" /> },
     ],
   },
   {

@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_fb1eda515792f09c59043c32"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Mention suggestions close again when a pointer, Return, or Tab chooses one, on Escape, when the focus leaves the reply card, and when the @ is deleted; they rise and sink on the overlay glass"

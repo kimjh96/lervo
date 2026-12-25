@@ -8,6 +8,7 @@ import { RecentWindows, windowBytes } from "../src/features/conversation/model/r
 import { StandInConversation } from "../src/features/conversation/model/stand-in-conversation";
 import { useConversationStore } from "../src/features/conversation/model/store";
 import {
+  applyDelta,
   type ConversationWindow,
   MAX_WINDOW_ITEMS,
 } from "../src/features/conversation/model/window";
@@ -18,7 +19,8 @@ function host() {
   const listeners = new Set<(message: HostMessage) => void>();
   const port: SessionHost = {
     connection: "connected",
-    async request(message) {
+    async request(given) {
+      const message = typeof given === "function" ? given() : given;
       if (message.kind !== "conversation.range") throw new Error(message.kind);
       return {
         kind: "conversation.page",
@@ -65,6 +67,12 @@ describe("recently closed conversations", () => {
     recent.remember("ses_4", windowOf("w".repeat(1000)));
     expect(recent.get("ses_4")).toBeUndefined();
   });
+
+  it("keep the text a reply had grown to when they closed", () => {
+    const recent = new RecentWindows(10_000);
+    recent.remember("ses_1", applyDelta(windowOf("Hel"), "i1", "lo"));
+    expect(recent.get("ses_1")?.items[0]).toMatchObject({ text: "Hello" });
+  });
 });
 
 describe("the conversation of work being started", () => {
@@ -82,7 +90,7 @@ describe("items that arrive live", () => {
     const session = host();
     const controller = new ConversationController(
       session.port,
-      { workspaceId: "wks_1", sessionId: "ses_1" },
+      { pagesNameSequence: () => false, workspaceId: "wks_1", sessionId: "ses_1" },
       (run) => run(),
     );
     await controller.open();

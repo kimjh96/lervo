@@ -456,31 +456,34 @@ export interface LoadedDocumentStructureLineage {
   destinationPath: string;
 }
 
-export async function loadDocumentMoveLineages(input: {
-  repositoryRoot: string;
-  projectId: string;
-}): Promise<{
-  identityPathByCurrentPath: Map<string, string>;
-  records: LoadedDocumentMoveLineage[];
-  /** Split and merge records, in file order; they never take part in move chains. */
-  structure: LoadedDocumentStructureLineage[];
-}> {
-  const root = resolve(input.repositoryRoot);
-  const files = await listKnowledgeArtifactPaths({
-    root,
-    directory: LINEAGE_DIRECTORY,
-    extension: "yaml",
-    maximumFiles: MAX_LINEAGES,
-  });
-  const loaded: Array<{ file: string; bytes: Buffer; value: DocumentLineage }> = [];
+interface LoadedLineage {
+  file: string;
+  bytes: Buffer;
+  value: DocumentLineage;
+}
+
+function invalidLineage(cause: unknown): RepositoryKnowledgeError {
+  return new RepositoryKnowledgeError(
+    "knowledge_source_unsafe",
+    "The document move lineage is invalid.",
+    undefined,
+    { cause },
+  );
+}
+
+/** Reads the lineage records as one registry; throws when one is invalid or two disagree. */
+function agreedLineages(
+  files: readonly { path: string; bytes: Buffer }[],
+  input: { repositoryRoot: string; projectId: string },
+) {
+  const loaded: LoadedLineage[] = [];
   try {
     const ids = new Set<string>();
-    for (const file of files) {
-      const name = file.split("/").at(-1)!;
-      const bytes = await safeRead(resolve(root, file));
+    for (const { path: file, bytes } of files) {
       const value: unknown = parse(bytes.toString("utf8"));
-      if (!validLineage(value, name, input.projectId, root)) throw new Error("invalid lineage");
-      const lineageId = (value as DocumentLineage).lineageId;
+      if (!validLineage(value, file.split("/").at(-1)!, input.projectId, input.repositoryRoot))
+        throw new Error("invalid lineage");
+      const { lineageId } = value;
       if (
         ids.has(lineageId) ||
         (file.split("/").length > 4 &&
@@ -491,12 +494,7 @@ export async function loadDocumentMoveLineages(input: {
       loaded.push({ file, bytes, value });
     }
   } catch (error) {
-    throw new RepositoryKnowledgeError(
-      "knowledge_source_unsafe",
-      "The document move lineage is invalid.",
-      undefined,
-      { cause: error },
-    );
+    throw invalidLineage(error);
   }
   const moves = loaded.filter(
     (item): item is { file: string; bytes: Buffer; value: DocumentMoveLineage } =>
@@ -532,6 +530,56 @@ export async function loadDocumentMoveLineages(input: {
         "The document move lineage identity root does not match.",
       );
   }
+  return { loaded, moves, byFrom };
+}
+
+/** Whether one record is a valid lineage at the path Lervo writes it to. */
+export function validDocumentLineageRecord(
+  value: unknown,
+  path: string,
+  projectId: string,
+  root: string,
+): boolean {
+  return (
+    validLineage(value, path.split("/").at(-1)!, projectId, root) &&
+    path === shardedKnowledgeArtifactPath(LINEAGE_DIRECTORY, value.lineageId, "yaml")
+  );
+}
+
+/** Throws unless the records can stand together as one lineage registry. */
+export function assertDocumentLineagesAgree(
+  files: readonly { path: string; bytes: Uint8Array }[],
+  input: { repositoryRoot: string; projectId: string },
+): void {
+  agreedLineages(
+    files.map(({ path, bytes }) => ({ path, bytes: Buffer.from(bytes) })),
+    input,
+  );
+}
+
+export async function loadDocumentMoveLineages(input: {
+  repositoryRoot: string;
+  projectId: string;
+}): Promise<{
+  identityPathByCurrentPath: Map<string, string>;
+  records: LoadedDocumentMoveLineage[];
+  /** Split and merge records, in file order; they never take part in move chains. */
+  structure: LoadedDocumentStructureLineage[];
+}> {
+  const root = resolve(input.repositoryRoot);
+  const files = await listKnowledgeArtifactPaths({
+    root,
+    directory: LINEAGE_DIRECTORY,
+    extension: "yaml",
+    maximumFiles: MAX_LINEAGES,
+  });
+  const read: { path: string; bytes: Buffer }[] = [];
+  try {
+    for (const path of files) read.push({ path, bytes: await safeRead(resolve(root, path)) });
+  } catch (error) {
+    throw invalidLineage(error);
+  }
+  const { loaded, moves, byFrom } = agreedLineages(read, { ...input, repositoryRoot: root });
   const identityPathByCurrentPath = new Map<string, string>();
   const records: LoadedDocumentMoveLineage[] = moves.map((item) => {
     const activeTerminal = !byFrom.has(item.value.toPath) && item.value.closure === undefined;

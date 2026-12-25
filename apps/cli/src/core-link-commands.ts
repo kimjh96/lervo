@@ -1,9 +1,9 @@
 // Which core handler answers each application command of the core link.
-import { advertisedCoreRequestNames, applicationCommandNames } from "@lervo/session-host-contract";
+import { advertisedNames } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
-import type { RoomJoinKnowledge } from "./workspace-room.js";
+import type { RoomJoinKnowledge } from "./room-session-choice.js";
 import type { WorkspaceOpenResult } from "./workspace-open-service.js";
 import type { RoomJoinResult } from "./workspace-room.js";
 import type { WorkspaceRestoreResult } from "./workspace-restore.js";
@@ -56,21 +56,19 @@ export function commandAnswer(
 ): CommandAnswer {
   switch (command) {
     case "workspace.list":
-      // The list names every command this core answers, so the session host sends a newer
-      // command only to a core that knows it.
+      // The list names every command past the base ones this core answers, so the session host
+      // sends a newer command only to a core that knows it.
       return {
         kind: "result",
         run: async () => ({
           ...(await handlers.listWorkspaces()),
-          commands: [...applicationCommandNames, ...advertisedCoreRequestNames],
+          commands: [...advertisedNames],
         }),
       };
     case "repository.list":
       return { kind: "result", run: () => handlers.listRepositories() };
     case "provider.list":
       return { kind: "result", run: () => handlers.listProviders() };
-    case "turn.summary":
-      return optional(handlers.summarizeTurns, arguments_, "This core keeps no turn records.");
     case "workspace.rename":
     case "workspace.pin": {
       const run = handlers.runWorkspaceCommand;
@@ -131,6 +129,8 @@ export function commandAnswer(
       return optional(handlers.roomAnswers, arguments_, "This core holds no rooms.");
     case "work.read":
       return optional(handlers.readWork, arguments_, "This core keeps no work records.");
+    case "attention.read":
+      return optional(handlers.readAttention, arguments_, "This core reports no attention.");
     case "workspace.retire":
       // An invalid ID fails this request alone, never the link.
       return {
@@ -141,6 +141,14 @@ export function commandAnswer(
             finished: arguments_.finished === true,
           }),
       };
+    case "workspace.left": {
+      const left = handlers.leftWorktrees;
+      return optional(
+        left && ((args) => left(workspaceIdArgument(args))),
+        arguments_,
+        "This core names no left folders.",
+      );
+    }
     case "workspace.restore": {
       // A new workspace and session; the retired session never resumes.
       const restore = handlers.restoreWorkspace;

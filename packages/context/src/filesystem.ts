@@ -62,7 +62,7 @@ async function canonicalRepositoryRoot(root: string): Promise<string> {
     stats = await lstat(absoluteRoot);
   } catch (error) {
     throw new ContextPreparationError(
-      "unsafe_document_path",
+      "document_read_failed",
       `The repository root cannot be inspected: ${absoluteRoot}`,
       { cause: error },
     );
@@ -137,7 +137,7 @@ export async function readRepositoryFile(
 ): Promise<Uint8Array> {
   if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 1) {
     throw new ContextPreparationError(
-      "document_read_failed",
+      "invalid_context_plan",
       "The document byte limit is invalid.",
     );
   }
@@ -156,7 +156,7 @@ export async function readRepositoryFile(
     const beforeStats = await handle.stat({ bigint: true });
     if (!beforeStats.isFile() || beforeStats.size > BigInt(maximumBytes)) {
       throw new ContextPreparationError(
-        beforeStats.isFile() ? "document_read_failed" : "unsafe_document_path",
+        beforeStats.isFile() ? "document_too_large" : "unsafe_document_path",
         beforeStats.isFile()
           ? `The selected document exceeds the byte limit: ${normalized}`
           : `The selected document must be a real file: ${normalized}`,

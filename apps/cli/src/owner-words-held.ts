@@ -179,16 +179,10 @@ export async function heldOwnerWordsOf(
   return (await read(path)).held.find((words) => words.messageId === messageId) ?? null;
 }
 
-/** Takes them out; `lost` counts them for the owner's list, as words that taught no rule. */
-export async function forgetOwnerWords(
-  path: string,
-  messageId: string,
-  lost?: Date,
-): Promise<void> {
+/** Takes them out, once they are queued or the queue has said why not. */
+export async function forgetOwnerWords(path: string, messageId: string): Promise<void> {
   await change(path, (file) => {
-    const words = file.held.find((held) => held.messageId === messageId);
-    if (words === undefined) return file;
-    const held = file.held.filter((other) => other !== words);
-    return { ...file, held, dropped: lost ? counted(file.dropped, [words], lost) : file.dropped };
+    const held = file.held.filter((words) => words.messageId !== messageId);
+    return held.length === file.held.length ? file : { ...file, held };
   });
 }

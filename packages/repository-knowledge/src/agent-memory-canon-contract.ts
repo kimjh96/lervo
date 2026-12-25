@@ -1,13 +1,13 @@
 import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 
 /**
- * ADR-0693 decision 3, "Against canon": before an agent's decision or feedback entry is delivered,
- * an independent no-capability session compares it with the owner rules in force. An entry a rule
- * decides differently is held back and named to its own agent to supersede: canon wins over
- * memory. The check never sees repository files, and the entry reaches it only through stdin.
+ * ADR-0693 decision 3, "Against canon": an independent no-capability session compares an agent's
+ * memory entry, whatever its kind, with the owner rules in force. An entry a rule decides
+ * differently is held back and named to its own agent to supersede: canon wins over memory. The
+ * check never sees repository files, and the entry reaches it only through stdin.
  */
 export const AGENT_MEMORY_CANON_TASK = "agent_memory_canon_check";
-/** The most rule text one check carries; a longer set is cut by rule, never mid-rule. */
+/** The most rule text one call carries; a longer set goes in parts, cut by rule, never mid-rule. */
 export const AGENT_MEMORY_CANON_RULE_CHARACTERS = 24_000;
 
 export const agentMemoryCanonResponseSchema = providerOutputSchema({
@@ -40,19 +40,31 @@ export interface AgentMemoryCanonRule {
   text: string;
 }
 
-/** The rules a check carries, in order, whole, within `AGENT_MEMORY_CANON_RULE_CHARACTERS`. */
-export function agentMemoryCanonRules(
+/**
+ * ADR-0852 §7: the rules in force in parts, in order, each rule whole and each part within
+ * `AGENT_MEMORY_CANON_RULE_CHARACTERS`. A check sends every part, so the whole set is seen once it
+ * outgrows one call. A rule longer than the cap on its own is in no part, and a check that misses
+ * it stays partial.
+ */
+export function agentMemoryCanonRuleParts(
   rules: readonly AgentMemoryCanonRule[],
-): AgentMemoryCanonRule[] {
-  const chosen: AgentMemoryCanonRule[] = [];
+): AgentMemoryCanonRule[][] {
+  const parts: AgentMemoryCanonRule[][] = [];
+  let part: AgentMemoryCanonRule[] = [];
   let used = 0;
   for (const rule of rules) {
     const size = rule.title.length + rule.text.length;
-    if (used + size > AGENT_MEMORY_CANON_RULE_CHARACTERS) continue;
+    if (size > AGENT_MEMORY_CANON_RULE_CHARACTERS) continue;
+    if (used + size > AGENT_MEMORY_CANON_RULE_CHARACTERS) {
+      parts.push(part);
+      part = [];
+      used = 0;
+    }
     used += size;
-    chosen.push(rule);
+    part.push(rule);
   }
-  return chosen;
+  if (part.length > 0) parts.push(part);
+  return parts;
 }
 
 export function agentMemoryCanonRequest(input: {
@@ -68,6 +80,9 @@ export function agentMemoryCanonRequest(input: {
   };
 }
 
+export type AgentMemoryCanonVerdict =
+  { verdict: "consistent" } | { verdict: "contradicts"; ruleIds: string[] };
+
 /**
  * Validates one response against the rules it was given. A contradiction must name at least one
  * of them, and consistency none; any deviation is a `TypeError`, never a guessed verdict.
@@ -75,7 +90,7 @@ export function agentMemoryCanonRequest(input: {
 export function parseAgentMemoryCanonResponse(
   value: unknown,
   ruleIds: ReadonlySet<string>,
-): { verdict: "consistent" } | { verdict: "contradicts"; ruleIds: string[] } {
+): AgentMemoryCanonVerdict {
   const body = value as { schemaVersion?: unknown; verdict?: unknown; ruleIds?: unknown } | null;
   if (
     body === null ||

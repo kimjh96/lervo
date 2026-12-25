@@ -8,6 +8,7 @@ import { healthFreshnessCandidate } from "./repository-health-freshness-fixture.
 import { formatRepositoryHealth } from "../src/repository-health-format.js";
 import { projectHealthFreshness } from "../src/repository-health-freshness.js";
 import type { HealthProjectionSources } from "../src/repository-health-projection.js";
+import { validHealthProjection } from "../src/repository-health-validation.js";
 import { healthNow, healthyProjection } from "./repository-health-fixture.js";
 
 const roots: string[] = [];
@@ -120,4 +121,156 @@ describe("ADR-0716 suspicion queue in repository health", () => {
       "Lervo health: 2 freshness findings, 1 changes unchecked, 3 suspicion sets dropped; freshness cycle. The stage has not run for 8h (resident checked); see lervo knowledge convergence status.",
     );
   });
+
+  it.each([
+    ["a miss within the day", { lastUncheckedAt: "2026-12-05T01:00:00.000Z" }, "gap"],
+    ["a miss exactly a day old", { lastUncheckedAt: "2026-12-04T12:00:00.000Z" }, "gap"],
+    ["only older misses", { lastUncheckedAt: "2026-12-04T11:59:59.999Z" }, "within_target"],
+    [
+      "an old range the resident lost the start of",
+      { lastUncheckedAt: "2026-12-01T00:00:00.000Z", residentUncheckedCount: 1 },
+      "gap",
+    ],
+    [
+      "older misses a cycle state gave no owner",
+      { lastUncheckedAt: "2026-12-01T00:00:00.000Z", residentUncheckedCount: undefined },
+      "gap",
+    ],
+    ["misses an older cycle state gave no time", {}, "gap"],
+    [
+      "a resident range that waits for its retry",
+      { lastUncheckedAt: "2026-12-01T00:00:00.000Z", resident: { status: "unchecked" } },
+      "gap",
+    ],
+    [
+      "a resident check whose miss could not be recorded",
+      { uncheckedCount: 0, lastUncheckedAt: null, resident: { status: "unchecked" } },
+      "gap",
+    ],
+    ["no miss", { uncheckedCount: 0, lastUncheckedAt: null }, "within_target"],
+    [
+      "a dropped range of the resident with no miss kept",
+      {
+        uncheckedCount: 0,
+        lastUncheckedAt: null,
+        droppedUncheckedCount: 3,
+        droppedResidentUncheckedCount: 1,
+      },
+      "gap",
+    ],
+    [
+      "only dropped misses of a gate",
+      {
+        uncheckedCount: 0,
+        lastUncheckedAt: null,
+        droppedUncheckedCount: 3,
+        droppedResidentUncheckedCount: 0,
+      },
+      "within_target",
+    ],
+    [
+      "dropped misses an older store gave no owner",
+      {
+        uncheckedCount: 0,
+        lastUncheckedAt: null,
+        droppedUncheckedCount: 3,
+        droppedResidentUncheckedCount: null,
+      },
+      "gap",
+    ],
+    [
+      "dropped misses an older cycle state gave no owner",
+      { uncheckedCount: 0, lastUncheckedAt: null, droppedUncheckedCount: 3 },
+      "gap",
+    ],
+    [
+      "misses nobody could read, though none was dropped",
+      {
+        uncheckedCount: null,
+        lastUncheckedAt: null,
+        droppedUncheckedCount: 0,
+        droppedResidentUncheckedCount: 0,
+      },
+      "gap",
+    ],
+    [
+      "misses nobody could read",
+      {
+        uncheckedCount: null,
+        lastUncheckedAt: null,
+        residentUncheckedCount: null,
+        droppedUncheckedCount: null,
+        droppedResidentUncheckedCount: null,
+      },
+      "gap",
+    ],
+    [
+      "suspicion sets nobody could read",
+      { uncheckedCount: 0, lastUncheckedAt: null, droppedSetCount: null },
+      "gap",
+    ],
+  ])(
+    "decides the status from %s, keeps the count, and says why it is a gap",
+    (_, queue, status) => {
+      const now = new Date("2026-12-05T12:00:00.000Z");
+      const suspicionQueue = {
+        resident: { status: "checked" },
+        droppedSetCount: 0 as number | null,
+        uncheckedCount: 4,
+        residentUncheckedCount: 0,
+        ...queue,
+      };
+      const measure = projectHealthFreshness({
+        now,
+        staleness: null,
+        headRevision: null,
+        lifecycle: null,
+        freshnessCycle: {
+          lastCycleAt: "2026-12-05T11:00:00.000Z",
+          observationKey: null,
+          summary: {
+            staleCount: 0,
+            safetyCount: 0,
+            awaitingReviewCount: 0,
+            appliedRecentPaths: [],
+            blocked: false,
+          },
+          suspicionQueue,
+        },
+      } as unknown as HealthProjectionSources);
+      expect(measure.status).toBe(status);
+      expect(measure.value?.suspicionQueue?.unchecked).toBe(suspicionQueue.uncheckedCount);
+      const projection = healthyProjection();
+      projection.measures.freshness = measure;
+      const shown = formatRepositoryHealth(projection, now);
+      // A gap says why; without one the count stays in the projection and costs the line nothing.
+      expect(shown.includes("4 changes unchecked")).toBe(
+        status === "gap" && (suspicionQueue.uncheckedCount ?? 0) > 0,
+      );
+      expect(shown.includes("it is unknown how many changes are unchecked")).toBe(
+        suspicionQueue.uncheckedCount === null,
+      );
+      expect(shown.includes("it is unknown how many suspicion sets were lost")).toBe(
+        suspicionQueue.droppedSetCount === null,
+      );
+      expect(validHealthProjection(projection)).toBe(true);
+      expect(shown.includes("1 of them ranges the resident could not check")).toBe(
+        suspicionQueue.residentUncheckedCount === 1,
+      );
+      const { droppedUncheckedCount, droppedResidentUncheckedCount: droppedResident } = queue as {
+        droppedUncheckedCount?: number | null;
+        droppedResidentUncheckedCount?: number | null;
+      };
+      expect(shown.includes("1 ranges the resident could not check were dropped")).toBe(
+        droppedResident === 1,
+      );
+      expect(shown.includes("it is unknown how many dropped changes stay unchecked")).toBe(
+        droppedResident === null ||
+          (droppedResident === undefined && (droppedUncheckedCount ?? 0) > 0),
+      );
+      expect(shown.includes("the last resident check could not finish")).toBe(
+        suspicionQueue.resident.status === "unchecked",
+      );
+    },
+  );
 });

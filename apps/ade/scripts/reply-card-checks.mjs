@@ -15,6 +15,21 @@ const replyHeight = (page) =>
   );
 
 /**
+ * Drops images on the page and waits until the card shows each. An image arrives after a read, which
+ * on a busy machine outlasts the harness's fixed pause, so a height taken after that pause alone may
+ * be the card's height without the image.
+ */
+async function dropImages(page, paths, settle) {
+  await page.evaluate((dropped) => globalThis.__questions.drop(dropped), paths);
+  const card = page.locator("form").filter({ has: page.locator("textarea") });
+  await card
+    .locator("li button")
+    .nth(paths.length - 1)
+    .waitFor();
+  await settle(page);
+}
+
+/**
  * Puts the caret in the empty reply card with the pointer, then presses its button with the pointer
  * and holds it past the card's closing motion.
  */
@@ -53,8 +68,7 @@ export function replyCardChecks(theme, { show, settle }) {
     },
     [`a press on send with the caret and an image alone sends it, in ${theme}`]: async (page) => {
       await show(page, "L2", theme);
-      await page.evaluate(() => globalThis.__questions.drop(["/Users/me/Pictures/a.png"]));
-      await settle(page);
+      await dropImages(page, ["/Users/me/Pictures/a.png"], settle);
       await pressReplyButton(page, theme, "Send", settle);
       assert.deepEqual(
         await page.evaluate(() => globalThis.__questions.replies),
@@ -66,8 +80,7 @@ export function replyCardChecks(theme, { show, settle }) {
       page,
     ) => {
       await show(page, "L2", theme);
-      await page.evaluate(() => globalThis.__questions.drop(["/Users/me/Pictures/a.png"]));
-      await settle(page);
+      await dropImages(page, ["/Users/me/Pictures/a.png"], settle);
       await page.locator("textarea").click();
       await settle(page);
       const card = page.locator("form").filter({ has: page.locator("textarea") });
@@ -83,10 +96,7 @@ export function replyCardChecks(theme, { show, settle }) {
     // shared overlay, it fell to the window's left edge (pli_003f024e).
     [`the image viewer centers its count under the image, in ${theme}`]: async (page) => {
       await show(page, "L2", theme);
-      await page.evaluate(() =>
-        globalThis.__questions.drop(["/Users/me/Pictures/a.png", "/Users/me/Pictures/b.png"]),
-      );
-      await settle(page);
+      await dropImages(page, ["/Users/me/Pictures/a.png", "/Users/me/Pictures/b.png"], settle);
       const card = page.locator("form").filter({ has: page.locator("textarea") });
       await card.locator("li button").first().click();
       await settle(page);

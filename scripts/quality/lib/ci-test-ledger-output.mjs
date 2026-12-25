@@ -20,12 +20,6 @@ import {
 const maximumLedgerBytes = 32 * 1024 * 1024;
 const BUNDLE_METAFILE = "apps/cli/dist/bin.metafile.json";
 const SCHEMA_VALIDATORS = "packages/schemas/dist/generated";
-const SCHEMA_VALIDATOR_OUTPUTS = [
-  "validators.js",
-  "selected-validators.js",
-  "coordinate-data-validators.js",
-  "manifest.json",
-];
 /** The shard's start: its toolchain and shard, written before any test runs. */
 export const CI_TEST_LEDGER_START = "start.json";
 /** One JSON result per finished test file, appended as each file ends. */
@@ -93,9 +87,28 @@ async function readGeneratedOutputs(root) {
     ...readSchemaValidatorManifest(
       await read(`${SCHEMA_VALIDATORS}/manifest.json`),
       SCHEMA_VALIDATORS,
-      SCHEMA_VALIDATOR_OUTPUTS,
+      await listFiles(resolve(root, SCHEMA_VALIDATORS)),
     ),
   ]);
+}
+
+/**
+ * Lists the files the generator left in `directory`, relative and `/`-separated, so the map follows
+ * what it wrote instead of a list of names. Dot paths are its staging; a missing directory lists none, and any other read failure is the ledger's.
+ */
+async function listFiles(directory) {
+  let entries;
+  try {
+    entries = await readdir(directory, { recursive: true, withFileTypes: true });
+  } catch (error) {
+    if (error?.code === "ENOENT") return [];
+    throw error;
+  }
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => ciTestRepositoryPath(directory, resolve(entry.parentPath, entry.name)))
+    .filter((path) => !path.split("/").some((part) => part.startsWith(".")))
+    .sort();
 }
 
 /** Drops per-file path lists while keeping results, reasons and counts. */

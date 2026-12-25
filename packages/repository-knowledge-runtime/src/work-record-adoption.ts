@@ -19,9 +19,8 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { readAgentMemory } from "./agent-memory-store.js";
-import { readPlanLedger } from "./plan-ledger-store.js";
+import { readOf } from "./work-ledger-read.js";
 import {
-  readWorkLedger,
   workEventDraft,
   workPlanItemEvents,
   WorkRecordsInactiveError,
@@ -114,9 +113,12 @@ function writeAdopted(
   sources: readonly string[],
   now: string,
 ): AdoptedRecords {
+  // Read before the lock, so under it only the events written since are read and no fold is kept.
+  const ledger = readOf(storage);
+  ledger.of(storage);
   return storage.events.transact((transaction) => {
-    const records = readWorkLedger(storage).records;
-    const plan = readPlanLedger(storage).items;
+    const locked = ledger.ofUnderLock(storage);
+    const { records, planItems: plan } = locked;
     const missing = items.filter(({ itemId, record }) =>
       record === null ? !plan.has(itemId) : !records.has(itemId),
     );
@@ -155,7 +157,7 @@ function writeAdopted(
         by: item.record.requester,
         occurredAt: now,
       });
-      return [changed, ...workPlanItemEvents(storage, item.record, changed.eventId, now)];
+      return [changed, ...workPlanItemEvents(storage, locked, item.record, changed.eventId, now)];
     });
     const written = adoptionCounts(missing);
     const moved = workEventDraft(storage, "plan.work.adopted", {
@@ -186,11 +188,26 @@ function movedSources(storage: ProjectStorage): ReadonlySet<string> {
   );
 }
 
+/**
+ * Whether this project moved, and each source of `known` with it as it is. A move is also written
+ * when one source could not be read, so that a move was written does not say that all of it moved.
+ * Once this holds, a later start only looks for what an old process may still have written, and
+ * nothing needs to wait for that.
+ */
+export function oldRecordsMovedBefore(
+  storage: ProjectStorage,
+  known: readonly OldSource[],
+): boolean {
+  const moved = movedSources(storage);
+  return moved.size > 0 && known.every(({ digest }) => moved.has(digest));
+}
+
 const ATTEMPTS = 3;
 
 /**
  * Moves every old record of one project. `read` reads all sources; it runs again after the write,
- * and what changed meanwhile is added. Run twice, it changes nothing.
+ * and what changed meanwhile is added. Run twice, it changes nothing: when every source has moved
+ * as it is, it reads no ledger and takes no lock, so a start does not pay for the history.
  */
 export async function moveOldRecords(
   storage: ProjectStorage,
@@ -206,6 +223,7 @@ export async function moveOldRecords(
   let sources = await input.read();
   // A source that moved as it is stays moved: what names a hand-over may be gone by a later start.
   const moved = movedSources(storage);
+  if (sources.every(({ digest }) => moved.has(digest))) return { written: total, read: total };
   for (let attempt = 1; ; attempt += 1) {
     const all = sources;
     sources = all.filter(({ digest }) => !moved.has(digest));

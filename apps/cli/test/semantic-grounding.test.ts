@@ -112,6 +112,9 @@ describe("production semantic grounding adapter", () => {
     expect((observedInput as { instruction: string }).instruction).toContain(
       "explicitly named repository concepts and requested explanations as subjects",
     );
+    expect((observedInput as { instruction: string }).instruction).toContain(
+      "temporary only when the user's words end it with the current task",
+    );
   });
 
   it("translates an invalid provider proposal into a stable adapter failure", async () => {

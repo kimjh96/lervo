@@ -3,29 +3,32 @@ import type { WorkstreamSnapshot } from "@lervo/schemas";
 import { canonicalJson } from "./integrity.js";
 import {
   CARRIED_FIELDS,
-  retainRecentNotes,
+  changesRetiredFields,
+  NOTES_RETIRED,
   stampWorkstreamBookkeeping,
+  withoutRetiredFields,
   withoutStampedFields,
   type WorkstreamBookkeeping,
 } from "./workstream-bookkeeping.js";
 
 /**
  * An authored workstream change. `snapshot` replaces every semantic field; `patch` is an RFC 7386
- * JSON merge patch over the current snapshot (objects merge, arrays replace, `null` deletes), with
- * one extension: a top-level `appendNotes` string array is appended after the merged notes.
+ * JSON merge patch over the current snapshot (objects merge, arrays replace, `null` deletes).
  */
 export type WorkstreamChange =
   { kind: "snapshot"; value: unknown } | { kind: "patch"; value: unknown };
 
 export interface WorkstreamRevisionBlocker {
-  code: "invalid_patch" | "invalid_revision" | "identity_changed" | "origin_changed";
+  code:
+    "invalid_patch" | "invalid_revision" | "identity_changed" | "origin_changed" | "notes_retired";
   message: string;
 }
 
 export interface WorkstreamRevisionDerivation {
   /** The complete desired snapshot candidate; schema validation remains the planner's job. */
   snapshot: Record<string, unknown> | null;
-  droppedNotesThisRevision: number;
+  /** Notes the current snapshot still carried; its artifact keeps them (ADR-0866). */
+  retiredNoteCount: number;
   blockers: WorkstreamRevisionBlocker[];
 }
 
@@ -53,25 +56,15 @@ function patchedContent(
       value: null,
       blockers: [{ code: "invalid_patch", message: "A workstream patch must be a JSON object." }],
     };
-  const { appendNotes, ...mergePatch } = patch;
-  if (
-    appendNotes !== undefined &&
-    (!Array.isArray(appendNotes) || appendNotes.some((note) => typeof note !== "string"))
-  )
-    return {
-      value: null,
-      blockers: [{ code: "invalid_patch", message: "appendNotes must be an array of strings." }],
-    };
-  const merged = applyJsonMergePatch(current, mergePatch) as Record<string, unknown>;
-  if (appendNotes !== undefined)
-    merged.notes = [...(Array.isArray(merged.notes) ? merged.notes : []), ...appendNotes];
-  return { value: merged, blockers: [] };
+  return { value: applyJsonMergePatch(current, patch) as Record<string, unknown>, blockers: [] };
 }
 
 /**
  * Derives the next revision from the verified current snapshot. The service owns revision,
- * update time, observed HEAD, and note retention; identity and origin are carried and may only be
- * asserted unchanged. An explicit revision is an optimistic-concurrency assertion of current + 1.
+ * update time, and observed HEAD; identity and origin are carried and may only be asserted
+ * unchanged. Notes are retired (ADR-0866): a change may only carry the current snapshot's notes
+ * back unchanged, never add or alter them, and the next revision no longer writes them. An
+ * explicit revision is an optimistic-concurrency assertion of current + 1.
  */
 export function deriveWorkstreamRevision(input: {
   current: WorkstreamSnapshot;
@@ -94,9 +87,14 @@ export function deriveWorkstreamRevision(input: {
             ],
           };
   if (supplied.value === null)
-    return { snapshot: null, droppedNotesThisRevision: 0, blockers: supplied.blockers };
+    return { snapshot: null, retiredNoteCount: 0, blockers: supplied.blockers };
   const explicit = isRecord(change.value) ? change.value : {};
   const blockers: WorkstreamRevisionBlocker[] = [];
+  if (changesRetiredFields(explicit, current) || explicit.appendNotes !== undefined)
+    blockers.push({
+      code: "notes_retired",
+      message: NOTES_RETIRED,
+    });
   if (explicit.revision !== undefined && explicit.revision !== current.revision + 1)
     blockers.push({
       code: "invalid_revision",
@@ -124,13 +122,9 @@ export function deriveWorkstreamRevision(input: {
     content[field] = current[field];
   }
   content.revision = current.revision + 1;
-  delete content.droppedNoteCount;
-  const retained = retainRecentNotes(content.notes, current.droppedNoteCount ?? 0);
-  content.notes = retained.notes;
-  if (retained.droppedNoteCount > 0) content.droppedNoteCount = retained.droppedNoteCount;
   return {
-    snapshot: stampWorkstreamBookkeeping(content, input.bookkeeping),
-    droppedNotesThisRevision: retained.droppedThisRevision,
+    snapshot: stampWorkstreamBookkeeping(withoutRetiredFields(content), input.bookkeeping),
+    retiredNoteCount: current.notes?.length ?? 0,
     blockers,
   };
 }

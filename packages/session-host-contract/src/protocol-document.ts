@@ -33,7 +33,7 @@ import {
   roomRouteResultSchema,
   roomSessionSchema,
 } from "./application-room-results.js";
-import { turnSummaryResultSchema, turnSummarySchema } from "./application-turn-results.js";
+import { attentionReadResultSchema } from "./application-attention-results.js";
 import { workReadResultSchema } from "./application-work-results.js";
 import {
   providerCapabilitiesSchema,
@@ -43,6 +43,7 @@ import {
   repositorySummarySchema,
   workspaceListResultSchema,
   workspaceRetireResultSchema,
+  workspaceLeftResultSchema,
   workspaceRestoreResultSchema,
   workspaceRenameResultSchema,
   workspacePinResultSchema,
@@ -51,7 +52,6 @@ import {
 } from "./application-workspace-results.js";
 import { conversationItemSchema, conversationItemSchemas } from "./conversation.js";
 import {
-  coreLaunchSchema,
   coreLinkRequestSchema,
   coreLinkRequestSchemas,
   coreLinkResponseSchema,
@@ -63,6 +63,7 @@ import {
   decodedEventSchema,
   decodedEventSchemas,
 } from "./core-link-decoded.js";
+import { coreLaunchSchema } from "./core-link-launch.js";
 import { imageMarkSchema, sentImageSchema } from "./image.js";
 import {
   clientMessageSchema,
@@ -122,11 +123,10 @@ const coreLinkDefinitions: readonly (readonly [string, object])[] = [
     providerSummarySchema,
     providerListResultSchema,
     workspaceRetireResultSchema,
+    workspaceLeftResultSchema,
     workspaceRestoreResultSchema,
     workspaceRenameResultSchema,
     workspacePinResultSchema,
-    turnSummarySchema,
-    turnSummaryResultSchema,
     projectMarkSchema,
     projectAddResultSchema,
     projectRenameResultSchema,
@@ -155,6 +155,7 @@ const coreLinkDefinitions: readonly (readonly [string, object])[] = [
     roomAnswersResultSchema,
     roomRouteResultSchema,
     workReadResultSchema,
+    attentionReadResultSchema,
   ].map((schema) => [schema.title, schema] as const),
   ...[
     ...coreLinkRequestSchemas,

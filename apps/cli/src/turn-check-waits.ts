@@ -4,6 +4,7 @@
 // resumes the agent, so finished work never sits unchecked and unseen.
 import { dirname, resolve } from "node:path";
 
+import type { AgentWorkforceError } from "@lervo/agent-workforce";
 import { readPrivateJsonFile, writePrivateJsonFile } from "@lervo/repository-knowledge-runtime";
 
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
@@ -13,6 +14,12 @@ import { withPrivateFileLock } from "./private-file-lock.js";
 const WAIT_LIMIT = 64;
 /** How long a wait stays: past it, the session's later turns have checked again. */
 export const TURN_CHECK_WAIT_MS = 60 * 60 * 1000;
+/**
+ * The claim's refusal of a suspended agent. A wait with it stays until the agent's next check: a
+ * suspension often outlasts an hour, and the agent has no later turn until it is resumed (Bora,
+ * #1849).
+ */
+export const UNTIL_RESUMED: AgentWorkforceError["code"] = "agent_suspended";
 /** The most uncommitted paths one wait keeps; the resident's last word counts the rest. */
 export const WAIT_PATHS = 32;
 const MAX_FILE_BYTES = 1024 * 1024;
@@ -55,7 +62,9 @@ async function readWaits(path: string, now: Date): Promise<TurnCheckWait[]> {
   if (file.status !== "read") return [];
   const waits = (file.value as { waits?: unknown }).waits;
   return (Array.isArray(waits) ? waits.filter(isWait) : []).filter(
-    (wait) => now.getTime() - Date.parse(wait.recordedAt) < TURN_CHECK_WAIT_MS,
+    (wait) =>
+      wait.code === UNTIL_RESUMED ||
+      now.getTime() - Date.parse(wait.recordedAt) < TURN_CHECK_WAIT_MS,
   );
 }
 
@@ -91,6 +100,25 @@ export async function turnCheckWaitOf(
   now = new Date(),
 ): Promise<TurnCheckWait | null> {
   return (await readWaits(path, now)).find((wait) => wait.sessionId === sessionId) ?? null;
+}
+
+/**
+ * Keeps the session's wait until its agent is resumed: the resident's check found it suspended, after
+ * the turn's own check was deferred for another reason.
+ */
+export async function holdTurnCheckWaitUntilResumed(
+  path: string,
+  sessionId: string,
+  now = new Date(),
+): Promise<void> {
+  await withPrivateFileLock(path, async () => {
+    const waits = await readWaits(path, now);
+    if (!waits.some((wait) => wait.sessionId === sessionId && wait.code !== UNTIL_RESUMED)) return;
+    await writeWaits(
+      path,
+      waits.map((wait) => (wait.sessionId === sessionId ? { ...wait, code: UNTIL_RESUMED } : wait)),
+    );
+  });
 }
 
 /**

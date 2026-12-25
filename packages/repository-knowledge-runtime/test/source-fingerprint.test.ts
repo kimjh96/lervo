@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { REPOSITORY_KNOWLEDGE_OUTBOX_DESTINATION } from "@lervo/repository-knowledge";
 import { holdRepository, releaseRepositoryHold } from "@lervo/repository-registry";
 
+import { writeCiReadingState } from "../src/owner-rule-ci-runs.js";
 import { convergenceSourceFingerprint } from "../src/source-fingerprint.js";
 import { writeResidentCycleState } from "../src/resident-cycle-state.js";
 import { PRACTICE_ROOT } from "../src/practice-store.js";
@@ -27,17 +28,17 @@ afterEach(async () => {
 async function observer(f: Awaited<ReturnType<typeof fixture>>) {
   // Each comparison spans real time, and the fence changes at every 30-minute window boundary.
   await clearOfFenceTimeWindowBoundary();
-  const observe = () =>
-    convergenceSourceFingerprint({ repositoryRoot: f.root, events: f.events }).fingerprint;
-  let last = observe();
+  const observe = async () =>
+    (await convergenceSourceFingerprint({ repositoryRoot: f.root, events: f.events })).fingerprint;
+  let last = await observe();
   return {
-    unchanged: (label: string) => expect(observe(), label).toBe(last),
+    unchanged: async (label: string) => expect(await observe(), label).toBe(last),
     changed: async (label: string, mutate: () => Promise<unknown>) => {
       await mutate();
-      const next = observe();
+      const next = await observe();
       expect(next, label).not.toBe(last);
       last = next;
-      expect(observe(), `${label} is stable`).toBe(last);
+      expect(await observe(), `${label} is stable`).toBe(last);
     },
   };
 }
@@ -46,7 +47,7 @@ it("changes for every repository, policy, delegation and candidate input and not
   const f = await fixture(true);
   fixtures.push(f);
   const fence = await observer(f);
-  fence.unchanged("untouched tree");
+  await fence.unchanged("untouched tree");
   await writeResidentCycleState(f.root, {
     schemaVersion: 1,
     fingerprint: null,
@@ -56,7 +57,7 @@ it("changes for every repository, policy, delegation and candidate input and not
     nextReconcileAt: null,
   });
   await recordKnowledgeResidentHealth({ repositoryRoot: f.root, workerId: "w", state: "idle" });
-  fence.unchanged("private resident state");
+  await fence.unchanged("private resident state");
   const git = (...args: string[]) =>
     execute("git", [
       "-C",
@@ -109,7 +110,7 @@ it("changes for every repository, policy, delegation and candidate input and not
     );
   await fence.changed("freshness findings digest", () => cycle(`sha256:${"1".repeat(64)}`, "a"));
   await cycle(`sha256:${"1".repeat(64)}`, "b");
-  fence.unchanged("freshness cycle bookkeeping without new findings");
+  await fence.unchanged("freshness cycle bookkeeping without new findings");
   await fence.changed("freshness hold", async () => {
     await mkdir(resolve(freshness, "freshness-holds"), { recursive: true });
     await writeFile(resolve(freshness, "freshness-holds", `${"2".repeat(32)}.json`), "{}");
@@ -137,7 +138,7 @@ it("changes for new canonical events and outbox work, and reports due deliveries
     }),
   );
   // No delivery is due; only the next local time-based moment (ADR-0595) wakes the resident.
-  const idle = convergenceSourceFingerprint({ repositoryRoot: f.root, events: f.events });
+  const idle = await convergenceSourceFingerprint({ repositoryRoot: f.root, events: f.events });
   expect(idle.earliestAvailableAt).toBe(idle.localWakeAt);
   expect(idle.earliestAvailableAt).toBeGreaterThan(Date.now());
   const event = f.events.latest()!;
@@ -148,7 +149,7 @@ it("changes for new canonical events and outbox work, and reports due deliveries
       enqueuedAt: new Date().toISOString(),
     }),
   );
-  const observed = convergenceSourceFingerprint({ repositoryRoot: f.root, events: f.events });
+  const observed = await convergenceSourceFingerprint({ repositoryRoot: f.root, events: f.events });
   expect(observed.earliestAvailableAt).toBeLessThanOrEqual(Date.now());
 });
 
@@ -157,9 +158,9 @@ it("fails instead of observing a repository without a head", async () => {
   fixtures.push(f);
   await rm(resolve(f.root, ".git"), { recursive: true, force: true });
   await execute("git", ["-C", f.root, "init", "-b", "main"]);
-  expect(() =>
+  await expect(
     convergenceSourceFingerprint({ repositoryRoot: f.root, events: f.events }),
-  ).toThrow();
+  ).rejects.toThrow();
 });
 
 it("changes when the owner holds or releases a repository (ADR-0595)", async () => {
@@ -172,13 +173,33 @@ it("changes when the owner holds or releases a repository (ADR-0595)", async () 
     const fence = await observer(f);
     // A held resident backs off and skips; only this change lets a release run it in full.
     await fence.changed("hold", () => holdRepository({ repositoryRoot: f.root, reason: null }));
-    fence.unchanged("held tree");
+    await fence.unchanged("held tree");
     await fence.changed("release", () => releaseRepositoryHold({ repositoryRoot: f.root }));
   } finally {
     if (previous === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
     else process.env.LERVO_USER_STATE_DIRECTORY = previous;
     await rm(state, { recursive: true, force: true });
   }
+});
+
+it("changes when the reading of a day's CI runs ends, and not while it fails (ADR-0962)", async () => {
+  const f = await fixture(true);
+  fixtures.push(f);
+  const fence = await observer(f);
+  const failing = {
+    day: "2026-12-06",
+    since: "2026-12-07T00:11:00.000Z",
+    failures: 1,
+    code: "forge_unanswered" as const,
+  };
+  await writeCiReadingState(f.root, { settled: null, failing });
+  await fence.unchanged("a failed reading");
+  await fence.changed("a reading that ended", () =>
+    writeCiReadingState(f.root, {
+      settled: { day: "2026-12-06", status: "read", workflows: ["a.yml"], runs: 3 },
+      failing: null,
+    }),
+  );
 });
 
 it("keys an unreadable practice state by its file, with no clock window to wake for (ADR-0602)", async () => {
@@ -192,13 +213,13 @@ it("keys an unreadable practice state by its file, with no clock window to wake 
       convergenceSourceFingerprint({ repositoryRoot: f.root, events: f.events });
     await mkdir(resolve(f.root, PRACTICE_ROOT), { recursive: true });
     await writeFile(resolve(f.root, PRACTICE_ROOT, "state.json"), "{not json");
-    const broken = observe();
+    const broken = await observe();
     // Only the UTC day boundary remains; the unreadable file adds no wake of its own.
     expect(broken.localWakeAt).toBe(Date.parse("2026-11-20T00:00:00.000Z"));
     vi.setSystemTime(start + 3 * 60 * 60_000);
-    expect(observe().fingerprint).toBe(broken.fingerprint);
+    expect((await observe()).fingerprint).toBe(broken.fingerprint);
     await writeFile(resolve(f.root, PRACTICE_ROOT, "state.json"), "{still not json, longer");
-    expect(observe().fingerprint).not.toBe(broken.fingerprint);
+    expect((await observe()).fingerprint).not.toBe(broken.fingerprint);
   } finally {
     vi.useRealTimers();
   }
@@ -213,10 +234,10 @@ it("keeps an unchanged repository's fence across 30 minutes and wakes for due pr
     vi.setSystemTime(start);
     const observe = () =>
       convergenceSourceFingerprint({ repositoryRoot: f.root, events: f.events });
-    const first = observe();
+    const first = await observe();
     vi.setSystemTime(start + 45 * 60_000);
     // No practice work waits, so no clock window forces a full cycle.
-    expect(observe().fingerprint).toBe(first.fingerprint);
+    expect((await observe()).fingerprint).toBe(first.fingerprint);
     await mkdir(resolve(f.root, PRACTICE_ROOT), { recursive: true });
     await writeFile(
       resolve(f.root, PRACTICE_ROOT, "state.json"),
@@ -231,16 +252,16 @@ it("keeps an unchanged repository's fence across 30 minutes and wakes for due pr
         funnel: [],
       }),
     );
-    const pending = observe();
+    const pending = await observe();
     expect(pending.localWakeAt).toBe(start + 80 * 60_000);
     vi.setSystemTime(start + 79 * 60_000);
-    expect(observe().fingerprint).toBe(pending.fingerprint);
+    expect((await observe()).fingerprint).toBe(pending.fingerprint);
     // The quiet period ends: the fence changes once, then stays put while the work waits.
     vi.setSystemTime(start + 80 * 60_000);
-    const due = observe();
+    const due = await observe();
     expect(due.fingerprint).not.toBe(pending.fingerprint);
     vi.setSystemTime(start + 120 * 60_000);
-    expect(observe().fingerprint).toBe(due.fingerprint);
+    expect((await observe()).fingerprint).toBe(due.fingerprint);
     // A new UTC day changes the fence once, for the daily skill usage window.
     expect(due.localWakeAt).toBe(Date.parse("2026-11-20T00:00:00.000Z"));
     // ADR-0597: a resident's offset delays that wake, and the day key rolls over with it.
@@ -251,13 +272,13 @@ it("keeps an unchanged repository's fence across 30 minutes and wakes for due pr
         events: f.events,
         wakeOffsetMilliseconds: offset,
       });
-    expect(shifted().localWakeAt).toBe(Date.parse("2026-11-20T00:00:00.000Z") + offset);
+    expect((await shifted()).localWakeAt).toBe(Date.parse("2026-11-20T00:00:00.000Z") + offset);
     vi.setSystemTime(Date.parse("2026-11-20T00:05:00.000Z"));
-    const beforeOffset = shifted();
+    const beforeOffset = await shifted();
     vi.setSystemTime(Date.parse("2026-11-20T00:08:59.000Z"));
-    expect(shifted().fingerprint).toBe(beforeOffset.fingerprint);
+    expect((await shifted()).fingerprint).toBe(beforeOffset.fingerprint);
     vi.setSystemTime(Date.parse("2026-11-20T00:09:00.000Z"));
-    expect(shifted().fingerprint).not.toBe(beforeOffset.fingerprint);
+    expect((await shifted()).fingerprint).not.toBe(beforeOffset.fingerprint);
   } finally {
     vi.useRealTimers();
   }

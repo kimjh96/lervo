@@ -5,12 +5,14 @@ import { promisify } from "node:util";
 import {
   canonicalJson,
   sha256,
-  documentFreshnessHeldStates,
+  documentFreshnessHeld,
+  DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
   documentFreshnessPriorityClass,
   orderDocumentFreshnessFindings,
   type DocumentFreshnessCandidateV1,
   type DocumentFreshnessDebt,
   type DocumentFreshnessFindingV1,
+  type DocumentFreshnessHold,
   type DocumentFreshnessPolicy,
   type DocumentFreshnessSummary,
   type PrioritizedDocumentFreshnessFinding,
@@ -19,6 +21,7 @@ import {
 import { convergenceEvaluationContract } from "./evaluation-contract.js";
 import { committedBlob } from "./freshness-commit.js";
 import type { FreshnessCycleState } from "./freshness-state-store.js";
+import { freshnessUserOwnedBytes } from "./freshness-user-owned-bytes.js";
 
 const execute = promisify(execFile);
 const RECENT_APPLY_MILLISECONDS = 24 * 3_600_000;
@@ -54,6 +57,34 @@ export async function observationKey(root: string, input: unknown): Promise<stri
   } catch {
     return null;
   }
+}
+
+/**
+ * The key the stage compares before a cycle and keeps after one; both must digest the same inputs,
+ * or an unchanged repository runs the stage every cycle.
+ */
+export async function stageFence(
+  root: string,
+  input: {
+    policy: DocumentFreshnessPolicy;
+    day: string;
+    holds: readonly DocumentFreshnessHold[];
+    candidates: readonly DocumentFreshnessCandidateV1[];
+  },
+): Promise<string | null> {
+  return observationKey(root, {
+    policy: input.policy,
+    evidenceContract: DOCUMENT_FRESHNESS_EVIDENCE_CONTRACT,
+    // Stored suggestions reopen when this root starts proposing user-owned bytes.
+    ...(await freshnessUserOwnedBytes(root)),
+    day: input.day,
+    holds: input.holds.map((hold) => [hold.findingDigest, hold.until]),
+    candidates: input.candidates.map((candidate) => [
+      candidate.candidateId,
+      candidate.state,
+      candidate.updatedAt,
+    ]),
+  });
 }
 
 export async function workingBytes(root: string, path: string): Promise<Buffer | null> {
@@ -125,9 +156,7 @@ export function summarize(input: {
     staleCount: input.findings.length,
     safetyCount: safety.length,
     firstSafetyPath: safety[0]?.finding.documentPath ?? null,
-    awaitingReviewCount: input.candidates.filter((candidate) =>
-      documentFreshnessHeldStates.has(candidate.state),
-    ).length,
+    awaitingReviewCount: input.candidates.filter(documentFreshnessHeld).length,
     appliedRecentPaths: input.candidates
       .filter(
         (candidate) =>

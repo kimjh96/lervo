@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use lervo_session_core::ports::CoreReport;
 use lervo_session_protocol::core_link::{CoreLinkCodec, CoreLinkResponse};
 use serde_json::{Map, Value};
 
@@ -39,6 +40,20 @@ pub enum LinkError {
     /// replaced it.
     #[error("core_link_replaced")]
     Replaced,
+    /// The resident process could not be started, with why as a code from [`start_failure`].
+    #[error("core_link_not_started")]
+    NotStarted(&'static str),
+}
+
+/// Why a resident process could not be started, as a code: its program was not found, as when
+/// the session host has no login `PATH` (2026-12-21, pli_1ba304e2), it may not be run, or the
+/// system refused the start for another reason.
+fn start_failure(error: &std::io::Error) -> &'static str {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => "core_program_not_found",
+        std::io::ErrorKind::PermissionDenied => "core_program_denied",
+        _ => "core_start_failed",
+    }
 }
 
 /// Which resident process a request goes to.
@@ -262,10 +277,15 @@ impl Link {
                     return Ok(Arc::clone(process));
                 }
                 // The ended process's decoders lost their state with it, so none drains.
-                let fresh = Arc::new(
-                    self.start(identify(&self.program))
-                        .map_err(|_| LinkError::Unavailable)?,
-                );
+                let fresh = Arc::new(self.start(identify(&self.program)).map_err(|error| {
+                    let cause = start_failure(&error);
+                    self.sinks.report(CoreReport::CoreNotStarted {
+                        generation: self.started.load(Ordering::Relaxed),
+                        program: self.program.clone(),
+                        cause,
+                    });
+                    LinkError::NotStarted(cause)
+                })?);
                 self.current.store(fresh.generation, Ordering::Release);
                 residents.current = Some(Arc::clone(&fresh));
                 return Ok(fresh);
@@ -293,6 +313,15 @@ impl Link {
             &self.sinks,
             self.unasked.clone(),
         )
+    }
+
+    /// The numbers of the resident processes that run, a draining one included.
+    pub(crate) fn processes(&self) -> Vec<u32> {
+        let residents = self.residents();
+        let running = residents.current.iter().chain(&residents.draining);
+        running
+            .filter_map(|process| process.running_pid())
+            .collect()
     }
 
     fn residents(&self) -> MutexGuard<'_, Residents> {

@@ -24,6 +24,9 @@ export const roleEvaluationCategories = [
   "writing_quality",
   "novelty",
   "feasibility",
+  // ADR-0846: code work is judged on its commit's tests and on a run of the installed product.
+  "tests",
+  "installed_app",
 ] as const;
 
 export const roleEvaluationMethods = [

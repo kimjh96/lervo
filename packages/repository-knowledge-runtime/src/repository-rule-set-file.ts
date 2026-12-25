@@ -25,7 +25,11 @@ const CHANGE_EVENTS = ["knowledge.version.published", "knowledge.migration.recor
 
 /** A built set with the store position it was built at. */
 export interface RepositoryRuleSetFile extends RepositoryRuleSet {
-  /** The store's newest event when the set was read, which a freshness check starts after. */
+  /**
+   * The store position through which the set matches the store: the newest event when it was
+   * read, moved forward past later versions that left the rules unchanged. A freshness check
+   * starts after it.
+   */
   seq: number;
   builtAt: string;
 }
@@ -100,30 +104,54 @@ export async function readRepositoryRuleSetFile(
 }
 
 /**
- * Whether the store changed the rules since `set` was built: a later version that adds, changes,
- * or removes an owner rule or its lifecycle profile, or a migration that moved the authority.
- * Only the events after the set's position are read, never the whole log.
+ * Whether the store changed the rules since the set's position: `stale` after a later version that
+ * adds, changes, or removes an owner rule or its lifecycle profile, or a migration that moved the
+ * authority. Otherwise `checkedThrough` is the newest change event read, through which the set is
+ * known to match the store, or the set's own position when none was read. Only the events after
+ * the set's position are read, never the whole log.
  */
-export function repositoryRuleSetStale(
+export function repositoryRuleSetFreshness(
   storage: Pick<KnowledgeStoreStorage, "events">,
   set: Pick<RepositoryRuleSetFile, "seq">,
-): boolean {
+): { stale: true } | { stale: false; checkedThrough: number } {
   let afterSeq = set.seq;
   for (;;) {
     const page = storage.events.list({ afterSeq, limit: PAGE, types: CHANGE_EVENTS });
     for (const event of page) {
-      if (event.type !== "knowledge.version.published") return true;
+      if (event.type !== "knowledge.version.published") return { stale: true };
       const changes = (event.payload as { itemChanges?: readonly { kind?: unknown }[] })
         .itemChanges;
       if (
         !Array.isArray(changes) ||
         changes.some((change) => change.kind === "owner_rule" || change.kind === "rule_profile")
       )
-        return true;
+        return { stale: true };
     }
-    if (page.length < PAGE) return false;
-    afterSeq = page.at(-1)!.seq;
+    if (page.length > 0) afterSeq = page.at(-1)!.seq;
+    if (page.length < PAGE) return { stale: false, checkedThrough: afterSeq };
   }
+}
+
+/**
+ * Moves the kept set's position forward to `checkedThrough`, so the next check reads only the
+ * versions after it instead of every version since the set was built (owner rule
+ * `rule_e340d7b83554658ffcdc362f`). The rules are written as found. A set built meanwhile from a
+ * rule change is replaced by the older rules only at a position before that change, so the next
+ * check finds it stale and builds it again; the position never passes what was checked. Only a
+ * set kept beside the store is moved; nothing is written when the position would not advance.
+ */
+export async function advanceRepositoryRuleSetPosition(
+  storage: Pick<KnowledgeStoreStorage, "directory">,
+  set: RepositoryRuleSetFile,
+  checkedThrough: number,
+): Promise<boolean> {
+  if (storage.directory === undefined || set.authority !== "store" || checkedThrough <= set.seq)
+    return false;
+  await writePrivateJsonFile(repositoryRuleSetPath(storage.directory), {
+    ...set,
+    seq: checkedThrough,
+  });
+  return true;
 }
 
 /**

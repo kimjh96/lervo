@@ -36,6 +36,8 @@ const HOLD_SOURCES = [
     ...readdirSync(cliSource).filter((name) => name.endsWith("-stop.ts")),
     "turn-judgment-hold-text.ts",
     "reconciliation-message.ts",
+    // ADR-0854: a tool call denied for the words before it holds those shown words the same way.
+    "rule-send-back-delivery.ts",
   ]),
 ]
   .sort()
@@ -53,6 +55,24 @@ const ASKS_AGAIN =
  * `HELD_MESSAGE_SHOWN`; one elsewhere in the clause, as in "again, not in another", does not.
  */
 const NEGATES_NEXT = /(?:\b(?:not|never)|n't)\s+(?:\w+\s+)?$/iu;
+
+/**
+ * ADR-0878: an ask for words after the actions, which would become the last message below the
+ * answer: end the turn saying something, mention an agent, or add a short line or a brief sentence.
+ */
+const ASKS_WORDS =
+  /\bend(?:s|ing)? (?:your|the|its) turn (?:by )?saying\b|\bmention\b[^.;:!?]*\bwith\b|\b(?:add|write|leave)(?:s|ing)? (?:a|one) (?:short |brief )?(?:line|sentence)\b|\b(?:one|a) (?:short|brief) (?:line|sentence)\b/giu;
+
+/** The clauses of `text` that ask for words after the actions, unless a not right before forbids it. */
+function asksWords(text: string): string[] {
+  return text
+    .split(/[.;:!?](?:\s|$)/u)
+    .filter((clause) =>
+      [...clause.matchAll(ASKS_WORDS)].some(
+        (ask) => !NEGATES_NEXT.test(clause.slice(0, ask.index)),
+      ),
+    );
+}
 
 /** The clauses of `text` that ask for a message again. */
 function asksAgain(text: string): string[] {
@@ -128,6 +148,32 @@ describe("the Stop hold contract (ADR-0770)", () => {
     expect(asks).toEqual([]);
   });
 
+  it("tells an ask for words after the actions from one that asks for an action", () => {
+    expect(asksWords("End your turn saying what waits on these paths.")).toHaveLength(1);
+    expect(asksWords("Mention @Arin with the change you need.")).toHaveLength(1);
+    expect(asksWords("Then add a brief sentence on what you did.")).toHaveLength(1);
+    expect(
+      asksWords("End with nothing more, or with one short line on what you did."),
+    ).toHaveLength(1);
+    expect(asksWords("Give @Arin the change you need with `lervo work assign`.")).toEqual([]);
+    expect(asksWords(HELD_MESSAGE_SHOWN)).toEqual([]);
+  });
+
+  it("has no hold source that asks for words after the actions (ADR-0878)", () => {
+    const asks = HOLD_SOURCES.flatMap((path) =>
+      literals(path).flatMap((text) => asksWords(text).map((clause) => `${path}: ${clause}`)),
+    );
+    expect(asks).toEqual([]);
+  });
+
+  it("ends every hold with no words after the actions, so the answer stays last (ADR-0878)", () => {
+    // Until ADR-0878 the hold allowed "one short line on what you did", and that line, not the
+    // answer, became the last message the owner read in 176 of 182 held turns.
+    expect(HELD_MESSAGE_SHOWN).not.toMatch(/\b(?:short|one|a) line on\b|\bnothing more, or\b/iu);
+    expect(HELD_MESSAGE_SHOWN).toMatch(/\bend without any more words\b/u);
+    expect(HELD_MESSAGE_SHOWN).toMatch(/\bstays the last message\b/u);
+  });
+
   it("joins every block with the shown message said once, at the end", () => {
     expect(joinStopBlocks()).toBeNull();
     expect(joinStopBlocks(null, null)).toBeNull();
@@ -153,15 +199,24 @@ describe("the Stop hold contract (ADR-0770)", () => {
       ["rule_language", { text: "Owner rule rule_language:\n# The conversation is Korean." }],
       ["rule_other", { text: "Owner rule rule_other:\n# No TODO marker." }],
     ]);
+    const standing = () => "in_force" as const;
     const kinds = {
       owner: [rule("rule_other")],
       promise: [rule(TURN_PROMISE_REQUIREMENT_ID)],
       both: [rule("rule_other"), rule(TURN_PROMISE_REQUIREMENT_ID)],
     };
     for (const [kind, violations] of Object.entries(kinds)) {
-      const own = turnJudgmentHoldText([{ earlierTurnEndedAt: null, violations, ruleText }]);
+      const own = turnJudgmentHoldText([
+        { earlierTurnEndedAt: null, violations, ruleText, standing },
+      ]);
       const earlier = turnJudgmentHoldText([
-        { earlierTurnEndedAt: "2026-12-08T00:00:00.000Z", afterHold: true, violations, ruleText },
+        {
+          earlierTurnEndedAt: "2026-12-08T00:00:00.000Z",
+          afterHold: true,
+          violations,
+          ruleText,
+          standing,
+        },
       ]);
       for (const text of [own, earlier]) {
         expect(text, kind).not.toBeNull();
@@ -171,7 +226,7 @@ describe("the Stop hold contract (ADR-0770)", () => {
       }
     }
     expect(
-      turnJudgmentHoldText([{ earlierTurnEndedAt: null, violations: [], ruleText }]),
+      turnJudgmentHoldText([{ earlierTurnEndedAt: null, violations: [], ruleText, standing }]),
     ).toBeNull();
   });
 });

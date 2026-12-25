@@ -10,6 +10,7 @@ import { everyMessage } from "./every-message";
 import { createIntl } from "react-intl";
 import {
   type Arrival,
+  listPaces,
   nextShown,
   PACE_MS,
   paceDeadline,
@@ -20,6 +21,7 @@ import {
   SessionHostClient,
   type ShellMessage,
 } from "../src/platform/session-host";
+import { reachedHost } from "./reached-host";
 
 describe("streamed text pacing", () => {
   it("reveals a burst evenly and shows all of it within the pace", () => {
@@ -141,6 +143,18 @@ describe("streamed text pacing", () => {
     expect(nextShown("abc def", 4, 16, 0)).toBe(7);
   });
 
+  it("keeps a reply's pace for its row's next mount until all of it shows", () => {
+    // The list mounts only the rows near the reader; a row mounted again that showed all its
+    // text grew at once under the reader's scroll.
+    const paces = listPaces();
+    const arrivals = [{ length: 400, at: 10 }];
+    paces.keep("a1", { shown: 120, arrivals }, 400);
+    expect(paces.at("a1")).toEqual({ shown: 120, arrivals });
+    paces.keep("a1", { shown: 400, arrivals: [] }, 400);
+    expect(paces.at("a1")).toBeUndefined();
+    expect(paces.at("a2")).toBeUndefined();
+  });
+
   it("never splits a surrogate pair", () => {
     expect(nextShown("a\u{1F600}b", 1, 16, 16)).toBe(4);
     expect(nextShown("\u{1F600}".repeat(100), 0, 1, 200)).toBe(2);
@@ -228,6 +242,7 @@ describe("the first message of new work", () => {
     const transport: HostTransport = {
       async connect(onControl) {
         emit = onControl;
+        onControl(reachedHost);
       },
       async send(message) {
         sent.push(message);
@@ -252,7 +267,12 @@ describe("the first message of new work", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     const controller = new ConversationController(
       client,
-      { workspaceId: "wks_1", sessionId: "ses_1", firstMessage: "Fix the build" },
+      {
+        pagesNameSequence: () => false,
+        workspaceId: "wks_1",
+        sessionId: "ses_1",
+        firstMessage: "Fix the build",
+      },
       (run) => run(),
     );
     await controller.open();

@@ -42,6 +42,15 @@ function sentences(text: string): string[] {
 }
 
 /**
+ * The ways a text's sentences are read. A line break inside a sentence is spacing too, so each text
+ * is read by its lines and as one line, with and without the @names it starts with.
+ */
+function readings(text: string, addressees: readonly string[]): string[][] {
+  const bare = withoutAddressees(text, addressees);
+  return [sentences(text), sentences(collapsed(text)), sentences(bare), sentences(collapsed(bare))];
+}
+
+/**
  * Whether the owner said exactly this in `turn`: the whole turn, or whole sentences of it in a row.
  * A piece of a sentence is refused, because it can say the opposite of the sentence. Spacing, line
  * breaks, and the team agents' @names the message starts with do not count, in the turn or the quote.
@@ -53,23 +62,43 @@ export function ownerSaid(
 ): boolean {
   if (sentences(quote).length === 0) return false;
   if (collapsed(turn) === collapsed(quote)) return true;
-  // A line break inside a sentence is spacing too: each text is read by its lines and as one line.
-  const readings = (text: string) => {
-    const bare = withoutAddressees(text, addressees);
-    return [
-      sentences(text),
-      sentences(collapsed(text)),
-      sentences(bare),
-      sentences(collapsed(bare)),
-    ];
-  };
-  return readings(turn).some((said) =>
-    readings(quote).some(
+  return readings(turn, addressees).some((said) =>
+    readings(quote, addressees).some(
       (quoted) =>
         quoted.length > 0 &&
         said.some((_, start) =>
           quoted.every((sentence, index) => said[start + index] === sentence),
         ),
+    ),
+  );
+}
+
+const WORD_CHARACTER = /[\p{L}\p{N}]/u;
+
+/** Whether `words` stand in `text` as whole words in a row, not inside a longer word. */
+function holdsWords(text: string, words: string): boolean {
+  for (let at = text.indexOf(words); at >= 0; at = text.indexOf(words, at + 1)) {
+    const before = [...text.slice(0, at)].at(-1) ?? "";
+    const after = [...text.slice(at + words.length)][0] ?? "";
+    if (!WORD_CHARACTER.test(before) && !WORD_CHARACTER.test(after)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the quote is words the owner said in a row in `turn`, but not whole sentences. It still
+ * confirms nothing, as `ownerSaid` says; it only tells a quote cut short from words never said
+ * (pli_c1eaebe1).
+ */
+export function ownerSaidOnlyPart(
+  turn: string,
+  quote: string,
+  addressees: readonly string[] = [],
+): boolean {
+  if (ownerSaid(turn, quote, addressees)) return false;
+  return readings(turn, addressees).some((said) =>
+    readings(quote, addressees).some(
+      (quoted) => quoted.length > 0 && holdsWords(said.join(" "), quoted.join(" ")),
     ),
   );
 }

@@ -121,6 +121,123 @@ const terminalStageCoverageSchema = {
   additionalProperties: false,
 } as const;
 
+const ruleIdsSchema = {
+  type: "array",
+  items: { type: "string", pattern: "^rule_[a-f0-9]{24}$" },
+  uniqueItems: true,
+} as const;
+
+/** Why a turn's injected or used rules are not known (ADR-0898). */
+const ruleUseUnknownReasons = [
+  /** No end of the turn was recorded. */
+  "turn_not_observed",
+  /** The turn's record names no knowledge session: below schema 32, or it ended without a Stop. */
+  "no_knowledge_link",
+  /** The turn's prompt did not record where the knowledge store stood. */
+  "turn_start_unknown",
+  "knowledge_store_unreadable",
+  /** No delivery of the turn carried a rule in full. */
+  "no_rule_delivery",
+  /** A delivery carried rules, and the observer has not read the transcript past it. */
+  "not_observed_yet",
+  /** The provider's transcript shows no hook text Lervo can read, so nothing is ever observed. */
+  "delivery_not_observable",
+  /** The observer found none of the delivered rules, or no transcript past them for a day. */
+  "transcript_unmatched",
+  /** The agent named no rule it applied. */
+  "no_acknowledgement",
+] as const;
+
+const terminalTurnKnowledgeUseSchema = {
+  type: "object",
+  properties: {
+    rules: {
+      type: "object",
+      properties: {
+        injected: {
+          oneOf: [
+            {
+              type: "object",
+              properties: {
+                status: { const: "observed" },
+                evidence: { const: "provider_transcript_match" },
+                ruleIds: { ...ruleIdsSchema, minItems: 1 },
+                /** Delivered in this turn and not found in the transcript. */
+                unobservedRuleIds: ruleIdsSchema,
+              },
+              required: ["status", "evidence", "ruleIds", "unobservedRuleIds"],
+              additionalProperties: false,
+            },
+            {
+              type: "object",
+              properties: {
+                status: { const: "unknown" },
+                reason: { type: "string", enum: ruleUseUnknownReasons },
+                unobservedRuleIds: ruleIdsSchema,
+              },
+              required: ["status", "reason"],
+              additionalProperties: false,
+            },
+          ],
+        },
+        used: {
+          oneOf: [
+            {
+              type: "object",
+              properties: {
+                /** The agent's own word, never a proof that a rule changed what it did. */
+                status: { const: "stated" },
+                evidence: { const: "agent_acknowledgement" },
+                ruleIds: { ...ruleIdsSchema, minItems: 1 },
+              },
+              required: ["status", "evidence", "ruleIds"],
+              additionalProperties: false,
+            },
+            {
+              type: "object",
+              properties: {
+                status: { const: "unknown" },
+                reason: { type: "string", enum: ruleUseUnknownReasons },
+              },
+              required: ["status", "reason"],
+              additionalProperties: false,
+            },
+          ],
+        },
+      },
+      required: ["injected", "used"],
+      additionalProperties: false,
+    },
+    documents: {
+      type: "object",
+      properties: {
+        injected: {
+          type: "object",
+          properties: {
+            status: { const: "unknown" },
+            reason: { const: "unmanaged_no_adapter_receipt" },
+          },
+          required: ["status", "reason"],
+          additionalProperties: false,
+        },
+        used: {
+          type: "object",
+          properties: {
+            status: { const: "unknown" },
+            reason: { const: "internal_use_unsupported" },
+          },
+          required: ["status", "reason"],
+          additionalProperties: false,
+        },
+      },
+      required: ["injected", "used"],
+      additionalProperties: false,
+    },
+  },
+  required: ["rules", "documents"],
+  additionalProperties: false,
+} as const;
+
 const terminalTurnCoverageSchema = {
   type: "object",
   properties: {
@@ -194,6 +311,8 @@ const terminalTurnCoverageSchema = {
       additionalProperties: false,
     },
     stages: terminalStageCoverageSchema,
+    /** Present when the reader also read the knowledge store. */
+    knowledgeUse: terminalTurnKnowledgeUseSchema,
   },
   required: [
     "executionMode",
@@ -233,3 +352,4 @@ export const terminalCoverageReportSchema = {
 
 export type TerminalCoverageReport = FromSchema<typeof terminalCoverageReportSchema>;
 export type TerminalTurnCoverage = TerminalCoverageReport["reports"][number];
+export type TerminalTurnKnowledgeUse = NonNullable<TerminalTurnCoverage["knowledgeUse"]>;

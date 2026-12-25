@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-24
 Amends: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md) (the mechanical edit class), [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (freshness applies only Lervo-managed bytes), [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) (freshness candidates)
-Amended by: [ADR-0805](0805-write-reverse-header-lines-into-amended-specifications.md)
+Amended by: [ADR-0805](0805-write-reverse-header-lines-into-amended-specifications.md), [ADR-0876](0876-leave-reverse-header-lines-out-of-the-documentation-bound.md), [ADR-0880](0880-count-a-missing-back-link-by-the-planners-own-answer.md) (what names a record back), [ADR-0930](0930-compare-each-new-decision-record-with-the-older-ones.md) (which records a reverse line may name, and that no model is behind it)
 
 ## Context
 
@@ -28,8 +28,9 @@ A reverse header candidate inserts new header lines into a decision record and c
 - The lines go after the last `Status`, `Decision date`, supersession or amendment line, including any list under it, and before `Part of` or `Related`. An existing `Amended by` line is never edited; a new line follows it.
 - The lines follow the header's own style. When the `Status:` line is a list item, they are list items too. Where the style changes, a blank line comes first, so a plain line never reads as the continuation of a list item and a list item never joins a paragraph. The publisher does not format a normalized record, so the lines must already be in their formatted shape; the first 8 records Lervo wrote on 2026-11-24 lacked this rule.
 - A full supersession that the record's `Status:` line does not declare is never written, because changing the status would overwrite the owner's line.
+- A declaring record whose own `Status:` is `proposed` is not named yet. A proposal declares nothing until it is accepted ([ADR-0716](../freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md)), so the line is planned once its status becomes `accepted`. The lifecycle check reads the same rule, so it does not count the line as missing either. Until this rule, Lervo planned such lines: 3 of the 5 proposals declined in pull request #1880 named ADR-0700 or ADR-0781 while each was still proposed.
 - The plan is checked against the header grammar. The output must keep every earlier header target and the status, and add exactly the declared lines. Otherwise nothing is written: for example, when the record has no `Status:` line or no header room is left within 80 lines.
-- A line that would push the record past the documentation bound, 16,384 bytes or 240 lines, is not written either, so a long record never fails the documentation check that publication waits on. Its reason stays open until the record is split.
+- The documentation bound does not count the links that Lervo writes on these lines ([ADR-0876](0876-leave-reverse-header-lines-out-of-the-documentation-bound.md)), so a line is written into a record at the bound too. Until ADR-0876, a line that would push the record past the bound was refused, and its reason stayed open until the record was split.
 
 ### No provider call
 

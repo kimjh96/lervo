@@ -4,8 +4,9 @@ import { resolve } from "node:path";
 import { sha256, type KnowledgeRuleProfile } from "@lervo/repository-knowledge";
 import { describe, expect, it } from "vitest";
 
+import { providerCheckId } from "../src/knowledge-late-check.js";
 import { deliverTerminalKnowledge } from "../src/terminal-knowledge-delivery.js";
-import { promptKnowledge } from "../src/terminal-knowledge-hooks.js";
+import { promptKnowledge } from "../src/terminal-session-knowledge.js";
 import { observeTerminalKnowledgeDeliveries } from "../src/terminal-knowledge-observation.js";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
@@ -25,11 +26,11 @@ import {
 import {
   appendTurnWriteLine,
   countUncheckedWrites,
-  endTurnRuleChecksAtStop,
   listEndedTurns,
   MAXIMUM_ENDED_TURNS,
   MAXIMUM_RUNNING_TURNS,
 } from "../src/terminal-turn-rules-record.js";
+import { endTurnRuleChecksAtStop } from "../src/terminal-turn-rules-stop.js";
 import { pathRule, repository, required, storeEvents, tool } from "./knowledge-delivery-fixture.js";
 
 const now = new Date("2026-12-06T08:00:00.000Z");
@@ -134,6 +135,30 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
         now,
       }),
     ).toBeNull();
+  });
+
+  it("checks the rules for editing a possible write selects, but counts none of its paths written (ADR-0860)", () => {
+    // The path rule that names no action is not selected: a possible write may write nothing.
+    const path = rule("c");
+    const scoped = rule("a", {
+      scope: { paths: ["apps/**"], roles: [], phases: [], actions: ["edit"] },
+    });
+    const edits = rule("b", { scope: { paths: [], roles: [], phases: [], actions: ["edit"] } });
+    expect(
+      checkedWriteLine({
+        rules: [path, scoped, edits],
+        triggers: [{ kind: "write", paths: ["apps/a.ts"], possible: true }],
+        delivered: { [edits.ruleId]: edits.contentHash },
+        version: 1,
+        adapter: "claude",
+        providerSessionId: "session-1",
+        agentId: null,
+        now,
+      }),
+    ).toMatchObject({
+      paths: [],
+      rules: { [scoped.ruleId]: "not_received", [edits.ruleId]: "held" },
+    });
   });
 
   it("keeps a rule missing for the turn once any write ran without it, with its first reason", () => {
@@ -270,6 +295,7 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
       characterLimit: 1500,
       occasion: "late",
       agentId: null,
+      deadlineMs: Number.POSITIVE_INFINITY,
       now,
       // Right after the delivery read the session, the hook gives up and counts the write; the
       // delivery then writes the session it read, as a first pre-tool call does.
@@ -287,6 +313,7 @@ describe("which owner rules a turn's writes were checked against (pli_c15a8772)"
         agent: { status: "none" },
         versionVerification: "verified",
         answering: () => false,
+        checkId: (action) => providerCheckId("session-1", now.toISOString(), action),
       },
     });
     await counted;

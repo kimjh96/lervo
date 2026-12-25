@@ -25,8 +25,13 @@ function title(text: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Reads every registered document into the search corpus. The signal is checked before each read,
+ * so an aborted preparation reads no further document; the abort reason is thrown as it is.
+ */
 export async function loadRegisteredDocumentCorpus(
   repositoryRoot: string,
+  signal?: AbortSignal,
 ): Promise<SearchSourceInput[]> {
   const registry = await loadDocumentRegistry(repositoryRoot);
   const entries = Object.entries(registry.documents).sort(([left], [right]) =>
@@ -35,6 +40,7 @@ export async function loadRegisteredDocumentCorpus(
   let totalBytes = 0;
   const sources: SearchSourceInput[] = [];
   for (const [documentId, record] of entries) {
+    signal?.throwIfAborted();
     let bytes: Uint8Array;
     try {
       bytes = await readRepositoryFile(repositoryRoot, record.path, MAX_DOCUMENT_BYTES);

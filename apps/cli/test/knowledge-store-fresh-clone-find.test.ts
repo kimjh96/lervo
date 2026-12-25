@@ -1,7 +1,8 @@
-// A fresh clone of a repository whose knowledge moved to the store (ADR-0687) has no projection to
-// search: `docs/knowledge/` is ignored and `.lervo/state/` is private, and the convergence view
-// never writes the checkout. The prompt hook's bootstrap rebuilds the ignored projection from the
-// clone's own Markdown, as on any fresh clone, and `lervo knowledge query` finds knowledge again
+// A fresh clone of a repository whose knowledge moved to the store (ADR-0687) has no
+// projection: `docs/knowledge/` is ignored and `.lervo/state/` is private, and the convergence view
+// never writes the checkout. `lervo knowledge query` searches the clone's own documents at once
+// (ADR-0906) and says the knowledge is not built; the prompt hook's bootstrap then rebuilds the
+// ignored projection from the clone's own Markdown, as on any fresh clone
 // (pli_4f24dcfe: what #922 rebuilt in the checkout, main keeps without porting it).
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -100,7 +101,7 @@ async function freshCloneAtStoreAuthority(): Promise<string> {
   return clone;
 }
 
-it("finds knowledge on a fresh clone at store authority once the prompt hook's bootstrap runs", async () => {
+it("finds documents on a fresh clone at store authority before and after the prompt hook's bootstrap", async () => {
   const clone = await freshCloneAtStoreAuthority();
   // The clone is at store authority, and holds neither projection.
   expect(await readFile(join(clone, ".lervo/knowledge/policy.yaml"), "utf8")).toContain(
@@ -116,7 +117,8 @@ it("finds knowledge on a fresh clone at store authority once the prompt hook's b
     code: "ENOENT",
   });
   const before = await query(clone, "payment retries backoff");
-  expect(before.out).not.toContain(DOCUMENT);
+  expect(before.code).toBe(0);
+  expect(before.out).toContain(DOCUMENT);
   expect(before.out).toContain("lervo migrate knowledge");
   // The prompt hook sees no build and offers one; the build it starts is this bootstrap.
   expect(
@@ -132,6 +134,7 @@ it("finds knowledge on a fresh clone at store authority once the prompt hook's b
   const after = await query(clone, "payment retries backoff");
   expect(after.code).toBe(0);
   expect(after.out).toContain(DOCUMENT);
+  expect(after.out).not.toContain("lervo migrate knowledge");
   expect(
     await terminalKnowledgeBootstrapNotice({
       root: clone,

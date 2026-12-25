@@ -6,7 +6,9 @@ import { join } from "node:path";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { defaultRepositoryHoldPath, readRepositoryHold } from "@lervo/repository-registry";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
+import { residentActivity } from "../src/resident-activity.js";
 import { runResidentCycle } from "../src/resident-cycle.js";
 import { recordKnowledgeResidentHealth } from "../src/resident-health.js";
 import { readResidentCycleState, writeResidentCycleState } from "../src/resident-cycle-state.js";
@@ -40,9 +42,9 @@ vi.mock("../src/resident-file-watch.js", () => ({
 // The retention-only slice runs real Git and file reads, which finish in real time while fake
 // timers run ahead. In a real checkout on its base branch it went on to read the fixture's missing
 // `knowledgeState` and reported a TypeError, but only when Git answered before the test ended. Every
-// fixture here answers `off_base`, as a root that is no checkout does; loop-retention covers slices.
+// fixture here answers `held`; loop-retention covers slices.
 vi.mock("../src/retention-only-slice.js", () => ({
-  runRetentionOnlySlice: vi.fn(async () => ({ kind: "off_base" as const })),
+  runRetentionOnlySlice: vi.fn(async () => ({ kind: "held" as const })),
 }));
 
 // No real presence socket either. Every health write first waits for the presence token, which
@@ -135,6 +137,88 @@ it.each(["skipped", "failed", "rejected"] as const)(
     }
   },
 );
+
+it("reports a failed health refresh apart from a failed cycle", async () => {
+  vi.useFakeTimers();
+  const cycleError = new Error("Cycle failed");
+  const refreshError = new Error("Git timed out");
+  vi.mocked(runResidentCycle).mockResolvedValueOnce({
+    state: {
+      schemaVersion: 1 as const,
+      fingerprint: null,
+      lastCycleAt: new Date().toISOString(),
+      lastResult: "failed" as const,
+      idleStreak: 0,
+    },
+    earliestAvailableAt: null,
+    observedAt: 0,
+    outcome: { kind: "failed", error: cycleError },
+  });
+  const onFailure = vi.fn();
+  const stop = startAutonomousKnowledgeWorker({
+    storage: {
+      paths: { repositoryRoot: "/fixture" },
+      manifest: { projectId: "prj_fixture" },
+    } as unknown as ProjectStorage,
+    workerId: "resident",
+    provider: "codex",
+    admissionDirectory: admissionDirectory(),
+    subscribe: () => () => undefined,
+    refreshHealth: async () => {
+      throw refreshError;
+    },
+    onFailure,
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onFailure.mock.calls).toEqual([[cycleError], [refreshError, "health_refresh"]]);
+  } finally {
+    await stop();
+  }
+});
+
+it("counts its cycle as running, and as waiting while another repository holds the admission", async () => {
+  const activity = residentActivity();
+  const holder = await acquireFullCycleAdmission({
+    repositoryRoot: "/other",
+    signal: new AbortController().signal,
+    directory: admissionDirectory(),
+  });
+  const seen: unknown[] = [];
+  let ended: Promise<unknown> = Promise.resolve();
+  vi.mocked(runResidentCycle).mockImplementationOnce(async (cycle) => {
+    seen.push(activity.read());
+    ended = cycle.runFull();
+    await ended;
+    throw new Error("The admission was not refused.");
+  });
+  const stop = startAutonomousKnowledgeWorker({
+    storage: {
+      paths: { repositoryRoot: "/fixture" },
+      manifest: { projectId: "prj_fixture" },
+    } as unknown as ProjectStorage,
+    workerId: "resident",
+    provider: "codex",
+    admissionDirectory: admissionDirectory(),
+    activity,
+    subscribe: () => () => undefined,
+    onFailure: () => undefined,
+  });
+  try {
+    await vi.waitFor(() =>
+      expect(recordKnowledgeResidentHealth).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: "knowledge_cycle_admission_wait" }),
+      ),
+    );
+    expect(seen).toEqual([{ running: 1, waiting: 0 }]);
+    expect(activity.read()).toEqual({ running: 0, waiting: 1 });
+  } finally {
+    await stop();
+    await holder.release();
+  }
+  await expect(ended).rejects.toMatchObject({ code: "knowledge_cancelled" });
+  expect(activity.read()).toEqual({ running: 0, waiting: 0 });
+});
 
 it("refreshes health by its age bound while a long cycle runs, one refresh at a time", async () => {
   vi.useFakeTimers();

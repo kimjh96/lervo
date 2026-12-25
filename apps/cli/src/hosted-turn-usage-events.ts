@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 
 import type { HostedTurnUsage } from "@lervo/adapter-contract";
-import { hostedSessionUsageEventSchemaVersion, RedactionError } from "@lervo/event-contract";
+import { hostedSessionUsageEventSchemaVersion } from "@lervo/event-contract";
 import {
   resourceAccountingDescriptorBytes,
   resourceAccountingDescriptorHash,
@@ -16,6 +16,7 @@ import {
 } from "@lervo/repository-registry";
 import type { ResourceAccountingDescriptor } from "@lervo/schemas";
 
+import { refusedByScreen } from "./event-screen-refusal.js";
 import {
   hostedLaunchRecordsPath,
   latestHostedLaunchOfSession,
@@ -53,16 +54,6 @@ export type HostedTurnUsageOutcome =
       readonly duplicates: number;
       readonly dropped: number;
     };
-
-/** Whether an append failed because the event screen or the envelope refused the record. */
-function refusedByScreen(error: unknown): boolean {
-  return (
-    error instanceof RedactionError ||
-    (error instanceof Error &&
-      error.name === "EventStoreError" &&
-      (error as { code?: unknown }).code === "invalid_event")
-  );
-}
 
 /**
  * The coordinate of one model's usage in one result, from the session, the provider's result ID,

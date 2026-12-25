@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { conversationCleanupAttentionItems } from "../src/conversation-cleanup-attention.js";
-import { emptyReport, type RemovedEntry } from "../src/conversation-cleanup-report.js";
+import { emptyReport, type RemovedEntry } from "../src/conversation-cleanup-report-shape.js";
 
 const observedAt = new Date("2026-12-01T12:00:00Z");
 
@@ -52,6 +52,34 @@ describe("conversationCleanupAttentionItems", () => {
     });
     expect(item!.instruction).toContain("deleted 1 branch of its own");
     expect(item!.instruction).not.toContain("closed");
+  });
+
+  it("says how many worktrees inside places closed, and never that a conversation did", () => {
+    const worktree = (path: string) => ({
+      repositoryRoot: "/repo",
+      path,
+      branch: null,
+      head: "a".repeat(40),
+      headRef: "refs/lervo/closed/wsp_a/1",
+    });
+    const report = {
+      ...emptyReport(),
+      removed: [
+        {
+          ...removed("wsp_a", "prj_1", "2026-12-01T10:30:00Z"),
+          insidePlace: true as const,
+          worktrees: [worktree("/place/one"), worktree("/place/two")],
+        },
+      ],
+    };
+    const [item] = conversationCleanupAttentionItems(
+      { status: "read", report },
+      "prj_1",
+      observedAt,
+    );
+    expect(item).toMatchObject({ count: 0, titles: [], insideWorktrees: 2 });
+    expect(item!.instruction).toContain("Lervo closed 2 worktrees agents made inside their places");
+    expect(item!.instruction).not.toContain("of this project closed");
   });
 
   it("shows this project's removals the owner has not acknowledged, as one item", () => {

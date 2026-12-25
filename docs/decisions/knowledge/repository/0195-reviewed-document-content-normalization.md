@@ -3,7 +3,7 @@
 - Status: accepted
 - Decision date: 2026-08-24
 - Performance amendment: 2026-08-25
-- Amended by: [ADR-0457](../documents/0457-degrade-knowledge-intake-per-file-and-consolidate-documents.md), [ADR-0473](../documents/0473-publish-knowledge-within-its-write-scope-and-never-rewrite-a-tool-generated-document.md)
+- Amended by: [ADR-0457](../documents/0457-degrade-knowledge-intake-per-file-and-consolidate-documents.md), [ADR-0473](../documents/0473-publish-knowledge-within-its-write-scope-and-never-rewrite-a-tool-generated-document.md), [ADR-0912](entrypoints/0912-rebind-the-instruction-bridge-in-the-change-that-rewrites-its-entrypoint.md), [ADR-0918](../../execution/providers/admission/0918-reuse-an-answer-whichever-path-found-its-author.md) (the descriptor leaves out the lookup `PATH`), [ADR-0952](../semantics/normalization/0952-go-on-past-a-document-whose-answers-the-contract-refuses.md) (an answer the contract refuses is recorded with its reason and generation goes on)
 
 ## Context
 
@@ -56,7 +56,7 @@ Shard start, cache reuse, split retry, and completion are transient progress onl
 
 Loading and apply revalidate safe unique destinations, profile bounds, output hashes, complete coverage, operation and approval bindings, and the current repository's entire eligible-source and skill-resource set. Recomputing an outer candidate ID cannot conceal altered inner invariants.
 
-Apply uses the durable knowledge journal to write user documents and lifecycle records together. Deterministic lint runs before the event. During this stage only, `instruction_bridge_binding_stale` is an explicit transition warning because reviewed AGENTS or CLAUDE changes invalidate the prior bridge binding; every other lint error rolls back. Immediate bridge and structural refresh must restore ordinary lint validity.
+Apply uses the durable knowledge journal to write user documents and lifecycle records together. Deterministic lint runs before the event. Every lint error rolls back. When a reviewed rewrite changes AGENTS or CLAUDE, the same plan carries the bridge record rebound to the new bytes, so no stale binding is tolerated (ADR-0912).
 
 Emit `knowledge.materialization.applied` with `operation=normalize_documents`. Events contain only compiler identity, hashes, counts, coverage, and validation coordinates—never bodies, paths, prompts, or provider output.
 

@@ -3,6 +3,7 @@
 // ends a wait whose worker is already in a later turn. The records decide; this only finds the times
 // and writes.
 import {
+  HELD_WAITS,
   handedWaitEnded,
   heldRunWaits,
   heldWait,
@@ -15,7 +16,7 @@ import {
   type WorkLedger,
 } from "@lervo/repository-knowledge";
 
-import type { WorkRoomPorts } from "./work-room-deliveries.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 import {
   listHandedRuns,
   readHandedRun,
@@ -53,7 +54,9 @@ export async function endWatchedWaits(
   running: string | null,
 ): Promise<void> {
   const ledger = await ports.ledger(root);
-  const held = [...ledger.waits.keys()].some((itemId) => heldWait(ledger, itemId) !== null);
+  const held = ledger.waits
+    .indexed(HELD_WAITS)
+    .some(([itemId]) => heldWait(ledger, itemId) !== null);
   if (held) await ports.move(root, (latest) => backgroundWorkEnded(latest, agent, running));
 }
 
@@ -123,5 +126,5 @@ export async function stopUnwaitedRunners(
   const now = Date.parse(ports.now());
   const stop = ports.stopRunner ?? stopHandedRunner;
   for (const files of runs)
-    if (!waitedFor(ledger, files, now)) await stop(root, files).catch(() => false);
+    if (!waitedFor(ledger, files, now)) await stop(root, files).catch(() => "not_signalled");
 }

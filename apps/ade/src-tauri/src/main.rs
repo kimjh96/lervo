@@ -8,10 +8,14 @@ mod commands;
 mod files;
 mod host_link;
 mod host_program;
+mod inbox;
 mod login_path;
 mod material;
 mod measure;
 mod notifications;
+#[cfg(all(test, unix))]
+mod test_program;
+mod view_moves;
 mod window;
 
 use std::process::ExitCode;
@@ -25,7 +29,11 @@ fn main() -> ExitCode {
     let path = login_path::LoginPath::resolve();
     let relay = Relay::new(host_program::HostProgram::locate(path), Layout::for_user());
     let measurement = measure::Measurement::from_environment(started);
-    let result = tauri::Builder::default()
+    let focus = window::LaunchFocus::for_launch(measurement.is_some());
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(focus.takes());
+    let result = builder
         // The plugin shows notifications where the shell has no native path (`notifications`).
         .plugin(tauri_plugin_notification::init())
         // The system's open panel picks a project folder or a mark image (Lervo ADE projects).
@@ -33,17 +41,21 @@ fn main() -> ExitCode {
         .plugin(material::plugin())
         .plugin(measure::plugin(measurement.as_ref()))
         .manage(relay)
-        .manage(measurement)
+        .manage(view_moves::ViewMoveLog::new(Layout::for_user()))
+        .manage(measurement.clone())
+        .manage(focus)
+        .manage(app_update::Relaunch::new(focus))
         .manage(app_update::LaunchPlan::from_arguments(std::env::args_os()))
-        .setup(|_app| {
+        .setup(move |app| {
+            window::open(app, measurement.as_ref())?;
             #[cfg(debug_assertions)]
-            window::apply_development_appearance(_app);
+            window::apply_development_appearance(app);
             Ok(())
         })
         .on_page_load(window::on_page_load)
-        .on_window_event(window::on_window_event)
         .invoke_handler(tauri::generate_handler![
             commands::host_connect,
+            commands::host_take,
             commands::host_send,
             commands::host_replace,
             app_update::app_versions,
@@ -55,12 +67,15 @@ fn main() -> ExitCode {
             measure::measure_report,
             measure::measure_hide,
             measure::measure_opaque,
+            measure::measure_smallest,
+            measure::measure_store,
             notifications::notify,
             files::pasted_files,
             files::describe_files,
             files::read_image_file,
             files::reveal_file,
-            files::open_folder
+            files::open_folder,
+            view_moves::record_view_moves
         ])
         .run(tauri::generate_context!());
     match result {

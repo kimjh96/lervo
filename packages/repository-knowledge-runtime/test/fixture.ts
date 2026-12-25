@@ -1,6 +1,6 @@
 import { calculateProjectIdentityHash } from "@lervo/sync-contract";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
@@ -18,26 +18,93 @@ import { defaultRepositoryKnowledgePolicy } from "@lervo/repository-knowledge";
 import { verificationSuiteHash } from "@lervo/verification";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { convergenceDelegationPlanHash, type ConvergenceDelegation } from "../src/delegation.js";
+import {
+  knowledgeStoreViewLocation,
+  knowledgeStoreViewOf,
+} from "../src/knowledge-store-view-location.js";
 
 import { isolateProviderCliDetection } from "./provider-cli-detection-isolation.js";
 const execute = promisify(execFile);
-export async function fixture(
+
+/**
+ * The root of a registered convergence view, where Lervo's own stages write (ADR-0708). They write
+ * nothing in a repository whose knowledge has not moved to the store.
+ */
+async function registeredViewRoot(checkout: string): Promise<string> {
+  await mkdir(checkout);
+  const location = knowledgeStoreViewLocation(await realpath(checkout));
+  await mkdir(location.viewRoot, { recursive: true });
+  await writeFile(
+    location.registrationPath,
+    JSON.stringify({
+      schemaVersion: 1,
+      checkoutRoot: location.checkoutRoot,
+      viewRoot: location.viewRoot,
+      baseCommit: null,
+      baseDigest: null,
+      baseProposals: {},
+      reboundRecords: [],
+    }),
+  );
+  return location.viewRoot;
+}
+
+/** Writes a suite where convergence reads it: the checkout's working tree, and its view's copy. */
+export async function writeVerificationSuite(
+  repositoryRoot: string,
+  suite: { suiteId: string },
+): Promise<void> {
+  const view = await knowledgeStoreViewOf(repositoryRoot);
+  for (const root of view === null ? [repositoryRoot] : [view.checkoutRoot, repositoryRoot]) {
+    const directory = resolve(root, ".lervo/verifications");
+    await mkdir(directory, { recursive: true });
+    await writeFile(resolve(directory, `${suite.suiteId}.yaml`), JSON.stringify(suite));
+  }
+}
+
+type FixtureOptions = [
+  authorized?: boolean,
+  canonical?: boolean,
+  multipleSuites?: boolean,
+  invalidAssessmentCalls?: number,
+  writableEventSchemaVersion?: 4 | 5 | 8 | 9,
+  parentResponsibility?: string[],
+];
+
+/** A convergence view, where Lervo's own stages run. */
+export function fixture(...options: FixtureOptions) {
+  return fixtureAt(registeredViewRoot, ...options);
+}
+
+/** A checkout, where the delegation and its suites are kept and owner turns are captured. */
+export function checkoutFixture(...options: FixtureOptions) {
+  return fixtureAt(
+    async (checkout) => {
+      await mkdir(checkout);
+      return checkout;
+    },
+    ...options,
+  );
+}
+
+async function fixtureAt(
+  rootOf: (checkout: string) => Promise<string>,
   authorized = false,
   canonical = false,
   multipleSuites = false,
   invalidAssessmentCalls = 0,
   writableEventSchemaVersion: 4 | 5 | 8 | 9 = 4,
+  parentResponsibility = ["*"],
 ) {
   const directory = await mkdtemp(resolve(tmpdir(), "lervo-autonomous-knowledge-"));
   // A failing fixture executable must never fall back to a provider CLI installed on this machine.
   isolateProviderCliDetection(directory);
-  const root = resolve(directory, "repository");
-  await mkdir(root);
+  const root = await rootOf(resolve(directory, "checkout"));
   await applyInitPlan(await createInitPlan({ root, projectId: "prj_convergence_runtime" }));
   await mkdir(resolve(root, "docs/specs"), { recursive: true });
   await writeFile(
     resolve(root, "AGENTS.md"),
-    "# Repository instructions\n\nKeep runtime requirements and user-owned content unchanged.\n",
+    "# Repository instructions\n\nKeep runtime requirements and user-owned content unchanged.\n\nRuntime requirements: [runtime](docs/specs/runtime.md).\n",
   );
   await writeFile(
     resolve(root, "README.md"),
@@ -109,7 +176,7 @@ export async function fixture(
       repositoryRoot: root,
       roleId: "developer",
       provider: "claude",
-      responsibilityPaths: ["*"],
+      responsibilityPaths: parentResponsibility,
     });
     const role = await resolveRoleContract(root, "developer");
     const binding = {
@@ -138,17 +205,9 @@ export async function fixture(
         },
       ],
     };
-    await mkdir(resolve(root, ".lervo/verifications"), { recursive: true });
-    await writeFile(
-      resolve(root, ".lervo/verifications/knowledge.fixture.yaml"),
-      JSON.stringify(suite),
-    );
+    await writeVerificationSuite(root, suite);
     const additionalSuite = { ...suite, suiteId: "knowledge.alpha" };
-    if (multipleSuites)
-      await writeFile(
-        resolve(root, ".lervo/verifications/knowledge.alpha.yaml"),
-        JSON.stringify(additionalSuite),
-      );
+    if (multipleSuites) await writeVerificationSuite(root, additionalSuite);
     const plan: Omit<ConvergenceDelegation, "review"> = {
       schemaVersion: 1,
       projectId: manifest.projectId,
@@ -251,3 +310,12 @@ export async function clearOfFenceTimeWindowBoundary(marginMilliseconds = 30_000
   if (remaining < marginMilliseconds)
     await new Promise((resolveDelay) => setTimeout(resolveDelay, remaining + 100));
 }
+
+/** What the ADR-0930 step reports on the fixture repository, where no commit asked for anything. */
+export const NO_REQUESTED_COMPARISON = {
+  status: "completed",
+  calls: 0,
+  failed: 0,
+  open: 0,
+  deferred: false,
+} as const;

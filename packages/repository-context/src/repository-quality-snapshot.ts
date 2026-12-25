@@ -11,7 +11,7 @@ import {
 import { loadProjectManifest } from "@lervo/project";
 import { loadRepositoryKnowledgePolicy } from "@lervo/repository-knowledge";
 import { canonicalHash } from "@lervo/search";
-import type { ContextQualityIngress } from "@lervo/schemas";
+import { MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS, type ContextQualityIngress } from "@lervo/schemas";
 
 import { storeOwnerRuleSources, type StoreOwnerRules } from "./applied-instruction-context.js";
 
@@ -29,7 +29,8 @@ export async function readRepositoryQualitySnapshot(
   const stored = (await storeRules?.()) ?? null;
   const folder = stored === null ? await generatedInstructionPaths(root) : [];
   const paths = [...new Set([...nativePaths, ...folder])].sort();
-  if (paths.length + (stored?.length ?? 0) > 64)
+  // Every instruction is one quality obligation (ADR-0819).
+  if (paths.length + (stored?.length ?? 0) > MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS)
     throw new TypeError("Instruction catalog capacity exceeded.");
   const targets = {
     artifactKinds: ingress.task.artifactKinds,

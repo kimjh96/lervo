@@ -1,8 +1,8 @@
 {
   "name": "@lervo/ade",
-  "version": "0.27.0",
+  "version": "0.27.24",
   "engines": {
-    "lervo": ">=0.72.0"
+    "lervo": ">=0.105.2"
   },
   "private": true,
   "type": "module",
@@ -15,7 +15,7 @@
     "generate": "pnpm --filter @lervo/design-tokens generate && node scripts/build-catalog.mjs",
     "test": "vitest run --root ../.. apps/ade packages/ui packages/design-tokens",
     "test:layout": "node scripts/run-checks.mjs check-layout.mjs check-views.mjs check-image-viewer.mjs check-main-area.mjs check-questions.mjs check-popovers.mjs",
-    "test:motion": "node scripts/run-checks.mjs check-status-line.mjs check-motion-rules.mjs",
+    "test:motion": "node scripts/run-checks.mjs check-status-line.mjs check-motion-rules.mjs check-fade-clocks.mjs",
     "check:real-app": "node scripts/check-real-app.mjs",
     "install:app": "node scripts/install-app.mjs",
     "prune:shared-target": "node scripts/prune-shared-target.mjs"
@@ -23,7 +23,7 @@
   "dependencies": {
     "@lervo/design-tokens": "workspace:*",
     "@lervo/ui": "workspace:*",
-    "@tanstack/react-virtual": "3.14.26",
+    "@tanstack/react-virtual": "3.15.4",
     "@tauri-apps/api": "2.12.5",
     "@tauri-apps/plugin-dialog": "2.8.4",
     "marked": "18.2.1",

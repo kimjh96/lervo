@@ -3,8 +3,7 @@ import { resolve } from "node:path";
 
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
-  documentFreshnessCrossCheckRetryAt,
-  documentFreshnessHeldStates,
+  documentFreshnessHeld,
   documentFreshnessPolicy,
   documentFreshnessSummaryStatus,
   loadRepositoryKnowledgePolicy,
@@ -18,6 +17,10 @@ import {
 import { withRepositoryKnowledgeWorkerLock } from "@lervo/repository-knowledge-compiler";
 
 import { DocumentFreshnessOperationError } from "./freshness-document-io.js";
+import {
+  heldFreshnessCandidates,
+  type HeldFreshnessCandidate,
+} from "./freshness-held-candidates.js";
 import { knowledgeStoreViewInspectionRoot } from "./knowledge-store-view-inspection.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
 
@@ -87,7 +90,7 @@ export async function inspectDocumentFreshnessStatus(
     readFreshnessCycleState(state),
   ]);
   const open = candidates
-    .filter((candidate) => documentFreshnessHeldStates.has(candidate.state))
+    .filter(documentFreshnessHeld)
     .sort((left, right) => left.detectedAt.localeCompare(right.detectedAt));
   const applied = candidates
     .filter((candidate) => candidate.approval !== null && candidate.state !== "superseded")
@@ -172,15 +175,17 @@ function activeZeroSuccessHold(
  */
 export async function listDocumentFreshnessReview(
   root: string,
-): Promise<Array<DocumentFreshnessCandidateV1 & { retryAt: string | null }>> {
-  return (await listFreshnessCandidates(await knowledgeStoreViewInspectionRoot(root)))
-    .filter((candidate) => documentFreshnessHeldStates.has(candidate.state))
+  now: Date,
+): Promise<HeldFreshnessCandidate[]> {
+  const state = await knowledgeStoreViewInspectionRoot(root);
+  const [cycle, candidates] = await Promise.all([
+    readFreshnessCycleState(state),
+    listFreshnessCandidates(state),
+  ]);
+  const held = await heldFreshnessCandidates({ root, candidates, budget: cycle.budget, now });
+  return held
     .sort((left, right) => left.detectedAt.localeCompare(right.detectedAt))
-    .slice(0, MAXIMUM_LISTED)
-    .map((candidate) => ({
-      ...candidate,
-      retryAt: documentFreshnessCrossCheckRetryAt(candidate)?.toISOString() ?? null,
-    }));
+    .slice(0, MAXIMUM_LISTED);
 }
 
 async function sourceText(
@@ -261,9 +266,7 @@ export async function documentFreshnessSummary(
   ]);
   return {
     ...cycle.summary,
-    awaitingReviewCount: candidates.filter((candidate) =>
-      documentFreshnessHeldStates.has(candidate.state),
-    ).length,
+    awaitingReviewCount: candidates.filter(documentFreshnessHeld).length,
     appliedRecentPaths: candidates
       .filter(
         (candidate) =>
@@ -286,7 +289,7 @@ export async function documentFreshnessAttentionSources(
   root: string,
   now: Date,
 ): Promise<{
-  held: DocumentFreshnessCandidateV1[];
+  held: HeldFreshnessCandidate[];
   applied: DocumentFreshnessCandidateV1[];
   zeroSuccessHold: { since: string; until: string; attempts: number } | null;
   debt: DocumentFreshnessDebt[];
@@ -301,7 +304,7 @@ export async function documentFreshnessAttentionSources(
   const hold = activeZeroSuccessHold(cycle, now);
   return {
     // Totals must precede the attention report's return cap.
-    held: candidates.filter((candidate) => documentFreshnessHeldStates.has(candidate.state)),
+    held: await heldFreshnessCandidates({ root, candidates, budget: cycle.budget, now }),
     applied: candidates.filter(
       (candidate) =>
         (candidate.state === "applied" || candidate.state === "partially_applied") &&

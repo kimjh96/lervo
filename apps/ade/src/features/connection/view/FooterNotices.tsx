@@ -5,19 +5,20 @@ import { Presence } from "@lervo/ui";
 import { useApplication, useApplicationCommands, useHostReplacement } from "../../../ports";
 import { retryCore } from "../model/core";
 import {
-  CORE_FAILED_CODE,
   counts,
   type FooterLine,
   footerLine,
   footerNotices,
   type Notice,
+  noticeAction,
+  noticeKey,
   waits,
 } from "../model/notices";
 import { restartForUpdates } from "../model/restart";
 import { useConnectionStore } from "../model/store";
 import { settleHostUpdate } from "../model/update";
 import styles from "./FooterNotices.module.css";
-import { NoticeDetail } from "./NoticeDetail";
+import { loadNoticeDetails, NoticeDetail } from "./LazyNoticeDetail";
 import { NoticeLine } from "./NoticeLine";
 
 /**
@@ -37,7 +38,8 @@ export function FooterNotices(props: {
   const state = useConnectionStore((store) => store.state);
   const update = useConnectionStore((store) => store.update);
   const appUpdate = useConnectionStore((store) => store.appUpdate);
-  const coreUnreachable = useConnectionStore((store) => store.coreUnreachable);
+  const coreFailure = useConnectionStore((store) => store.coreFailure);
+  const attention = useConnectionStore((store) => store.attention);
   const commands = useApplicationCommands();
   const application = useApplication();
   const replacement = useHostReplacement();
@@ -45,9 +47,17 @@ export function FooterNotices(props: {
     useMemo(
       () =>
         footerLine(
-          footerNotices({ state, update, appUpdate, knowledgeEmpty, coreUnreachable, turns }),
+          footerNotices({
+            state,
+            update,
+            appUpdate,
+            knowledgeEmpty,
+            coreFailure,
+            attention,
+            turns,
+          }),
         ),
-      [state, update, appUpdate, knowledgeEmpty, coreUnreachable, turns],
+      [state, update, appUpdate, knowledgeEmpty, coreFailure, attention, turns],
     ),
   );
   useSettledRestart(update.kind === "restarted");
@@ -56,18 +66,26 @@ export function FooterNotices(props: {
   const [openFor, setOpenFor] = useState<string | null>(null);
   const top = line?.top;
   const openable = top !== undefined && counts(top);
-  const open = openable && openFor === top.kind;
-  const toggle = openable ? () => setOpenFor(open ? null : top.kind) : undefined;
+  const open = openable && openFor === noticeKey(top);
+  // A line that opens loads its details as it shows; a press opens them once they are in.
+  useEffect(() => {
+    if (openable) void loadNoticeDetails();
+  }, [openable]);
+  const toggle = openable
+    ? () =>
+        open ? setOpenFor(null) : void loadNoticeDetails().then(() => setOpenFor(noticeKey(top)))
+    : undefined;
   const act = (notice: Notice) => {
-    if (notice.kind === "startFailed" && notice.code === CORE_FAILED_CODE) retryCore(commands);
-    else if (notice.kind === "startFailed") replacement.reconnect();
+    const action = noticeAction(notice);
+    if (action === "retryCore") retryCore(commands);
+    else if (action === "reconnect") replacement.reconnect();
     else void restartForUpdates(application, replacement);
   };
   // A failure shows at once; any other line stays for its dwell first (ADE motion, rule 2).
   const failing =
     top?.kind === "startFailed" || top?.kind === "restartFailed" || top?.kind === "hubUnreachable";
   return (
-    <Presence align="end" contentKey={top?.kind ?? "none"} dwell={!failing}>
+    <Presence align="end" contentKey={top === undefined ? "none" : noticeKey(top)} dwell={!failing}>
       {line === null ? null : (
         <div className={styles.footer} role="status">
           <Lines line={line} open={open} onToggle={toggle} onAction={act} />
@@ -101,7 +119,7 @@ function Lines(props: {
           <div>
             <NoticeDetail notice={line.top} />
             {rest.map((notice) => (
-              <Fragment key={notice.kind}>
+              <Fragment key={noticeKey(notice)}>
                 <div className={styles.separator} />
                 <NoticeLine notice={notice} more={0} open onToggle={onToggle} onAction={onAction} />
                 <NoticeDetail notice={notice} />

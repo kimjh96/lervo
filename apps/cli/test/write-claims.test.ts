@@ -130,7 +130,7 @@ describe("claims at first write", () => {
         hook: hook("Edit", { file_path: "a.ts" }),
         writing: () => Promise.resolve(null),
       }),
-    ).toBe("{}\n");
+    ).toBe("");
     expect(
       await answerPreToolUse({
         ...base,
@@ -140,7 +140,7 @@ describe("claims at first write", () => {
           return Promise.resolve(lead);
         },
       }),
-    ).toBe("{}\n");
+    ).toBe("");
     expect([claimed, looked]).toEqual([0, 0]);
   });
 
@@ -277,7 +277,7 @@ describe("claims at first write", () => {
         workspaces: read,
       },
     });
-    expect(answer).toBe("{}\n");
+    expect(answer).toBe("");
   });
 
   it("lets a claim that took the lock finish, and stops one that had not when the hook answered", async () => {

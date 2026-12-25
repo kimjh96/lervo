@@ -66,6 +66,9 @@ export const knowledgeStorePayloadAllowlists = {
     "omittedMemory",
     "memoryCharacters",
     "memorySelection",
+    "ruleForms",
+    "callKinds",
+    "contextStartedAt",
     "occurredAt",
   ],
   "knowledge.delivery.observed": [
@@ -98,6 +101,9 @@ export const knowledgeStorePayloadAllowlists = {
     "currentRuleSetDigest",
     "outcome",
     "versionVerification",
+    "failedOpenCause",
+    "lateOutcome",
+    "checkId",
     "occurredAt",
   ],
   "knowledge.proposal.recorded": [

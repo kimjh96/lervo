@@ -7,24 +7,38 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use lervo_session_core::ports::CoreErrors;
 
-use crate::diagnostics::Writer;
+use lervo_bounded_log::BoundedLog;
+
+use crate::clock::now_ms;
 
 /// Bytes in the current log file before it rotates. The log keeps the current file and the one
-/// before it, so it never holds more than twice this.
-pub(crate) const LOG_FILE_BYTES: u64 = 256 * 1024;
+/// before it, so it never holds more than twice this: 8 MiB on disk. Right after a rotation it
+/// holds the least, one whole file, which is more than a day at the measured peak (`PEAK_HOUR_BYTES`).
+const LOG_FILE_BYTES: u64 = 4 * 1024 * 1024;
+/// The most the resident core wrote to standard error in one hour, measured on the owner's host on
+/// 2026-12-18 between 07:00Z and 11:00Z (49 to 164 KB an hour, about 2.2 MB a day on average). Its
+/// lines are the core's work-call tracing, such as `work_call_held` and `work_turn_late`.
+const PEAK_HOUR_BYTES: u64 = 163_950;
+// Fewest bytes the log holds once it has rotated is the file before, which filled to the bound:
+// the build fails if that no longer keeps a day at the measured peak.
+const _: () = assert!(LOG_FILE_BYTES >= 24 * PEAK_HOUR_BYTES);
 /// Chunks waiting for the writer; more are dropped rather than delay the core link.
 const QUEUE: usize = 64;
 
 /// Where the core link sends each resident process's standard error: the log at `path`, which
-/// rotates at `limit` bytes. A log that cannot open keeps nothing, because the host must serve
-/// whether or not it can write it.
-pub(crate) fn into_log(path: PathBuf, limit: u64) -> CoreErrors {
+/// rotates at `LOG_FILE_BYTES`. The bound is this module's, so the host cannot pass another one.
+pub(crate) fn into_log(path: PathBuf) -> CoreErrors {
+    rotating_at(path, LOG_FILE_BYTES)
+}
+
+/// The log at `path`, rotating at `limit` bytes. A log that cannot open keeps nothing, because the
+/// host must serve whether or not it can write it.
+fn rotating_at(path: PathBuf, limit: u64) -> CoreErrors {
     let (sender, receiver) = mpsc::sync_channel::<String>(QUEUE);
-    let writer = Writer::open(path, limit).ok().and_then(|mut writer| {
+    let writer = BoundedLog::open(path, limit).ok().and_then(|mut writer| {
         std::thread::Builder::new()
             .name("lervo-core-errors".to_owned())
             .spawn(move || {
@@ -52,20 +66,34 @@ fn entry(at_ms: u64, generation: u64, bytes: &[u8]) -> String {
     entry
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
-        })
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
-    use super::{entry, into_log};
-    use crate::diagnostics::rotated;
+    use super::{entry, rotating_at};
+    use lervo_bounded_log::{BoundedLog, rotated};
+
+    /// The largest chunk the core link sends is 8 KiB; with its time line, every file stays within
+    /// the bound, so the two together stay within twice it.
+    #[test]
+    fn largest_chunks_stay_within_twice_the_bound() -> std::io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("core-stderr.log");
+        let limit = 64 * 1024;
+        let mut writer = BoundedLog::open(path.clone(), limit)?;
+        let chunk = [b'x'; 8 * 1024];
+        for generation in 1..=100_u64 {
+            writer.write(&entry(u64::MAX, generation, &chunk))?;
+            let current = std::fs::metadata(&path)?.len();
+            let previous = std::fs::metadata(rotated(&path)).map_or(0, |file| file.len());
+            assert!(
+                current <= limit && previous <= limit,
+                "{current} {previous}"
+            );
+            assert!(current + previous <= 2 * limit);
+        }
+        Ok(())
+    }
 
     #[test]
     fn marks_each_chunk_with_its_time_and_process() {
@@ -82,7 +110,7 @@ mod tests {
     fn keeps_two_owner_only_files_within_the_bound() -> std::io::Result<()> {
         let directory = tempfile::tempdir()?;
         let path = directory.path().join("core-stderr.log");
-        let errors = into_log(path.clone(), 400);
+        let errors = rotating_at(path.clone(), 400);
         let line = [b'x'; 99];
         for generation in 1..=12_u64 {
             errors(generation, &line);

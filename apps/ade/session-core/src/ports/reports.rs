@@ -27,20 +27,46 @@ pub enum CoreReport {
         /// The process the decoder is routed on.
         generation: u64,
     },
+    /// A stream decoder opened again on another process inside a turn: it left a replaced
+    /// process at a line boundary, or its process ended. What only the last process knew of the
+    /// turn is lost, such as tool calls waiting for their results.
+    DecoderMoved {
+        session_id: String,
+        /// The process the decoder left.
+        from: u64,
+        /// The process it opened on.
+        to: u64,
+        /// Whether that process heard that the turn runs, so it stops the turn and judges its end.
+        carried: bool,
+    },
     /// A process from a newly installed `lervo` answered and became current, and the one it
-    /// replaced drains: it ends once the turns that hold it and the requests that pin it or wait on it end.
+    /// replaced drains: it ends once no decoder holds it inside a line, a streaming message, or a
+    /// waiting question, and the requests that pin it or wait on it end.
     CoreSwapped {
         /// The process that became current.
         generation: u64,
         /// The process it replaced.
         replaced: u64,
-        /// Stream decoders in a turn on the replaced process, each keeping it until its turn ends.
+        /// Stream decoders that hold the replaced process inside a turn, each keeping it until
+        /// it reaches a line boundary outside a streaming message and a waiting question.
         held: u64,
         /// Stream decoder requests that keep the replaced process, from before each is sent
         /// until its answer is read. One already sent also counts in `waiting`.
         pinned: u64,
         /// Requests that waited for the replaced process's answer.
         waiting: u64,
+    },
+    /// The core's own process could not be started, so no request reaches it until a start
+    /// succeeds.
+    CoreNotStarted {
+        /// Which start of the core's process it was, counting from 1.
+        generation: u64,
+        /// The program the session host ran, as it named it, such as `lervo` looked up on its
+        /// `PATH`. It may be a path, so the diagnostics log keeps only its name and whether it
+        /// was looked up on the `PATH`.
+        program: String,
+        /// Why, as a code: the program was not found, may not be run, or did not start.
+        cause: &'static str,
     },
     /// The core's own process ended.
     CoreExited {
@@ -59,6 +85,33 @@ pub enum CoreReport {
         /// Why it ended, as a code: on its own, let go by the session host, or killed.
         cause: &'static str,
     },
+    /// No process of the core took the report that a session's provider ended, so the core may
+    /// hold the session as running.
+    SessionExitUnreported {
+        session_id: String,
+        /// Why, as a code: the process could not be asked what it takes, or did not take it.
+        cause: &'static str,
+    },
+    /// No process of the core took the report that a command was ended because of its memory, so
+    /// its agent may not hear why it ended.
+    CommandOutgrewUnreported {
+        session_id: String,
+        /// Why, as `SessionExitUnreported` says it, or that the process does not take the report.
+        cause: &'static str,
+    },
+}
+
+/// A command of a hosted session that the session host ended because of the memory it took.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandOutgrew {
+    pub session_id: String,
+    /// The program of the command that held the most, by its file name.
+    pub program: String,
+    /// What the command took when it was looked at, and what one command may take.
+    pub bytes: u64,
+    pub limit_bytes: u64,
+    /// Whether everything the command ran ended.
+    pub ended: bool,
 }
 
 /// Where a core adapter sends its reports. It must not block: the adapter calls it while it

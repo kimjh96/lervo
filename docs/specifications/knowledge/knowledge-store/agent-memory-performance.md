@@ -1,7 +1,7 @@
 # Agent memory performance
 
 Status: `proposed`
-As of: 2026-12-07
+As of: 2026-12-26
 
 This page holds the measures, baselines, and targets that decide whether [ADR-0726](../../../decisions/knowledge/store/0726-let-each-agent-keep-what-it-learned-at-the-moment-it-learned-it.md) worked. The baselines come from the owner's Mac on 2026-12-05.
 
@@ -97,9 +97,9 @@ The first probe is already chosen. On 2026-12-05, Juno found that verdicts and s
 
 | Measure                            | Definition                                                                                                                                                                                                | Baseline before install                                                                                                              | Target after install                                                                                        |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| Corrections on paths with a lesson | Committed work, not a review, that got a `problem` verdict or was sent back, on paths where the worker held a lesson delivered before its result, compared with the same paths before that lesson existed | 24.0% of all committed work (121 of 504, 2026-12-03 to 05: 69 problem verdicts, 64 send-backs)                                       | At most half the rate on the same paths before their lesson, over at least 30 works with a lesson           |
-| Corrections without a lesson       | The same rate on work whose paths had no delivered lesson                                                                                                                                                 | 24.0%                                                                                                                                | Reported beside the first, so a fall that is not memory's shows as a fall in both                           |
-| Repeated corrections               | A `problem` verdict or send-back on a path where the same worker was corrected before                                                                                                                     | 82 of 121 corrected works (67.8%), from the report over the baseline window                                                          | At most half the baseline                                                                                   |
+| Corrections on paths with a lesson | Committed work, not a review, that got a `problem` verdict or was sent back, on paths where the worker held a lesson delivered before its result, compared with the same paths before that lesson existed | 27.2% of all committed work that is not a review (97 of 356, 2026-12-03 to 05)                                                       | At most half the rate on the same paths before their lesson, over at least 30 works with a lesson           |
+| Corrections without a lesson       | The same rate on work whose paths had no delivered lesson                                                                                                                                                 | 27.2%                                                                                                                                | Reported beside the first, so a fall that is not memory's shows as a fall in both                           |
+| Repeated corrections               | The mean share of a corrected work's files on which the same worker was corrected, by another work, in the 24 hours before                                                                                | 21.7% of the files of 110 corrected works, 2026-12-15T14:19Z to 12-22T14:19Z                                                         | At most half the baseline: 10.8%                                                                            |
 | Lessons used                       | Lesson texts acknowledged with `--applied-memory`, out of lesson texts delivered                                                                                                                          | 0 used, after 23 to 326 subject lines shown to each of 9 agents                                                                      | At least 25%; every agent that received 5 or more lesson texts used at least one                            |
 | Delivery size                      | Memory characters per session start and per action                                                                                                                                                        | Up to 500 characters at start, of plan-ID subject lines, with no text                                                                | Within the 1,500-character start share and the per-action budget in every delivery, whatever the store size |
 | Delivery cost                      | Wall time and CPU time (`process.cpuUsage`) that memory selection adds to a hook, recorded on the first delivery a tool hook records after its calls chose                                                | Not recorded today; whole hook p95 is 814 ms for a tool hook, 3,878 ms for a prompt, 2,773 ms for `Stop` (1,962 hooks on 2026-12-05) | Memory selection at most 20 ms wall and 20 ms CPU at p95; whole hook p95 not above baseline by more than 5% |
@@ -112,17 +112,18 @@ The first probe is already chosen. On 2026-12-05, Juno found that verdicts and s
 
 - **A committed work** is a work record, not a review, whose first change with a result commit falls in the window. Changes from an older copy of a record are skipped, as the ledger skips them.
 - **Corrected** means a `plan.work.changed` event with `cause` `problem` or `returned` on that record before `until`.
+- **Failed checks** are not corrections here: a lesson from one ([ADR-0896](../../../decisions/knowledge/store/agent-memory/0896-keep-a-failed-check-as-the-lesson-of-the-agent-that-pushed-it.md)) counts as a lesson, and the failure itself changes no rate.
 - **A work's paths** are the files its result commits changed, a merge's against its first parent, as Git reports them. A work with any commit this clone does not have is counted in the overall rate and reported as unread, never as a work with or without a lesson.
 - **A lesson** is a memory entry with scope paths whose text reached a session of its own agent before the work's first result, in a delivery event that names that agent. A delivery of the entry to another agent does not count. A work is **with a lesson** when one of its paths matches one of those scope globs.
 - **Before the lesson** counts works by any worker, from any time, on the paths of the lessons held in the window, whose first result came before the lesson was said.
-- **Repeated** counts corrected works in the window whose worker had an earlier corrected work that changed one of the same files.
-- **Repeated** is judged against the same count over the baseline window, which the report computes from the same records each time it runs.
+- **Repeated** looks back 24 hours (`AGENT_MEMORY_REPEAT_LOOK_BACK_MS`) from a corrected work's first correction, in both windows. A file repeats when another work of the same worker that changed it was corrected in that time. The measure is the mean, over the corrected works whose files Git could read, of the share of their files that repeat, so a work that changes many files weighs no more than one that changes few. The count of works with at least one repeated file is shown beside it and judges nothing ([ADR-0895](../../../decisions/knowledge/store/agent-memory/0895-judge-repeats-over-one-look-back-and-say-why-a-result-came-back.md)).
+- **Repeated** is judged against the same share over its own baseline window, the seven days before v0.105.3 was installed (`AGENT_MEMORY_BASELINE_WINDOW`), which the report computes from the same records each time it runs.
 - **Lessons used** counts delivery and acknowledgement events in the window only. Its denominator is every lesson text delivered, one per entry per session. A text in a session that never acknowledged counts as delivered and not used, because use is claimed only when an acknowledgement names the entry. Texts are counted by the agent whose session received them.
 - **A target is judged** only with at least 30 works with a lesson and 30 works on the same paths before the lessons, 30 corrected works in the window and in the baseline window, or 30 delivered texts, and only when at least one agent received 5 texts. With fewer, the line says why it is not judged, in text and in JSON. It never says `met` on data it does not have.
 
-The baseline window is `2026-12-03T00:00Z` to `2026-12-05T10:15Z`: `--since 2026-12-03 --until 2026-12-05T10:15Z` gives 121 of 504 corrected.
+The other correction baselines are from `2026-12-03T00:00Z` to `2026-12-05T10:15Z`: `--since 2026-12-03 --until 2026-12-05T10:15Z` gives 97 of 356 corrected. It read 121 of 504 while the report still counted reviews as work.
 
-The first reading after lessons began reaching agents, `--since 2026-12-06T04:00Z` run at 2026-12-07T08:08Z, already has 77 works with a lesson, past the 30 the rate needs. It misses the target: 36 of those 77 were corrected (46.8%), against 183 of 651 (28.1%) on the same paths before their lessons and 34 of 102 (33.3%) without a lesson; 54 of the 70 corrected works (77.1%) repeat an earlier correction of the same worker on the same files, against 82 of 121 (67.8%) in the baseline window, so repeats did not fall to half. Lessons used miss too: 28 of 379 delivered texts were used (7.4%) against the 25% target, and two of the 9 agents that received 5 or more texts never acknowledged one (18 and 96 texts). It is a finding to explain and fix: a lesson may be delivered on the paths where work is corrected most, which this measure cannot tell from a lesson that does not help. The 14-day report decides, with the cause named first (pli_1ebb0b64).
+The first reading after lessons began reaching agents, `--since 2026-12-06T04:00Z` run at 2026-12-07T08:08Z, already has 77 works with a lesson, past the 30 the rate needs. It misses the target: 36 of those 77 were corrected (46.8%), against 183 of 651 (28.1%) on the same paths before their lessons and 34 of 102 (33.3%) without a lesson; 54 of the 70 corrected works (77.1%) repeat an earlier correction of the same worker on the same files, against 82 of 121 (67.8%) in the baseline window, so repeats did not fall to half. Those two shares looked back over every record kept, so they are not comparable with each other or with the table (ADR-0895). Lessons used miss too: 28 of 379 delivered texts were used (7.4%) against the 25% target, and two of the 9 agents that received 5 or more texts never acknowledged one (18 and 96 texts). It is a finding to explain and fix: a lesson may be delivered on the paths where work is corrected most, which this measure cannot tell from a lesson that does not help. The 14-day report decides, with the cause named first (pli_1ebb0b64).
 
 The report computes the correction measures and lessons used, and ends each line with its target from the table and whether it is met, judged only when there are enough works or texts to judge. From schema 24, each delivery records the characters of the memory it gave and the wall and CPU time its hook spent reading and choosing memory ([knowledge store events](events.md#knowledgedeliveryrecorded)), and the report judges the four other measures from them and from the store:
 
@@ -131,7 +132,7 @@ The report computes the correction measures and lessons used, and ends each line
 - **Store size** counts each agent's live entries (not at rest, at agent level) and their stored bytes at `--since` and at the end of each full week after it, replaying the store's versions. A memory version is dated when its entry was said, so each week's end replays every version dated before it. Week 4's net growth in bytes must be at most a quarter of week 1's (none, if week 1 shrank), and any `agent_memory_growing` notice in the window misses the target on its own.
 - **Flatness** compares week 4 with week 1, counted from `--since`, for memory characters per delivery and wall and CPU time per hook: each week 4 p95 must be at most 10% above week 1's, with at least 30 samples in each week. Under four full weeks it is not judged.
 
-Whole hook p95 against its baseline stays not measured, in text and in JSON: no event records how long a whole hook ran. Until a writer selects schema 24, deliveries carry neither field, and the four measures say not judged.
+Whole hook p95 against its baseline stays not measured by this report, in text and in JSON: no event records how long a whole hook ran, and how the 814 ms baseline was taken is unknown. `lervo terminal hook-times` reports each UTC day of whole hook times from the context server, with the tool hook p95 judged against the owner's 200 ms target ([hook times](../../execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md#hook-times)); it times served hooks from launcher version 11 only, and reports every count as a lower bound with no judgment while a server file is unreadable. Until a writer selects schema 24, deliveries carry neither field, and the four measures say not judged.
 
 The report runs 14 days after install for every measure but store size, and again at 28 days for all of them. Corrections need at least 30 works with a lesson; with fewer, the window extends until there are 30 and the report says so. A target missed is a finding to fix, not a reason to close.
 
@@ -170,6 +171,7 @@ The times at the CI rate are the range of three runs after pli_95283bb6. The cou
 **Hook cost (pli_95283bb6).** Before it, memory selection's wall time missed the 20 ms target: 28 to 45 ms at the CI rate and 26 to 64 ms at the full rate. The context server opens the store for every hook it serves, and the store's ledger fold and parsed entries were kept per open store, so each hook read and verified the store's whole history again. The simulation hid this, because it kept one store open for the whole run. Two smaller costs came with it. `readSessionMemory` listed and verified the whole team to read one agent's role. A session that sets `GIT_EDITOR`, as provider sessions do, disabled the reuse of the checkout's coordinates, so each call spawned `git`. The fixes:
 
 - The fold and the entries are kept per store directory across opens, at most 16 stores, and the fold is checked against the store's ledger before it is used (`knowledge-store-memo.ts`).
+- A fold more than 256 events past the last one kept is also written beside the store, so a new process starts from it ([the Git hook gate](#the-git-hook-gate)).
 - The role is read alone (`readAgentRoleId`).
 - Git variables that repository discovery never reads, such as editors, pagers, and identity, no longer disable reuse.
 
@@ -183,7 +185,61 @@ The simulation now opens and closes the store in every hook, as the context serv
 | Whole session-start hook, wall         | 42 to 96 ms | 11 to 18 ms   |
 | The test file's run (both tests)       | 606 s       | 147 s         |
 
-Before the fix, the CPU assertion failed at 25.1 ms in the last month; after it, every assertion passes. The test reports wall time but does not assert it, because it moves with the host's load. A fresh process still folds the store from the start, 27 to 99 ms here, as a command or a hook the context server did not serve does; [a fresh process's first read](#a-fresh-processs-first-read) names each part of that cost.
+Before the fix, the CPU assertion failed at 25.1 ms in the last month; after it, every assertion passes. The test reports wall time but does not assert it, because it moves with the host's load. A fresh process then still folded the store from the start, 27 to 99 ms here, as a command or a hook the context server did not serve does; [a fresh process's first read](#a-fresh-processs-first-read) names each part of that cost, and [the Git hook gate](#the-git-hook-gate) how a new process now starts from a kept fold.
+
+**Linked worktrees (pli_6c6bca77).** Coordinates were reused only for plain checkouts. Agents work in linked worktrees, so each hook the context server served there spawned `git rev-parse` twice: once to find the coordination home and once to find the terminal's evidence root. Both now use one implementation (`coordination-git-coordinates.ts`). It also reuses a linked worktree's coordinates while these inputs are unchanged (`coordination-git-checkout-inputs.ts`):
+
+- the worktree's `.git` file and the `commondir` file of the directory it names, both exact;
+- the real Git and common directories they lead to, owned by the user;
+- the shared `config` and the worktree's `config.worktree`;
+- a HEAD that Git accepts.
+
+Git's answer is kept only when it names the directories those inputs lead to. The terminal's lookup still finds the repository from the path alone, without `GIT_DIR`, `GIT_WORK_TREE`, or `GIT_COMMON_DIR`. Each of the two lookups keeps its own answer. A fresh process still asks Git once.
+
+The same 160 replayed tool calls were profiled in a linked worktree on 2026-12-18, with this change, without it, and with it again, at load 14 to 16:
+
+| Measure                                     | Without     | With (two runs)      |
+| ------------------------------------------- | ----------- | -------------------- |
+| Sampled time in those two Git processes     | 1,381 ms    | none                 |
+| Sampled time resolving the terminal's roots | 784 ms      | 29 and 43 ms         |
+| Total sampled time of the run               | 21.7 s      | 12.9 and 30.5 s      |
+| Call latency, p50 and p95                   | 111, 247 ms | 56, 174; 114, 614 ms |
+
+The latencies follow the whole run's sampled time, which moved with the host's load, so they do not isolate this change. The Git processes left on this path belong to the knowledge store view, knowledge proposals, and the Git hook installer: 66 and 179 sampled ms in the two runs with the change.
+
+**Rule bodies for a digest (pli_34cf6939).** On the installed 0.102.14, memory selection was 18.6 ms at p50 and 52.1 ms at p95 wall over 748 timed tool hooks, against the 20 ms target. To mark entries the check against canon has not settled, `readSessionMemory` read every owner rule with its full text and profile from content-addressed storage, only to compare the rule set's digest, which the store's ledger already keeps. It now reads that digest alone (`readKnowledgeRuleSetDigest`): from the ledger when the store holds the rules, and from the rule files, as delivery reads them, while the repository holds them. `lervo agent memory` reads it the same way. Measured on a copy of the owner's store (2,017 entries, 376 reaching Noel) on 2026-12-20, 40 warm calls after 5, alternated twice at the same load:
+
+| Measure, 40 warm calls | Before (two runs) | After (two runs) |
+| ---------------------- | ----------------- | ---------------- |
+| CPU time, p50          | 31.3, 26.2 ms     | 12.5, 13.7 ms    |
+| CPU time, p95          | 38.9, 38.7 ms     | 17.4, 20.4 ms    |
+| Wall time, p50         | 67.3, 28.9 ms     | 19.6, 53.2 ms    |
+| Wall time, p95         | 158.2, 67.3 ms    | 68.7, 132.3 ms   |
+
+The wall times moved with the host's load across runs, so they do not isolate this change; the installed product's p95 decides the target. Reading the agent's role (3 to 10 ms) and opening the project's storage for plan anchors (5 to 7 ms) are the largest warm steps left.
+
+**Path globs of every kept memory (pli_254eda89).** A tool call compares its paths with the scope of every entry the agent keeps, and each comparison compiled a regular expression, so the call slowed with every memory kept. `knowledgeGlobMatch` now compares the text before the first wildcard first and compiles only a glob that can still match; 3,000,000 random glob and path pairs gave the same answers as before. One path against globs made from this repository's files, 120 runs each on 2026-12-23:
+
+| Globs compared | Before, p50 and p95 | After, p50 and p95 |
+| -------------- | ------------------- | ------------------ |
+| 1,000          | 10.2, 42.0 ms       | 0.2, 2.3 ms        |
+| 5,000          | 37.7, 105.6 ms      | 0.8, 1.2 ms        |
+| 20,000         | 273.5, 706.6 ms     | 3.0, 7.6 ms        |
+
+**State of entries a call does not select (pli_34cf6939).** On the installed 0.105.20, 6,326 timed tool hooks on 2026-12-25 took 13.4 ms at p50 and 38.6 ms at p95 wall. `readSessionMemory` read the agent's role, opened the project's store for the plan ledger, and hashed each entry for its check against canon, for every entry that reaches the agent, before the call chose among them. On the owner's store that was 459 of 3,703 entries for Haru. 131 of them had a plan anchor, so every call opened the project's store, and none of those 131 had a scope a tool call can match.
+
+A tool call now asks first which entries it selects, by scope and by what the session was given, and reads the rest of the state for those alone. A call that selects none stops there. The role is read only when a selected entry is a role's lesson, and the project's store is opened only when a selected entry has a plan anchor. A session start still reads the state of every entry, because it ranks them all. The sorted list of entries is also kept while the store's ledger has not moved. The same calls selected the same text before and after. Measured on the owner's store on 2026-12-26 at load 25 to 29, with 40 warm calls after 5 in each run and the two versions alternated three times:
+
+| Measure, 40 warm calls       | Before (three runs) | After (three runs) |
+| ---------------------------- | ------------------- | ------------------ |
+| Selects none, wall p50       | 12.3, 16.8, 16.9 ms | 3.1, 2.6, 2.8 ms   |
+| Selects none, wall p95       | 21.4, 36.9, 35.2 ms | 4.0, 3.6, 4.6 ms   |
+| Selects none, CPU p95        | 15.5, 16.7, 16.0 ms | 4.0, 3.9, 3.8 ms   |
+| Selects 16 entries, wall p50 | 16.8, 18.0, 18.2 ms | 4.9, 4.6, 4.1 ms   |
+| Selects 16 entries, wall p95 | 29.4, 33.1, 59.9 ms | 6.3, 9.2, 5.9 ms   |
+| Selects 16 entries, CPU p95  | 15.2, 15.8, 16.3 ms | 5.5, 5.4, 5.0 ms   |
+
+This is one agent and one store, and a call still compares its paths with every entry's scope, so that step grows with the entries kept. The first read of a fresh process is not changed. The installed product's p95 decides the target, and it is not measured yet.
 
 **Lessons kept beside an earlier text.** At the CI rate, 53 of 1,099 lessons were kept beside an earlier text of the same subject, and the agent's next record merged each of them. In every one, the session's work read none of the paths in the earlier text's scope, so no hook gave it that text, while the lesson's subject, named from the work's directory, was the same. The store keeps both rather than replace a text the session never saw (ADR-0726 decision 5), so this is the intended behavior (pli_6e248d61). The test asserts that a session never got the text of a lesson it kept beside, and that its work read none of that text's paths.
 
@@ -228,9 +284,69 @@ Both read the same version, items, and memory entries, with none unreadable. `st
 
 - The schema check and the hash of each event are ADR-0602's proof at use. The schema check's first call compiles its validators: about 10 ms of its 17 ms, which later decoding in the same process does not pay again.
 - Reading memory entries is 841 reads, each hashed against its address. Reading them 4 to 32 at a time took 17 to 33 ms against 16 to 37 ms one by one in the same runs, so the cost is the reads and their hashes, not their order.
-- A fold saved to disk between processes would skip the ledger read, but it is a second copy of the store's state with its own way to go stale, and a process would still need to verify it against the ledger before trusting it. It is not built; the per-directory fold kept by a long-lived process (pli_95283bb6) already serves every hook the context server answers.
+- A fold saved to disk between processes skips most of the ledger read. It was first left out, because the per-directory fold kept by a long-lived process (pli_95283bb6) serves every hook the context server answers. A Git hook is not one of them: every commit and push starts a new process, and under load that process ran past the hook's watchdog. [The Git hook gate](#the-git-hook-gate) describes the fold now kept beside the store and how a process checks it before use.
 
 Importing the CLI's packages, 314 to 415 ms, costs a fresh process far more than this read and is not part of it; it is measured with the released CLI's process costs (pli_97862789).
+
+## The Git hook gate
+
+Lervo's Git hooks run `lervo knowledge gate` in a new process at every commit and push, under a 2-second watchdog. Past it, the hook lets the action run and records `failed_open` (pli_6867c925). On a loaded host the gate often ran past it. A profile of that process put about 30% of its time in compiling the CLI, 24% in folding the ledger from its first event, and 23% in loading every event validator. Three changes address the first two and a defect found while measuring them:
+
+- **A kept fold.** When a read folds more than 256 events past the last kept fold, the store writes the fold to `ledger/fold-<code>.json` in its directory (`knowledge-store-fold-file.ts`), one file for each code identity ([ADR-0969](../../../decisions/knowledge/store/ledger/0969-keep-each-codes-knowledge-ledger-fold-in-its-own-file.md)). The file holds the fold, the sequence and hash of its last event, and the identity of the code that made it. A new process starts from that fold and folds only later events. Before using it, the process reads the fold's last event from the store and compares its hash, as it does for a fold kept in memory. Each event's hash chains every earlier one, so a store with another history, a shorter one, or a restored copy fails the comparison and is folded from the start. ADR-0602 proves each event at use. The process that made the fold proved the events in it, and this process proves the event that anchors it again. The code identity is the path, size, inode, and modification time of the modules whose rules make a fold, so another release or build never reads a fold it did not make; its first read after an install folds from the start and keeps a new file. A process that keeps its fold removes the folds other codes last wrote 24 hours or more before. The file is a rebuildable projection: a process ignores it when it is unreadable, malformed, or written by other code, and a failed write changes nothing. A refused write is noted in `ledger-fold-unkept.json` in the store's directory, with its reason, the fold's bytes or the file system's code, and the event the fold had read to; a kept fold removes the note. Until then every new process folds the store's whole ledger again, so the operating attention report names it as the knowledge lifecycle issue `knowledge_store_fold_<reason>`, or `knowledge_store_fold_unknown` when the note does not read (`knowledge-store-fold-attention.ts`, pli_6fd8ab2c).
+- **A compile cache.** The CLI's entry enables Node's module compile cache before it loads the rest, so a new process reuses V8's compiled code. V8 rejects a cache entry whose source differs, and `NODE_DISABLE_COMPILE_CACHE=1` turns the cache off.
+- **Staged paths with less than a second left.** The commit's freshness check (ADR-0716) lists the staged paths with `git`, within the time left before the gate's own bound. That time comes from `performance.now()`, so it is almost never a whole number of milliseconds, and `execFile` refuses a timeout that is not one. Whenever less than a second was left, which is whenever the gate spent more than half a second before the check, the listing failed before `git` started, and the commit was recorded as `staged_paths_unavailable`. The time left is now rounded down before it reaches `git`.
+
+Measured on a copy of the owner's store on the owner's Mac on 2026-12-09, with the same build, while the load average stayed near 30 on 10 cores. CPU time is user plus system time of the whole `lervo knowledge gate --action commit` process:
+
+| Condition                                | Runs | CPU time       |
+| ---------------------------------------- | ---- | -------------- |
+| No kept fold, compile cache off (before) | 3    | 0.97 to 1.01 s |
+| Compile cache only                       | 2    | 0.84 to 0.85 s |
+| Kept fold and compile cache (after)      | 3    | 0.58 to 0.61 s |
+
+Wall time in the same runs was 4.0 to 4.8 s before and 1.8 to 3.4 s after, moving with the host's load, so at this load the gate still often runs past its watchdog. The kept fold for this store is 2.9 MB. In a profile of the gate after both changes, folding the events after the kept fold took 9 ms. Loading every event validator is now the largest remaining part, and replacing it is the next change of pli_6867c925.
+
+On 2026-12-23, 251 of the 256 stored unchecked changes were `deadline_exceeded`, 224 of them at the commit (pli_a46381fb). At least 142 of those 224 had no time left when the freshness check began: the gate had spent it. Three causes were in the gate before the check, and each is removed where it arose:
+
+- **A write lock at every open.** Opening the event database took `BEGIN IMMEDIATE` even when nothing had to change, so a gate waited for whatever another process was writing. A current database now opens without it ([event database opening](../../execution/context-quality/recording-storage-reuse.md)).
+- **Every workspace ever made.** Finding the checkout's roots read all 469 conversation workspace records, 454 of them `removed`, which is a final state. The records' directory now keeps the IDs of settled records in `.settled-records.json`, and the lookup of a live workspace skips them. The file is a rebuildable projection: when it is missing or unreadable, every record is read once and the file is written again. A record's new state becomes visible only after its event is written and is never put back, so a listing cannot keep a `removed` state that a failed transition then undid.
+- **The record before the check.** The gate recorded its decision, which waits for the store's writer, and only then checked the documents. It now checks first and records after, also when an earlier gate left records to write and when the gate could not decide.
+
+Measured on 2026-12-23 on a copy of the owner's records on the owner's Mac, before and after the first two changes in alternation, at a load average of 33 to 35 on 10 cores:
+
+| Condition                                                 | Runs of each | Before            | After            |
+| --------------------------------------------------------- | ------------ | ----------------- | ---------------- |
+| One gate at a time, CPU time, median                      | 24           | 515 ms            | 445 ms           |
+| One gate at a time, wall time, median / p90               | 24           | 624 / 754 ms      | 549 / 784 ms     |
+| Eight gates at once, wall time, median / p90              | 48           | 1,546 / 1,711 ms  | 1,082 / 1,539 ms |
+| Another process holds the store's lock for 3 s, wall time | 3            | 3,053 to 3,090 ms | 349 to 816 ms    |
+
+The p90 of one gate at a time did not improve. These runs carried no hook claim, so they wrote no record, and the third change is held by a test, not by this table. The check itself was the fourth cause.
+
+- **The whole relation web for one commit.** The check read every edge, document, and tracked file of the stored relation web, and the whole file of stored suspicions, whatever the commit changed. It now reads only the rows that touch the changed paths and their directories ([the part one commit reads](../../../specs/repository-knowledge-compilation/relation-web.md#the-part-one-commit-reads)), and the stored suspicions only when the commit has a suspicion.
+
+Measured on 2026-12-23 on a copy of the owner's stored web (about 17,200 edges and 2,068 documents) with the paths of real commits, a new process for each check, the two builds in alternation, at a load average of 30 to 32 on 10 cores. Times are of the check alone, under its unchanged 500 ms bound:
+
+| Condition                                | Runs of each | Before             | After             |
+| ---------------------------------------- | ------------ | ------------------ | ----------------- |
+| One check at a time, median / p90 / max  | 24           | 127 / 181 / 427 ms | 56 / 85 / 184 ms  |
+| Eight checks at once, median / p90 / max | 40           | 305 / 539 / 616 ms | 74 / 160 / 199 ms |
+| Eight checks at once, left unchecked     | 40           | 8                  | 0                 |
+
+In the first ten checks of each condition, reading the web took 65 to 94 ms before and 9 to 23 ms after one at a time, and 156 to 216 ms before and 13 to 95 ms after with eight at once. An earlier run of the same comparison, at a load average that rose from 30 to 37, was slower on both sides: with eight checks at once, 35 of 40 were left unchecked before and 4 of 40 after. So a busy enough host can still run a check out of time. Each such miss now names the step that ran out, and the turn's end or the resident check covers it later ([change-time checks](../document-freshness/change-time-checks.md)). The turn-end check's own refresh still reads the whole web.
+
+On 2026-12-25, with those changes installed, 70 document checks at about 219 commits still ended as `deadline_exceeded` in 14.5 hours, 67 of them with no time left at their start. The fifth cause was the kept fold itself.
+
+- **One fold file for every bundle.** The CLI, the Git hook gate, and the terminal hook runtime are bundles with different code identities, and all kept their fold in `ledger/fold.json`. Each replaced the others' fold, so a gate that found another's fold read the whole store again. Each code now keeps its own file ([ADR-0969](../../../decisions/knowledge/store/ledger/0969-keep-each-codes-knowledge-ledger-fold-in-its-own-file.md)).
+
+Measured on 2026-12-25 on a copy of the owner's store on the owner's Mac. Two copies of the CLI build, so two code identities, ran the commit gate in turn. The build with the change and the build of the same commit without it alternated, at a load average of 12 to 20 on 10 cores:
+
+| `lervo knowledge gate --action commit`       | Runs of each | Before                   | After                |
+| -------------------------------------------- | ------------ | ------------------------ | -------------------- |
+| Wall time of the process, median / p95 / max | 44           | 1,009 / 1,880 / 2,150 ms | 298 / 553 / 1,100 ms |
+| CPU time of the process, median              | 44           | 782 ms                   | 332 ms               |
+
+These runs carried no hook claim. In the comparison every gate before the change met another code's fold. How often that happens in daily work, and so how many of the 67 it explains, is unknown until a day in an installed release is counted.
 
 ## Two live sessions of one agent
 

@@ -17,6 +17,7 @@ permissions:
   contents: read
   actions: write
   checks: write
+  pull-requests: read
   statuses: write
 
 # A base change joins Code quality's own pull request group, so a push afterwards supersedes it.

@@ -12,10 +12,15 @@ import type { CliIo, CliServices } from "./types.js";
 import { runKnowledgeInstruction } from "./knowledge-instruction-command.js";
 import { runKnowledgeMaterializationRecovery } from "./knowledge-materialization-command.js";
 import { runKnowledgeStructure } from "./knowledge-structure-command.js";
+import { runKnowledgeDecisions } from "./knowledge-decisions-command.js";
 import { runKnowledgeFreshness } from "./knowledge-freshness-command.js";
 import { writeCommandError } from "./command-error-output.js";
-import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
+import {
+  enclosingKnowledgeTransaction,
+  foregroundKnowledgeMaterializationSettlement,
+} from "./knowledge-materialization-wait.js";
 import { runKnowledgeMigration } from "./knowledge-migration-command.js";
+import { runKnowledgeLessonComparison } from "./knowledge-lesson-comparison-command.js";
 import { runKnowledgeRuleViolations } from "./knowledge-rule-violations-command.js";
 import {
   runKnowledgeRuleEnforcement,
@@ -51,12 +56,16 @@ const SELF_SETTLING_SUBCOMMANDS = new Set([
   "rules",
   "skills",
   "ack",
+  // ADR-0928: a trial's own state files.
+  "lesson-comparison",
   // A Git hook's two-second check never waits on materialization.
   "gate",
   // ADR-0687 migration and exchange read the base branch and the store, not materialization.
   "store",
   // ADR-0687 document proposals read the store and write only the agent's working tree.
   "proposal",
+  // ADR-0930 comparisons are private state beside the repository, not materialized documents.
+  "decisions",
 ]);
 
 function knowledgeCommandRoot(args: string[], cwd: string): string {
@@ -83,13 +92,15 @@ export async function runKnowledgeCommand(
   > = {},
 ): Promise<number> {
   const subcommand = args[0];
+  let insideTransaction = false;
   if (subcommand !== undefined && !SELF_SETTLING_SUBCOMMANDS.has(subcommand)) {
     try {
-      await foregroundKnowledgeMaterializationSettlement({
+      const settlement = foregroundKnowledgeMaterializationSettlement({
         repositoryRoot: knowledgeCommandRoot(args, io.cwd),
         io,
         timing: services.knowledgeMaterializationWait,
-      }).settle();
+      });
+      insideTransaction = (await settlement.settle()) === "enclosed";
     } catch (error) {
       writeCommandError(io, error, { json: args.includes("--json") });
       return 1;
@@ -110,6 +121,7 @@ export async function runKnowledgeCommand(
   if (subcommand === "materialize") return runKnowledgeMaterializationRecovery(args.slice(1), io);
   if (subcommand === "structure") return runKnowledgeStructure(args.slice(1), io, services);
   if (subcommand === "revert") return runKnowledgeRevert(args.slice(1), io);
+  if (subcommand === "decisions") return runKnowledgeDecisions(args.slice(1), io);
   if (subcommand === "freshness") return runKnowledgeFreshness(args.slice(1), io);
   if (subcommand === "instruction") {
     return runKnowledgeInstruction(args.slice(1), io, services);
@@ -126,7 +138,12 @@ export async function runKnowledgeCommand(
       json = parsed.values.json === true;
       const repositoryRoot = resolve(io.cwd, parsed.values.root ?? ".");
       const supplementalSources = await collectLocalKnowledgeSources(repositoryRoot);
-      const linted = await lintRepositoryKnowledge(repositoryRoot, { supplementalSources });
+      // The suite that verifies an effect reads the repository as that open transaction left it.
+      const enclosing = insideTransaction ? enclosingKnowledgeTransaction() : null;
+      const linted = await lintRepositoryKnowledge(repositoryRoot, {
+        supplementalSources,
+        ...(enclosing === null ? {} : { allowTransactionPlanId: enclosing }),
+      });
       // ADR-0687 authority precedence: compared only where this host has the project's store.
       const authority = await lintKnowledgeAuthorityAgreement(repositoryRoot);
       const result = {
@@ -159,6 +176,7 @@ export async function runKnowledgeCommand(
     return runKnowledgeRuleReport(args.slice(2), io);
   if (subcommand === "rules") return runKnowledgeRules(args.slice(1), io);
   if (subcommand === "skills") return runKnowledgeSkills(args.slice(1), io);
+  if (subcommand === "lesson-comparison") return runKnowledgeLessonComparison(args.slice(1), io);
   if (subcommand === "ack") return runKnowledgeAck(args.slice(1), io);
   if (subcommand === "gate")
     return runKnowledgeGate(args.slice(1), io, process.env, new Date(), GATE_WORK_UNTIL_MS);

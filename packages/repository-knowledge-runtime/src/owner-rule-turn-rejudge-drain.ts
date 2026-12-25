@@ -1,7 +1,9 @@
 // ADR-0773: one knowledge resident cycle judges the turns `Stop` left `unchecked` until none is
 // due, instead of one per cycle. A turn the host holds back because another call has the slot
 // is asked again after a short wait; a paused provider, a missing delegation, or a spent budget
-// ends the cycle's turn judgment. The cycle's time bounds it all.
+// ends the cycle's turn judgment. The cycle's time bounds it all. A turn whose words cannot be
+// read is that turn's outcome, and the drain goes on to the next one and leaves that turn for a
+// later cycle, so its two attempts are never spent back to back (ADR-0852).
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import {
   runOwnerRuleTurnRejudgeCycle,
@@ -25,10 +27,14 @@ const PASSING_HOLDS: ReadonlySet<OwnerRuleTurnHold> = new Set([
   "knowledge_foreground_yield",
 ]);
 
-/** The last run's result, with how many turns the cycle judged and how often it was held back. */
+/**
+ * The last run's result, with how many turns the cycle judged, how often it was held back, and
+ * how many runs found a target whose words could not be read.
+ */
 export type OwnerRuleTurnRejudgeDrainResult = OwnerRuleTurnRejudgeResult & {
   judgedTurns: number;
   heldBack: number;
+  unreadable: number;
 };
 
 type DrainOptions = NonNullable<Parameters<typeof runOwnerRuleTurnRejudgeCycle>[1]> & {
@@ -50,8 +56,9 @@ function wait(milliseconds: number, signal: AbortSignal): Promise<void> {
 }
 
 /**
- * Judges unchecked turns and corrections, oldest first, until none is due, the host holds a call
- * back for a reason that does not pass, the cycle is aborted, or its time is spent. Each run is
+ * Judges unchecked turns and corrections, oldest first, until none is due, the rules or open work
+ * records cannot be read, the host holds a call back for a reason that does not pass, the cycle
+ * is aborted, or its time is spent. Each run is
  * one `runOwnerRuleTurnRejudgeCycle`, so every guard of a single judgment still holds.
  */
 export async function drainOwnerRuleTurnRejudges(
@@ -59,16 +66,27 @@ export async function drainOwnerRuleTurnRejudges(
   options: DrainOptions = {},
 ): Promise<OwnerRuleTurnRejudgeDrainResult> {
   const { wait: pause = wait, ...cycle } = options;
+  const skip = new Set(cycle.skip);
   const deadline = context.now().getTime() + TURN_REJUDGE_DRAIN_MILLISECONDS;
   const runs = new Map<string, number>();
   let judgedTurns = 0;
   let heldBack = 0;
+  let unreadable = 0;
   for (;;) {
-    const result = await runOwnerRuleTurnRejudgeCycle(context, cycle);
-    const ended = () => ({ ...result, judgedTurns, heldBack });
-    if (result.status !== "judged" && result.status !== "deferred") return ended();
+    const result = await runOwnerRuleTurnRejudgeCycle(context, { ...cycle, skip });
+    const ended = () => ({ ...result, judgedTurns, heldBack, unreadable });
+    if (
+      result.status !== "judged" &&
+      result.status !== "deferred" &&
+      result.status !== "unreadable"
+    )
+      return ended();
     const held = result.status === "deferred" && result.hold !== undefined;
     if (result.status === "judged") judgedTurns += 1;
+    if (result.status === "unreadable") {
+      unreadable += 1;
+      skip.add(result.turnKey);
+    }
     if (held) {
       heldBack += 1;
       if (!PASSING_HOLDS.has(result.hold!)) return ended();

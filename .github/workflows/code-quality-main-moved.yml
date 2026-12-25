@@ -8,6 +8,9 @@ name: Code quality after main moves
 # hold (ADR-0786). Nothing here pushes to a head, so no approval goes stale, and nothing here waits
 # for a run on a runner: a run that ends with a hold of its head open is rerun by the next sweep.
 # On 2026-12-08 waits held runners for about 933 minutes in 12 hours and delayed release runs.
+# GitHub sometimes sends no event when it moves a stacked pull request to `main`: #1765 at
+# 2026-12-17T21:42:55Z started no base-change run. Each push and each sweep also holds a pull
+# request whose base changed with nothing verifying it since (ADR-0828).
 on:
   push:
     branches: [main]
@@ -61,7 +64,7 @@ jobs:
         run: node scripts/quality/ci-main-moved.mjs hold
 
   sweep:
-    name: Rerun the pull request runs that ended with a hold open
+    name: Hold unverified base changes and rerun the runs that ended with a hold open
     # Holds no runner while a run goes on: each hold names the run that settles it, and a sweep
     # reruns that run once it ended with the hold open (ADR-0802). The push job sweeps too, so
     # this job covers the schedule and a verification job's request.
@@ -90,7 +93,7 @@ jobs:
           token: ""
           node-version: 22.13.0
           package-manager-cache: false
-      - name: Rerun the runs that ended with a hold of their head open
+      - name: Hold unverified base changes and rerun the runs that ended with a hold open
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/quality/ci-main-moved.mjs sweep

@@ -30,13 +30,15 @@ import {
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
 import { listAssessableInstructionCaptures } from "./instruction-capture-assessable.js";
-import { heldCaptureReviewDue, reviewHeldWithinBudget } from "./instruction-capture-held-review.js";
+import { keptRuleWorkDue, reviewKeptRules } from "./instruction-capture-kept-rules.js";
 import {
   authorityBlocked,
   captureBudgetAvailable,
   currentCaptureBudget,
+  isCoveredRuleUnknown,
   MAXIMUM_ASSESSMENTS_PER_CYCLE,
 } from "./instruction-capture-state.js";
+import { markRestatementHeld, restatementHoldReason } from "./instruction-capture-restatement.js";
 import { readCycleState, writeCycleState } from "./instruction-capture-state-edits.js";
 
 const MAXIMUM_ATTEMPTS = 3;
@@ -107,7 +109,9 @@ async function removeSettledCapture(
       ? "cross_check_disagreed"
       : outcome === "ignored" || outcome === "personal_preference"
         ? "owner_words_state_no_rule"
-        : null;
+        : restatementHoldReason(outcome);
+  // ADR-0809: a restatement that was not stored leaves its reason on the rule it restates.
+  if (outcome !== null) await markRestatementHeld(root, capture, { outcome, reasonId });
   if (reasonId !== null && capture.retained === true)
     return holdSettledRule(root, capture, reasonId, now);
   await removeQueuedInstructionCapture(root, capture.captureId);
@@ -162,8 +166,30 @@ function countSettled(counts: CycleCounts, outcome: string): void {
   if (outcome === "instruction_candidate") counts.instructionCandidateCount += 1;
   else if (outcome === "held") counts.decisionCount += 1;
   else if (outcome === "personal_preference") counts.personalPreferenceCount += 1;
-  else if (outcome === "covered") counts.coveredCount += 1;
+  else if (outcome === "covered" || isCoveredRuleUnknown(outcome)) counts.coveredCount += 1;
   else if (outcome === "ignored") counts.ignoredCount += 1;
+}
+
+/** Settles one assessed turn; null is a failed attempt, never a guess. */
+async function settleAssessedTurn({
+  response,
+  ...input
+}: Omit<Parameters<typeof settleInstructionCapture>[0], "assessment"> & {
+  response: unknown;
+}): Promise<Awaited<ReturnType<typeof settleInstructionCapture>> | null> {
+  try {
+    return await settleInstructionCapture({
+      ...input,
+      assessment: parseInstructionCaptureAssessment(response),
+    });
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    // The same rule is already stored under another capture of the same words.
+    if (code === "knowledge_plan_stale") return "covered";
+    // An invalid assessment or a refused candidate fails the attempt; anything else is a defect.
+    if (!(error instanceof TypeError) && code === undefined) throw error;
+    return null;
+  }
 }
 
 /**
@@ -239,7 +265,7 @@ export async function runInstructionCaptureCycle(
   await pruneKeptCaptureAssessments(root);
   const { state, base } = await readCycleState(root);
   const idle = queue.length === 0 && counts.expiredCount === 0;
-  if (idle && !(await heldCaptureReviewDue(root, state, now))) return { status: "idle" };
+  if (idle && !(await keptRuleWorkDue(root, state, now))) return { status: "idle" };
   state.budget = currentCaptureBudget(state, now);
   const assessed = new Set(state.assessed.map((entry) => entry.captureId));
   const catalog = cycleInstructionCatalog(root);
@@ -274,7 +300,7 @@ export async function runInstructionCaptureCycle(
     }
     // ADR-0755: a kept assessment was counted when it was made.
     if (!turn.kept) countAssessment(state.budget);
-    let outcome: Awaited<ReturnType<typeof settleInstructionCapture>> | null = null;
+    let outcome: Awaited<ReturnType<typeof settleAssessedTurn>> = null;
     // An assessed call was admitted, so it read its inputs.
     const { openPlanItems = [], catalog: read } = turn.inputs ?? {};
     if (call.status === "assessed" && read !== undefined) {
@@ -283,22 +309,14 @@ export async function runInstructionCaptureCycle(
       const tokens = ruleCaptureTokens(call, practice, openPlanItems);
       state.budget.tokensToday += tokens;
       counts.usageObserved += tokens;
-      try {
-        outcome = await settleInstructionCapture({
-          context: { ...context, provider: call.provider },
-          capture,
-          assessment: parseInstructionCaptureAssessment(call.value),
-          catalog: read,
-          state,
-          now,
-        });
-      } catch (error) {
-        // The same rule is already stored under another capture of the same words.
-        if ((error as { code?: unknown }).code === "knowledge_plan_stale") outcome = "covered";
-        // An invalid assessment or a refused candidate is a failed attempt, never a guess.
-        else if (!(error instanceof TypeError) && (error as { code?: unknown }).code === undefined)
-          throw error;
-      }
+      outcome = await settleAssessedTurn({
+        context: { ...context, provider: call.provider },
+        capture,
+        response: call.value,
+        catalog: read,
+        state,
+        now,
+      });
     }
     if (typeof outcome === "object" && outcome !== null) {
       // The cross-check could not run now; the turn stays queued for a later cycle with its
@@ -320,7 +338,11 @@ export async function runInstructionCaptureCycle(
       if (next.retained === true || next.attempts < MAXIMUM_ATTEMPTS) continue;
       counts.failedCount += 1;
     } else countSettled(counts, outcome);
-    state.assessed.push({ captureId: capture.captureId, at: now.toISOString() });
+    state.assessed.push({
+      captureId: capture.captureId,
+      at: now.toISOString(),
+      ...(isCoveredRuleUnknown(outcome) ? { coveredUnknown: outcome } : {}),
+    });
     await removeSettledCapture(root, capture, outcome, now);
   }
   // A deferral only delays the turn it stopped at and those after it, as a budget does; it never
@@ -328,10 +350,12 @@ export async function runInstructionCaptureCycle(
   if (stoppedAt !== null)
     for (const capture of queue.slice(stoppedAt))
       await renewQueuedInstructionCapture(root, capture, now);
-  // ADR-0710: held items are reviewed after the owner's words, with what the budget leaves.
   const review =
-    deferred === null && attempted < MAXIMUM_ASSESSMENTS_PER_CYCLE
-      ? await reviewHeldWithinBudget(context, state, now, () => catalog.read())
+    deferred === null
+      ? await reviewKeptRules(context, state, now, {
+          readCatalog: () => catalog.read(),
+          heldRoom: attempted < MAXIMUM_ASSESSMENTS_PER_CYCLE,
+        })
       : { deferred: null, closedCount: 0 };
   deferred ??= review.deferred;
   state.lastCycleAt = now.toISOString();

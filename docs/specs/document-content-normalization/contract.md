@@ -31,7 +31,7 @@ Validation rejects inline coordinates in portable skill material, as required by
 
 Outputs end with exactly one newline. Newly introduced trailing spaces, tabs, or blank lines are rejected. Exact source lines may retain required trailing whitespace only through protected material.
 
-Root README routes agents to `AGENTS.md`; wiki links become portable Markdown. Skill descriptions may be localized without changing identity. Canonical instruction frontmatter remains exact. Further condensation requires exact human review.
+Root README routes agents to `AGENTS.md`; wiki links become portable Markdown. Double brackets that inline, fenced, or indented code shows are not links and stay as they are ([ADR-0952](../../decisions/knowledge/semantics/normalization/0952-go-on-past-a-document-whose-answers-the-contract-refuses.md)). Skill descriptions may be localized without changing identity. Canonical instruction frontmatter remains exact. Further condensation requires exact human review.
 
 Skill resource hashes bind lifecycle and approval; scripts and assets are not rewritten. When reviewed skill prose changes a content-bound project package, the same transaction deterministically refreshes its Lervo manifest content hashes. Manifests are package metadata, not lifecycle resources. Normalization records bind the resulting prose, scripts, references, and assets without becoming immediately stale from the required metadata update.
 
@@ -43,7 +43,7 @@ Normalization debt is background work, not a user or reviewer queue (amended 202
 
 A sandboxed provider turn cannot start a nested provider process. Codex repository-work turns run under `codex exec` with no network and a restricted home, so candidate generation inside them stops at the Codex model-input capability probe (amended 2026-09-26). The Node generates candidates in the background, outside the provider sandbox, using the conversation's configured provider. A repository-work turn receives a stored candidate to review with `--candidate <id> --json` and apply with `--candidate <id> --apply <planId>` and its exact approvals; it never runs `--provider`. A turn starting before any candidate exists receives no normalization assignment; a later turn receives the candidate. Applying always requires `--candidate`, including after a terminal `--provider` run.
 
-Apply never reruns the provider. It writes candidates and sharded lifecycle records through the journal, then emits `knowledge.materialization.applied` with `operation=normalize_documents`.
+Apply never reruns the provider. When a candidate rewrites an instruction bridge entrypoint (`AGENTS.md` or `CLAUDE.md`), the plan also carries the bridge record rebound to the new bytes, and no stale binding is tolerated ([ADR-0912](../../decisions/knowledge/repository/entrypoints/0912-rebind-the-instruction-bridge-in-the-change-that-rewrites-its-entrypoint.md)). It writes candidates and sharded lifecycle records through the journal, then emits `knowledge.materialization.applied` with `operation=normalize_documents`.
 
 ## Planned autonomous continuation
 

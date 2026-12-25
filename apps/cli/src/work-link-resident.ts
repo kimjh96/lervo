@@ -9,14 +9,19 @@ import {
 import type { EventStore } from "@lervo/storage-contract";
 
 import { WorkArrivals, workArrivalsPath } from "./work-arrivals.js";
+import { workCallTraceLine } from "./work-call-traces.js";
+import { workLookLine } from "./work-look-cost.js";
+import { workTurnEndLine } from "./work-turn-end-cost.js";
 import { readWorkContext } from "./work-context.js";
 import { type NoticeShown, WorkLink, type WorkNotice } from "./work-link.js";
 import { mentionsShown, nextShown } from "./work-notices.js";
 import { moveOldRecordsAtStart } from "./work-move-resident.js";
 import { raiseRepositoriesAtStart, type RepositoryNotRaised } from "./work-raise.js";
 import { WorkRoom, type WorkRoomPorts } from "./work-room.js";
-import { readFailureLine, saveFailureLine } from "./work-save-failures.js";
+import { failureShown, readFailureLine, saveFailureLine } from "./work-save-failures.js";
 import { messageInTranscript, newWorkItemId, workRoomPorts } from "./work-room-ports.js";
+import { turnCommitsUnknownLine } from "./work-turn-commits.js";
+import { turnPushesUnknownLine } from "./work-pushed-marker.js";
 import type { RoomJoinFailures } from "./room-join-failures.js";
 
 /** The longest delay a timer takes; a later reset is armed again when this one fires. */
@@ -89,26 +94,43 @@ async function watchRecords(
  * The work room's ports in the resident process, each failure said as its code with its error:
  * records that do not read, a held end that was not saved, and an owner's delegate that does not
  * read (ADR-0768). `link` is the work link once it is made, which knows whether a turn runs, and
- * since when: the time a record changed goes to it whole (pli_da69b098).
+ * since when: the time a record changed goes to it whole (pli_da69b098); which session's end waits
+ * to be judged (pli_3c0801e7); whose stop it could not save; and whether it still gives calls out
+ * (pli_3c8d04bb).
  */
 export function residentRoomPorts(
-  link: () => Pick<WorkLink, "runs"> | undefined,
+  link: () => Pick<WorkLink, "runs" | "judging" | "stopUnsaved" | "handsOut"> | undefined,
   report: (message: string) => void,
   notice: (sessionId: string, code: WorkNotice, shown?: NoticeShown) => void,
   joinFailures?: RoomJoinFailures,
 ): WorkRoomPorts {
-  return workRoomPorts(
+  const ports = workRoomPorts(
     (sessionId, at) => link()?.runs(sessionId, at) === true,
+    (sessionId) => link()?.judging(sessionId) === true,
+    (agent, sessionId) => link()?.stopUnsaved(agent, sessionId) === true,
+    // Before the link is made, nothing asked another process for the turns.
+    () => link()?.handsOut() !== false,
     (_root, error) => report(readFailureLine("work_records_unreadable", error)),
     (sessionId, backed) => notice(sessionId, "work_mentions", mentionsShown(backed)),
     (sessionId, error) => {
       report(saveFailureLine("work_turn_unrecorded", 1, error));
-      notice(sessionId, "work_turn_unrecorded");
+      notice(sessionId, "work_turn_unrecorded", failureShown(error));
     },
     (workspaceId, agentId, code) => joinFailures?.take(workspaceId, agentId, code) ?? null,
     (sessionId, next) => notice(sessionId, "work_next", nextShown(next)),
     (_root, error) => report(readFailureLine("owner_delegate_unreadable", error)),
+    (error) => report(readFailureLine("work_offer_failed", error)),
   );
+  // Why each call did or did not go out, so a late or missed turn is traced from the log alone.
+  return {
+    ...ports,
+    callTraced: (trace) => report(workCallTraceLine(trace)),
+    lookFailed: (error) => report(readFailureLine("work_look_failed", error)),
+    looked: (look) => report(workLookLine(look)),
+    turnEndTimed: (cost) => report(workTurnEndLine(cost)),
+    commitsUnknown: (unread) => report(turnCommitsUnknownLine(unread)),
+    pushesUnknown: (unread) => report(turnPushesUnknownLine(unread)),
+  };
 }
 
 export function residentWorkLink(
@@ -120,11 +142,12 @@ export function residentWorkLink(
   let notRaised: readonly RepositoryNotRaised[] = [];
   const room = new WorkRoom(residentRoomPorts(() => link, report, notice, joinFailures));
   // Before anything is recorded or given out, every repository gets records, and the old ones become
-  // records (ADR-0700). The old file is copied before anything can write it again.
+  // records (ADR-0700). The old file is copied before anything can write it again. A repository that
+  // moved before is looked at again meanwhile, and no turn's end waits for that (pli_4f552d28).
   const moveOldRecords = moveOldRecordsAtStart(report);
   void room.first(async () => {
     notRaised = await raiseRepositoriesAtStart(report);
-    await moveOldRecords();
+    await new Promise<void>((deliver) => void moveOldRecords(deliver));
   });
   link = new WorkLink(room, readWorkContext, {
     now: Date.now,

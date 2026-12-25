@@ -67,6 +67,11 @@ jobs:
       testUnits: ${{ steps.plan.outputs.testUnits }}
       # ADR-0779: the placement profile measured on recent main runs; empty places by the committed one.
       testProfile: ${{ steps.profile.outputs.testProfile }}
+    # The workflow's own read scopes, and the pull request's current base for the merge step.
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -88,7 +93,10 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_REF: ${{ github.base_ref }}
+          # The script reads the base as it is now: a rerun keeps the event's base, which can be a
+          # stacked parent's deleted branch once GitHub moved the pull request to `main` (pli_57ba1bc5).
+          PULL_REQUEST: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
         run: node scripts/quality/ci-current-merge.mjs plan
       - name: Plan exact verification scope
         id: plan
@@ -191,6 +199,12 @@ jobs:
         env:
           BASE_SHA: ${{ needs.plan.outputs.base }}
         run: pnpm release:completion:check --base "$BASE_SHA"
+      # ADR-0615: a change to what the installed ADE does carries an ADE release intent.
+      - name: Check pull-request ADE release intent
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ needs.plan.outputs.base }}
+        run: pnpm release:ade:intent:check --base "$BASE_SHA"
       # ADR-0615: nothing else merges between a prepared release merge and its tag. A run in that
       # window fails here, so the pull request cannot merge until a run after the tag passes.
       - name: Hold merges until the prepared release is tagged
@@ -201,6 +215,9 @@ jobs:
       - name: Check direct-main release completion
         if: github.event_name == 'push'
         run: pnpm release:completion:check --base "${{ github.event.before }}"
+      - name: Check direct-main ADE release intent
+        if: github.event_name == 'push'
+        run: pnpm release:ade:intent:check --base "${{ github.event.before }}"
 
   # The ADE's Rust and interface checks (ADR-0613) run inside the required check whenever the plan
   # finds a change that reaches the ADE (ADR-0800). In their own path-filtered workflow, which `main`
@@ -264,17 +281,22 @@ jobs:
   # The catalog's accessibility pass shares that install; it joined CI after 12 of its findings
   # reached main (ADR-0742), and runs from the catalog's package (ADR-0760). The motion checks run
   # beside it on a second runner: together they took about 383 s of this job's 15 minutes
-  # (PR #1460), and each half now takes about 200 s (pli_48f21e6b).
+  # (PR #1460), and each half took about 200 s (pli_48f21e6b).
   ade-browser:
     name: ADE ${{ matrix.suite }}
     needs: plan
     if: needs.plan.outputs.ade == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.minutes }}
     strategy:
       fail-fast: false
       matrix:
         suite: [layout, motion]
+        include:
+          - suite: layout
+            minutes: 15
+          - suite: motion
+            minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

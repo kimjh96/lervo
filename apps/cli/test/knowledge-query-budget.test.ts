@@ -78,6 +78,7 @@ it("returns hits and compact JSON and text coverage for a partial scan", async (
       expect(JSON.parse(output)).toMatchObject({
         coverage: "partial",
         skippedForBudget: result.skippedForBudget,
+        retrieval: { status: "completed" },
       });
       expect(JSON.parse(output).hits).not.toHaveLength(0);
     } else {

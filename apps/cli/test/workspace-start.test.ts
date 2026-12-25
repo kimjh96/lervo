@@ -336,6 +336,41 @@ describe("a worktree without project hooks", () => {
       expect(result.workspaceId).toMatch(/^wsp_/u);
     }
   });
+
+  it("lets the warm-up finish before it rolls back a failed workstream stage and answers", async () => {
+    const fake = ports("workstream");
+    let finish = (): void => undefined;
+    const run = startWorkspace(request, {
+      ...fake.value,
+      warmRepositorySnapshot: async () => {
+        fake.effects.push("warm started");
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+        fake.effects.push("warm finished");
+      },
+    });
+    let settled = false;
+    void run.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    await vi.waitFor(() =>
+      expect(fake.effects).toContain(`workstream ${titleFor(request.instruction)}`),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The workstream stage failed, yet the warm-up still writes, so nothing is removed or answered.
+    expect(settled).toBe(false);
+    expect(fake.effects.some((effect) => effect.startsWith("remove "))).toBe(false);
+    finish();
+    const error = await failure(run);
+    expect(error.details).toMatchObject({ stage: "workstream", rolledBack: true });
+    const effects = fake.effects.filter((effect) => /^(warm finished|remove )/u.test(effect));
+    expect(effects).toEqual([
+      "warm finished",
+      `remove ${branchFor(titleFor(request.instruction), request.suffix)}`,
+    ]);
+  });
 });
 
 describe("the base's notices", () => {

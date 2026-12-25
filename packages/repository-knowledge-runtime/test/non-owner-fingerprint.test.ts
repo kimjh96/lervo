@@ -71,15 +71,73 @@ it("fences a non-owner on head, index and candidate shards without Git (ADR-0599
 it("keeps the full digest for an owner and for a host without an ownership verdict", async () => {
   const f = await fixture(true);
   fixtures.push(f);
-  const full = convergenceRepositoryDigest(f.root);
-  const sourceDigest = (owner?: boolean) =>
-    convergenceSourceFingerprint({
-      repositoryRoot: f.root,
-      events: f.events,
-      ...(owner === undefined ? {} : { owner }),
-    }).sourceDigest;
-  expect(sourceDigest()).toBe(full);
-  expect(sourceDigest(true)).toBe(full);
-  expect(sourceDigest(false)).toBe(nonOwnerRepositoryDigest(f.root));
-  expect(sourceDigest(false)).not.toBe(full);
+  const full = await convergenceRepositoryDigest(f.root);
+  const sourceDigest = async (owner?: boolean) =>
+    (
+      await convergenceSourceFingerprint({
+        repositoryRoot: f.root,
+        events: f.events,
+        ...(owner === undefined ? {} : { owner }),
+      })
+    ).sourceDigest;
+  expect(await sourceDigest()).toBe(full);
+  expect(await sourceDigest(true)).toBe(full);
+  expect(await sourceDigest(false)).toBe(nonOwnerRepositoryDigest(f.root));
+  expect(await sourceDigest(false)).not.toBe(full);
+});
+
+it("falls back to the full digest when a non-owner cannot read the Git metadata directly (ADR-0599)", async () => {
+  const f = await fixture(true);
+  fixtures.push(f);
+  // Git finds this directory from the parent; the direct read looks for it only in the root.
+  await rename(resolve(f.root, ".git"), resolve(f.directory, ".git"));
+  await execute("git", ["-C", f.root, "config", "core.worktree", f.root]);
+  expect(() => nonOwnerRepositoryDigest(f.root)).toThrow(/ENOENT/u);
+  const observed = await convergenceSourceFingerprint({
+    repositoryRoot: f.root,
+    events: f.events,
+    owner: false,
+  });
+  expect(observed.sourceDigest).toBe(await convergenceRepositoryDigest(f.root));
+});
+
+it("moves the owner's digest with the base branch only while the checkout is elsewhere", async () => {
+  const f = await fixture(true);
+  fixtures.push(f);
+  const git = async (...args: string[]) =>
+    (await execute("git", ["-C", f.root, ...args])).stdout.trim();
+  const base = await git("symbolic-ref", "--short", "HEAD");
+  const first = await git("rev-parse", "HEAD");
+  const later = await git(
+    "-c",
+    "user.name=Owner",
+    "-c",
+    "user.email=owner@example.invalid",
+    "commit-tree",
+    "-p",
+    first,
+    "-m",
+    "merged elsewhere",
+    `${first}^{tree}`,
+  );
+  const tracked = `refs/remotes/origin/${base}`;
+  await git("update-ref", tracked, first);
+  const onBase = await convergenceRepositoryDigest(f.root);
+  await git("update-ref", tracked, later);
+  expect(await convergenceRepositoryDigest(f.root)).toBe(onBase);
+  // The view reads the base branch now, and `HEAD` says nothing about it.
+  await git("checkout", "-q", "-b", "feature");
+  const elsewhere = await convergenceRepositoryDigest(f.root);
+  expect(await convergenceRepositoryDigest(f.root)).toBe(elsewhere);
+  await git("update-ref", tracked, first);
+  const moved = await convergenceRepositoryDigest(f.root);
+  expect(moved).not.toBe(elsewhere);
+  // `origin/HEAD` names the base when it exists; `main` and `master` are read only without it.
+  await git("update-ref", "refs/remotes/origin/trunk", first);
+  await git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+  const named = await convergenceRepositoryDigest(f.root);
+  await git("update-ref", tracked, later);
+  expect(await convergenceRepositoryDigest(f.root)).toBe(named);
+  await git("update-ref", "refs/remotes/origin/trunk", later);
+  expect(await convergenceRepositoryDigest(f.root)).not.toBe(named);
 });

@@ -26,7 +26,6 @@ const workstream: WorkstreamSnapshot = {
   objective: "Keep old authority requests out of current prompts.",
   nextActions: ["Re-enable the campaign."],
   blockers: ["Waiting for the campaign approval."],
-  notes: [],
   references: [],
   pendingDecisions: [
     {

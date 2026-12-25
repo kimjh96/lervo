@@ -1,5 +1,7 @@
 import { motion } from "@lervo/design-tokens";
 
+import { motionsOf } from "./ended";
+import { startMotion, startOnItsFrame } from "./first-frame";
 import { reducedMotion } from "./reduced-motion";
 
 /** What marks a Presence layer, so a place tells its own layers from those of a nested place. */
@@ -9,11 +11,18 @@ export const LAYER = "data-layer";
  * The fades of an element that comes and goes: its own, and those of glass that rose, which
  * arrives and leaves on its surface and on what the surface holds (ADE motion, principle 13). A
  * loop never ends, so it is never counted, and a Presence layer nested deeper has its own.
+ *
+ * A transition is a control's change of state, such as a button's fill as the pointer enters it,
+ * never the element's coming or going. Counted, it held a leaving on a change the leaving itself
+ * ends: "Jump to latest" left while its fill moved under the pointer, the leaving's `inert` ended
+ * the hover, the cancelled fill never finished, and the button stayed on screen, leaving and inert,
+ * until the room closed (pli_c56ccb77).
  */
 export function fadesOf(element: Element): Animation[] {
-  return element.getAnimations({ subtree: true }).filter((animation) => {
+  return motionsOf(element, { subtree: true }).filter((animation) => {
     const effect = animation.effect;
     let target = effect !== null && "target" in effect ? (effect as KeyframeEffect).target : null;
+    if ("transitionProperty" in animation) return false;
     if (animation.effect?.getComputedTiming().iterations === Infinity) return false;
     for (let depth = 0; target !== null && depth <= 2; depth += 1) {
       if (target === element) return true;
@@ -29,6 +38,13 @@ const targetOf = (animation: Animation): HTMLElement | null => {
   const target = effect !== null && "target" in effect ? (effect as KeyframeEffect).target : null;
   return target instanceof HTMLElement ? target : null;
 };
+
+/**
+ * The pseudo-element a motion moves, such as the layer a floating card's glass is, or null when it
+ * moves its element itself.
+ */
+export const pseudoOf = (animation: Animation): string | null =>
+  (animation.effect as KeyframeEffect | null)?.pseudoElement ?? null;
 
 /** Whether a fade moves opacity, as a layer's own arrival and leaving do, and glass does not. */
 const movesOpacity = (animation: Animation) => {
@@ -90,20 +106,51 @@ export function markLeaving(element: HTMLElement, value = ""): void {
   element.setAttribute("data-leaving", value);
 }
 
-/** The values on screen of every property a motion moves on its target, by their CSS names. */
+/** What a keyframe says besides the properties it moves. */
+const TIMING = new Set(["offset", "computedOffset", "easing", "composite"]);
+
+/**
+ * The CSS name of a keyframe's property: `backdrop-filter`, or `-webkit-backdrop-filter` for the
+ * prefixed one a build writes beside it, whose keyframe name has no leading capital.
+ */
+const cssNameOf = (property: string) =>
+  property
+    .replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`)
+    .replace(/^webkit-/u, "-webkit-");
+
+/**
+ * The values on screen of every property a motion moves, by their CSS names, on its target or on the
+ * target's pseudo-element it moves.
+ */
 export function valuesOnScreen(animation: Animation): Record<string, string> {
   const target = targetOf(animation);
   const effect = animation.effect;
   if (target === null || effect === null || !("getKeyframes" in effect)) return {};
-  const style = getComputedStyle(target);
+  const style = getComputedStyle(target, pseudoOf(animation));
   const values: Record<string, string> = {};
   for (const frame of (effect as KeyframeEffect).getKeyframes())
     for (const property of Object.keys(frame))
-      if (!["offset", "computedOffset", "easing", "composite"].includes(property)) {
-        const name = property.replace(/[A-Z]/gu, (letter) => `-${letter.toLowerCase()}`);
+      if (!TIMING.has(property)) {
+        const name = cssNameOf(property);
         values[name] = style.getPropertyValue(name);
       }
   return values;
+}
+
+/**
+ * Makes a leaving start from `values`, by their CSS names, as its first keyframe. It is how a
+ * pseudo-element's leaving starts from what it showed: a pseudo-element takes no inline value.
+ */
+export function leaveFrom(leaving: Animation, values: Readonly<Record<string, string>>): void {
+  const effect = leaving.effect;
+  if (effect === null || !("setKeyframes" in effect)) return;
+  const keyframes = effect as KeyframeEffect;
+  const [first, ...rest] = keyframes.getKeyframes();
+  const start = Object.entries(first ?? {}).map(([property, value]) => [
+    property,
+    values[cssNameOf(property)] ?? value,
+  ]);
+  keyframes.setKeyframes([Object.fromEntries(start), ...rest] as Keyframe[]);
 }
 
 /**
@@ -118,11 +165,15 @@ export function restartLeaving(
   element: HTMLElement,
   fades = fadesOf(element).filter((fade) => fade.playbackRate > 0 && movesOpacity(fade)),
 ): void {
-  const onScreen = fades
-    .map((fade) => [targetOf(fade), valuesOnScreen(fade)] as const)
-    .filter((entry): entry is readonly [HTMLElement, Record<string, string>] => entry[0] !== null);
-  for (const [target, values] of onScreen) hold(element, target, values);
-  for (const fade of fades) fade.currentTime = 0;
+  // Every value is read before any is written, since a write moves what the next would read.
+  const onScreen = fades.map((fade) => [fade, targetOf(fade), valuesOnScreen(fade)] as const);
+  for (const [fade, target, values] of onScreen)
+    if (pseudoOf(fade) !== null) leaveFrom(fade, values);
+    else if (target !== null) hold(element, target, values);
+  for (const fade of fades) {
+    fade.currentTime = 0;
+    startOnItsFrame(fade);
+  }
 }
 
 /**
@@ -139,7 +190,7 @@ export function turnAround(element: HTMLElement): Animation | null {
   const opacity = Number(getComputedStyle(element).opacity);
   unmarkLeaving(element);
   if (opacity >= 1 || reducedMotion() || typeof element.animate !== "function") return null;
-  return element.animate([{ opacity }, { opacity: 1 }], {
+  return startMotion(element, [{ opacity }, { opacity: 1 }], {
     duration: motion.enterMs,
     easing: motion.fadeEasing,
   });
@@ -167,7 +218,7 @@ export function fadeOnFromFrozen(element: HTMLElement): void {
   unmarkLeaving(element);
   if (reducedMotion()) return;
   for (const [target, opacity] of values)
-    target.animate([{ opacity }, { opacity: 1 }], {
+    startMotion(target, [{ opacity }, { opacity: 1 }], {
       duration: motion.enterMs * (1 - opacity),
       easing: motion.fadeEasing,
     });

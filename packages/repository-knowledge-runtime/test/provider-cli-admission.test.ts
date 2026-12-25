@@ -225,6 +225,45 @@ it("reuses admission only for the exact real path, version and content, includin
   expect(f.probe).toHaveBeenCalledTimes(6);
 });
 
+it("keeps an admitted result while detection alternates between two login PATHs", async () => {
+  const f = await fixture();
+  let loginPath = "/usr/bin:/bin";
+  f.ports.command = vi.fn<ProviderCliDetectionPorts["command"]>(async (executable, args) =>
+    args[0] === "--version"
+      ? {
+          status: "completed",
+          stdout: executable.includes("claude") ? "2.1.308 (Claude Code)" : "codex-cli 0.166.0",
+        }
+      : {
+          status: "completed",
+          stdout: args[1] === PROVIDER_CLI_LOOKUP ? `\0${loginPath}\0${f.codex}\n` : "",
+        },
+  );
+  const input = { ...f.input, preferred: "claude" as const, allowed: ["claude"] as const };
+  const at = (minutes: number) => new Date(Date.parse("2026-10-31T00:00:00Z") + minutes * 60_000);
+  const resolveAt = async (minutes: number) =>
+    (await resolveAdmittedProviderCli({ ...input, now: at(minutes) })).selected?.provider;
+  expect(await resolveAt(0)).toBe("claude");
+  loginPath = `${f.home}/fallback/bin:/usr/bin:/bin`;
+  expect(await resolveAt(2)).toBe("claude");
+  expect(f.probe).toHaveBeenCalledTimes(2);
+  loginPath = "/usr/bin:/bin";
+  expect(await resolveAt(4)).toBe("claude");
+  loginPath = `${f.home}/fallback/bin:/usr/bin:/bin`;
+  expect(await resolveAt(6)).toBe("claude");
+  expect(f.probe).toHaveBeenCalledTimes(2);
+  const cache = JSON.parse(await readFile(resolve(f.home, "cache/current.json"), "utf8"));
+  expect(
+    cache.identities.filter((identity: { provider: string }) => identity.provider === "claude"),
+  ).toHaveLength(2);
+  expect(cache.entries).toHaveLength(2);
+  await writeFile(f.claude, "updated bytes");
+  expect(await resolveAt(8)).toBe("claude");
+  expect(f.probe).toHaveBeenCalledTimes(3);
+  const replaced = JSON.parse(await readFile(resolve(f.home, "cache/current.json"), "utf8"));
+  expect(replaced.entries).toHaveLength(1);
+});
+
 it("reports provider_not_admitted until an admitted allowed executable appears", async () => {
   const f = await fixture();
   await rm(f.claude);
@@ -255,6 +294,148 @@ it("never selects a provider outside delegation scope and honors optional execut
   );
   const selected = await resolveAdmittedProviderCli(f.input);
   expect(selected.selected?.executable).toBe(override);
+});
+
+it("names why each unprobed candidate was skipped, and lists the candidates a waiting finding waits on (pli_91e2319f)", async () => {
+  const f = await fixture();
+  // Delegation excludes Claude: it is never probed, and waiting names it with Codex's rejection.
+  const onlyCodex = await resolveAdmittedProviderCli({ ...f.input, allowed: ["codex"] });
+  expect(onlyCodex.projection.providers).toEqual([
+    expect.objectContaining({ provider: "codex", admitted: false, reason: "capabilities_exposed" }),
+    expect.objectContaining({ provider: "claude", admitted: false, reason: "outside_delegation" }),
+  ]);
+  expect(providerCliFindings(onlyCodex.projection)).toContainEqual({
+    code: "provider_not_admitted",
+    severity: "attention",
+    actor: "provider admission",
+    detail: "codex:0.166.0:capabilities_exposed,claude:2.1.308:outside_delegation",
+  });
+  // A skip is not a rejection: it raises no provider_cli_rejected finding of its own.
+  expect(
+    providerCliFindings(onlyCodex.projection).filter(
+      (finding) => finding.code === "provider_cli_rejected",
+    ),
+  ).toEqual([expect.objectContaining({ detail: "codex:0.166.0:capabilities_exposed" })]);
+
+  // Claude admitted first: Codex, never probed before, is skipped and is no reason to wait.
+  await rm(resolve(f.home, "cache"), { recursive: true, force: true });
+  f.probe.mockClear();
+  const claudeFirst = await resolveAdmittedProviderCli({ ...f.input, preferred: "claude" });
+  expect(f.probe).toHaveBeenCalledTimes(1);
+  expect(claudeFirst.projection.providers).toContainEqual(
+    expect.objectContaining({
+      provider: "codex",
+      admitted: false,
+      reason: "earlier_candidate_admitted",
+    }),
+  );
+  expect(providerCliFindings(claudeFirst.projection).map((finding) => finding.code)).toEqual([
+    "provider_cli_detected",
+    "provider_cli_admitted",
+    "provider_cli_detected",
+  ]);
+});
+
+it("reports a waiting projection with no detected candidate as none_detected", () => {
+  expect(
+    providerCliFindings({
+      observedAt: "2026-10-31T00:00:00Z",
+      detectionFailure: null,
+      providers: [],
+      selected: null,
+      waiting: true,
+    }),
+  ).toEqual([
+    {
+      code: "provider_not_admitted",
+      severity: "attention",
+      actor: "provider admission",
+      detail: "none_detected",
+    },
+  ]);
+});
+
+it("names probe_budget_spent on every later path of a provider whose budget refusal paused it (pli_30515d4b)", async () => {
+  const f = await fixture();
+  const other = resolve(f.home, "other/claude");
+  await mkdir(resolve(other, ".."), { recursive: true });
+  await writeFile(other, "other bytes", { mode: 0o700 });
+  f.probe.mockRejectedValue(
+    Object.assign(new Error("budget denied"), { code: "normalization_budget_exceeded" }),
+  );
+  const { projection } = await resolveAdmittedProviderCli({
+    ...f.input,
+    preferred: "claude",
+    allowed: ["claude"],
+    executable: other,
+  });
+  // The refusal spends the one call; the provider's second path is skipped for the same reason.
+  expect(f.probe).toHaveBeenCalledTimes(1);
+  expect(projection.providers.map((cli) => [cli.provider, cli.reason])).toEqual([
+    ["claude", "probe_budget_spent"],
+    ["claude", "probe_budget_spent"],
+    ["codex", "outside_delegation"],
+  ]);
+});
+
+const waitingOn = (providers: readonly (string | null)[]) =>
+  ({
+    observedAt: "2026-10-31T00:00:00Z",
+    detectionFailure: null,
+    selected: null,
+    waiting: true,
+    providers: providers.map((reason, index) => ({
+      provider: "claude" as const,
+      version: `2.1.${index}`,
+      executableHash: `sha256:${"a".repeat(64)}`,
+      admitted: false,
+      reason,
+      exposedTools: [],
+    })),
+  }) as unknown as Parameters<typeof providerCliFindings>[0];
+
+it("shows a skip reason a projection from before skip reasons left null as unknown (pli_30515d4b)", () => {
+  expect(providerCliFindings(waitingOn([null]))).toEqual([
+    {
+      code: "provider_not_admitted",
+      severity: "attention",
+      actor: "provider admission",
+      detail: "claude:2.1.0:unknown",
+    },
+    {
+      code: "provider_cli_detected",
+      severity: "info",
+      actor: "provider admission",
+      detail: "claude:2.1.0",
+    },
+  ]);
+});
+
+it("keeps the waiting finding and every budget finding within 32 when many candidates are spent (pli_30515d4b)", () => {
+  const twenty = providerCliFindings(
+    waitingOn(Array.from({ length: 20 }, () => "probe_budget_spent")),
+  );
+  expect(twenty).toHaveLength(32);
+  expect(twenty[0]).toEqual(
+    expect.objectContaining({
+      code: "provider_not_admitted",
+      detail: Array.from(
+        { length: 20 },
+        (_, index) => `claude:2.1.${index}:probe_budget_spent`,
+      ).join(","),
+    }),
+  );
+  expect(
+    twenty.filter((finding) => finding.detail?.match(/^claude:2\.1\.\d+:probe_budget_spent$/)),
+  ).toHaveLength(20);
+  // Only plain detected lines give way: 32 - 1 waiting - 20 budget findings leaves 11.
+  expect(twenty.filter((finding) => finding.code === "provider_cli_detected")).toHaveLength(11);
+
+  const forty = providerCliFindings(
+    waitingOn(Array.from({ length: 40 }, () => "probe_budget_spent")),
+  );
+  expect(forty).toHaveLength(32);
+  expect(forty[0]?.detail?.split(",")).toHaveLength(40);
 });
 
 it("exposes detection, admission, rejection and waiting through continuity and agent-owned attention", async () => {
@@ -450,8 +631,8 @@ it("publishes detected providers without model probes when continuity only obser
   expect(f.probe).not.toHaveBeenCalled();
   expect(observed.projection.providers).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ provider: "codex", admitted: false, reason: null }),
-      expect.objectContaining({ provider: "claude", admitted: false, reason: null }),
+      expect.objectContaining({ provider: "codex", admitted: false, reason: "cached_observer" }),
+      expect.objectContaining({ provider: "claude", admitted: false, reason: "cached_observer" }),
     ]),
   );
   const admitted = await resolveAdmittedProviderCli(f.input);
@@ -625,21 +806,20 @@ it("reuses unprobed script detection until the candidate is evaluated for use", 
   expect(createReadStream).toHaveBeenCalledTimes(hashes);
 });
 
-it.each([
-  "knowledge_authority_unavailable",
-  "normalization_budget_exceeded",
-  "knowledge_capacity_unavailable",
-])("preserves the resolution failure scope for %s", async (code) => {
-  const f = await fixture();
-  const probe = vi.fn(async () => {
-    throw Object.assign(new Error("unavailable"), { code });
-  });
-  await expect(
-    resolveAdmittedProviderCli({ ...f.input, preferred: "claude", probe }),
-  ).rejects.toMatchObject({ code });
-  expect(probe).toHaveBeenCalledTimes(1);
-  expect(probe).toHaveBeenCalledWith(expect.objectContaining({ provider: "claude" }));
-});
+it.each(["knowledge_authority_unavailable", "knowledge_capacity_unavailable"])(
+  "preserves the resolution failure scope for %s",
+  async (code) => {
+    const f = await fixture();
+    const probe = vi.fn(async () => {
+      throw Object.assign(new Error("unavailable"), { code });
+    });
+    await expect(
+      resolveAdmittedProviderCli({ ...f.input, preferred: "claude", probe }),
+    ).rejects.toMatchObject({ code });
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(probe).toHaveBeenCalledWith(expect.objectContaining({ provider: "claude" }));
+  },
+);
 
 it("serializes concurrent probes while cached-only observers cannot overwrite new results", async () => {
   const f = await fixture();

@@ -39,3 +39,20 @@ export function useFirstRun() {
   const folded = useWorkspaceStore((store) => firstRunOf(store).folded);
   return { active, managed, known, folded };
 }
+
+/** The view the start screen shows. */
+export type StartView = "unknown" | "start" | "first-run";
+
+/**
+ * Which view the start screen shows: none until the lists say whether this is the first run, the
+ * start card when it is not, and the welcome only once its code has loaded, so no view shows and
+ * then gives way to another (Lervo ADE projects, "The first run").
+ */
+export function startView(
+  firstRun: { readonly known: boolean; readonly active: boolean },
+  welcomeReady: boolean,
+): StartView {
+  if (!firstRun.known) return "unknown";
+  if (!firstRun.active) return "start";
+  return welcomeReady ? "first-run" : "unknown";
+}

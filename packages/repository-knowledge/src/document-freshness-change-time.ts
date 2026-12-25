@@ -8,7 +8,5 @@ export * from "./document-freshness-turn-end.js";
 export * from "./document-freshness-unresolved.js";
 export * from "./document-freshness-summary-status.js";
 export { documentFreshnessSuspicionActionable } from "./document-freshness-suspicion.js";
-export {
-  recordDocumentFreshnessUncheckedChange,
-  updateDocumentFreshnessSuspicionSets,
-} from "./document-freshness-suspicion-store.js";
+export { updateDocumentFreshnessSuspicionSets } from "./document-freshness-suspicion-store.js";
+export { recordDocumentFreshnessUncheckedChange } from "./document-freshness-unchecked-store.js";

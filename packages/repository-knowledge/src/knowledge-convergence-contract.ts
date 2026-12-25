@@ -101,6 +101,14 @@ export interface KnowledgeConvergenceHost {
    * it, so new logic reevaluates each earlier stall once. Absent means the reviewed constant.
    */
   evaluationContract?: string;
+  /**
+   * ADR-0847: the stage data a successor opens with, taken from the obligation it supersedes. The
+   * host keeps only progress still bound to the successor's bytes. Absent carries nothing.
+   */
+  carriedStageData?(
+    predecessor: KnowledgeConvergenceInput,
+    baseline: KnowledgeConvergenceBaseline,
+  ): Promise<Record<string, unknown>>;
 }
 
 export interface KnowledgeConvergenceStatus {
@@ -143,12 +151,23 @@ export interface KnowledgeConvergenceStatus {
     status: string;
     exitCode: number | null;
     durationMs: number | null;
+    /**
+     * ADR-0921: the redacted end of what the command printed on each stream, for owner-local
+     * status only. Empty when it printed nothing there; null when the output could not be read.
+     * Absent in an observation an earlier Lervo wrote.
+     */
+    output?: { stderr: string | null; stdout: string | null };
   };
   /**
    * Present only for `knowledge_lint_failed`: the findings that stopped the stage, each with the
    * repository-relative file it is about, read from private evidence. At most 20.
    */
   lintFailure?: { code: string; path: string }[];
+  /**
+   * Present when the stopped stage's failure only wraps another one, such as
+   * `knowledge_apply_failed`: the deciding cause's code and error name, never its message.
+   */
+  failureCause?: { code: string | null; name: string | null };
   parked?: {
     count: number;
     sources: {
@@ -157,11 +176,18 @@ export interface KnowledgeConvergenceStatus {
       /** `owner_decision` appears only in state parked before ADR-0561; it is Lervo debt too. */
       reason:
         | "review_rejected"
+        | "verification_failed"
+        | "answer_refused"
         | "owner_decision"
         | "target_diverged"
         | "layout_capacity_exceeded"
         | "user_owned_content";
       attempts: number;
+      /**
+       * Present only for `verification_failed` (ADR-0920): the command of the repository's own
+       * verification that failed, or null when its private result could not be read.
+       */
+      failedCommand?: { suiteId: string; commandId: string } | null;
     }[];
   };
   lastVerifiedCurrency: { obligationId: string; snapshotHash: string; resolvedAt: string } | null;

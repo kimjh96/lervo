@@ -28,6 +28,7 @@ afterEach(() => {
 const codexOnlyReviews = {
   ruleId: "rule_55bb",
   title: "Codex only reviews",
+  scope: { paths: [], roles: [], phases: [], actions: [] },
   enforcement: {
     basedOn: sha256("Codex only reviews"),
     points: [{ point: "work_record", check: "deny codex_implementation" }],

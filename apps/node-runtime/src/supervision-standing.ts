@@ -27,7 +27,7 @@ import { readBoundWorkstreamState } from "./supervision-workstream-state.js";
 import { resolveStandingRoot } from "./supervision-standing-root.js";
 import {
   recordUnselectedStandingSuccessor,
-  standingSuccessorMarker,
+  standingSuccessor,
 } from "./supervision-standing-bound-successor.js";
 
 export interface StandingSupervisionResolution {
@@ -210,7 +210,7 @@ export async function startStandingSuccessor(input: {
       objective: input.request.request.slice(0, 4000),
       nextActions: ["Answer the bound request with an independently accepted, verified result."],
       blockers: [],
-      notes: [standingSuccessorMarker(successorIndex, input.request.contentHash)],
+      standingSuccessor: standingSuccessor(successorIndex, input.request.contentHash),
       references: [],
       updatedAt: input.now(),
     };

@@ -1,6 +1,6 @@
 import { readRepositoryHolds, type RepositoryHold } from "@lervo/repository-registry";
 import { errorCode } from "./command-error-output.js";
-import { chooseFollowTarget, repositoryPassDue } from "./host-follow-policy.js";
+import { chooseFollowTarget, releaseTagVersion, repositoryPassDue } from "./host-follow-policy.js";
 import { readActiveCli } from "./host-follow-runtime.js";
 import {
   inspectFollowServiceDefinition,
@@ -14,6 +14,7 @@ import {
   type HostFollowControl,
   type HostFollowState,
 } from "./host-follow-state.js";
+import { rollbackHoldAttention } from "./host-follow-rollback-hold.js";
 import type { HostReleaseSource } from "./host-release-source.js";
 import { retentionAttention } from "./host-retention-report.js";
 import type { HostUpgradeLayout } from "./host-upgrade-layout.js";
@@ -100,7 +101,7 @@ export interface HostFollowStatus {
   serviceDefinition: FollowServiceDefinition;
   /** ADR-0561: repositories the owner holds on this host; the follower upgrades none of them. */
   holds: RepositoryHold[];
-  /** ADR-0665: conditions the owner should look at, such as retention above its bound. */
+  /** Conditions to look at: retention above its bound (ADR-0665), a held rollback (ADR-0897). */
   attention: string[];
 }
 
@@ -124,8 +125,14 @@ export async function readFollowStatus(
     service,
     serviceDefinition,
     holds,
-    attention: [retentionAttention(state.lastPass?.retention)].filter(
-      (item): item is string => item !== null,
-    ),
+    attention: [
+      // A held rollback matters only while the release it left active still runs.
+      ...state.failedTags.flatMap(({ tag, rollbackHold }) =>
+        rollbackHold !== undefined && releaseTagVersion(tag) === active?.version
+          ? [rollbackHoldAttention(tag, rollbackHold, state.repository)]
+          : [],
+      ),
+      retentionAttention(state.lastPass?.retention),
+    ].filter((item): item is string => item !== null),
   };
 }

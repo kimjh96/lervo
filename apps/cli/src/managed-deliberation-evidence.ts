@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { MAX_CONTEXT_SOURCE_BYTES, readRepositoryFile } from "@lervo/context";
+import { contextSizedHits } from "@lervo/repository-context";
 import { queryRepositoryKnowledge } from "@lervo/repository-knowledge";
 
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
@@ -79,7 +80,7 @@ export async function prepareManagedDeliberationEvidence(input: {
     limit: 20,
     supplementalSources: await collectLocalKnowledgeSources(input.repositoryRoot),
   });
-  const selected = knowledge.hits
+  const selected = contextSizedHits(knowledge.hits)
     .filter((hit) => hit.freshness === "current")
     .slice(0, maximumEvidenceDocuments);
   if (selected.length === 0) {

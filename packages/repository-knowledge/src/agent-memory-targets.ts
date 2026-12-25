@@ -21,10 +21,13 @@ export { AGENT_MEMORY_REPORT_MINIMUM, type AgentMemoryVerdict } from "./agent-me
  * it; otherwise its verdict says why it is not judged, never `met` on no data. Pure.
  */
 
-/** The window whose shares are the baseline before install (the performance page). */
+/**
+ * The window whose repeated share is the baseline: the seven days before v0.105.3 was installed, the
+ * last release that keeps no lesson of why a review sent work back (ADR-0885, ADR-0895).
+ */
 export const AGENT_MEMORY_BASELINE_WINDOW = {
-  since: "2026-12-03T00:00:00.000Z",
-  until: "2026-12-05T10:15:00.000Z",
+  since: "2026-12-15T14:19:00.000Z",
+  until: "2026-12-22T14:19:00.000Z",
 } as const;
 
 /** An agent given this many lesson texts should have used one. */
@@ -36,7 +39,7 @@ export const AGENT_MEMORY_USED_TARGET = 0.25;
 export interface AgentMemoryTargets extends AgentMemoryDeliveryTargets {
   /** At most half the rate on the same paths before their lessons, over at least the minimum works. */
   readonly withLesson: { readonly target: number | null; readonly verdict: AgentMemoryVerdict };
-  /** At most half the repeated share of the baseline window. */
+  /** At most half the repeated file share of the baseline window. */
   readonly repeated: {
     readonly share: number | null;
     readonly baselineShare: number | null;
@@ -82,8 +85,8 @@ export function judgeAgentMemoryTargets(input: {
 }): AgentMemoryTargets {
   const { withLesson, beforeLesson, repeated } = input.corrections;
   const lessonTarget = beforeLesson.share === null ? null : beforeLesson.share / 2;
-  const baselineShare = share(input.baselineRepeated.repeated, input.baselineRepeated.corrected);
-  const repeatedShare = share(repeated.repeated, repeated.corrected);
+  const baselineShare = input.baselineRepeated.fileShare;
+  const repeatedShare = repeated.fileShare;
   const repeatedTarget = baselineShare === null ? null : baselineShare / 2;
   const receivers = Object.entries(input.byReceiver);
   const used = receivers.reduce((sum, [, count]) => sum + count.used, 0);

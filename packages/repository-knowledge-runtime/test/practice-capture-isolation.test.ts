@@ -69,11 +69,14 @@ describe("single capture call with isolated practice failure", () => {
         },
       },
     }));
-    calls.crossCheck.mockResolvedValue({
-      status: "assessed",
-      provider: "claude",
-      usage: null,
-      value: { schemaVersion: 1, verdict: "agree", reasonIds: [], statesNoRule: false },
+    calls.crossCheck.mockImplementation(async (input: { request(): Promise<unknown> }) => {
+      await input.request();
+      return {
+        status: "assessed",
+        provider: "claude",
+        usage: null,
+        value: { schemaVersion: 1, verdict: "agree", reasonIds: [], statesNoRule: false },
+      };
     });
     calls.complete.mockRejectedValue(new Error("Practice evidence storage failed."));
     const result = await runInstructionCaptureCycle({

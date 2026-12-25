@@ -24,6 +24,7 @@ import {
   sha256,
   withStoredKnowledgeRuleProfile,
   type KnowledgeRuleProfile,
+  type KnowledgeRuleScopeCheck,
   type KnowledgeRuleScopeProposal,
   type StoredKnowledgeRuleProfile,
 } from "../src/index.js";
@@ -60,7 +61,7 @@ const narrower: KnowledgeRuleScopeProposal = {
   language: null,
   confidence: "high",
 };
-const agree = { verdict: "agree" as const, reasonIds: [] };
+const agree = { verdict: "agree" as const, reasonIds: [], missedPaths: [] };
 const decide = (
   proposal: KnowledgeRuleScopeProposal,
   check: Parameters<typeof decideKnowledgeRuleScope>[0]["check"] = agree,
@@ -128,7 +129,11 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
       unsure({ actions: [{ action: "commit", quote: "every Lervo ADE surface" }] }),
     ).toMatchObject({ reasonIds: ["response_inconsistent"] });
     expect(
-      unsure({}, { verdict: "disagree", reasonIds: ["misses_governed_work"] } as never),
+      unsure({}, {
+        verdict: "disagree",
+        reasonIds: ["misses_governed_work"],
+        missedPaths: [],
+      } as never),
     ).toEqual({
       outcome: "unsure",
       reasonIds: ["check_disagreed", "check_misses_governed_work"],
@@ -137,7 +142,9 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
   });
 
   it("keeps the scope without the documents when the check disputes only the documents", () => {
-    expect(decide(narrower, { verdict: "disagree", reasonIds: ["document_not_named"] })).toEqual({
+    expect(
+      decide(narrower, { verdict: "disagree", reasonIds: ["document_not_named"], missedPaths: [] }),
+    ).toEqual({
       outcome: "derived",
       reach: "narrower",
       language: null,
@@ -145,6 +152,67 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
       documents: [],
       grounds: [{ target: "apps/ade/**", quote: "every Lervo ADE surface" }],
     });
+  });
+
+  it("completes a scope with the paths the check names as missed (ADR-0891)", () => {
+    const misses = (
+      glob: string,
+      quote = "every Lervo ADE surface",
+      reasonIds: KnowledgeRuleScopeCheck["reasonIds"] = ["misses_governed_work"],
+    ) =>
+      decide(narrower, {
+        verdict: "disagree",
+        reasonIds,
+        missedPaths: [{ glob, quote }],
+      });
+    expect(misses("apps/cli/**")).toMatchObject({
+      outcome: "derived",
+      scope: { paths: ["apps/ade/**", "apps/cli/**"], actions: [] },
+      grounds: expect.arrayContaining([
+        { target: "apps/cli/**", quote: "every Lervo ADE surface" },
+      ]) as unknown,
+    });
+    expect(
+      misses("apps/cli/**", undefined, ["misses_governed_work", "document_not_named"]),
+    ).toMatchObject({
+      outcome: "derived",
+      scope: { paths: ["apps/ade/**", "apps/cli/**"] },
+      documents: [],
+    });
+    // A named path passes the proposal's own tests, and no other dispute is settled by it.
+    const refused = {
+      outcome: "unsure",
+      reasonIds: ["check_disagreed", "check_misses_governed_work"],
+    };
+    expect(misses("apps/web/**")).toEqual(refused);
+    expect(misses("../cli/**")).toEqual(refused);
+    expect(misses("**")).toEqual(refused);
+    expect(misses("apps/cli/**", "words the owner never said")).toEqual(refused);
+    expect(
+      misses("apps/cli/**", undefined, ["misses_governed_work", "includes_ungoverned_work"]),
+    ).toEqual({
+      outcome: "unsure",
+      reasonIds: [
+        "check_disagreed",
+        "check_misses_governed_work",
+        "check_includes_ungoverned_work",
+      ],
+    });
+    // A scope of actions takes no paths.
+    expect(
+      decide(
+        {
+          ...narrower,
+          paths: [],
+          actions: [{ action: "commit", quote: "every Lervo ADE surface" }],
+        },
+        {
+          verdict: "disagree",
+          reasonIds: ["misses_governed_work"],
+          missedPaths: [{ glob: "apps/cli/**", quote: "every Lervo ADE surface" }],
+        },
+      ),
+    ).toEqual(refused);
   });
 
   it("places a rule in every_reply, and the language it fixes, only with an agreeing check (ADR-0729)", () => {
@@ -182,12 +250,16 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
     });
     // Neither the reach nor the language holds without the check.
     expect(judge(null)).toEqual({ outcome: "unsure", reasonIds: ["check_unavailable"] });
-    expect(judge({ verdict: "disagree", reasonIds: ["should_be_narrower"] })).toEqual({
+    expect(
+      judge({ verdict: "disagree", reasonIds: ["should_be_narrower"], missedPaths: [] }),
+    ).toEqual({
       outcome: "unsure",
       reasonIds: ["check_disagreed", "check_should_be_narrower"],
     });
     // A disputed language leaves the reach and leaves the language unjudged.
-    expect(judge({ verdict: "disagree", reasonIds: ["language_wrong"] })).toMatchObject({
+    expect(
+      judge({ verdict: "disagree", reasonIds: ["language_wrong"], missedPaths: [] }),
+    ).toMatchObject({
       outcome: "derived",
       reach: "every_reply",
       language: null,
@@ -225,6 +297,44 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
     });
   });
 
+  it("tells the check what the proposal was told to give, so it refuses no scope for obeying", () => {
+    // Without these, the check refused interface rules for a document that specifies them and for
+    // naming no commit (ADR-0891).
+    expect(knowledgeRuleScopeInstruction).toContain("and the documents that specify it");
+    expect(knowledgeRuleScopeInstruction).toContain("Never list both paths and actions.");
+    expect(knowledgeRuleScopeCheckInstruction).toContain(
+      "A scope holds paths or actions, never both, so a scope of paths is not missing an act",
+    );
+    expect(knowledgeRuleScopeCheckInstruction).toContain(
+      "Its paths rightly include the tests of the governed work and the documents that specify it",
+    );
+  });
+
+  it("tells both sessions the map leaves out documents only, now that it lists tests (ADR-0946)", () => {
+    for (const instruction of [knowledgeRuleScopeInstruction, knowledgeRuleScopeCheckInstruction]) {
+      expect(instruction).toContain(
+        "leaving out the documents repositoryMap.documents lists with their titles",
+      );
+    }
+  });
+
+  it("has both sessions keep an area in doubt, and leave out only what the rule excludes", () => {
+    // Told to settle doubt by leaving the area out, both agreed on scopes without the CLI for rules
+    // about the whole interface (ADR-0891).
+    expect(knowledgeRuleScopeInstruction).toContain(
+      "include that area whole and keep confidence high",
+    );
+    expect(knowledgeRuleScopeInstruction).toContain("never because you doubt it");
+    expect(knowledgeRuleScopeCheckInstruction).toContain("its absence misses governed work");
+    // Read as one, a rule's narrow clause took out an area its other clauses govern.
+    expect(knowledgeRuleScopeInstruction).toContain("judge each clause on its own");
+    const general = knowledgeRuleScopeInstruction
+      .split("\n")
+      .find((line) => line.includes("in general words governs it in every area that does it"));
+    expect(general).toBeDefined();
+    expect(knowledgeRuleScopeCheckInstruction.split("\n")).toContain(general);
+  });
+
   it("has the check read the map and the actions as the proposal does", () => {
     // A check without the actions' meanings disputed `edit` for a rule that constrains any change.
     const lines = (instruction: string) => instruction.split("\n");
@@ -238,9 +348,13 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
     expect(actions).toBeDefined();
     expect(knowledgeRuleScopeInstruction).toContain(actions);
     // Both sessions read where a rule narrowed to edit arrives, as delivery brings it, so neither
-    // takes edit for the other acts (review of #1290).
+    // takes edit for the other acts (review of #1290), and a read never brings it (ADR-0856).
     expect(actions).toContain(
-      "edit reaches the agent at each prompt, read, and write, but never at the session's start or at commit, push, merge, claim, pull_request, review, release, or assign",
+      "edit reaches the agent at each write, but never at a read, at the session's start, or at commit, push, merge, claim, pull_request, review, release, or assign",
+    );
+    // A decision about an act is handed over at assign, so a rule about it governs assign too.
+    expect(actions).toContain(
+      "A rule that governs whether, when, or how often an act happens also governs assign",
     );
   });
 
@@ -278,6 +392,7 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
         schemaVersion: 1,
         verdict: "agree",
         reasonIds: ["should_be_every_reply"],
+        missedPaths: [],
       }),
     ).toThrow(TypeError);
     expect(() =>
@@ -285,7 +400,21 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
         schemaVersion: 1,
         verdict: "disagree",
         reasonIds: [],
+        missedPaths: [],
       }),
+    ).toThrow(TypeError);
+    const missed = {
+      schemaVersion: 1,
+      verdict: "disagree",
+      reasonIds: ["misses_governed_work"],
+      missedPaths: [{ glob: "apps/cli/**", quote: "every Lervo ADE surface" }],
+    };
+    expect(parseKnowledgeRuleScopeCheckResponse(missed).missedPaths).toEqual(missed.missedPaths);
+    expect(() =>
+      parseKnowledgeRuleScopeCheckResponse({ ...missed, reasonIds: ["document_not_named"] }),
+    ).toThrow(TypeError);
+    expect(() =>
+      parseKnowledgeRuleScopeCheckResponse({ ...missed, missedPaths: undefined }),
     ).toThrow(TypeError);
   });
 });
@@ -308,6 +437,31 @@ describe("when a rule's scope is derived, and what it keeps", () => {
         decidedAt: now.toISOString(),
       },
     }) satisfies StoredKnowledgeRuleProfile;
+
+  it("reads who answered a derivation, a value not told, and a decision that recorded neither", () => {
+    const read = (answeredBy: unknown) =>
+      parseKnowledgeRuleProfile(
+        new TextEncoder().encode(
+          JSON.stringify({
+            ...derived("derived"),
+            scopeDerivation: { ...derived("derived").scopeDerivation, answeredBy },
+          }),
+        ),
+      );
+    const told = { stage: "derive", provider: "claude", models: ["m"], cliVersion: "2.1.0" };
+    const unknown = { stage: "check", provider: null, models: [], cliVersion: null };
+    expect(read([told, unknown])?.scopeDerivation?.answeredBy).toEqual([told, unknown]);
+    // A decision made before this was recorded still reads, and gains nothing by being read.
+    expect(read(undefined)).toEqual(derived("derived"));
+    for (const malformed of [
+      told,
+      [{ ...told, stage: "guess" }],
+      [{ ...told, models: "m" }],
+      [{ ...told, cliVersion: undefined }],
+      [{ ...told, provider: 1 }],
+    ])
+      expect(read(malformed)).toBeNull();
+  });
 
   it("derives a rule once per text, and says how an unsure one is retried", () => {
     const due = (profile: StoredKnowledgeRuleProfile) =>
@@ -381,6 +535,27 @@ describe("when a rule's scope is derived, and what it keeps", () => {
       due(unscoped({ reachScheme: 2, outcome: "unsure", reasonIds: ["low_confidence"] })),
     ).toBe("retry_on_inputs");
     expect(withStoredKnowledgeRuleProfile(ade, placed).everyReply).toBe(true);
+  });
+
+  it("derives a scope that names actions under their old meaning at once, and nothing else (ADR-0856)", () => {
+    const due = (profile: StoredKnowledgeRuleProfile) =>
+      knowledgeRuleScopeDue(ade, profile, tracked);
+    const acting = (derivation: Partial<StoredKnowledgeRuleProfile["scopeDerivation"]>) =>
+      ({
+        ...derived("derived"),
+        scope: { paths: [], roles: [], phases: [], actions: ["release"] },
+        documents: [],
+        scopeDerivation: { ...derived("derived").scopeDerivation, reachScheme: 2, ...derivation },
+      }) as StoredKnowledgeRuleProfile;
+    // Before ADR-0856 a release rule never covered the assign where a release is decided.
+    expect(due(acting({}))).toBe("action_scheme");
+    expect(due(acting({ actionScheme: 2 }))).toBeNull();
+    // A path scope, an unsure decision, and a taken-back one keep their decision.
+    expect(due(derived("derived"))).toBeNull();
+    expect(due(acting({ outcome: "unsure", reasonIds: ["low_confidence"] }))).toBe(
+      "retry_on_inputs",
+    );
+    expect(due(acting({ outcome: "withdrawn", reasonIds: ["restored"] }))).toBeNull();
   });
 
   it("finds a derived scope whose files are gone (Bora's review of #1060, B1)", () => {

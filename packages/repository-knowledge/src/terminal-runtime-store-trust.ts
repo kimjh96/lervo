@@ -1,7 +1,14 @@
 import { homedir } from "node:os";
 import { dirname, relative, resolve, sep } from "node:path";
 import { safeOptionalText } from "./terminal-integration-files.js";
-import { verifyTerminalHookRuntimeArtifact } from "./terminal-runtime-integrity.js";
+import {
+  readTerminalRuntimeArtifact,
+  validTerminalRuntimeArtifact,
+} from "./terminal-runtime-integrity.js";
+import {
+  readTerminalRuntimeMembers,
+  terminalRuntimeMembersMatch,
+} from "./terminal-runtime-members.js";
 import { lstat, realpath } from "node:fs/promises";
 
 /** POSIX trust is separate from byte integrity. Windows ACL validation remains deferred. */
@@ -18,11 +25,19 @@ export async function assertPrivateTerminalRuntimePath(
     throw new Error("Unsafe terminal runtime store.");
 }
 
-/** Accept only byte-verified artifacts that the launcher can trust on this host. */
+/**
+ * Accept only byte-verified artifacts that the launcher can trust on this host, with exactly the
+ * members the runtime declares beside it (ADR-0857).
+ */
 export async function verifyPrivateTerminalRuntimeArtifact(root: string): Promise<boolean> {
   try {
     await assertPrivateTerminalRuntimePath(root, "directory");
-    if (!(await verifyTerminalHookRuntimeArtifact(resolve(root, "runtime-v2.mjs")))) return false;
+    const existing = await readTerminalRuntimeArtifact(resolve(root, "runtime-v2.mjs"));
+    if (!validTerminalRuntimeArtifact(existing)) return false;
+    const members = await readTerminalRuntimeMembers(root);
+    if (!terminalRuntimeMembersMatch(existing.artifact!.content, members)) return false;
+    for (const member of members)
+      await assertPrivateTerminalRuntimePath(resolve(root, member.path), "file");
     for (const name of ["runtime-v2.mjs", "runtime-v2.json"])
       await assertPrivateTerminalRuntimePath(resolve(root, name), "file");
     const manifest = JSON.parse(

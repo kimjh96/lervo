@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-01
 Amends: [ADR-0459](../orchestration/improvement/0459-measure-context-hits-and-usage-on-every-channel.md) (miss rate)
-Amended by: [ADR-0562](../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md)
+Amended by: [ADR-0562](../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (governing is only selected canon that names an edited path), [ADR-0862](0862-find-changed-code-no-canon-names-and-have-its-author-name-it.md) (changed code no canon names is found and shown)
 Related: [ADR-0541](0541-bind-agent-queries-to-the-turn-and-observe-path-references.md) (turn selection), [ADR-0551](../../knowledge/documents/links/0551-measure-the-document-link-web-deterministically.md) (link web)
 
 ## Context
@@ -22,7 +22,9 @@ The link-web rebuild ([ADR-0551](../../knowledge/documents/links/0551-measure-th
 
 ### Stop records misses; the next turn checks them
 
-At Stop, a governing document that the turn neither selected, loaded, nor edited is a miss. The hook records one entry per repository-changing turn, keyed by the turn's prepared context event, and keeps the newest turn's misses as pending. A retried Stop for the same turn records nothing new, because its turn selection may already be closed. The next owner turn shows one optional line naming up to three changed paths and five governing documents, asking the agent to verify the change against them. The line yields to owner rules like other optional lines. It is marked shown only after the hook prepares a turn that contains it, and only if the pending check is still the one that turn showed; a newer check stays pending.
+At Stop, a governing document that the turn neither selected, loaded, nor edited is a miss. The hook records one entry per repository-changing turn, keyed by the turn's prepared context event, and keeps each provider session's newest turn's misses as that session's pending check. A retried Stop for the same turn records nothing new, because its turn selection may already be closed. The same session's next owner turn shows one optional line naming up to three changed paths and five governing documents, asking the agent to verify the change against them. The line yields to owner rules like other optional lines. It is marked shown only after the hook prepares a turn that contains it, and only if the session's pending check is still the one that turn showed; a newer check stays pending.
+
+Pending checks are kept per provider session because linked worktrees and parallel sessions share one state root. With one shared pending check, a prompt showed another session's turn as "the last turn", and another session's Stop that missed nothing cleared a check before its own session saw it (pli_a0dcee25). A Stop now replaces or clears only its own session's check. Each Stop and each shown mark reads, changes, and writes the whole file while holding the private file lock beside it (`turn-governance.json.lock`), so a Stop that overlaps another session's Stop or a prompt's shown mark no longer loses that check or mark (Orin, #1834); a lock that stays held past its wait loses only that observation, as any other failure of the step does. A prompt with no provider session shows none. At most 64 sessions' checks are kept, and the oldest go first; checks older than seven days are dropped with the turns.
 
 Stop is not blocked. A block costs another provider turn on every governed change. A path mention is a weak signal. The check is deterministic and explainable: it names the exact sources and the reason, "the canon that names it". Whether the change conflicts is judged by the agent that reads those sources.
 
@@ -34,12 +36,13 @@ The Find value gains `governedTurnCount` and `missedTurnCount` over seven days. 
 
 - `.lervo/state/governing-index.json`: `schemaVersion: 1`, `documents`, and `entries` (path → document indexes, at most 16 per path).
 - `.lervo/state/governing-index.json` also lists `truncated` documents that reached the reference bound.
-- `.lervo/state/turn-governance.json`: `schemaVersion: 1`, `turns` (at most 500 from the last seven days, each `turnKey`, `at`, `changedCount`, `governingCount`, `missedCount`), and `pending` (`turnKey`, `at`, `changed`, `missed`, `shownAt`) or null.
+- `.lervo/state/turn-governance.json`: `schemaVersion: 2`, `turns` (at most 500 from the last seven days, each `turnKey`, `at`, `changedCount`, `governingCount`, `missedCount`), and `pending`, a list of at most 64 entries, one per provider session (`session`, `turnKey`, `at`, `changed`, `missed`, `shownAt`). The provider session ID is an opaque identifier the hook already receives.
+- A version 1 file is read for its `turns`. Its single `pending` check names no session, so it is dropped rather than shown to a session that did not make it.
 - Both files are private, mode `0600`, and deletable. They hold repository paths and counts, never content, prompts, or replies. No event is added.
 - Without an index nothing is recorded, so a missing index never reads as zero misses. A failed write loses one observation and never blocks Stop or a prompt.
 
 ## Verification
 
-- `apps/cli/test/turn-governance.test.ts` covers file and directory governance, historical and non-canonical exclusion, the reference bound, recording without an index, misses, consulted documents, retried Stops, exact shown marking, and the seven-day summary.
+- `apps/cli/test/turn-governance.test.ts` covers file and directory governance, historical and non-canonical exclusion, the reference bound, recording without an index, misses, consulted documents, retried Stops, exact shown marking, the seven-day summary, per-session checks that another session's Stop neither shows nor clears, overlapping Stops and a shown mark beside an overlapping Stop that both stay, the 64-session bound, and reading a version 1 file.
 - `apps/cli/test/repository-health-projection.test.ts` covers the miss-rate wording.
 - On the Mac checkout of `lervo`, a simulated turn changing `apps/cli/src/upgrade-apply.ts`, `apps/cli/src/upgrade-stage-policy.ts`, and `packages/documents/src/document-layout.ts` named the decisions that cite those files.

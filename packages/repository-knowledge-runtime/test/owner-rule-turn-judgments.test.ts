@@ -12,6 +12,7 @@ import {
   readTurnTranscript,
   TURN_TRANSCRIPT_BYTES,
   turnJudgmentEvidence,
+  turnJudgmentScope,
 } from "../src/owner-rule-turn-evidence.js";
 import {
   MAXIMUM_TURN_JUDGMENTS,
@@ -21,6 +22,7 @@ import {
   TurnJudgmentRecordUnreadableError,
   writeTurnJudgments,
   type TurnJudgmentEntry,
+  type TurnJudgmentSession,
 } from "../src/owner-rule-turn-judgments.js";
 import {
   noteUnrecordedTurnJudgment,
@@ -64,11 +66,11 @@ describe("the turn judgment record (ADR-0738)", () => {
     await writeTurnJudgments(
       root,
       [
-        entry("fresh", { status: "pending", at: minutesAgo(0.5), updatedAt: minutesAgo(0.5) }),
+        entry("fresh", { status: "pending", at: minutesAgo(1.5), updatedAt: minutesAgo(1.5) }),
         entry("ended", {
           status: "pending",
-          at: minutesAgo(2),
-          updatedAt: minutesAgo(2),
+          at: minutesAgo(3),
+          updatedAt: minutesAgo(3),
           transcript,
         }),
         entry("old", {
@@ -104,6 +106,28 @@ describe("the turn judgment record (ADR-0738)", () => {
     expect(kept).toHaveLength(MAXIMUM_TURN_JUDGMENTS);
     expect(kept.some((item) => item.turnKey === "week")).toBe(false);
     expect(kept[0]!.turnKey).toBe("t00005");
+  });
+
+  it("keeps where each turn ran, and reads an entry written before it was recorded", async () => {
+    const root = await temporaryRoot();
+    const ran: TurnJudgmentSession = { id: "session-1", conversationId: "wsp_room" };
+    await writeTurnJudgments(
+      root,
+      [
+        entry("room", { session: ran }),
+        entry("terminal", { session: { id: "session-2", conversationId: null } }),
+        entry("before"),
+      ],
+      { now, waitMs: 1_000 },
+    );
+    const read = await readTurnJudgments(root, now);
+    expect(new Map(read.map((item) => [item.turnKey, item.session]))).toEqual(
+      new Map([
+        ["room", ran],
+        ["terminal", { id: "session-2", conversationId: null }],
+        ["before", undefined],
+      ]),
+    );
   });
 
   it("writes only as many of the newest judgments as a reader reads, so 4,000 large ones still read (ADR-0757)", async () => {
@@ -176,6 +200,33 @@ describe("the turn judgment record (ADR-0738)", () => {
         JSON.stringify({
           schemaVersion: 1,
           entries: [entry("t0"), { ...entry("t1"), status: "reviewed" }],
+        }),
+        "entry",
+      ],
+      // A session read as no session would be written back without it.
+      [
+        JSON.stringify({
+          schemaVersion: 1,
+          entries: [{ ...entry("t2"), session: { id: 7, conversationId: null } }],
+        }),
+        "entry",
+      ],
+      // A conversation that is neither a string nor null would be named as one it is not.
+      [
+        JSON.stringify({
+          schemaVersion: 1,
+          entries: [{ ...entry("t3"), session: { id: "session-3", conversationId: 7 } }],
+        }),
+        "entry",
+      ],
+      // Rules a hold named that are no list of rule IDs would be counted as none (ADR-0945).
+      [JSON.stringify({ schemaVersion: 1, entries: [{ ...entry("t4"), heldFor: 7 }] }), "entry"],
+      [
+        JSON.stringify({
+          schemaVersion: 1,
+          entries: [
+            { ...entry("t5"), afterHold: { status: "judged", violations: [], heldFor: [7] } },
+          ],
         }),
         "entry",
       ],
@@ -356,6 +407,17 @@ describe("the turn judgment record (ADR-0738)", () => {
     ]);
   });
 
+  it("keeps the afterHold recorded while the turn's own judgment ran", async () => {
+    const root = await temporaryRoot();
+    const afterHold = { status: "judged" as const, violations: [] };
+    await writeTurnJudgments(root, [entry("t1", { status: "pending", afterHold })], {
+      now,
+      waitMs: 1_000,
+    });
+    await writeTurnJudgments(root, [entry("t1")], { now, waitMs: 1_000 });
+    expect(await readTurnJudgments(root, now)).toMatchObject([{ status: "judged", afterHold }]);
+  });
+
   it("adds only afterHold onto the entry as it is now, and only where it has none", async () => {
     const root = await temporaryRoot();
     const afterHold = { status: "judged" as const, violations: [] };
@@ -416,8 +478,10 @@ describe("one turn's judgment and its checks (ADR-0738)", () => {
     basis: "turn" as const,
     messages: ["Now the diffs.", "작업을 마쳤어요."],
     actions: [],
+    actionsCut: [],
     actionsNotShown: 0,
     earlierTurnNotRead: false,
+    records: [],
     openWork: [],
   };
 
@@ -487,6 +551,7 @@ describe("one turn's judgment and its checks (ADR-0738)", () => {
       status: "judged",
       rules: [],
       violations: [],
+      places: null,
     });
     expect(called).toBe(false);
   });
@@ -506,16 +571,85 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
     ];
     const evidence = turnJudgmentEvidence({
       reading: claudeKnowledge,
-      transcript: { lines, end: 0, earlierNotRead: false },
+      transcript: { lines, starts: lines.map((_, at) => at), end: 0, earlierNotRead: false },
       lastMessage: "Done.",
       executionRoot: "/repo",
       openWork: [],
+      records: [],
     });
     expect(evidence.messages).toEqual(["Reading.", "Done."]);
     expect(evidence.actions.every((action) => action.length <= 300)).toBe(true);
     expect(evidence.actions.join("").length).toBeLessThanOrEqual(8_000);
     expect(evidence.actions.length + evidence.actionsNotShown).toBe(40);
     expect(evidence.actionsNotShown).toBeGreaterThan(0);
+    // Every shown action was cut, and the judge is told which.
+    expect(evidence.actionsCut).toEqual(evidence.actions.map((_, position) => position));
+  });
+
+  it("marks a call cut at 300 characters, so a rule needing its end is not judged on the rest", () => {
+    const command = `${"echo step && ".repeat(20)}curl -X POST https://api.github.com/repos/o/r/pulls/7/reviews`;
+    expect(command.length).toBeGreaterThan(300);
+    const evidence = turnJudgmentEvidence({
+      reading: claudeKnowledge,
+      transcript: {
+        lines: [
+          assistant("b1", { type: "tool_use", name: "Bash", input: { command } }),
+          assistant("b2", { type: "tool_use", name: "Bash", input: { command: "ls" } }),
+        ],
+        starts: [0, 1],
+        end: 0,
+        earlierNotRead: false,
+      },
+      lastMessage: "Done.",
+      executionRoot: "/repo",
+      openWork: [],
+      records: [],
+    });
+    expect(evidence.actions[0]).toHaveLength(300);
+    expect(evidence.actions[0]).not.toContain("/reviews");
+    expect(evidence.actionsCut).toEqual([0]);
+  });
+
+  it("shows the judge each call as written, so a review no program names is still seen (ADR-0808)", () => {
+    const curl =
+      'curl -X POST https://api.github.com/repos/o/r/pulls/7/reviews -d \'{"event":"APPROVE"}\'';
+    const transcript = {
+      lines: [
+        assistant("b1", { type: "tool_use", name: "Bash", input: { command: curl } }),
+        assistant("w1", {
+          type: "tool_use",
+          name: "Write",
+          input: { file_path: "/repo/a.md", content: "never shown" },
+        }),
+      ],
+      starts: [0, 1],
+      end: 0,
+      earlierNotRead: false,
+    };
+    const evidence = turnJudgmentEvidence({
+      reading: claudeKnowledge,
+      transcript,
+      lastMessage: "Done.",
+      executionRoot: "/repo",
+      openWork: [],
+      records: [],
+    });
+    expect(evidence.actions).toEqual([
+      `Bash ${JSON.stringify({ command: curl })}`,
+      'Write {"file_path":"/repo/a.md"}',
+    ]);
+    // No classifier names this call a review, yet every narrower rule, the review rule among them,
+    // reaches the judge; the file tool's write still selects by its path.
+    expect(
+      turnJudgmentScope({ reading: claudeKnowledge, transcript, executionRoot: "/repo" }),
+    ).toEqual({ everyRule: true, triggers: [{ kind: "write", paths: ["a.md"] }] });
+    expect(
+      turnJudgmentScope({
+        reading: claudeKnowledge,
+        transcript: { ...transcript, lines: transcript.lines.slice(1) },
+        executionRoot: "/repo",
+      }),
+    ).toEqual({ everyRule: false, triggers: [{ kind: "write", paths: ["a.md"] }] });
   });
 
   it("judges a provider without a transcript reading on its last message alone", () => {
@@ -524,12 +658,14 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
         reading: codexKnowledge,
         transcript: {
           lines: [assistant("m1", { type: "text", text: "Hidden." })],
+          starts: [0],
           end: 0,
           earlierNotRead: false,
         },
         lastMessage: "마쳤어요.",
         executionRoot: "/repo",
         openWork: [],
+        records: [],
       }),
     ).toMatchObject({ basis: "last_message", messages: ["마쳤어요."], actions: [] });
   });
@@ -544,9 +680,14 @@ describe("what a judgment reads of a turn (ADR-0738)", () => {
     const read = await readTurnTranscript(path, 0);
     expect(read?.earlierNotRead).toBe(true);
     expect(read?.lines.every((line) => line === "" || JSON.parse(line) !== null)).toBe(true);
-    expect(claudeKnowledge.turnMessages!(read!.lines)).toEqual([
-      { kind: "text", text: "끝났어요." },
-    ]);
+    const [message] = claudeKnowledge.turnMessages!(read!.lines);
+    expect(message).toEqual({ kind: "text", text: "끝났어요.", line: read!.lines.length - 2 });
+    // Each line read is placed at its own byte offset; the filler is ASCII, so bytes are characters.
+    expect(read!.starts[message!.line]).toBe(body.length);
+    expect(read!.starts[0]! % filler.length).toBe(0);
+    expect(read!.starts[0]).toBeGreaterThanOrEqual(
+      body.length + last.length - TURN_TRANSCRIPT_BYTES,
+    );
     expect(await readTurnTranscript("relative.jsonl", 0)).toBeNull();
   });
 });

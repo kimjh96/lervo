@@ -26,6 +26,8 @@ import {
 import { LocalSearchObservationStore, runLocalOperationalSearch } from "@lervo/search-local";
 import type { ContextPreparationReport, DocumentRegistry } from "@lervo/schemas";
 
+import { contextSizedHits } from "./context-sized-hits.js";
+import { selectEvidenceCandidates } from "./evidence-omission.js";
 import { observeSearchPreparation } from "./search-preparation-observation.js";
 
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
@@ -46,7 +48,11 @@ export interface PreparedManagedSearchContext {
 export type ManagedRepositoryKnowledgeQuery = (input: {
   repositoryRoot: string;
   query: string;
+  /** The request before `query` was bounded, with its target paths; documents it names come first. */
+  request: string;
   limit: number;
+  /** Aborts when the retrieval preparation deadline passes; the query stops reading then. */
+  signal: AbortSignal;
 }) => Promise<KnowledgeQueryResult>;
 
 function digestBytes(bytes: Uint8Array): string {
@@ -65,79 +71,29 @@ export function managedSearchQuery(query: string, fallbackQuery: string): string
   return projectTaskQuery({ intent: /[\p{L}\p{N}]/u.test(query) ? query : fallbackQuery }).query;
 }
 
-export async function prepareManagedSearchContext(input: {
+/**
+ * Reads each knowledge hit's bytes, refuses one whose bytes changed after the query, and turns
+ * the rest into search sources and context candidates.
+ */
+async function readKnowledgeHitSources(input: {
   repositoryRoot: string;
-  projectId: string;
-  query: string;
-  fallbackQuery: string;
-  observedAt: Date;
-  nonce?: string;
-  registry?: SearchCandidateEngineResolver;
-  productDefault?: ProductDefaultSearchEngine;
+  knowledge: KnowledgeQueryResult;
   documentRegistry?: DocumentRegistry;
-  expectedPaths?: readonly string[];
-  recordingCoordinates?: { runId: string; sessionId: string };
-  knowledgeQuery?: ManagedRepositoryKnowledgeQuery;
-  continuation?: string;
-  origin?: "managed_run" | "conversation" | "native_chat";
-  artifactKinds?: readonly string[];
-  requestedActions?: readonly string[];
-}): Promise<PreparedManagedSearchContext> {
-  const query = projectTaskQuery({
-    intent: /[\p{L}\p{N}]/u.test(input.query) ? input.query : input.fallbackQuery,
-    continuation: input.continuation ?? "",
-    targetPaths: input.expectedPaths ?? [],
-  }).query;
-  const nonce = input.nonce ?? randomBytes(16).toString("hex");
-  const operational = await withRetrievalPreparationBudget(() =>
-    runLocalOperationalSearch({
-      repositoryRoot: input.repositoryRoot,
-      projectId: input.projectId,
-      registry: input.registry ?? searchCandidateRegistry,
-      ...(input.productDefault === undefined ? {} : { productDefault: input.productDefault }),
-      query,
-      limit: 5,
-    }),
-  );
-  const attempt = createSearchAttempt({
-    projectId: input.projectId,
-    observedAt: input.observedAt,
-    nonce,
-    response: operational.response,
-    selectionTransitionId: operational.selectionTransitionId,
-    productQualificationId: operational.productQualificationId,
-  });
-  const store = await LocalSearchObservationStore.open(input.repositoryRoot);
-  await store.recordAttempt(attempt);
-  const knowledgeQuery: ManagedRepositoryKnowledgeQuery =
-    input.knowledgeQuery ??
-    (async (knowledgeInput) => {
-      const supplementalSources = await collectLocalKnowledgeSources(knowledgeInput.repositoryRoot);
-      return queryRepositoryKnowledge({
-        ...knowledgeInput,
-        supplementalSources,
-        ranker: productDefaultRepositoryKnowledgeRanker,
-      });
-    });
-  const knowledge = await withRetrievalPreparationBudget(() =>
-    knowledgeQuery({
-      repositoryRoot: input.repositoryRoot,
-      query,
-      limit: 20,
-    }),
-  );
+  expectedPaths: readonly string[];
+}) {
+  const { knowledge } = input;
   const documentIdByPath = new Map(
     Object.entries(input.documentRegistry?.documents ?? {}).map(([documentId, document]) => [
       document.path,
       documentId,
     ]),
   );
-  for (const path of instructionPathsFor(input.expectedPaths ?? [])) {
+  for (const path of instructionPathsFor(input.expectedPaths)) {
     if (!documentIdByPath.has(path)) documentIdByPath.set(path, documentIdForPath(path));
   }
   const additionalCandidates: ContextDocumentCandidate[] = [];
   const knowledgeSources = await Promise.all(
-    knowledge.hits.map(async (hit) => {
+    contextSizedHits(knowledge.hits).map(async (hit) => {
       const bytes = await readRepositoryFile(
         input.repositoryRoot,
         hit.path,
@@ -173,6 +129,80 @@ export async function prepareManagedSearchContext(input: {
       };
     }),
   );
+  return { additionalCandidates, knowledgeSources };
+}
+
+export async function prepareManagedSearchContext(input: {
+  repositoryRoot: string;
+  projectId: string;
+  query: string;
+  fallbackQuery: string;
+  observedAt: Date;
+  nonce?: string;
+  registry?: SearchCandidateEngineResolver;
+  productDefault?: ProductDefaultSearchEngine;
+  documentRegistry?: DocumentRegistry;
+  expectedPaths?: readonly string[];
+  recordingCoordinates?: { runId: string; sessionId: string };
+  knowledgeQuery?: ManagedRepositoryKnowledgeQuery;
+  continuation?: string;
+  origin?: "managed_run" | "conversation" | "native_chat";
+  artifactKinds?: readonly string[];
+  requestedActions?: readonly string[];
+}): Promise<PreparedManagedSearchContext> {
+  const intent = /[\p{L}\p{N}]/u.test(input.query) ? input.query : input.fallbackQuery;
+  const query = projectTaskQuery({
+    intent,
+    continuation: input.continuation ?? "",
+    targetPaths: input.expectedPaths ?? [],
+  }).query;
+  const nonce = input.nonce ?? randomBytes(16).toString("hex");
+  const operational = await withRetrievalPreparationBudget((signal) =>
+    runLocalOperationalSearch({
+      repositoryRoot: input.repositoryRoot,
+      projectId: input.projectId,
+      registry: input.registry ?? searchCandidateRegistry,
+      ...(input.productDefault === undefined ? {} : { productDefault: input.productDefault }),
+      query,
+      limit: 5,
+      signal,
+    }),
+  );
+  const attempt = createSearchAttempt({
+    projectId: input.projectId,
+    observedAt: input.observedAt,
+    nonce,
+    response: operational.response,
+    selectionTransitionId: operational.selectionTransitionId,
+    productQualificationId: operational.productQualificationId,
+  });
+  const store = await LocalSearchObservationStore.open(input.repositoryRoot);
+  await store.recordAttempt(attempt);
+  const knowledgeQuery: ManagedRepositoryKnowledgeQuery =
+    input.knowledgeQuery ??
+    (async (knowledgeInput) => {
+      const supplementalSources = await collectLocalKnowledgeSources(knowledgeInput.repositoryRoot);
+      return queryRepositoryKnowledge({
+        ...knowledgeInput,
+        supplementalSources,
+        ranker: productDefaultRepositoryKnowledgeRanker,
+      });
+    });
+  const knowledge = await withRetrievalPreparationBudget((signal) =>
+    knowledgeQuery({
+      repositoryRoot: input.repositoryRoot,
+      query,
+      request: [intent, ...(input.expectedPaths ?? [])].join("\n"),
+      limit: 20,
+      signal,
+    }),
+  );
+  const { additionalCandidates, knowledgeSources } = await readKnowledgeHitSources({
+    repositoryRoot: input.repositoryRoot,
+    knowledge,
+    ...(input.documentRegistry === undefined ? {} : { documentRegistry: input.documentRegistry }),
+    expectedPaths: input.expectedPaths ?? [],
+  });
   const knowledgeIndex =
     operational.selection.mode === "baseline"
       ? new LexicalSearchIndex(knowledgeSources)
@@ -217,7 +247,7 @@ export async function prepareManagedSearchContext(input: {
     instructionMaximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
     evidenceMaximumBytes: 12 * 1024,
     retrieval: "completed",
-    candidates: knowledge.hits.slice(0, 5),
+    candidates: selectEvidenceCandidates(knowledge.hits).candidates,
     sourceSnapshotId: knowledge.sourceSnapshotId,
     retrievalBuildId: knowledge.ranking?.adapterBuildId ?? "",
     projectedQueries: [query],

@@ -134,7 +134,8 @@ export const planWorkChangedEventPayloadSchema = {
     record: {
       type: "object",
       additionalProperties: false,
-      properties: recordProperties,
+      // ADR-0882: the owner's message the work comes from, by its item ID; absent where none is.
+      properties: { ...recordProperties, origin: itemId },
       required: Object.keys(recordProperties),
     },
     cause: {
@@ -147,6 +148,7 @@ export const planWorkChangedEventPayloadSchema = {
         "returned",
         "again",
         "up",
+        "unread",
         "ready",
         "problem",
         "stopped",
@@ -187,6 +189,11 @@ export const planWorkCalledEventPayloadSchema = {
     fromAgentId: agentId,
     /** With `fromAgentId`: the digest of the delivered turn's text, white space folded. */
     textDigest: sha256Schema,
+    /**
+     * When a running turn of the called agent was told the call at a tool call instead of a turn of
+     * its own; absent for a call that started a turn (ADR-0700).
+     */
+    toldAt: timestampSchema,
     occurredAt: timestampSchema,
   },
   required: ["itemId", "revision", "providerSessionDigest", "occurredAt"],
@@ -350,8 +357,8 @@ export const planWorkShownEventPayloadSchema = {
 /**
  * pli_cd30d7e1: a worker's turn ended while commands or subagents it started still run, so rule 2
  * does not read that end as stopped work until they end or the deadline passes. The core writes it;
- * no agent does. The same payload with `ended` set says why the wait ended. IDs and times only: no
- * command, output, or text.
+ * no agent does. The same payload with `ended` set says why the wait ended. IDs, times, and for a
+ * `landed` wait the commit only: no command, output, or text.
  */
 export const planWorkWaitingEventPayloadSchema = {
   type: "object",
@@ -374,7 +381,9 @@ export const planWorkWaitingEventPayloadSchema = {
      */
     revision: { anyOf: [revision, { type: "null" }] },
     /** What a wait the agent handed Lervo waits for; absent for the core's own wait (ADR-0730). */
-    on: { enum: ["run", "time"] },
+    on: { enum: ["run", "time", "landed"] },
+    /** With a `landed` wait only: the commit it waits for the default branch to hold. */
+    commit: { type: "string", pattern: "^[a-f0-9]{40,64}$" },
     /** With a `met` or `timeout` end of a `run` wait: the program's exit code, or null. */
     exitCode: { anyOf: [{ type: "integer", minimum: 0, maximum: 255 }, { type: "null" }] },
     /** With a `met` or `timeout` end of a `run` wait: the signal that ended it, or null. */

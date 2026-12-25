@@ -218,6 +218,11 @@ export async function createDurableInstructionPlan(input: {
    * changed state since an earlier one in the same words is a new statement, never its retry.
    */
   readTargetState?: (path: string) => Promise<string | null>;
+  /**
+   * ADR-0809: the generated rule path this statement restates, because a section the rule cites
+   * changed. The instruction must list it in `replaces` with the `replace` operation.
+   */
+  restates?: string;
 }): Promise<DurableInstructionPlan> {
   const readRule = input.readRule ?? generatedRuleReader(input.repositoryRoot);
   if (!HASH.test(input.requestDigest) || !HASH.test(input.resolverResultDigest))
@@ -271,6 +276,7 @@ export async function createDurableInstructionPlan(input: {
     operation: input.instruction.operation,
     title,
     text: [title, statement, ...input.instruction.exceptions].join("\n"),
+    ...(input.restates === undefined ? {} : { restates: input.restates }),
   });
   const replacedPaths = replacements.operations.map((operation) => operation.path);
   const content = renderedInstruction({

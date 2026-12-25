@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-04
 Amends: [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (delivery of rules with no narrower scope)
+Amended by: [ADR-0728](0728-carry-the-owner-rules-for-every-reply-in-the-session-system-prompt.md), [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md), [ADR-0841](0841-move-the-rule-sets-position-past-versions-that-left-the-rules-unchanged.md), [ADR-0941](delivery-evidence/0941-keep-what-each-subagent-received-apart-from-its-session.md) (a start's parts count for the session, not its subagents), [ADR-0965](../../execution/grounding/0965-answer-a-query-with-documents-and-their-best-passages-first.md) (a query in an open turn points to the rules)
 Related: [knowledge delivery](../../../specifications/knowledge/knowledge-store/delivery.md), [ADR-0677](../../execution/providers/hooks/0677-serve-concurrent-hooks-in-context-server-lanes.md), [operating attention report contract](../../../specifications/execution/operating-attention/report-contract.md)
 
 ## Context
@@ -30,7 +31,7 @@ All 22 rules apply to every action. Their delivered text took 11,300 characters.
 
 ### How a hook reads it
 
-- **Fresh.** The hook reads the file and checks it against only the store events after the position it records. The set is stale when a later version touched an owner rule or a rule profile, or a migration ran. No model is called, no context server is asked, and the store's log is not replayed.
+- **Fresh.** The hook reads the file and checks it against only the store events after the position it records. The set is stale when a later version touched an owner rule or a rule profile, or a migration ran. A hook that finds it current moves its position past the versions it read ([ADR-0841](0841-move-the-rule-sets-position-past-versions-that-left-the-rules-unchanged.md)). No model is called, no context server is asked, and the store's log is not replayed.
 - **Missing, unreadable, or stale.** The hook builds the whole set in process from the store, writes the file, and delivers the whole set. It never delivers part of a set.
 - **The store does not open.** The hook opens it read-only first, and creates it as the base block's hook does when this host never made it, so a repository whose rules are still its own files builds its set all the same. When it still does not open, the hook delivers the set it found and says in the session that Lervo could not check it against the store. With no set and no store, it says in the session that it delivered none and names `lervo knowledge rules`.
 - **No deadline drops it.** Reading the set runs outside the hook budgets that end other work.

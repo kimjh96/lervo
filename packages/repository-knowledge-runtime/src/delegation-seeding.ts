@@ -7,6 +7,7 @@ import {
   resolveAgentCapabilityBinding,
   type WorkforceAgent,
 } from "@lervo/agent-workforce";
+import { createKnowledgeMigrationPlan } from "@lervo/repository-knowledge";
 import { calculateProjectIdentityHash } from "@lervo/sync-contract";
 import { loadProjectManifest } from "@lervo/project";
 import { resolveRoleContract, roleProfileHash } from "@lervo/roles";
@@ -14,10 +15,11 @@ import { loadVerificationSuite, verificationSuiteHash } from "@lervo/verificatio
 import { stat } from "node:fs/promises";
 
 import type { ConvergenceDelegationTemplate } from "./continuity-policy.js";
-import type {
-  ConvergenceDelegation,
-  ConvergenceRoleBinding,
-  ConvergenceWorkerRole,
+import {
+  pathWithinConvergenceRoots,
+  type ConvergenceDelegation,
+  type ConvergenceRoleBinding,
+  type ConvergenceWorkerRole,
 } from "./delegation-contract.js";
 import {
   bindConvergenceDelegationScope,
@@ -119,22 +121,36 @@ async function repositoryDefaultSuite(root: string): Promise<string> {
   return selectRepositoryDefaultSuite(names) ?? seedFailure(unboundSuiteFailure(names));
 }
 
-async function existingRoots(root: string, candidates: readonly string[]): Promise<string[]> {
-  const present: string[] = [];
+/**
+ * The template roots this checkout governs: those present here, and those the structural migration
+ * creates here (ADR-0872), so a repository without `AGENTS.md` keeps the root its migration writes.
+ */
+async function seededRoots(
+  root: string,
+  candidates: readonly string[],
+  created: readonly string[],
+): Promise<string[]> {
+  const kept: string[] = [];
   for (const candidate of candidates) {
-    if (
-      await stat(resolve(root, candidate)).then(
-        () => true,
-        () => false,
-      )
-    )
-      present.push(candidate);
+    const present = await stat(resolve(root, candidate)).then(
+      () => true,
+      () => false,
+    );
+    if (present || created.some((path) => pathWithinConvergenceRoots(path, [candidate])))
+      kept.push(candidate);
   }
-  return present;
+  return kept;
+}
+
+async function migrationCreatedPaths(root: string): Promise<string[]> {
+  const migration = await createKnowledgeMigrationPlan({ repositoryRoot: root, mode: "migrate" });
+  return migration.operations
+    .filter((operation) => operation.action === "create")
+    .map((operation) => operation.path);
 }
 
 /**
- * Builds this host's delegation from the policy template: roots that exist here, role pins and
+ * Builds this host's delegation from the policy template: roots present or created here, role pins and
  * capability bindings resolved locally, and the repository's own default suite.
  */
 export async function seedDelegationFromTemplate(input: {
@@ -146,8 +162,9 @@ export async function seedDelegationFromTemplate(input: {
   const root = input.storage.paths.repositoryRoot;
   const manifest = await loadProjectManifest(root);
   const projectId = manifest.projectId;
-  const canonicalRoots = await existingRoots(root, input.template.canonicalRoots);
-  const normalizationRoots = await existingRoots(root, input.template.normalizationRoots);
+  const created = await migrationCreatedPaths(root);
+  const canonicalRoots = await seededRoots(root, input.template.canonicalRoots, created);
+  const normalizationRoots = await seededRoots(root, input.template.normalizationRoots, created);
   if (canonicalRoots.length === 0 || normalizationRoots.length === 0)
     seedFailure("convergence_seed_roots_missing");
   const parent = await localParent({

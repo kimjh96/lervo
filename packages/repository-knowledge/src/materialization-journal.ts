@@ -31,6 +31,21 @@ export function transactionRoot(root: string): string {
   return resolve(root, TRANSACTION_RELATIVE);
 }
 
+/** Where the output of one operation waits before it is published. */
+export function nextPath(transaction: string, index: number): string {
+  return resolve(transaction, `next-${index}`);
+}
+
+/** Where the file an operation replaces, deletes, or moves is set aside. */
+export function beforePath(transaction: string, index: number): string {
+  return resolve(transaction, `before-${index}`);
+}
+
+/** Where a published output goes when it is taken back. */
+export function takenPath(transaction: string, index: number): string {
+  return resolve(transaction, `taken-${index}`);
+}
+
 export function safeTarget(root: string, path: string): string {
   const target = resolve(root, path);
   const child = relative(root, target);

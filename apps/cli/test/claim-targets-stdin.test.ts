@@ -20,7 +20,7 @@ const childProcess = vi.hoisted(() => ({
     return Object.assign(new EventEmitter(), { stdin });
   }),
 }));
-vi.mock("node:child_process", () => childProcess);
+vi.mock("@lervo/bounded-process", () => childProcess);
 
 const { unignoredClaimPaths } = await import("../src/claim-targets.js");
 

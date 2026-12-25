@@ -5,7 +5,12 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256, type KnowledgeRuleEnforcement } from "@lervo/repository-knowledge";
+import {
+  sha256,
+  type DurableInstructionPlan,
+  type KnowledgeRuleAction,
+  type KnowledgeRuleEnforcement,
+} from "@lervo/repository-knowledge";
 import {
   placeKnowledgeRuleEnforcementAtWrite,
   readKnowledgeRuleCiChecks,
@@ -19,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   formatIntakeEnforcement,
   intakeEnforcementReport,
+  placeIntakeRuleEnforcement,
 } from "../src/durable-instruction-enforcement.js";
 import { runKnowledgeRuleEnforcement } from "../src/knowledge-rule-enforcement-command.js";
 import {
@@ -194,6 +200,98 @@ describe("intake placing a rule's enforcement (ADR-0743)", () => {
     });
     expect(calls).toEqual(["derive"]);
   });
+  it("places no profile that leaves an action of the derived scope with no point (ADR-0852)", async () => {
+    const root = await migrated();
+    // The provider proposes a turn-words point, and its independent check rejects none.
+    const turnWords: KnowledgeRuleScopeAsk = async ({ stage }) =>
+      stage === "check"
+        ? {
+            status: "answered",
+            value: { schemaVersion: 1, rejectedPoints: [], noneReason: "not_applicable" },
+          }
+        : {
+            status: "answered",
+            value: {
+              schemaVersion: 1,
+              points: [{ point: "turn_words", check: "Each reply keeps the motion calm." }],
+              none: null,
+              noMechanism: [],
+            },
+          };
+    const place = (actions: ("push" | "review")[]) =>
+      placeKnowledgeRuleEnforcementAtWrite({
+        repositoryRoot: root,
+        ruleId,
+        text: text.replace("without a reason", "without a stated reason"),
+        ask: turnWords,
+        now: new Date(),
+        actions,
+        readCiChecks: async () => [],
+      });
+    expect(await place(["push"])).toEqual({ status: "not_placed", reason: "scope_uncovered" });
+    expect(await place(["review"])).toMatchObject({ status: "placed" });
+  });
+});
+
+describe("intake's placement of a new rule's profile (ADR-0852)", () => {
+  it("holds the profile to the scope actions intake derived for the rule", async () => {
+    const root = await migrated();
+    const next = text.replace("without a reason", "without a stated reason");
+    const plan: DurableInstructionPlan = {
+      schemaVersion: 1,
+      planKind: "durable_instruction_intake",
+      planId: "plan_scope",
+      status: "ready",
+      repositoryRoot: root,
+      projectId: "prj_scope",
+      requestDigest: contentHash("request"),
+      resolverResultDigest: contentHash("resolver"),
+      ruleId,
+      targetPath: "docs/instructions/generated/rule.md",
+      replacedPaths: [],
+      heldReplacementPaths: [],
+      reasonIds: [],
+      operations: [
+        {
+          path: "docs/instructions/generated/rule.md",
+          action: "update",
+          ownership: "lervo_generated",
+          mediaType: "text/markdown",
+          content: next,
+          desiredHash: contentHash(next),
+        },
+      ],
+    };
+    // The provider proposes only a turn-words point; the text itself names no scope actions.
+    const turnWords: KnowledgeRuleScopeAsk = async ({ stage }) =>
+      stage === "check"
+        ? {
+            status: "answered",
+            value: { schemaVersion: 1, rejectedPoints: [], noneReason: "not_applicable" },
+          }
+        : {
+            status: "answered",
+            value: {
+              schemaVersion: 1,
+              points: [{ point: "turn_words", check: "Each reply keeps the motion calm." }],
+              none: null,
+              noMechanism: [],
+            },
+          };
+    const place = (actions: KnowledgeRuleAction[]) =>
+      placeIntakeRuleEnforcement({
+        repositoryRoot: root,
+        provider: "claude",
+        plan,
+        now: new Date(),
+        ask: () => turnWords,
+        applies: true,
+        actions,
+      });
+    // A derived push the turn's words cannot see leaves the profile unplaced (review of #1931).
+    expect(await place(["push"])).toEqual({ status: "not_placed", reason: "scope_uncovered" });
+    expect(await place(["assign"])).toMatchObject({ status: "placed" });
+  });
 });
 
 describe("the version an owner statement publishes (ADR-0743)", () => {
@@ -226,6 +324,13 @@ describe("the version an owner statement publishes (ADR-0743)", () => {
     const root = await migrated();
     const next = text.replace("without a reason", "without a stated reason");
     const decision = await written(root, next, enforcement(contentHash(text)));
+    expect(decision).toMatchObject({ outcome: "publish", enforcementCarried: false });
+    expect(await storedEnforcement(root)).toBeUndefined();
+  });
+  it("leaves out a profile that leaves an action of the text's scope with no point (ADR-0852)", async () => {
+    const root = await migrated();
+    const next = text.replace("ruleId: x\n", "ruleId: x\n    scope:\n      actions: [push]\n");
+    const decision = await written(root, next, enforcement(contentHash(next)));
     expect(decision).toMatchObject({ outcome: "publish", enforcementCarried: false });
     expect(await storedEnforcement(root)).toBeUndefined();
   });

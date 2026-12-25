@@ -1,8 +1,6 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 import {
-  type CSSProperties,
   type ReactNode,
-  type RefObject,
   useCallback,
   useContext,
   useLayoutEffect,
@@ -10,15 +8,11 @@ import {
   useRef,
   useState,
 } from "react";
-import { flushSync } from "react-dom";
 import { FormattedMessage } from "react-intl";
 import { Arriving, FloatingButton, Presence } from "@lervo/ui";
 
-import { noticesOver } from "../model/notices-over";
 import { questionThreads } from "../model/question-fates";
-import { repeatedMessages } from "../model/repeated-messages";
 import { mentionJudgments } from "../model/mention-judgments";
-import { namedSteps } from "../model/next-steps";
 import { type RoomView, roomView } from "../model/room";
 import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
@@ -26,55 +20,36 @@ import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
-import { useToolLineOpens, useToolLineToggles } from "./ToolLinesProvider";
-import { queuedReplies, type TurnEnd, turnEnds } from "../model/turns";
-import {
-  useShowsTurnSummaries,
-  useTurnSummaryOpens,
-  useTurnSummaryToggles,
-} from "./TurnSummariesProvider";
-import { TurnSummaryLine } from "./TurnSummaryLine";
+import { NOTHING_QUEUED, queuedReplies, type QueuedSince } from "../model/turns";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
 import { BackedMention } from "./BackedMention";
-import { NextStepsPlace } from "./NextStepsLine";
 import { UnsentMention } from "./UnsentMention";
-import { useFollowLatest, useJumpToLatest } from "./follow-latest";
-import { rowMarks } from "./row-marks";
+import { useConversationList } from "./conversation-list";
+import { useJumpToLatest } from "./jump-to-latest";
+import { ListPaces } from "./paced";
+import { listPaces } from "../model/pacing";
+import { type RowMarks, rowMarks } from "./row-marks";
 import { ArrivingRow } from "./ArrivingRow";
-import { showsNothing } from "../model/shown-items";
-
-/**
- * The items a window shows. A row depends on the items before it: its spacing and speaker line on
- * the one just before, and a turn's closing line on the turn's first message. So a window with
- * earlier history shows from its first whole turn, and keeps what comes before only as context.
- * The rows shown then never change when the page before them lands; they did, and their words
- * moved while the virtualizer held their tops in place (2026-11-28).
- */
-function useShownItems(window: { items: readonly ConversationItem[]; hasEarlier: boolean }) {
-  const behind = useMemo(() => {
-    if (!window.hasEarlier || window.items.length < 2) return 0;
-    const turn = window.items.findIndex((item, index) => index > 0 && item.kind === "user_message");
-    return turn === -1 ? 1 : turn;
-  }, [window.items, window.hasEarlier]);
-  const shown = useMemo(() => window.items.slice(behind), [window.items, behind]);
-  return { behind, shown };
-}
+import { EarlierFailureLine } from "./EarlierFailureLine";
+import { LatestFailureCard } from "./LatestFailureCard";
+import { useBoxHeight } from "./box-height";
+import { useOver } from "./shown-rows";
+import { useViewMoves } from "./view-moves";
+import { useLeadRows, useMemberRows } from "./window-rows";
 
 /** A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). */
 function useTimeline() {
-  const lead = useConversationStore((store) => store.window);
+  const lead = useLeadRows();
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
-  const members = useRoomStore((store) => store.members);
+  const members = useMemberRows();
   return useMemo(() => {
-    const view = roomView(lead, leadAgentId, Object.values(members));
+    const view = roomView(lead, leadAgentId, members);
     // Each agent message's mentions as the core judged them; a lead's item has no speaker of its
     // own when no agent joined.
     const senderOf = (itemId: string) => view.speakers.get(itemId) ?? leadAgentId;
     const judgments = mentionJudgments(view.window.items, senderOf);
-    // The records each turn named as its next steps, under its last agent message (ADR-0731).
-    const steps = namedSteps(view.window.items, senderOf);
-    return { ...view, judgments, steps };
+    return { ...view, judgments };
   }, [lead, leadAgentId, members]);
 }
 
@@ -110,25 +85,43 @@ function RowItem(props: {
   );
 }
 
-/** The notices that are over and the messages a later copy repeats: they show nothing any more. */
-function useOver(items: readonly ConversationItem[]): ReadonlySet<string> {
-  return useMemo(() => new Set([...noticesOver(items), ...repeatedMessages(items)]), [items]);
-}
-
 /**
- * The index of the row that ends the conversation, or -1 while later items are still to load: its
- * last row that shows something. A turn's end mark or the core's backed names after a reply draw
- * nothing, so the reply before them is the end; marking the mark left the reply's 14 px below it
- * and the line 34 px under the reply (Orin on #1394).
+ * One row of the conversation: its item, the mark of a reply that waits, and the Lervo notice under
+ * the first message.
  */
-function useEndRow(
-  shown: readonly ConversationItem[],
-  over: ReadonlySet<string>,
-  hasLater: boolean,
-): number {
-  return useMemo(
-    () => (hasLater ? -1 : shown.findLastIndex((item) => !showsNothing(item, over))),
-    [shown, over, hasLater],
+function ConversationRow(props: {
+  item: ConversationItem;
+  /** The row's index in the virtual list. */
+  at: number;
+  measure: (node: HTMLDivElement | null) => void;
+  marks: RowMarks | undefined;
+  arrived: boolean;
+  room: Pick<ReturnType<typeof useTimeline>, "changes" | "speakers" | "judgments">;
+  over: ReadonlySet<string>;
+  history: string | undefined;
+  queued: boolean;
+  leads: boolean;
+  lead: ReactNode;
+}) {
+  return (
+    <ArrivingRow
+      measure={props.measure}
+      data-index={props.at}
+      {...props.marks}
+      className={styles.row}
+      arrived={props.arrived}
+    >
+      <RowItem item={props.item} over={props.over} room={props.room} history={props.history} />
+      <Presence className={styles.queued} enterOnMount={false}>
+        {props.queued ? <FormattedMessage id="conversation.queued" /> : null}
+      </Presence>
+      {/* motion: Lervo notices in the conversation */}
+      {props.leads ? (
+        <Presence className={styles.lead} enterOnMount={false}>
+          {props.lead ?? null}
+        </Presence>
+      ) : null}
+    </ArrivingRow>
   );
 }
 
@@ -165,42 +158,26 @@ export function SpeakerPlace(props: {
 }
 
 /**
- * The dock's height, which the list keeps as room below its last item and which follows the
- * reply's text. It is measured before the first paint, and each later height renders in the
- * rendering update that observed it, before that frame paints: as an ordinary update it came a
- * frame late, and the space under the log followed the card behind it (ADE motion, rule 5; audit
- * 15).
- */
-function useDockHeight(dock: RefObject<HTMLDivElement | null>): number {
-  const [height, setHeight] = useState(0);
-  useLayoutEffect(() => {
-    const element = dock.current;
-    if (element === null) return;
-    const measure = () => setHeight(element.offsetHeight);
-    measure();
-    const observer = new ResizeObserver(() => flushSync(measure));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [dock]);
-  return height;
-}
-
-/**
- * The native conversation, virtualized: only items near the viewport mount, and their heights
- * are measured once per item. It follows the live end until the user scrolls up, by however
- * little, and then offers "Jump to latest" (ADE motion, "Following the stream"). Pages load at
- * either edge of the window, and the item the user is reading stays in place when items are
- * added or dropped above it.
+ * The native conversation, virtualized: only items near the viewport mount, in reading order, each
+ * measured as it mounts (`useConversationList`). It follows the live end until the user scrolls up,
+ * by however little, and then offers "Jump to latest" (ADE motion, "Following the stream"). Pages
+ * load at either edge of the window.
  *
  * The conversation runs to the bottom of the window, and `dock`, such as the reply card, floats
- * over it on glass; the list keeps room for the dock below its last item. `dock` learns whether
+ * over it on glass; the list keeps room for the dock below its last item, which holds still while
+ * the reader is away from the live end (`useDockRoom`). `dock` learns whether
  * the view is at the live end, so a part it hides away from the live end also leaves the focus
  * order instead of staying reachable while unseen.
  */
 export function Conversation(props: {
   onLoadEarlier: () => void;
+  /** Reads the earlier page that failed again; its line offers it only when it can succeed. */
+  onRetryEarlier: () => void;
   onLoadLater: () => void;
-  onJumpToLatest: () => void;
+  /** Whether the reader stands at the live end; away from it, the window drops none of it. */
+  onLiveEnd: (live: boolean) => void;
+  /** Shows the newest page; resolves whether the window reaches the live end. */
+  onJumpToLatest: () => Promise<boolean>;
   dock: (live: boolean) => ReactNode;
   /** Shows the first items at once, when the view continues one already on screen. */
   continues?: boolean | undefined;
@@ -209,68 +186,52 @@ export function Conversation(props: {
    * the conversation, so it scrolls with it instead of floating over it.
    */
   lead?: ReactNode;
-  /** Whether the agent still works on the last turn, which then has no summary yet. */
-  turnOpen?: boolean | undefined;
-  /** When a reply was sent while the agent worked; such replies say they wait until it answers. */
-  queuedSince?: number | null | undefined;
+  /** Since when each agent's replies wait; such replies say they wait until it answers. */
+  queuedSince?: QueuedSince | undefined;
   /** Counts the messages the person sent; each returns the view to the end, where it lands. */
   sends?: number | undefined;
 }) {
   const room = useTimeline();
-  const window = room.window;
-  const { behind, shown } = useShownItems(window);
-  const over = useOver(window.items);
-  const end = useEndRow(shown, over, window.hasLater);
+  const scroller = useRef<HTMLDivElement>(null);
+  const flow = useRef<HTMLDivElement>(null);
+  const { window } = room;
+  // A streaming reply's row continues its pace when the list mounts it again.
+  const [paces] = useState(listPaces);
   const arrived = useConversationStore((store) => store.arrived);
   // A joined agent's items enter as the lead's do (ADE motion, "A message arrives live").
   const roomArrived = useRoomStore((store) => store.arrived);
-  const scroller = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
-  const dockHeight = useDockHeight(dock);
-  // A tool line or a turn's summary card the user opens or closes keeps its line in place.
-  const toggles = useToolLineToggles() + useTurnSummaryToggles();
-  const opens = useToolLineOpens() + useTurnSummaryOpens();
-  const showsSummaries = useShowsTurnSummaries();
-  const turnOpen = props.turnOpen === true;
-  // Each finished turn's last item carries the turn's summary.
-  const ends = useMemo(
-    () => (showsSummaries ? turnEnds(window.items, turnOpen) : new Map<number, TurnEnd>()),
-    [window.items, turnOpen, showsSummaries],
-  );
-  // A reply sent while the agent worked says it waits until the agent's next item arrives.
-  const queuedSince = props.queuedSince ?? null;
-  const queued = useMemo(
-    () => queuedReplies(window.items, queuedSince),
-    [window.items, queuedSince],
-  );
-
-  const { virtualizer, live, placed, follow } = useFollowLatest({
+  const earlier = useRef<HTMLDivElement>(null);
+  const earlierHeight = useBoxHeight(earlier);
+  const over = useOver(window.items);
+  const { scrollTo, rowsShown } = useViewMoves(scroller, flow);
+  const { shown, behind, virtualizer, live, placed, follow } = useConversationList({
     scroller,
-    items: shown,
-    hasEarlier: window.hasEarlier,
-    hasLater: window.hasLater,
+    window,
+    over,
+    startRoom: earlierHeight,
+    dock,
     continues: props.continues === true,
     arriving: useContext(Arriving),
-    dockHeight,
-    toggles,
-    opens,
+    scrollTo,
     onLoadEarlier: () => props.onLoadEarlier(),
     onLoadLater: () => props.onLoadLater(),
+    onLiveEnd: (atLive) => props.onLiveEnd(atLive),
   });
-  const totalSize = virtualizer.getTotalSize();
-  // The browser rounds the scroll height to a whole pixel, so a list and dock whose heights add up
-  // to a fraction leave the conversation's end that fraction off the working line's room (19.52
-  // and 19.88 px for a room of 20, pli_ddb19275). The fraction goes above the first row instead.
-  const fraction = Math.ceil(totalSize + dockHeight - 0.001) - totalSize - dockHeight;
+  useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
+  // A reply sent while the agent worked says it waits until that agent's next item arrives.
+  const queuedSince = props.queuedSince ?? NOTHING_QUEUED;
+  const queued = useMemo(() => queuedReplies(room, queuedSince), [room, queuedSince]);
   const jump = useJumpToLatest(props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
     if (index !== -1) virtualizer.scrollToIndex(index, { align: "center" });
   });
+  const rows = virtualizer.getVirtualItems();
 
   return (
     <Questions view={questions}>
-      <div className={styles.frame} style={{ "--dock-height": `${dockHeight}px` } as CSSProperties}>
+      <div className={styles.frame}>
         <div
           ref={scroller}
           className={styles.scroller}
@@ -281,52 +242,61 @@ export function Conversation(props: {
           // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
         >
-          <div
-            className={styles.list}
-            data-placed={placed ?? undefined}
-            style={{ height: totalSize + fraction }}
-          >
-            {virtualizer.getVirtualItems().map((row) => {
-              const item = shown[row.index];
-              if (item === undefined) return null;
-              return (
-                <ArrivingRow
-                  key={row.key}
-                  measure={virtualizer.measureElement}
-                  data-index={row.index}
-                  {...rowMarks(window.items, row.index + behind, over)}
-                  className={styles.row}
-                  // The conversation's last row leaves the room below it to the dock, so the
-                  // working line sits as far under a reply as under a tool line (pli_ddb19275).
-                  data-last={row.index === end ? "" : undefined}
-                  arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
-                  style={{ transform: `translateY(${row.start + fraction}px)` }}
-                >
-                  <RowItem item={item} over={over} room={room} history={window.items[0]?.itemId} />
-                  <Presence className={styles.queued} enterOnMount={false}>
-                    {queued.has(item.itemId) ? <FormattedMessage id="conversation.queued" /> : null}
-                  </Presence>
-                  <NextStepsPlace named={room.steps.get(item.itemId)} />
-                  <TurnEndLine end={ends.get(row.index + behind)} />
-                  {/* motion: Lervo notices in the conversation */}
-                  {row.index === 0 && !window.hasEarlier ? (
-                    <Presence className={styles.lead} enterOnMount={false}>
-                      {props.lead ?? null}
-                    </Presence>
-                  ) : null}
-                </ArrivingRow>
-              );
-            })}
+          <div className={styles.list} data-placed={placed ?? undefined}>
+            <EarlierFailureLine ref={earlier} onRetry={props.onRetryEarlier} />
+            {/* The mounted rows lie in one flow that starts where the first of them does, so each
+                keeps its place under the one before it in the frame that one changes height. They
+                are placed by layout, never by a transform, which kept memory (`.list`). */}
+            <div
+              ref={flow}
+              className={styles.rows}
+              style={{ insetBlockStart: rows[0]?.start ?? 0 }}
+            >
+              <ListPaces value={paces}>
+                {rows.map((row) => {
+                  const item = shown[row.index];
+                  if (item === undefined) return null;
+                  return (
+                    <ConversationRow
+                      key={row.key}
+                      item={item}
+                      at={row.index}
+                      measure={virtualizer.measureElement}
+                      marks={rowMarks(window.items, row.index + behind, over)}
+                      arrived={arrived.has(item.itemId) || roomArrived.has(item.itemId)}
+                      room={room}
+                      over={over}
+                      history={window.items[0]?.itemId}
+                      queued={queued.has(item.itemId)}
+                      leads={row.index === 0 && !window.hasEarlier}
+                      lead={props.lead}
+                    />
+                  );
+                })}
+              </ListPaces>
+            </div>
+            {/* The list is as long as this mark is far down. A box that tall, given a new height at
+                each arrival, had the whole window drawn again (`.end`). */}
+            <div
+              className={styles.end}
+              data-list-end=""
+              style={{ insetBlockEnd: `calc(100% - ${virtualizer.getTotalSize()}px)` }}
+            />
           </div>
         </div>
         <div ref={dock} className={styles.dock} data-live={live ? "true" : undefined}>
-          <Presence arrival="rise" className={styles.jump}>
-            {live ? null : (
-              <FloatingButton onClick={jump}>
-                <FormattedMessage id="conversation.jumpToLatest" />
-              </FloatingButton>
-            )}
-          </Presence>
+          {/* Each glass is its own `Presence`'s child: one inside a wrapper that rose would fade by
+              its opacity, and WebKit draws no blur on it then (ADE motion, principle 13). */}
+          <div className={styles.jump}>
+            <LatestFailureCard live={live} />
+            <Presence arrival="rise">
+              {live ? null : (
+                <FloatingButton onClick={jump}>
+                  <FormattedMessage id="conversation.jumpToLatest" />
+                </FloatingButton>
+              )}
+            </Presence>
+          </div>
           {props.dock(live)}
         </div>
       </div>
@@ -377,22 +347,5 @@ function useQuestionsView(
       focus,
     }),
     [threads, speakers, leadAgentId, shown, show, reveal, focus],
-  );
-}
-
-/**
- * A finished turn's line under its last item. It comes when the turn ends and goes if the turn
- * opens again, fading with its space; a row that mounts with it shows it at once.
- */
-function TurnEndLine(props: { end: TurnEnd | undefined }) {
-  const { end } = props;
-  return (
-    <Presence enterOnMount={false}>
-      {end === undefined ? null : (
-        <div className={styles.turnEnd}>
-          <TurnSummaryLine turn={end.turn} window={end.window} elapsedMs={end.elapsedMs} />
-        </div>
-      )}
-    </Presence>
   );
 }

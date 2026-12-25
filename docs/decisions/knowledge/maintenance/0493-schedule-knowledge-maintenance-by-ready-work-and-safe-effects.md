@@ -3,7 +3,8 @@
 Status: `proposed`
 Decision date: 2026-10-08
 Amends on acceptance: [ADR-0463](../documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md), [ADR-0465](../documents/0465-commit-settled-knowledge-documents-at-batch-boundaries.md), [ADR-0461](../../operations/services/0461-drive-resident-runtime-service-work-from-changes-not-timers.md)
-Amended by: [ADR-0752](admission/0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md) (convergence claims a stage only while the turn has its provider call)
+Amended by: [ADR-0752](admission/0752-claim-a-convergence-stage-only-while-the-turn-has-its-provider-call.md) (convergence claims a stage only while the turn has its provider call), [ADR-0881](admission/0881-give-owner-turn-work-its-own-provider-call.md) (owner-turn work holds a provider call of its own), [ADR-0893](admission/0893-spend-a-convergence-turn-only-on-stages-that-run.md) (the 30 seconds of deterministic work start at the first stage)
+Amended by: [ADR-0909](../documents/freshness/0909-apply-freshness-edits-in-the-store-view-beside-queued-convergence.md) (the reserved preparation applies in the store view)
 Related: [ADR-0466](../../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md), [ADR-0494](0494-recover-missing-document-evidence-before-requesting-owner-input.md), [ADR-0495](0495-separate-fast-maintenance-status-from-expensive-verification.md)
 
 ## Context

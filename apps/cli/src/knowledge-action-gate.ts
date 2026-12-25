@@ -1,9 +1,9 @@
 // The acknowledgement gate's orchestration (ADR-0687, delivery, "Enforcement points"), shared by
 // the provider pre-tool hook, Lervo's Git hooks, and the claim command: core decides, this module
 // reads what the decision needs, tells the pending change, and records the check.
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   composeKnowledgeChange,
@@ -213,42 +213,63 @@ export async function gateKnowledgeAction(input: {
   return { decision, reason: told.text, shownRuleIds: told.shownRuleIds, session: told.session };
 }
 
+/** What a gate decided and for whom, as `knowledgeGateCheckRecord` makes it a record. */
+export interface KnowledgeGateCheckInput {
+  decision: Pick<
+    KnowledgeGateDecision,
+    "outcome" | "acknowledgedRuleSetDigest" | "currentRuleSetDigest"
+  >;
+  actor: KnowledgeGateActor;
+  providerSessionId: string | null;
+  executionRoot: string;
+  action: KnowledgeGateAction;
+  enforcementPoint: KnowledgeActionCheck["enforcementPoint"];
+  versionVerification: KnowledgeVersionVerification;
+  /**
+   * The ID the hook minted for this check, recorded in time or late so a reader counts one action
+   * per check (ADR-0855); null where no hook minted one.
+   */
+  checkId: string | null;
+  /**
+   * Whether the hook stopped waiting before this check decided (ADR-0855): the action already ran,
+   * so the check is `failed_open` for its deadline, with what it decided as its late outcome.
+   */
+  late: boolean;
+}
+
 /** Records a check where the store takes schema 20 events; elsewhere nothing records it. */
 export function recordKnowledgeGateCheck(
   storage: KnowledgeStoreStorage,
-  check: {
-    decision: Pick<
-      KnowledgeGateDecision,
-      "outcome" | "acknowledgedRuleSetDigest" | "currentRuleSetDigest"
-    >;
-    actor: KnowledgeGateActor;
-    providerSessionId: string | null;
-    executionRoot: string;
-    action: KnowledgeGateAction;
-    enforcementPoint: KnowledgeActionCheck["enforcementPoint"];
-    versionVerification: KnowledgeVersionVerification;
-  },
+  check: KnowledgeGateCheckInput,
   now: Date,
 ): boolean {
   if (!knowledgeStoreWritable(storage)) return false;
-  recordKnowledgeActionCheck(
-    storage,
-    {
-      actor: check.actor,
-      ...(check.actor === "agent" && check.providerSessionId !== null
-        ? { sessionDigest: sha256(check.providerSessionId) }
-        : {}),
-      checkoutDigest: knowledgeCheckoutDigest(check.executionRoot),
-      action: check.action,
-      enforcementPoint: check.enforcementPoint,
-      acknowledgedRuleSetDigest: check.decision.acknowledgedRuleSetDigest,
-      currentRuleSetDigest: check.decision.currentRuleSetDigest,
-      outcome: check.decision.outcome,
-      versionVerification: check.versionVerification,
-    },
-    now,
-  );
+  recordKnowledgeActionCheck(storage, knowledgeGateCheckRecord(check), now);
   return true;
+}
+
+/** The `knowledge.action.checked` record of what a gate decided. */
+export function knowledgeGateCheckRecord(check: KnowledgeGateCheckInput): KnowledgeActionCheck {
+  const id = check.checkId === null ? {} : { checkId: check.checkId };
+  const decided = !check.late
+    ? { outcome: check.decision.outcome, ...id }
+    : {
+        outcome: "failed_open" as const,
+        failure: { cause: "deadline" as const, ...id, lateOutcome: check.decision.outcome },
+      };
+  return {
+    actor: check.actor,
+    ...(check.actor === "agent" && check.providerSessionId !== null
+      ? { sessionDigest: sha256(check.providerSessionId) }
+      : {}),
+    checkoutDigest: knowledgeCheckoutDigest(check.executionRoot),
+    action: check.action,
+    enforcementPoint: check.enforcementPoint,
+    acknowledgedRuleSetDigest: check.decision.acknowledgedRuleSetDigest,
+    currentRuleSetDigest: check.decision.currentRuleSetDigest,
+    ...decided,
+    versionVerification: check.versionVerification,
+  };
 }
 
 /**
@@ -259,27 +280,37 @@ export function recordKnowledgeGateCheck(
  */
 export function recordUnidentifiedCheck(
   storage: KnowledgeStoreStorage,
-  check: {
-    executionRoot: string;
-    action: KnowledgeGateAction;
-    enforcementPoint: KnowledgeActionCheck["enforcementPoint"];
-  },
+  check: UnidentifiedCheckInput,
   now: Date,
 ): boolean {
   if (!knowledgeStoreWritable(storage)) return false;
-  recordKnowledgeActionCheck(
-    storage,
-    {
-      actor: "unmanaged",
-      checkoutDigest: knowledgeCheckoutDigest(check.executionRoot),
-      action: check.action,
-      enforcementPoint: check.enforcementPoint,
-      acknowledgedRuleSetDigest: null,
-      currentRuleSetDigest: null,
-      outcome: "failed_open",
-      versionVerification: "unverified",
-    },
-    now,
-  );
+  recordKnowledgeActionCheck(storage, unidentifiedCheckRecord(check), now);
   return true;
+}
+
+/** An action whose session's launch records did not read, as `recordUnidentifiedCheck` takes it. */
+export interface UnidentifiedCheckInput {
+  executionRoot: string;
+  action: KnowledgeGateAction;
+  enforcementPoint: KnowledgeActionCheck["enforcementPoint"];
+  /** The check's ID, so its record counts as one action with the hook's (ADR-0855). */
+  checkId: string | null;
+}
+
+/** The `knowledge.action.checked` record of an action whose session's agent is unknown. */
+export function unidentifiedCheckRecord(check: UnidentifiedCheckInput): KnowledgeActionCheck {
+  return {
+    actor: "unmanaged",
+    checkoutDigest: knowledgeCheckoutDigest(check.executionRoot),
+    action: check.action,
+    enforcementPoint: check.enforcementPoint,
+    acknowledgedRuleSetDigest: null,
+    currentRuleSetDigest: null,
+    outcome: "failed_open",
+    versionVerification: "unverified",
+    failure: {
+      cause: "session_unreadable",
+      ...(check.checkId === null ? {} : { checkId: check.checkId }),
+    },
+  };
 }

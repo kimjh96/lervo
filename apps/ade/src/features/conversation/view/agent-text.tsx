@@ -1,17 +1,10 @@
 // An agent's text as the conversation renders it: Markdown, from a chunk that loads on its own.
-import { lazy, Suspense } from "react";
-
+import { useViewChunk } from "../../../chunks";
 import type { InlineMark } from "./markdown";
+import { markdownChunk } from "./parts";
 import styles from "./renderers.module.css";
 
-// The Markdown renderers load as their own chunk as soon as the interface starts, so the start
-// screen's JavaScript stays within its budget and a conversation rarely waits for them.
-let markdown: typeof import("./markdown") | null = null;
-const loading = import("./markdown").then((module) => (markdown = module));
-const Markdown = lazy(() => loading.then((module) => ({ default: module.Markdown })));
-const InlineMarkdown = lazy(() => loading.then((module) => ({ default: module.InlineMarkdown })));
-
-/** Text split at blank lines, one paragraph each, while the Markdown renderer loads. */
+/** Text split at blank lines, one paragraph each, while the Markdown renderer loads or failed. */
 function Paragraphs(props: { text: string; className: string | undefined }) {
   const paragraphs = props.text.split(/\n{2,}/u);
   return (
@@ -25,38 +18,30 @@ function Paragraphs(props: { text: string; className: string | undefined }) {
 }
 
 /**
- * An agent's text as Markdown, as plain paragraphs until the renderer has loaded. `live` says the
- * text still streams.
+ * An agent's text as Markdown, as plain paragraphs until the renderer has loaded, and after it
+ * failed to load, which the conversation names where it shows its failures (`usePartFailure`).
+ * `live` says the text still streams.
  */
 export function AgentText(props: { text: string; className: string | undefined; live?: boolean }) {
-  // A loaded chunk renders at once. React.lazy suspends on its first render even then, so the
-  // first message painted as plain paragraphs and then moved into its Markdown (ADE motion, rule
-  // 5; audit 13).
-  if (markdown !== null)
-    return (
-      <div className={props.className}>
-        <markdown.Markdown text={props.text} live={props.live} />
-      </div>
-    );
+  const state = useViewChunk(markdownChunk, false);
+  if (state.kind !== "loaded") return <Paragraphs text={props.text} className={props.className} />;
+  const { Markdown } = state.view;
   return (
     <div className={props.className}>
-      <Suspense fallback={<Paragraphs text={props.text} className={undefined} />}>
-        <Markdown text={props.text} live={props.live} />
-      </Suspense>
+      <Markdown text={props.text} live={props.live} />
     </div>
   );
 }
 
-/** One line of an agent's text with the marks its place shows, as written until the renderer loads. */
+/**
+ * One line of an agent's text with the marks its place shows, as written until the renderer loads
+ * or when it could not.
+ */
 export function AgentLine(props: { text: string; marks: readonly InlineMark[] }) {
-  // A loaded chunk renders at once. React.lazy suspends on its first render even then, which
-  // would show the line's symbols for a moment.
-  if (markdown !== null) return <markdown.InlineMarkdown text={props.text} marks={props.marks} />;
-  return (
-    <Suspense fallback={props.text}>
-      <InlineMarkdown text={props.text} marks={props.marks} />
-    </Suspense>
-  );
+  const state = useViewChunk(markdownChunk, false);
+  if (state.kind !== "loaded") return props.text;
+  const { InlineMarkdown } = state.view;
+  return <InlineMarkdown text={props.text} marks={props.marks} />;
 }
 
 /** A question's text in the card above the reply card, as the agent's message renders it. */

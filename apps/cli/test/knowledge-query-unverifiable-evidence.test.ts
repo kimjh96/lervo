@@ -9,7 +9,7 @@ import { resolve } from "node:path";
 import { openProjectStorage } from "@lervo/project-storage";
 import { collectLocalKnowledgeSources as collectManagedSearchSources } from "@lervo/repository-context";
 import { loadVerificationSuite, runVerificationSuite } from "@lervo/verification";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { collectLocalKnowledgeSources } from "../src/knowledge-sources.js";
 import { runCli } from "../src/main.js";
@@ -22,6 +22,7 @@ const POLICY = `sha256:${"a".repeat(64)}`;
 
 let fixture: ClaimFixture | undefined;
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await fixture?.cleanup();
   fixture = undefined;
 });
@@ -182,6 +183,9 @@ describe("knowledge query with recorded evidence it cannot verify", () => {
     await recordWorktreeOnlyVerification(repository, first.worktree);
     await recordUnverifiableVerification(repository);
 
+    // An agent's command carries its own session, whichever session runs this test.
+    vi.stubEnv("CLAUDE_CODE_SESSION_ID", first.sessionId);
+    vi.stubEnv("CODEX_THREAD_ID", undefined);
     // The lead's turn opens as its UserPromptSubmit hook leaves it, before the agent queries.
     const prompt = await cli(
       first.worktree,
@@ -200,7 +204,11 @@ describe("knowledge query with recorded evidence it cannot verify", () => {
       const text = await cli(checkout, QUERY);
       expect(text.stderr).not.toContain("cannot be verified safely and completely");
       expect(text.code, text.stderr).toBe(0);
-      expect(text.stdout).toContain(RULE_TEXT);
+      // The open turn's hooks deliver the rule's text, so the answer says where to read it.
+      expect(text.stdout).toContain(
+        "This session's hooks deliver these rules in full; read one again in docs/instructions/generated/.",
+      );
+      expect(text.stdout).not.toContain(RULE_TEXT);
       expect(text.stdout).toContain(
         "Evidence degraded: 1 recorded verification result could not be verified against its suite or stored original and was left out of the search; repository files and owner rules are unaffected.",
       );

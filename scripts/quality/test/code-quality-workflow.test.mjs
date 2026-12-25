@@ -80,6 +80,17 @@ describe("code-quality workflow", () => {
       for (const name of names) assert.match(name, /^check-[a-z-]+\.mjs$/u, `test:${suite}`);
       return names;
     });
+    // Each suite carries its own time limit, which `include` adds to the suite's combination.
+    const { include } = workflow.jobs["ade-browser"].strategy.matrix;
+    for (const suite of suites) {
+      const limits = include.filter((entry) => entry.suite === suite);
+      assert.equal(limits.length, 1, `minutes for ${suite}`);
+      assert.ok(
+        Number.isInteger(limits[0].minutes) && limits[0].minutes > 0,
+        `minutes for ${suite}`,
+      );
+    }
+    assert.equal(workflow.jobs["ade-browser"]["timeout-minutes"], "${{ matrix.minutes }}");
     for (const check of [
       "check-layout",
       "check-views",
@@ -89,6 +100,7 @@ describe("code-quality workflow", () => {
       "check-popovers",
       "check-status-line",
       "check-motion-rules",
+      "check-fade-clocks",
     ]) {
       assert.ok(checks.includes(`${check}.mjs`), check);
     }
@@ -131,6 +143,19 @@ describe("code-quality workflow", () => {
     assert.equal(directMain.if, "github.event_name == 'push'");
     assert.match(directMain.run, /release:completion:check --base/u);
     assert.match(directMain.run, /github\.event\.before/u);
+    // ADR-0615 (pli_62a6bf82): an ADE behavior change without an ADE intent fails both runs.
+    const adePullRequest = steps.find(
+      ({ name }) => name === "Check pull-request ADE release intent",
+    );
+    const adeDirectMain = steps.find(({ name }) => name === "Check direct-main ADE release intent");
+    assert.equal(adePullRequest.if, "github.event_name == 'pull_request'");
+    assert.equal(adePullRequest.env.BASE_SHA, "${{ needs.plan.outputs.base }}");
+    assert.equal(adePullRequest.run, 'pnpm release:ade:intent:check --base "$BASE_SHA"');
+    assert.equal(adeDirectMain.if, "github.event_name == 'push'");
+    assert.equal(
+      adeDirectMain.run,
+      'pnpm release:ade:intent:check --base "${{ github.event.before }}"',
+    );
     // ADR-0615 (pli_d7d28797): a pull request run fails between a release merge and its tag.
     const gap = steps.find(
       ({ name }) => name === "Hold merges until the prepared release is tagged",

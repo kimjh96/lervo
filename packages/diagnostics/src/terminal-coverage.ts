@@ -5,18 +5,14 @@ import {
   type TerminalTurnCoverage,
 } from "@lervo/schemas";
 import { terminalStageCoverage } from "./terminal-stage-coverage.js";
-import { collectEventsOfTypesBounded, type EventStore } from "@lervo/storage-contract";
+import {
+  terminalTurnKnowledgeUse,
+  type TerminalRuleUseReader,
+} from "./terminal-turn-knowledge-use.js";
+import type { EventStore } from "@lervo/storage-contract";
 
+import { newestTerminalContexts, terminalEventsOfRuns } from "./terminal-turn-events.js";
 import { DiagnosticsError } from "./types.js";
-
-const TERMINAL_EVENT_TYPES = [
-  "terminal.context.prepared",
-  "terminal.reference.observed",
-  "terminal.turn.observed",
-  "execution.stages.observed",
-];
-/** Bounds the terminal events the report retains, never the length of history (ADR-0554). */
-const maximumTerminalEvents = 100_000;
 
 type JsonObject = Record<string, unknown>;
 /** A recorded turn's lifecycle; `not_inspected` (schema 17) marks an unobserved change. */
@@ -91,45 +87,12 @@ function ratio(numerator: number, denominator: number, unavailableReason: string
   return { numerator, denominator, value: numerator / denominator, reason: null };
 }
 
-function allTerminalEvents(events: EventStore): EventEnvelope[] {
-  return collectEventsOfTypesBounded({
-    events,
-    types: TERMINAL_EVENT_TYPES,
-    maximumEvents: maximumTerminalEvents,
-  });
-}
-
-function reportForContext(context: EventEnvelope, events: EventEnvelope[]): TerminalTurnCoverage {
-  const payload = object(context.payload);
-  const loaded = payload.loadedDocuments;
-  if (
-    !Array.isArray(loaded) ||
-    context.actor.kind !== "provider" ||
-    context.actor.provider === undefined
-  )
-    throw new DiagnosticsError(
-      "terminal_coverage_invalid",
-      "Terminal context evidence is incomplete.",
-    );
-  const documents = loaded.map((value) => {
-    const item = object(value);
-    return {
-      conceptId: string(item.conceptId),
-      path: string(item.path),
-      contentHash: string(item.contentHash),
-      scope: string(item.scope) as "full" | "prefix",
-      deliveredByteCount: number(item.deliveredByteCount),
-      assurance: string(item.assurance) as "unreviewed" | "human_reviewed",
-      freshness: string(item.freshness) as "current" | "stale" | "unknown",
-    };
-  });
-  const turns = events.filter(
-    (event) =>
-      event.type === "terminal.turn.observed" &&
-      object(event.payload).contextEventId === context.eventId,
-  );
-  const turn = turns.at(-1);
-  const turnPayload = turn === undefined ? null : object(turn.payload);
+/** The references one observed turn recorded, checked against their events. */
+function turnReferences(
+  context: EventEnvelope,
+  events: EventEnvelope[],
+  turnPayload: JsonObject | null,
+) {
   const referencedEventIds =
     turnPayload === null
       ? new Set<string>()
@@ -171,29 +134,77 @@ function reportForContext(context: EventEnvelope, events: EventEnvelope[]): Term
       "Terminal reference counts do not match their event coordinates.",
     );
   }
-  const referenced = new Set(
-    references.map((event) => {
-      const reference = object(event.payload);
-      return `${string(reference.path)}\0${string(reference.contentHash)}`;
-    }),
-  );
-  const pathMentionCount = references.filter(
+  const mentions = references.filter(
     (event) => object(event.payload).referenceKind === "path_mention",
   ).length;
   if (
     turnPayload?.pathMentionCount !== undefined &&
-    number(turnPayload.pathMentionCount) !== pathMentionCount
+    number(turnPayload.pathMentionCount) !== mentions
   ) {
     throw new DiagnosticsError(
       "terminal_coverage_invalid",
       "Terminal path-mention counts do not match their event coordinates.",
     );
   }
-  const telemetry = turnPayload === null ? null : string(turnPayload.referenceTelemetry);
+  const unavailable =
+    turnPayload !== null && string(turnPayload.referenceTelemetry) === "unavailable";
+  // Without the turn's last message its record holds 0 for both, which nothing observed.
+  const observed = unavailable ? null : turnPayload;
+  return {
+    references,
+    unavailable,
+    referenceCount: observed === null ? null : number(observed.referenceCount),
+    pathMentionCount:
+      observed?.pathMentionCount === undefined ? null : number(observed.pathMentionCount),
+  };
+}
+
+function reportForContext(context: EventEnvelope, events: EventEnvelope[]): TerminalTurnCoverage {
+  const payload = object(context.payload);
+  const loaded = payload.loadedDocuments;
+  if (
+    !Array.isArray(loaded) ||
+    context.actor.kind !== "provider" ||
+    context.actor.provider === undefined
+  )
+    throw new DiagnosticsError(
+      "terminal_coverage_invalid",
+      "Terminal context evidence is incomplete.",
+    );
+  const documents = loaded.map((value) => {
+    const item = object(value);
+    return {
+      conceptId: string(item.conceptId),
+      path: string(item.path),
+      contentHash: string(item.contentHash),
+      scope: string(item.scope) as "full" | "prefix",
+      deliveredByteCount: number(item.deliveredByteCount),
+      assurance: string(item.assurance) as "unreviewed" | "human_reviewed",
+      freshness: string(item.freshness) as "current" | "stale" | "unknown",
+    };
+  });
+  const turns = events.filter(
+    (event) =>
+      event.type === "terminal.turn.observed" &&
+      object(event.payload).contextEventId === context.eventId,
+  );
+  const turn = turns.at(-1);
+  const turnPayload = turn === undefined ? null : object(turn.payload);
+  const { references, unavailable, referenceCount, pathMentionCount } = turnReferences(
+    context,
+    events,
+    turnPayload,
+  );
+  const referenced = new Set(
+    references.map((event) => {
+      const reference = object(event.payload);
+      return `${string(reference.path)}\0${string(reference.contentHash)}`;
+    }),
+  );
   const referenceReason =
     turn === undefined
       ? "turn_not_observed"
-      : telemetry === "unavailable"
+      : unavailable
         ? "provider_last_message_unavailable"
         : null;
   const referencedCount = documents.filter((document) =>
@@ -213,14 +224,13 @@ function reportForContext(context: EventEnvelope, events: EventEnvelope[]): Term
     contextHash: string(payload.contextHash),
     selectedCount:
       turnPayload?.selectedCount === undefined ? null : number(turnPayload.selectedCount),
-    referenceCount: turnPayload === null ? null : number(turnPayload.referenceCount),
-    pathMentionCount:
-      turnPayload?.pathMentionCount === undefined ? null : number(turnPayload.pathMentionCount),
+    referenceCount,
+    pathMentionCount,
     capabilities: {
       hookContextPreparation: "observed",
       providerContextAcceptance: "unsupported",
       explicitOutputReference:
-        turn === undefined || telemetry === "unavailable"
+        turn === undefined || unavailable
           ? "unavailable"
           : references.length === 0
             ? "supported_no_observation"
@@ -275,25 +285,27 @@ export function createTerminalCoverageReport(input: {
   events: EventStore;
   provider?: "codex" | "claude";
   limit?: number;
+  /** Reads each turn's rule records; without it the report says nothing of injected or used. */
+  ruleUse?: TerminalRuleUseReader;
 }): TerminalCoverageReport {
   const limit = input.limit ?? 20;
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
     throw new RangeError("Terminal coverage limit must be between 1 and 100.");
-  input.events.verifyIntegrity();
-  const events = allTerminalEvents(input.events);
-  const contexts = events
-    .filter(
-      (event) =>
-        event.type === "terminal.context.prepared" &&
-        (input.provider === undefined || event.actor.provider === input.provider),
-    )
-    .sort((left, right) => right.seq - left.seq)
-    .slice(0, limit);
+  const contexts = newestTerminalContexts(input.events, limit, input.provider);
+  const events = terminalEventsOfRuns(input.events, contexts);
+  const knowledgeUse =
+    input.ruleUse === undefined ? null : terminalTurnKnowledgeUse(contexts, events, input.ruleUse);
   const report: TerminalCoverageReport = {
     schemaVersion: 1,
     reportKind: "unmanaged_terminal_context",
     projectId: input.projectId,
-    reports: contexts.map((context) => reportForContext(context, events)),
+    reports: contexts.map((context) => {
+      const use = knowledgeUse?.get(context.eventId);
+      return {
+        ...reportForContext(context, events),
+        ...(use === undefined ? {} : { knowledgeUse: use }),
+      };
+    }),
   };
   const validation = validateSchema("terminalCoverageReport", report);
   if (!validation.valid)

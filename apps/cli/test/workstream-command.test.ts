@@ -50,7 +50,6 @@ describe("workstream CLI", () => {
       objective: "Preserve independently selected work.",
       nextActions: [],
       blockers: [],
-      notes: [],
       references: [],
       updatedAt: "2026-09-28T00:00:00.000Z",
     });
@@ -139,7 +138,6 @@ describe("workstream CLI", () => {
       objective: "Preserve agent continuation state.",
       nextActions: ["Verify provider injection."],
       blockers: [],
-      notes: [],
       references: [],
       pendingDecisions: [
         {
@@ -347,7 +345,6 @@ describe("workstream CLI", () => {
       objective: "Bind a new authenticated source without replacing the completed goal.",
       nextActions: ["Verify the new source."],
       blockers: [],
-      notes: [],
       references: [],
       updatedAt: "2026-08-24T04:00:00.000Z",
     });

@@ -4,7 +4,7 @@ import { openProcessCostScopes, type OpenProcessCostScope } from "@lervo/reposit
 
 import type { TerminalWorkName } from "./terminal-abandoned-work.js";
 import type { TerminalContextKind } from "./terminal-context-request.js";
-import type { TerminalContextOverrunReason } from "./terminal-context-server.js";
+import type { TerminalContextOverrunReason } from "./terminal-context-serving.js";
 import { recentEventLoopStalls, type EventLoopStall } from "./terminal-event-loop-stalls.js";
 
 export interface TerminalContextExitLine {

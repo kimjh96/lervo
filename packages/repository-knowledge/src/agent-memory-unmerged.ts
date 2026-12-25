@@ -101,10 +101,13 @@ export function keepBesideCurrent(
     actions: union(written.scope.actions, current.scope.actions),
   };
   const evidence = union(written.source.evidence, current.source.evidence);
+  // One text that does not rest on its paths keeps the version they share from resting on them.
+  const pathsFrom = written.pathsFrom ?? current.pathsFrom;
+  const origin = pathsFrom === undefined ? {} : { pathsFrom };
   const others = [asUnmerged(current), ...(current.unmerged ?? [])];
   // The same text from another session is already kept: the version stays as it is.
   if (others.some((other) => other.text === written.text))
-    return { ...current, scope, source: { ...current.source, evidence } };
+    return { ...current, scope, ...origin, source: { ...current.source, evidence } };
   const seen = new Set(
     base === null ? [] : [base.text, ...(base.unmerged ?? []).map(({ text }) => text)],
   );
@@ -120,6 +123,7 @@ export function keepBesideCurrent(
   return {
     ...own,
     scope,
+    ...origin,
     source: { ...written.source, evidence },
     ...(unmerged.length === 0 ? {} : { unmerged }),
   };

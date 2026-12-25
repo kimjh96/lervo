@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { MAXIMUM_GENERATED_INSTRUCTIONS } from "@lervo/context";
+import { MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS } from "@lervo/schemas";
 import { applyInitPlan, createInitPlan } from "@lervo/project";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -170,11 +170,20 @@ describe("repository document layout enforcement", () => {
     await expect(
       authorizeCurrentRepositoryDocumentLayout({ repositoryRoot: root, operations: eleven }),
     ).resolves.toMatchObject({ schemaVersion: 1 });
-    const past = Array.from({ length: 33 }, (_, index) => create(32 + index));
+    // The folder takes rules up to the generator bound, and refuses the next one.
+    const bound = MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS;
+    await Promise.all(
+      Array.from({ length: bound - 32 }, (_, index) =>
+        writeFile(resolve(root, rule(32 + index)), "# Rule\n"),
+      ),
+    );
     await expect(
-      authorizeCurrentRepositoryDocumentLayout({ repositoryRoot: root, operations: past }),
+      authorizeCurrentRepositoryDocumentLayout({
+        repositoryRoot: root,
+        operations: [create(bound)],
+      }),
     ).rejects.toThrow(
-      `blocked by document_directory_file_capacity_exceeded in docs/instructions/generated (observed 32, projected 65, limit ${MAXIMUM_GENERATED_INSTRUCTIONS})`,
+      `blocked by document_directory_file_capacity_exceeded in docs/instructions/generated (observed ${bound}, projected ${bound + 1}, limit ${bound})`,
     );
     // A sibling authored folder keeps the ordinary bound.
     const authored = Array.from({ length: 33 }, (_, index) => ({

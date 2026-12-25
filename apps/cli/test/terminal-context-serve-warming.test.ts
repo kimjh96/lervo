@@ -2,7 +2,7 @@
 // must never run in the process while the hook does. Bora asked (#1393) whether a hook that waits
 // on warming past its five seconds runs beside it; it does not: the run is refused before the hook
 // starts, and the launcher then decides a claim in its own process, which never warms.
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
@@ -19,8 +19,8 @@ vi.mock("../src/terminal-context-served-hook.js", () => ({
 }));
 
 const { runServedTerminalHook } = await import("../src/terminal-context-served-hook.js");
-const { servedTerminalContextRun } = await import("../src/terminal-context-serve.js");
-const { TerminalContextRunBlocked } = await import("../src/terminal-context-server.js");
+const { servedTerminalContextWarmRunner } = await import("../src/terminal-context-serve.js");
+const { TerminalContextRunBlocked } = await import("../src/terminal-context-serving.js");
 const { terminalContextWarmth } = await import("../src/terminal-context-warmth.js");
 
 const roots: string[] = [];
@@ -75,8 +75,9 @@ const toolRequest = {
 
 it("refuses a tool hook whose wait for warming ran out, before the hook chose any memory", async () => {
   const { warmth, finish } = await warmingInFlight(50);
-  const run = servedTerminalContextRun("/store", warmth);
-  const refused = await run(toolRequest).then(
+  // The server runs what this gives it: a runner without its admission would run the hook at once.
+  const { admit } = servedTerminalContextWarmRunner("/store", warmth);
+  const refused = await admit().then(
     () => null,
     (error: unknown) => error,
   );
@@ -89,16 +90,37 @@ it("refuses a tool hook whose wait for warming ran out, before the hook chose an
   warmth.stop();
 });
 
-it("starts a tool hook only once warming ended, and counts the wait in the hook's time", async () => {
+it("admits a tool hook only once warming ended, and leaves the wait out of the client's part", async () => {
   const { warmth, finish } = await warmingInFlight(60_000);
-  const run = servedTerminalContextRun("/store", warmth);
-  const answer = run(toolRequest);
+  // Serving runs the hook only after admission (terminal-context-serving.ts).
+  const { admit, run } = servedTerminalContextWarmRunner("/store", warmth);
+  const answer = admit().then(() => run(toolRequest));
   await new Promise((done) => setTimeout(done, 30));
   expect(runServedTerminalHook).not.toHaveBeenCalled();
   finish();
   await answer;
   // The hook ran alone: warming had ended when it started.
   expect(hookSaw).toEqual([false]);
-  expect(vi.mocked(runServedTerminalHook).mock.calls[0]![0].elapsed).toBeGreaterThanOrEqual(25);
+  // The client's part is what it spent before connecting; the wait is timed by serving instead.
+  expect(vi.mocked(runServedTerminalHook).mock.calls[0]![0].elapsed).toBe(0);
+  warmth.stop();
+});
+
+it("remembers the checkout a served prompt or Stop ran in, and never a tool call's", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-serve-warming-"));
+  roots.push(root);
+  const file = resolve(root, "context-warmth.json");
+  const warmth = terminalContextWarmth({ busy: () => false, warm: async () => {}, file });
+  const { run } = servedTerminalContextWarmRunner("/store", warmth);
+  // The server warms the checkout it remembers once requests stop, so the next prompt is fast.
+  const remembered = async (kind: string, cwd: string) => {
+    await run({ ...toolRequest, kind, cwd } as TerminalContextRequest);
+    await warmth.written();
+    return (JSON.parse(await readFile(file, "utf8")) as { checkouts: string[] }).checkouts;
+  };
+  expect(await remembered("prompt", "/prompted")).toEqual(["/prompted"]);
+  expect(await remembered("tool", "/tool-only")).toEqual(["/prompted"]);
+  expect(await remembered("stop", "/stopped")).toEqual(["/stopped"]);
+  expect(runServedTerminalHook).toHaveBeenCalledTimes(3);
   warmth.stop();
 });

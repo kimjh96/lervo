@@ -5,46 +5,52 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use lervo_session_core::paging::item_id;
 use lervo_session_core::signals::BackgroundCounts;
-use lervo_session_core::status::{EndReason, SessionEvent};
-use lervo_session_core::transcript::{Change, Content, Input, Transcript, coalesce};
+use lervo_session_core::status::SessionEvent;
+use lervo_session_core::transcript::{Content, Transcript};
 use lervo_session_protocol::RequestFailedMessageCode;
-use lervo_session_protocol::codec::encode;
 use lervo_session_stream::StreamProcess;
 use tokio::sync::mpsc;
 
+use crate::clock::now_ms;
 use crate::index::Index;
 use crate::items::to_wire;
 use crate::messages;
 use crate::rooms::Room;
-use crate::session::{Command, Fanout, linger, undelivered};
+use crate::session::{Command, Fanout};
 use deliveries::Outage;
 use lervo_session_core::ports::{Decoded, SentImage, StreamDecoder};
 
 mod brake;
+mod carry;
+mod changes;
 mod deliveries;
 mod ending;
+mod finish;
 mod first_input;
 mod first_turn;
+mod known;
 mod owner_message;
 mod prepare;
 mod range;
 mod reading;
 mod rest;
+mod standing;
 
 pub(crate) use brake::Brake;
+pub(crate) use carry::{Adopted, CarriedNative, adopt};
 pub(crate) use first_input::FirstInput;
 pub(crate) use first_turn::Outcome;
-pub(crate) use prepare::{IndexPlace, StartError, prepare};
+pub(crate) use prepare::{IndexPlace, StartError, Surroundings, prepare};
+pub(crate) use standing::{Ask, Stood};
 
-use ending::{EXIT_GRACE, Ending, Known};
+use ending::Ending;
+use finish::End;
 use first_turn::FirstTurn;
+use known::Known;
 use owner_message::HeldMessage;
 use rest::{Holds, Rest};
-
-/// How long the end of a provider that was ended waits for the core, which may be why.
-const LONGEST_CLOSE: Duration = Duration::from_millis(200);
+use standing::Standing;
 
 /// Called once with the provider's exit code, or none after a signal, when its process ended,
 /// with the run's decoder and the counts of the work it still ran in the background.
@@ -80,14 +86,22 @@ struct Native<D> {
     outage: Outage,
     /// Whether the run's provider finished a turn yet, which tells a start failure.
     first_turn: FirstTurn,
-    /// What the provider started, as it was when its last turn finished.
+    /// What the provider started, and what its finished commands left.
     known: Known,
+    /// What the session host asks before the next program takes over, and what this actor says.
+    standing: Standing,
 }
 
 impl<D: StreamDecoder> Native<D> {
-    async fn run(mut self, mut process: StreamProcess, mut commands: mpsc::Receiver<Command>) {
+    /// Tells the provider what the session starts with, then follows it.
+    async fn run(mut self, mut process: StreamProcess, commands: mpsc::Receiver<Command>) {
         self.fanout.change(SessionEvent::Launched);
         self.send_first_input(&mut process).await;
+        self.follow(process, commands).await;
+    }
+
+    /// Follows the provider and the session's commands until the provider ends.
+    async fn follow(mut self, mut process: StreamProcess, mut commands: mpsc::Receiver<Command>) {
         let mut stopped = false;
         let mut listening = true;
         // Armed once the provider is asked to end; it and what it started are killed then.
@@ -103,8 +117,10 @@ impl<D: StreamDecoder> Native<D> {
         loop {
             self.brake.arm(self.decoder.stop_input());
             self.give_held(&mut process).await;
+            let leaves = !stopped && !ending.armed;
+            let still = self.stand(&process, leaves, commands.is_empty()).await;
             // Work the provider left running would end with it.
-            rest.note(Holds {
+            let holds = Holds {
                 stopped,
                 attended: self.fanout.attended(),
                 in_turn: self.in_turn,
@@ -112,7 +128,9 @@ impl<D: StreamDecoder> Native<D> {
                 needs_user: self.fanout.needs_user(),
                 waiting: !self.waiting.is_empty(),
                 held: !self.held.is_empty(),
-            });
+            };
+            self.fanout.occupied(holds.occupied());
+            rest.note(holds);
             let held_until = self
                 .fanout
                 .background_deadline()
@@ -124,16 +142,17 @@ impl<D: StreamDecoder> Native<D> {
             tokio::select! {
                 // Not its output, which what it started may hold open.
                 _ = brake.forced() => break,
-                output = process.output() => match output {
+                output = process.output(), if !still => match output {
                     Ok(Some(bytes)) => {
                         if self.read(&mut process, &bytes).await.is_break() {
                             break;
                         }
+                        self.known.said();
                     }
                     Ok(None) | Err(_) => break,
                 },
                 // What it decoded may hold the turn's end, which delivered turns wait for.
-                () = self.decoder.late() => {
+                () = self.decoder.late(), if !still => {
                     if self.read(&mut process, &[]).await.is_break() {
                         break;
                     }
@@ -141,15 +160,15 @@ impl<D: StreamDecoder> Native<D> {
                 command = commands.recv(), if listening => match command {
                     Some(Command::Stop) => {
                         stopped = true;
-                        ending.ask(&mut process, kill.as_mut()).await;
+                        ending.ask(&mut process, &self.known, kill.as_mut()).await;
                     }
-                    Some(Command::Send { request, text, images, message_id, reply }) => {
+                    Some(Command::Send { request, text, images, message_id, arrived, reply }) => {
                         if text.is_empty() && images.is_empty() {
                             reply.send(messages::failed(&request, RequestFailedMessageCode::MessageEmpty));
                             continue;
                         }
                         let pressed_at_ms = now_ms();
-                        let held = HeldMessage { request, pressed_at_ms, text, images, message_id, reply };
+                        let held = HeldMessage { request, pressed_at_ms, text, images, message_id, arrived, reply };
                         self.held.push_back(held);
                         self.give_held(&mut process).await;
                     }
@@ -176,7 +195,7 @@ impl<D: StreamDecoder> Native<D> {
                     Some(command) => self.command(command),
                     None => {
                         listening = false;
-                        ending.ask(&mut process, kill.as_mut()).await;
+                        ending.ask(&mut process, &self.known, kill.as_mut()).await;
                     }
                 },
                 // Not its output either: what it started and the session host spares may hold it.
@@ -184,72 +203,26 @@ impl<D: StreamDecoder> Native<D> {
                     ending.kill(&mut process).await;
                     break;
                 }
+                () = self.standing.changed() => {}
                 () = &mut unheld, if held_until.is_some() => {}
                 () = rest.over() => {
                     // The provider ends as a stop ends it; the conversation and its index stay.
                     stopped = true;
                     idled = true;
-                    ending.ask(&mut process, kill.as_mut()).await;
+                    ending.ask(&mut process, &self.known, kill.as_mut()).await;
                 }
             }
         }
-        // A turn the provider ran when it ended may have started what nothing ties to it any more.
-        let mid_turn = self.in_turn;
-        self.apply(vec![Decoded::Conversation(Input::Finish)]);
-        let forced = self.show_forced().await;
-        stopped |= forced;
-        let (unreported, failed_at_start) = self.first_turn.end();
-        if let Some(outcome) = unreported {
-            self.first_turn_ended(outcome);
-        }
-        self.set_turn(false);
-        self.drop_waiting();
-        self.drop_held();
-        process.close_input().await;
-        if !forced {
-            let ended = ending.finish(&mut process, &self.known, mid_turn).await;
-            self.show_left(ended);
-        }
-        let exit = match tokio::time::timeout(EXIT_GRACE, process.wait()).await {
-            Ok(exit) => exit,
-            Err(_) => {
-                let _ = process.kill().await;
-                process.wait().await
-            }
-        };
-        let code = exit
-            .as_ref()
-            .ok()
-            .and_then(|exit| exit.code)
-            .and_then(|code| u8::try_from(code).ok());
-        // The core forgets the decoder before it hears of the exit, so the exit's report finds
-        // no turn that this run still follows.
-        let decoder = if forced {
-            let closing = tokio::time::timeout(LONGEST_CLOSE, self.decoder.close());
-            closing.await.ok().flatten()
-        } else {
-            self.decoder.close().await
-        };
-        if let Some(report) = self.on_exit.take() {
-            report(code, decoder, self.fanout.background_counts());
-        }
-        let exited_cleanly = exit.ok().map(|exit| exit.success);
-        // A run that never finished a turn ends as failed, not as one that worked and exited.
-        let reason = if failed_at_start && !stopped {
-            EndReason::Failed
-        } else {
-            EndReason::of_exit(stopped, exited_cleanly)
-        };
-        self.fanout.change(SessionEvent::Exited(reason));
-        // A session that rested until it stopped does not linger: the next attach finds none, and
-        // the interface opens it again, which resumes the provider's session.
-        if !idled {
-            linger(&mut commands, |command| self.command(command)).await;
-        }
-        // A delivery still queued when the actor ends reaches no session.
-        undelivered(&mut commands)
-            .into_iter()
-            .for_each(|delivery| self.too_late(delivery));
+        self.finish(
+            process,
+            commands,
+            End {
+                stopped,
+                idled,
+                ending,
+            },
+        )
+        .await;
     }
 
     fn command(&mut self, command: Command) {
@@ -282,10 +255,10 @@ impl<D: StreamDecoder> Native<D> {
                 code,
                 parameters,
                 created_at_ms,
-            } => self.apply(vec![Decoded::Conversation(Input::Item {
-                content: Content::LervoNotice { code, parameters },
-                created_at_ms: created_at_ms.unwrap_or_else(now_ms),
-            })]),
+            } => {
+                let content = Content::LervoNotice { code, parameters };
+                self.show_beside(content, created_at_ms.unwrap_or_else(now_ms));
+            }
             Command::Deliver { delivery_id, .. } => self.too_late(delivery_id),
             Command::OwnerStopped { .. }
             | Command::Input(_)
@@ -312,14 +285,16 @@ impl<D: StreamDecoder> Native<D> {
                         SessionEvent::TurnFinished => {
                             self.set_turn(false);
                             self.outage.over();
-                            // Work it keeps across turns is known before its tie may be lost.
-                            self.known.remember();
+                            self.known.turn_ended();
                         }
                         _ => {}
                     }
                     self.fanout.change(event);
                 }
-                Decoded::Conversation(input) => pending.extend(self.transcript.apply(input)),
+                Decoded::Conversation(input) => {
+                    self.known.heard(&input);
+                    pending.extend(self.transcript.apply(input));
+                }
                 Decoded::Delivery(mut delivery) => {
                     delivery
                         .source_session_id
@@ -332,6 +307,7 @@ impl<D: StreamDecoder> Native<D> {
                     self.fanout.signal(|signals| signals.activity(activity))
                 }
                 Decoded::Background(tasks) => {
+                    self.known.background_changed();
                     self.fanout.signal(|signals| signals.background(tasks))
                 }
                 Decoded::Reset { lost } => self.fanout.signal(|signals| signals.reopened(lost)),
@@ -339,47 +315,7 @@ impl<D: StreamDecoder> Native<D> {
         }
         self.flush(&mut pending);
     }
-
-    fn flush(&mut self, pending: &mut Vec<Change>) {
-        for change in coalesce(std::mem::take(pending)) {
-            self.change(change);
-        }
-    }
-
-    fn change(&mut self, change: Change) {
-        let message = match change {
-            Change::Appended(item) | Change::Completed(item) => {
-                let Some(wire) = to_wire(&item) else {
-                    self.index.damage();
-                    return;
-                };
-                if !item.streaming {
-                    match encode(&wire) {
-                        Ok(record) => self.index.append(item.position, record),
-                        Err(_) => self.index.damage(),
-                    }
-                }
-                let sequence = self.fanout.next_sequence();
-                messages::appended(self.fanout.session(), sequence, vec![wire])
-            }
-            Change::Delta { position, text } => {
-                let sequence = self.fanout.next_sequence();
-                let Some(message) =
-                    messages::delta(self.fanout.session(), sequence, &item_id(position), &text)
-                else {
-                    return;
-                };
-                message
-            }
-        };
-        self.fanout.broadcast(&message);
-    }
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-        })
-}
+#[cfg(test)]
+mod tests;

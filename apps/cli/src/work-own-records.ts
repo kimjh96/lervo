@@ -1,6 +1,7 @@
 // The work records of one agent in one conversation, as that agent sees them (ADR-0700). Nobody
 // else's work is shown to it.
 import {
+  openRecords,
   delegateHolds,
   heldWait,
   openReviews,
@@ -14,6 +15,7 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { questionEndedText, type QuestionEnded } from "./work-answer-words.js";
+import { ownerAskedText, questionAskedText, type QuestionAsked } from "./work-question-words.js";
 import { handedWaitHint } from "./work-wait-text.js";
 
 export interface OwnWork {
@@ -40,6 +42,8 @@ export interface HandedWaitLine {
   readonly itemId: string;
   readonly on: HandedWaitKind;
   readonly until: string;
+  /** The commit a landed wait waits for; null for any other wait. */
+  readonly commit: string | null;
 }
 
 function waits(ledger: WorkLedger, record: WorkRecord): boolean {
@@ -54,7 +58,7 @@ function waits(ledger: WorkLedger, record: WorkRecord): boolean {
 export function ownWork(ledger: WorkLedger, agent: WorkAgent, ownerDelegate = false): OwnWork {
   const { mine, waitingForOwner } = workOf(ledger, agent);
   const move = mine.filter((record) => !waits(ledger, record));
-  const open = [...ledger.records.values()].filter(({ state }) => state === "open");
+  const open = openRecords(ledger);
   const oldest = (records: readonly WorkRecord[]) =>
     [...records].sort(
       (left, right) =>
@@ -71,8 +75,8 @@ export function ownWork(ledger: WorkLedger, agent: WorkAgent, ownerDelegate = fa
     return wait === null ? [] : [{ itemId, wait }];
   });
   const background = held.flatMap(({ itemId, wait }) => (wait.on === null ? [itemId] : []));
-  const handed = held.flatMap(({ itemId, wait: { on, until } }) =>
-    on === null ? [] : [{ itemId, on, until }],
+  const handed = held.flatMap(({ itemId, wait: { on, until, commit } }) =>
+    on === null ? [] : [{ itemId, on, until, commit }],
   );
   return {
     background,
@@ -99,13 +103,21 @@ export function ownWork(ledger: WorkLedger, agent: WorkAgent, ownerDelegate = fa
 
 /**
  * What the agent does with a record that is its move. A record whose question another agent just
- * ended says that answer, with its words (pli_d1c21572).
+ * ended says that answer, with its words (pli_d1c21572), and a question to answer says what it asks
+ * (pli_eb6c143a).
  */
-export function moveHint(record: WorkRecord, answers: readonly QuestionEnded[] = []): string {
+export function moveHint(
+  record: WorkRecord,
+  answers: readonly QuestionEnded[] = [],
+  questions: readonly QuestionAsked[] = [],
+): string {
   if (record.result !== null) return "a result to take or send back";
   const answer = answers.find(({ itemId }) => itemId === record.itemId);
   if (answer !== undefined) return questionEndedText(answer);
-  if (record.question) return "a question to answer";
+  if (record.question) {
+    const asked = questions.find(({ itemId }) => itemId === record.itemId);
+    return asked === undefined ? "a question to answer" : questionAskedText(asked);
+  }
   return sameParty(record.with, record.worker) ? "yours to do" : "stopped, yours to decide";
 }
 
@@ -123,9 +135,12 @@ export function waitHint(
   return record.result === null ? "waits for work under it" : "its result is under review";
 }
 
-/** Why a record waits for the owner. */
-export function ownerHint(record: WorkRecord): string {
+/** Why a record waits for the owner, with what it asks when `questions` holds it. */
+export function ownerHint(record: WorkRecord, questions: readonly QuestionAsked[] = []): string {
   if (record.stopped !== null) return "the owner stopped it";
-  if (record.question) return "it asks the owner";
+  if (record.question) {
+    const asked = questions.find(({ itemId }) => itemId === record.itemId);
+    return asked === undefined ? "it asks the owner" : ownerAskedText(asked);
+  }
   return record.result === null ? "it stopped" : "its result is with the owner";
 }

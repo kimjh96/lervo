@@ -7,6 +7,7 @@ import {
   OWNER,
   ownerWrote,
   returnWork,
+  SEND_BACKS_WITHOUT_A_COMMIT,
   type WorkAgent,
   type WorkLedger,
   type WorkMove,
@@ -51,8 +52,8 @@ const problem = (ledger: WorkLedger, itemId: string) =>
     }),
   );
 
-/** Eren below sends Orin's problem back twice; the second names no new commit. */
-function sentBackTwice() {
+/** Eren below sends Orin's problem back, with no commit, until rule 2 sends it up. */
+function sentBackUntilUp() {
   const root = `pli_${"f".repeat(24)}`;
   let ledger = apply(
     EMPTY_WORK_LEDGER,
@@ -67,8 +68,10 @@ function sentBackTwice() {
   const below = assign(ledger, 1, eren, erenBelow, root);
   const review = assign(below.ledger, 2, erenBelow, orinBelow, below.itemId);
   ledger = problem(review.ledger, review.itemId);
-  ledger = apply(ledger, returnWork(ledger, { itemId: review.itemId, by: erenBelow }));
-  ledger = problem(ledger, review.itemId);
+  for (let round = 0; round < SEND_BACKS_WITHOUT_A_COMMIT; round += 1) {
+    ledger = apply(ledger, returnWork(ledger, { itemId: review.itemId, by: erenBelow }));
+    ledger = problem(ledger, review.itemId);
+  }
   const again = returnWork(ledger, { itemId: review.itemId, by: erenBelow });
   if (!again.ok) throw new Error(again.code);
   return { itemId: review.itemId, move: again, ledger: foldWorkLedger(again.events, ledger) };
@@ -76,7 +79,7 @@ function sentBackTwice() {
 
 describe("a change that rule 2 sends up", () => {
   it("names whom it went to, in which conversation, and why", () => {
-    const { itemId, move, ledger } = sentBackTwice();
+    const { itemId, move, ledger } = sentBackUntilUp();
     const to = movedUpTo(move.events, itemId);
     expect(to).toEqual(eren);
     const text = changeAnswer({
@@ -98,7 +101,7 @@ describe("a change that rule 2 sends up", () => {
   });
 
   it("still says Gave back when the worker has it, and names the owner at the top", () => {
-    const { itemId, ledger } = sentBackTwice();
+    const { itemId, ledger } = sentBackUntilUp();
     const record = ledger.records.get(itemId)!;
     const answer = (movedUp: typeof OWNER | null, json = false) =>
       changeAnswer({
@@ -124,7 +127,7 @@ describe("a change that rule 2 sends up", () => {
 // `lervo work done` then refused it as not that agent's move.
 describe("a result that went up to an agent above", () => {
   it("is offered to that agent truthfully, and that agent may take it", () => {
-    const { itemId, ledger } = sentBackTwice();
+    const { itemId, ledger } = sentBackUntilUp();
     const record = ledger.records.get(itemId)!;
     expect(record.with).toEqual(eren);
     expect(heldResult(ledger, record, eren)).toBe(true);

@@ -19,11 +19,16 @@ export type TerminalWorkName =
   | "claim_decision"
   | "claim_record"
   | "commit_freshness"
+  | "decision_comparison"
   | "every_reply_rules"
   | "failure_record"
   /** The hook itself, which had not answered. */
   | "hook"
   | "knowledge_delivery"
+  /** A tool call's line check of the session's new words (ADR-0854), parked from its first call. */
+  | "line_check"
+  /** The comparison of a drafted step with the agent's lessons, in a trial (ADR-0928). */
+  | "lesson_comparison"
   | "merge_refusal_record"
   | "note_recall"
   | "observation_close"
@@ -35,11 +40,16 @@ export type TerminalWorkName =
   | "release_hold"
   | "room_block"
   | "rule_call_refusal_record"
+  /** Whether the rules a hold or a send-back names are still in force (ADR-0955). */
+  | "rule_standing"
+  /** A tool call's delivery of what the session's send-back record holds (ADR-0854). */
+  | "send_back"
   | "session_agent"
   | "session_start"
   | "resume"
   | "checkpoint"
   | "session_start_knowledge"
+  | "subagent_start"
   | "stage_record"
   | "stop_launch"
   | "merge_result_check"
@@ -51,11 +61,17 @@ export type TerminalWorkName =
   /** A turn's judgment against the owner rules (ADR-0738), bounded by the handler's time left. */
   | "turn_judgment"
   | "turn_rules_end"
+  /** The look at `Stop` for files the turn's shell commands wrote (ADR-0886). */
+  | "turn_writes"
   | "unchecked_record"
   | "unchecked_write"
   /** The context server's own warming, which a hook waits for before it runs. */
   | "warming"
-  | "work_change";
+  | "work_change"
+  /** The check of what the checkout's new commits wrote (ADR-0968), parked from its first call. */
+  | "written_check"
+  /** A tool call's delivery of a break that check found in a file. */
+  | "written_send_back";
 
 let listener: ((work: Promise<unknown>, name: TerminalWorkName) => void) | null = null;
 

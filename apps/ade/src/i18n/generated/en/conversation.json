@@ -289,6 +289,26 @@
       "value": "May have ended"
     }
   ],
+  "conversation.earlierFailed": [
+    {
+      "type": 0,
+      "value": "Lervo could not read the earlier messages ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "conversation.earlierRetry": [
+    {
+      "type": 0,
+      "value": "Try again"
+    }
+  ],
   "conversation.files.missing": [
     {
       "type": 0,
@@ -298,21 +318,55 @@
   "conversation.heldElsewhere": [
     {
       "type": 5,
+      "value": "step",
+      "options": {
+        "reconnect": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not reconnect this conversation"
+            }
+          ]
+        },
+        "resume": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not resume this conversation"
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not open this conversation"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "type": 0,
+      "value": " ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). "
+    },
+    {
+      "type": 5,
       "value": "process",
       "options": {
         "none": {
           "value": [
             {
               "type": 0,
-              "value": "This conversation is already running in another Lervo app or session host. Stop it there, then open it here again ("
-            },
-            {
-              "type": 1,
-              "value": "code"
-            },
-            {
-              "type": 0,
-              "value": ")."
+              "value": "Another Lervo app or session host runs it. Stop it there, then open it here again."
             }
           ]
         },
@@ -328,15 +382,7 @@
             },
             {
               "type": 0,
-              "value": " is running this conversation, in another Lervo app, session host, or terminal. Stop it there, then open it here again ("
-            },
-            {
-              "type": 1,
-              "value": "code"
-            },
-            {
-              "type": 0,
-              "value": ")."
+              "value": " runs it, in another Lervo app, session host, or terminal. Stop it there, then open it here again."
             }
           ]
         }
@@ -426,6 +472,20 @@
     {
       "type": 0,
       "value": "Jump to latest"
+    }
+  ],
+  "conversation.latestFailed": [
+    {
+      "type": 0,
+      "value": "Lervo could not show the latest messages ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
     }
   ],
   "conversation.lervo.found": [
@@ -634,46 +694,6 @@
     {
       "type": 0,
       "value": "An agent"
-    }
-  ],
-  "conversation.next.given": [
-    {
-      "type": 1,
-      "value": "agent"
-    },
-    {
-      "type": 0,
-      "value": " · "
-    },
-    {
-      "type": 1,
-      "value": "title"
-    }
-  ],
-  "conversation.next.lervo": [
-    {
-      "type": 0,
-      "value": "Lervo · "
-    },
-    {
-      "type": 1,
-      "value": "title"
-    }
-  ],
-  "conversation.next.word": [
-    {
-      "type": 0,
-      "value": "Next"
-    }
-  ],
-  "conversation.next.yours": [
-    {
-      "type": 0,
-      "value": "You · "
-    },
-    {
-      "type": 1,
-      "value": "title"
     }
   ],
   "conversation.opening": [
@@ -1984,508 +2004,60 @@
       "value": "Unchanged"
     }
   ],
-  "conversation.turn.blocked": [
-    {
-      "type": 0,
-      "value": "Completion blocked"
-    }
-  ],
-  "conversation.turn.card.blocked": [
-    {
-      "type": 0,
-      "value": "Blocked"
-    }
-  ],
-  "conversation.turn.card.cited": [
-    {
-      "type": 0,
-      "value": "Cited"
-    }
-  ],
-  "conversation.turn.card.completion": [
-    {
-      "type": 0,
-      "value": "Completion"
-    }
-  ],
-  "conversation.turn.card.count": [
-    {
-      "type": 6,
-      "value": "count",
-      "options": {
-        "=0": {
-          "value": [
-            {
-              "type": 0,
-              "value": "None"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 7
-            }
-          ]
-        }
-      },
-      "offset": 0,
-      "pluralType": "cardinal"
-    }
-  ],
-  "conversation.turn.card.documents": [
-    {
-      "type": 0,
-      "value": "Documents"
-    }
-  ],
-  "conversation.turn.card.files": [
-    {
-      "type": 0,
-      "value": "Files"
-    }
-  ],
-  "conversation.turn.card.filesChanged": [
-    {
-      "type": 5,
-      "value": "known",
-      "options": {
-        "yes": {
-          "value": [
-            {
-              "type": 6,
-              "value": "count",
-              "options": {
-                "one": {
-                  "value": [
-                    {
-                      "type": 7
-                    },
-                    {
-                      "type": 0,
-                      "value": " file changed"
-                    }
-                  ]
-                },
-                "other": {
-                  "value": [
-                    {
-                      "type": 7
-                    },
-                    {
-                      "type": 0,
-                      "value": " files changed"
-                    }
-                  ]
-                }
-              },
-              "offset": 0,
-              "pluralType": "cardinal"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 0,
-              "value": "Changed"
-            }
-          ]
-        }
-      }
-    }
-  ],
-  "conversation.turn.card.filesUnobserved": [
-    {
-      "type": 0,
-      "value": "Not observed"
-    }
-  ],
-  "conversation.turn.card.found": [
-    {
-      "type": 0,
-      "value": "Found by search"
-    }
-  ],
-  "conversation.turn.card.given": [
-    {
-      "type": 0,
-      "value": "Given to the agent"
-    }
-  ],
-  "conversation.turn.card.outcome": [
-    {
-      "type": 0,
-      "value": "Outcome"
-    }
-  ],
-  "conversation.turn.card.revision": [
-    {
-      "type": 0,
-      "value": "Revision "
-    },
-    {
-      "type": 1,
-      "value": "revision"
-    }
-  ],
-  "conversation.turn.card.rules": [
-    {
-      "type": 0,
-      "value": "Rules"
-    }
-  ],
-  "conversation.turn.card.rulesCut": [
-    {
-      "type": 1,
-      "value": "prepared"
-    },
-    {
-      "type": 0,
-      "value": " of "
-    },
-    {
-      "type": 1,
-      "value": "total"
-    }
-  ],
-  "conversation.turn.card.rulesPrepared": [
-    {
-      "type": 1,
-      "value": "prepared"
-    }
-  ],
-  "conversation.turn.card.tokens": [
-    {
-      "type": 1,
-      "value": "input"
-    },
-    {
-      "type": 0,
-      "value": " input ("
-    },
-    {
-      "type": 1,
-      "value": "cached"
-    },
-    {
-      "type": 0,
-      "value": " cached) · "
-    },
-    {
-      "type": 1,
-      "value": "output"
-    },
-    {
-      "type": 0,
-      "value": " output"
-    },
-    {
-      "type": 5,
-      "value": "hasCost",
-      "options": {
-        "yes": {
-          "value": [
-            {
-              "type": 0,
-              "value": " · ≈ "
-            },
-            {
-              "type": 1,
-              "value": "cost"
-            },
-            {
-              "type": 0,
-              "value": " (list price)"
-            }
-          ]
-        },
-        "other": {
-          "value": []
-        }
-      }
-    }
-  ],
-  "conversation.turn.card.unchecked": [
-    {
-      "type": 0,
-      "value": "Not checked"
-    }
-  ],
-  "conversation.turn.card.updated": [
-    {
-      "type": 0,
-      "value": "Updated to revision "
-    },
-    {
-      "type": 1,
-      "value": "revision"
-    }
-  ],
-  "conversation.turn.card.usage": [
-    {
-      "type": 0,
-      "value": "Usage"
-    }
-  ],
-  "conversation.turn.card.used": [
-    {
-      "type": 0,
-      "value": "Used by the agent"
-    }
-  ],
-  "conversation.turn.card.workstream": [
-    {
-      "type": 0,
-      "value": "Workstream"
-    }
-  ],
-  "conversation.turn.changed": [
-    {
-      "type": 0,
-      "value": "Files changed"
-    }
-  ],
-  "conversation.turn.cited": [
-    {
-      "type": 1,
-      "value": "count"
-    },
-    {
-      "type": 0,
-      "value": " cited"
-    }
-  ],
-  "conversation.turn.details": [
-    {
-      "type": 0,
-      "value": "Details"
-    }
-  ],
-  "conversation.turn.files": [
-    {
-      "type": 6,
-      "value": "count",
-      "options": {
-        "one": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " file changed"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " files changed"
-            }
-          ]
-        }
-      },
-      "offset": 0,
-      "pluralType": "cardinal"
-    }
-  ],
-  "conversation.turn.given": [
-    {
-      "type": 6,
-      "value": "count",
-      "options": {
-        "one": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " document given"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " documents given"
-            }
-          ]
-        }
-      },
-      "offset": 0,
-      "pluralType": "cardinal"
-    }
-  ],
-  "conversation.turn.searched": [
-    {
-      "type": 6,
-      "value": "count",
-      "options": {
-        "one": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " document found"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 7
-            },
-            {
-              "type": 0,
-              "value": " documents found"
-            }
-          ]
-        }
-      },
-      "offset": 0,
-      "pluralType": "cardinal"
-    }
-  ],
-  "conversation.turn.summaryFailed": [
-    {
-      "type": 0,
-      "value": "Lervo could not read this turn's summary ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
-    }
-  ],
-  "conversation.turn.took": [
-    {
-      "type": 5,
-      "value": "shape",
-      "options": {
-        "h": {
-          "value": [
-            {
-              "type": 1,
-              "value": "hours"
-            },
-            {
-              "type": 0,
-              "value": "h"
-            }
-          ]
-        },
-        "hm": {
-          "value": [
-            {
-              "type": 1,
-              "value": "hours"
-            },
-            {
-              "type": 0,
-              "value": "h "
-            },
-            {
-              "type": 1,
-              "value": "minutes"
-            },
-            {
-              "type": 0,
-              "value": "m"
-            }
-          ]
-        },
-        "m": {
-          "value": [
-            {
-              "type": 1,
-              "value": "minutes"
-            },
-            {
-              "type": 0,
-              "value": "m"
-            }
-          ]
-        },
-        "ms": {
-          "value": [
-            {
-              "type": 1,
-              "value": "minutes"
-            },
-            {
-              "type": 0,
-              "value": "m "
-            },
-            {
-              "type": 1,
-              "value": "seconds"
-            },
-            {
-              "type": 0,
-              "value": "s"
-            }
-          ]
-        },
-        "other": {
-          "value": [
-            {
-              "type": 1,
-              "value": "seconds"
-            },
-            {
-              "type": 0,
-              "value": "s"
-            }
-          ]
-        }
-      }
-    }
-  ],
-  "conversation.turn.unchecked": [
-    {
-      "type": 0,
-      "value": "Not checked"
-    }
-  ],
-  "conversation.turn.unobserved": [
-    {
-      "type": 0,
-      "value": "Changes not observed"
-    }
-  ],
-  "conversation.turn.workstream": [
-    {
-      "type": 0,
-      "value": "Workstream updated"
-    }
-  ],
   "conversation.unavailable": [
     {
-      "type": 0,
-      "value": "The conversation could not open ("
-    },
-    {
-      "type": 1,
-      "value": "code"
-    },
-    {
-      "type": 0,
-      "value": ")."
+      "type": 5,
+      "value": "step",
+      "options": {
+        "reconnect": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not reconnect this conversation ("
+            },
+            {
+              "type": 1,
+              "value": "code"
+            },
+            {
+              "type": 0,
+              "value": "). Messages since it was last connected may not show."
+            }
+          ]
+        },
+        "resume": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not resume this conversation ("
+            },
+            {
+              "type": 1,
+              "value": "code"
+            },
+            {
+              "type": 0,
+              "value": "). It shows the messages saved before it stopped."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo could not open this conversation ("
+            },
+            {
+              "type": 1,
+              "value": "code"
+            },
+            {
+              "type": 0,
+              "value": ")."
+            }
+          ]
+        }
+      }
     }
   ],
   "conversation.work.doneWhen": [
@@ -3154,6 +2726,18 @@
       "value": "Tested the provider for knowledge upkeep"
     }
   ],
+  "lervo.command.knowledge.decisions": [
+    {
+      "type": 0,
+      "value": "Checked decision differences"
+    }
+  ],
+  "lervo.command.knowledge.decisions.keep": [
+    {
+      "type": 0,
+      "value": "Kept two decisions as they are"
+    }
+  ],
   "lervo.command.knowledge.freshness.acknowledge": [
     {
       "type": 0,
@@ -3230,6 +2814,12 @@
     {
       "type": 0,
       "value": "Withdrew an owner rule candidate"
+    }
+  ],
+  "lervo.command.knowledge.lessonComparison": [
+    {
+      "type": 0,
+      "value": "Worked on the lesson comparison trial"
     }
   ],
   "lervo.command.knowledge.lint": [
@@ -3822,6 +3412,12 @@
       "value": "Ran a terminal hook"
     }
   ],
+  "lervo.command.terminal.hook_times": [
+    {
+      "type": 0,
+      "value": "Read a day's hook times"
+    }
+  ],
   "lervo.command.terminal.status": [
     {
       "type": 0,
@@ -3864,6 +3460,12 @@
       "value": "Dropped work"
     }
   ],
+  "lervo.command.work.installed": [
+    {
+      "type": 0,
+      "value": "Ran the installed CLI"
+    }
+  ],
   "lervo.command.work.list": [
     {
       "type": 0,
@@ -3880,6 +3482,12 @@
     {
       "type": 0,
       "value": "Gave work back"
+    }
+  ],
+  "lervo.command.work.tested": [
+    {
+      "type": 0,
+      "value": "Ran tests for its work"
     }
   ],
   "lervo.command.work.wait": [
@@ -3966,6 +3574,90 @@
       "value": "Updated the workstream"
     }
   ],
+  "notice.command_outgrew_memory": [
+    {
+      "type": 0,
+      "value": "Lervo ended a command that took too much memory ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). "
+    },
+    {
+      "type": 1,
+      "value": "program"
+    },
+    {
+      "type": 0,
+      "value": " and what it started held "
+    },
+    {
+      "type": 1,
+      "value": "held"
+    },
+    {
+      "type": 0,
+      "value": " GB, and one command may take "
+    },
+    {
+      "type": 1,
+      "value": "limit"
+    },
+    {
+      "type": 0,
+      "value": " GB on this computer. Lervo stopped nothing else."
+    }
+  ],
+  "notice.command_outgrew_memory.left": [
+    {
+      "type": 0,
+      "value": "Lervo ended a command that took too much memory, but some of it may still run ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). "
+    },
+    {
+      "type": 1,
+      "value": "program"
+    },
+    {
+      "type": 0,
+      "value": " and what it started held "
+    },
+    {
+      "type": 1,
+      "value": "held"
+    },
+    {
+      "type": 0,
+      "value": " GB, and one command may take "
+    },
+    {
+      "type": 1,
+      "value": "limit"
+    },
+    {
+      "type": 0,
+      "value": " GB on this computer. If the computer stays slow, quit "
+    },
+    {
+      "type": 1,
+      "value": "program"
+    },
+    {
+      "type": 0,
+      "value": " in Activity Monitor."
+    }
+  ],
   "notice.conversation_item_invalid": [
     {
       "type": 0,
@@ -3999,7 +3691,21 @@
   "notice.owner_words_unsaved": [
     {
       "type": 0,
-      "value": "Your message went to the agent, but Lervo could not keep it to learn your rules from. If it sets a rule, say that rule again."
+      "value": "Your message went to the agent, but Lervo could not keep it to learn your rules from ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). If it sets a rule, say that rule again."
+    }
+  ],
+  "notice.owner_words_unsaved.uncoded": [
+    {
+      "type": 0,
+      "value": "Your message went to the agent, but Lervo could not keep it to learn your rules from, and no code says why. If it sets a rule, say that rule again."
     }
   ],
   "notice.provider_turn_failed": [
@@ -4099,7 +3805,21 @@
   "notice.work_call_unrecorded": [
     {
       "type": 0,
-      "value": "The agent started its work, but Lervo could not record that. If the same work starts again, press Stop."
+      "value": "The agent started its work, but Lervo could not record that ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). If the same work starts again, press Stop."
+    }
+  ],
+  "notice.work_call_unrecorded.uncoded": [
+    {
+      "type": 0,
+      "value": "The agent started its work, but Lervo could not record that, and no code says why. If the same work starts again, press Stop."
     }
   ],
   "notice.work_inactive.failed": [
@@ -4183,7 +3903,21 @@
   "notice.work_message_unrecorded": [
     {
       "type": 0,
-      "value": "Lervo could not record your message yet and tries again when it next starts. If waiting work does not continue, send another message."
+      "value": "Lervo could not record your message yet ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ") and tries again when it next starts. If waiting work does not continue, send another message."
+    }
+  ],
+  "notice.work_message_unrecorded.uncoded": [
+    {
+      "type": 0,
+      "value": "Lervo could not record your message yet, and no code says why. It tries again when it next starts. If waiting work does not continue, send another message."
     }
   ],
   "notice.work_message_unsure": [
@@ -4201,13 +3935,47 @@
   "notice.work_stop_unsaved": [
     {
       "type": 0,
-      "value": "Lervo could not save your stop yet and tries again when it reconnects. No new work starts for this agent until you send a message."
+      "value": "Lervo could not save your stop yet ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ") and tries again when it reconnects. No new work starts for this agent until you send a message."
+    }
+  ],
+  "notice.work_stop_unsaved.uncoded": [
+    {
+      "type": 0,
+      "value": "Lervo could not save your stop yet, and no code says why. It tries again when it reconnects. No new work starts for this agent until you send a message."
+    }
+  ],
+  "notice.work_turn_late": [
+    {
+      "type": 0,
+      "value": "Recording this turn's end is taking longer than usual. Its names and next steps show once it is recorded."
     }
   ],
   "notice.work_turn_unrecorded": [
     {
       "type": 0,
-      "value": "The turn ended, but Lervo could not record that, so work that waits for it may not start. If nothing starts, write to the agent."
+      "value": "Lervo could not record that this turn ended ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "), so work that waits for it may not start. If nothing starts, write to the agent."
+    }
+  ],
+  "notice.work_turn_unrecorded.uncoded": [
+    {
+      "type": 0,
+      "value": "Lervo could not record that this turn ended, and no code says why. Work that waits for it may not start. If nothing starts, write to the agent."
     }
   ],
   "notice.workspace_base.base_unresolved": [

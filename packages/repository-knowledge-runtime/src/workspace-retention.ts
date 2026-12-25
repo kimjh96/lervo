@@ -16,9 +16,15 @@ import {
 import { recoverWorkspaceCleanup } from "@lervo/orchestrator";
 import { GitWorkspaceHostAdapter } from "@lervo/workspace-host-git";
 import { stableId } from "@lervo/repository-knowledge";
-import { resolve } from "node:path";
 import { CONVERGENCE_ASSIGNMENT_ATTEMPT_LIMIT } from "./assignment-failure.js";
+import { convergenceRunRoots, convergenceWorkspacePath } from "./convergence-workspace-location.js";
 import { loadConvergenceDelegation } from "./delegation.js";
+import { recordedIntegrations } from "./recorded-integrations.js";
+import {
+  reportUnreadIntegrationAttempts,
+  unreadIntegrationAttemptsReported,
+  type UnreadIntegrationAttempts,
+} from "./unread-integration-attempts.js";
 
 const RETIREMENT = "convergence_retirement";
 const MAXIMUM_RETIREMENTS_PER_CYCLE = 8;
@@ -27,11 +33,12 @@ const HOST_REFUSALS = new Set(["host_marker_mismatch", "host_operation_in_progre
 
 /** Why no later convergence effect can read this checkout again. */
 export type ConvergenceWorkspaceRetirementReason =
-  "obligation_settled" | "assignment_closed" | "lease_superseded";
+  "obligation_settled" | "integration_recorded" | "assignment_closed" | "lease_superseded";
 
 /**
- * ADR-0518: a convergence checkout is retired once its obligation recorded a terminal outcome, its
- * assignment is closed or out of attempts, or a later lease generation replaced it before it sealed. A
+ * ADR-0518: a convergence checkout is retired once its obligation recorded a terminal outcome, the
+ * stage that integrated it recorded its result (ADR-0961), its assignment is closed or out of
+ * attempts, or a later lease generation replaced it before it sealed. A
  * reopened assignment always provisions a new lease path, so the old checkout is never read again. Every
  * byte in it is Lervo-generated, and the drafts and verification results are retained in CAS, so
  * neither target reachability nor the current delegation is needed.
@@ -40,7 +47,10 @@ export function convergenceWorkspaceRetirement(input: {
   workspace: AgentWorkspace;
   assignment: WorkforceAssignment | undefined;
   obligationSettled: boolean;
-  ownedRoot: string;
+  /** The stage that landed this checkout's integration recorded its result. */
+  integrationRecorded: boolean;
+  /** The roots convergence runs in for this checkout: the checkout and its view. */
+  runRoots: readonly string[];
 }): ConvergenceWorkspaceRetirementReason | null {
   const { workspace, assignment } = input;
   if (
@@ -48,16 +58,21 @@ export function convergenceWorkspaceRetirement(input: {
     workspace.state === "removed" ||
     workspace.state === "removing" ||
     workspace.host.kind !== "git" ||
-    workspace.ownerWorkspacePath !==
-      resolve(
-        input.ownedRoot,
-        assignment.assignmentId,
-        `lease-${workspace.leaseGeneration}`,
-        workspace.executionKind,
-      )
+    !input.runRoots.some(
+      (root) =>
+        workspace.ownerWorkspacePath ===
+        convergenceWorkspacePath(
+          root,
+          assignment.assignmentId,
+          workspace.leaseGeneration,
+          workspace.executionKind,
+        ),
+    )
   )
     return null;
   if (assignment.lease === null && input.obligationSettled) return "obligation_settled";
+  if (assignment.lease === null && assignment.status === "completed" && input.integrationRecorded)
+    return "integration_recorded";
   if (
     assignment.lease === null &&
     (assignment.status === "cancelled" ||
@@ -148,10 +163,17 @@ type RetentionItem =
   | { kind: "journal"; workspace: AgentWorkspace; journalId: string; integrationTargetRef: string }
   | { kind: "retire"; workspace: AgentWorkspace; reason: ConvergenceWorkspaceRetirementReason };
 
-async function retentionItems(storage: ProjectStorage): Promise<RetentionItem[]> {
-  if ((storage.writableEventSchemaVersion ?? 1) < 4) return [];
+interface RetentionPlan {
+  items: RetentionItem[];
+  /** The integration attempts that did not read, whose checkouts stay (ADR-0961). */
+  unread: UnreadIntegrationAttempts;
+}
+
+async function retentionPlan(storage: ProjectStorage): Promise<RetentionPlan> {
+  if ((storage.writableEventSchemaVersion ?? 1) < 4)
+    return { items: [], unread: { recordIds: [], keptCheckouts: 0 } };
   const root = storage.paths.repositoryRoot;
-  const ownedRoot = resolve(root, ".lervo/state/knowledge/convergence-workspaces");
+  const runRoots = await convergenceRunRoots(root);
   const assignments = new Map(
     (await listAssignments(root)).map((item) => [item.assignmentId, item]),
   );
@@ -164,6 +186,7 @@ async function retentionItems(storage: ProjectStorage): Promise<RetentionItem[]>
     .filter(isWorkspaceCleanupJournal);
   const ref = (await loadConvergenceDelegation(root).catch(() => null))?.delegation
     .integrationTarget.ref;
+  const integrations = recordedIntegrations(storage);
   const items: RetentionItem[] = [];
   for (const workspace of await listWorkspaces(root)) {
     const journal = journals.find(
@@ -186,22 +209,33 @@ async function retentionItems(storage: ProjectStorage): Promise<RetentionItem[]>
       continue;
     }
     const assignment = assignments.get(workspace.assignmentId);
+    const obligationId = assignment?.convergence?.obligationId;
+    const settled = obligationId !== undefined && obligationSettled(storage, obligationId);
+    const evidenceId = workspace.integrationEvidenceId;
     const reason = convergenceWorkspaceRetirement({
       workspace,
       assignment,
-      obligationSettled:
-        assignment?.convergence != null &&
-        obligationSettled(storage, assignment.convergence.obligationId),
-      ownedRoot,
+      obligationSettled: settled,
+      integrationRecorded:
+        obligationId !== undefined &&
+        !settled &&
+        workspace.state !== "removed" &&
+        evidenceId !== null &&
+        (await integrations.isRecorded(obligationId, evidenceId)),
+      runRoots,
     });
     if (reason !== null) items.push({ kind: "retire", workspace, reason });
   }
-  return items;
+  return { items, unread: await integrations.unread() };
 }
 
-/** Whether this host holds a convergence checkout that retention would remove now. */
+/** Whether retention would remove a checkout of this host now, or has something else to report. */
 export async function hasConvergenceWorkspaceRetention(storage: ProjectStorage): Promise<boolean> {
-  return (await retentionItems(storage)).length > 0;
+  const { items, unread } = await retentionPlan(storage);
+  return (
+    items.length > 0 ||
+    !(await unreadIntegrationAttemptsReported(storage.paths.repositoryRoot, unread))
+  );
 }
 
 /**
@@ -210,8 +244,10 @@ export async function hasConvergenceWorkspaceRetention(storage: ProjectStorage):
  */
 export async function compactConvergenceWorkspaces(storage: ProjectStorage): Promise<number> {
   const root = storage.paths.repositoryRoot;
+  const { items, unread } = await retentionPlan(storage);
+  await reportUnreadIntegrationAttempts(root, unread);
   let count = 0;
-  for (const item of await retentionItems(storage)) {
+  for (const item of items) {
     if (count >= MAXIMUM_RETIREMENTS_PER_CYCLE) break;
     if (item.kind === "journal") {
       await recoverWorkspaceCleanup({

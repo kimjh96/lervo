@@ -38,8 +38,8 @@ export interface ConversationRetirementEffects {
   assertRetirable(root: string, conversationId: string): Promise<void>;
   /**
    * The conversation's worktree as Git registers it at the path its newest generation record
-   * names, or null. Retiring asks this when no worktree has the launch's branch checked out, as
-   * after a branch switch or a detached `HEAD`.
+   * names, or null. Retiring asks this when the worktree Lervo made for the launch is gone, and
+   * then only names what it finds.
    */
   worktreeOf(root: string, conversationId: string): Promise<string | null>;
   /**

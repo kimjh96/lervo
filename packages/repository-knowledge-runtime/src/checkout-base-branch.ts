@@ -5,9 +5,16 @@ import { baseBranchCommits } from "./base-branch-commits.js";
 
 const execute = promisify(execFile);
 
-async function git(root: string, args: string[]): Promise<string | null> {
+/** How long each Git command may take, in milliseconds; without it, no limit. */
+interface GitLimit {
+  readonly timeout?: number;
+}
+
+async function git(root: string, args: string[], limit: GitLimit = {}): Promise<string | null> {
   try {
-    return (await execute("git", ["-C", root, ...args], { maxBuffer: 64 * 1024 })).stdout.trim();
+    return (
+      await execute("git", ["-C", root, ...args], { maxBuffer: 64 * 1024, ...limit })
+    ).stdout.trim();
   } catch {
     return null;
   }
@@ -18,22 +25,27 @@ async function git(root: string, args: string[]): Promise<string | null> {
  * recorded it (`refs/remotes/origin/HEAD`), else a local `main` or `master`. Null when none is
  * known, as in a repository that never had a remote and uses another name.
  */
-export async function repositoryBaseBranch(root: string): Promise<string | null> {
-  const remote = await git(root, [
-    "symbolic-ref",
-    "--quiet",
-    "--short",
-    "refs/remotes/origin/HEAD",
-  ]);
+export async function repositoryBaseBranch(
+  root: string,
+  limit: GitLimit = {},
+): Promise<string | null> {
+  const remote = await git(
+    root,
+    ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"],
+    limit,
+  );
   // A dangling `origin/HEAD`, left by a pruned or renamed default branch, names no base.
   if (
     remote !== null &&
     remote.startsWith("origin/") &&
-    (await git(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}`])) !== null
+    (await git(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}`], limit)) !==
+      null
   )
     return remote.slice("origin/".length);
   for (const name of ["main", "master"])
-    if ((await git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`])) !== null)
+    if (
+      (await git(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`], limit)) !== null
+    )
       return name;
   return null;
 }
@@ -69,6 +81,35 @@ export async function baseBranchRef(
     : { ref: tracked, local: false };
 }
 
+/** The checked-out branch, null when `HEAD` is detached, and the base branch, null when unknown. */
+interface BranchPosition {
+  readonly branch: string | null;
+  readonly base: string | null;
+  /** With no known base, the checked-out branch is the only line of work. */
+  readonly onBaseBranch: boolean;
+}
+
+async function branchPosition(root: string, limit: GitLimit = {}): Promise<BranchPosition> {
+  const [branch, base] = await Promise.all([
+    git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"], limit),
+    repositoryBaseBranch(root, limit),
+  ]);
+  return { branch, base, onBaseBranch: branch !== null && (base === null || branch === base) };
+}
+
+/**
+ * The base branch of a checkout that is on another branch or on a detached `HEAD`; null when the
+ * checkout is on its base branch, whatever commits that holds, or when no base is known. A Git
+ * command past `limit` answers nothing, so a caller with a deadline checks it afterwards.
+ */
+export async function baseBranchElsewhere(
+  root: string,
+  limit: GitLimit = {},
+): Promise<string | null> {
+  const position = await branchPosition(root, limit);
+  return position.onBaseBranch ? null : position.base;
+}
+
 /**
  * ADR-0610: whether Lervo may write and commit its own effect in this checkout now. Only the base
  * branch qualifies, so an owner working on a feature branch or a detached HEAD never finds Lervo's
@@ -88,9 +129,8 @@ export async function checkoutOnBaseBranch(
   | { onBase: false; branch: string | null; base: string | null; otherCommits?: number }
 > {
   if (!(await repositoryCommittable(root))) return { onBase: true };
-  const branch = await git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]);
-  const base = await repositoryBaseBranch(root);
-  if (branch === null || (base !== null && branch !== base)) return { onBase: false, branch, base };
+  const { branch, base, onBaseBranch } = await branchPosition(root);
+  if (!onBaseBranch) return { onBase: false, branch, base };
   const other = base === null ? 0 : await otherBaseCommits(root, base);
   return other === 0 ? { onBase: true } : { onBase: false, branch, base, otherCommits: other };
 }

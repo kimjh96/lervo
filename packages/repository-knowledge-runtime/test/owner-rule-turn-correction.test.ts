@@ -11,7 +11,7 @@ import type {
   TurnJudgmentEntry,
   TurnJudgmentViolation,
 } from "../src/owner-rule-turn-judgments.js";
-import { rulesJudgedAgain } from "../src/owner-rule-turn-rejudge-cycle.js";
+import { rulesJudgedAgain } from "../src/owner-rule-turn-rejudge-target.js";
 
 const violation = (
   ruleId: string,

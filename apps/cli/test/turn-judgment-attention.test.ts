@@ -1,17 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import type { TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
+import { uncheckedCorrections, type TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
 
-import {
-  ownerRuleViolatedItems,
-  ruleComplianceUncheckedItems,
-} from "../src/turn-judgment-attention.js";
+import { ownerRuleViolatedItems } from "../src/owner-rule-violated-attention.js";
+import { ruleComplianceUncheckedItems } from "../src/turn-judgment-attention.js";
 import {
   formatRuleViolations,
   ruleViolationsReport,
   violationsSince,
 } from "../src/knowledge-rule-violations-command.js";
-import { uncheckedCorrections } from "../src/turn-judgment-correction.js";
 
 const now = new Date("2026-12-06T12:00:00.000Z");
 const hoursAgo = (hours: number) => new Date(now.getTime() - hours * 3_600_000).toISOString();
@@ -49,12 +46,17 @@ describe("turn judgment attention (ADR-0738)", () => {
         at: hoursAgo(3),
         violations: [violation("Now the diffs.")],
         held: true,
+        heldFor: ["rule_c57d"],
         afterHold: { status: "judged", violations: [] },
       }),
-      entry({ at: hoursAgo(1), violations: [violation("Merging.")] }),
+      entry({
+        at: hoursAgo(1),
+        violations: [violation("Merging.")],
+        session: { id: "ses-noel", conversationId: "wsp_room" },
+      }),
       entry({ at: hoursAgo(1), agentId: "agt_sena", violations: [violation("Closing.")] }),
     ];
-    const items = ownerRuleViolatedItems(entries, now);
+    const items = ownerRuleViolatedItems(entries, now, [], { records: [], unreadable: 0 });
     expect(items).toHaveLength(2);
     expect(items[0]).toMatchObject({
       kind: "owner_rule_violated",
@@ -72,36 +74,98 @@ describe("turn judgment attention (ADR-0738)", () => {
       putRight: 1,
       correctionUnchecked: 0,
     });
+    // The newest quote names where its turn ran, or that its entry did not record it.
+    expect(items[0]!.instruction).toContain(
+      'the newest (session ses-noel, conversation wsp_room): "Merging."',
+    );
+    expect(items[1]!.instruction).toContain(
+      'the newest (session and conversation not recorded): "Closing."',
+    );
     // It clears once the last day holds none.
-    expect(ownerRuleViolatedItems(entries, new Date(now.getTime() + 2 * 86_400_000))).toEqual([]);
+    expect(
+      ownerRuleViolatedItems(entries, new Date(now.getTime() + 2 * 86_400_000), [], {
+        records: [],
+        unreadable: 0,
+      }),
+    ).toEqual([]);
+  });
+
+  it("names the newest quote's own session, never an older entry's", () => {
+    const older = { id: "ses-old", conversationId: "wsp_old" };
+    const items = ownerRuleViolatedItems(
+      [
+        entry({ at: hoursAgo(3), violations: [violation("Old words.")], session: older }),
+        entry({
+          at: hoursAgo(1),
+          violations: [violation("New words.")],
+          session: { id: "ses-new", conversationId: "wsp_new" },
+        }),
+        entry({
+          at: hoursAgo(3),
+          agentId: "agt_sena",
+          violations: [violation("Recorded.")],
+          session: older,
+        }),
+        entry({ at: hoursAgo(1), agentId: "agt_sena", violations: [violation("Unrecorded.")] }),
+      ],
+      now,
+      [],
+      { records: [], unreadable: 0 },
+    );
+    expect(items[0]!.instruction).toContain(
+      'the newest (session ses-new, conversation wsp_new): "New words."',
+    );
+    // A newest entry that recorded no session says so; an older entry's session is not its own.
+    expect(items[1]!.instruction).toContain(
+      'the newest (session and conversation not recorded): "Unrecorded."',
+    );
+    for (const item of items) expect(item.instruction).not.toContain("ses-old");
   });
 
   it("counts turns not yet judged, unjudged, and unrecorded, and clears when there are none", () => {
+    const words = { path: "/t.jsonl", start: 0, end: 10 };
     const items = ruleComplianceUncheckedItems(
       [
-        entry({ status: "unchecked", reason: "budget", at: hoursAgo(2) }),
-        entry({ status: "unchecked", reason: "timeout", at: hoursAgo(1) }),
+        entry({ status: "unchecked", reason: "budget", at: hoursAgo(2), transcript: words }),
+        entry({ status: "unchecked", reason: "timeout", at: hoursAgo(1), transcript: words }),
         // A turn whose check did not finish is counted, with its confirmed violations kept.
         entry({ status: "unchecked", reason: "check_unfinished", at: hoursAgo(1) }),
+        // Past its resident attempts: counted as unchecked, and no judgment waits for it.
+        entry({
+          status: "unchecked",
+          reason: "transcript_unreadable",
+          at: hoursAgo(5),
+          transcript: words,
+          residentAttempts: 2,
+        }),
         entry({ status: "unjudged", reason: "timeout", at: hoursAgo(20) }),
         entry({}),
       ],
       [{ at: hoursAgo(1) }],
       now,
+      { records: [], unreadable: 0 },
     );
     expect(items).toEqual([
       expect.objectContaining({
         kind: "rule_compliance_unchecked",
-        unchecked: 3,
+        unchecked: 4,
         unjudged: 1,
         unrecorded: 1,
-        reasons: { budget: 1, timeout: 1, check_unfinished: 1 },
+        reasons: { budget: 1, timeout: 1, check_unfinished: 1, transcript_unreadable: 1 },
         correctionsUnchecked: 0,
         corrections: [],
         oldestAt: hoursAgo(20),
+        // The oldest turn the resident still has to judge, not the oldest of every kind, nor one
+        // past its attempts or with no stretch to read (ADR-0852).
+        oldestUncheckedAt: hoursAgo(2),
       }),
     ]);
-    expect(ruleComplianceUncheckedItems([entry({})], [], now)).toEqual([]);
+    expect(items[0]!.instruction).toContain(
+      "The oldest turn the knowledge resident still has to judge ended 2 h ago.",
+    );
+    expect(
+      ruleComplianceUncheckedItems([entry({})], [], now, { records: [], unreadable: 0 }),
+    ).toEqual([]);
   });
 
   it("counts a turn with its words that went unjudged in the last day, a day after it ended", () => {
@@ -119,9 +183,15 @@ describe("turn judgment attention (ADR-0738)", () => {
       ],
       [],
       now,
+      { records: [], unreadable: 0 },
     );
     expect(items).toEqual([
-      expect.objectContaining({ unchecked: 0, unjudged: 2, oldestAt: hoursAgo(30) }),
+      expect.objectContaining({
+        unchecked: 0,
+        unjudged: 2,
+        oldestAt: hoursAgo(30),
+        oldestUncheckedAt: null,
+      }),
     ]);
   });
 });
@@ -129,7 +199,12 @@ describe("turn judgment attention (ADR-0738)", () => {
 describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
   const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_000).toISOString();
   const held = (overrides: Partial<TurnJudgmentEntry>) =>
-    entry({ violations: [violation("Now the diffs.")], held: true, ...overrides });
+    entry({
+      violations: [violation("Now the diffs.")],
+      held: true,
+      heldFor: [violation("Now the diffs.").ruleId],
+      ...overrides,
+    });
   // Held for budget, for an unreadable transcript, and with no second `Stop` record although a
   // later turn of the session ended; one is put right, and one's later turn is still in its `Stop`.
   const entries = [
@@ -156,7 +231,7 @@ describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
   ];
 
   it("counts it apart from put right and names it with its reason in attention", () => {
-    expect(ownerRuleViolatedItems(entries, now)).toEqual([
+    expect(ownerRuleViolatedItems(entries, now, [], { records: [], unreadable: 0 })).toEqual([
       expect.objectContaining({
         agentId: "agt_noel",
         sentBack: 4,
@@ -170,7 +245,7 @@ describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
         correctionUnchecked: 1,
       }),
     ]);
-    const [item] = ruleComplianceUncheckedItems(entries, [], now);
+    const [item] = ruleComplianceUncheckedItems(entries, [], now, { records: [], unreadable: 0 });
     expect(item).toMatchObject({
       unchecked: 0,
       correctionsUnchecked: 3,
@@ -195,8 +270,50 @@ describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
     expect(item!.instruction).toContain("none counts as put right");
     // A day later it is gone, as unjudged turns are.
     expect(
-      ruleComplianceUncheckedItems(entries, [], new Date(now.getTime() + 2 * 86_400_000)),
+      ruleComplianceUncheckedItems(entries, [], new Date(now.getTime() + 2 * 86_400_000), {
+        records: [],
+        unreadable: 0,
+      }),
     ).toEqual([]);
+  });
+
+  it("names only the rules the hold named, and an earlier turn's when it named no own", () => {
+    const missed: TurnJudgmentEntry["afterHold"] = {
+      status: "unchecked",
+      reason: "budget",
+      violations: [],
+    };
+    const both = [violation("Now the diffs."), { ...violation("TODO."), ruleId: "rule_todo" }];
+    const own = held({ violations: both, heldFor: ["rule_todo"], afterHold: missed });
+    const correctionsOf = (items: TurnJudgmentEntry[]) =>
+      ruleComplianceUncheckedItems(items, [], now, { records: [], unreadable: 0 })[0]!.corrections;
+    expect(correctionsOf([own]).map((item) => item.ruleIds)).toEqual([["rule_todo"]]);
+    // The turn broke a rule its hold did not name; it was held for what two earlier turns broke.
+    const holder = held({ turnKey: "turn:holder", heldFor: [], afterHold: missed });
+    const earlier = held({
+      turnKey: "turn:earlier",
+      heldBy: "turn:holder",
+      violations: both,
+      heldFor: ["rule_todo"],
+      afterHold: { status: "judged", violations: [] },
+    });
+    const after = held({
+      turnKey: "turn:after",
+      afterHold: {
+        status: "judged",
+        violations: both,
+        heldBy: "turn:holder",
+        heldFor: ["rule_after"],
+      },
+    });
+    expect(correctionsOf([holder, earlier, after]).map((item) => item.ruleIds)).toEqual([
+      ["rule_after", "rule_todo"],
+    ]);
+    // An entry written before holds recorded their rules names every rule it broke.
+    const { heldFor: _heldFor, ...before } = own;
+    expect(correctionsOf([before]).map((item) => item.ruleIds)).toEqual([
+      ["rule_c57d", "rule_todo"],
+    ]);
   });
 
   it("waits for the second Stop of the turn that held an earlier entry", () => {
@@ -234,6 +351,7 @@ describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
       agentId: null,
       now,
       countedRules: [],
+      standing: () => "in_force",
     });
     expect(
       report.violations.map((item) => [item.at, item.putRight, item.correctionUnchecked]),
@@ -256,6 +374,7 @@ describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
         agentId: "agt_sena",
         now,
         countedRules: [],
+        standing: () => "in_force",
       }).violations.map((item) => item.correctionUnchecked),
     ).toEqual(["transcript_unreadable"]);
   });
@@ -281,6 +400,7 @@ describe("lervo knowledge rules violations (ADR-0738)", () => {
       agentId: null,
       now,
       countedRules: [],
+      standing: () => "in_force",
     });
     expect(report.turns).toEqual({
       pending: 0,
@@ -308,6 +428,7 @@ describe("lervo knowledge rules violations (ADR-0738)", () => {
         agentId: "agt_sena",
         now,
         countedRules: [],
+        standing: () => "in_force",
       }).violations,
     ).toEqual([]);
   });

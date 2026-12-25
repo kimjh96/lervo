@@ -10,14 +10,17 @@ import {
   remoteOf,
   type KnowledgeStoreMigrationContext,
 } from "./knowledge-store-migration-context.js";
-import { fetchBaseRevision, readBlobs, treeEntries } from "./knowledge-store-migration-git.js";
+import {
+  GIT_SYMLINK_MODE,
+  fetchBaseRevision,
+  readBlobs,
+  treeEntries,
+} from "./knowledge-store-migration-git.js";
 import {
   readKnowledgeStoreMigrationBackup,
   type KnowledgeStoreMigrationBackupFile,
 } from "./knowledge-store-migration-records.js";
 import { readKnowledgeContent } from "./knowledge-store.js";
-
-const SYMLINK_MODE = "120000";
 
 type BackupFile = KnowledgeStoreMigrationBackupFile & { bytes: Uint8Array };
 
@@ -26,7 +29,7 @@ type BackupFile = KnowledgeStoreMigrationBackupFile & { bytes: Uint8Array };
  * planning takes only from the base tree, even for an item a publication pull request added or
  * changed. Such an item's own path is not one; that pull request carries it.
  */
-function baseTreePaths(plan: KnowledgeStoreMigrationPlan): Set<string> {
+export function baseTreePaths(plan: KnowledgeStoreMigrationPlan): Set<string> {
   return new Set(
     plan.items.flatMap((item) => [
       ...(item.from.source === "base_tree" ? [item.path] : []),
@@ -35,27 +38,35 @@ function baseTreePaths(plan: KnowledgeStoreMigrationPlan): Set<string> {
   );
 }
 
+/** The records the plan took from the checkout's folder; no commit ever held them. */
+export function checkoutPaths(plan: KnowledgeStoreMigrationPlan): Set<string> {
+  return new Set(
+    plan.items.filter((item) => item.from.source === "checkout").map((item) => item.path),
+  );
+}
+
 /**
- * The backed-up files of the plan's base branch, or on a host without the backup, such as one
+ * The backed-up files at these paths of the plan, or on a host without the backup, such as one
  * that imported the store, the same bytes from the store's CAS and the plan's base revision.
  */
 export async function backedUpFiles(
   context: KnowledgeStoreMigrationContext,
   plan: KnowledgeStoreMigrationPlan,
+  paths: ReadonlySet<string>,
 ): Promise<BackupFile[]> {
-  const onBase = baseTreePaths(plan);
+  if (paths.size === 0) return [];
   try {
     const backup = await readKnowledgeStoreMigrationBackup({
       projectId: context.storage.manifest.projectId,
       planId: plan.planId,
     });
-    return backup.filter((file) => onBase.has(file.path));
+    return backup.filter((file) => paths.has(file.path));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
   const items = await Promise.all(
     plan.items
-      .filter((item) => onBase.has(item.path))
+      .filter((item) => paths.has(item.path))
       .map(async (item) => ({
         path: item.path,
         contentHash: item.contentHash,
@@ -63,7 +74,9 @@ export async function backedUpFiles(
         bytes: await readKnowledgeContent(context.storage, item.contentHash),
       })),
   );
-  const companions = plan.items.flatMap((item) => item.companions);
+  const companions = plan.items
+    .flatMap((item) => item.companions)
+    .filter((path) => paths.has(path));
   if (companions.length === 0) return items;
   await fetchBaseRevision(context.repositoryRoot, remoteOf(context), plan.baseBranch);
   const entries = await treeEntries(context.repositoryRoot, plan.baseRevision, companions);
@@ -123,7 +136,7 @@ export async function restoreMissingFiles(repositoryRoot: string, files: readonl
   const keptFiles: string[] = [];
   for (const file of files) {
     const target = resolve(repositoryRoot, file.path);
-    const isLink = file.mode === SYMLINK_MODE;
+    const isLink = file.mode === GIT_SYMLINK_MODE;
     const current = await currentHash(target, isLink);
     if (current === file.contentHash) continue;
     if (

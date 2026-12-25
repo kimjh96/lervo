@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "rea
 import { motion } from "@lervo/design-tokens";
 import { moveSpace, Presence, useScrollFocus, ViewPresence } from "@lervo/ui";
 
-import { FooterNotices } from "../features/connection";
+import { FooterNotices, useConnectionStore } from "../features/connection";
 import { preloadConversation, WorkspaceConversation } from "../features/conversation";
 import {
   AgentList,
@@ -12,6 +12,7 @@ import {
   AgentSheets,
   preloadAgentProfile,
   preloadAgentSheets,
+  preloadHireMenu,
   WorkingMarks,
   managesAgents,
   useAgentStore,
@@ -22,7 +23,14 @@ import {
   ProjectSwitcher,
   useCurrentProject,
 } from "../features/projects";
-import { StartScreen, type Surface, useFirstRun, useSurface } from "../features/start";
+import {
+  preloadFirstRunWelcome,
+  preloadRemovalNotes,
+  StartScreen,
+  type Surface,
+  useFirstRun,
+  useSurface,
+} from "../features/start";
 import { preloadWorkspaceHeader, WorkspaceHeader } from "../features/workspace-header";
 import {
   useClosesFinishedSubConversations,
@@ -140,6 +148,7 @@ function useClosesFinished() {
 export function Frame() {
   const surface = useSurface();
   const project = useCurrentProject();
+  const connected = useConnectionStore((store) => store.state === "connected");
   // An older core answers no agent command: the sidebar then lists conversations alone.
   const agentsManaged = useWorkspaceStore((store) => managesAgents(store.advertisedCommands));
   const turns = useWorkspaceStore((store) => turnsRunning(store.workspaces, store.statuses));
@@ -151,15 +160,18 @@ export function Frame() {
   const folded = useFirstRun().folded;
   const sidebar = useSidebarFold(folded);
   useClosesFinished();
-  // The workspace's chunks, its conversation and header, and the sheets load once the start screen
-  // has painted.
+  // The workspace's chunks, its conversation and header, the sheets, the hire menu, and the start
+  // screen's welcome and removal notes load once the start screen has painted.
   useEffect(() => {
     const timer = setTimeout(() => {
       preloadConversation();
       preloadWorkspaceHeader();
       preloadAgentProfile();
       preloadAgentSheets();
+      preloadHireMenu();
       preloadProjectSheet();
+      preloadFirstRunWelcome();
+      preloadRemovalNotes();
     }, 0);
     return () => clearTimeout(timer);
   }, []);
@@ -173,6 +185,7 @@ export function Frame() {
         <Presence>{project === null ? null : <ProjectSwitcher />}</Presence>
         <WorkspaceList
           projectId={project?.projectId ?? null}
+          connected={connected}
           beforeRows={<AgentList projectId={project?.projectId ?? null} />}
           rowSigns={(workspace, folded) => <WorkingMarks workspace={workspace} folded={folded} />}
           conversationsHeading={agentsManaged && agentsShown}

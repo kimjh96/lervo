@@ -5,6 +5,10 @@ import { serveCoreLinkOverStandardStreams } from "./application-serve-command.js
 import { asCliResident } from "./cli-resident-record.js";
 import { formatOperatingAttention } from "./operating-attention-format.js";
 import { inspectOperatingAttention } from "./operating-attention-inspection.js";
+import { closeHostInnerWorktrees } from "./inner-worktrees-host.js";
+import { boundHostRestingOutput } from "./resting-output-host.js";
+import { RESTING_OUTPUT_ACTION } from "./resting-output-passes.js";
+import { tidyRestingPlaces } from "./resting-places-pass.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo, CliServices } from "./types.js";
 
@@ -37,6 +41,16 @@ export async function runApplicationCommand(
     if (parsed.positionals.length === 1 && parsed.positionals[0] === "serve") {
       if (parsed.values.stdio !== true) throw new Error("lervo application serve needs --stdio.");
       return await asCliResident("application_serve", serveCoreLinkOverStandardStreams);
+    }
+    // Lervo starts this one itself, as a process of its own (ADR-0888), so the usage leaves it out.
+    if (parsed.positionals.length === 1 && parsed.positionals[0] === RESTING_OUTPUT_ACTION) {
+      const outcome = await tidyRestingPlaces({
+        closeWorktrees: () => closeHostInnerWorktrees(),
+        boundOutput: () => boundHostRestingOutput(),
+        now: () => Date.now(),
+      });
+      io.stdout(`${JSON.stringify(outcome)}\n`);
+      return 0;
     }
     if (parsed.positionals.length !== 1 || parsed.positionals[0] !== "attention") {
       throw new Error("The application action is invalid.");

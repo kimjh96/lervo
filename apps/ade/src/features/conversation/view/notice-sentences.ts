@@ -46,15 +46,8 @@ export const noticeMessages: Readonly<Record<string, NoticeSentence>> = {
   stopped_work_left: { message: { id: "notice.stopped_work_left" }, severity: "info" },
   turn_stopped: { message: { id: "notice.turn_stopped" }, severity: "info" },
   turns_waiting: { message: { id: "notice.turns_waiting" }, severity: "info" },
-  work_call_unrecorded: { message: { id: "notice.work_call_unrecorded" }, severity: "warning" },
-  work_message_unrecorded: {
-    message: { id: "notice.work_message_unrecorded" },
-    severity: "warning",
-  },
   work_message_unsure: unsureSentence,
-  work_turn_unrecorded: { message: { id: "notice.work_turn_unrecorded" }, severity: "warning" },
-  owner_words_unsaved: { message: { id: "notice.owner_words_unsaved" }, severity: "warning" },
-  work_stop_unsaved: { message: { id: "notice.work_stop_unsaved" }, severity: "warning" },
+  work_turn_late: { message: { id: "notice.work_turn_late" }, severity: "info" },
 };
 
 /**
@@ -65,6 +58,51 @@ export const workInactiveSentences = {
   failed: { message: { id: "notice.work_inactive.failed" }, severity: "failure" },
 } as const satisfies Record<string, NoticeSentence>;
 
+/**
+ * `command_outgrew_memory`'s two sentences: Lervo ended a command for the memory it took, and all
+ * of it ended, or some of it may still run (`OutgrownCommandLine`).
+ */
+export const outgrownCommandSentences = {
+  ended: { message: { id: "notice.command_outgrew_memory" }, severity: "failure" },
+  left: { message: { id: "notice.command_outgrew_memory.left" }, severity: "failure" },
+} as const satisfies Record<string, NoticeSentence>;
+
+/** A notice that something could not be saved: with the core's fixed code for why, and without. */
+export interface CodedNoticeSentences {
+  readonly coded: NoticeSentence;
+  readonly uncoded: NoticeSentence;
+}
+
+/**
+ * The two sentences of each notice that something could not be saved or recorded: one with the
+ * core's fixed code for why as its `code` parameter, and one that says no code came, from a failure
+ * that carried none or a core from before the code. `work_turn_unrecorded` showed its code first
+ * (pli_c7cb2628); the others received it and did not show it, and two were sent with no error at
+ * all (pli_13092416).
+ */
+export const codedNoticeSentences: Readonly<Record<string, CodedNoticeSentences>> = {
+  owner_words_unsaved: {
+    coded: { message: { id: "notice.owner_words_unsaved" }, severity: "warning" },
+    uncoded: { message: { id: "notice.owner_words_unsaved.uncoded" }, severity: "warning" },
+  },
+  work_call_unrecorded: {
+    coded: { message: { id: "notice.work_call_unrecorded" }, severity: "warning" },
+    uncoded: { message: { id: "notice.work_call_unrecorded.uncoded" }, severity: "warning" },
+  },
+  work_message_unrecorded: {
+    coded: { message: { id: "notice.work_message_unrecorded" }, severity: "warning" },
+    uncoded: { message: { id: "notice.work_message_unrecorded.uncoded" }, severity: "warning" },
+  },
+  work_stop_unsaved: {
+    coded: { message: { id: "notice.work_stop_unsaved" }, severity: "warning" },
+    uncoded: { message: { id: "notice.work_stop_unsaved.uncoded" }, severity: "warning" },
+  },
+  work_turn_unrecorded: {
+    coded: { message: { id: "notice.work_turn_unrecorded" }, severity: "warning" },
+    uncoded: { message: { id: "notice.work_turn_unrecorded.uncoded" }, severity: "warning" },
+  },
+};
+
 /** The sentence of a notice, or none for a code the interface does not know. */
 export function noticeSentenceOf(
   item: Extract<ConversationItem, { kind: "lervo_notice" }>,
@@ -73,6 +111,11 @@ export function noticeSentenceOf(
     return item.parameters.reason === undefined
       ? workInactiveSentences.upgrading
       : workInactiveSentences.failed;
+  const twoSentences = Object.hasOwn(codedNoticeSentences, item.code)
+    ? codedNoticeSentences[item.code]
+    : undefined;
+  if (twoSentences !== undefined)
+    return typeof item.parameters.code === "string" ? twoSentences.coded : twoSentences.uncoded;
   return Object.hasOwn(noticeMessages, item.code) ? noticeMessages[item.code] : undefined;
 }
 

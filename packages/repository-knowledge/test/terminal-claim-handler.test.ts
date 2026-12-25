@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   claimHandlerCovered,
-  holdsOnlyClaimHandler,
   mergeClaimHandler,
+  moveClaimHandler,
 } from "../src/terminal-claim-handler.js";
 
 const handler = {
@@ -91,28 +91,45 @@ describe("the claim handler in a worktree's local settings", () => {
     });
     expect(mergeClaimHandler(shared, handler)).toEqual({ blocker: "handler_shared" });
   });
-});
 
-describe("whether local settings hold only Lervo's claim handler", () => {
-  it("takes the file Lervo writes into an empty place as its own, from any launcher", () => {
-    expect(holdsOnlyClaimHandler(merged(null).content)).toBe(true);
-    const launcher = merged(null, {
-      ...handler,
-      command:
-        "node '/home/a/.lervo/terminal-hooks/launcher.mjs' --provider claude --contract 2 --claim",
-    });
-    expect(holdsOnlyClaimHandler(launcher.content)).toBe(true);
+  const launcher = "node '/h/it'\"'\"'s/launcher.mjs' --provider claude --contract 2 --claim";
+  const settings = (command: string) => `{\r
+  // mine
+  "permissions": { "allow": ["Bash(ls)"] }, /* keep */
+  "hooks": { "PreToolUse": [ // before
+    { "matcher": "Edit",   "hooks": [{ "type": "command", "command": ${JSON.stringify(command)}, "timeout": 60 }] },
+    // about my check
+    { "matcher": "Bash", "hooks": [{ "type": "command", "command": "my-check" }] },
+  ] }
+}`;
+
+  it("changes only the command of the handler Lervo wrote, and every other byte stays", () => {
+    expect(moveClaimHandler(settings(handler.command), launcher)).toBe(settings(launcher));
+    expect(moveClaimHandler(settings(launcher), launcher)).toBe(settings(launcher));
+    // A start brings the group's tools and timeout along, in place too.
+    expect(merged(settings(handler.command)).content).toBe(
+      settings(handler.command)
+        .replace('"Edit"', JSON.stringify(handler.matcher))
+        .replace("60", "10"),
+    );
   });
 
-  it("takes anything else the owner added as theirs", () => {
-    const permissions = JSON.parse(merged(null).content) as Record<string, unknown>;
-    permissions.permissions = { allow: ["Bash(ls:*)"] };
-    expect(holdsOnlyClaimHandler(JSON.stringify(permissions))).toBe(false);
-    const own = merged(
-      '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./mine.sh"}]}]}}',
-    ).content;
-    expect(holdsOnlyClaimHandler(own)).toBe(false);
-    expect(holdsOnlyClaimHandler('{"hooks":{"Stop":[]}}')).toBe(false);
-    expect(holdsOnlyClaimHandler("not json")).toBe(false);
+  it.each([
+    `my-log "$0" && ${handler.command}`,
+    `${handler.command} | tee /tmp/mine.log`,
+    `${launcher}; my-log`,
+    `node '/h/mine.mjs' --provider claude --contract 2 --claim`,
+  ])("keeps a command of the user's that runs Lervo's hook: %s", (command) => {
+    const text = settings(command);
+    expect(moveClaimHandler(text, launcher)).toBeNull();
+    expect(mergeClaimHandler(text, handler)).toEqual({ blocker: "handler_shared" });
+    // It claims, so a hosted session there needs no handler of its own.
+    expect(claimHandlerCovered([text], "Edit")).toBe(true);
+  });
+
+  it("holds no handler of Lervo's in settings that do not parse or run none", () => {
+    expect(moveClaimHandler("{ not json", launcher)).toBeNull();
+    expect(moveClaimHandler("{}", launcher)).toBeNull();
+    expect(moveClaimHandler(settings("my-tool --claim"), launcher)).toBeNull();
   });
 });

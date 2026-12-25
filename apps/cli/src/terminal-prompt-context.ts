@@ -1,5 +1,4 @@
 import type { OperatingAttentionReportV1 } from "@lervo/application-contract";
-import type { RepositorySnapshot } from "@lervo/orchestrator";
 import type { ContextQualityPreparationResult } from "@lervo/repository-context";
 import type { KnowledgeQueryHit, TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import type { ContextPreparationReport } from "@lervo/schemas";
@@ -10,6 +9,8 @@ import { prepareCompactTerminalPromptContext } from "./terminal-compact-context.
 import type { TerminalWorkSession } from "./terminal-work-context.js";
 import { terminalDeclarationInstruction } from "./terminal-declaration-instruction.js";
 import type { LearnedNoticeShown } from "./learned-notice-state.js";
+import type { LoadedEveryReplyEnding } from "./terminal-every-reply-rules.js";
+import type { PreparedRepositoryCoordinates } from "./terminal-prepared-snapshot.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
 
@@ -23,9 +24,9 @@ export interface PreparedTerminalDocument {
   freshness: KnowledgeQueryHit["freshness"];
 }
 
-export interface PreparedTerminalPromptContext {
+export interface PreparedTerminalPromptContext extends PreparedRepositoryCoordinates {
   /** Records the proposals the context shows; called once it was really shown. */
-  proposalsShown?: () => Promise<void>;
+  contextShown?: () => Promise<void>;
   preparationQuality: ContextPreparationReport;
   quality?: ContextQualityPreparationResult;
   additionalContext: string;
@@ -37,9 +38,6 @@ export interface PreparedTerminalPromptContext {
     contentHash: string;
     kind: "skill" | "decision" | "instruction";
   }[];
-  repositoryRevision: string;
-  repositoryFiles: RepositorySnapshot["files"];
-  repositoryCommits?: RepositorySnapshot["commits"];
   workstream: {
     workstreamId: string;
     revision: number;
@@ -53,8 +51,17 @@ export interface PreparedTerminalPromptContext {
   learnedNotice?: LearnedNoticeShown & { line: string };
   /** ADR-0700 held messages placed in this turn, marked as shown after the turn is prepared. */
   oldMessages?: ShownOldMessages;
+  /**
+   * The knowledge store's last event sequence when the prompt came, kept on the open turn so the
+   * agent memory cycle reads only the deliveries after it (pli_0411f564).
+   */
+  knowledgeSeqAtPrompt?: number;
+  /** The session's agent as its launch record names it, or null (ADR-0693). */
+  sessionAgentId?: string | null;
+  /** The rules for every reply that end the context, recorded with their forms (ADR-0853). */
+  everyReply?: LoadedEveryReplyEnding;
   /** ADR-0552 check line about the previous turn's unconsulted governing canon. */
-  governance?: { pendingAt: string; line: string };
+  governance?: { session: string; pendingAt: string; line: string };
   grounding: {
     requestDigest: string;
     queryDigest: string;

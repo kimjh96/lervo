@@ -3,6 +3,7 @@ import type { HostFollowInspection, HostFollowStatus } from "./host-follow-inspe
 import type { FollowServiceDefinition, HostFollowServicePlan } from "./host-follow-service.js";
 import type { HostFollowControl, HostFollowPass } from "./host-follow-state.js";
 import { formatFailureDetail } from "./host-follow-failure-detail.js";
+import { ledgerFoldLines } from "./host-ledger-folds.js";
 import { retentionLines } from "./host-retention-report.js";
 import { heldPassText } from "./host-follow-held-pass.js";
 import { REPOSITORY_OWNER_HOLD_CODE } from "./host-follow-policy.js";
@@ -74,6 +75,7 @@ export function formatFollowCycle(result: HostFollowCycleResult): string {
             result.precededBy.yielded ? ", stopped at a repository boundary for this release" : ""
           }`,
         ]),
+    ...(result.ledgerFolds === null ? [] : ledgerFoldLines(result.ledgerFolds)),
     ...passLines(result.pass),
     ...(result.handover ? ["The follower hands over to the active CLI."] : []),
   ].join("\n")}\n`;
@@ -128,7 +130,7 @@ export function formatFollowStatus(status: HostFollowStatus): string {
           entry.failure === undefined
             ? ""
             : `; ${entry.failure.repositoryRoot}: ${formatFailureDetail(entry.failure)}`
-        }`,
+        }${entry.rollbackHold === undefined ? "" : `; not rolled back (${entry.rollbackHold.code})`}`,
     ),
     ...status.holds.map(
       (hold) =>

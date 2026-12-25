@@ -5,11 +5,61 @@ import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
-  sharedRuntimeSchemaNames,
   schemaValidatorCompilerOptions,
+  validSchemaValidatorNames,
 } from "../../../scripts/shared/schema-validator-contract.mjs";
 import { installPrimitiveEnumIndex } from "./primitive-enum-keyword.mjs";
 import { coordinateDataValidatorIds } from "./coordinate-data-validators.mjs";
+
+/** Serves generated validator code to esbuild under one virtual module path per source. */
+function generatedSourcePlugin(packageRoot, runtime, sources) {
+  return {
+    name: "schema-validation-runtime",
+    setup(context) {
+      context.onResolve({ filter: /^lervo-schema-runtime$/ }, () => ({
+        path: "runtime",
+        namespace: "schema-validation-runtime",
+      }));
+      context.onLoad({ filter: /.*/, namespace: "schema-validation-runtime" }, () => ({
+        contents: runtime,
+        loader: "js",
+      }));
+      context.onResolve({ filter: /^schema-validator:/ }, (args) => ({
+        path: args.path.slice("schema-validator:".length),
+        namespace: "schema-validator",
+      }));
+      context.onLoad({ filter: /.*/, namespace: "schema-validator" }, (args) => ({
+        contents: sources[args.path],
+        loader: "js",
+        resolveDir: packageRoot,
+      }));
+    },
+  };
+}
+
+/** Package identities of the node_modules inputs a generated bundle actually contains. */
+async function runtimeDependencyInventory(packageRoot, metafile) {
+  const dependencyRoots = [
+    ...new Set(
+      Object.keys(metafile.inputs).flatMap((path) => {
+        const root = path
+          .replaceAll("\\", "/")
+          .match(/^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//)?.[1];
+        return root ? [root] : [];
+      }),
+    ),
+  ];
+  return (
+    await Promise.all(
+      dependencyRoots.map(async (path) => {
+        const manifest = JSON.parse(
+          await readFile(resolve(packageRoot, path, "package.json"), "utf8"),
+        );
+        return `${manifest.name}@${manifest.version}`;
+      }),
+    )
+  ).sort();
+}
 
 /** Build-only compiler. No runtime validation imports or initializes Ajv. */
 export async function compileSchemaValidators(packageRoot) {
@@ -65,69 +115,50 @@ export async function compileSchemaValidators(packageRoot) {
     },
     format: "cjs",
   });
-  const generated = standaloneCode(ajv, ids);
-  const selectedIds = Object.fromEntries(
-    Object.entries(ids).filter(([name]) => sharedRuntimeSchemaNames.includes(name)),
+  const names = Object.keys(ids).sort();
+  if (!validSchemaValidatorNames(names)) throw new Error("schema_validator_name_invalid");
+  const sources = {
+    full: standaloneCode(ajv, ids),
+    coordinateData: standaloneCode(
+      ajv,
+      coordinateDataValidatorIds(ajv, schemaCatalog.eventWriterCoordinate),
+    ),
+  };
+  const byName = Object.fromEntries(
+    names.map((name) => [name, standaloneCode(ajv, { [name]: ids[name] })]),
   );
-  if (Object.keys(selectedIds).length !== sharedRuntimeSchemaNames.length)
-    throw new Error("schema_validator_selection_invalid");
-  const selectedSource = standaloneCode(ajv, selectedIds);
-  const coordinateDataSource = standaloneCode(
-    ajv,
-    coordinateDataValidatorIds(ajv, schemaCatalog.eventWriterCoordinate),
-  );
-  const buildMap = (source) =>
-    build({
+  const plugin = generatedSourcePlugin(packageRoot, runtimeBuild.outputFiles[0].contents, {
+    ...Object.fromEntries(Object.entries(byName).map(([name, code]) => [`name/${name}`, code])),
+    ...Object.fromEntries(Object.entries(sources).map(([name, code]) => [`map/${name}`, code])),
+  });
+  const buildModules = async (entries) => {
+    const output = await build({
       ...base,
       format: "esm",
       minify: true,
       metafile: true,
-      stdin: { contents: source, sourcefile: "validators.cjs", resolveDir: packageRoot },
-      plugins: [
-        {
-          name: "schema-validation-runtime",
-          setup(context) {
-            context.onResolve({ filter: /^lervo-schema-runtime$/ }, () => ({
-              path: "runtime",
-              namespace: "schema-validation-runtime",
-            }));
-            context.onLoad({ filter: /.*/, namespace: "schema-validation-runtime" }, () => ({
-              contents: runtimeBuild.outputFiles[0].contents,
-              loader: "js",
-            }));
-          },
-        },
-      ],
+      outdir: "generated",
+      entryPoints: entries.map(([out, path]) => ({ in: `schema-validator:${path}`, out })),
+      plugins: [plugin],
     });
-  const result = await buildMap(generated);
-  const selected = await buildMap(selectedSource);
-  const coordinateData = await buildMap(coordinateDataSource);
+    const files = new Map(output.outputFiles.map((file) => [file.path, file.contents]));
+    const bytes = entries.map(([out]) => files.get(resolve(packageRoot, "generated", `${out}.js`)));
+    if (files.size !== entries.length || bytes.some((value) => !value))
+      throw new Error("schema_validator_output_invalid");
+    return { metafile: output.metafile, bytes: bytes.map((value) => Buffer.from(value)) };
+  };
+  const maps = await buildModules([
+    ["validators", "map/full"],
+    ["coordinate-data-validators", "map/coordinateData"],
+  ]);
+  const modules = await buildModules(names.map((name) => [name, `name/${name}`]));
   const require = createRequire(resolve(packageRoot, "package.json"));
-  const dependencyRoots = [
-    ...new Set(
-      Object.keys(result.metafile.inputs).flatMap((path) => {
-        const root = path
-          .replaceAll("\\", "/")
-          .match(/^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//)?.[1];
-        return root ? [root] : [];
-      }),
-    ),
-  ];
-  const runtimeDependencies = (
-    await Promise.all(
-      dependencyRoots.map(async (path) => {
-        const manifest = JSON.parse(
-          await readFile(resolve(packageRoot, path, "package.json"), "utf8"),
-        );
-        return `${manifest.name}@${manifest.version}`;
-      }),
-    )
-  ).sort();
+  const runtimeDependencies = await runtimeDependencyInventory(packageRoot, maps.metafile);
   return {
-    bytes: Buffer.from(result.outputFiles[0].contents),
-    selectedBytes: Buffer.from(selected.outputFiles[0].contents),
-    coordinateDataBytes: Buffer.from(coordinateData.outputFiles[0].contents),
-    generatedSources: { full: generated, selected: selectedSource },
+    bytes: maps.bytes[0],
+    coordinateDataBytes: maps.bytes[1],
+    byName: names.map((name, index) => [name, modules.bytes[index]]),
+    generatedSources: { full: sources.full, byName },
     schemaCount: Object.keys(schemaCatalog).length,
     runtimeDependencies,
     toolchain: { ajv: require("ajv/package.json").version, esbuild: esbuildVersion },

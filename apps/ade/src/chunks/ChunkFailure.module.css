@@ -1,0 +1,13 @@
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+
+/* In the main area, the line stands in the conversation's content column. */
+.line[data-place="content"] {
+  width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
+  margin-inline: auto;
+  padding-block: var(--space-24);
+}

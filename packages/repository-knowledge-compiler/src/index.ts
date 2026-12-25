@@ -1,6 +1,7 @@
 export {
   type CreateProcessProviderOptions,
   type NoCapabilityProviderJsonRunner,
+  type ProviderJsonAnswerSource,
   type ProviderJsonRequest,
   type ProviderJsonUsage,
   parseProviderResultText,

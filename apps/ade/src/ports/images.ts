@@ -8,10 +8,16 @@ export interface PreparedImage {
   readonly height: number;
 }
 
-/** Why an image could not be prepared: it is no image the system reads, or it stays too large. */
+/**
+ * Why an image could not be prepared: it is no image the system reads, it stays too large, or the
+ * app could not load its own image drawing, whose load failure is the `cause`.
+ */
 export class ImageFailure extends Error {
-  constructor(readonly code: "image_unreadable" | "image_too_large") {
-    super(code);
+  constructor(
+    readonly code: "image_unreadable" | "image_too_large" | "image_drawing_unavailable",
+    options?: ErrorOptions,
+  ) {
+    super(code, options);
     this.name = "ImageFailure";
   }
 }
@@ -26,6 +32,9 @@ export interface Images {
    * Rejects with an `ImageFailure`.
    */
   prepareMark(file: Blob): Promise<string>;
-  /** A small copy of an image's center square, `side` pixels a side, as a PNG data URL. */
+  /**
+   * A small copy of an image's center square, `side` pixels a side, as a PNG data URL. Rejects
+   * with an `ImageFailure`.
+   */
   thumbnail(file: Blob, side: number): Promise<string>;
 }

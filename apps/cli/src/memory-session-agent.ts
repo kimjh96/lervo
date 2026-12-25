@@ -49,8 +49,17 @@ export function agentMemoryUnattributedExpired(
 export async function readAgentMemoryUnattributed(
   root: string,
 ): Promise<AgentMemoryUnattributed | null> {
+  const reading = await agentMemoryUnattributedReading(root);
+  return reading === "unreadable" ? null : reading;
+}
+
+/** The same record, telling one that is there and does not read from one that is not there. */
+export async function agentMemoryUnattributedReading(
+  root: string,
+): Promise<AgentMemoryUnattributed | "unreadable" | null> {
   const file = await readPrivateJsonFile(resolve(root, AGENT_MEMORY_UNATTRIBUTED), MAXIMUM_BYTES);
-  if (file.status !== "read") return null;
+  if (file.status === "absent") return null;
+  if (file.status !== "read") return "unreadable";
   const value = file.value as Record<string, unknown> | null;
   const captures = count(value?.captures);
   const deliveries = count(value?.deliveries);
@@ -63,7 +72,7 @@ export async function readAgentMemoryUnattributed(
     captures === null ||
     deliveries === null
   )
-    return null;
+    return "unreadable";
   return {
     reason: value.reason,
     firstAt: value.firstAt,

@@ -1,10 +1,7 @@
 // What a room's block says about sub-conversations (ADR-0666): in a sub-conversation, where its
 // reports go and how it closes; in any conversation, when to open one and which are open.
-import {
-  hostedLaunchRecordsPath,
-  latestHostedLaunch,
-  subConversationsOf,
-} from "./hosted-launch-records.js";
+import { hostedLaunchRecordsPath, latestHostedLaunch } from "./hosted-launch-records.js";
+import { subConversationsOf } from "./hosted-launch-conversations.js";
 import { titleOf } from "./room-conversation-title.js";
 import type { RoomContext } from "./room-delivery.js";
 import { worktreesByBranch } from "./workspace-start-effects.js";
@@ -31,9 +28,9 @@ export async function subConversationLines(
     const title =
       record === null ? parent.workspaceId : await titleOf(record.workspaceId, record.branch, live);
     lines.push(
-      `This is a sub-conversation of "${title}" (${parent.workspaceId}), which ${starterName} started for this work. Your result goes to ${starterName} there with \`lervo work done\`, and a question with \`lervo work ask\`; the answer comes back here. Do that when the work is done or blocked, not at every step.` +
+      `This is a sub-conversation of "${title}" (${parent.workspaceId}), which ${starterName} started for this work. Your result goes to ${starterName} there with \`lervo work done <item-id>\`, and a question with \`lervo work ask --question <text>\`; the answer comes back here. Do that when the work is done or blocked, not at every step.` +
         (self.agentId === context.agentId
-          ? " When the work is done and landed, end it with `lervo work done`. Lervo closes this conversation once all its work has ended."
+          ? " When the work is done and landed, end it with `lervo work done <item-id>`. Lervo closes this conversation once all its work has ended."
           : ""),
     );
   }

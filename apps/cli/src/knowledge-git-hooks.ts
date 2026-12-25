@@ -8,10 +8,11 @@
 // run, in a checkout that opted in (ADR-0704), so it needs no file of its own in the hooks directory.
 // The `pre-push` hook also names each head a push may send, which the turn's end checks against Git
 // and keeps with its work record, so the record lands by it however it merged (ADR-0789, ADR-0795).
-import { execFile } from "node:child_process";
 import { chmod, link, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 import { DEFAULT_TRACKING_REF } from "./work-landed.js";
 
@@ -67,9 +68,17 @@ const PUSHED_MARKER = `lervo_pushed() {
 /**
  * The hook's script. It runs `lervo knowledge gate` with a two-second watchdog. Status 3 holds the
  * action; any other failure, a missing `lervo`, or the timeout lets it run and appends a line to the
- * failed-open marker, which the next Lervo call in the checkout records. The hook prints nothing
- * about the watchdog: a gate that finished in time stops and reaps it, and a gate it stopped shows
- * only as that marker line, never as the shell's job report. Whenever the gate lets the
+ * failed-open marker, with its cause and the check's ID, which the next Lervo call in the
+ * checkout records. The watchdog and the gate race for one claim link named by the check ID
+ * (ADR-0855): the watchdog stops waiting only when its link wins, so a gate that has decided is
+ * never stopped, and a gate that lost goes on to record its decision late. Git's stderr shows what
+ * a gate that answered wrote before the hook acted on it, whether it held the action, let it run
+ * with notices, failed, or crashed. The hook acts when the gate ends or, for a gate that named its
+ * decision, at the deadline, so what such a gate writes after that is not shown there; Lervo keeps
+ * it elsewhere (see the delivery specification's "Lervo Git hooks"). What a gate the hook gave up
+ * on wrote is dropped. The hook prints nothing
+ * about the watchdog: a gate that finished in time stops and reaps it, and a gate it gave up on
+ * shows only as that marker line, never as the shell's job report. Whenever the gate lets the
  * action run in a checkout that set `lervo.repositoryHooks` to true, the repository's own
  * `.lervo/hooks/<hook>` runs next with Git's arguments and input, and its status decides. One that
  * is there but cannot run refuses the action with the reason. A `pre-push` keeps Git's input in a
@@ -80,7 +89,7 @@ export function knowledgeGitHookScript(hook: KnowledgeGitHookName): string {
   const action = hook === "pre-commit" ? "commit" : "push";
   const push = hook === "pre-push";
   return `#!/bin/sh
-${KNOWLEDGE_GIT_HOOK_MARKER} v4 (${hook}). Lervo replaces this file on upgrade.
+${KNOWLEDGE_GIT_HOOK_MARKER} v6 (${hook}). Lervo replaces this file on upgrade.
 # It holds an agent session's ${action} until the session acknowledges changed owner rules, and lets
 # every other ${action} run. Without Lervo, or after ${GATE_SECONDS} seconds, it lets the ${action} run.
 # Where ${REPOSITORY_GIT_HOOKS_CONFIG} is true, ${REPOSITORY_GIT_HOOK_DIRECTORY}/${hook} then decides.
@@ -89,7 +98,7 @@ ${push ? PUSH_INPUT : "input="}
 lervo_failed_open() {
   marker=$(git rev-parse --git-path lervo/failed-open 2>/dev/null) || return 0
   mkdir -p "$(dirname "$marker")" 2>/dev/null || return 0
-  printf '%s git_hook %s\\n' "$action" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$marker" 2>/dev/null
+  printf '%s git_hook %s %s%s\\n' "$action" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "\${2:+ $2}" >>"$marker" 2>/dev/null
   return 0
 }
 ${push ? PUSHED_MARKER : ""}repository_hook() {
@@ -111,27 +120,53 @@ ${push ? PUSHED_MARKER : ""}repository_hook() {
   ${push ? '[ "$status" -ne 0 ] || [ -z "$input" ] || lervo_pushed "$1" <"$input"\n  ' : ""}[ -z "$input" ] || rm -f "$input"
   exit "$status"
 }
-command -v lervo >/dev/null 2>&1 || { lervo_failed_open; repository_hook "$@"; }
+command -v lervo >/dev/null 2>&1 || { lervo_failed_open lervo_missing; repository_hook "$@"; }
 # The gate writes to a file, not to Git's output, so nothing it leaves running keeps Git waiting.
-output=$(mktemp "\${TMPDIR:-/tmp}/lervo-gate.XXXXXX") || { lervo_failed_open; repository_hook "$@"; }
-lervo knowledge gate --action "$action" </dev/null >"$output" 2>&1 &
+output=$(mktemp "\${TMPDIR:-/tmp}/lervo-gate.XXXXXXXXXX") || { lervo_failed_open gate_failed; repository_hook "$@"; }
+check=$(basename "$output")
+checks=$(git rev-parse --git-path lervo/checks 2>/dev/null) && mkdir -p "$checks" 2>/dev/null ||
+  { rm -f "$output"; lervo_failed_open gate_failed "$check"; repository_hook "$@"; }
+claim="$checks/$check"
+# The subshell writes the gate's status; stopping it leaves the gate itself running to its end.
+( lervo knowledge gate --action "$action" --claim "$claim" </dev/null >"$output" 2>&1
+  echo $? >"$output.status" ) </dev/null >/dev/null 2>&1 &
 gate=$!
-( sleep ${GATE_SECONDS}; kill "$gate" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
+# At the deadline the hook stops waiting whatever the gate is doing: a gate that decided named its
+# decision in the claim, and one that did not finds the claim taken and records its result late.
+( sleep ${GATE_SECONDS}; ln -s deadline "$claim" 2>/dev/null; kill "$gate" 2>/dev/null ) </dev/null >/dev/null 2>&1 &
 watchdog=$!
 wait "$gate" 2>/dev/null
-status=$?
-# Both waits discard the shell's own job report, such as \`Terminated: 15\`, while \`$?\` keeps the
-# gate's status: a gate the watchdog stopped shows only as the failed-open marker line below.
+# Both waits discard the shell's own job report, such as \`Terminated: 15\`: a gate the watchdog
+# gave up on shows only as the failed-open marker line below.
 kill "$watchdog" 2>/dev/null
 wait "$watchdog" 2>/dev/null
-if [ "$status" -eq ${HELD_STATUS} ]; then
-  cat "$output" >&2
+status=$(cat "$output.status" 2>/dev/null)
+rm -f "$output.status"
+# The claim names the gate's decision, which is the answer even while the gate still records; the
+# hook removes it. A late gate removes the watchdog's link itself.
+case "$(readlink "$claim" 2>/dev/null)" in
+  held) rm -f "$claim"; status=${HELD_STATUS} ;;
+  allowed) rm -f "$claim"; status=0 ;;
+  deadline) status= ;;
+esac
+# No status is the hook's own giving up: what the gate wrote so far is no answer, and it shows only
+# as the marker line. The gate records its result late.
+if [ -z "$status" ]; then
+  lervo_failed_open deadline "$check"
   rm -f "$output"
+  repository_hook "$@"
+fi
+# Git's output shows what a gate that answered wrote by now, whether it held the action, let it run
+# with notices such as the documents a commit makes suspect (ADR-0716), or failed or crashed. A
+# gate still running past the deadline writes the rest to the removed file: its commit's suspects
+# stay in the store's commit_gate set, and a marker it could not replay stays for the next call.
+cat "$output" >&2
+rm -f "$output"
+if [ "$status" = ${HELD_STATUS} ]; then
   [ -z "$input" ] || rm -f "$input"
   exit 1
 fi
-rm -f "$output"
-[ "$status" -eq 0 ] || lervo_failed_open
+[ "$status" = 0 ] || lervo_failed_open gate_failed "$check"
 repository_hook "$@"
 `;
 }

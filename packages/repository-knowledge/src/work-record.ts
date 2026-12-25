@@ -1,5 +1,28 @@
-import { PLAN_ITEM_ID } from "./plan-ledger.js";
-import { liftsOwnProblem } from "./work-record-closed-review.js";
+import {
+  foldPlanItem,
+  PLAN_ITEM_ID,
+  PLAN_LEDGER_MODULE,
+  type PlanItem,
+  type PlanLedgerEvent,
+} from "./plan-ledger.js";
+import { liftsOwnProblem, WORK_RECORD_CLOSED_REVIEW_MODULE } from "./work-record-closed-review.js";
+import {
+  CHANGED_AT_SHAPE,
+  CHANGED_ORDER_SHAPE,
+  plainShape,
+  PLAN_ITEM_SHAPE,
+  RECORD_SHAPE,
+  WAIT_SHAPE,
+  WORK_LEDGER_KEPT_MODULE,
+} from "./work-ledger-kept.js";
+import {
+  derivedMap,
+  derivedSet,
+  LayeredMap,
+  LayeredSet,
+  WORK_LEDGER_LAYERS_MODULE,
+  type IndexedMap,
+} from "./work-ledger-layers.js";
 
 /**
  * ADR-0700: one record for one piece of work. A change to a record calls an agent; text never does.
@@ -86,6 +109,12 @@ export interface WorkRecord {
   /** The latest revision that calls whoever has the move. */
   readonly callRevision: number;
   readonly createdAt: string;
+  /**
+   * ADR-0882: the owner's message this work comes from, by the item ID its message took. The
+   * owner's record names its latest message; work given out in a turn for a record that names one,
+   * or as a step of one, names it too. Absent where none does, as on every record made before.
+   */
+  readonly origin?: string;
 }
 
 export type WorkCause =
@@ -97,6 +126,11 @@ export type WorkCause =
   | "returned"
   | "again"
   | "up"
+  /**
+   * Rule 2 sent the record up at an end of its worker, already called to it again, whose commits
+   * nobody could read; earlier ends may have been read.
+   */
+  | "unread"
   | "ready"
   | "problem"
   | "stopped"
@@ -153,8 +187,11 @@ export interface WorkHold {
  */
 export type WorkWaitEnd = "watch" | "timeout" | "turn" | "met" | "lost";
 
-/** What a handed wait waits for: a program Lervo runs apart from the session, or a time. */
-export type HandedWaitKind = "run" | "time";
+/**
+ * What a handed wait waits for: a program Lervo runs apart from the session, a time, or a commit
+ * the default branch holds (ADR-0737).
+ */
+export type HandedWaitKind = "run" | "time" | "landed";
 
 /** How a handed program ended: its exit code, or the signal that ended it. */
 export interface HandedWaitExit {
@@ -183,10 +220,14 @@ export interface WorkWait {
   readonly ended: WorkWaitEnd | "left" | "called" | null;
   /** The revision its end's own change left, so that call can say why it came; else null. */
   readonly endedAt: number | null;
+  /** Whether its worker, after that end, made the record wait for another (`waits_for`). */
+  readonly answered: boolean;
   /** How many of the core's own waits the record has had; a handed wait does not count. */
   readonly count: number;
   /** What a wait the agent handed Lervo waits for; null for the core's own wait (ADR-0730). */
   readonly on: HandedWaitKind | null;
+  /** The commit a `landed` wait waits for the default branch to hold; null for any other wait. */
+  readonly commit: string | null;
   /** How a handed program ended, once its end says so; else null. */
   readonly exit: HandedWaitExit | null;
 }
@@ -207,6 +248,8 @@ export type WorkLedgerEvent =
         readonly revision: number | null;
         /** Absent for the core's own wait; what a handed wait waits for (ADR-0730). */
         readonly on?: HandedWaitKind;
+        /** With the start of a `landed` wait only: the commit it waits for. */
+        readonly commit?: string;
         /** With a `met` or `timeout` end of a `run` wait only. */
         readonly exitCode?: number | null;
         readonly signal?: string | null;
@@ -222,6 +265,11 @@ export type WorkLedgerEvent =
         readonly fromAgentId?: string;
         /** With `fromAgentId`: `sha256:` and the digest of the turn's text, white space folded. */
         readonly textDigest?: string;
+        /**
+         * When a running turn of the called agent was told the call at a tool call, instead of a
+         * turn of its own (ADR-0700). Such a call names no session: the turn was for another record.
+         */
+        readonly toldAt?: string;
       };
     }
   | {
@@ -298,10 +346,20 @@ export type WorkLedgerEvent =
       };
     };
 
+/**
+ * Every map is read by key from the rows of a kept fold, under the changes folded since (ADR-0826):
+ * iterating one reads all its rows, so a list reads a kept index instead (work-record-links.ts).
+ */
 export interface WorkLedger {
-  readonly records: ReadonlyMap<string, WorkRecord>;
+  readonly records: IndexedMap<WorkRecord>;
   /** The latest revision of each record that reached its session. */
   readonly called: ReadonlyMap<string, number>;
+  /**
+   * By record: the place, in the store's order, of the change its last call gave. What ended after
+   * it, no call has told. A call given after the record changed again leaves the place before it,
+   * so something may be told twice, never missed.
+   */
+  readonly calledPlace: ReadonlyMap<string, WorkCalledPlace>;
   /**
    * The last call each session took, by the digest of its provider session: what its turn is for.
    * The session that took one last is the last.
@@ -310,11 +368,19 @@ export interface WorkLedger {
   readonly undelivered: ReadonlyMap<string, WorkUndelivered>;
   /** Who made each record's last change. */
   readonly causedBy: ReadonlyMap<string, WorkParty>;
+  /** By record: the revision of its last change that its worker did not make. */
+  readonly notByWorker: ReadonlyMap<string, number>;
   /**
    * The records whose last change an agent made for the owner (ADR-0765, `changedForOwner`). Item
    * IDs only; read from the record before and after each change, so no event carries it.
    */
   readonly forOwner: ReadonlySet<string>;
+  /**
+   * Who made each record, and so whose words its title and done-when are (ADR-0877): an agent, the
+   * owner, or Lervo in an agent's name. Kept from the change that made it, since a hand-over or a
+   * party that is gone moves the requester. Agent and workspace IDs only.
+   */
+  readonly writtenBy: ReadonlyMap<string, WorkParty>;
   /**
    * By the digest of a delivered turn's text: the agent whose words it carried, as the core named
    * it when it made the turn (pli_79b5ffe8). Never read from the text itself.
@@ -322,8 +388,15 @@ export interface WorkLedger {
   readonly deliveredFrom: ReadonlyMap<string, string>;
   /** What each record's last change was, such as `answered` or `problem` (ADR-0726). */
   readonly causes: ReadonlyMap<string, WorkCause>;
-  /** When each record last changed. */
-  readonly changedAt: ReadonlyMap<string, string>;
+  /**
+   * By record: the revision of its last change other than Lervo moving it from a party that is
+   * gone. What was said with that change is still the last thing said on the record.
+   */
+  readonly actedRevision: ReadonlyMap<string, number>;
+  /** By record: the revision of its last ask, whose words an open question is read by. */
+  readonly askedRevision: ReadonlyMap<string, number>;
+  /** When each record last changed; `changedSince` reads the records changed after a time. */
+  readonly changedAt: IndexedMap<string>;
   /** How many results each record was given: changes from no result to one, in order. */
   readonly resultsGiven: ReadonlyMap<string, number>;
   /**
@@ -346,7 +419,7 @@ export interface WorkLedger {
    */
   readonly reached: ReadonlyMap<string, readonly WorkReach[]>;
   /** By record: its last wait, held or ended (work-record-waits.ts). */
-  readonly waits: ReadonlyMap<string, WorkWait>;
+  readonly waits: IndexedMap<WorkWait>;
   /**
    * The questions for the owner that are records of their own: those first written `asked`. The
    * answer ends them (work-record-questions.ts). Item IDs only.
@@ -363,8 +436,23 @@ export interface WorkLedger {
   readonly pushed: ReadonlyMap<string, WorkPushed>;
   /** How many changes the fold has applied, in the store's order. */
   readonly changes: number;
-  /** By record: the place of its last change in that order, so readers never compare clocks. */
-  readonly changedOrder: ReadonlyMap<string, number>;
+  /**
+   * By record: the place of its last change in that order, so readers never compare clocks;
+   * `changedAfter` reads the records changed after a place.
+   */
+  readonly changedOrder: IndexedMap<number>;
+  /**
+   * The plan items as the `plan.item.*` events left them, parents unchecked (ADR-0563). They are
+   * folded and kept with the records, so a process that has read nothing folds only the plan
+   * events written since the kept head; `planLedgerOf` reads them as the plan ledger.
+   */
+  readonly planItems: IndexedMap<PlanItem>;
+}
+
+/** The place of the change a record's last call gave, and the place before that call. */
+export interface WorkCalledPlace {
+  readonly place: number;
+  readonly before: number;
 }
 
 /** The waits of ADR-0737, in the order the first that holds is taken (work-record-wait-of.ts). */
@@ -421,29 +509,48 @@ export interface WorkReach {
 /** A turn calls few agents; the oldest of more are dropped, which can only leave a name unbacked. */
 export const MAXIMUM_REACHED = 32;
 
+/**
+ * The module files whose code decides what a work ledger fold holds: this one and the rules it
+ * applies. A fold kept beside a store is reused only by the code that made it, so a change to any of
+ * them, or an install of another bundle, which holds them all, folds the store again.
+ */
+export const WORK_LEDGER_FOLD_MODULES: readonly string[] = [
+  import.meta.url,
+  WORK_RECORD_CLOSED_REVIEW_MODULE,
+  PLAN_LEDGER_MODULE,
+  WORK_LEDGER_KEPT_MODULE,
+  WORK_LEDGER_LAYERS_MODULE,
+];
+
 export const EMPTY_WORK_LEDGER: WorkLedger = Object.freeze({
-  records: new Map(),
-  called: new Map(),
-  sessions: new Map(),
-  undelivered: new Map(),
-  causedBy: new Map(),
-  forOwner: new Set<string>(),
-  deliveredFrom: new Map(),
-  causes: new Map(),
-  changedAt: new Map(),
-  resultsGiven: new Map(),
-  resultOfVerdict: new Map(),
-  holds: new Map(),
-  messages: new Map(),
-  unbacked: new Map(),
-  reached: new Map(),
-  waits: new Map(),
-  questions: new Set<string>(),
-  nextNamed: new Map(),
-  shown: new Map(),
-  pushed: new Map(),
+  records: LayeredMap.empty(RECORD_SHAPE),
+  called: LayeredMap.empty(plainShape<number>()),
+  calledPlace: LayeredMap.empty(plainShape<WorkCalledPlace>()),
+  sessions: LayeredMap.empty(plainShape<{ itemId: string; revision: number }>()),
+  undelivered: LayeredMap.empty(plainShape<WorkUndelivered>()),
+  causedBy: LayeredMap.empty(plainShape<WorkParty>()),
+  notByWorker: LayeredMap.empty(plainShape<number>()),
+  forOwner: LayeredSet.empty(),
+  writtenBy: LayeredMap.empty(plainShape<WorkParty>()),
+  deliveredFrom: LayeredMap.empty(plainShape<string>()),
+  causes: LayeredMap.empty(plainShape<WorkCause>()),
+  actedRevision: LayeredMap.empty(plainShape<number>()),
+  askedRevision: LayeredMap.empty(plainShape<number>()),
+  changedAt: LayeredMap.empty(CHANGED_AT_SHAPE),
+  resultsGiven: LayeredMap.empty(plainShape<number>()),
+  resultOfVerdict: LayeredMap.empty(plainShape<readonly number[]>()),
+  holds: LayeredMap.empty(plainShape<WorkHold>()),
+  messages: LayeredMap.empty(plainShape<{ itemId: string; revision: number }>()),
+  unbacked: LayeredMap.empty(plainShape<readonly string[]>()),
+  reached: LayeredMap.empty(plainShape<readonly WorkReach[]>()),
+  waits: LayeredMap.empty(WAIT_SHAPE),
+  questions: LayeredSet.empty(),
+  nextNamed: LayeredMap.empty(plainShape<WorkNextNamed>()),
+  shown: LayeredMap.empty(plainShape<WorkShown>()),
+  pushed: LayeredMap.empty(plainShape<WorkPushed>()),
   changes: 0,
-  changedOrder: new Map(),
+  changedOrder: LayeredMap.empty(CHANGED_ORDER_SHAPE),
+  planItems: LayeredMap.empty(PLAN_ITEM_SHAPE),
 });
 
 export function partyKey(party: WorkParty): string {
@@ -458,11 +565,14 @@ export function sameAgent(left: WorkParty, right: WorkParty): boolean {
   return left.kind === "agent" && right.kind === "agent" && left.agentId === right.agentId;
 }
 
-/** A wait began, or ended for its reason; an end that is not of the wait it names changes nothing. */
+/**
+ * A wait began, or ended for its reason; an end that is not of the wait it names changes nothing.
+ * True when it ended the wait.
+ */
 function foldWait(
-  waits: Map<string, WorkWait>,
+  waits: LayeredMap<WorkWait>,
   payload: Extract<WorkLedgerEvent, { type: "plan.work.waiting" }>["payload"],
-): void {
+): boolean {
   const { itemId, agentId, workspaceId, since, until, ended } = payload;
   const before = waits.get(itemId);
   const revision = payload.revision ?? 0;
@@ -478,21 +588,25 @@ function foldWait(
       revision,
       ended,
       endedAt: null,
+      answered: false,
       count,
       on,
+      commit: payload.commit ?? null,
       exit: null,
     });
-  } else if (before?.since === since && before.on === on && !isWaitEnd(before.ended)) {
-    // A written end replaces one the fold inferred from its own change, as a climb that ran out.
-    const { exitCode, signal } = payload;
-    const exit = exitCode === undefined || signal === undefined ? null : { exitCode, signal };
-    waits.set(itemId, { ...before, ended, endedAt: payload.revision, exit });
+    return false;
   }
+  if (before?.since !== since || before.on !== on || isWaitEnd(before.ended)) return false;
+  // A written end replaces one the fold inferred from its own change, as a climb that ran out.
+  const { exitCode, signal } = payload;
+  const exit = exitCode === undefined || signal === undefined ? null : { exitCode, signal };
+  waits.set(itemId, { ...before, ended, endedAt: payload.revision, exit });
+  return true;
 }
 
 /** The steps a session named last, kept by its digest; a session not known keeps none. */
 function noteNextNamed(
-  nextNamed: Map<string, WorkNextNamed>,
+  nextNamed: LayeredMap<WorkNextNamed>,
   payload: Extract<WorkLedgerEvent, { type: "plan.work.next" }>["payload"],
 ): void {
   if (payload.providerSessionDigest !== null && payload.occurredAt !== undefined)
@@ -500,36 +614,51 @@ function noteNextNamed(
 }
 
 /**
- * Applies events in order. A change that is not exactly the next revision of its record was made
- * from an old copy and never applies, and nothing changes a record that has ended.
+ * Applies events in order; `foldRecordChange` decides which record changes apply. A plan event
+ * changes only the plan items and counts as no change of a record.
  */
 export function foldWorkLedger(
-  events: Iterable<WorkLedgerEvent>,
+  events: Iterable<WorkLedgerEvent | PlanLedgerEvent>,
   base: WorkLedger = EMPTY_WORK_LEDGER,
 ): WorkLedger {
-  const records = new Map(base.records);
-  const called = new Map(base.called);
-  const sessions = new Map(base.sessions);
-  const undelivered = new Map(base.undelivered);
-  const causedBy = new Map(base.causedBy);
-  const forOwner = new Set(base.forOwner);
-  const deliveredFrom = new Map(base.deliveredFrom);
-  const causes = new Map(base.causes);
-  const changedAt = new Map(base.changedAt);
-  const resultsGiven = new Map(base.resultsGiven);
-  const resultOfVerdict = new Map(base.resultOfVerdict);
-  const holds = new Map(base.holds);
-  const messages = new Map(base.messages);
-  const unbacked = new Map(base.unbacked);
-  const reached = new Map(base.reached);
-  const waits = new Map(base.waits);
-  const questions = new Set(base.questions);
-  const nextNamed = new Map(base.nextNamed);
-  const shown = new Map(base.shown);
-  const pushed = new Map(base.pushed);
-  const changedOrder = new Map(base.changedOrder);
+  // Each copy holds the changes since the kept head, not the rows (ADR-0826).
+  const records = derivedMap(base.records, RECORD_SHAPE);
+  const called = derivedMap(base.called, plainShape());
+  const calledPlace = derivedMap(base.calledPlace, plainShape());
+  const sessions = derivedMap(base.sessions, plainShape());
+  const undelivered = derivedMap(base.undelivered, plainShape());
+  const causedBy = derivedMap(base.causedBy, plainShape());
+  const notByWorker = derivedMap(base.notByWorker, plainShape());
+  const forOwner = derivedSet(base.forOwner);
+  const writtenBy = derivedMap(base.writtenBy, plainShape());
+  const deliveredFrom = derivedMap(base.deliveredFrom, plainShape());
+  const causes = derivedMap(base.causes, plainShape());
+  const actedRevision = derivedMap(base.actedRevision, plainShape());
+  const askedRevision = derivedMap(base.askedRevision, plainShape());
+  const changedAt = derivedMap(base.changedAt, CHANGED_AT_SHAPE);
+  const resultsGiven = derivedMap(base.resultsGiven, plainShape());
+  const resultOfVerdict = derivedMap(base.resultOfVerdict, plainShape());
+  const holds = derivedMap(base.holds, plainShape());
+  const messages = derivedMap(base.messages, plainShape());
+  const unbacked = derivedMap(base.unbacked, plainShape());
+  const reached = derivedMap(base.reached, plainShape());
+  const waits = derivedMap(base.waits, WAIT_SHAPE);
+  const questions = derivedSet(base.questions);
+  const nextNamed = derivedMap(base.nextNamed, plainShape());
+  const shown = derivedMap(base.shown, plainShape());
+  const pushed = derivedMap(base.pushed, plainShape());
+  const changedOrder = derivedMap(base.changedOrder, CHANGED_ORDER_SHAPE);
+  const planItems = derivedMap(base.planItems, PLAN_ITEM_SHAPE);
   let changes = base.changes;
   for (const event of events) {
+    if (
+      event.type === "plan.item.captured" ||
+      event.type === "plan.item.updated" ||
+      event.type === "plan.item.closed"
+    ) {
+      foldPlanItem(planItems, event);
+      continue;
+    }
     // What a turn's names went with; a surface reads it, and no record changes.
     if (event.type === "plan.work.backed") continue;
     if (event.type === "plan.work.next") {
@@ -555,7 +684,10 @@ export function foldWorkLedger(
       continue;
     }
     if (event.type === "plan.work.waiting") {
-      foldWait(waits, event.payload);
+      const { itemId, revision } = event.payload;
+      // The change a wait's end made is not its worker's turn, though the change names the worker.
+      const endChanged = revision !== null && records.get(itemId)?.revision === revision;
+      if (foldWait(waits, event.payload) && endChanged) notByWorker.set(itemId, revision);
       continue;
     }
     if (event.type === "plan.work.held") {
@@ -563,68 +695,33 @@ export function foldWorkLedger(
       continue;
     }
     if (event.type === "plan.work.called") {
+      foldCalledPlace({ records, changedOrder, called, calledPlace }, event.payload);
       foldCalled({ called, sessions, undelivered, waits, deliveredFrom }, event.payload);
       continue;
     }
     if (event.type === "plan.work.undelivered") {
-      foldUndelivered({ called, undelivered }, event.payload);
+      foldUndelivered({ called, calledPlace, undelivered }, event.payload);
       continue;
     }
-    const { record } = event.payload;
-    const current = records.get(record.itemId);
-    if (!PLAN_ITEM_ID.test(record.itemId) || record.revision !== (current?.revision ?? 0) + 1)
-      continue;
-    // A closed record stays as it ended, but for a reviewer's approval after its own problem.
-    if (
-      current !== undefined &&
-      current.state !== "open" &&
-      !liftsOwnProblem(current, record, event.payload.by)
-    )
-      continue;
-    records.set(record.itemId, record);
-    if (current === undefined && event.payload.cause === "asked") questions.add(record.itemId);
-    changes += 1;
-    changedOrder.set(record.itemId, changes);
-    const wait = waits.get(record.itemId);
-    if (wait?.ended === null && !withWorker(record, wait.agent))
-      waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
-    causedBy.set(record.itemId, event.payload.by);
-    if (changedForOwner(current, record, event.payload.by)) forOwner.add(record.itemId);
-    else forOwner.delete(record.itemId);
-    causes.set(record.itemId, event.payload.cause);
-    const at = event.payload.occurredAt ?? record.createdAt;
-    changedAt.set(record.itemId, at);
-    const agentId = calledAgent(record, event.payload.by);
-    if (agentId !== null) {
-      const key = partyKey(event.payload.by);
-      const others = (reached.get(key) ?? []).filter(
-        (reach) => reach.agentId !== agentId || reach.itemId !== record.itemId,
-      );
-      reached.set(key, [...others, { agentId, itemId: record.itemId, at }].slice(-MAXIMUM_REACHED));
-    }
-    if (record.result !== null && (current?.result ?? null) === null)
-      resultsGiven.set(record.itemId, (resultsGiven.get(record.itemId) ?? 0) + 1);
-    if (record.reviews !== null && record.verdicts.length > (current?.verdicts.length ?? 0)) {
-      const seen = resultOfVerdict.get(record.itemId) ?? [];
-      const given = resultsGiven.get(record.reviews) ?? 0;
-      // The result present when it was said, or else the next one.
-      const about = records.get(record.reviews)?.result ? given : given + 1;
-      const added = record.verdicts.slice(seen.length).map(() => about);
-      resultOfVerdict.set(record.itemId, [...seen, ...added]);
-    }
-    const { message } = event.payload;
-    if (message === undefined) continue;
-    messages.set(message.id, { itemId: record.itemId, revision: record.revision });
+    const fold = { records, questions, changedOrder, waits, causedBy, notByWorker, forOwner };
+    const said = { writtenBy, causes, actedRevision, askedRevision, changedAt, reached, messages };
+    const writes = { ...fold, ...said, resultsGiven, resultOfVerdict };
+    if (foldRecordChange(writes, event.payload, changes + 1)) changes += 1;
   }
   return {
     records,
     called,
+    calledPlace,
     sessions,
     undelivered,
     causedBy,
+    notByWorker,
     forOwner,
+    writtenBy,
     deliveredFrom,
     causes,
+    actedRevision,
+    askedRevision,
     changedAt,
     resultsGiven,
     resultOfVerdict,
@@ -639,12 +736,100 @@ export function foldWorkLedger(
     pushed,
     changes,
     changedOrder,
+    planItems,
   };
+}
+
+/** The maps one record change writes, as `foldWorkLedger` derives them. */
+type RecordChangeFold = {
+  [
+    Key in
+      | "records"
+      | "changedOrder"
+      | "waits"
+      | "causedBy"
+      | "writtenBy"
+      | "notByWorker"
+      | "causes"
+      | "actedRevision"
+      | "askedRevision"
+      | "changedAt"
+      | "reached"
+      | "resultsGiven"
+      | "resultOfVerdict"
+      | "messages"
+  ]: Mutable<WorkLedger[Key]>;
+} & { readonly [Key in "questions" | "forOwner"]: LayeredSet };
+
+/**
+ * Applies one record change, at place `order` in the store's order, and says whether it applied. A
+ * change that is not exactly the next revision of its record was made from an old copy and never
+ * applies, and nothing changes a record that has ended.
+ */
+function foldRecordChange(ledger: RecordChangeFold, change: WorkChange, order: number): boolean {
+  const { record } = change;
+  const { records, questions, changedOrder, waits, causedBy, notByWorker, forOwner } = ledger;
+  const { causes, changedAt, reached, resultsGiven, resultOfVerdict, messages } = ledger;
+  const current = records.get(record.itemId);
+  if (!PLAN_ITEM_ID.test(record.itemId) || record.revision !== (current?.revision ?? 0) + 1)
+    return false;
+  // A closed record stays as it ended, but for a reviewer's approval after its own problem.
+  if (
+    current !== undefined &&
+    current.state !== "open" &&
+    !liftsOwnProblem(current, record, change.by)
+  )
+    return false;
+  records.set(record.itemId, record);
+  if (current === undefined && change.cause === "asked") questions.add(record.itemId);
+  if (current === undefined) ledger.writtenBy.set(record.itemId, change.by);
+  changedOrder.set(record.itemId, order);
+  const wait = waits.get(record.itemId);
+  if (wait?.ended === null && !withWorker(record, wait.agent))
+    waits.set(record.itemId, { ...wait, ended: "left", endedAt: null });
+  else if (
+    wait !== undefined &&
+    wait.endedAt !== null &&
+    change.cause === "waits_for" &&
+    sameParty(change.by, wait.agent)
+  )
+    waits.set(record.itemId, { ...wait, answered: true });
+  causedBy.set(record.itemId, change.by);
+  if (!sameParty(change.by, record.worker)) notByWorker.set(record.itemId, record.revision);
+  if (changedForOwner(current, record, change.by)) forOwner.add(record.itemId);
+  else forOwner.delete(record.itemId);
+  causes.set(record.itemId, change.cause);
+  if (change.cause !== "gone") ledger.actedRevision.set(record.itemId, record.revision);
+  if (change.cause === "asked") ledger.askedRevision.set(record.itemId, record.revision);
+  const at = change.occurredAt ?? record.createdAt;
+  changedAt.set(record.itemId, at);
+  const agentId = calledAgent(record, change.by);
+  if (agentId !== null) {
+    const key = partyKey(change.by);
+    const others = (reached.get(key) ?? []).filter(
+      (reach) => reach.agentId !== agentId || reach.itemId !== record.itemId,
+    );
+    reached.set(key, [...others, { agentId, itemId: record.itemId, at }].slice(-MAXIMUM_REACHED));
+  }
+  if (record.result !== null && (current?.result ?? null) === null)
+    resultsGiven.set(record.itemId, (resultsGiven.get(record.itemId) ?? 0) + 1);
+  if (record.reviews !== null && record.verdicts.length > (current?.verdicts.length ?? 0)) {
+    const seen = resultOfVerdict.get(record.itemId) ?? [];
+    const given = resultsGiven.get(record.reviews) ?? 0;
+    // The result present when it was said, or else the next one.
+    const about = records.get(record.reviews)?.result ? given : given + 1;
+    const added = record.verdicts.slice(seen.length).map(() => about);
+    resultOfVerdict.set(record.itemId, [...seen, ...added]);
+  }
+  const { message } = change;
+  if (message !== undefined)
+    messages.set(message.id, { itemId: record.itemId, revision: record.revision });
+  return true;
 }
 
 /** An agent's hold is set, or lifted by a null reason. */
 function foldHeld(
-  holds: Map<string, WorkHold>,
+  holds: LayeredMap<WorkHold>,
   payload: Extract<WorkLedgerEvent, { type: "plan.work.held" }>["payload"],
 ): void {
   const { agentId, workspaceId, reason, until, unordered, provider } = payload;
@@ -660,10 +845,10 @@ function foldHeld(
 
 /** A call that was written and never got: given again, unless a later call was given since. */
 function foldUndelivered(
-  ledger: { [Key in "called" | "undelivered"]: Mutable<WorkLedger[Key]> },
+  ledger: { [Key in "called" | "calledPlace" | "undelivered"]: Mutable<WorkLedger[Key]> },
   payload: Extract<WorkLedgerEvent, { type: "plan.work.undelivered" }>["payload"],
 ): void {
-  const { called, undelivered } = ledger;
+  const { called, calledPlace, undelivered } = ledger;
   const { itemId, revision, code } = payload;
   const before = undelivered.get(itemId);
   // What is said late of an earlier call says nothing of a later one.
@@ -671,7 +856,10 @@ function foldUndelivered(
   const again = before?.revision === revision;
   undelivered.set(itemId, { revision, code, final: again || FINAL_CODES.has(code) });
   // Recorded as given when it was written, and then never got.
-  if (called.get(itemId) === revision) called.set(itemId, revision - 1);
+  if (called.get(itemId) !== revision) return;
+  called.set(itemId, revision - 1);
+  const given = calledPlace.get(itemId);
+  if (given !== undefined) calledPlace.set(itemId, { place: given.before, before: given.before });
 }
 
 /** The commits, each once at its last place, newest last, at most {@link MAXIMUM_CLEARED_HEADS}. */
@@ -686,7 +874,7 @@ function rememberedCommits(commits: readonly string[]): string[] {
  * it cleared, each once.
  */
 function foldPushed(
-  pushed: Map<string, WorkPushed>,
+  pushed: LayeredMap<WorkPushed>,
   payload: Extract<WorkLedgerEvent, { type: "plan.work.pushed" }>["payload"],
 ): void {
   const { itemId, commit, ref, landedRevision } = payload;
@@ -743,7 +931,24 @@ export function withWorker(record: WorkRecord, agent: WorkAgent): boolean {
   );
 }
 
-type Mutable<T> = T extends ReadonlyMap<infer K, infer V> ? Map<K, V> : never;
+type Mutable<T> = T extends ReadonlyMap<string, infer V> ? LayeredMap<V> : never;
+
+/**
+ * Where the change a call gave stands in the store's order; read before `called` takes the call.
+ * Only the place of the last change is known, so a call for an earlier one keeps the place it had.
+ */
+function foldCalledPlace(
+  ledger: Pick<WorkLedger, "records" | "changedOrder" | "called"> & {
+    readonly calledPlace: Mutable<WorkLedger["calledPlace"]>;
+  },
+  { itemId, revision }: Extract<WorkLedgerEvent, { type: "plan.work.called" }>["payload"],
+): void {
+  const { records, changedOrder, called, calledPlace } = ledger;
+  if (revision <= (called.get(itemId) ?? 0)) return;
+  const before = calledPlace.get(itemId)?.place ?? 0;
+  const last = records.get(itemId)?.revision === revision ? changedOrder.get(itemId) : undefined;
+  calledPlace.set(itemId, { place: last ?? before, before });
+}
 
 /**
  * A call reached its session: the revision it gave, the session that took it, the wait and the

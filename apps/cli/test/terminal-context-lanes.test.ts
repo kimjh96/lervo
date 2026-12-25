@@ -98,12 +98,22 @@ it("runs no lane until a hook overflows, then starts one lane at a time", () => 
   expect(started[0]!.sent).toHaveLength(2);
   // Stats messages reach the server; anything malformed does not.
   started[1]!.emit("message", { type: "served", kind: "stop", launcher: "host" });
-  started[1]!.emit("message", { type: "answered", kind: "stop", milliseconds: 40 });
+  started[1]!.emit("message", { type: "timed", kind: "stop", milliseconds: 40 });
+  started[1]!.emit("message", { type: "timed", kind: "tool", milliseconds: null });
+  started[1]!.emit("message", {
+    type: "timed",
+    kind: "tool",
+    milliseconds: 60,
+    clientMilliseconds: 45,
+  });
+  started[1]!.emit("message", { type: "timed", kind: "tool" });
   started[1]!.emit("message", { type: "served", kind: "other" });
   started[1]!.emit("message", "idle");
-  expect(messages.slice(-2)).toEqual([
+  expect(messages.slice(-4)).toEqual([
     [3, { type: "served", kind: "stop", launcher: "host" }],
-    [3, { type: "answered", kind: "stop", milliseconds: 40 }],
+    [3, { type: "timed", kind: "stop", milliseconds: 40 }],
+    [3, { type: "timed", kind: "tool", milliseconds: null }],
+    [3, { type: "timed", kind: "tool", milliseconds: 60, clientMilliseconds: 45 }],
   ]);
 });
 
@@ -226,6 +236,42 @@ it("releases a passed connection whether or not anything watches the release", (
   started[0]!.emit("message", { type: "received", id: 1 });
   expect(passed.destroyed).toBe(true);
   expect(started[0]!.sent.at(-1)).toEqual({ type: "released", id: 1, rest: "" });
+});
+
+it("owes one time for each hook a lane holds, and counts it lost when the lane exits first", async () => {
+  const { start, started } = fakeLanes();
+  const lost: number[] = [];
+  const lanes = startTerminalContextLanes({
+    start,
+    count: 1,
+    onTimeLost: (lane) => lost.push(lane),
+  });
+  expect(hand(lanes)).toBe(false);
+  ready(started[0]!);
+  // Passed but not held yet: the client falls back if the lane dies, so no time is owed.
+  expect(hand(lanes)).toBe(true);
+  expect(lanes.owedTimes()).toBe(0);
+  started[0]!.emit("message", { type: "received", id: 1 });
+  expect(lanes.owedTimes()).toBe(1);
+  // The hook's time arrived: nothing is owed and nothing is lost.
+  started[0]!.emit("message", { type: "timed", kind: "prompt", milliseconds: 40 });
+  expect(lanes.owedTimes()).toBe(0);
+  started[0]!.emit("message", { type: "idle" });
+  expect(hand(lanes)).toBe(true);
+  started[0]!.emit("message", { type: "received", id: 2 });
+  expect(lanes.owedTimes()).toBe(1);
+  // The lane exits holding the hook, before its time reached this process.
+  started[0]!.exit(OVERRUN);
+  expect(lost).toEqual([2]);
+  expect(lanes.owedTimes()).toBe(0);
+  // Its replacement owes nothing, and a finish that ends a lane holding a hook counts it too.
+  ready(started[1]!);
+  expect(hand(lanes)).toBe(true);
+  started[1]!.emit("message", { type: "received", id: 3 });
+  const finished = lanes.finish();
+  started[1]!.exit(0);
+  await finished;
+  expect(lost).toEqual([2, 2]);
 });
 
 it("gives up a connection whose client left before the lane held it, and tells the lane", async () => {
@@ -491,4 +537,76 @@ it("finishes by letting every lane finish its hook, and restarts none meanwhile"
   expect(started).toHaveLength(2);
   // Only the lane that exited on its own counts as an exit, not the one told to finish.
   expect(exits).toEqual([[3, "exited"]]);
+});
+
+it("says what each lane holds at a busy decline, and unknown when a busy lane does not answer (ADR-0816)", async () => {
+  vi.useFakeTimers();
+  let clock = 1000;
+  const { start, started } = fakeLanes();
+  const messages: unknown[] = [];
+  const lanes = startTerminalContextLanes({
+    start,
+    idleMilliseconds: 5000,
+    now: () => clock,
+    onMessage: (lane, message) => messages.push([lane, message]),
+  });
+  const stopped = { lane: 3, state: "stopped" };
+  const holding = (phase: string | null, work: string[] | null) => ({
+    lane: 2,
+    state: "holding",
+    holding: { kind: "prompt", heldMilliseconds: 40, phase, work },
+  });
+  expect(await lanes.slots()).toEqual([{ lane: 2, state: "stopped" }, stopped]);
+  expect(hand(lanes)).toBe(false);
+  expect(await lanes.slots()).toEqual([{ lane: 2, state: "loading" }, stopped]);
+  ready(started[0]!);
+  expect(hand(lanes)).toBe(true);
+  clock += 40;
+  // Passed, but the lane does not hold the connection yet: nothing runs for it there.
+  expect(await lanes.slots()).toEqual([holding("handoff", []), stopped]);
+  started[0]!.emit("message", { type: "received", id: 1 });
+  // Held: the lane is asked, and its answer names the phase and the work.
+  const answered = lanes.slots();
+  expect(started[0]!.sent.at(-1)).toEqual({ type: "holding", query: 1 });
+  // A malformed answer, or one to another question, answers nothing.
+  started[0]!.emit("message", { type: "holding", query: 1, report: { phase: "lunch", work: [] } });
+  started[0]!.emit("message", {
+    type: "holding",
+    query: 1,
+    report: { phase: "hook", work: ["/"] },
+  });
+  started[0]!.emit("message", { type: "holding", query: 9, report: { phase: "hook", work: [] } });
+  started[0]!.emit("message", {
+    type: "holding",
+    query: 1,
+    report: { phase: "records", work: ["claim_record", "prompt_memory"] },
+  });
+  expect(await answered).toEqual([holding("records", ["claim_record", "prompt_memory"]), stopped]);
+  // A lane that holds nothing any more, its idle on the way, is free.
+  const between = lanes.slots();
+  started[0]!.emit("message", { type: "holding", query: 2, report: null });
+  expect(await between).toEqual([{ lane: 2, state: "free" }, stopped]);
+  // No answer within a second: it holds a hook, and what it does there is unknown.
+  let silent: unknown = null;
+  void lanes.slots().then((slots) => (silent = slots));
+  await vi.advanceTimersByTimeAsync(999);
+  expect(silent).toBe(null);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(silent).toEqual([holding(null, null), stopped]);
+  // Answers reach no listener of the server's: it saw only the lane's ready.
+  expect(messages).toEqual([[2, { type: "ready" }]]);
+  started[0]!.emit("message", { type: "idle" });
+  expect(await lanes.slots()).toEqual([{ lane: 2, state: "free" }, stopped]);
+  Object.assign(started[0]!, { connected: false });
+  expect(await lanes.slots()).toEqual([{ lane: 2, state: "unreachable" }, stopped]);
+  Object.assign(started[0]!, { connected: true });
+  // Unused, it is told to finish; the next overflow starts lane 3, which fails while loading.
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(await lanes.slots()).toEqual([{ lane: 2, state: "finishing" }, stopped]);
+  expect(hand(lanes)).toBe(false);
+  started[1]!.exit(1);
+  const finishing = { lane: 2, state: "finishing" };
+  expect(await lanes.slots()).toEqual([finishing, { lane: 3, state: "failure_wait" }]);
+  clock += 200;
+  expect(await lanes.slots()).toEqual([finishing, stopped]);
 });

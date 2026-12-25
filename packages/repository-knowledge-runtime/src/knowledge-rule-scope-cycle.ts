@@ -77,14 +77,19 @@ function governedAsk(
         runPrefix: stage === "derive" ? "rulescope" : "rulescopecheck",
         turnEventPrefix: "krsc",
         stage: KNOWLEDGE_RULE_SCOPE_STAGE,
-        ...(placement === true ? { placement: true } : {}),
+        ...(placement === true ? { purpose: "owner_rule_placement" } : {}),
       },
       systemPrompt,
       catalogEntries: [],
       sourceRevision: head,
       request: async () => request,
     });
-    if (call.status === "assessed") return { status: "answered", value: call.value };
+    if (call.status === "assessed")
+      return {
+        status: "answered",
+        value: call.value,
+        ...(call.source === undefined ? {} : { source: call.source }),
+      };
     if (call.status === "deferred")
       return call.attempted === true
         ? { status: "deferred", attempted: true }
@@ -143,14 +148,16 @@ const ORDER = {
   derive: 2,
   reach_scheme: 3,
   map_scheme: 4,
-  retry_on_inputs: 5,
-  retry_transient: 6,
+  action_scheme: 5,
+  retry_on_inputs: 6,
+  retry_transient: 7,
 } as const;
 
 /**
  * The rules a derivation is due for: rule texts being placed first (ADR-0733), then a held
  * proposal's check, then stale scopes, then rules never derived, then decisions made under the old
- * `repository` reach (ADR-0729), then retries.
+ * `repository` reach (ADR-0729), then unsure ones on the old map (ADR-0739), then derived scopes
+ * that name actions under their old meaning (ADR-0856), then retries.
  * No rule goes first by what it says: derivation judges meaning, so it cannot know which rule is
  * about language before it judges it.
  * A retry runs only when its attempt record allows: a passing failure after 7 days, a judgment
@@ -231,6 +238,7 @@ function staleFallback(
     {
       decision: { outcome: "unsure", reasonIds: [KNOWLEDGE_RULE_SCOPE_GONE] },
       evidenceRefs: [],
+      answeredBy: [],
       inputsDigest: knowledgeRuleScopeInputsDigest({
         ruleContentHash: rule.contentHash,
         map: repository.map,
@@ -282,7 +290,7 @@ export async function runKnowledgeRuleScopeCycle(
           rule,
           repository,
           ask: placement ? placementAsk(ask, state, rule) : ask,
-          ...(why === "held" ? { heldProposal: state.held[rule.ruleId]!.value } : {}),
+          ...(why === "held" ? { heldProposal: state.held[rule.ruleId]! } : {}),
         });
         if (step.status === "waiting") break;
         if (step.status === "awaiting_check") {
@@ -290,7 +298,7 @@ export async function runKnowledgeRuleScopeCycle(
           state.held[rule.ruleId] = {
             contentHash: rule.contentHash,
             inputsDigest: step.inputsDigest,
-            value: step.proposalValue,
+            ...step.proposal,
             at: now.toISOString(),
           };
           break;

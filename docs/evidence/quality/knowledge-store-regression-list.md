@@ -14,7 +14,7 @@ Short paths: `gen/` is `docs/instructions/generated/`, `.k/` is `.lervo/knowledg
 1. Applied owner rules on every prompt read `gen/rule_*.md` twice and compare SHA-256. Tests: `applied-instruction-context`, `terminal-instruction-context`, `terminal-applied-instructions`.
 2. SessionStart base block and epoch record. The epoch records only `^docs/instructions/generated/` paths. Tests: `terminal-session-start`, `terminal-session-epoch`.
 3. The context server's cached base writes no base when owner rules fail to load. Test: `terminal-cached-base`.
-4. The 64-rule bound and `instruction_catalog_overflow` count folder files. Tests: `generated-instruction-capacity`, `applied-instruction-context`.
+4. The 64-rule folder bound counts folder files; `instruction_catalog_overflow` counts catalog entries past 4096 ([ADR-0819](../../decisions/knowledge/documents/capture/0819-bound-owner-rule-delivery-by-bytes-not-by-a-count-of-64.md)). Tests: `generated-instruction-capacity`, `applied-instruction-context`.
 5. The learned notice finds "docs: apply an owner rule" commits under `gen/` with `git log`. Test: `learned-notice`.
 6. Managed runs deliver the `AGENTS.md` chain and every generated rule by repository path and byte hash. Tests: `context`, `managed-context-run`, both adapter suites.
 7. The `CLAUDE.md` bridge and the `AGENTS.md` route block stay in the repository. Tests: `instruction-bridge`, `cli.test.ts`.
@@ -66,9 +66,9 @@ Not affected: `code-convention:check`, `commit:lint`, `release:completion:check`
 
 1. `check-generated-instructions.mjs` treats a missing folder as zero rules, so after a move it would check nothing and pass.
 2. `format-ownership.mjs` treats a missing folder as no records, with the same effect.
-3. `repository-quality-snapshot.ts` counts the `AGENTS.md` chain together with the rules against 64, so above 63 rules the main path fails and falls back. This disagrees with the folder bound of 64 from #769; axli had 51 rules.
+3. `repository-quality-snapshot.ts` counted the `AGENTS.md` chain together with the rules against 64, so above 63 rules the main path failed and fell back. This disagreed with the folder bound of 64 from #769; axli had 51 rules. Fixed by ADR-0819: the snapshot, the quality plan, and the folder read the catalog bound of 4096, and `quality-observation-rule-count.test.ts` observes 67 rules.
 4. The link from `ade-coordination.md` to a generated rule is not checked, because `docs:check` does not read `docs/specifications` subfolders; it would break silently.
-5. No test covers the `instruction_catalog_overflow` code, Lervo find end to end, or `instructionCapacityParking` directly.
+5. No test covers Lervo find end to end or `instructionCapacityParking` directly. `applied-instruction-context.test.ts` covers `instruction_catalog_overflow` past 4096 entries since ADR-0819.
 
 B1 and B2 must fail on a missing folder before any move.
 

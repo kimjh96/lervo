@@ -11,7 +11,6 @@ import { basename, resolve } from "node:path";
 
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  EMPTY_KNOWLEDGE_DELIVERY_SESSION,
   type KnowledgeDeliveryTrigger,
   type KnowledgeRuleProfile,
   type TerminalIntegrationProvider,
@@ -22,11 +21,15 @@ import {
   type KnowledgeTurnRulesChecked,
 } from "@lervo/repository-knowledge-runtime";
 
+import type { WritesUnderRules } from "./terminal-held-rules.js";
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import {
+  emptiedKnowledgeSession,
   knowledgeDeliveryStateDirectory,
   knowledgeSessionKey,
+  readTerminalKnowledgeSession,
+  subagentKnowledgeKeys,
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
@@ -34,6 +37,7 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 import {
   checkedWriteLine,
   endedTurnRecord,
+  foundWriteLines,
   parseTurnWriteLine,
   uncheckedWriteLine,
   type TurnWriteLine,
@@ -141,16 +145,17 @@ async function endRunningFile(
 }
 
 /**
- * Appends the writes of one call the pre-tool hook answered: judged against `judged.delivered`,
+ * Appends the writes one answered call accounts for. Its own are judged against `judged.delivered`,
  * the set before this call's answer, since the call was written before the model read the answer;
- * or, with null, as writes that ran without a check. A line that cannot be written is lost.
+ * those `found` in the checkout against what the session held when each was written (ADR-0908).
+ * `uncheckedCommit` counts one more, for a commit of files Lervo could not look at. A call that ran
+ * without a check is counted by `countUncheckedWrites`. A line that cannot be written is lost.
  */
 export async function appendCallWrites(
   input: {
     evidenceRoot: string;
     provider: TerminalIntegrationProvider;
     providerSessionId: string;
-    calls: readonly TerminalKnowledgeCall[];
     agentId: string | null;
     now: Date;
   },
@@ -159,19 +164,29 @@ export async function appendCallWrites(
     version: number;
     triggers: readonly KnowledgeDeliveryTrigger[];
     delivered: Readonly<Record<string, string>>;
-  } | null,
+    found: readonly WritesUnderRules[];
+    uncheckedCommit: boolean;
+  },
 ): Promise<void> {
-  const line =
-    judged === null
-      ? uncheckedWriteLine({ ...input, adapter: input.provider })
-      : checkedWriteLine({ ...input, ...judged, adapter: input.provider });
-  await appendTurnWriteLine(
-    input.evidenceRoot,
-    input.provider,
-    input.providerSessionId,
-    line,
-  ).catch(() => undefined);
+  const lines = [
+    checkedWriteLine({ ...input, ...judged, adapter: input.provider }),
+    ...foundWriteLines({ ...input, ...judged, adapter: input.provider }),
+    judged.uncheckedCommit ? oneUncheckedWrite(input) : null,
+  ];
+  for (const line of lines)
+    await appendTurnWriteLine(
+      input.evidenceRoot,
+      input.provider,
+      input.providerSessionId,
+      line,
+    ).catch(() => undefined);
 }
+
+const oneUncheckedWrite = (input: {
+  provider: TerminalIntegrationProvider;
+  providerSessionId: string;
+  now: Date;
+}) => uncheckedWriteLine({ ...input, adapter: input.provider, calls: [{ kind: "write" }] });
 
 /**
  * Ends the session's running turn, if it wrote: its file is renamed, so a later write starts the
@@ -190,11 +205,62 @@ export async function endTurnRuleChecks(input: {
   await endRunningFile(directory, key, input.endedBy, input.now);
 }
 
+/** A context's state once its turn ended, and what the turn left in it. */
+function withoutTurnFields(state: TerminalKnowledgeSession): {
+  next: TerminalKnowledgeSession;
+  /** Whether a command may have written files that no look accounted for. */
+  uncounted: boolean;
+  changed: boolean;
+} {
+  const {
+    writtenPaths,
+    everyReplyRecorded,
+    unprovenWrites,
+    committedElsewhere,
+    heldBefore: _goesWithUnproven,
+    writtenRulesDue,
+    ...next
+  } = state;
+  const uncounted = unprovenWrites !== undefined || committedElsewhere !== undefined;
+  const ended = [writtenPaths, everyReplyRecorded, writtenRulesDue];
+  return { next, uncounted, changed: uncounted || ended.some((field) => field !== undefined) };
+}
+
+/**
+ * Ends the turn in the state of each of the session's subagents, and says how many left writes no
+ * look accounted for.
+ */
+async function endSubagentTurns(input: {
+  evidenceRoot: string;
+  provider: TerminalIntegrationProvider;
+  providerSessionId: string;
+}): Promise<number> {
+  const { evidenceRoot, provider, providerSessionId } = input;
+  let uncounted = 0;
+  for (const key of await subagentKnowledgeKeys(evidenceRoot, provider, providerSessionId)) {
+    const ended = withoutTurnFields(
+      await readTerminalKnowledgeSession(evidenceRoot, provider, providerSessionId, key),
+    );
+    if (ended.uncounted) uncounted += 1;
+    if (ended.changed)
+      await writeTerminalKnowledgeSession(
+        evidenceRoot,
+        provider,
+        providerSessionId,
+        ended.next,
+        key,
+      );
+  }
+  return uncounted;
+}
+
 /**
  * A prompt of a session whose pre-tool hook ran starts a turn: a turn whose Stop never ran ends
  * here, and the paths a change lists are only the ones this turn writes. With `reset`, a provider
  * with no observable compaction starts the prompt from an empty delivered set, and its tool calls
- * bring the rules again.
+ * bring the rules again. Files a command of the ended turn may have written, which no look accounted
+ * for, count as one unchecked write of that turn (ADR-0886), and one for each subagent that left
+ * some (ADR-0941).
  */
 export async function startPromptTurn(input: {
   evidenceRoot: string;
@@ -204,38 +270,23 @@ export async function startPromptTurn(input: {
   reset: boolean;
   now: Date;
 }): Promise<void> {
+  const { next, uncounted, changed } = withoutTurnFields(input.current);
+  const contexts = (uncounted ? 1 : 0) + (await endSubagentTurns(input).catch(() => 0));
+  for (let context = 0; context < contexts; context += 1)
+    await appendTurnWriteLine(
+      input.evidenceRoot,
+      input.provider,
+      input.providerSessionId,
+      oneUncheckedWrite(input),
+    ).catch(() => undefined);
   await endTurnRuleChecks({ ...input, endedBy: "next_prompt" }).catch(() => undefined);
-  const { writtenPaths, ...next } = input.current;
-  if (writtenPaths === undefined && !(input.reset && Object.keys(next.delivered).length > 0))
-    return;
+  if (!changed && !input.reset) return;
   await writeTerminalKnowledgeSession(
     input.evidenceRoot,
     input.provider,
     input.providerSessionId,
-    input.reset ? { ...next, ...EMPTY_KNOWLEDGE_DELIVERY_SESSION } : next,
+    input.reset ? emptiedKnowledgeSession(next, input.now) : next,
   );
-}
-
-/** How long ending the turn's rule checks may add to a `Stop`. */
-const TURN_RULES_END_MS = 500;
-
-/**
- * A `Stop` ends the turn's rule checks, so the observer it launches records them. One that cannot
- * end them in time leaves them running, and the next prompt ends them as `next_prompt`.
- */
-export async function endTurnRuleChecksAtStop(input: {
-  workingDirectory: string;
-  provider: TerminalIntegrationProvider;
-  providerSessionId: string;
-}): Promise<void> {
-  await withinTerminalDeadline(
-    performance.now() + TURN_RULES_END_MS,
-    "turn_rules_end",
-    async () => {
-      const { evidenceRoot } = await resolveTerminalRoots(input.workingDirectory);
-      await endTurnRuleChecks({ ...input, evidenceRoot, endedBy: "stop", now: new Date() });
-    },
-  ).catch(() => undefined);
 }
 
 /** How long counting a write that ran unchecked may add to a hook that already ran out. */

@@ -1,5 +1,5 @@
 import { isBuiltinModuleSpecifier } from "../../shared/node-module-specifier.mjs";
-import { writeFile } from "node:fs/promises";
+import { readdir, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 import {
   isRuntimeModuleName,
@@ -42,6 +42,10 @@ export async function writeRepositoryRuntimeInventory(
       if (!outputs.has(target)) throw new Error("repository_runtime_dependency_missing");
     }
   }
+  // A member an earlier build left behind is not part of this runtime; the package holds only these.
+  for (const name of await readdir(outputDirectory))
+    if (isRuntimeModuleName(name) && !outputs.has(resolve(outputDirectory, name)))
+      await unlink(resolve(outputDirectory, name));
   const files = [];
   for (const path of Object.keys(metafile.outputs).sort()) {
     const absolute = resolve(repositoryRoot, path),

@@ -2,7 +2,7 @@
   "schemaVersion": 11,
   "artifact": {
     "name": "@lervo/cli",
-    "version": "0.97.2",
+    "version": "0.106.0",
     "description": "Lervo CLI for managing AI agent execution and evidence in local repositories",
     "keywords": [
       "ai-agents",
@@ -50,6 +50,7 @@
       "@lervo/agent-organization@0.1.0",
       "@lervo/agent-workforce@0.1.0",
       "@lervo/application-contract@0.1.0",
+      "@lervo/bounded-process@0.1.0",
       "@lervo/capabilities@0.1.0",
       "@lervo/cas@0.1.0",
       "@lervo/context-coverage@0.1.0",
@@ -140,7 +141,7 @@
     "externalImports": [
       "@anthropic-ai/claude-agent-sdk"
     ],
-    "bundleDigest": "sha256:f143089ab11f70ab9f65b8e76ff04a63ec95ef2e18a16536b22e8e07dbb4bf90"
+    "bundleDigest": "sha256:6f85603c2cb12e41d874408312dad83caea88a6e198612601278d94b12b616a1"
   },
   "archive": {
     "rootFiles": [
@@ -159,8 +160,8 @@
       },
       {
         "path": "dist/bin.js",
-        "size": 1093,
-        "sha256": "sha256:e5efa9b9df94d048f2703f242543fdeeb647c217515ec9a4b0ef5c552867477b"
+        "size": 8367,
+        "sha256": "sha256:af032d6c24621ca474f6f9ad70e782841eda85c85cb1703d927a078c67c9b7e8"
       },
       {
         "path": "dist/native/cas-io-darwin.node",
@@ -184,37 +185,1202 @@
       },
       {
         "path": "dist/node-runtime.js",
-        "size": 8712,
-        "sha256": "sha256:9591e6f74fc2ffd3e5830e93d6c1ad1340763f3fc8611803d2bb5e16d847dd09"
+        "size": 9084,
+        "sha256": "sha256:387d75ad9a5603424d4086a12c77fa96b61d26c12e07efe3422558f4b4f90bbe"
       },
       {
-        "path": "dist/repository-runtime-validators.cjs",
-        "size": 8420215,
-        "sha256": "sha256:60dec182fc4355889540061622df40a482c7bfc659a80203a0ecb41c65e19a76"
+        "path": "dist/repository-runtime-knowledge-gate.js",
+        "size": 1760988,
+        "sha256": "sha256:4c30cb06ac45a7d7e1e98ed874690b1fe37e5c19d9152ad7b7d04f0ec18bcf15"
+      },
+      {
+        "path": "dist/repository-runtime-validator-adapter.cjs",
+        "size": 446226,
+        "sha256": "sha256:f93cacaaff12db0e5124b77d3961de98a1a4cdca8c0caa2533aa0b142d23576d"
+      },
+      {
+        "path": "dist/repository-runtime-validator-adapterCapabilityActivationReceipt.cjs",
+        "size": 15510,
+        "sha256": "sha256:b17a2727c47c3bad9285653923ad6e958c2172df91c71f19c4f407e5a0013f4c"
+      },
+      {
+        "path": "dist/repository-runtime-validator-adapterCapabilityActivationRequest.cjs",
+        "size": 34155,
+        "sha256": "sha256:e48d541c1d248b41ba8bd4d1cd9bebaa1723e56e0f8cc25d6e2edd223584e3a4"
+      },
+      {
+        "path": "dist/repository-runtime-validator-adapterProcessObservation.cjs",
+        "size": 14385,
+        "sha256": "sha256:019cea80574f8bf5530ab3b35151dcfdd0f1c0028e8e815895c5b443bee2928b"
+      },
+      {
+        "path": "dist/repository-runtime-validator-adapterResultCapturedEventPayload.cjs",
+        "size": 36255,
+        "sha256": "sha256:05c66ab1d0d59301ab1b0e5264c2416637a3a973271a406ec5f487e29f1d09d2"
+      },
+      {
+        "path": "dist/repository-runtime-validator-agentCommitmentGateUncheckedEventPayload.cjs",
+        "size": 10483,
+        "sha256": "sha256:3e13cc76683fd448b8e308f27db40c8e86c6d4859b276979a9f2d1a16f0fa236"
+      },
+      {
+        "path": "dist/repository-runtime-validator-agentCommitmentGatedEventPayload.cjs",
+        "size": 9778,
+        "sha256": "sha256:5387a1d1c16b0786e0d671b78b3296bd2f250b8bd572dfbd706e1fdb03586f1d"
+      },
+      {
+        "path": "dist/repository-runtime-validator-agentCommitmentResumedEventPayload.cjs",
+        "size": 33561,
+        "sha256": "sha256:199e849644a1349d7beafb2065632ed45ddb877d1f96b3d4a6971ef24ca328a5"
+      },
+      {
+        "path": "dist/repository-runtime-validator-agentCommitmentUnfinishedEventPayload.cjs",
+        "size": 8737,
+        "sha256": "sha256:4bef73096df9a258b359dd6403c8e4fa494bb42db9f83ea63517d399722af7e8"
+      },
+      {
+        "path": "dist/repository-runtime-validator-agentCommitmentWokenEventPayload.cjs",
+        "size": 7685,
+        "sha256": "sha256:dabdeceb8c507ac4058e06bb537751c410124e1234d3adb403da6e9b524dfeaa"
+      },
+      {
+        "path": "dist/repository-runtime-validator-agentContextHandoffRecordedEventPayload.cjs",
+        "size": 12532,
+        "sha256": "sha256:5c35c2a18978518f7cbaf2d00b8be2ceb3a25163331a3a97102f75c529c2839f"
+      },
+      {
+        "path": "dist/repository-runtime-validator-agentContextPromotedEventPayload.cjs",
+        "size": 27723,
+        "sha256": "sha256:1538eb1e2cf7a756ba5a356f0f728387f0dcca872716d9cddd51c8cbec9af18e"
+      },
+      {
+        "path": "dist/repository-runtime-validator-agentLivenessObservedEventPayload.cjs",
+        "size": 7832,
+        "sha256": "sha256:77c91df5e10658053af4a9eadabcc4432cdb69d257c5094369fb1663b6938a2c"
+      },
+      {
+        "path": "dist/repository-runtime-validator-applicationWorkspaceStartedEventPayload.cjs",
+        "size": 9499,
+        "sha256": "sha256:dca1c95805decf320596b421f52c42eea12c125cf110c6879d028229a3c7320a"
+      },
+      {
+        "path": "dist/repository-runtime-validator-assignmentAmendedEventPayload.cjs",
+        "size": 8077,
+        "sha256": "sha256:cc7cc49a880fa5f649290960d4b900d926784f117d8e1ee4d46ea54bbfafbf17"
+      },
+      {
+        "path": "dist/repository-runtime-validator-assignmentClaimRefusedEventPayload.cjs",
+        "size": 14030,
+        "sha256": "sha256:327883c26b7569b9b39934a7a69d06c9e6c743cad2a5fde27cafdea52515deb8"
+      },
+      {
+        "path": "dist/repository-runtime-validator-assignmentCompletionPreparedEventPayload.cjs",
+        "size": 12015,
+        "sha256": "sha256:a70786439b2734074e05791fc5eeda8765c3d1b6495861000e14571c0940cc80"
+      },
+      {
+        "path": "dist/repository-runtime-validator-assignmentCompletionReconciledEventPayload.cjs",
+        "size": 12072,
+        "sha256": "sha256:249652f9c98027040eef4038138f95d8f2a21946f928f4742d457ff807885f48"
+      },
+      {
+        "path": "dist/repository-runtime-validator-assignmentLeaseNarrowedEventPayload.cjs",
+        "size": 11532,
+        "sha256": "sha256:7b8386b2ce5a0c41b8ba1a2029a88818c2bf3a555fb24bcca88c73c717221a46"
+      },
+      {
+        "path": "dist/repository-runtime-validator-assignmentLeaseWidenedEventPayload.cjs",
+        "size": 11531,
+        "sha256": "sha256:18c286dbc9bab27c7b0cf98bd40dc4686d65817c8777c826bb701408ce3e882d"
+      },
+      {
+        "path": "dist/repository-runtime-validator-assignmentReopenedEventPayload.cjs",
+        "size": 13386,
+        "sha256": "sha256:6f1df9c4be975b5319aaea0f4f141a2aa5cfae7e1db8f29845d95d222f149284"
+      },
+      {
+        "path": "dist/repository-runtime-validator-capabilityActivatedEventPayload.cjs",
+        "size": 10430,
+        "sha256": "sha256:def226bb1499a71e3a2dbe25e26a927aea0c266c7d828c610d1e7a43da9b7707"
+      },
+      {
+        "path": "dist/repository-runtime-validator-capabilityLock.cjs",
+        "size": 17412,
+        "sha256": "sha256:2408ff31736290a83acf288dca4a6075bf214aee4b7b1503e6730627d1f91d22"
+      },
+      {
+        "path": "dist/repository-runtime-validator-capabilityPackageManifest.cjs",
+        "size": 77264,
+        "sha256": "sha256:0080cfa16281d74375967fac58f3f42e24b5d880184ac72101c581a3a94b3107"
+      },
+      {
+        "path": "dist/repository-runtime-validator-contextEvidence.cjs",
+        "size": 147243,
+        "sha256": "sha256:e1ab1db4436725d87777ce56476335a07b2760482dda79cf2d236de0fc72c6a1"
+      },
+      {
+        "path": "dist/repository-runtime-validator-contextPreparationReport.cjs",
+        "size": 50749,
+        "sha256": "sha256:c17fad5e2ac55c9e084f1fb50a188c26fe33cf5e56956d72c9d6ee8964ca7b6f"
+      },
+      {
+        "path": "dist/repository-runtime-validator-contextQualityBindings.cjs",
+        "size": 30289,
+        "sha256": "sha256:66072c6dc64f6c6fe78ffe0d16474eec15c80025e2d9c128caf71ae9b2176642"
+      },
+      {
+        "path": "dist/repository-runtime-validator-contextQualityEvidence.cjs",
+        "size": 59180,
+        "sha256": "sha256:aa245cbb161ca07d3f654af35d12d941622bf871e9d861c498bbc8d8717f3081"
+      },
+      {
+        "path": "dist/repository-runtime-validator-contextQualityIngress.cjs",
+        "size": 28479,
+        "sha256": "sha256:ae52b8bb7cbf134df5fd09c536a966b9df7c15e2defa3a915754af9270630427"
+      },
+      {
+        "path": "dist/repository-runtime-validator-contextQualityPlan.cjs",
+        "size": 81179,
+        "sha256": "sha256:e88a6778c3cc08e2ca1b24fafc7d10a3e78211d83a6e2f370a031d569fec4e2d"
+      },
+      {
+        "path": "dist/repository-runtime-validator-contextQualityPreparedEventPayload.cjs",
+        "size": 34510,
+        "sha256": "sha256:5cd19386c7750fdf8fc72ab094f57ee2b4fff25e321997823a04f918ae292243"
+      },
+      {
+        "path": "dist/repository-runtime-validator-contextQualityRequest.cjs",
+        "size": 55178,
+        "sha256": "sha256:94a7665f822b26ff002de5ecf861d943b44dcfee99dc4500ceeedef6a92fafd8"
+      },
+      {
+        "path": "dist/repository-runtime-validator-contextQualityVerification.cjs",
+        "size": 45384,
+        "sha256": "sha256:a227ca4f35353489a03937dbbdfa70323441a1ca1e7c6d53c4f026659cb4cca3"
+      },
+      {
+        "path": "dist/repository-runtime-validator-contextQualityVerifiedEventPayload.cjs",
+        "size": 13445,
+        "sha256": "sha256:31ffa44290644c882e30952cded70e941ce42fe9994e804baae53298ed52a373"
+      },
+      {
+        "path": "dist/repository-runtime-validator-contextRecommendationEventPayload.cjs",
+        "size": 25421,
+        "sha256": "sha256:31fd69ae9f0bde454a5b50023b91499839df5493f0548b21ac33631dd45de2e1"
+      },
+      {
+        "path": "dist/repository-runtime-validator-contextSelectedEventPayload.cjs",
+        "size": 13814,
+        "sha256": "sha256:e0413e0310c63a6e3bf637844aa8764a7935123987fa79042dd3dac6cb4345d6"
+      },
+      {
+        "path": "dist/repository-runtime-validator-convergenceAssignmentArchivedEventPayload.cjs",
+        "size": 11067,
+        "sha256": "sha256:1955b5ba76d5d22d6e226a555451217e10d87a337fd0c26999022b7ee80815c8"
+      },
+      {
+        "path": "dist/repository-runtime-validator-conversationAdapterDescriptor.cjs",
+        "size": 10571,
+        "sha256": "sha256:0b3f1c38be701fdc6d0fac0611285a454529d25029f0f2c28ac2913299d4e964"
+      },
+      {
+        "path": "dist/repository-runtime-validator-conversationDeliveryReceipt.cjs",
+        "size": 7821,
+        "sha256": "sha256:aa7dca6601f0610e184f4e261165ffb017aa370819a18dd6811215cf87c5a04e"
+      },
+      {
+        "path": "dist/repository-runtime-validator-conversationInboundEvent.cjs",
+        "size": 78686,
+        "sha256": "sha256:ec7984836302e396f8899fe810f4c3815de08558c41e82e3c8526bd49e46c3c6"
+      },
+      {
+        "path": "dist/repository-runtime-validator-conversationKnowledgeCandidateRecordedEventPayload.cjs",
+        "size": 11457,
+        "sha256": "sha256:0ab95e5ba6eabddd5259d761bd5a872dee0479712263f210e560c232827da58e"
+      },
+      {
+        "path": "dist/repository-runtime-validator-conversationOutboundMessage.cjs",
+        "size": 63953,
+        "sha256": "sha256:0139d44885ef870ef220fa5fd3c24a99dc03b78ea2462c7f867940f784489b1f"
+      },
+      {
+        "path": "dist/repository-runtime-validator-conversationOutboundOrigin.cjs",
+        "size": 21584,
+        "sha256": "sha256:103561e81a3b04a78d5108a8a2c711397f1b1dd2c7c71aab93c66439f488d216"
+      },
+      {
+        "path": "dist/repository-runtime-validator-conversationParticipationDecision.cjs",
+        "size": 13389,
+        "sha256": "sha256:8fbdba971463ed1030090952d4edeb42f04880f38bcff1324f106defab7ced3d"
+      },
+      {
+        "path": "dist/repository-runtime-validator-conversationParticipationPolicy.cjs",
+        "size": 21398,
+        "sha256": "sha256:00f809a107f4ca12340bc80cda9b9ba7701269363b5573aaa94aeb3fa40eb9eb"
+      },
+      {
+        "path": "dist/repository-runtime-validator-conversationRepositoryKnowledgeResolvedEventPayload.cjs",
+        "size": 26763,
+        "sha256": "sha256:18f598def1d45d9bddf245d9bb0768522b56db96a384a1e9fa59e322a528bc1a"
+      },
+      {
+        "path": "dist/repository-runtime-validator-conversationRepositoryWorkCompletedEventPayload.cjs",
+        "size": 39165,
+        "sha256": "sha256:4acb0ac5bc62f4c06b8e3b2689e54e46989e5b8326a86a1bb2863e883cc128a2"
+      },
+      {
+        "path": "dist/repository-runtime-validator-deliberationArtifact.cjs",
+        "size": 303381,
+        "sha256": "sha256:8a13708653685db7beae0268e48436415191b12509007a85be9154b195fe160e"
+      },
+      {
+        "path": "dist/repository-runtime-validator-deliberationArtifactPublicationFailedEventPayload.cjs",
+        "size": 21193,
+        "sha256": "sha256:0f813bf2f74ddb30b93358dde8e1e5ff0e68350b90b27fc1861501659a3e2bf2"
+      },
+      {
+        "path": "dist/repository-runtime-validator-deliberationArtifactRecordedEventPayload.cjs",
+        "size": 349167,
+        "sha256": "sha256:ddb416a69c77e10a6cc39117e4c033e5ba926710dd9f28099a4b144cf982b98e"
+      },
+      {
+        "path": "dist/repository-runtime-validator-deliberationCompletedEventPayload.cjs",
+        "size": 31467,
+        "sha256": "sha256:68ff8b460e462cb4b48104a0054b50d0a29876555888d7db6f2b797b54c60924"
+      },
+      {
+        "path": "dist/repository-runtime-validator-deliberationOutcome.cjs",
+        "size": 64311,
+        "sha256": "sha256:0cb17d323e5285bd53c2f951ef7d64aba553c814200f426bb7e8336c4f7434a7"
+      },
+      {
+        "path": "dist/repository-runtime-validator-deliberationParticipantAssignment.cjs",
+        "size": 27599,
+        "sha256": "sha256:511d7dc99d2c69999af8b0644d394c3539671e420c566b86621157aeb2dd465c"
+      },
+      {
+        "path": "dist/repository-runtime-validator-deliberationPolicy.cjs",
+        "size": 46420,
+        "sha256": "sha256:6a52b62abb6afcd8c5affca557c9ba51922f0d4918c4f2f9978b233e05bfc217"
+      },
+      {
+        "path": "dist/repository-runtime-validator-deliberationStartedEventPayload.cjs",
+        "size": 59203,
+        "sha256": "sha256:ca34ed6b803d276a19edaaf817a04912121bbee95b487b9df97a2f719024eec0"
+      },
+      {
+        "path": "dist/repository-runtime-validator-deliberationWorkflowSource.cjs",
+        "size": 32370,
+        "sha256": "sha256:fc8983e1cca5ec01792445c734017d8674d090323d00edf11dbb162d46c35672"
+      },
+      {
+        "path": "dist/repository-runtime-validator-developmentPatternEffectObservedEventPayload.cjs",
+        "size": 20150,
+        "sha256": "sha256:a39c2ec0e1348b3068ca39a82a32236688ae6c79028ac96bcdcc0ba39a20d7c5"
+      },
+      {
+        "path": "dist/repository-runtime-validator-developmentPatternEvaluationRegisteredEventPayload.cjs",
+        "size": 18381,
+        "sha256": "sha256:acd5840131f155ec8003b744e46fdbea1da722b487c1f6cce5efd95ffc7b7a83"
+      },
+      {
+        "path": "dist/repository-runtime-validator-developmentPatternObservedEventPayload.cjs",
+        "size": 10677,
+        "sha256": "sha256:b777ee167598b65fcd8b630cfa888d26f525495b3c7bf4ef6f69f736b959a199"
+      },
+      {
+        "path": "dist/repository-runtime-validator-developmentPatternTransitionedEventPayload.cjs",
+        "size": 30010,
+        "sha256": "sha256:03a4c445daf385587404a158bceca193e4f68f2b400bf6359d526dcdf0603fb4"
+      },
+      {
+        "path": "dist/repository-runtime-validator-doctorReport.cjs",
+        "size": 22854,
+        "sha256": "sha256:c042e2c8118c8f6d8eb747f5acb939eb3dc9e027b777d9193f93916584cca24d"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentFreshnessAssessmentRecordedEventPayload.cjs",
+        "size": 10948,
+        "sha256": "sha256:671bc3bebadf895554ed5a17c0d3023cb88cadd957912812d1a5002abce0199d"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentFreshnessCandidateAppliedEventPayload.cjs",
+        "size": 14358,
+        "sha256": "sha256:fac13a949634b50a290baf79d2b0d3320c1d3041d38592225c87a8530424f9d8"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentFreshnessCandidateCreatedEventPayload.cjs",
+        "size": 16608,
+        "sha256": "sha256:fcb0810354c8ffbe24e8a28152dfdc69fbc0a620ecfe1673ee38d3eabf142883"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentFreshnessCandidateRejectedEventPayload.cjs",
+        "size": 9622,
+        "sha256": "sha256:de39ddc074269225f5b969cdb1bdbf264e469fba1d1598e8a7b457e8d4896a50"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentFreshnessCandidateRevertedEventPayload.cjs",
+        "size": 9707,
+        "sha256": "sha256:965590ee00846fccb7218d499d27e806d671128e34860b1938e48fdd453fc5dd"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentFreshnessCandidateVerifiedEventPayload.cjs",
+        "size": 14336,
+        "sha256": "sha256:50608cb041e0c09b87970b8a93f6b88a0155561f1e0d79b851eb68334ca94b65"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentFreshnessCycleCompletedEventPayload.cjs",
+        "size": 14462,
+        "sha256": "sha256:b3ac0fac4341d11bb1239303344d962e93303e367c937b273f838c7a8cf9ad04"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentFreshnessEvidenceRecoveredEventPayload.cjs",
+        "size": 12031,
+        "sha256": "sha256:5f98e36dd1effcfe63a4368ebfd4c2a9519cfaa9567c2479adafd88d5b97ba3e"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentManifest.cjs",
+        "size": 170653,
+        "sha256": "sha256:aa5f9d0d5d6176262fb8d74cb81b695f9e83614d16b9a471215d474ab0e90f23"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentMigrationAppliedEventPayload.cjs",
+        "size": 18199,
+        "sha256": "sha256:8b223ad632574cfa4c229fb28c5dd9494be261c1449b1095007f89cbe7d5536e"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentMigrationApplyReceipt.cjs",
+        "size": 34705,
+        "sha256": "sha256:ad6b7de8c503680feede453a6c16311f3a372398475a99b0381b6a150b6c6a1b"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentMigrationApproval.cjs",
+        "size": 240932,
+        "sha256": "sha256:e461d1531bcb3963dfdd6e3a9487693e14e1c9349afac934a9ef3ffecc246220"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentMigrationCandidate.cjs",
+        "size": 49748,
+        "sha256": "sha256:f312e9b00d3f7f0602137d1e2ece14d6aebd09dc8cfec174063f0f141d60798f"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentMigrationCandidateArtifact.cjs",
+        "size": 60457,
+        "sha256": "sha256:ad39d3fda6f6e06b1a0901c4f4fe38eace2453872aaf932ae873e35112e567bb"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentMigrationPlan.cjs",
+        "size": 42975,
+        "sha256": "sha256:8c2364ae5787a4b111b3e5b6ed4c74021c8ed2d3fedab4628143372d8d0806e1"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentRegistry.cjs",
+        "size": 123440,
+        "sha256": "sha256:e73f4f86e30e629686be0929e92067306c7fd745b62a136eb8379e77f823b170"
+      },
+      {
+        "path": "dist/repository-runtime-validator-documentStalenessResult.cjs",
+        "size": 41715,
+        "sha256": "sha256:f94d8e44950391661a7c142f435caf909541beae3826bfe08d2bc447699d4845"
+      },
+      {
+        "path": "dist/repository-runtime-validator-event.cjs",
+        "size": 321190,
+        "sha256": "sha256:5156ac2a13fd9b11ae15823541565186f6d53f3dd4bb0752ef2ef6aff0c562ce"
+      },
+      {
+        "path": "dist/repository-runtime-validator-eventReaderCapabilities.cjs",
+        "size": 7497,
+        "sha256": "sha256:fc8b3fe41227d47ba1761c0765049c4fe86178cc80b56099503aa96b754190a6"
+      },
+      {
+        "path": "dist/repository-runtime-validator-eventWriterActivationEvidence.cjs",
+        "size": 43193,
+        "sha256": "sha256:84950eff04e8269ca04c05bbbef122118bdcbfb9bee5e9704b3e15ee724bf717"
+      },
+      {
+        "path": "dist/repository-runtime-validator-eventWriterCoordinate.cjs",
+        "size": 1009400,
+        "sha256": "sha256:6aab57009772f2e392b07a1e6219a75d9c3517ded04283034f6b889f1151a903"
+      },
+      {
+        "path": "dist/repository-runtime-validator-executionEnvironmentProfile.cjs",
+        "size": 25498,
+        "sha256": "sha256:060793f69a7ebc42056d05c25382b26849fa61706a6331ac731237516bd9b7ab"
+      },
+      {
+        "path": "dist/repository-runtime-validator-executionStagesObservedEventPayload.cjs",
+        "size": 43184,
+        "sha256": "sha256:088cb8c54da894c3b45cd82e255c919ff5892a88014cbdc258ee8cf5b47e3eed"
+      },
+      {
+        "path": "dist/repository-runtime-validator-handoffBundle.cjs",
+        "size": 19134,
+        "sha256": "sha256:703bf95566aac970825d8ebd05ddb478756d41d3d996f1e4f77cf66799f2069b"
+      },
+      {
+        "path": "dist/repository-runtime-validator-highRiskRoleWorkflow.cjs",
+        "size": 70685,
+        "sha256": "sha256:8ba9698b1aa89c4014aa0552ddb3f43442997a63ad8c502e8e5e55681ce389ef"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeActionCheckedEventPayload.cjs",
+        "size": 17180,
+        "sha256": "sha256:d91cd00dcbdaaccfb9f805561eb036d4035b72518bc526a84708848d1643cedd"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeCandidateCreatedEventPayload.cjs",
+        "size": 17743,
+        "sha256": "sha256:7c558c517ee0c360b393df62d9763e13f1ab4a0c544c5316e5f268848facfa83"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeCandidateReviewedEventPayload.cjs",
+        "size": 14282,
+        "sha256": "sha256:0fdc91c5b9f6168018d3ee8a1c1317610b66f402d2d0780359a47e3b6d87f31c"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeConvergenceDefinitionsInstalledEventPayload.cjs",
+        "size": 15761,
+        "sha256": "sha256:759bd9f7be62e798fa76db22db19a856dbe7ec618e833229c27dc5a7491d2b61"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeConvergenceDelegationContinuedEventPayload.cjs",
+        "size": 14705,
+        "sha256": "sha256:d6e25a2f25c654cd6230bb4aa24056c1001069b287c375aa760ecdea92b666ab"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeConvergenceOwnerChangedEventPayload.cjs",
+        "size": 12610,
+        "sha256": "sha256:625abe97d94c32cd8c9878b3e339eb1680c1e63541d5f7c682c21084d55436d8"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeDeliveryAcknowledgedEventPayload.cjs",
+        "size": 12386,
+        "sha256": "sha256:9a6d7faa4950d16ea17347d88a65f66a3d08ef9e7e02c795d22a01e6ec321cee"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeDeliveryObservedEventPayload.cjs",
+        "size": 16466,
+        "sha256": "sha256:cbf1744b269448f516c23ac6422c43f6a889da7fd7e44f29f5ff2cb1693064ba"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeDeliveryRecordedEventPayload.cjs",
+        "size": 38326,
+        "sha256": "sha256:3d6a34509eb924c9504b6dc33bfeaab587f94b8401ed201d4835cb7f34539024"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeInstructionCandidateCapturedEventPayload.cjs",
+        "size": 8713,
+        "sha256": "sha256:ca04b8f0080df6ad11be84501bb624fd7b3f236b50d5052542ce5260386e0092"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeInstructionCandidateExchangedEventPayload.cjs",
+        "size": 9545,
+        "sha256": "sha256:7d4ece061b69f55724a33acf8175ebaed932e2277c4f2257620adfbb4a8b3386"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeInstructionCaptureCycleCompletedEventPayload.cjs",
+        "size": 16981,
+        "sha256": "sha256:722294570104edc7b8f1c6952a0106db438d4f852ec5fbcb939c4278b4e17cb8"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeIntakeTurnDroppedEventPayload.cjs",
+        "size": 7452,
+        "sha256": "sha256:0db84327dfdd83f19c65d0a53d54e50e59ee54d90cc83e043e61c4b765786a4f"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeIntegrationTargetAbsorbedEventPayload.cjs",
+        "size": 9420,
+        "sha256": "sha256:34ed30426361c49d50ee8a1a3bdf4dd61ad6615b79afa7a620dc0b5c26e7d576"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeMemoryEffectRecordedEventPayload.cjs",
+        "size": 8898,
+        "sha256": "sha256:923774a30bf2005297d9379b2998b013320e1ea7ac0b947fecaf2deb3414a3e0"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeMigrationRecordedEventPayload.cjs",
+        "size": 14022,
+        "sha256": "sha256:a0d24266fe768d50c8d0bd61fae40cc2008b0f4aa89cd10b87275d7cce350416"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeNoticeRecordedEventPayload.cjs",
+        "size": 10979,
+        "sha256": "sha256:b12fba5d3c47f6f140bc72cfdc0f5e029d303322aa7f5539541c54dc30d76df8"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeProposalRecordedEventPayload.cjs",
+        "size": 9842,
+        "sha256": "sha256:a29165dad6eecbfcf17fad620f3072a48df7455f1db874673e2bb5ab0254cddc"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgePublicationRepairedEventPayload.cjs",
+        "size": 12239,
+        "sha256": "sha256:546d4a2341533ea3b13cf3942efd09a92a287bbf86960415d0c95cdb3f7421f0"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeQueryAnsweredEventPayload.cjs",
+        "size": 21478,
+        "sha256": "sha256:4bd49ae054cc9a7af37c8dc0539f4fd27128adb476daeb5ed6c8a8d9901f3de6"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeReconciliationReviewedEventPayload.cjs",
+        "size": 21631,
+        "sha256": "sha256:6a7f862cb8eb355b9b1b48531e079f1a595d8a59ddb07f85992192f76a459db8"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeRuleStateChangedEventPayload.cjs",
+        "size": 16449,
+        "sha256": "sha256:97f615020b131f55edaee8e1fec47d88dd02cf755e391ec581fe89b55b4f0126"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeRuleViolationObservedEventPayload.cjs",
+        "size": 8700,
+        "sha256": "sha256:4a768008f88265c3797cb09b886996ad596ef9be08577fbabbab717800043b0a"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeRuleWeightChangedEventPayload.cjs",
+        "size": 14042,
+        "sha256": "sha256:8b0ed3fdfe851a0e8ea1ab1c18d34f2fa01cc7d3a99b4027fa3d1d97f46903bc"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeSkillCandidateProposedEventPayload.cjs",
+        "size": 12067,
+        "sha256": "sha256:72bd07819d31a0581e763332fca2d1fa9b8176f2db36b8f0695c617805fef042"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeSkillCandidateResolvedEventPayload.cjs",
+        "size": 11012,
+        "sha256": "sha256:6ab7e037b580436a17104f94f53305c8303a4b3e0d012f71339dba21d4bbd83e"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeSkillRetiredEventPayload.cjs",
+        "size": 7452,
+        "sha256": "sha256:b9fa4ef2504c73f12f3f3c136d3a7091329ad96ac740ec916a15e84d93d11fe0"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeSkillUsageAssessedEventPayload.cjs",
+        "size": 8424,
+        "sha256": "sha256:661abc23dad26ded04b9e8df86b4e85c4f598379b93ed5f6647419c8e5531e3b"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeStaleDetectedEventPayload.cjs",
+        "size": 17762,
+        "sha256": "sha256:059c4a488e1f1868e778ca341fdae15f925fee4f7ba2ff4f2efdf91c444738c7"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeStoreConflictRecordedEventPayload.cjs",
+        "size": 12627,
+        "sha256": "sha256:b0b9c13b000c785b0ee57450dbb11482b81f15bfc2163cbdbb7db170ee4f5f5b"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeStoreConflictResolvedEventPayload.cjs",
+        "size": 10272,
+        "sha256": "sha256:8c710b87117dbdcd5f5bc4ee1360f2975188d2080f9ed239e1a2f7fff3df3e70"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeStoreMergedEventPayload.cjs",
+        "size": 12580,
+        "sha256": "sha256:690dbebcd8f644c6a432a09078e8cedf9513f1cf5efe6b75da98301269d7d0f6"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeTurnRulesCheckedEventPayload.cjs",
+        "size": 17771,
+        "sha256": "sha256:af367143d84bd15999144760cb3d348fbac654f13010b4c4c2ae15db7c2eb049"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeVerifiedEventPayload.cjs",
+        "size": 13891,
+        "sha256": "sha256:7f74f8ea0ca15353706ee0949bb2bfb6dd8f550af11195fc89ae985ffaa28751"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeVersionPublishedEventPayload.cjs",
+        "size": 16505,
+        "sha256": "sha256:3838b31e2d92207119aeac92a595a26eb5bd05b87088524c3972cf51410823a6"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeWriteFailedEventPayload.cjs",
+        "size": 7491,
+        "sha256": "sha256:7cb49444394d5dfbd8f6c886a25258e196a474cf4e72d07b17f3f39d89b27fec"
+      },
+      {
+        "path": "dist/repository-runtime-validator-knowledgeWriteHeldEventPayload.cjs",
+        "size": 7327,
+        "sha256": "sha256:952d251b2542759f325c936d844fcabbb70d68c974774006005fd554c968754b"
+      },
+      {
+        "path": "dist/repository-runtime-validator-learningObservationRecordedEventPayload.cjs",
+        "size": 9710,
+        "sha256": "sha256:08150cf5ec4e91da67b0e9eec05cf2c00395245ba1edf281849ad1fcd56d4198"
+      },
+      {
+        "path": "dist/repository-runtime-validator-legacyRegistryEntryArtifact.cjs",
+        "size": 107649,
+        "sha256": "sha256:c2e571e9f48b03ee64c5b23df312950f31642a18beec0e15d79fe7e0f30928fa"
+      },
+      {
+        "path": "dist/repository-runtime-validator-legacyRegistryMigrationAppliedEventPayload.cjs",
+        "size": 17107,
+        "sha256": "sha256:7016984d90c814060be5ec0bf9dc3c11e8cfe2350fb16afd7b84f617d2926a76"
+      },
+      {
+        "path": "dist/repository-runtime-validator-legacyRegistryMigrationApplyReceipt.cjs",
+        "size": 39446,
+        "sha256": "sha256:931c4ed493b71ef63b33ba6639f7b257a7af88ada17b2db7e8089b44a8ad20a3"
+      },
+      {
+        "path": "dist/repository-runtime-validator-legacyRegistryMigrationApproval.cjs",
+        "size": 240739,
+        "sha256": "sha256:a730d065152ca57eb26429361be022dce67dbd988cf97db1d3d63ee48f0892d8"
+      },
+      {
+        "path": "dist/repository-runtime-validator-legacyRegistryMigrationPlan.cjs",
+        "size": 73858,
+        "sha256": "sha256:179a4ca3ac83090481aa06a8e301e1eb40870aaad2fbc1f2b575cab5a8bd7d0d"
+      },
+      {
+        "path": "dist/repository-runtime-validator-managedBlockPatchCandidate.cjs",
+        "size": 37635,
+        "sha256": "sha256:028dee19dcd315b0ed610dc1f469654151e6a362f8eaab6a12093b95fa9200e5"
+      },
+      {
+        "path": "dist/repository-runtime-validator-managedBlockPatchCandidateArtifact.cjs",
+        "size": 47043,
+        "sha256": "sha256:4e33b9be22458c594122423d94c11a8e2d356f6a9c64be4e3884d348a97b60c8"
+      },
+      {
+        "path": "dist/repository-runtime-validator-managedContextCoverageReport.cjs",
+        "size": 115879,
+        "sha256": "sha256:b0442d99c584ac3367056364c67d20535027a514161d107c1112b8aa2c0da707"
+      },
+      {
+        "path": "dist/repository-runtime-validator-managedContextInjectedEventPayload.cjs",
+        "size": 29188,
+        "sha256": "sha256:8e46ef3eada6f0914c1d34bb5e4fa5819e4d151e45c8eba56bf466ef9a0ed543"
+      },
+      {
+        "path": "dist/repository-runtime-validator-managedContextReferencedEventPayload.cjs",
+        "size": 21974,
+        "sha256": "sha256:efb6cacd46f16d3c54553f2c1eb8712ddeba48b5d0665885ce3e686f24fac93f"
+      },
+      {
+        "path": "dist/repository-runtime-validator-managedRunApprovalAuthorization.cjs",
+        "size": 48745,
+        "sha256": "sha256:f3834e74365db5cf37be4f61d3984a2e5ff34813b01ede4678509188bcc6e9bd"
+      },
+      {
+        "path": "dist/repository-runtime-validator-mcpRuntimeDescriptor.cjs",
+        "size": 18147,
+        "sha256": "sha256:69789a0efa1d1030e9dba13d5c2dfe0f87c759463b550c9c4720958e7780ecc2"
+      },
+      {
+        "path": "dist/repository-runtime-validator-organizationAgentIdentityChangedEventPayload.cjs",
+        "size": 13594,
+        "sha256": "sha256:ceead42de0b1b211303e1052dccfbca975828e79a2e730e4bbd94f2afd06bc83"
+      },
+      {
+        "path": "dist/repository-runtime-validator-organizationAgentMembershipChangedEventPayload.cjs",
+        "size": 19564,
+        "sha256": "sha256:a7b73e996617bd14b05016b2c9413317816917e24894027e3c1364804f01344a"
+      },
+      {
+        "path": "dist/repository-runtime-validator-organizationChannelMembershipChangedEventPayload.cjs",
+        "size": 18594,
+        "sha256": "sha256:20ecc9ea13d9591c5f670f1c88926f46e25df6646aac96a2efba9d47b47bbfce"
+      },
+      {
+        "path": "dist/repository-runtime-validator-organizationDeliberationParticipantBoundEventPayload.cjs",
+        "size": 34782,
+        "sha256": "sha256:d72abdf64a7843a5c08a67916c773c3be2f005d2761ca0f125995370c2444bc8"
+      },
+      {
+        "path": "dist/repository-runtime-validator-organizationDeliberationParticipantReleasedEventPayload.cjs",
+        "size": 11925,
+        "sha256": "sha256:379571d515dd1f36817721d7083e771db96457d6a1449626078d814050ef472e"
+      },
+      {
+        "path": "dist/repository-runtime-validator-organizationExternalAgentDeploymentBoundEventPayload.cjs",
+        "size": 21667,
+        "sha256": "sha256:8ff520832c2c2887e17dd7633864a2e06721b2fb8f67bdaf560d0e7686a47a93"
+      },
+      {
+        "path": "dist/repository-runtime-validator-organizationExternalAgentDeploymentRetiredEventPayload.cjs",
+        "size": 10523,
+        "sha256": "sha256:cf127af46aa7a93d99edb2873bf1f8e409ec91905cfabe705322cfd651219f4c"
+      },
+      {
+        "path": "dist/repository-runtime-validator-organizationTeamBoundEventPayload.cjs",
+        "size": 10326,
+        "sha256": "sha256:3184b0726391a54e49464ee546c7f06c08d3c46e75f9f399c5a18b6cc201a28d"
+      },
+      {
+        "path": "dist/repository-runtime-validator-organizationTeamKindChangedEventPayload.cjs",
+        "size": 10298,
+        "sha256": "sha256:1b9579036c0da84d5a7dd465eb017e6cf2bab9867caf48ae5f329cb227af5d14"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planItemCapturedEventPayload.cjs",
+        "size": 15459,
+        "sha256": "sha256:56d49f3bc04aa988b00a2307ec2c4f1ed1405833770e15622f0fc85ab7d613ee"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planItemClosedEventPayload.cjs",
+        "size": 14117,
+        "sha256": "sha256:0f939e899510533a12cea64e2ab890bd9458bca5bb48f07768c544fb4281d15b"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planItemMissedEventPayload.cjs",
+        "size": 5533,
+        "sha256": "sha256:3f5638418522252f47df6c5e24bf9d0badd05690047795fc80a1a83205295968"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planItemUpdatedEventPayload.cjs",
+        "size": 8376,
+        "sha256": "sha256:68a64786465ec49162f5e098303340894c3c79f24055c898a98da666d699dc56"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planSummaryGapEventPayload.cjs",
+        "size": 7645,
+        "sha256": "sha256:baa10bca610703677837e7f4e5828eaa94577fdd4083fb98035211d27dca1d8c"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planTurnBlockedEventPayload.cjs",
+        "size": 8726,
+        "sha256": "sha256:7cd0a8de56a8794306be5045bba7cb0aa66ce611bd33f00a613f2e6261e7837c"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planWorkAdoptedEventPayload.cjs",
+        "size": 16103,
+        "sha256": "sha256:7a80162d6691dd843d68b246b2fc99aa10209e568c4a80637507d58b8c6be320"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planWorkBackedEventPayload.cjs",
+        "size": 14895,
+        "sha256": "sha256:78b277d497dd852478bc61fe7bfbb69639f14773a06e3a216d759152b3127f15"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planWorkCalledEventPayload.cjs",
+        "size": 9798,
+        "sha256": "sha256:ccfcf52a442cd56037d4b4e72cced5f5a807f0468cec9b337d09d1c2bb5129ce"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planWorkChangedEventPayload.cjs",
+        "size": 103656,
+        "sha256": "sha256:74ac9ce097d88e35a3038f0929a317fe3ce96d47e9f9086b76d103e7cbeadee7"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planWorkHeldEventPayload.cjs",
+        "size": 10004,
+        "sha256": "sha256:f30fd31039c5cdeac36e43fb63b02481d2f83733ccf367bb6ebf17fd92717cb3"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planWorkNextEventPayload.cjs",
+        "size": 11232,
+        "sha256": "sha256:6ea76b6248497a92aabf74d59044f6bdf8770daa327d569ed6a4b98024b22e12"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planWorkPushedEventPayload.cjs",
+        "size": 8157,
+        "sha256": "sha256:671e130c57a6c140487800fd18172bc2a7706c9b53e7ca2760724556a2c9a31e"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planWorkShownEventPayload.cjs",
+        "size": 8652,
+        "sha256": "sha256:703005e3b7896bb2f5a3ef5c93c0ac43d52fb86737b26c5f97b7008b27aecf7b"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planWorkUnbackedEventPayload.cjs",
+        "size": 11281,
+        "sha256": "sha256:5c28413fea6d6c3b6dcf71ecc6f34f6808898eeb9a61cd6e00c3b19194c96b77"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planWorkUndeliveredEventPayload.cjs",
+        "size": 8078,
+        "sha256": "sha256:61b89f79bc0bafa6b68c048123fc9c72dd0d76592cc0ccd1c160f1dcf1bf7684"
+      },
+      {
+        "path": "dist/repository-runtime-validator-planWorkWaitingEventPayload.cjs",
+        "size": 14329,
+        "sha256": "sha256:ae5ff71e67c7c69b9e97f82397bb9d2f01c2ccdb8edff0ca5905b3eefb812696"
+      },
+      {
+        "path": "dist/repository-runtime-validator-policyApproval.cjs",
+        "size": 18985,
+        "sha256": "sha256:b7b4644a67c4d81a2ff48565e589ae899b234edc59b539aec9640fcb303f5afa"
+      },
+      {
+        "path": "dist/repository-runtime-validator-policyApprovalRevocation.cjs",
+        "size": 10776,
+        "sha256": "sha256:7e8732fb57dc6d0e97c960f3be8e7bcac979689bedab046523bee530175b343d"
+      },
+      {
+        "path": "dist/repository-runtime-validator-policySnapshot.cjs",
+        "size": 24443,
+        "sha256": "sha256:b91cbb01c61075a047e26b9f2352f799165d1a07021f5cc3464e2edd4a21c87c"
+      },
+      {
+        "path": "dist/repository-runtime-validator-project.cjs",
+        "size": 13577,
+        "sha256": "sha256:03bdb926128bbb36c16b1462a297af3a5a6efcdf4bf03a60fcee973de32e19bf"
+      },
+      {
+        "path": "dist/repository-runtime-validator-projectIdentityMigratedEventPayload.cjs",
+        "size": 13511,
+        "sha256": "sha256:6a2044f94754bb449a0141f550f0b44bdb44f4ac6f3014a28ba2df6ca80157cc"
+      },
+      {
+        "path": "dist/repository-runtime-validator-providerCliAdmittedEventPayload.cjs",
+        "size": 8893,
+        "sha256": "sha256:e7f029343368b103d08f2a139fd1b532b0b11a0ae7986d1d6af6b4c1269cf6f4"
+      },
+      {
+        "path": "dist/repository-runtime-validator-providerCliRejectedEventPayload.cjs",
+        "size": 11746,
+        "sha256": "sha256:08327d6ae47e0cfc9f1819f98ede9169b125ab4cfff85a050f0937eb8f6ab516"
+      },
+      {
+        "path": "dist/repository-runtime-validator-providerProcessObservedEventPayload.cjs",
+        "size": 13083,
+        "sha256": "sha256:37d51d3debb68a98d3a7f60879b8e040a913db5068372c11cddb568b0cd21b17"
+      },
+      {
+        "path": "dist/repository-runtime-validator-remoteCommand.cjs",
+        "size": 35335,
+        "sha256": "sha256:84f420cd01e16978acdd1f504efb54384c0589502a2fdefbc7c6716d643b55da"
+      },
+      {
+        "path": "dist/repository-runtime-validator-remoteCommandDeliveryAcknowledgement.cjs",
+        "size": 34940,
+        "sha256": "sha256:67f4a3d0dcd107250fb4ca9285f288882a62f7a2b43b51ae2728643328bf8140"
+      },
+      {
+        "path": "dist/repository-runtime-validator-remoteCommandDeliveryConfirmation.cjs",
+        "size": 9353,
+        "sha256": "sha256:45dbfb8052ccb150e617c1b2c6c10b23f2499fa8ad520fa3139ae2c66f1d6344"
+      },
+      {
+        "path": "dist/repository-runtime-validator-remoteCommandExecutionReceipt.cjs",
+        "size": 16515,
+        "sha256": "sha256:88aafa405d4051d91bec88fe6403277c7fc15ce50d2e964f1474c070278180e3"
+      },
+      {
+        "path": "dist/repository-runtime-validator-remoteCommandLease.cjs",
+        "size": 53849,
+        "sha256": "sha256:0bb495a96af63c97ae991a29e3ed86e97683a343763cfe94349ed4acbdac4699"
+      },
+      {
+        "path": "dist/repository-runtime-validator-repositoryChangeCompletedEventPayload.cjs",
+        "size": 18668,
+        "sha256": "sha256:546dda891f18828e624f3e62183e08a827f31c3a2d7ce32be73107645cf348ea"
+      },
+      {
+        "path": "dist/repository-runtime-validator-repositoryKnowledgeBaselineRequestedEventPayload.cjs",
+        "size": 17935,
+        "sha256": "sha256:53dd5624fd768e02d46a644de42508d743918a91d14eeb261f6aa6c7239a5a4c"
+      },
+      {
+        "path": "dist/repository-runtime-validator-repositoryKnowledgeConvergenceRecordedEventPayload.cjs",
+        "size": 21236,
+        "sha256": "sha256:499cf683c858f2fd16ff8bc573ac8e2c459bd3a48628c1b5ffe39c9ec1abfbdf"
+      },
+      {
+        "path": "dist/repository-runtime-validator-repositoryKnowledgeResolvedEventPayload.cjs",
+        "size": 28143,
+        "sha256": "sha256:50bd5c30040e7bd40e6fe4359decf09ad831958baa0b46b26e975479bd6818ae"
+      },
+      {
+        "path": "dist/repository-runtime-validator-repositoryKnowledgeStageRecordedEventPayload.cjs",
+        "size": 25426,
+        "sha256": "sha256:110e32c2304aca7f96c14291bd56968cbec17d1b1ed38e2279266dbe93a279ac"
+      },
+      {
+        "path": "dist/repository-runtime-validator-repositoryReplicaDivergedEventPayload.cjs",
+        "size": 13032,
+        "sha256": "sha256:a1e12f3f894fde8b3deef53a28cab7c80f42b8807b821801678c89a927f41521"
+      },
+      {
+        "path": "dist/repository-runtime-validator-repositoryReplicaReconciledEventPayload.cjs",
+        "size": 7014,
+        "sha256": "sha256:5006382bb7c563df67637ea846dd447b4476ad09a677f187c90a61021f154a0b"
+      },
+      {
+        "path": "dist/repository-runtime-validator-resourceAccountingDescriptor.cjs",
+        "size": 20561,
+        "sha256": "sha256:d30ec1e62a23e6a39e6d8777e85c2892c5bedeab9dea4dd8b2cdbe32433db67c"
+      },
+      {
+        "path": "dist/repository-runtime-validator-resourceUsageRecordedEventPayload.cjs",
+        "size": 185468,
+        "sha256": "sha256:90e14feb48e2c54a23f1c0f24551c92e5878fbd09b54af760c2a0080dcf73c54"
+      },
+      {
+        "path": "dist/repository-runtime-validator-role.cjs",
+        "size": 61422,
+        "sha256": "sha256:433574d0e03699623e39da8cf1017d616551ccd70d7833f472620b3c9977bb2e"
+      },
+      {
+        "path": "dist/repository-runtime-validator-roleEvaluationBundle.cjs",
+        "size": 19807,
+        "sha256": "sha256:4966e1a930ef638717d13a59a2e7a971c40b6c17c90931788ca3de79c535b11e"
+      },
+      {
+        "path": "dist/repository-runtime-validator-roleEvaluationResult.cjs",
+        "size": 31257,
+        "sha256": "sha256:b36fb6206076a49c832ae0b5ca282bd942292247e5985ac2a752c546f4339c18"
+      },
+      {
+        "path": "dist/repository-runtime-validator-roleProfileActivatedEventPayload.cjs",
+        "size": 12805,
+        "sha256": "sha256:7de9aeff642ef9b419066240d6d83a0ce80a7d98f5ce447ba6014babb4c84a66"
+      },
+      {
+        "path": "dist/repository-runtime-validator-roomExchangeHeldEventPayload.cjs",
+        "size": 9094,
+        "sha256": "sha256:5de32af2f0421ac73952fd950ce976f473845c143fcfcd8469c25fa0ece627fd"
+      },
+      {
+        "path": "dist/repository-runtime-validator-roomExchangePausedEventPayload.cjs",
+        "size": 9095,
+        "sha256": "sha256:cc193d3c8955d69e113e164692d18ff2630e460ebade4dca0984eac1e33f1abc"
+      },
+      {
+        "path": "dist/repository-runtime-validator-roomExchangeReleasedEventPayload.cjs",
+        "size": 11054,
+        "sha256": "sha256:5888eb59887b36992565afc5687eef8b15cbc297fd09aa627784af5798d7a7aa"
+      },
+      {
+        "path": "dist/repository-runtime-validator-roomMentionDeliveredEventPayload.cjs",
+        "size": 6185,
+        "sha256": "sha256:17d3d1f106ef45a8149008d954426e6cf5f64e7cc41760d1d4ce0e1c0d01786c"
+      },
+      {
+        "path": "dist/repository-runtime-validator-roomMentionFailedEventPayload.cjs",
+        "size": 6073,
+        "sha256": "sha256:c51ef8dcc8694e84b50841866e86e96c4f5226f686d98b3064d704a66732d4c0"
+      },
+      {
+        "path": "dist/repository-runtime-validator-roomMentionRecordedEventPayload.cjs",
+        "size": 9460,
+        "sha256": "sha256:b8eba38275578f1aa6688698e66d05651dbd0e064544b9dcc21e846183574215"
+      },
+      {
+        "path": "dist/repository-runtime-validator-roomMentionRedirectedEventPayload.cjs",
+        "size": 10372,
+        "sha256": "sha256:6fdf3d3785fc66ad512f17156b41408050e40f46da21df93e45170072a0febf0"
+      },
+      {
+        "path": "dist/repository-runtime-validator-roomParticipantJoinedEventPayload.cjs",
+        "size": 8840,
+        "sha256": "sha256:8ffe02954a79a33916761148878900709565bbc9670308066e15e366a5b5c078"
+      },
+      {
+        "path": "dist/repository-runtime-validator-runCompletedEventPayload.cjs",
+        "size": 8023,
+        "sha256": "sha256:923ccd047796f6890835cff2f2ec623104af8139f55df2062a9e81b0af9100a9"
+      },
+      {
+        "path": "dist/repository-runtime-validator-sharedContext.cjs",
+        "size": 38981,
+        "sha256": "sha256:372e0d533d341551681cf97b0baa516cdcf0bb25d1898d61722c570a90f53c7b"
+      },
+      {
+        "path": "dist/repository-runtime-validator-signedPolicyApproval.cjs",
+        "size": 28223,
+        "sha256": "sha256:08315b35a30159eda862fed78c7cf2d9a86bccfeabbcf00c397319fc700c3290"
+      },
+      {
+        "path": "dist/repository-runtime-validator-signedPolicyApprovalRevocation.cjs",
+        "size": 18674,
+        "sha256": "sha256:a62169023f714b73048eb2e56659bb0a6b85ef033f90c4e63c486caa9959ea6e"
+      },
+      {
+        "path": "dist/repository-runtime-validator-signedPolicySnapshot.cjs",
+        "size": 34600,
+        "sha256": "sha256:6c66807fb25a2a6d767c8c9b0c042886443ce478d1807980c32dc62a767ad410"
+      },
+      {
+        "path": "dist/repository-runtime-validator-signedRemoteCommand.cjs",
+        "size": 47346,
+        "sha256": "sha256:9128dcbd8fe5edce5069da7aabf9fd18e5b534ba7bfe696231d54ba1bdb05e17"
+      },
+      {
+        "path": "dist/repository-runtime-validator-skill.cjs",
+        "size": 62233,
+        "sha256": "sha256:f43d817d7cfa522fb1f9acecc27ec67abaf7937e5eaa87e41d12cf1f3c36cf37"
+      },
+      {
+        "path": "dist/repository-runtime-validator-skillLock.cjs",
+        "size": 35419,
+        "sha256": "sha256:2d127759dffa1453e6ee3b1b8ddee7440f659a391cd2e02c10683f70dde0ac6a"
+      },
+      {
+        "path": "dist/repository-runtime-validator-statePrunedEventPayload.cjs",
+        "size": 14415,
+        "sha256": "sha256:61e518c3fcb444d2747b50374d7657960605fdc5d740cbbfc7f9cd2224492372"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalBudgetPolicy.cjs",
+        "size": 10609,
+        "sha256": "sha256:4f9fd4142c979c5e33700febedd4fe0e337fc3401b61290f6b6dae583040d1a7"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalBudgetReport.cjs",
+        "size": 53880,
+        "sha256": "sha256:5f97d6cbb51d819dfae9234df04eee9f3a2b1ba301ef2eae8346579c152662b6"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalContextBaseDeliveredEventPayload.cjs",
+        "size": 6554,
+        "sha256": "sha256:794c438875aecb91936b5433183d7c75cdb91d7c982fc04126a1c76627ab65b1"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalContextPreparedEventPayload.cjs",
+        "size": 155244,
+        "sha256": "sha256:640476ddf4b9ff9333fe23a0c8d51fec0a974df45c3be2aa06b76901038f04f3"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalCoverageReport.cjs",
+        "size": 221584,
+        "sha256": "sha256:8110b07f6372ae7bc9aaa47dd0af8a5d68fb21d1b21d4fef1a179265df4c2aa4"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalReferenceObservedEventPayload.cjs",
+        "size": 13904,
+        "sha256": "sha256:5ecd3e4fc91cd8562f9ab11f2354bddbcadb35b7e85bdc998f6ea08a38acb536"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalSessionEndedEventPayload.cjs",
+        "size": 7293,
+        "sha256": "sha256:3e0323a674bfce878d65d745b0d9e7ea7bedc95f716d338bd3bf9f95f9a7fc78"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalSessionLaunchPreparedEventPayload.cjs",
+        "size": 8041,
+        "sha256": "sha256:72997236bffdaaad021ad35e0795c6bd99148ffa496a553c18f861375865f816"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalSessionLaunchedEventPayload.cjs",
+        "size": 6344,
+        "sha256": "sha256:6f6b1fc9a718d193c05b6f1c9f8465394e9db86f129c85c75b8552932feb640b"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalSkillObservedEventPayload.cjs",
+        "size": 11061,
+        "sha256": "sha256:ee1d2114733ba7d528edd7bd780b123aa012324c26f5c2d8605c8d3c02adf14f"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalSkillTurnAssessedEventPayload.cjs",
+        "size": 10531,
+        "sha256": "sha256:824050055a8093ab44a885093d4fd7ffee260ff385be64a1142d3789725b4997"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalTurnCachedBaseObservedEventPayload.cjs",
+        "size": 11315,
+        "sha256": "sha256:2b3781b988b75c88551e566b9346aa78212d9350284f11ac56deea5fe78140b3"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalTurnDeclaredEventPayload.cjs",
+        "size": 14557,
+        "sha256": "sha256:63964055b4b74ab88e7e3f3e85b3ca57863272fb367dd0c9b4c6aa650e133306"
+      },
+      {
+        "path": "dist/repository-runtime-validator-terminalTurnObservedEventPayload.cjs",
+        "size": 74093,
+        "sha256": "sha256:5af8d78eb556a8da9f65e6b4addecfcda4ae3de5042c6024cdd4fa0af8093c8c"
+      },
+      {
+        "path": "dist/repository-runtime-validator-traceCapabilitiesReport.cjs",
+        "size": 29270,
+        "sha256": "sha256:bb1608093dcf5279de4bbbed8b790806b79a8d0fa9774585feac3901d606170b"
+      },
+      {
+        "path": "dist/repository-runtime-validator-tracePageReport.cjs",
+        "size": 380042,
+        "sha256": "sha256:3f275693f7323919041d88e2180244b86780fd6504c729c112a515c65bf51505"
+      },
+      {
+        "path": "dist/repository-runtime-validator-traceReport.cjs",
+        "size": 504782,
+        "sha256": "sha256:35f56c96d57c3863ead7a5633891b6ab0785a95ab62ba53e4ef7de3948549813"
+      },
+      {
+        "path": "dist/repository-runtime-validator-verificationCompletedEventPayload.cjs",
+        "size": 13078,
+        "sha256": "sha256:58436b169864271eeba5a514b241097d6c4f9de99f973db876665187c8820ca9"
+      },
+      {
+        "path": "dist/repository-runtime-validator-verificationResult.cjs",
+        "size": 39267,
+        "sha256": "sha256:de8505b437923490c8458f6b623708a12022378fe2572471b64ad68d986f3e37"
+      },
+      {
+        "path": "dist/repository-runtime-validator-verificationStartedEventPayload.cjs",
+        "size": 5983,
+        "sha256": "sha256:869c321aff3d3096202f456ef6c230c9c1b85b9aeab6ed65829fc1431d64c9eb"
+      },
+      {
+        "path": "dist/repository-runtime-validator-verificationSuite.cjs",
+        "size": 20654,
+        "sha256": "sha256:6d606f41b24b0dd35b1a634e5af752e185f621f474e81e8099b9e4cb047267e6"
+      },
+      {
+        "path": "dist/repository-runtime-validator-workCausalityRecordedEventPayload.cjs",
+        "size": 23015,
+        "sha256": "sha256:2c6a75faf9f834c7068ecb90eebb4d43f897263c7fe6cb22b1650b87bbedb2f5"
+      },
+      {
+        "path": "dist/repository-runtime-validator-workExecutionReport.cjs",
+        "size": 103442,
+        "sha256": "sha256:f1c8e3b6e238fb3ceedd55988c7f6ccf2de2b60d7c599fd509d81156804b8246"
+      },
+      {
+        "path": "dist/repository-runtime-validator-workstreamSnapshot.cjs",
+        "size": 71392,
+        "sha256": "sha256:2b898bf7a9b2230ba89c670eba20656a82267c26382ef7e96acfaff127a3729d"
+      },
+      {
+        "path": "dist/repository-runtime-validator-workstreamSnapshotRecordedEventPayload.cjs",
+        "size": 14444,
+        "sha256": "sha256:b1de03bc8317d4eda0f522e00764eb22c05a7add728de08662c332c94fa6aa49"
+      },
+      {
+        "path": "dist/repository-runtime-validator-writingContract.cjs",
+        "size": 42293,
+        "sha256": "sha256:a54511e5677fc0949a5a7cf4260803c397df05503657a050017422b1c139e80d"
+      },
+      {
+        "path": "dist/repository-runtime-validator-writingEvaluation.cjs",
+        "size": 29723,
+        "sha256": "sha256:5ab99855a5308f447a4bfd8fb981f4f25ad87dd8ca83ff5ee4e6641a5878702c"
+      },
+      {
+        "path": "dist/repository-runtime-validator-writingPublicationPermit.cjs",
+        "size": 12617,
+        "sha256": "sha256:a38b25a807a612050d158456f74dead8c37c78f63b1dc662f582fe5519cc82e3"
       },
       {
         "path": "dist/repository-runtime.js",
-        "size": 15204984,
-        "sha256": "sha256:308938d9954dea17e820778fa6c8ab0fafcd47cffc219f921a441f5613a32f5f"
+        "size": 15601709,
+        "sha256": "sha256:c7f07230537952d34de95f20036c4ec76c8e1fc69d277c4160e9716abba689c9"
       },
       {
         "path": "dist/repository-runtime.json",
-        "size": 421,
-        "sha256": "sha256:d36e5fd66675ba2c4996602583fb7365c65a0f043efd3b0ed56a1478e1ff17b0"
+        "size": 48521,
+        "sha256": "sha256:ba177b8a56c8f9c9d8f00455d54f48447cc61fe55b1a334cac8af4e018272bb2"
       },
       {
         "path": "dist/terminal-hook-launcher.mjs",
-        "size": 16383,
-        "sha256": "sha256:dcdc768290541677d6451340c10d4e787d4c2561b6b17220b3224520a5fd37dd"
+        "size": 16314,
+        "sha256": "sha256:1766dcc7e20cf65e0b43cca63839ea91baf14cc0eff92bfd36b807707f1e6a8f"
       },
       {
         "path": "dist/terminal-hook.js",
-        "size": 8219200,
-        "sha256": "sha256:196cab38d419ce0423c5b62a9ae051cf91a6478258c4aafe2d3213e685c72f9f"
+        "size": 3193946,
+        "sha256": "sha256:8f72a00c4b2a3ea5aa2450062f74645b7c11457c5e9e912bdc752fd9494c2163"
       }
     ],
-    "fileCount": 14,
-    "contentDigest": "sha256:974176fea61c840ea38c834732b06dadcaf7bd8fee85d6215823b59acad0c207"
+    "fileCount": 247,
+    "contentDigest": "sha256:0cbb3fb3bbd797e568addd554bab0288eb43575c3f1887b2cb3ae350772f9925"
   },
   "dependencies": {
     "portable": [
@@ -327,5 +1493,5 @@
       }
     ]
   },
-  "artifactDigest": "sha256:d6280c404247fbf238092716a9ab6f9811bbe948557da5e5dc88da1a810f7ac3"
+  "artifactDigest": "sha256:2c7c857f3ef9a0303c15819255439273cc1f3235c9f9846502aeb939efb34dd4"
 }

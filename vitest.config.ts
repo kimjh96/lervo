@@ -64,6 +64,7 @@ export default defineConfig({
       "@lervo/interaction": fromRoot("./packages/interaction/src/index.ts"),
       "@lervo/interaction-sqlite": fromRoot("./packages/interaction-sqlite/src/index.ts"),
       "@lervo/knowledge-graph": fromRoot("./packages/knowledge-graph/src/index.ts"),
+      "@lervo/bounded-process": fromRoot("./packages/bounded-process/src/index.ts"),
       "@lervo/sqlite-connection": fromRoot("./packages/sqlite-connection/src/index.ts"),
       "@lervo/node-runtime": fromRoot("./apps/node-runtime/src/index.ts"),
       "@lervo/orchestrator": fromRoot("./packages/orchestrator/src/index.ts"),
@@ -92,6 +93,11 @@ export default defineConfig({
       ),
       "@lervo/search-local": fromRoot("./packages/search-local/src/index.ts"),
       "@lervo/schemas": fromRoot("./packages/schemas/src/index.ts"),
+      // The schemas source imports this through its package `imports` map, whose default is the
+      // built file; tests read the source, so a run without a build (the lint job's) resolves too.
+      "#coordinate-data-validation": fromRoot(
+        "./packages/schemas/src/coordinate-data-validation.ts",
+      ),
       "@lervo/skills": fromRoot("./packages/skills/src/index.ts"),
       "@lervo/storage-contract": fromRoot("./packages/storage-contract/src/index.ts"),
       "@lervo/sync": fromRoot("./packages/sync/src/index.ts"),
@@ -109,7 +115,7 @@ export default defineConfig({
   test: {
     globalSetup: [
       "./packages/schemas/scripts/generate-validators.mjs",
-      "./scripts/quality/lib/test-compile-cache-directory.mjs",
+      "./scripts/quality/lib/test-run-directory.mjs",
     ],
     include: ["apps/**/*.test.ts", "packages/**/*.test.ts", "scripts/**/*.test.mjs"],
     // The ADR-0503 validators are self-contained generated ES modules; the full set is about

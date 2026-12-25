@@ -87,7 +87,7 @@ export function chooseLearnedSubject(input: {
     .map((stored) => ({
       stored,
       shared: input.paths.filter((path) =>
-        stored.entry.scope.paths.some((entryPath) => overlaps(entryPath, path)),
+        filesOf(stored).some((entryPath) => overlaps(entryPath, path)),
       ),
     }))
     .filter(({ shared }) => shared.length > 0)
@@ -118,6 +118,18 @@ export function chooseLearnedSubject(input: {
           : `is on other files (${listed(named.entry.scope.paths)})`,
     );
   return { subject, joins: null, fromPaths: true };
+}
+
+/**
+ * The paths that say what a lesson Lervo named from paths is on: its files and globs. A directory,
+ * written with its `/`, is met only by the lesson's subject below. A change larger than an entry's
+ * paths keeps each file's directory (lessonPaths), and a given directory names the subject itself,
+ * so a directory never says which files a lesson is on. Read as files, `apps/cli/src/` kept from a
+ * 40-file commit made a lesson on a conversation view meet every later lesson on the CLI, inside
+ * its subject or outside it (pli_34cf6939).
+ */
+function filesOf(stored: StoredAgentMemory): string[] {
+  return stored.entry.scope.paths.filter((path) => !path.endsWith("/"));
 }
 
 function listed(paths: readonly string[]): string {

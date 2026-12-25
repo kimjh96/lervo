@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { describeNoCapabilityJsonStrategyContract } from "../../adapter-contract/test/no-capability-json-strategy.contract.js";
+import { claudeHostedModels } from "../src/hosted-models.js";
 import { claudeNoCapabilityJsonInvocationStrategy as strategy } from "../src/no-capability-json-invocation.js";
 
 const BASE = [
@@ -50,6 +51,7 @@ function structured(result: Record<string, unknown>, override: Record<string, un
 
 describeNoCapabilityJsonStrategyContract(strategy, {
   completed: (result) => structured(result),
+  completedModelIds: ["fixture"],
   usedTool: (result) => structured(result, { permission_denials: [{ tool_name: "Bash" }] }),
   nativeFailureEvent: { type: "result", is_error: true, error: { message: "quota" } },
   successEvent: { type: "result", is_error: false },
@@ -58,6 +60,14 @@ describeNoCapabilityJsonStrategyContract(strategy, {
 const schema = { requested: '{"type":"object"}', nativeSubset: '{"type":"object","x":1}' };
 
 describe("Claude no-capability JSON runs", () => {
+  it("names its fast and balanced models as the hosted tiers do, and they differ", () => {
+    expect([strategy.fastModel, strategy.balancedModel]).toEqual([
+      claudeHostedModels.fast.model,
+      claudeHostedModels.balanced.model,
+    ]);
+    expect(strategy.balancedModel).not.toBe(strategy.fastModel);
+  });
+
   it("passes the role effort, system prompt, requested schema, and model as print flags", () => {
     expect(
       strategy.instructedRun({
@@ -113,6 +123,16 @@ describe("Claude no-capability JSON runs", () => {
       contextWindow: 200000,
     });
     expect(strategy.parseRun(structured({ ok: true }, { modelUsage: {} })).usage).toBeNull();
+  });
+
+  it("names every model the run counted tokens for, and none when it counted for none", () => {
+    const models = (modelUsage: unknown) =>
+      strategy.parseRun(structured({ ok: true }, { modelUsage })).observedModelIds;
+    expect(models({ "claude-opus-5-6": {}, "claude-haiku-5-5": {} })).toEqual([
+      "claude-haiku-5-5",
+      "claude-opus-5-6",
+    ]);
+    for (const none of [{}, undefined, null, ["claude-opus-5-6"]]) expect(models(none)).toEqual([]);
   });
 
   it.each([

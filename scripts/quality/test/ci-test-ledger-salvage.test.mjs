@@ -91,6 +91,71 @@ describe("salvage", () => {
     expect(Number.isFinite(files[0].observedAt)).toBe(true);
   });
 
+  it("maps every file the schema generator left, nested ones included, but not its staging", async () => {
+    await start();
+    const generated = resolve(root, "packages/schemas/dist/generated");
+    await mkdir(resolve(generated, "by-name"), { recursive: true });
+    await mkdir(resolve(generated, ".generation"), { recursive: true });
+    await writeFile(
+      resolve(generated, "manifest.json"),
+      JSON.stringify({ inputs: [["packages/schemas/src/event.ts", "sha256:1"]] }),
+    );
+    for (const path of ["validators.js", "by-name/event.js", ".generation/event.js"]) {
+      await writeFile(resolve(generated, path), "export {};\n");
+    }
+    const read = ["validators.js", "by-name/event.js", ".generation/event.js"].map(
+      (path) => `packages/schemas/dist/generated/${path}`,
+    );
+    await mkdir(resolve(directory, "spool"), { recursive: true });
+    await writeFile(
+      resolve(directory, "spool/100.json"),
+      JSON.stringify({
+        pid: 100,
+        ppid: 1,
+        threadId: 0,
+        role: "worker",
+        invocation: [],
+        file: "a.test.ts",
+        end: "exit",
+        inputs: read,
+        modules: [],
+        absent: [],
+        listings: {},
+        writes: [],
+        trees: [],
+        dependencies: [],
+        host: [],
+        children: [],
+        external: [],
+      }),
+    );
+    await writeFile(
+      resolve(directory, "results.jsonl"),
+      `${JSON.stringify(result("a.test.ts"))}\n`,
+    );
+    expect((await salvageCiTestLedger({ root, directory })).status).toBe("written");
+    const written = await ledger();
+    const name = (index) => written.paths[index];
+    expect(
+      Object.fromEntries(written.buildOutputs.map(({ output, via }) => [name(output), via])),
+    ).toEqual({
+      "packages/schemas/dist/generated/validators.js": "schema_validator_manifest",
+      "packages/schemas/dist/generated/by-name/event.js": "schema_validator_manifest",
+    });
+    expect(written.unmappedBuildOutputs.map(name)).toEqual([
+      "packages/schemas/dist/generated/.generation/event.js",
+    ]);
+  });
+
+  it("fails when the schema generator's directory cannot be listed, instead of mapping nothing", async () => {
+    await start();
+    await mkdir(resolve(root, "packages/schemas/dist"), { recursive: true });
+    await writeFile(resolve(root, "packages/schemas/dist/generated"), "not a directory\n");
+    await expect(salvageCiTestLedger({ root, directory })).rejects.toMatchObject({
+      code: "ENOTDIR",
+    });
+  });
+
   it("reads a partial ledger without results as an empty record, not a missing ledger", async () => {
     await start();
     expect((await salvageCiTestLedger({ root, directory })).status).toBe("written");

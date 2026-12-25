@@ -116,6 +116,7 @@ export async function runVerificationSuite(
       cwd: workingDirectories.get(command.commandId)!,
       now: () => validClock(now),
       environment,
+      runnerVariables: options.runnerVariables ?? {},
       ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
     const stdoutArtifact = await storeVerificationBytes(input.artifactStore, raw.stdout);

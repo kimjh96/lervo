@@ -2,22 +2,35 @@
 
 Agent context is keyed by agent ID and assembled from exact identity, work, conversation, and reviewed-expertise sources. Provider-native memory and generated summaries are projections, not authority. Agents remain continuous across Codex, Claude, and future providers; hidden model state is not durable knowledge.
 
-`agent.context.promoted` records an exact source, CAS summary, review event, memory kind, stable subject, agent-only audience, sensitivity, confidence, opaque retrieval digests, observation and expiry coordinates, and optional supersession. Review must attest the exact summary hash: a generic successful review cannot authorize unrelated bytes. Only one active subject is allowed per agent and layer.
+`agent.context.promoted` records an exact source, CAS summary, review event, memory kind, stable subject, agent-only audience, sensitivity, confidence, opaque retrieval digests, observation and expiry coordinates, and optional supersession. Except for conversation notes (see [Conversation notes](#conversation-notes)), review must attest the exact summary hash: a generic successful review cannot authorize unrelated bytes. Each agent, layer, and subject combination may have only one active entry.
 
-Verified managed repository-work results become medium-confidence, ninety-day work-outcome memory for their exact worker. Preferences, relationships, decisions, and durable expertise still require explicit reviewed promotion. Shared repository facts belong in canonical repository knowledge, not personal context.
+Verified managed repository-work results become medium-confidence, ninety-day work-outcome memory for their exact worker. Under [ADR-0454](../../../decisions/coordination/conversations/agent-organization/0454-open-multi-responder-rooms-and-natural-staffing.md), an agent that published in a turn may also record a self-reported `conversation_note`, and concluded discussions write `decision_rationale` memory for every participant. Under [ADR-0460](../../../decisions/coordination/deliberation/0460-trigger-tiered-deliberation-at-decision-points.md), a converged Tier 1 or Tier 2 deliberation writes `decision_rationale` memory for every participant agent and the proxy. Other preferences, relationships, decisions, and durable expertise still require explicit reviewed promotion. Shared repository facts belong in canonical repository knowledge, not personal context.
 
-Node selects at most eight unexpired internal entries whose opaque retrieval digests match the current request. Restricted and unrelated entries remain locally inspectable but are excluded from provider injection. `agent.context.handoff.recorded` transfers only listed entries to an active successor.
+Node selects at most eight unexpired internal entries whose opaque retrieval digests match the current request. Restricted and unrelated entries remain locally inspectable but are excluded from provider injection. Conversation notes never enter the materialized agent context. `agent.context.handoff.recorded` transfers only listed entries to an active successor; a handoff that includes a conversation note is refused.
 
 `@lervo/agent-organization` validates and projects these events; the CLI coordinates explicit mutations. Node materializes a bounded, rebuildable document and injects it as required governance context. The materializer owns only deterministic bounded memory retrieval and rendering. It neither chooses provider behavior nor treats selection as evidence of provider use.
 
 ## Qualifying reviews
 
-Only these reviews qualify, and each one qualifies only when its own candidate or result hash equals the summary hash:
+For every memory kind except `conversation_note`, only these reviews qualify, and each one qualifies only when its own candidate or result hash equals the summary hash:
 
 - an approved knowledge candidate or reconciliation;
 - a verified knowledge item;
 - a passed verification result;
 - a verified `conversation.repository_work.completed` event, which must also name the same worker agent.
+
+## Conversation notes
+
+[ADR-0648](../../../decisions/coordination/conversations/agent-organization/0648-attest-a-conversation-note-by-its-delivery-receipt.md) attests a `conversation_note` by provenance, not by a review of its content:
+
+- The note's source and its review are both the delivery's `room.mention.delivered` receipt. That receipt must resolve to a `room.mention.recorded` addressed to the note's agent by another agent, never the owner and never the agent itself. The mention record must come before the receipt, and the receipt before the promotion.
+- The projection refuses a second note on the same receipt, even after the first is superseded.
+- A note is in the `work` layer, at medium confidence, and internal. It expires within 30 days of its observation, and its summary is at most 2,048 bytes.
+- A note may supersede only another note, never reviewed memory.
+- Only `memoryKind: conversation_note` takes this path. Every other kind still needs a review that binds its exact summary.
+- Writers project the agent's context with the note and append it only when the projection accepts it.
+
+Proposed amendments (ADR-0693, ADR-0700) would change how notes are kept and attested. They are not accepted.
 
 ## Work-outcome memory
 

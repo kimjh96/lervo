@@ -9,8 +9,9 @@ import { resolve } from "node:path";
 
 import { CommandFailure } from "./command-error-output.js";
 import { hostedLaunchRecordsPath } from "./hosted-launch-records.js";
+import { isRegisteredWorktree } from "./registered-worktree.js";
 import { workspacePathFor } from "./workspace-start.js";
-import { listWorktrees, type WorktreeListing } from "./workspace-start-effects.js";
+import { listWorktreesOrNone, type WorktreeListing } from "./workspace-start-effects.js";
 
 /** A path as the file system resolves it, or as written when nothing stands there. */
 const real = (path: string): Promise<string> => realpath(path).catch(() => path);
@@ -29,20 +30,41 @@ export async function worktreeIn(
   repositoryRoot: string,
   branch: string,
 ): Promise<string | null> {
-  const made = workspacePathFor(repositoryRoot, branch);
-  if (listing.paths.has(made)) return made;
-  const actual = await real(made);
-  for (const listed of listing.paths)
-    if (listed === actual || (await real(listed)) === actual) return made;
-  return listing.byBranch.get(branch) ?? null;
+  if (listing.paths.has(workspacePathFor(repositoryRoot, branch)))
+    return workspacePathFor(repositoryRoot, branch);
+  return (await worktreesIn(listing, repositoryRoot, [branch])).get(branch) ?? null;
 }
 
-/** The worktree of a session whose launch record names `branch`, from one worktree listing. */
+/** The worktree of each branch that has one, as `worktreeIn` finds it, the listing resolved once. */
+export async function worktreesIn(
+  listing: WorktreeListing,
+  repositoryRoot: string,
+  branches: Iterable<string>,
+): Promise<Map<string, string>> {
+  const actual = new Set(await Promise.all([...listing.paths].map(real)));
+  const found = new Map<string, string>();
+  for (const branch of new Set(branches)) {
+    const made = workspacePathFor(repositoryRoot, branch);
+    const worktree =
+      listing.paths.has(made) || actual.has(await real(made)) ? made : listing.byBranch.get(branch);
+    if (worktree !== undefined) found.set(branch, worktree);
+  }
+  return found;
+}
+
+/**
+ * The worktree of a session whose launch record names `branch`, as `worktreeIn` finds it. One that
+ * stands where Lervo made it is known from its own Git entry; only another asks for the
+ * repository's `listing`, whose time grows with every worktree the repository has.
+ */
 export async function worktreeOfRecord(
   repositoryRoot: string,
   record: { readonly branch: string },
+  listing: () => Promise<WorktreeListing> = () => listWorktreesOrNone(repositoryRoot),
 ): Promise<string | null> {
-  return worktreeIn(await listWorktrees(repositoryRoot), repositoryRoot, record.branch);
+  const made = workspacePathFor(repositoryRoot, record.branch);
+  if (await isRegisteredWorktree(repositoryRoot, made)) return made;
+  return worktreeIn(await listing(), repositoryRoot, record.branch);
 }
 
 /**
