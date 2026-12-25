@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { declarations, declares, valuesOf } from "./declarations.mjs";
 import { openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
+import { splitOutside } from "./selectors.mjs";
 import { subjects } from "./styled-elements.mjs";
 
 /** The stylesheet every floating surface wears. */
@@ -115,6 +116,36 @@ export const glassCopyViolations = (css, file) =>
     .map(
       ({ selector }) => `${file}: ${selector} draws floating glass itself; wear the shared glass`,
     );
+
+/** The fill of a kind's glass, as a state mixes it. */
+const GLASS_FILL = /var\(--color-surface-floating(?:-card)?\)/gu;
+
+/** The fill of the cap over it. */
+const CAP_FILL = "var(--color-surface-floating-cap)";
+
+/**
+ * The states that tint one layer of the glass and not the other. The cap holds what comes through
+ * the glass to its own tone, so a tint on the glass alone all but vanishes: the input card's while
+ * files were dragged over it, and the floating button's press over a bright image (pli_55cead45).
+ */
+export function halfTintViolations(css, file) {
+  const fills = new Map();
+  // A copy of the material as it is is `glassCopyViolations`' to name.
+  for (const { selector, body } of rulesOf(css).filter((rule) => !drawsGlass(rule.body))) {
+    const fill = held(body, FILL).replaceAll(/\s+/gu, "");
+    if (fill !== "") for (const part of splitOutside(selector, /,/u)) fills.set(part.trim(), fill);
+  }
+  const lacks = [];
+  for (const [part, fill] of fills) {
+    const [, element, layer] = /^(.*)::(before|after)$/su.exec(part) ?? [];
+    if (layer === "before" && fill.search(GLASS_FILL) !== -1) {
+      if (fills.get(`${element}::after`) !== fill.replaceAll(GLASS_FILL, CAP_FILL))
+        lacks.push(`${part} tints the glass, but ${element}::after does not tint its cap the same`);
+    } else if (layer === "after" && fill.includes(CAP_FILL) && !fills.has(`${element}::before`))
+      lacks.push(`${part} tints the cap, but ${element}::before does not tint its glass`);
+  }
+  return lacks.map((lack) => `${file}: ${lack}`);
+}
 
 /** The glass a wearer's stylesheet would break: a scroller holds the reaching layer as content. */
 export const scrollsItsGlass = (body) =>

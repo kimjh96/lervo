@@ -4,7 +4,8 @@
 // `shadow.menu`, and a floating card `shadow.floatingCard`; no other stylesheet makes the glass or
 // takes one of those shadows, but the image viewer's, whose picture is a window without glass. No
 // floating surface draws an edge: its shadow gives it its shape (owner, 2026-12-06). None scrolls
-// itself: its glass reaches past its edge, so a scroller would hold that layer as content.
+// itself: its glass reaches past its edge, so a scroller would hold that layer as content. A state that
+// tints the glass tints the cap over it the same, or the cap would hide it.
 // Every surface the window's body holds (`position: fixed`) also takes its layer from the stacking
 // tokens: a window over the app stacks as a dialog, the launch view in front of all, and any other as
 // an overlay, so the order never rests on which surface mounted last (ADE design system, "Layers").
@@ -18,6 +19,7 @@ import { missingFiles } from "./named-files.mjs";
 import {
   glassCopyViolations,
   glassWearers,
+  halfTintViolations,
   scrollsItsGlass,
   SHARED_GLASS,
   sharedGlassViolations,
@@ -144,7 +146,9 @@ function stackViolations({ selector, body }, file) {
 export function elevationViolations(css, file, worn = new Set()) {
   const sheet = rulesOf(css);
   const shared = file === SHARED_GLASS;
-  const violations = shared ? sharedGlassViolations(css) : glassCopyViolations(css, file);
+  const violations = shared
+    ? sharedGlassViolations(css)
+    : [...glassCopyViolations(css, file), ...halfTintViolations(css, file)];
   const attributes = GLASS_WHILE.get(file) ?? new Map();
   const wearers = [{ classes: [...worn], attributes }];
   // Any rule on a floating element can draw its edge, so the edge is checked on every one of them.

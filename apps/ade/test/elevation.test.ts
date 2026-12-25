@@ -103,6 +103,29 @@ describe("the elevation check", () => {
     ).toEqual([`${MENU}: .menu scrolls its glass; scroll a part inside it`]);
   });
 
+  it("rejects a state that tints one layer of the glass and not the other", () => {
+    const tint = (part: string, fill: string, step = "hover") =>
+      `${part} { background: color-mix(in srgb, var(--color-text-primary) calc(var(--opacity-tint-${step}) * 100%), var(--color-surface-floating${fill})); }\n`;
+    const both = tint(".menu:hover::before", "") + tint(".menu:hover::after", "-cap");
+    expect(elevationViolations(both, MENU, MENU_CLASS)).toEqual([]);
+    expect(
+      elevationViolations(
+        both +
+          // The press keeps the cap of the pointer; the drag has no cap; the last has no glass.
+          tint(".menu:active::before", "", "pressed") +
+          tint(".menu:active::after", "-cap") +
+          tint(".menu[data-dropping]::before", "-card") +
+          tint(".menu[data-open]::after", "-cap"),
+        MENU,
+        MENU_CLASS,
+      ),
+    ).toEqual([
+      `${MENU}: .menu:active::before tints the glass, but .menu:active::after does not tint its cap the same`,
+      `${MENU}: .menu[data-dropping]::before tints the glass, but .menu[data-dropping]::after does not tint its cap the same`,
+      `${MENU}: .menu[data-open]::after tints the cap, but .menu[data-open]::before does not tint its glass`,
+    ]);
+  });
+
   it("reads which classes wear the shared glass from the components, at least one", async () => {
     // Each wearer's own stylesheet is checked, so a wearer the check cannot read would pass unseen.
     const found = new Map([

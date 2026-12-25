@@ -69,7 +69,7 @@ const contrast = (one: Rgba, other: Rgba) => {
 
 interface Tokens {
   color: Record<string, unknown>;
-  opacity: { tint: Record<"hover" | "pressed", { $value: number }> };
+  opacity: { tint: Record<"hover" | "pressed" | "dropping", { $value: number }> };
 }
 const tokens = JSON.parse(await readFile(join(PACKAGE_ROOT, TOKEN_FILE), "utf8")) as Tokens;
 
@@ -123,4 +123,16 @@ describe("the cap of floating glass", () => {
       TEXT,
     );
   });
+
+  // While files are dragged over the window, the reply card's cap takes the accent under its hint in
+  // the primary color and its placeholder in the secondary one (`InputCard`).
+  it.each(["light", "dark"] as const)(
+    "keeps the words of a card files reach readable, %s",
+    (mode) => {
+      const cap = color(["surface", "floatingCap"], mode);
+      const tinted = mix(color(["accent"], mode), tokens.opacity.tint.dropping.$value, cap);
+      for (const words of ["primary", "secondary"])
+        expect(contrast(color(["text", words], mode), tinted), words).toBeGreaterThanOrEqual(TEXT);
+    },
+  );
 });
