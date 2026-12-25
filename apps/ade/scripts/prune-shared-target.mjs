@@ -14,10 +14,15 @@ if (target === undefined) {
   if (held !== null) process.exitCode = held;
   else {
     const gib = (bytes) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
-    const { before, after, caches, units } = pruneSharedTarget(target);
+    const { before, after, caches, units, unread } = pruneSharedTarget(target);
     process.stdout.write(
       `Pruned ${target}: ${gib(before)} to ${gib(after)}; dropped ${caches} incremental ` +
         `cache(s) and ${units} unit(s) gone unused.\n`,
     );
+    if (unread > 0)
+      process.stdout.write(
+        `Not checked for unused builds: ${unread} package(s), which this Cargo keeps where the ` +
+          `prune does not read them. Only the size bound holds them.\n`,
+      );
   }
 }

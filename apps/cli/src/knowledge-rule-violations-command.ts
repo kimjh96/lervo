@@ -4,16 +4,27 @@
 // and a turn sent back whose correction no judgment reached is named with the reason. A break of
 // the conversation language is counted and never awaits a hold (ADR-0770); each break of any owner
 // rule sent back to its session at a tool call is listed with what followed (ADR-0854). Each
-// break shows how its rule had reached the session before the act (ADR-0853).
+// break shows how its rule had reached the session before the act (ADR-0853), and the report says
+// how often confirmed breaks proved wrong when read again (ADR-0924).
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import {
+  instructionBrokenByMessage,
+  OWNER_RULE_JUDGMENT_ERROR_SAMPLE,
+  OWNER_RULE_JUDGMENT_ERROR_TEXT,
+  type OwnerRuleJudgmentErrorSample,
+} from "@lervo/repository-knowledge";
+import {
+  correctedRule,
+  heldCorrection,
   readSendBackRecords,
   readTurnJudgments,
   readUnrecordedTurnJudgments,
   TURN_JUDGMENT_RETENTION_MS,
+  uncheckedCorrections,
   type TurnJudgmentEntry,
+  type UncheckedCorrectionReason,
   type RuleDeliveryCounts,
   type RuleReach,
   type TurnJudgmentViolation,
@@ -21,6 +32,7 @@ import {
 
 import { writeCommandError } from "./command-error-output.js";
 import { ruleDeliveryCountLines } from "./knowledge-rule-delivery-lines.js";
+import { ownerRuleStandings, type OwnerRuleStanding } from "./ended-owner-rules.js";
 import { readRuleBreakReach, type RuleBreakReach } from "./rule-break-reach.js";
 import {
   formatSendBackSummary,
@@ -29,12 +41,6 @@ import {
 } from "./rule-send-back-report.js";
 import { settledReads } from "./settled-reads.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
-import {
-  correctedRule,
-  heldCorrection,
-  type UncheckedCorrectionReason,
-  uncheckedCorrections,
-} from "./turn-judgment-correction.js";
 import { UNHELD_WITHIN_MS } from "./turn-judgment-hold.js";
 import { countedOnlyRuleIds } from "./turn-judgment-rules.js";
 import type { CliIo } from "./types.js";
@@ -64,6 +70,8 @@ export interface RuleViolationsReport {
   countedRules: string[] | null;
   turns: Record<TurnJudgmentEntry["status"], number> & { unrecorded: number };
   rules: Record<string, Record<(typeof RESULTS)[number], number>>;
+  /** What a sample of confirmations read again held (ADR-0924); no rule has a rate of its own. */
+  judgmentErrorSample: OwnerRuleJudgmentErrorSample;
   violations: {
     at: string;
     agentId: string | null;
@@ -78,8 +86,14 @@ export interface RuleViolationsReport {
     /** Its rule is counted and never held, so no hold awaits it (ADR-0770). */
     counted: boolean;
     /**
-     * Not held, counted only by no rule, and no later turn of the session began since the entry was last written, so the
-     * session's next first `Stop` holds it (ADR-0753); false once one began or the entry is a day old.
+     * Whether the owner has ended its rule since, so nothing holds it (ADR-0955); null when the
+     * rules' state could not be read.
+     */
+    ruleEnded: boolean | null;
+    /**
+     * Not held, counted only by no rule, its rule not known to have ended, and no later turn of the
+     * session began since the entry was last written, so the session's next first `Stop` holds it
+     * (ADR-0753); false once one began or the entry is a day old.
      */
     holdAwaited: boolean;
     /** Whether the turn, held for this rule, was judged after and found to keep it. */
@@ -110,10 +124,22 @@ export function ruleViolationsReport(input: {
   countedRules: readonly string[] | null;
   sendBacks?: SendBackSummary | null;
   reach?: RuleBreakReach;
+  standing: (ruleId: string) => OwnerRuleStanding;
 }): RuleViolationsReport {
+  const endedOf = (ruleId: string): boolean | null => {
+    const standing = input.standing(ruleId);
+    return standing === "unknown" ? null : standing === "ended";
+  };
   const reachOf = (violation: TurnJudgmentViolation) =>
     input.reach === undefined ? {} : { reach: input.reach.of(violation) };
   const counted = new Set(input.countedRules ?? []);
+  // Words already shown are never held, whichever rule a hold of the same turn named (ADR-0770),
+  // and so for a message that broke the agent's own instruction (ADR-0852).
+  const neverHeld = (violation: TurnJudgmentViolation) =>
+    counted.has(violation.ruleId) || instructionBrokenByMessage(violation);
+  const holdNamed = (violation: TurnJudgmentViolation, heldFor: readonly string[] | undefined) =>
+    !instructionBrokenByMessage(violation) &&
+    (heldFor?.includes(violation.ruleId) ?? !counted.has(violation.ruleId));
   // A later turn of the session tells whether a held turn's second `Stop` passed, so it reads
   // every agent's and every time's entries.
   const unjudgedCorrections = uncheckedCorrections(input.entries, input.now);
@@ -141,8 +167,9 @@ export function ruleViolationsReport(input: {
     for (const violation of entry.violations) {
       // An entry held for another rule is marked `held`, yet its hold never named a counted
       // break, so that break was neither held nor put right.
-      const isCounted = counted.has(violation.ruleId);
-      const held = entry.held === true && !isCounted;
+      const isCounted = neverHeld(violation);
+      // The entry says which rules its hold named (ADR-0945); one written before does not.
+      const held = entry.held === true && holdNamed(violation, entry.heldFor);
       violations.push({
         at: entry.at,
         agentId: entry.agentId,
@@ -153,7 +180,9 @@ export function ruleViolationsReport(input: {
         found: "first_stop",
         held,
         counted: isCounted,
-        holdAwaited: entry.held !== true && !isCounted && awaited(entry),
+        ruleEnded: endedOf(violation.ruleId),
+        holdAwaited:
+          entry.held !== true && !isCounted && endedOf(violation.ruleId) !== true && awaited(entry),
         putRight:
           !held || correction?.status !== "judged"
             ? null
@@ -172,10 +201,14 @@ export function ruleViolationsReport(input: {
         index: violation.index,
         quote: violation.quote,
         found: "after_hold",
-        held: afterHold!.heldBy !== undefined && !counted.has(violation.ruleId),
-        counted: counted.has(violation.ruleId),
+        held: afterHold!.heldBy !== undefined && holdNamed(violation, afterHold!.heldFor),
+        counted: neverHeld(violation),
+        ruleEnded: endedOf(violation.ruleId),
         holdAwaited:
-          afterHold!.heldBy === undefined && !counted.has(violation.ruleId) && awaited(entry),
+          afterHold!.heldBy === undefined &&
+          !neverHeld(violation) &&
+          endedOf(violation.ruleId) !== true &&
+          awaited(entry),
         putRight: null,
         correctionUnchecked: null,
         ...reachOf(violation),
@@ -190,6 +223,7 @@ export function ruleViolationsReport(input: {
     rules: Object.fromEntries(
       Object.entries(rules).sort(([left], [right]) => (left < right ? -1 : 1)),
     ),
+    judgmentErrorSample: OWNER_RULE_JUDGMENT_ERROR_SAMPLE,
     violations,
     ...(input.reach === undefined ? {} : { deliveries: input.reach.deliveries }),
     ...(input.sendBacks === undefined ? {} : { sendBacks: input.sendBacks }),
@@ -207,6 +241,22 @@ function reachText({ lastForm, heldInFull }: RuleReach): string {
   return `rule last arrived as ${lastForm}, ${held}`;
 }
 
+/** Whether a hold named the violation or still may, and what came of it. */
+function violationOutcome(item: RuleViolationsReport["violations"][number]): string {
+  const after = item.found === "after_hold" ? "after the turn was held; " : "";
+  if (item.held) {
+    if (item.found === "after_hold") return `${after}held at a later turn`;
+    if (item.putRight !== null) return item.putRight ? "held, put right" : "held, not put right";
+    return item.correctionUnchecked === null
+      ? "held"
+      : `held, correction not judged: ${item.correctionUnchecked}`;
+  }
+  if (item.counted) return `${after}counted, not held`;
+  if (item.ruleEnded === true) return `${after}not held: its rule has ended`;
+  const unread = item.ruleEnded === null ? "; whether its rule ended is unknown" : "";
+  return `${after}${item.holdAwaited ? "not held yet" : "not held"}${unread}`;
+}
+
 export function formatRuleViolations(report: RuleViolationsReport): string {
   const { turns } = report;
   const lines = [
@@ -216,6 +266,8 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
     lines.push(
       "The rules could not be read, so no violation is shown as counted only; a language break may show as awaiting a hold that never comes.",
     );
+  if (report.violations.length + (report.sendBacks?.sendBacks.length ?? 0) > 0)
+    lines.push(OWNER_RULE_JUDGMENT_ERROR_TEXT);
   const rules = Object.entries(report.rules);
   if (rules.length > 0) {
     lines.push("Per rule (kept · violated · cleared · not judgeable · unchecked):");
@@ -227,28 +279,7 @@ export function formatRuleViolations(report: RuleViolationsReport): string {
     lines.push("Confirmed violations:");
     for (const item of report.violations) {
       const what = `${item.kind} ${item.index + 1}`;
-      const outcome =
-        item.found === "after_hold"
-          ? item.held
-            ? "after the turn was held; held at a later turn"
-            : item.counted
-              ? "after the turn was held; counted, not held"
-              : item.holdAwaited
-                ? "after the turn was held; not held yet"
-                : "after the turn was held; not held"
-          : item.held
-            ? item.putRight === true
-              ? "held, put right"
-              : item.putRight === false
-                ? "held, not put right"
-                : item.correctionUnchecked !== null
-                  ? `held, correction not judged: ${item.correctionUnchecked}`
-                  : "held"
-            : item.counted
-              ? "counted, not held"
-              : item.holdAwaited
-                ? "not held yet"
-                : "not held";
+      const outcome = violationOutcome(item);
       lines.push(
         `  ${item.at} ${item.agentId ?? "(no agent)"} ${item.ruleId} ${what}: "${item.quote}" (${outcome}${item.reach === undefined ? "" : `; ${reachText(item.reach)}`})`,
       );
@@ -308,6 +339,12 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
       agentId,
       now,
     });
+    const standing = await ownerRuleStandings(
+      roots.evidenceRoot,
+      entries.flatMap((entry) =>
+        [...entry.violations, ...(entry.afterHold?.violations ?? [])].map(({ ruleId }) => ruleId),
+      ),
+    );
     const report = ruleViolationsReport({
       entries,
       unrecorded: unrecorded.filter((note) => agentId === null || note.agentId === agentId).length,
@@ -317,6 +354,7 @@ export async function runKnowledgeRuleViolations(args: string[], io: CliIo): Pro
       countedRules,
       sendBacks,
       reach,
+      standing,
     });
     io.stdout(json ? `${JSON.stringify(report, null, 2)}\n` : formatRuleViolations(report));
     return 0;

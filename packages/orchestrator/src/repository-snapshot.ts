@@ -10,7 +10,7 @@ export {
   RepositorySnapshotError,
   type RepositorySnapshotPolicy,
 } from "./repository-snapshot-policy.js";
-import { repositorySnapshotGitHead } from "./repository-snapshot-git.js";
+import { repositorySnapshotGitHead, snapshotCoordinates } from "./repository-snapshot-git.js";
 import {
   freshIgnoredPaths,
   ignoredBy,
@@ -30,6 +30,8 @@ export interface RepositorySnapshot {
   revision: string;
   files: Readonly<Record<string, string>>;
   commits?: Readonly<Record<string, string>>;
+  /** The commits a merge still waiting for its own commit was bringing in; absent without one. */
+  mergeHeads?: readonly string[];
 }
 
 export type CaptureRepositorySnapshot = (
@@ -373,6 +375,7 @@ export async function captureRepositorySnapshotWithCache(input: {
     throw error;
   }
   checkDeadline();
+  const coordinates = await snapshotCoordinates(root, files, head);
   if (head !== (await repositorySnapshotGitHead(input.repositoryRoot, resolvedPolicy.deadlineMs)))
     throw new RepositorySnapshotError("The Git coordinate changed during snapshot capture.");
   checkDeadline();
@@ -383,9 +386,7 @@ export async function captureRepositorySnapshotWithCache(input: {
     snapshot: {
       revision: sha256(JSON.stringify(canonicalEntries)),
       files,
-      ...(head === undefined
-        ? {}
-        : { commits: Object.fromEntries(Object.keys(files).map((path) => [path, head])) }),
+      ...coordinates,
     },
     state: { cacheKey, entries: nextEntries, ignoredPaths: fresh! },
   };

@@ -121,3 +121,16 @@ it("repairs stored content that changed on disk when the same snapshot is prepar
     );
   });
 });
+
+it("keeps the commits a waiting merge was bringing in, and rejects ones that are no commits", async () => {
+  await withRoot(async (root, directory) => {
+    const merging = { ...snapshot("tobs_merging01"), mergeHeads: ["d".repeat(40)] };
+    await writePreparedRepositorySnapshot(root, merging);
+    expect(await readPreparedRepositorySnapshot(root, "tobs_merging01")).toEqual(merging);
+    const broken = { ...merging, observationId: "tobs_merging02", mergeHeads: ["--all"] };
+    await writeFile(resolve(directory, "tobs_merging02.json"), JSON.stringify(broken));
+    await expect(readPreparedRepositorySnapshot(root, "tobs_merging02")).rejects.toThrow(
+      "The prepared repository snapshot is invalid.",
+    );
+  });
+});

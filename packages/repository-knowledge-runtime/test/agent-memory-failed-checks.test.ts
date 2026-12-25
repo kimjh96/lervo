@@ -237,6 +237,15 @@ describe("keeping the failed checks of a pushed commit (ADR-0896)", () => {
     expect((await step(root, forge, minutes(1_440))).kept).toBe(2);
   });
 
+  it("does not wait for a report nobody closed once a check failed", async () => {
+    const { root, commit } = await repository();
+    await push(root, [await commit("a.ts"), await commit("b.ts")]);
+    const report = { ...failed, id: "2", check: "Summary", name: "Summary", report: true };
+    const forge = forgeOf([failed, { ...report, outcome: null, completedAt: null }]);
+    expect((await step(root, forge, minutes(20))).kept).toBe(1);
+    expect((await listPushedHeads(root, minutes(20))).heads).toHaveLength(1);
+  });
+
   it("keeps a head it could not read, says so every cycle, and reads it again", async () => {
     const { root, commit } = await repository();
     await push(root, [await commit("a.ts"), await commit("b.ts")]);

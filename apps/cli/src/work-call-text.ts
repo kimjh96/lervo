@@ -19,6 +19,7 @@ import type { QuestionTold } from "./work-answer-words.js";
 import { askedHead } from "./work-closed-words.js";
 import { holdingText } from "./work-holding-text.js";
 import { type LandedReading, landedMissText } from "./work-landed.js";
+import type { QuestionAsked } from "./work-question-words.js";
 import { handedWaitWhy } from "./work-wait-text.js";
 
 const MARK = "[Lervo room]";
@@ -85,11 +86,11 @@ function why(
   if (record.with.kind === "owner")
     return `The owner holds this work (${ownerReason(record, ledger.causes.get(record.itemId))}), and you act for the owner. Take its result with \`lervo work done ${record.itemId}\`, send it back with \`lervo work return ${record.itemId} --reason <text>\` (an answer takes \`--answer <text>\` instead), or drop it with \`lervo work drop ${record.itemId}\`. What you leave stays in the owner's list.`;
   if (record.result !== null && !leavingTakes(record))
-    return `This result came up to you: ${nameOf(record.requester)}, who asked for it, sent it back before. Take it with \`lervo work done\`, or send it back with \`lervo work return --reason <text>\`; leaving it sends it one step up.`;
+    return `This result came up to you: ${nameOf(record.requester)}, who asked for it, sent it back before. Take it with \`lervo work done ${record.itemId}\`, or send it back with \`lervo work return ${record.itemId} --reason <text>\`; leaving it sends it one step up.`;
   if (record.result !== null)
-    return "This result is yours to take or to send back. Take it with `lervo work done`, or by leaving it as this turn ends; send it back with `lervo work return --reason <text>`.";
+    return `This result is yours to take or to send back. Take it with \`lervo work done ${record.itemId}\`, or by leaving it as this turn ends; send it back with \`lervo work return ${record.itemId} --reason <text>\`.`;
   if (record.question)
-    return `${nameOf(record.worker)} asks you. Answer with \`lervo work return --answer <text>\`; they read it with the record at once.`;
+    return `${nameOf(record.worker)} asks you. Answer with \`lervo work return ${record.itemId} --answer <text>\`; they read it with the record at once.`;
   // ADR-0789: a push of this work reached the default branch, and the record names no result.
   const pushed = landedPushOf(ledger, record);
   if (pushed !== null)
@@ -101,7 +102,7 @@ function why(
   const minutes = `${MAXIMUM_WAIT_MINUTES} minutes`;
   // pli_16a8adf0: what the worker committed could not be read twice, so it may have brought the work.
   if (ledger.causes.get(record.itemId) === "unread" && record.worker.kind === "agent")
-    return `Lervo could not read what ${nameOf(record.worker)} committed in its last turn, so this work came up to you. Look at its branch: take what it brought with \`lervo work done\`, send it back with what is missing, hand it to another agent, or drop it.`;
+    return `Lervo could not read what ${nameOf(record.worker)} committed in its last turn, so this work came up to you. Look at its branch: take what it brought with \`lervo work done ${record.itemId}\`, send it back with what is missing, hand it to another agent, or drop it.`;
   if (record.worker.kind === "agent" && nameOf(record.with) !== nameOf(record.worker))
     return `${nameOf(record.worker)} stopped without a result${wait?.ended === "timeout" ? `, after what its turn left running went past ${minutes}` : ""}. Send it back with what is missing, hand it to another agent, or drop it.`;
   if (wait?.ended === "watch")
@@ -158,6 +159,8 @@ export function workCallText(input: {
   readonly problems?: readonly { readonly by: WorkParty; readonly text: string }[];
   /** Each answer kept for this record since its last call that no question below holds. */
   readonly answers?: readonly { readonly by: WorkParty; readonly text: string }[];
+  /** What the record asks while its question is open (pli_eb6c143a). */
+  readonly question?: QuestionAsked | null;
   /** ADR-0882: the owner's words the record and its shown results come from, as lines. */
   readonly ownerWords?: string | null;
   /** Each question it waited for that ended since its last call, in the order they ended. */
@@ -175,6 +178,9 @@ export function workCallText(input: {
       ({ by, text }) => `${MARK} Answer from ${nameOf(by)}:\n${text.trim()}`,
     ),
     ...questionLines(input.questions ?? [], nameOf),
+    ...(input.question?.words == null
+      ? []
+      : [`${MARK} Question from ${nameOf(input.question.by)}:\n${input.question.words.trim()}`]),
     [
       `${MARK} Work ${record.itemId}: "${record.title}"`,
       `Asked by: ${nameOf(record.requester)}. Finished when: ${record.doneWhen}`,

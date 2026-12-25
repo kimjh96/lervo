@@ -53,6 +53,11 @@ export interface RepositoryHealthProjectionV1 {
       since: string | null;
       owner: string;
       recovery: string;
+      /**
+       * ADR-0921: the end of what the failed verification command printed on each stream. Empty when
+       * it printed nothing; null when it could not be read. Absent when no such command stopped it.
+       */
+      failureOutput?: { stderr: string | null; stdout: string | null };
       residentState: string | null;
     }>;
     longestStop: RepositoryHealthMeasureV1<{

@@ -6,7 +6,6 @@ import {
   inspectConfiguredDocumentNormalization,
   lintRepositoryKnowledge,
   normalizationKnowledgeLintCodes,
-  KnowledgeStageBrokenLinkError,
   validateKnowledgeStage,
   type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
@@ -21,9 +20,9 @@ import type { NormalizationBatch } from "./normalization-generation.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { convergenceSourceObservation } from "./source-observation.js";
 import {
-  normalizationRejections,
-  recordNormalizationLinkRejections,
-} from "./normalization-rejection.js";
+  leaveHeldNormalization,
+  settleRefusedNormalization,
+} from "./normalization-apply-settlement.js";
 import {
   normalizationPlanStale,
   settledStaleNormalization,
@@ -77,6 +76,8 @@ export async function applyNormalizationBatch(
         .map((operation) => operation.path),
     ),
   ];
+  const left = await leaveHeldNormalization(context, state, batch, writePaths);
+  if (left !== null) return left;
   const paths = [
     ...new Set(
       candidate.items.flatMap((item) => [
@@ -181,31 +182,7 @@ export async function applyNormalizationBatch(
           },
         });
       } catch (error) {
-        if (!(error instanceof KnowledgeStageBrokenLinkError)) throw error;
-        // The bytes are already rolled back. The rewrite is settled like a review rejection, so it
-        // regenerates with the reason until its bounded attempts run out and is then parked; convergence
-        // moves on either way.
-        return completeConvergenceStage({
-          sources: convergenceSourceObservation(context),
-          artifacts: context.storage.artifacts,
-          state,
-          stage: "normalization_apply",
-          nextStage: "normalization_generation",
-          stageData: {
-            normalizationCursor: batch.paths.at(-1) ?? "",
-            normalizationBatch: null,
-            normalizationAcceptedCandidateId: null,
-            normalizationReview: null,
-            normalizationRejected: null,
-            ...settledStaleNormalization,
-            normalizationRejections: recordNormalizationLinkRejections(
-              normalizationRejections(state),
-              candidate,
-              error.links,
-            ),
-          },
-          proof: { status: "broken_links_rejected", links: error.links.slice(0, 20) },
-        });
+        return settleRefusedNormalization({ context, state, authority, batch, candidate, error });
       }
       context.sourceObservation?.noteChange();
       const pending = await inspectConfiguredDocumentNormalization({ repositoryRoot: root });

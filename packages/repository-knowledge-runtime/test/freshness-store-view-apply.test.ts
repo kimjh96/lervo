@@ -20,16 +20,11 @@ const store = vi.hoisted(() => ({
   view: false,
   cycles: [] as Array<Parameters<typeof runDocumentFreshnessCycle>[0]>,
 }));
-vi.mock("../src/knowledge-store-view-location.js", async (original) => {
-  const actual = await original<typeof import("../src/knowledge-store-view-location.js")>();
-  return {
-    ...actual,
-    knowledgeStoreViewOf: async (root: string) =>
-      store.view
-        ? { projectId: "prj_view", checkoutRoot: root }
-        : actual.knowledgeStoreViewOf(root),
-  };
-});
+vi.mock("../src/knowledge-store-view-location.js", async (original) => ({
+  ...(await original<typeof import("../src/knowledge-store-view-location.js")>()),
+  knowledgeStoreViewOf: async (root: string) =>
+    store.view ? { projectId: "prj_view", checkoutRoot: root } : null,
+}));
 vi.mock("../src/knowledge-write-route.js", async (original) => ({
   ...(await original<typeof import("../src/knowledge-write-route.js")>()),
   readKnowledgeOwnerWriteRoute: async () => ({ route: store.view ? "store" : "repository" }),
@@ -253,12 +248,15 @@ describe("the reserved freshness cycle beside convergence work", () => {
   );
 
   it(
-    "only prepares where an apply is a commit, whatever convergence left",
+    "runs no cycle in a repository that has not moved to the store (ADR-0708)",
     { timeout: 120_000 },
     async () => {
       const f = await setup();
-      for (const state of ["queued", "current"] as const)
-        expect(await reservedEffects(f, state), state).toBe("prepare");
+      const head = await f.git(["rev-parse", "HEAD"]);
+      expect(await reservedEffects(f, "current")).toBeUndefined();
+      expect(await f.providerCalls()).toEqual([]);
+      expect(await f.read("README.md")).toBe(README);
+      expect(await f.git(["rev-parse", "HEAD"])).toBe(head);
     },
   );
 });

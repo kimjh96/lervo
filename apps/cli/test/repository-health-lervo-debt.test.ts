@@ -239,3 +239,26 @@ it("reports a missing credential as a notice beside the debt, never as an approv
     "notice, 1 credential missing: Log in to the tool this host needs",
   );
 });
+
+it("counts a lifecycle recorded for an earlier revision as incomplete coverage (ADR-0923)", () => {
+  const read = report();
+  const measure = (knowledgeLifecycle: "cached" | "earlier") =>
+    projectHealthLervoDebt({
+      now: healthNow,
+      attention: {
+        ...read,
+        coverage: {
+          ...read.coverage,
+          documentFreshness: "complete",
+          instructionCapture: "complete",
+          knowledgeConvergence: "complete",
+          knowledgeLifecycle,
+        },
+      },
+      maintenance: null,
+      continuity: null,
+      nodeHealth: null,
+    } as never);
+  expect(measure("cached").coverage).toBe("complete");
+  expect(measure("earlier").coverage).toBe("partial");
+});

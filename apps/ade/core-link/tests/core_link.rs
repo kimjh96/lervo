@@ -4,16 +4,21 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
+mod held_answer;
+mod programs;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use held_answer::while_slow_waits;
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
-    ConversationMode, Core, CoreCall, Decoded, DeliveredTurn, FailureCode, ListChange, Running,
-    StreamDecoder, TranscriptMark,
+    CommandOutgrew, ConversationMode, Core, CoreCall, CoreReport, Decoded, DeliveredTurn,
+    FailureCode, ListChange, Running, StreamDecoder, TranscriptMark,
 };
 use lervo_session_core::signals::{BackgroundCounts, BackgroundKind, BackgroundTask, TurnActivity};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue, PeerOrigin};
+use programs::{install, install_stand_in};
 use serde_json::{Map, Value, json};
 
 fn core(program: &str) -> CoreLink {
@@ -350,14 +355,15 @@ async fn rejects_a_result_that_breaks_its_schema() {
 
 #[tokio::test]
 async fn reports_an_exit_only_to_a_process_that_advertised_it() {
-    for (release, expected) in [("current", 1), ("older", 0)] {
+    // The first exit comes before any workspace list, as when a session taken over in place ends
+    // before the new program reached a core: the process is asked first, and the exit is not lost.
+    for (release, expected) in [("current", 2), ("older", 0)] {
         let reports = std::env::temp_dir().join(format!(
             "lervo-exit-reports-{release}-{}.log",
             std::process::id()
         ));
         let _ = std::fs::remove_file(&reports);
         let core = reporting(release, &reports);
-        // Nothing is advertised before the first workspace list, so nothing is sent.
         core.session_exited(
             "0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c",
             Some(137),
@@ -381,6 +387,65 @@ async fn reports_an_exit_only_to_a_process_that_advertised_it() {
             assert_eq!(report["kind"], "session.exited");
             assert_eq!(report["exitCode"], 137);
         }
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
+async fn says_that_no_core_took_an_exit() {
+    let core = CoreLink::new("/nonexistent/lervo".to_owned(), Vec::new()).unwrap();
+    let reported = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = std::sync::Arc::clone(&reported);
+    core.report_to(std::sync::Arc::new(move |report| {
+        kept.lock().unwrap().push(report);
+    }));
+    core.session_exited(SESSION, Some(0), None, None).await;
+    let unreported = CoreReport::SessionExitUnreported {
+        session_id: SESSION.to_owned(),
+        cause: "advertisement_unknown",
+    };
+    assert!(reported.lock().unwrap().contains(&unreported));
+}
+
+#[tokio::test]
+async fn hands_a_command_that_outgrew_to_a_process_that_takes_it_and_logs_it_otherwise() {
+    let outgrew = CommandOutgrew {
+        session_id: SESSION.to_owned(),
+        program: "Python".to_owned(),
+        bytes: 13_000_000_000,
+        limit_bytes: 12_884_901_888,
+        ended: true,
+    };
+    for (release, cause) in [
+        ("outgrown", None),
+        ("current", Some("core_takes_no_report")),
+    ] {
+        let name = format!("lervo-command-outgrew-{release}-{}.log", std::process::id());
+        let reports = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_file(&reports);
+        let core = reporting(release, &reports);
+        let logged = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = std::sync::Arc::clone(&logged);
+        core.report_to(std::sync::Arc::new(move |report| {
+            kept.lock().unwrap().push(report);
+        }));
+        core.command_outgrew(&outgrew).await;
+        let taken = collected(&reports, "session.command_outgrew");
+        let unreported = cause.map(|cause| CoreReport::CommandOutgrewUnreported {
+            session_id: SESSION.to_owned(),
+            cause,
+        });
+        assert_eq!(taken.len(), usize::from(cause.is_none()), "{release}");
+        if let Some(report) = taken.first() {
+            assert_eq!(report["program"], "Python");
+            assert_eq!(report["bytes"], 13_000_000_000_u64);
+            assert_eq!(report["limitBytes"], 12_884_901_888_u64);
+            assert_eq!(report["ended"], true);
+        }
+        let logged = logged.lock().unwrap();
+        let of_command =
+            |report: &&CoreReport| matches!(report, CoreReport::CommandOutgrewUnreported { .. });
+        assert_eq!(logged.iter().find(of_command), unreported.as_ref());
         let _ = std::fs::remove_file(&reports);
     }
 }
@@ -570,15 +635,12 @@ async fn names_a_session_its_start_launched_before_any_workspace_list() {
 fn installed(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
     let directory =
         std::env::temp_dir().join(format!("lervo-core-link-{name}-{}", std::process::id()));
+    // An earlier run's process may have had the same ID.
+    let _ = std::fs::remove_dir_all(&directory);
     std::fs::create_dir_all(&directory).unwrap();
     let program = directory.join("lervo");
-    std::fs::copy(
-        format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR")),
-        &program,
-    )
-    .unwrap();
+    install_stand_in(&program);
     let starts = directory.join("starts");
-    let _ = std::fs::remove_file(&starts);
     (program, starts)
 }
 
@@ -598,27 +660,7 @@ fn following(program: &std::path::Path, starts: &std::path::Path) -> CoreLink {
 fn upgrade(program: &std::path::Path) {
     let mut text = std::fs::read_to_string(program).unwrap();
     text.push_str("# upgraded\n");
-    replace(program, &text);
-}
-
-/// Puts `text` in place of the executable at `program`, as an installer renames a new file over
-/// the old one. The text reaches the file through `cp`, so this process never holds the new file
-/// open for writing: on Linux, a process started from a file that a forked child of another test
-/// still holds open for writing fails with `ETXTBSY`, which made follow checks flaky in CI.
-fn replace(program: &std::path::Path, text: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    let name = program.file_name().unwrap().to_string_lossy().into_owned();
-    let source = program.with_file_name(format!("{name}.source"));
-    let staged = program.with_file_name(format!("{name}.staged"));
-    std::fs::write(&source, text).unwrap();
-    let copied = std::process::Command::new("cp")
-        .arg(&source)
-        .arg(&staged)
-        .status()
-        .unwrap();
-    assert!(copied.success());
-    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::rename(&staged, program).unwrap();
+    install(program, &text);
 }
 
 fn started(starts: &std::path::Path) -> usize {
@@ -1111,7 +1153,7 @@ async fn completes_each_swap_while_turns_overlap_without_pause() {
 async fn keeps_a_turn_that_opens_while_a_swap_happens_on_its_process() {
     // Orin's review of #773: a decoder between turns asked its process to start one, a swap made
     // another process current meanwhile, and the old one ended before the answer's turn held it.
-    let (core, program, _starts, trace) = traced("swap-mid-request");
+    let (core, program, starts, trace) = traced("swap-mid-request");
     let launch = core
         .command("workspace.start", arguments("go"))
         .await
@@ -1121,11 +1163,10 @@ async fn keeps_a_turn_that_opens_while_a_swap_happens_on_its_process() {
     let mut decoder = core.decoder(&launch);
     decoder.send("hi").await;
     decoder.output(b"finish\n").await;
-    let swap = async {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let swap = while_slow_waits(&starts, async {
         upgrade(&program);
         assert!(!core.follow_install().await, "the installed CLI started");
-    };
+    });
     let ((_, decoded), ()) = tokio::join!(decoder.send("slow"), swap);
     assert!(
         decoded
@@ -1146,14 +1187,14 @@ async fn keeps_the_old_process_when_the_new_executable_exits_at_once() {
     let core = following(&program, &starts);
     core.command("workspace.list", none()).await.unwrap();
     let complete = std::fs::read_to_string(&program).unwrap();
-    replace(&program, "#!/bin/sh\nexit 1\n");
+    install(&program, "#!/bin/sh\nexit 1\n");
     assert!(
         core.follow_install().await,
         "the outdated process still takes new work"
     );
     assert!(core.command("provider.list", none()).await.is_ok());
     assert_eq!(started(&starts), 1, "the outdated process kept serving");
-    replace(&program, &format!("{complete}# upgraded\n"));
+    install(&program, &format!("{complete}# upgraded\n"));
     assert!(
         !core.follow_install().await,
         "a later check starts the installed one"
@@ -1188,7 +1229,6 @@ async fn keeps_the_old_process_when_the_new_executable_cannot_start() {
 /// does. Renaming the staged file over `program` installs it and leaves the running process its
 /// own script.
 fn silent(program: &std::path::Path, gate: &std::path::Path) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::remove_file(gate);
     let script = format!(
         "#!/bin/sh\n[ -n \"$3\" ] && printf 'started\\n' >> \"$3\"\n\
@@ -1198,8 +1238,7 @@ fn silent(program: &std::path::Path, gate: &std::path::Path) -> std::path::PathB
         env!("CARGO_MANIFEST_DIR"),
     );
     let staged = program.with_file_name("lervo.next");
-    std::fs::write(&staged, script).unwrap();
-    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+    install(&staged, &script);
     staged
 }
 
@@ -1351,11 +1390,10 @@ async fn keeps_a_decoders_process_when_a_base_command_answers_during_the_swap() 
     decoder.output(b"finish\n").await;
     std::fs::rename(&next, &program).unwrap();
     let check = checking(&core, &starts).await;
-    let swap = async {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let swap = while_slow_waits(&starts, async {
         std::fs::write(&gate, "").unwrap();
         assert!(!check.await.unwrap(), "the new process answered");
-    };
+    });
     let list = core.command("workspace.list", none());
     let ((_, decoded), listed, ()) = tokio::join!(decoder.send("slow"), list, swap);
     assert!(listed.is_ok());

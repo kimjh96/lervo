@@ -4,7 +4,8 @@ import { recordEffectNotice } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import type { AgentMemoryEntry } from "@lervo/repository-knowledge";
 
-import { AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
+import { AGENT_MEMORY_STATE_BYTES, AGENT_MEMORY_STATE_ROOT } from "./agent-memory-git.js";
+import { textLoads } from "./agent-memory-reached.js";
 import { AgentMemoryError, readAgentMemory, recordAgentMemory } from "./agent-memory-store.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 
@@ -38,7 +39,10 @@ interface UnusedState {
 type Notice = Parameters<typeof recordEffectNotice>[1];
 
 async function readState(root: string): Promise<UnusedState> {
-  const state = (await readPrivate(resolve(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE))) as {
+  const state = (await readPrivate(
+    resolve(root, AGENT_MEMORY_STATE_ROOT, STATE_FILE),
+    AGENT_MEMORY_STATE_BYTES,
+  )) as {
     afterSeq?: unknown;
     items?: unknown;
     pendingNotices?: unknown;
@@ -53,6 +57,17 @@ async function readState(root: string): Promise<UnusedState> {
   };
 }
 
+/** How many sessions each entry's text reached, as the last scan counted, and whether one used it. */
+export async function readMemoryUse(root: string) {
+  const { items } = await readState(root);
+  return (itemId: string) => {
+    const item = items[itemId];
+    return item === undefined
+      ? undefined
+      : { sessions: item.sessions.length, acknowledged: item.acknowledged };
+  };
+}
+
 /** Whether an entry's text is still delivered, so its use can be counted. */
 function counted(entry: AgentMemoryEntry): boolean {
   return (
@@ -60,15 +75,6 @@ function counted(entry: AgentMemoryEntry): boolean {
     (entry.heldAgainstCanon ?? null) === null &&
     entry.kind !== "commitment"
   );
-}
-
-function textLoads(payload: Record<string, unknown>): string[] {
-  const loads = payload.loadedMemory;
-  if (!Array.isArray(loads)) return [];
-  return loads.flatMap((load: unknown) => {
-    const item = load as { itemId?: unknown; form?: unknown } | null;
-    return typeof item?.itemId === "string" && item.form === "text" ? [item.itemId] : [];
-  });
 }
 
 /** Folds the events after `state.afterSeq` into each tracked entry's count. */

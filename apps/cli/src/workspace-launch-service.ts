@@ -33,7 +33,7 @@ import {
   writeHostedSessionSettings,
 } from "./hosted-session-settings.js";
 import { defaultHostedProvider, resolveHostedSessionAdapter } from "./hosted-session-adapters.js";
-import { writeClaimHandler } from "./claim-handler-settings.js";
+import { reportClaimHandlerSkip, writeClaimHandler } from "./claim-handler-settings.js";
 import { hostedTerminalHooks } from "./hosted-terminal-hooks.js";
 import { workChangesOf } from "./launch-work-changes.js";
 import { prefetchTerminalPromptContext } from "./terminal-knowledge-snapshot.js";
@@ -243,6 +243,7 @@ export async function startWorkspaceFromInstruction(
           sessionId,
           workingDirectory: workspacePath,
           repositoryRoot: repository.repositoryRoot,
+          room: { projectId: repository.projectId, readOnly: false },
           ...(participants === undefined ? {} : { agentId: participants.agentId }),
         }),
       recordEvents: (events) => recordEvents(repository.repositoryRoot, events),
@@ -256,7 +257,10 @@ export async function startWorkspaceFromInstruction(
         // binds here; it then keeps its workstream even on a branch it switches to before the
         // first prompt selects anything.
         if (coordination.status === "active") {
-          await writeClaimHandler(request.workspacePath, request.provider);
+          reportClaimHandlerSkip(
+            request.workspacePath,
+            await writeClaimHandler(request.workspacePath, request.provider),
+          );
           await bindConversationWorkstream(
             request.repositoryRoot,
             request.conversationId,

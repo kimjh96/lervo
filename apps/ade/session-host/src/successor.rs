@@ -1,9 +1,9 @@
 //! The session host follows its own installed executable (session-host protocol, "Following an
 //! installed session host"). An install replaces the file beneath a running session host, which
 //! keeps running what it started from. Once the file at its path has stood unchanged for `SETTLED`
-//! and names another version, the session host hands over at the first check at which nothing it
-//! runs has work that ending it would cut: it ends as on SIGTERM, and `main` starts the installed
-//! file in its place.
+//! and names another version, the session host hands over. At a check at which nothing it runs has
+//! work that ending it would cut, it ends as on SIGTERM, and `main` starts the installed file in its
+//! place. While something runs, a file that can takes over inside this process (`in_place`).
 
 mod version;
 
@@ -17,21 +17,44 @@ use tokio::time::Instant;
 use crate::diagnostics::{Diagnostics, Field};
 use crate::host::Host;
 
-pub use version::version_line;
-use version::{ASK_DEADLINE, ask_version};
+use version::{ASK_DEADLINE, HandOver, NoAnswer, NoVersion, ask_hand_over, ask_version};
+pub use version::{hand_over_format_line, version_line};
 
 /// How long the installed file stands unchanged before it counts, as long as the shell waits for an
 /// install's files (`app_versions`), so a file still being copied never starts.
 const SETTLED: Duration = Duration::from_secs(60);
+
+/// Replaces this program with the one at the path inside this process. Returns only when the
+/// system refused.
+pub type Replace = Box<dyn Fn(&Path) -> std::io::Error + Send + Sync>;
+
 /// The executable a session host follows: the file at the path it started from.
 pub struct Following {
     executable: PathBuf,
+    replace: Option<Replace>,
 }
 
 impl Following {
+    /// Hands over only when nothing runs.
     #[must_use]
     pub fn at(executable: PathBuf) -> Self {
-        Self { executable }
+        Self {
+            executable,
+            replace: None,
+        }
+    }
+
+    /// Also hands over while sessions run, through `replace`.
+    #[must_use]
+    pub fn replaced_by(self, replace: Replace) -> Self {
+        Self {
+            replace: Some(replace),
+            ..self
+        }
+    }
+
+    pub(crate) fn take_replace(&mut self) -> Option<Replace> {
+        self.replace.take()
     }
 }
 
@@ -106,6 +129,13 @@ impl Watching {
     }
 }
 
+/// An installed file that names another version.
+struct Found {
+    stamp: Stamp,
+    /// Whether it can take over inside this process.
+    in_place: bool,
+}
+
 /// Follows the installed file and hands over once, through the channel `serve` waits on.
 pub(crate) struct Successor {
     executable: PathBuf,
@@ -114,7 +144,7 @@ pub(crate) struct Successor {
     own: String,
     watching: Watching,
     /// The installed file that names another version, while it stays in place.
-    found: Option<Stamp>,
+    found: Option<Found>,
     handover: Option<oneshot::Sender<PathBuf>>,
 }
 
@@ -154,45 +184,53 @@ impl Successor {
     }
 
     /// One check at `now`: looks at the installed file, asks a settled new one its version, and
-    /// hands over when one names another version and nothing is `occupied`.
+    /// hands over when one names another version and nothing is `occupied`. Returns the file when
+    /// something is and the file can take over inside this process.
     pub(crate) async fn check(
         &mut self,
         now: Instant,
         occupied: impl FnOnce() -> bool,
         diagnostics: &Diagnostics,
-    ) {
-        if self.handover.is_none() {
-            return;
-        }
+    ) -> Option<PathBuf> {
+        self.handover.as_ref()?;
         let installed = stamp(&self.executable);
-        if self.found.is_some() && self.found != installed {
+        let replaced = |found: &Found| Some(&found.stamp) != installed.as_ref();
+        if self.found.as_ref().is_some_and(replaced) {
             // Another install replaced the file meanwhile; it settles on its own.
             self.found = None;
         }
         if self.found.is_none() {
-            let Some(settled) = self.watching.observe(installed, now, self.settled) else {
-                return;
-            };
+            let settled = self.watching.observe(installed, now, self.settled)?;
             let executable = self.executable.clone();
-            let asked = tokio::task::spawn_blocking(move || ask_version(&executable, ASK_DEADLINE))
-                .await
-                .ok()
-                .flatten();
+            let asked = tokio::task::spawn_blocking(move || {
+                let version = ask_version(&executable, ASK_DEADLINE)?;
+                Ok((version, ask_hand_over(&executable, ASK_DEADLINE)))
+            })
+            .await
+            .unwrap_or(Err(NoVersion::NoAnswer(NoAnswer::Silent)));
             match asked {
-                Some(version) if version != self.own => {
-                    diagnostics.record("host.successor_found", &[]);
-                    self.found = Some(settled);
+                Ok((version, hand_over)) if version != self.own => {
+                    let field = ("handOver", Field::Code(hand_over.code()));
+                    diagnostics.record("host.successor_found", &[field]);
+                    self.found = Some(Found {
+                        stamp: settled,
+                        in_place: hand_over == HandOver::Same,
+                    });
                 }
-                Some(_) => self.watching.know(settled),
-                None => {
+                Ok(_) => self.watching.know(settled),
+                Err(reason) => {
                     // The shell still offers its restart; another install is asked again.
-                    diagnostics.record("host.successor_unknown", &[]);
+                    diagnostics.record(
+                        "host.successor_unknown",
+                        &[("reason", Field::Code(reason.code()))],
+                    );
                     self.watching.know(settled);
                 }
             }
         }
-        if self.found.is_none() || occupied() {
-            return;
+        let found = self.found.as_ref()?;
+        if occupied() {
+            return found.in_place.then(|| self.executable.clone());
         }
         if let Some(handover) = self.handover.take() {
             diagnostics.record(
@@ -201,6 +239,7 @@ impl Successor {
             );
             let _ = handover.send(self.executable.clone());
         }
+        None
     }
 }
 

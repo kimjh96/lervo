@@ -96,7 +96,7 @@ describe("the counted rules a report reads (ADR-0770)", () => {
     const violated = items.find((item) => item.kind === "owner_rule_violated");
     expect(violated).toMatchObject({ ruleId: LANGUAGE_RULE, counted: true, sentBack: 0 });
     expect(ownerRuleTurnStep(violated!).recommendation).toBe(
-      `Keep owner rule ${LANGUAGE_RULE} in the turns ahead; its breaks are counted, never held`,
+      `Keep owner rule ${LANGUAGE_RULE} in the turns ahead; a break never holds a turn, and goes back at the session's next tool call`,
     );
   });
 

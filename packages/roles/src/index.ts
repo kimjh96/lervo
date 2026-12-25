@@ -13,5 +13,6 @@ export * from "./repository-role-rendering.js";
 export * from "./role-check-judgment.js";
 export * from "./types.js";
 export * from "./role-templates.js";
+export * from "./role-catalog.js";
 export * from "./project-role-authoring.js";
 export * from "./project-role-store.js";

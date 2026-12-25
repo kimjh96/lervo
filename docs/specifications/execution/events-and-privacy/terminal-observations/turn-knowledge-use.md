@@ -38,7 +38,7 @@ Each turn's `knowledgeUse` has `rules` and `documents`, each with `injected` and
 | `rules.used: stated`       | The agent said it applied at least one rule. It is the agent's word, not proof. | `agent_acknowledgement`     |
 | `unknown`                  | Not known, with a reason below.                                                 | none                        |
 
-`unobservedRuleIds` lists the rules delivered in full and not found in the transcript. A rule sent by its title or ID alone is not counted as delivered in full.
+`unobservedRuleIds` lists the rules delivered in full and not found in the transcript. The rules for every reply that end a prompt's answer in full count here, and are observed like the others ([ADR-0931](../../../../decisions/knowledge/store/delivery-evidence/0931-observe-the-rules-that-end-every-answer.md)). A rule sent by its title or ID alone is not counted as delivered in full.
 
 | Reason                       | When                                                                                                                            |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |

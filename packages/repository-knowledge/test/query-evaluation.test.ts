@@ -91,6 +91,19 @@ describe("knowledge query evaluation with a ranker", () => {
     expect(result.hits.map((hit) => hit.path)).toEqual(["docs/cache.md", "docs/runtime.md"]);
   });
 
+  it("lists a document the request names first when the bounded query lost its name", () => {
+    const old = { ...entry("concept_old", "Old", "docs/old.md", "Past.").value, historical: true };
+    const data = prepared([runtime.value, cache.value, old], ["concept_runtime"]);
+    const paths = (request?: string) =>
+      evaluateKnowledgeQuery(data, {
+        query: "runtime replay",
+        ...(request === undefined ? {} : { request }),
+      }).hits.map((hit) => hit.path);
+
+    expect(paths("runtime replay cache.md old.md")).toEqual(["docs/cache.md", "docs/runtime.md"]);
+    expect(paths()).toEqual(["docs/runtime.md"]);
+  });
+
   it("names the documents the ranker had no room for, historical ones only when asked", () => {
     const old = { ...entry("concept_old", "Old", "docs/old.md", "Past.").value, historical: true };
     const data = prepared([runtime.value, cache.value, old], ["concept_runtime"]);

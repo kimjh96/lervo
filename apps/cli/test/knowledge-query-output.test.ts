@@ -9,6 +9,42 @@ import {
   readKnowledgeQueryOutput,
 } from "../src/knowledge-query-output.js";
 
+const hit = {
+  score: 9,
+  title: "Runtime",
+  path: "docs/specifications/runtime.md",
+  freshness: "current" as const,
+};
+const result = {
+  schemaVersion: 1,
+  query: "runtime",
+  semantics: "recommended",
+  coverage: "complete",
+  skippedForBudget: { count: 0, bytes: 0, classes: [] },
+  retention: { observedOnly: { count: 0, bytes: 0, classes: [] } },
+  unsearchedDocuments: [
+    { reason: "file_size_limit", count: 7, paths: ["a.md", "b.md", "c.md", "d.md", "e.md"] },
+    { reason: "unreadable", count: 1, paths: ["f.md"] },
+  ],
+  unstoredPreparationCaches: [
+    {
+      cache: "source-units",
+      code: "preparation_cache_oversize",
+      bytes: 134217801,
+      maximumBytes: 134217728,
+    },
+    { cache: "corpus-witness", code: "preparation_cache_directory_unsafe" },
+    { cache: "ranker", code: "preparation_cache_write_failed", reason: "ENOSPC" },
+  ],
+  sourceSnapshotId: "snapshot",
+  impactReportId: "impact",
+  hits: [hit],
+} as unknown as Parameters<typeof knowledgeQueryResultLines>[0];
+const evidence = {
+  verificationResults: { status: "complete" },
+  executionEvents: { status: "complete" },
+} as const;
+
 describe("the knowledge query's text output", () => {
   it("reads back the count and hits it prints, in rank order", () => {
     const hits = [
@@ -78,43 +114,20 @@ describe("the knowledge query's text output", () => {
     expect(readKnowledgeQueryOutput(line)).toBeUndefined();
   });
 
-  it("prints each unsearched document reason and unstored cache code, after scan coverage and before the hits", () => {
-    const hit = {
-      score: 9,
-      title: "Runtime",
-      path: "docs/specifications/runtime.md",
-      freshness: "current" as const,
-    };
-    const result = {
-      schemaVersion: 1,
-      query: "runtime",
-      semantics: "recommended",
-      coverage: "complete",
-      skippedForBudget: { count: 0, bytes: 0, classes: [] },
-      retention: { observedOnly: { count: 0, bytes: 0, classes: [] } },
-      unsearchedDocuments: [
-        { reason: "file_size_limit", count: 7, paths: ["a.md", "b.md", "c.md", "d.md", "e.md"] },
-        { reason: "unreadable", count: 1, paths: ["f.md"] },
+  it("prints each unsearched document, unstored cache, and missing exact text by code, after scan coverage and before the hits", () => {
+    const lines = knowledgeQueryResultLines(
+      result,
+      "built",
+      evidence,
+      [
+        { path: "long.md", reason: "evidence_over_budget", bytes: 15234, maximumBytes: 3000 },
+        ...["1.md", "2.md", "3.md", "4.md", "5.md", "6.md"].map((path) => ({
+          path,
+          reason: "evidence_rank_limit" as const,
+        })),
       ],
-      unstoredPreparationCaches: [
-        {
-          cache: "source-units",
-          code: "preparation_cache_oversize",
-          bytes: 134217801,
-          maximumBytes: 134217728,
-        },
-        { cache: "corpus-witness", code: "preparation_cache_directory_unsafe" },
-        { cache: "ranker", code: "preparation_cache_write_failed", reason: "ENOSPC" },
-      ],
-      sourceSnapshotId: "snapshot",
-      impactReportId: "impact",
-      hits: [hit],
-    } as unknown as Parameters<typeof knowledgeQueryResultLines>[0];
-    const evidence = {
-      verificationResults: { status: "complete" },
-      executionEvents: { status: "complete" },
-    } as const;
-    const lines = knowledgeQueryResultLines(result, "built", evidence);
+      [],
+    );
     expect(lines).toEqual([
       knowledgeQueryHeadline(1),
       "Scan coverage: complete; skipped for budget: 0 sources, 0 bytes.",
@@ -123,6 +136,8 @@ describe("the knowledge query's text output", () => {
       "preparation_cache_oversize: Lervo could not store the source-units preparation cache: it is 134217801 bytes, over the 134217728-byte bound. The next query prepares it again.",
       "preparation_cache_directory_unsafe: Lervo could not store the corpus-witness preparation cache: its directory under .lervo/state is missing, not a directory, or a link. The next query prepares it again.",
       "preparation_cache_write_failed: Lervo could not store the ranker preparation cache: the write failed with ENOSPC. The next query prepares it again.",
+      "evidence_over_budget: exact text is not shown for 1 recommended document, because the sections that must stay together exceed the bytes left for exact text: long.md (15234 bytes, limit 3000).",
+      "evidence_rank_limit: exact text is not shown for 6 recommended documents, because only the first recommended documents are read for exact text: 1.md, 2.md, 3.md, 4.md, 5.md, and 1 more.",
       knowledgeQueryHitLine(hit),
     ]);
     // The lines never read as hits, so the ADE's reading of the output is unchanged.
@@ -135,7 +150,20 @@ describe("the knowledge query's text output", () => {
         { ...result, unsearchedDocuments: [], unstoredPreparationCaches: [] },
         "built",
         evidence,
+        [],
+        [],
       ),
-    ).toEqual([lines[0], lines[1], lines[7]]);
+    ).toEqual([lines[0], lines[1], lines.at(-1)]);
+  });
+
+  it("names the words of the query one bounded search did not take", () => {
+    const short = { ...result, unsearchedDocuments: [], unstoredPreparationCaches: [] };
+    const words = Array.from({ length: 12 }, (_, index) => `word${index}`);
+    const line = knowledgeQueryResultLines(short, "built", evidence, [], words).find((text) =>
+      text.startsWith("query_over_search_bound: "),
+    );
+    expect(line).toContain("12 words of this query were not searched");
+    expect(line).toContain("word0 word1 word2");
+    expect(line).toContain("word9, and 2 more.");
   });
 });

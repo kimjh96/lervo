@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_2d98884951423fb44b21fa21"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The core hears once of a turn that the app ends because its provider stayed quiet after an output was lost, so the conversation no longer counts as working there."

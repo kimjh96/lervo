@@ -115,7 +115,7 @@ export default defineConfig({
   test: {
     globalSetup: [
       "./packages/schemas/scripts/generate-validators.mjs",
-      "./scripts/quality/lib/test-compile-cache-directory.mjs",
+      "./scripts/quality/lib/test-run-directory.mjs",
     ],
     include: ["apps/**/*.test.ts", "packages/**/*.test.ts", "scripts/**/*.test.mjs"],
     // The ADR-0503 validators are self-contained generated ES modules; the full set is about

@@ -33,6 +33,10 @@ import {
 } from "./upgrade-knowledge-store-stage.js";
 import { NEEDS_FOREGROUND_UPGRADE, type UpgradeActor } from "./upgrade-actor.js";
 import { followerLeavesKnowledgeStage } from "./upgrade-knowledge-ignored.js";
+import {
+  inspectKnowledgeUpkeepStage,
+  type KnowledgeUpkeepStage,
+} from "./upgrade-knowledge-upkeep-stage.js";
 import { inspectRegisteredNodeUpgrade, type NodeUpgradeStage } from "./upgrade-node.js";
 import {
   inspectKnowledge,
@@ -81,6 +85,7 @@ export interface RepositoryUpgradePlan {
     providerConfiguration: "backup_apply_verify_restore";
     nodeService: "registered_instance_transactional_reconciliation";
     eventWriter: "backup_then_exact_event_contract_plan";
+    knowledgeUpkeep: "default_policy_only_where_no_policy_file_exists";
     hostService: "one_user_service_for_unserved_repositories";
     replicaService: "current_runtime_pointer_and_managed_coordinator";
     stageDependencies: typeof upgradeStageDependencies;
@@ -100,6 +105,7 @@ export interface RepositoryUpgradePlan {
     eventWriter: EventWriterStage;
     knowledgeStore: KnowledgeStoreStage;
     eventWriterBackupRetention: EventWriterBackupRetentionPlan;
+    knowledgeUpkeep: KnowledgeUpkeepStage;
     hostService: HostResidentServiceStage;
     replicaService: RepositoryReplicaServiceStage;
   };
@@ -233,6 +239,7 @@ const UPGRADE_POLICY: RepositoryUpgradePlan["policy"] = {
   providerConfiguration: "backup_apply_verify_restore",
   nodeService: "registered_instance_transactional_reconciliation",
   eventWriter: "backup_then_exact_event_contract_plan",
+  knowledgeUpkeep: "default_policy_only_where_no_policy_file_exists",
   hostService: "one_user_service_for_unserved_repositories",
   replicaService: "current_runtime_pointer_and_managed_coordinator",
   stageDependencies: upgradeStageDependencies,
@@ -298,6 +305,7 @@ export async function createRepositoryUpgradePlan(
     options.knowledgeStore === true,
     eventWriter.disposition,
   );
+  const knowledgeUpkeep = await inspectKnowledgeUpkeepStage();
   const runtimeRetention = await planNodeRuntimeRetention(host.runtimeRetention);
   const backupRetention = await planEventWriterBackupRetention(repositoryRoot);
   // ADR-0561: a held repository plans every stage but applies none that changes it.
@@ -335,6 +343,7 @@ export async function createRepositoryUpgradePlan(
     event_writer: heldStages.eventWriter.disposition,
     knowledge_store: heldStages.knowledgeStore.disposition,
     event_writer_backup_retention: heldStages.eventWriterBackupRetention.disposition,
+    knowledge_upkeep: knowledgeUpkeep.disposition,
     host_service: hostService.disposition,
     replica_service: replicaService.disposition,
   };
@@ -363,6 +372,7 @@ export async function createRepositoryUpgradePlan(
       eventWriter: heldStages.eventWriter,
       knowledgeStore: heldStages.knowledgeStore,
       eventWriterBackupRetention: heldStages.eventWriterBackupRetention,
+      knowledgeUpkeep,
       hostService,
       replicaService,
     },

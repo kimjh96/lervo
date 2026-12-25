@@ -27,6 +27,7 @@ import { LocalSearchObservationStore, runLocalOperationalSearch } from "@lervo/s
 import type { ContextPreparationReport, DocumentRegistry } from "@lervo/schemas";
 
 import { contextSizedHits } from "./context-sized-hits.js";
+import { selectEvidenceCandidates } from "./evidence-omission.js";
 import { observeSearchPreparation } from "./search-preparation-observation.js";
 
 import { collectLocalKnowledgeSources } from "./knowledge-sources.js";
@@ -47,6 +48,8 @@ export interface PreparedManagedSearchContext {
 export type ManagedRepositoryKnowledgeQuery = (input: {
   repositoryRoot: string;
   query: string;
+  /** The request before `query` was bounded, with its target paths; documents it names come first. */
+  request: string;
   limit: number;
   /** Aborts when the retrieval preparation deadline passes; the query stops reading then. */
   signal: AbortSignal;
@@ -147,8 +150,9 @@ export async function prepareManagedSearchContext(input: {
   artifactKinds?: readonly string[];
   requestedActions?: readonly string[];
 }): Promise<PreparedManagedSearchContext> {
+  const intent = /[\p{L}\p{N}]/u.test(input.query) ? input.query : input.fallbackQuery;
   const query = projectTaskQuery({
-    intent: /[\p{L}\p{N}]/u.test(input.query) ? input.query : input.fallbackQuery,
+    intent,
     continuation: input.continuation ?? "",
     targetPaths: input.expectedPaths ?? [],
   }).query;
@@ -188,6 +192,7 @@ export async function prepareManagedSearchContext(input: {
     knowledgeQuery({
       repositoryRoot: input.repositoryRoot,
       query,
+      request: [intent, ...(input.expectedPaths ?? [])].join("\n"),
       limit: 20,
       signal,
     }),
@@ -242,7 +247,7 @@ export async function prepareManagedSearchContext(input: {
     instructionMaximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
     evidenceMaximumBytes: 12 * 1024,
     retrieval: "completed",
-    candidates: contextSizedHits(knowledge.hits).slice(0, 5),
+    candidates: selectEvidenceCandidates(knowledge.hits).candidates,
     sourceSnapshotId: knowledge.sourceSnapshotId,
     retrievalBuildId: knowledge.ranking?.adapterBuildId ?? "",
     projectedQueries: [query],

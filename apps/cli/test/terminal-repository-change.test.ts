@@ -183,7 +183,8 @@ async function gitTurn() {
     // The next turn's commits fall in a later whole second of the reflog.
     await new Promise((done) => setTimeout(done, 1100));
     const head = Object.values(after.commits ?? {})[0] ?? null;
-    return () => turnChangedPaths({ root, before, after, turnStartedAt, end: { head, at } });
+    const ended = { head, mergeHeads: after.mergeHeads ?? [], at };
+    return () => turnChangedPaths({ root, before, after, turnStartedAt, end: ended });
   };
   return { root, git, write, end, endForLater };
 }
@@ -211,6 +212,51 @@ it("counts a path whose merge conflict the turn resolved", async () => {
   await write("src/other.ts", "export const other = 4;\n");
   git("commit", "-q", "-am", "resolve the conflict");
   expect(await end()).toEqual(["src/other.ts"]);
+});
+
+/** A merge of `other`, which also brings in `src/merged.ts`, stops on a conflict in `src/other.ts`. */
+async function conflictedMerge({ root, git, write }: Awaited<ReturnType<typeof gitTurn>>) {
+  const elsewhere = `${root}-elsewhere`;
+  roots.push(elsewhere);
+  git("worktree", "add", "-q", elsewhere, "other");
+  await writeFile(resolve(elsewhere, "src/merged.ts"), "export const merged = 1;\n");
+  git("-C", elsewhere, "add", ".");
+  git("-C", elsewhere, "commit", "-q", "-m", "more work elsewhere");
+  // Published, so it is not the turn's although it is dated in it.
+  git("update-ref", "refs/remotes/origin/other", "other");
+  // On a branch the turn switched to, whose own version of the file conflicts.
+  git("checkout", "-q", "-b", "mine", "main~1");
+  await write("src/other.ts", "export const other = 3;\n");
+  git("commit", "-q", "-am", "the turn's commit");
+  expect(() => git("merge", "-q", "--no-edit", "other")).toThrow();
+}
+
+it("counts only the conflict while a merge waits for its commit (pli_c670f2c3)", async () => {
+  const turn = await gitTurn();
+  await conflictedMerge(turn);
+  await turn.write("src/new.ts", "export const added = 1;\n");
+  expect(await turn.end()).toEqual(["src/new.ts", "src/other.ts"]);
+});
+
+it.each([
+  ["committed", ["commit", "-q", "-am", "the next turn's merge commit"]],
+  ["gave up", ["merge", "--abort"]],
+])("judges a turn that ended in a merge the next turn %s", async (_name, next) => {
+  const turn = await gitTurn();
+  await conflictedMerge(turn);
+  const judge = await turn.endForLater();
+  turn.git(...next);
+  expect(await judge()).toEqual(["src/other.ts"]);
+});
+
+it("does not read a merge the next turn began as the ended turn's", async () => {
+  const { git, write, endForLater } = await gitTurn();
+  // The same bytes `other` holds, written by the turn itself.
+  await write("src/other.ts", "export const other = 2;\n");
+  const judge = await endForLater();
+  git("checkout", "-q", "src/other.ts");
+  git("merge", "-q", "--no-commit", "--no-ff", "other");
+  expect(await judge()).toEqual(["src/other.ts"]);
 });
 
 /** Puts the checked-out commit on `main` elsewhere, as a pull request does, and pulls it back. */

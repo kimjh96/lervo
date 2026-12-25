@@ -3,6 +3,7 @@ import {
   durableInstructionCrossCheckRequest,
   parseDurableInstructionCrossCheckResponse,
   type CitedSectionText,
+  type EarlierOwnerTurn,
   type DurableInstructionCrossCheckVerdict,
   type GroundedDurableInstruction,
   type ReplacedRuleText,
@@ -30,12 +31,16 @@ export async function crossCheckDurableInstruction(input: {
   provider: "codex" | "claude";
   ownerText: string;
   precedingAgentTurn?: string | null;
+  /** ADR-0953: what the owner said before these words in the same conversation, oldest first. */
+  earlierTurns?: readonly EarlierOwnerTurn[];
   ownerQuotes?: readonly string[];
   ownerTextOmitted?: boolean;
   replaces?: readonly ReplacedRuleText[];
   laterRules?: readonly ReplacedRuleText[];
   /** ADR-0809: canonical document sections the owner's words adopt, as the repository holds them. */
   citedSections?: readonly CitedSectionText[];
+  /** ADR-0938: the rule this one corrects from the owner's words kept beside it. */
+  corrects?: ReplacedRuleText;
   instruction: GroundedDurableInstruction;
   readSelection?: ReadModelSelection;
 }): Promise<DurableInstructionCrossCheckVerdict> {
@@ -51,11 +56,13 @@ export async function crossCheckDurableInstruction(input: {
       durableInstructionCrossCheckRequest({
         ownerText: input.ownerText,
         precedingAgentTurn: input.precedingAgentTurn ?? null,
+        ...(input.earlierTurns === undefined ? {} : { earlierTurns: input.earlierTurns }),
         ...(input.ownerQuotes === undefined ? {} : { ownerQuotes: input.ownerQuotes }),
         ownerTextOmitted: input.ownerTextOmitted ?? false,
         replaces: input.replaces ?? [],
         ...(input.laterRules === undefined ? {} : { laterRules: input.laterRules }),
         ...(input.citedSections === undefined ? {} : { citedSections: input.citedSections }),
+        ...(input.corrects === undefined ? {} : { corrects: input.corrects }),
         instruction: input.instruction,
       }),
     ),

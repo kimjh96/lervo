@@ -30,9 +30,10 @@ import { recordOrKeepCheck } from "./knowledge-unrecorded-check.js";
 import {
   EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   readTerminalKnowledgeSession,
+  subagentKnowledgeKeys,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
-import { resolveTerminalRoots } from "./terminal-roots.js";
+import { resolveTerminalRoots, type TerminalRoots } from "./terminal-roots.js";
 
 /** A Git hook's or the claim command's reason fits a terminal, as a provider hook's does. */
 const REASON_CHARACTERS = 9000;
@@ -69,6 +70,8 @@ export async function checkKnowledgeAction(input: {
   environment: NodeJS.ProcessEnv;
   now: Date;
   versionVerification?: KnowledgeVersionVerification;
+  /** The working directory's roots when the caller already resolved them. */
+  roots?: TerminalRoots;
   /** The Git hook's claim on this check's result; a check without one always owns it. */
   claim?: CheckClaim;
   /**
@@ -84,7 +87,8 @@ export async function checkKnowledgeAction(input: {
   // the hook took is removed by the gate that finds it.
   const lateCheck = async (decision: CheckDecision, claim = input.claim) =>
     claim !== undefined && (await claim.settle(decision)) === "hook" ? { checkId: claim.id } : null;
-  const { evidenceRoot, executionRoot } = await resolveTerminalRoots(input.workingDirectory);
+  const { evidenceRoot, executionRoot } =
+    input.roots ?? (await resolveTerminalRoots(input.workingDirectory));
   const storage = await openKnowledgeStoreStorage(evidenceRoot);
   try {
     if (!knowledgeStoreWritable(storage)) {
@@ -147,7 +151,12 @@ export async function checkKnowledgeAction(input: {
     const late = await lateCheck(
       gated.decision.outcome === "held" ? { outcome: "held", reason: gated.reason ?? "" } : ALLOWED,
     );
-    if (identity !== null && late === null && gated.session !== stored)
+    if (
+      identity !== null &&
+      late === null &&
+      gated.session !== stored &&
+      (await onlyContext(evidenceRoot, identity.provider, identity.providerSessionId))
+    )
       await writeTerminalKnowledgeSession(
         evidenceRoot,
         identity.provider,
@@ -183,6 +192,15 @@ export async function checkKnowledgeAction(input: {
     await storage.close();
   }
 }
+
+/**
+ * Whether the session's own context is the only one that can have run this action. The environment
+ * names the session and not the subagent, so once a subagent has made a call, what the reason said
+ * may have reached that subagent alone. It is then not kept as told: the session's own context is
+ * told at its next tool call, at worst a second time, and never misses the change (ADR-0941).
+ */
+const onlyContext = async (...session: Parameters<typeof subagentKnowledgeKeys>) =>
+  (await subagentKnowledgeKeys(...session)).length === 0;
 
 const ALLOWED: CheckDecision = { outcome: "allowed" };
 

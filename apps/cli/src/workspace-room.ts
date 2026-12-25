@@ -3,6 +3,7 @@
 import type { HostedLaunch } from "@lervo/adapter-contract";
 import { MAXIMUM_ROOM_AGENTS } from "@lervo/session-host-contract";
 
+import { refreshClaimHandler, reportClaimHandlerSkip } from "./claim-handler-settings.js";
 import { CommandFailure } from "./command-error-output.js";
 import {
   isConversationLead,
@@ -12,7 +13,11 @@ import {
 } from "./hosted-launch-records.js";
 import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
-import { planSessionLaunch, rotatedSessionId } from "./hosted-session-rotation.js";
+import { planSessionLaunch } from "./hosted-session-rotation.js";
+import {
+  hostedTranscriptRemovalsPath,
+  transcriptRemovalJournal,
+} from "./hosted-transcript-removals.js";
 import {
   hostedSessionHooks,
   settingsFileDigest,
@@ -231,19 +236,30 @@ async function continueSession(
     starting === null
       ? await planSessionLaunch({
           adapter,
-          session: { sessionId: own.sessionId, workingDirectory, continues: own.continues },
+          session: {
+            sessionId: own.sessionId,
+            workingDirectory,
+            continues: own.continues,
+            workspaceId: own.workspaceId,
+            agentId,
+          },
           runs,
           carried: arguments_.carriesContinues === true,
           repositoryRoot,
+          noteRemoval: transcriptRemovalJournal(hostedTranscriptRemovalsPath(), () => new Date()),
         })
-      : { continuation: "start" as const, continues: own.continues };
+      : { continuation: "start" as const, sessionId: own.sessionId, continues: own.continues };
   const resume = plan.continuation === "resume";
   const rotates = plan.continuation === "rotate";
-  const keeps = resume || plan.continuation === "start";
-  const sessionId = keeps ? own.sessionId : rotatedSessionId(own.sessionId);
+  const { sessionId } = plan;
   const start = resume
     ? ({ kind: "resume" } as const)
     : ({ kind: "new", instruction: instructionArgument(arguments_) } as const);
+  // Before the hooks are read, so the session finds the handler its worktree ends up with.
+  reportClaimHandlerSkip(
+    workingDirectory,
+    await refreshClaimHandler(workingDirectory, adapter.provider),
+  );
   const sessionHooks = hostedSessionHooks(adapter, sessionId);
   const terminal =
     sessionHooks === undefined ? undefined : await hostedTerminalHooks(adapter, workingDirectory);
@@ -255,7 +271,7 @@ async function continueSession(
   const reads = own.access === "read";
   // ADR-0728: each participant's launch builds its own session block from its own instructions.
   const { launch, writeSessionPrompt } = await prepareLaunchWithSessionPrompt(
-    { adapter, repositoryRoot, agentId },
+    { adapter, repositoryRoot, agentId, room: { projectId: previous.projectId, readOnly: reads } },
     {
       sessionId,
       mode: "native",

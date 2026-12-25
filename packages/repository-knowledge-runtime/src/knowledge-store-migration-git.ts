@@ -50,15 +50,15 @@ export interface GitTreeEntry {
   size: number;
 }
 
-/** The base branch's name on `remote`, from its `HEAD` symbolic ref, or `main`. */
-export async function remoteDefaultBranch(root: string, remote: string): Promise<string> {
+/** The default branch of `remote` as the clone recorded it, or null when it recorded none. */
+export async function remoteHeadBranch(root: string, remote: string): Promise<string | null> {
   try {
     const ref = (
       await git(root, ["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`], "base")
     ).trim();
-    return ref.slice(`refs/remotes/${remote}/`.length) || "main";
+    return ref.slice(`refs/remotes/${remote}/`.length) || null;
   } catch {
-    return "main";
+    return null;
   }
 }
 

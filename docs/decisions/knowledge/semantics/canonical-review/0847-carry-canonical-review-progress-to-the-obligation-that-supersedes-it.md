@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-19
 Amends: [ADR-0479](../0479-park-rejected-semantic-candidates-and-settle-opaque-assets-by-the-delegation-suite.md) (where parked sources and the bounded canonical retry live)
-Amended by: [ADR-0852](../../store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (a successor also carries a finished assessment), [ADR-0858](0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (a successor also carries held sources)
+Amended by: [ADR-0852](../../store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (a successor also carries a finished assessment), [ADR-0858](0858-integrate-an-approved-batch-and-judge-its-undecided-sources-alone.md) (a successor also carries held sources), [ADR-0920](../0920-let-normalization-pass-a-batch-it-cannot-apply.md) (a successor also carries the normalization cursor and rejections)
 Related: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0675](../../maintenance/0675-give-background-knowledge-a-bounded-share-while-turns-run.md)
 
 ## Context
@@ -26,7 +26,7 @@ Parked sources already carried forward, but only through the `knowledge_sources_
   - The canonical review retry (`canonicalReviewRetry`) and the halved span (`canonicalIsolation`) now record the path and content hash of every source in the workset they judged. A span carries when each judged source still in the successor's assessment scope has the same bytes, and those sources stand next to each other. Judged sources that left the scope (settled or removed) drop out. The span's offset and end move to where the remaining sources now stand. A changed source, a new source between two judged ones, or a span written before this decision makes the workset start over.
   - Parked sources (`parkedSources`) carry under the same rules as the `knowledge_sources_parked` dependency: unchanged content, unchanged layout capacity, and unchanged target bytes. A lifecycle plan stays parked by its plan hash.
 - **A retry applies only to the workset it judged.** A retry that names its judged sources applies only to a workset holding exactly those sources, in that order and with the same bytes. Assessment and review both read it through one decision, `canonicalReviewRetryFor`. When judged sources dropped out and the window at the new offset now takes in a source the reviewer never saw, that workset gets a first assessment, not the retry. A retry written before this decision still applies by offset within its own obligation, as it did before.
-- **The cursor does not carry.** Sources the predecessor settled have already left the successor's scope, through the settled canonical disposition ledger, and parked ones are skipped. The successor starts at the front of its scope.
+- **The canonical cursor does not carry.** Sources the predecessor settled have already left the successor's scope, through the settled canonical disposition ledger, and parked ones are skipped. The successor starts at the front of its scope.
 
 With this, the retry and the halving of the same workset happen in successive obligations: one rejection in each obligation is enough to move it forward. A repository that changes faster than one review round still reaches isolation, parks the source that keeps being rejected, and moves the cursor past it.
 

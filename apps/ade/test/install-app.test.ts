@@ -34,14 +34,25 @@ function usual(key: string): Run {
 /**
  * A Mac that records every effect in order, one line each. `answer` replaces the usual answer for
  * a command, `installed` says whether an app is already in `/Applications`, `failRename` names the
- * paths whose rename fails, and `failWrite` fails writing the install record.
+ * paths whose rename fails, and `failWrite` fails writing the install record. `releases` is what
+ * the release directories hold, and `failRemove` names the paths that cannot be removed or listed.
  */
 function mac({
   answer = () => undefined,
   installed = true,
   failRename = [],
   failWrite = false,
-}: { answer?: Answer; installed?: boolean; failRename?: string[]; failWrite?: boolean } = {}) {
+  releases = {},
+  failRemove = [],
+}: {
+  answer?: Answer;
+  installed?: boolean;
+  failRename?: string[];
+  failWrite?: boolean;
+  releases?: Record<string, string[]>;
+  failRemove?: string[];
+} = {}) {
+  const files: Record<string, string[]> = structuredClone(releases);
   const effects: string[] = [];
   const environments: Record<string, Record<string, string> | undefined> = {};
   const counts = new Map<string, number>();
@@ -62,15 +73,23 @@ function mac({
     },
     temporaryDirectory: () => "/scratch/tree",
     exists: (path: string) => path === INSTALLED && installed,
+    list(path: string) {
+      if (failRemove.includes(path)) throw new Error(`EACCES: cannot list ${path}`);
+      return path === PATHS.releases
+        ? Object.keys(files)
+        : (files[path.slice(PATHS.releases.length + 1)] ?? []);
+    },
     mkdir(path: string) {
       effects.push(`mkdir ${path}`);
     },
     rename(from: string, to: string) {
       effects.push(`rename ${from} ${to}`);
       if (failRename.includes(from)) throw new Error(`EXDEV: cannot move ${from}`);
+      if (to === KEPT) (files["ade-0.26.2"] ??= []).push(KEPT.slice(RELEASE.length + 1));
     },
     remove(path: string) {
       effects.push(`remove ${path}`);
+      if (failRemove.includes(path)) throw new Error(`EACCES: cannot remove ${path}`);
     },
     writeFile(path: string, text: string) {
       effects.push(`write ${path} ${text}`);
@@ -233,6 +252,59 @@ describe("the ADE install command (pli_770246de)", () => {
     const written = fake.effects.find((line) => line.startsWith("write ")) ?? "";
     expect(JSON.parse(written.slice(written.indexOf("{")))).toEqual(record);
     expect(fake.effects.at(-1)).toBe("git worktree remove --force /scratch/tree");
+  });
+
+  describe("the apps earlier installs replaced (pli_f4c19a7b)", () => {
+    const older = "/releases/ade-0.26.1/replaced-Lervo.app-20261207T0900Z";
+    const oldest = "/releases/ade-0.26.10/replaced-Lervo.app-20261201T0900Z";
+    const releases = {
+      "ade-0.26.1": ["replaced-Lervo.app-20261207T0900Z", "installed-20261207T0900Z.json"],
+      "ade-0.26.10": ["replaced-Lervo.app-20261201T0900Z"],
+      "v0.99.1": ["replaced-Lervo.app-20261101T0900Z"],
+      ".DS_Store": [],
+    };
+    const removals = (effects: string[]) => effects.filter((line) => line.startsWith("remove "));
+
+    it("keeps only the app this install replaced, and touches nothing else there", () => {
+      const fake = mac({ releases });
+      const record = installApp("ade-v0.26.2", PATHS, fake);
+      expect(removals(fake.effects)).toEqual([`remove ${oldest}`, `remove ${older}`]);
+      expect(record.earlierReplaced).toEqual({ removed: [oldest, older], failed: [] });
+      // The new app is in place before any way back to an older one goes.
+      expect(fake.effects.indexOf(`remove ${oldest}`)).toBeGreaterThan(
+        fake.effects.indexOf(`rename ${STAGED} ${INSTALLED}`),
+      );
+    });
+
+    it("keeps the newest by its stamp when this install replaced none", () => {
+      const fake = mac({ releases, installed: false });
+      installApp("ade-v0.26.2", PATHS, fake);
+      expect(removals(fake.effects)).toEqual([`remove ${oldest}`]);
+    });
+
+    it("installs, and names the app it could not remove, when a removal fails", () => {
+      const fake = mac({ releases, failRemove: [oldest] });
+      const record = installApp("ade-v0.26.2", PATHS, fake);
+      expect(record.replaced).toBe(KEPT);
+      expect(record.earlierReplaced).toEqual({
+        removed: [older],
+        failed: [{ path: oldest, reason: `EACCES: cannot remove ${oldest}` }],
+      });
+    });
+
+    it("installs, and names the directory, when the release directories cannot be read", () => {
+      const fake = mac({ releases, failRemove: ["/releases"] });
+      expect(installApp("ade-v0.26.2", PATHS, fake).earlierReplaced).toEqual({
+        removed: [],
+        failed: [{ path: "/releases", reason: "EACCES: cannot list /releases" }],
+      });
+    });
+
+    it("removes none when the new app could not take its place", () => {
+      const fake = mac({ releases, failRename: [STAGED] });
+      refusal(() => installApp("ade-v0.26.2", PATHS, fake));
+      expect(removals(fake.effects)).toEqual([`remove ${STAGED}`]);
+    });
   });
 
   it("puts the installed app back when the new one cannot take its place", () => {

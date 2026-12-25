@@ -48,7 +48,20 @@ The domain selector parses Markdown structure, so fenced-code headings are not s
 
 Each range carries full-source hash, byte start/end and section hash. Strict UTF-8 decoding preserves the BOM and multibyte offsets. Changed source hashes, invalid bytes, oversized sources and insufficient capacity cannot produce a truncated successful passage. A relevant clause at the end of a long document can be selected without its unrelated middle sections.
 
-Knowledge query and retrieval-mode terminal assembly use these passages. Terminal wrappers and existing 28 KiB/4 KiB envelopes remain bounded. A passage that cannot fit produces an omission notice. Managed full-document delivery remains a complete superset, not a prefix. Legacy terminal receipts understand only full/prefix documents: section-only passages are not misreported as either. Their legacy loading observation stays unobserved; new section receipt writers belong to the separate protocol rollout.
+Knowledge query and retrieval-mode terminal assembly use these passages. Terminal wrappers and existing 28 KiB/4 KiB envelopes remain bounded. Every recommended document either has a passage or is named without one (`pli_51417f79`): `packages/context/src/evidence-sections.ts` returns the reason instead of an empty answer, `packages/repository-context/src/repository-quality-evidence.ts` collects it, and `packages/repository-context/src/evidence-omission.ts` owns which hits are read and the reasons for the rest. A query prints one line per reason before its hits (`apps/cli/src/knowledge-query-output.ts`), its fixed code first, with the count and up to five paths; `--json` (`apps/cli/src/knowledge-query-command.ts`) lists all of them in `omittedPassages`, which is `null` when no recommendations were prepared. Naming a document changes neither the selection nor any bound.
+
+| Code                           | Why the document has no exact text                                                                 |
+| ------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `evidence_over_budget`         | The sections that must stay together exceed the bytes earlier documents left; both sizes are given |
+| `evidence_section_bound`       | Those sections are more than one document may contribute                                           |
+| `evidence_no_matching_section` | The whole text does not fit and no section shares a query term                                     |
+| `evidence_source_too_large`    | The file is over the context source bound; both sizes are given                                    |
+| `evidence_observation_bound`   | The preparation already holds as many sources or sections as it can                                |
+| `evidence_instruction_source`  | The document is an instruction source of the same query; this claims no loading                    |
+| `evidence_rank_limit`          | It ranks below the documents a preparation reads                                                   |
+| `evidence_not_prepared`        | The preparation produced no plan; the `Context quality` line gives its codes                       |
+
+Managed full-document delivery remains a complete superset, not a prefix. Legacy terminal receipts understand only full/prefix documents: section-only passages are not misreported as either. Their legacy loading observation stays unobserved; new section receipt writers belong to the separate protocol rollout.
 
 ## Resource lifetime
 

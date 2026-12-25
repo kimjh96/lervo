@@ -29,8 +29,11 @@ The ADE and the core are separate processes, often from different releases. The 
 
 - **One version for three parts.** The interface, the shell, and the session host share one version.
   - `apps/ade/package.json` holds it.
-  - Preparation writes it to `apps/ade/src-tauri/tauri.conf.json`, to the Cargo workspace's `[workspace.package]` version, which every ADE crate inherits, and to those crates' entries in `apps/ade/Cargo.lock`.
+  - Preparation writes it to `apps/ade/src-tauri/tauri.conf.json`, to the Cargo workspace's `[workspace.package]` version, and to the entries in `apps/ade/Cargo.lock` of the crates that inherit it.
   - A check fails when any of them differ.
+- **Only programs carry the version.** The shell and the session host, the crates with a `src/main.rs`, inherit the workspace version. A library crate is linked into them and is never shipped alone, so its manifest names no version, and Cargo records it as `0.0.0`.
+  - The check refuses a library that names a version and a program that does not inherit it.
+  - Until 2026-12-24 every crate inherited the version. A release candidate stays while `main` moves ([ADR-0712](../../operations/services/continuous-integration/0712-release-from-a-verified-commit-and-never-cancel-a-main-check.md)), so a library that landed after the preparation kept the previous version in `Cargo.lock` when the candidate merged. The ADE checks on `main` then failed with `ade_version_mismatch`: #2180 added a crate, and #2182 merged after it.
 - **The version policy is the CLI's.** Before 1.0, `patch` increments the patch number, and `minor` and `major` increment the minor number.
 
 ### ADE intents in their own directory

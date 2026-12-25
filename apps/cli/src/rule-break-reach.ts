@@ -4,6 +4,7 @@
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 
+import { turnSubjectSource } from "@lervo/repository-knowledge";
 import {
   readOwnerRuleDayReport,
   readRuleDeliveries,
@@ -68,6 +69,8 @@ async function reachOf(
   transcript: { path: string } | null | undefined,
   deliveries: readonly RuleDelivery[],
 ): Promise<RuleReach> {
+  // A delivery record names owner rules only, so how an instruction reached its agent is not known.
+  if (turnSubjectSource(violation.ruleId).source === "agent_instruction") return UNKNOWN_RULE_REACH;
   const reading = knowledgeReading(entry.provider);
   if (!transcript || violation.at === undefined || reading?.lineTime === undefined)
     return UNKNOWN_RULE_REACH;

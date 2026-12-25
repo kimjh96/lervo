@@ -192,6 +192,30 @@ On 2026-12-22, 72,830 tool hooks had a p95 of 350–400 ms and 15.0% took over 2
 - **What each call still paid for history.** Every call read all 469 workspace records, 454 of them removed; listing only live ones (`65bb9fbf5`) took 0.105.5's p50 of 88–95 ms to 46–50 ms. Every call also compiled a pattern for each kept memory's paths ([memory performance](../../../knowledge/knowledge-store/agent-memory-performance.md)); without that, the knowledge step's p50 went from 49–63 ms to 42–45 ms in three alternated runs of 84 calls. The installed result is the first whole UTC day after a release with both.
 - **Left.** Each read of the event writer coordinate validates every event schema version's branch: 1.1 ms a read at schema 31, several reads a call, and more with each version.
 
+### The installed day of 2026-12-24
+
+The first whole UTC day after a release with both fixes (v0.105.6), on the owner's Mac with its accumulated stores:
+
+| Day        | Tool hooks | p95        | Over 200 ms | Server and connection, p95 | The hook's run, p95 |
+| ---------- | ---------- | ---------- | ----------- | -------------------------- | ------------------- |
+| 2026-12-19 | 57,086     | 350–400 ms | 11.6%       | 180–190 ms, of 26,625      | unknown             |
+| 2026-12-20 | 61,266     | 300–350 ms | 11.9%       | 180–190 ms                 | unknown             |
+| 2026-12-21 | 42,787     | 300–350 ms | 12.0%       | 210–220 ms                 | 210–220 ms          |
+| 2026-12-22 | 72,830     | 350–400 ms | 15.0%       | 300–350 ms                 | 290–300 ms          |
+| 2026-12-23 | 40,423     | 350–400 ms | 16.8%       | 280–290 ms                 | 270–280 ms          |
+| 2026-12-24 | 42,717     | 300–350 ms | 13.4%       | 230–240 ms                 | 220–230 ms          |
+
+The hook's own run fell by about 70 ms at p95 from 2026-12-22, and the whole time by one bucket. The share over 200 ms is below 2026-12-22 and still above 2026-12-19, the server's part is about 50 ms over that day's, and the 200 ms target is missed. Fewer hooks ran than on 2026-12-22 and a provider limit stopped most agents that night, so how much of the fall is the fixes and how much is less overlap is unknown. `pli_22a1946f` holds the rest of the way to 200 ms.
+
+### Where a tool call's time went on 2026-12-25
+
+`pli_22a1946f` measured v0.105.19 on the owner's Mac with its accumulated stores:
+
+- **Claims that never reached the server.** A worktree's claim handler was written once, at the conversation's start. When the host launcher was not that CLI's own at that moment, the handler ran `lervo terminal hook` for the worktree's whole life: 3 of the 10 worktrees of this repository's agents and 2 of a second project's did. In 25 alternated claims for one read-only `git status` (load average 12.6), that command took 133 ms at p50 and 173 ms at p95, and the launcher's took 34 ms and 39 ms. These calls run in their own process, so the hook times above never counted them. An open or a join now brings the handler to the launcher ([ADE coordination](../../product-surfaces/ade-coordination.md), "Where the handler runs"); the installed result is the number of worktrees still on the CLI's command.
+- **No single step holds the server's part.** In a copy of the same stores, a CPU profile of 120 warm tool calls gave the largest step, agent memory recall, about 4 ms a call. One call at a time took 40–42 ms at p50 and 47–84 ms at p95 (13 calls per tool, load average 12–14); four at once took 74–89 ms and 168–212 ms (52 per tool). Overlap makes the tail, as on 2026-12-22.
+- **Each write starts two Lervo hooks.** `Edit`, `Write`, and `Bash` calls run the knowledge handler and the claim handler at the same time. In the copy, the knowledge hook's server time was 47 ms at p50 and 83 ms at p95 alone, and 51 ms and 101 ms beside its call's claim (96 calls each, load average 16). One handler for both would save at most that difference and one process start, and would join a handler that fails open to one that must not, so they stay two.
+- **Left.** The refresh moves no number in the hook times table, so the 200 ms target stays missed there until a later whole day shows otherwise.
+
 ## Slice 0 results
 
 Measured on the Mac on 2026-11-25 (load average 7 to 9), in one long-lived process against this repository:

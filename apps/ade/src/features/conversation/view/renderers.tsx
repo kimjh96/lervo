@@ -4,6 +4,7 @@ import { FormattedMessage, FormattedTime, type MessageDescriptor } from "react-i
 import { Presence, TextButton } from "@lervo/ui";
 
 import { attachedFiles } from "../model/files";
+import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
 import { AgentText } from "./agent-text";
 import { AnswerBubble } from "./AnswerBubble";
@@ -14,6 +15,7 @@ import { isStartFailedLine, StartFailedLine } from "./StartFailedLine";
 import { MessageFiles } from "./MessageFiles";
 import { MessageImages } from "./MessageImages";
 import { usePacedText } from "./paced";
+import { useGrownText } from "./window-rows";
 import styles from "./renderers.module.css";
 import { ToolLine } from "./ToolLine";
 import { UnknownNotice } from "./UnknownNotice";
@@ -75,9 +77,11 @@ function UserMessage({ item }: { item: Extract<ConversationItem, { kind: "user_m
 }
 
 function AgentMessage({ item }: { item: Extract<ConversationItem, { kind: "agent_message" }> }) {
-  // A joined agent's items carry its session in their identifier, so only this conversation's
-  // own streaming items find an arrival time here.
-  const arrivedAt = useConversationStore((store) => store.grownAt[item.itemId]);
+  // A joined agent's items carry its session in their identifier, so an item finds its arrival
+  // time in one of the two stores only.
+  const leadArrivedAt = useConversationStore((store) => store.grownAt[item.itemId]);
+  const memberArrivedAt = useRoomStore((store) => store.grownAt[item.itemId]);
+  const arrivedAt = leadArrivedAt ?? memberArrivedAt;
   const text = usePacedText(item.itemId, item.text, arrivedAt);
   // The reply streams until its item completes and the pacer has shown all of it.
   const live = item.state === "streaming" || text.length < item.text.length;
@@ -248,7 +252,10 @@ const renderers: { [Kind in ConversationItem["kind"]]: Renderer<Kind> } = {
   peer_message: PeerMessage,
 };
 
-export function ConversationItemView({ item }: { item: ConversationItem }) {
+/** An item with its text as streamed so far. Only the row that grows reads what a frame adds. */
+export function ConversationItemView(props: { item: ConversationItem }) {
+  const grown = useGrownText(props.item.itemId);
+  const item = grown === undefined ? props.item : { ...props.item, text: grown };
   const Render = renderers[item.kind] as Renderer<typeof item.kind>;
   return <Render item={item as never} />;
 }

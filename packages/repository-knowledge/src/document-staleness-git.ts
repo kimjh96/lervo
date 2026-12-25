@@ -19,7 +19,7 @@ export interface DocumentStalenessGitPort {
   headRevision(): Promise<string>;
   /** Latest first-parent change for each matching path, newest first. */
   latestPathRevisions(pathspecs: readonly string[]): Promise<Map<string, GitPathRevision>>;
-  /** Object name for each `revision:path` lookup, or null when absent at that revision. */
+  /** Object name for each `revision:path` lookup, or null when absent at that revision. A path that ends with `/` is present only as a directory. */
   objectNames(lookups: readonly string[]): Promise<Map<string, string | null>>;
 }
 

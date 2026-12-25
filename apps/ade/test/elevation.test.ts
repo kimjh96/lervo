@@ -82,11 +82,10 @@ describe("the elevation check", () => {
       "packages/ui/src/Menu/Menu.module.css: .menu[data-keyboard-focus] floats with a drawn edge",
       "packages/ui/src/Menu/Menu.module.css: [data-glass][data-shared] floats with a drawn edge",
     ]);
-    const card = "background: var(--color-surface-floating-card);";
+    // A card that wears the card glass draws no edge of its own (`card-glass`).
     expect(
       elevationViolations(
-        `.card[data-surface="floating"] { ${card} box-shadow: var(--shadow-floating-card); }\n` +
-          `.card[data-surface="input"] { box-shadow: var(--shadow-raised); }\n` +
+        `.card[data-surface="input"] { box-shadow: var(--shadow-raised); }\n` +
           `.card[data-keyboard-focus]:has(.field:focus) { outline: 2px solid var(--color-accent); }\n` +
           `.card { border: 1px solid var(--color-border-subtle); }`,
         "packages/ui/src/InputCard/InputCard.module.css",
@@ -96,30 +95,69 @@ describe("the elevation check", () => {
     ]);
   });
 
-  it("holds a floating card to its own shadow and no drawn edge", () => {
-    const card = "background: var(--color-surface-floating-card);";
-    expect(
-      elevationViolations(
-        `.ok { ${card} border: 0; box-shadow: var(--shadow-floating-card); }\n` +
-          `.flat { ${card} }\n` +
-          `.edged { ${card} border: 1px solid var(--color-border-subtle); box-shadow: var(--shadow-floating-card); }`,
-        "packages/ui/src/FloatingCard/FloatingCard.module.css",
-      ),
-    ).toEqual([
-      "packages/ui/src/FloatingCard/FloatingCard.module.css: .flat is a floating card without shadow.floatingCard",
-      "packages/ui/src/FloatingCard/FloatingCard.module.css: .edged is a floating card with a drawn edge",
-    ]);
-  });
+  describe("a floating card's glass", () => {
+    const file = "packages/ui/src/card-glass/card-glass.module.css";
+    const tint = "background: var(--color-surface-floating-card);";
+    const blur =
+      "backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));";
+    const fill = `${tint} ${blur}`;
+    const lift = "box-shadow: var(--shadow-floating-card);";
+    const reach =
+      "--reach: calc(var(--glass-overlay-blur) * var(--glass-overlay-reach)); " +
+      "inset: calc(var(--reach) * -1); clip-path: inset(var(--reach) round var(--radius-xl));";
+    const kept = (part: string) =>
+      `${file}: ${part} blurs only what lies inside the card; its glass reaches past the edge by glass.overlay.reach`;
 
-  it("rejects a floating card that is not on the floating-card surface", () => {
-    expect(
-      elevationViolations(
-        `.card[data-surface="floating"] { ${glass} box-shadow: var(--shadow-menu); }`,
-        "packages/ui/src/InputCard/InputCard.module.css",
-      ),
-    ).toEqual([
-      "packages/ui/src/InputCard/InputCard.module.css: holds a floating card that is not on color.surface.floatingCard",
-    ]);
+    it("is a layer under a card on its own shadow that reaches past the card's edge", () => {
+      expect(
+        elevationViolations(`.card { ${lift} }\n.card::before { ${fill} ${reach} }`, file),
+      ).toEqual([]);
+    });
+
+    it("never blurs only what lies inside the card, where WebKit smears a line the edge crosses", () => {
+      expect(
+        elevationViolations(
+          `.own { ${lift} ${fill} }\n` +
+            `.card { ${lift} }\n` +
+            `.card::before { inset: 0; ${fill} }\n` +
+            `.card[data-open]::before { ${fill} ${reach.replace(/clip-path.*$/u, "")} }`,
+          file,
+        ),
+      ).toEqual([kept(".own"), kept(".card::before"), kept(".card[data-open]::before")]);
+    });
+
+    it("blurs what lies behind it by the overlay blur", () => {
+      const bare = `${file}: .card::before is a floating card without glass.overlay.blur behind it`;
+      const drawn = (glass: string) =>
+        elevationViolations(`.card { ${lift} }\n.card::before { ${glass} ${reach} }`, file);
+      expect(drawn(tint)).toEqual([bare]);
+      expect(drawn(`${fill} backdrop-filter: none;`)).toEqual([bare]);
+      expect(drawn(`${tint} backdrop-filter: blur(var(--glass-backdrop-blur));`)).toEqual([bare]);
+    });
+
+    it("takes its own shadow and no drawn edge", () => {
+      expect(
+        elevationViolations(
+          `.flat::before { ${fill} ${reach} }\n` +
+            `.edged { ${lift} border: 1px solid var(--color-border-subtle); }\n` +
+            `.edged::before { ${fill} ${reach} }`,
+          file,
+        ),
+      ).toEqual([
+        `${file}: .flat::before is a floating card without shadow.floatingCard`,
+        `${file}: .edged is a floating card with a drawn edge`,
+      ]);
+    });
+
+    it("is drawn in one stylesheet, on the floating-card surface", () => {
+      const worn = "packages/ui/src/FloatingCard/FloatingCard.module.css";
+      expect(
+        elevationViolations(`.card { ${lift} }\n.card::before { ${fill} ${reach} }`, worn),
+      ).toEqual([`${worn}: .card::before draws a floating card itself; wear the card glass`]);
+      expect(elevationViolations(`.card { ${lift} }`, file)).toEqual([
+        `${file}: holds a floating card that is not on color.surface.floatingCard`,
+      ]);
+    });
   });
 
   it("rejects a surface over the window that does not take its layer from the stacking tokens", () => {

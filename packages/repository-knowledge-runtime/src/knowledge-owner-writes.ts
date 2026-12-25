@@ -5,17 +5,12 @@
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   canonicalJson,
-  decideKnowledgeRuleChange,
   knowledgeRuleHeldKept,
   knowledgeRuleMergedFrom,
   knowledgeRuleProfile,
-  knowledgeRuleProfileItemId,
   knowledgeRuleUncoveredActions,
   ownerStatedKnowledgeRuleProfile,
-  serializeKnowledgeRuleProfile,
   sha256,
-  type DurableInstructionCheckedSupersede,
-  type KnowledgeItemKind,
   type KnowledgeRuleEnforcement,
   type KnowledgeRuleHeldKept,
   type KnowledgeStoreLedger,
@@ -23,29 +18,23 @@ import {
   type StoredKnowledgeRuleProfile,
 } from "@lervo/repository-knowledge";
 
-import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
-import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
 import {
-  KnowledgeStoreError,
-  readKnowledgeStore,
-  writeKnowledge,
-  type KnowledgeVersionEvent,
-} from "./knowledge-store.js";
+  assertRestatementStands,
+  currentRuleProfile,
+  ruleProfileChange,
+  ruleStateEvent,
+  supersededRules,
+  type OwnerRuleReplacement,
+  type PendingRuleChange,
+} from "./knowledge-owner-replacements.js";
+import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
+import { KnowledgeStoreError, readKnowledgeStore, writeKnowledge } from "./knowledge-store.js";
 
-export interface OwnerKnowledgeRuleWrite {
+export interface OwnerKnowledgeRuleWrite extends OwnerRuleReplacement {
   /** Names the owner statement, such as its intake candidate, so a retry is the same request. */
   statementId: string;
-  ruleId: string;
   /** The rule's full Markdown. */
   text: string;
-  /** Rules the statement declares and names as replaced; each becomes `superseded` by it. */
-  supersedes: readonly string[];
-  /**
-   * Rules the conflict check found the statement supersedes (rule lifecycle, "The later
-   * statement"). Each becomes `superseded` by Lervo with the check's evidence, but only while it
-   * still has the text the check judged.
-   */
-  checkedSupersedes?: readonly DurableInstructionCheckedSupersede[];
   /**
    * The rules the statement holds, listed as replaced but not named, and what the conflict check
    * kept of them (ADR-0782). The rule's profile records each one the version leaves in force, with
@@ -68,137 +57,6 @@ export interface OwnerKnowledgeRuleWrite {
   now?: Date;
 }
 
-interface PendingChange {
-  itemId: string;
-  kind: KnowledgeItemKind;
-  bytes: Uint8Array;
-}
-
-/** The rule's current profile, or null when the store holds no readable rule under that ID. */
-async function currentProfile(
-  storage: KnowledgeStoreStorage,
-  ledger: KnowledgeStoreLedger,
-  ruleId: string,
-): Promise<StoredKnowledgeRuleProfile | null> {
-  if (ledger.items.get(ruleId)?.kind !== "owner_rule") return null;
-  try {
-    return await readKnowledgeRuleProfile(storage, ledger, ruleId);
-  } catch (error) {
-    // A stored rule without a title has no lifecycle to carry over; the statement starts one.
-    if (error instanceof KnowledgeStoreError && error.code === "knowledge_rule_missing")
-      return null;
-    throw error;
-  }
-}
-
-function profileChange(profile: StoredKnowledgeRuleProfile): PendingChange {
-  return {
-    itemId: knowledgeRuleProfileItemId(profile.ruleId),
-    kind: "rule_profile",
-    bytes: serializeKnowledgeRuleProfile(profile),
-  };
-}
-
-function stateEvent(
-  storage: KnowledgeStoreStorage,
-  input: {
-    ruleId: string;
-    version: number;
-    fromState: string | null;
-    toState: string;
-    reason: "stated" | "newer_statement" | "merged";
-    supersededBy: string | null;
-    /** Lervo's change names its evidence; the owner's statement is its own. */
-    checked?: { evidenceRefs: readonly string[] };
-  },
-): KnowledgeVersionEvent {
-  return {
-    type: "knowledge.rule.state_changed",
-    payload: {
-      projectId: storage.manifest.projectId,
-      ruleId: input.ruleId,
-      version: input.version,
-      fromState: input.fromState,
-      toState: input.toState,
-      by: input.checked === undefined ? "owner" : "lervo",
-      reason: input.reason,
-      supersededBy: input.supersededBy,
-      evidenceRefs: input.checked === undefined ? [] : [...input.checked.evidenceRefs],
-    },
-  };
-}
-
-interface Supersede {
-  ruleId: string;
-  reason: "newer_statement" | "merged";
-  /** Set for a rule the conflict check judged: its text then and its evidence. */
-  checked?: DurableInstructionCheckedSupersede;
-}
-
-/** The named rules, then each checked rule the statement does not also name. */
-function supersedesOf(input: OwnerKnowledgeRuleWrite): Supersede[] {
-  const named = new Set(input.supersedes);
-  return [
-    ...[...named].map((ruleId) => ({ ruleId, reason: "newer_statement" as const })),
-    ...(input.checkedSupersedes ?? [])
-      .filter((checked) => !named.has(checked.ruleId))
-      .map((checked) => ({ ruleId: checked.ruleId, reason: checked.reason, checked })),
-  ].sort((left, right) => left.ruleId.localeCompare(right.ruleId));
-}
-
-/**
- * The superseded profile of each rule the statement replaces, with its event. A rule the store
- * does not hold, one already superseded or retired, or a checked rule whose text changed since
- * the check is left as it is.
- */
-async function supersededRules(
-  storage: KnowledgeStoreStorage,
-  ledger: KnowledgeStoreLedger,
-  input: OwnerKnowledgeRuleWrite,
-): Promise<{
-  changes: PendingChange[];
-  events: ((version: number) => KnowledgeVersionEvent)[];
-  checkedRuleIds: string[];
-  /** The checked rules superseded as `merged`, which become the statement's sources. */
-  mergedRuleIds: string[];
-}> {
-  const changes: PendingChange[] = [];
-  const events: ((version: number) => KnowledgeVersionEvent)[] = [];
-  const checkedRuleIds: string[] = [];
-  const mergedRuleIds: string[] = [];
-  for (const { ruleId, reason, checked } of supersedesOf(input)) {
-    if (ruleId === input.ruleId) continue;
-    const current = await currentProfile(storage, ledger, ruleId);
-    if (current === null) continue;
-    if (checked !== undefined && ledger.items.get(ruleId)?.contentHash !== checked.olderContentHash)
-      continue;
-    const decision = decideKnowledgeRuleChange(current, {
-      kind: "state",
-      toState: "superseded",
-      reason,
-      by: checked === undefined ? "owner" : "lervo",
-      supersededBy: input.ruleId,
-      evidenceRefs: checked === undefined ? [] : checked.evidenceRefs,
-    });
-    if (decision.outcome === "refused") continue;
-    changes.push(profileChange({ ...current, ...decision.next }));
-    if (checked !== undefined) checkedRuleIds.push(ruleId);
-    if (reason === "merged") mergedRuleIds.push(ruleId);
-    events.push((version) =>
-      stateEvent(storage, {
-        ruleId,
-        version,
-        fromState: current.state,
-        toState: "superseded",
-        reason,
-        supersededBy: input.ruleId,
-        ...(checked === undefined ? {} : { checked }),
-      }),
-    );
-  }
-  return { changes, events, checkedRuleIds, mergedRuleIds };
-}
-
 /**
  * The stated profile with what this statement decided about the rules it held: each it left in
  * force, with why, and each merged into it as a source (rule lifecycle, "Merging"). A statement
@@ -216,7 +74,7 @@ async function withHeldDecisions(
   // A held rule another write superseded or retired after planning is out of force, not kept.
   const inForce: string[] = [];
   for (const ruleId of input.held?.ruleIds ?? []) {
-    const state = (await currentProfile(storage, ledger, ruleId))?.state;
+    const state = (await currentRuleProfile(storage, ledger, ruleId))?.state;
     if (state !== "superseded" && state !== "retired") inForce.push(ruleId);
   }
   const heldKept =
@@ -299,7 +157,7 @@ async function attemptOwnerKnowledgeRule(
       "knowledge_content_invalid",
       `Owner rule ${input.ruleId} has no title.`,
     );
-  const previous = await currentProfile(storage, ledger, input.ruleId);
+  const previous = await currentRuleProfile(storage, ledger, input.ruleId);
   const stated = ownerStatedKnowledgeRuleProfile(rule, previous);
   const { scope } = input;
   const scoped: StoredKnowledgeRuleProfile =
@@ -323,10 +181,11 @@ async function attemptOwnerKnowledgeRule(
       ? { ...scoped, enforcement: input.enforcement }
       : scoped;
   const replaced = await supersededRules(storage, ledger, input);
+  assertRestatementStands(input, previous, replaced.changes);
   const { profile, heldKept } = await withHeldDecisions(storage, ledger, enforced, input, replaced);
-  const changes: PendingChange[] = [
+  const changes: PendingRuleChange[] = [
     { itemId: input.ruleId, kind: "owner_rule", bytes },
-    profileChange(profile),
+    ruleProfileChange(profile),
     ...replaced.changes,
   ];
   const hashed = changes.map((change) => ({ ...change, contentHash: sha256(change.bytes) }));
@@ -350,7 +209,7 @@ async function attemptOwnerKnowledgeRule(
       ...(stated.state === null
         ? []
         : [
-            stateEvent(storage, {
+            ruleStateEvent(storage, {
               ruleId: input.ruleId,
               version,
               ...stated.state,

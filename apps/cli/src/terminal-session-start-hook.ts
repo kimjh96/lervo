@@ -9,7 +9,7 @@ import { openProjectStorage } from "@lervo/project-storage";
 import { inspectEventWriterCoordinate } from "@lervo/project";
 import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 
-import { roomBlock } from "./room-context.js";
+import { roomSections, type LaunchCarried } from "./room-context.js";
 import { readSessionPromptEvidence } from "./session-prompt-evidence.js";
 import { memorySessionAgent } from "./memory-session-agent.js";
 import type { SessionAgent } from "./session-agent.js";
@@ -17,13 +17,28 @@ import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { TERMINAL_HOOK_BUDGET_MS, withinTerminalDeadline } from "./terminal-hook-budget.js";
 import type { ParsedSessionStartInput } from "./terminal-hook-contract.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
-import { prepareTerminalSessionStart } from "./terminal-session-start.js";
+import { answerLimit } from "./terminal-knowledge-reading.js";
+import {
+  prepareTerminalSessionStart,
+  type TerminalSessionStart,
+} from "./terminal-session-start.js";
 import { answerRulePart } from "./terminal-rule-part-hook.js";
 import { requestOpenTerminalTurnSettlement } from "./terminal-turn-settlement.js";
 import { settleOpenTurnAtCachedPrompt } from "./terminal-cached-base-turn-record.js";
 import { launchTerminalTurnSettlements } from "./terminal-turn-settlement-lease.js";
+import { answerSubagentStart, startsSubagent } from "./terminal-subagent-start.js";
 import type { CliIo } from "./types.js";
-import { readResumeBlock } from "./session-resume-read.js";
+import { readResumeSections } from "./session-resume-read.js";
+import {
+  keepOmittedStart,
+  omittedStartPath,
+  type OmittedStartSession,
+} from "./session-start-omitted.js";
+import {
+  fitStartSections,
+  startKnowledgeRoom,
+  type StartSection,
+} from "./session-start-sections.js";
 import { WORKSTREAM_NOT_INSPECTED } from "./terminal-degraded-context.js";
 
 /**
@@ -103,7 +118,7 @@ export async function answerSessionStart(
   // The session's agent from its launch record, once the base block's lookup found it.
   let agent: SessionAgent | null = null;
   let roots: { evidenceRoot: string; executionRoot: string } | null = null;
-  const additionalContext = await withinTerminalDeadline(
+  const base = await withinTerminalDeadline(
     startedAt + TERMINAL_HOOK_BUDGET_MS,
     "session_start",
     async () => {
@@ -128,6 +143,10 @@ export async function answerSessionStart(
         session: input,
         agentId: agent?.agentId ?? null,
         conversationId: agent?.conversationId ?? null,
+        knowledgeCharacterLimit: startKnowledgeRoom(answerLimit(provider), [
+          TEXT_NOT_KEPT,
+          textKeptAt({ evidenceRoot, provider, providerSessionId: input.providerSessionId }),
+        ]),
         deadline: startedAt + TERMINAL_HOOK_BUDGET_MS,
         now,
       });
@@ -139,9 +158,9 @@ export async function answerSessionStart(
     agent === null
       ? null
       : await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "room_block", async () =>
-          roomBlock(
+          roomSections(
             input.providerSessionId,
-            await launchInstructions(io.cwd, provider, input, environment),
+            await launchCarried(io.cwd, provider, input, environment),
           ),
         ).catch(() => null);
   // ADR-0726 decision 0: the agent's own working state comes first, after compaction too.
@@ -150,7 +169,7 @@ export async function answerSessionStart(
     resolved === null
       ? null
       : await withinTerminalDeadline(startedAt + TERMINAL_HOOK_BUDGET_MS, "resume", () =>
-          readResumeBlock({
+          readResumeSections({
             sessionId: input.providerSessionId,
             source: input.source,
             agent,
@@ -158,11 +177,12 @@ export async function answerSessionStart(
             worktree: resolved.executionRoot,
           }),
         ).catch(() => null);
-  const base =
-    resumed !== null && additionalContext !== null && resumed.includes("Your plan (workstream")
-      ? additionalContext.replace(`${WORKSTREAM_NOT_INSPECTED}\n`, "")
-      : additionalContext;
-  const context = [resumed, base, room].filter((part) => part !== null).join("\n\n");
+  const context = await startAnswer(
+    provider,
+    input,
+    resolved?.evidenceRoot ?? null,
+    startSections(resumed, base, room),
+  );
   io.stdout(
     context.length === 0
       ? HOOK_NO_ANSWER
@@ -172,16 +192,74 @@ export async function answerSessionStart(
   await settleOnSessionStart(io.cwd, provider, input).catch(() => false);
 }
 
+/** The start's sections in reading order: the agent's own state, the base block, then its room. */
+function startSections(
+  resumed: readonly StartSection[] | null,
+  base: TerminalSessionStart | null,
+  room: readonly StartSection[] | null,
+): StartSection[] {
+  // The restored plan says how current it is, so the headline's own caveat goes (ADR-0726).
+  const showsPlan = resumed?.some((section) => section.kind === "plan") === true;
+  const repository = (base?.repository ?? []).filter(
+    (line) => !(showsPlan && line === WORKSTREAM_NOT_INSPECTED),
+  );
+  const section = (
+    kind: StartSection["kind"],
+    name: string,
+    text: string | null,
+  ): StartSection[] => (text === null ? [] : [{ kind, name, text }]);
+  return [
+    ...(resumed ?? []),
+    ...section("epoch", "the base context", base?.epoch ?? null),
+    ...section(
+      "repository",
+      "the repository's publication policy and workstream headline",
+      repository.length === 0 ? null : repository.join("\n\n"),
+    ),
+    ...section("knowledge", "knowledge", base?.knowledge ?? null),
+    ...(room ?? []),
+  ];
+}
+
+/** Where the text a start left out is, as its notice says it. */
+const TEXT_NOT_KEPT = "Lervo could not keep their text (session_start_omitted_unwritten).";
+const textKeptAt = (session: OmittedStartSession) =>
+  `Read them in ${omittedStartPath(session)} when you need them.`;
+
 /**
- * ADR-0728: the instructions' digest the session's system prompt carries, when the hook's
- * environment names the launch that put it there; otherwise none, and the room text keeps them.
+ * The answer within the provider's limit (ADR-0919). What it leaves out is kept in the session's
+ * own file, which the answer names; when that write fails, the answer says so instead.
  */
-async function launchInstructions(
+async function startAnswer(
+  provider: TerminalIntegrationProvider,
+  input: { providerSessionId: string },
+  evidenceRoot: string | null,
+  sections: readonly StartSection[],
+): Promise<string> {
+  const limit = answerLimit(provider);
+  if (evidenceRoot === null) return fitStartSections(sections, limit, TEXT_NOT_KEPT).text;
+  const session = { evidenceRoot, provider, providerSessionId: input.providerSessionId };
+  const fitted = fitStartSections(sections, limit, textKeptAt(session));
+  const kept = await keepOmittedStart(session, fitted.omitted, new Date()).then(
+    () => true,
+    () => false,
+  );
+  return kept || fitted.omitted.length === 0
+    ? fitted.text
+    : fitStartSections(sections, limit, TEXT_NOT_KEPT).text;
+}
+
+/**
+ * ADR-0728, ADR-0919: the digests of the instructions and the room guide the session's system
+ * prompt carries, when the hook's environment names the launch that put them there; otherwise
+ * none, and the room text keeps both.
+ */
+async function launchCarried(
   cwd: string,
   provider: TerminalIntegrationProvider,
   input: { providerSessionId: string },
   environment: NodeJS.ProcessEnv,
-): Promise<{ launchInstructionsDigest?: string }> {
+): Promise<LaunchCarried> {
   const { evidenceRoot } = await resolveTerminalRoots(cwd);
   const evidence = await readSessionPromptEvidence({
     evidenceRoot,
@@ -189,10 +267,18 @@ async function launchInstructions(
     providerSessionId: input.providerSessionId,
     environment,
   }).catch(() => null);
-  return evidence === null ? {} : { launchInstructionsDigest: evidence.instructionsDigest };
+  if (evidence === null) return {};
+  return {
+    launchInstructionsDigest: evidence.instructionsDigest,
+    ...(evidence.guideDigest === undefined ? {} : { launchGuideDigest: evidence.guideDigest }),
+  };
 }
 
-/** A session start's base block, or, for a part handler, its part of the rules (ADR-0719). */
+/**
+ * A session start's base block, or, for a part handler, its part of the rules (ADR-0719). Inside a
+ * subagent no part handler answers: its evidence would count the rules as given to the session,
+ * and the subagent's own calls bring them (ADR-0941).
+ */
 export async function answerAnySessionStart(
   rulePart: number | null,
   io: CliIo,
@@ -200,7 +286,10 @@ export async function answerAnySessionStart(
   input: ParsedSessionStartInput,
   startedAt: number,
 ): Promise<number> {
-  if (rulePart !== null) await answerRulePart(io, provider, input, rulePart);
+  if (startsSubagent(input)) {
+    if (rulePart === null) await answerSubagentStart(io, provider, input, startedAt);
+    else io.stdout(HOOK_NO_ANSWER);
+  } else if (rulePart !== null) await answerRulePart(io, provider, input, rulePart);
   else await answerSessionStart(io, provider, input, startedAt);
   return 0;
 }

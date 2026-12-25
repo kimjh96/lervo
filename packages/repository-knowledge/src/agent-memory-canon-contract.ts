@@ -1,10 +1,10 @@
 import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 
 /**
- * ADR-0693 decision 3, "Against canon": before an agent's decision or feedback entry is delivered,
- * an independent no-capability session compares it with the owner rules in force. An entry a rule
- * decides differently is held back and named to its own agent to supersede: canon wins over
- * memory. The check never sees repository files, and the entry reaches it only through stdin.
+ * ADR-0693 decision 3, "Against canon": an independent no-capability session compares an agent's
+ * memory entry, whatever its kind, with the owner rules in force. An entry a rule decides
+ * differently is held back and named to its own agent to supersede: canon wins over memory. The
+ * check never sees repository files, and the entry reaches it only through stdin.
  */
 export const AGENT_MEMORY_CANON_TASK = "agent_memory_canon_check";
 /** The most rule text one call carries; a longer set goes in parts, cut by rule, never mid-rule. */
@@ -80,6 +80,9 @@ export function agentMemoryCanonRequest(input: {
   };
 }
 
+export type AgentMemoryCanonVerdict =
+  { verdict: "consistent" } | { verdict: "contradicts"; ruleIds: string[] };
+
 /**
  * Validates one response against the rules it was given. A contradiction must name at least one
  * of them, and consistency none; any deviation is a `TypeError`, never a guessed verdict.
@@ -87,7 +90,7 @@ export function agentMemoryCanonRequest(input: {
 export function parseAgentMemoryCanonResponse(
   value: unknown,
   ruleIds: ReadonlySet<string>,
-): { verdict: "consistent" } | { verdict: "contradicts"; ruleIds: string[] } {
+): AgentMemoryCanonVerdict {
   const body = value as { schemaVersion?: unknown; verdict?: unknown; ruleIds?: unknown } | null;
   if (
     body === null ||

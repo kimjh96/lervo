@@ -8,7 +8,7 @@ import { isRunning, useWorkspaceStore, visibleStatus } from "../../workspaces";
 import { backedWorkReader } from "../model/backed-work";
 import { ConversationController } from "../model/controller";
 import { remember, sentImages } from "../model/images";
-import { laneOf } from "../model/questions";
+import { laneOf, LEAD_LANE } from "../model/questions";
 import {
   checkHeld,
   type Holding,
@@ -16,7 +16,6 @@ import {
   replyTaken,
   type SentReply,
 } from "../model/reply-sending";
-import { useRoomStore } from "../model/room-store";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
 import { startNotices } from "./StartNotice";
@@ -24,10 +23,9 @@ import { ConversationPane } from "./ConversationPane";
 import { useConversationLine } from "./conversation-line";
 import { useLeadActivity } from "./lead-activity";
 import { BackedWorkProvider } from "./mention-judgment";
+import { useQueuedSince } from "./queued-since";
 import { useRoom } from "./room";
-
-/** How far before the send a reply's item may be stamped, by the core's clock. */
-const QUEUED_SKEW_MS = 1_000;
+import { useMemberRows } from "./window-rows";
 
 /** The longest a sent reply's line waits for the turn's status before it lets the reply go. */
 const SENT_WAIT_MS = 5_000;
@@ -87,7 +85,7 @@ export function WorkspaceConversation(props: {
   // Only a session host that knows `session.interrupt`, and a core that advertises
   // `decoder.interrupt`, can stop a turn.
   const stops = useBothKnow("interrupt", "decoder.interrupt");
-  const [queuedSince, markQueued] = useQueuedSince(source, working);
+  const [queuedSince, markQueued] = useQueuedSince(source, sessionId);
   // Only a core that advertises `decoder.images` carries images, and only one that advertises
   // `message.read` keeps the whole of a message, each through a session host that knows it.
   const takesImages = useBothKnow("images", "decoder.images");
@@ -139,7 +137,7 @@ export function WorkspaceConversation(props: {
         : async (itemId: string, questionId: string, answers: Readonly<Record<string, string>>) => {
             await host.request({
               kind: "session.answer",
-              sessionId: laneOf(itemId) === "" ? sessionId : laneOf(itemId),
+              sessionId: laneOf(itemId) === LEAD_LANE ? sessionId : laneOf(itemId),
               questionId,
               answers: { ...answers },
             });
@@ -197,14 +195,14 @@ function useHeldReply(source: ConversationSource, working: boolean) {
   // lets go once one of them works, when the conversation changes, or after `SENT_WAIT_MS`
   // without a status.
   const [sent, setSent] = useState<SentReply<ConversationSource> | null>(null);
-  const lanes = useRoomStore((store) => store.members);
+  const lanes = useMemberRows();
   const statuses = useWorkspaceStore((store) => store.statuses);
   const taken =
     sent !== null &&
     replyTaken(
       sent,
       working,
-      Object.values(lanes),
+      lanes,
       (sessionId) => visibleStatus(statuses[sessionId]) === "working",
     );
   if (sent !== null && (taken || sent.source !== source)) setSent(null);
@@ -217,19 +215,6 @@ function useHeldReply(source: ConversationSource, working: boolean) {
   const holding =
     held?.source === source ? held.holding : sent?.source === source ? "sending" : null;
   return { holding, hold, check, markSent };
-}
-
-/**
- * When the replies sent while the agent works began: such a reply waits for the agent's next step,
- * and the time marks those replies until the turn ends or the conversation changes. It resets
- * during render. `markQueued` marks a reply sent now.
- */
-function useQueuedSince(source: ConversationSource, working: boolean) {
-  const [queued, setQueued] = useState<{ since: number; source: ConversationSource } | null>(null);
-  if (queued !== null && (!working || queued.source !== source)) setQueued(null);
-  const markQueued = () =>
-    setQueued(working ? { since: Date.now() - QUEUED_SKEW_MS, source } : null);
-  return [queued?.since ?? null, markQueued] as const;
 }
 
 /**

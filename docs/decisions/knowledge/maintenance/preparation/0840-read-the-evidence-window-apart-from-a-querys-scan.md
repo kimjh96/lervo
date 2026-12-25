@@ -23,7 +23,7 @@ Collecting the window was also slower than it needed to be. Reading the window's
 - **Units made once, when asked.** A source's unit is made by the same function the scan uses, `supplementalEvidenceUnit`, only the first time impact analysis asks, and once per query.
 - **Asked only for what the scan does not hold.** Impact analysis looks up each cited unit and unit version in the scan first. Only those the scan does not hold are asked of the window. When there are none, the window is never asked and no evidence unit is made.
 
-The scan inputs digest, and so the corpus key, no longer covers the window. Coverage, `skippedForBudget`, `retention`, and `sourceSnapshotId` describe the repository alone, and the window no longer shares the repository's file count and byte budgets. The paths that compile, lint, migrate, or apply knowledge still scan the window as a source, and their results do not change.
+The scan inputs digest, and so the corpus key, no longer covers the window. Coverage, `skippedForBudget`, `retention`, and `sourceSnapshotId` describe the repository alone, and the window no longer shares the repository's file count and byte budgets. Lint, normalization, and migration still scan the window as a source, and their results do not change. The structural plan leaves it out since [ADR-0934](0934-plan-structural-knowledge-from-the-repository-alone.md).
 
 This covers every path that prepares through `RepositoryKnowledgeQueryIndex`: `lervo knowledge query`, managed search context, and the revisioned query that interactive repository context keeps.
 

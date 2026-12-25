@@ -532,6 +532,62 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(JSON.parse(stdout.join(""))).toMatchObject({ status: "applied" });
   });
 
+  it("gives the writer and the check what the owner said earlier in the same conversation (ADR-0953)", async () => {
+    const root = await repository();
+    const agent = `agt_${"a".repeat(24)}`;
+    const owner = "From now on, show it to me before you call it done.";
+    const said = async (n: number, turn: string, reply: string | null, to: string) =>
+      recordOwnerTurn(root, {
+        turn,
+        precedingAgentTurn: reply,
+        messageId: `msg_${String(n).repeat(24)}`,
+        addressedAgentId: to,
+        now: new Date(Date.now() - (10 - n) * 60_000),
+      });
+    await said(1, "The report page is still slow.", "I changed the report page.", agent);
+    await said(2, "Rename the export button.", null, `agt_${"b".repeat(24)}`);
+    await said(3, owner, "The report page is fast now.", agent);
+    const seen: { prior?: unknown; checked?: unknown } = {};
+    const ground = grounding({
+      ...canonicalInstruction,
+      title: "The owner sees report page work before it is done",
+      statement: "Show the owner report page work before calling it done.",
+    });
+    await runCli(
+      ["knowledge", "instruction", "intake", "--provider", "codex", "--stdin", "--json"],
+      {
+        cwd: root,
+        stdout: () => undefined,
+        stderr: () => undefined,
+        stdin: async () =>
+          JSON.stringify({ schemaVersion: 1, request: owner, ownerWords: [owner] }),
+      },
+      {
+        groundProductionRequest: async (input) => {
+          seen.prior = input.resolutionContext.priorTurns;
+          return ground(input);
+        },
+        crossCheckDurableInstruction: async (input) => {
+          seen.checked = input.earlierTurns;
+          return { verdict: "agree", reasonIds: [] };
+        },
+      },
+    );
+    expect(seen).toEqual({
+      prior: [
+        { role: "assistant", text: "I changed the report page." },
+        { role: "user", text: "The report page is still slow." },
+        { role: "assistant", text: "The report page is fast now." },
+      ],
+      checked: [
+        {
+          ownerTurn: "The report page is still slow.",
+          precedingAgentTurn: "I changed the report page.",
+        },
+      ],
+    });
+  });
+
   it("restates the owner's words once more, told why, when the check refuses the first restatement", async () => {
     const root = await repository();
     const owner = "Make sure minor review notes are not just waved through.";
@@ -811,18 +867,21 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(refused.result).toMatchObject({ status: "held", fidelity: null });
   });
 
-  it.each([".", "Do not", "publish knowledge as pull requests."])(
-    "takes %j for no quote of the owner's",
-    async (quote) => {
-      const root = await repository();
-      const refused = await intake(root, "Anything.", canonicalInstruction, undefined, {
-        turns: ["Do not publish knowledge as pull requests.", "알겠어. 계속해."],
-        quotes: [quote],
-      });
-      expect(refused.result).toMatchObject({ reasonIds: ["owner_words_not_found"] });
-      expect(refused.checks).toEqual([]);
-    },
-  );
+  it.each([
+    [".", "owner_words_not_found"],
+    ["Do not", "owner_words_partial"],
+    ["publish knowledge as pull requests.", "owner_words_partial"],
+  ])("takes %j for no quote of the owner's (%s)", async (quote, reason) => {
+    const root = await repository();
+    const refused = await intake(root, "Anything.", canonicalInstruction, undefined, {
+      turns: ["Do not publish knowledge as pull requests.", "알겠어. 계속해."],
+      quotes: [quote],
+    });
+    expect(refused.result).toMatchObject({ status: "held", reasonIds: [reason] });
+    expect(refused.checks).toEqual([]);
+    const said = formatIntake(refused.result as DurableInstructionIntakeResult, null);
+    expect(said.includes("Quote the whole sentence")).toBe(reason === "owner_words_partial");
+  });
 
   it("checks that the owner meant to replace a rule, even in the owner's own wording", async () => {
     const root = await repository();
@@ -1068,6 +1127,12 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
       "one of two quotes the owner never said",
       ["Use Conventional Commits.", "Always."],
       "owner_words_not_found",
+      1,
+    ],
+    [
+      "part of a sentence the owner said (pli_c1eaebe1)",
+      ["Conventional Commits."],
+      "owner_words_partial",
       1,
     ],
   ])("stores no owner rule from %s", async (_name, quotes, reason, heldCount) => {
@@ -1390,6 +1455,9 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(
       await attempt(["--provider", "codex", "--owner-words", "Retire the scoped commit rule."]),
     ).toEqual({ code: 1, error: "owner_words_not_found" });
+    expect(await attempt(["--provider", "codex", "--owner-words", "with a package scope"])).toEqual(
+      { code: 1, error: "owner_words_partial" },
+    );
     const words = await ownerRetires(root);
     expect(await attempt(words, "disagree")).toEqual({ code: 1, error: "cross_check_disagreed" });
     await expect(access(resolve(root, newer.result!.targetPath!))).resolves.toBeUndefined();

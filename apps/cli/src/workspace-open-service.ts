@@ -9,6 +9,7 @@ import {
 import { readNewestConversationWorkspace } from "@lervo/agent-workforce";
 
 import { agentLaunchModel } from "./agent-launch-model.js";
+import { refreshClaimHandler, reportClaimHandlerSkip } from "./claim-handler-settings.js";
 import { CommandFailure } from "./command-error-output.js";
 import {
   launchArgumentDigest,
@@ -17,7 +18,7 @@ import {
 } from "./hosted-launch-records.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
 import { sessionNames } from "./hosted-session-environment.js";
-import { planSessionLaunch, rotatedSessionId } from "./hosted-session-rotation.js";
+import { planSessionLaunch } from "./hosted-session-rotation.js";
 import { prepareLaunchWithSessionPrompt } from "./hosted-session-prompt.js";
 import {
   hostedSessionHooks,
@@ -25,6 +26,10 @@ import {
   writeHostedSessionSettings,
 } from "./hosted-session-settings.js";
 import { hostedTerminalHooks, writtenTerminalHooks } from "./hosted-terminal-hooks.js";
+import {
+  hostedTranscriptRemovalsPath,
+  transcriptRemovalJournal,
+} from "./hosted-transcript-removals.js";
 import { pendingStart, pendingStartsPath } from "./room-starts.js";
 import { locateWorkspaceSession, recordEvents, recordLaunch } from "./workspace-launch-service.js";
 
@@ -78,10 +83,17 @@ export async function openWorkspace(
   // The session host opens only a session that does not run.
   const plan = await planSessionLaunch({
     adapter,
-    session: { sessionId: previous.sessionId, workingDirectory, continues: previous.continues },
+    session: {
+      sessionId: previous.sessionId,
+      workingDirectory,
+      continues: previous.continues,
+      workspaceId: previous.workspaceId,
+      agentId: previous.agentId,
+    },
     runs: false,
     carried,
     repositoryRoot,
+    noteRemoval: transcriptRemovalJournal(hostedTranscriptRemovalsPath(), () => new Date()),
   });
   const resume = plan.continuation === "resume";
   const rotates = plan.continuation === "rotate";
@@ -90,10 +102,12 @@ export async function openWorkspace(
       "workspace_not_started",
       "The workspace's session has not run yet; the first turn its lead starts from starts it.",
     );
-  const sessionId =
-    resume || plan.continuation === "start"
-      ? previous.sessionId
-      : rotatedSessionId(previous.sessionId);
+  const { sessionId } = plan;
+  // Before the hooks are read, so the session finds the handler its worktree ends up with.
+  reportClaimHandlerSkip(
+    workingDirectory,
+    await refreshClaimHandler(workingDirectory, adapter.provider),
+  );
   const sessionHooks = hostedSessionHooks(adapter, sessionId);
   // A conversation that claims keeps claiming when it reopens, even if its worktree lost the
   // handler the start wrote.
@@ -112,7 +126,12 @@ export async function openWorkspace(
   const chosen = await agentLaunchModel(repositoryRoot, previous.agentId, adapter);
   // ADR-0728: a reopen builds the session block again, so a resume carries the current rules.
   const { launch, writeSessionPrompt } = await prepareLaunchWithSessionPrompt(
-    { adapter, repositoryRoot, agentId: previous.agentId },
+    {
+      adapter,
+      repositoryRoot,
+      agentId: previous.agentId,
+      room: { projectId: previous.projectId, readOnly: previous.access === "read" },
+    },
     {
       sessionId,
       mode,

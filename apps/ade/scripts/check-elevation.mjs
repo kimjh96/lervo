@@ -4,7 +4,8 @@
 // glass surface takes one of them, so it reads as lifted in both modes. No floating surface draws an
 // edge: its shadow gives it its shape (owner, 2026-12-06). The floating reply card and the question
 // card docked above it are floating cards: on `color.surface.floatingCard` with
-// `shadow.floatingCard` and no drawn edge (owner, 2026-12-05). Every
+// `shadow.floatingCard` and no drawn edge (owner, 2026-12-05), and their glass reaches past the card
+// by its blur's reach, so no line of text the edge crosses is smeared into the card. Every
 // surface the window's body holds (`position: fixed`) also takes its layer from the stacking tokens:
 // a window over the app stacks as a dialog, the launch view in front of all, and any other as an
 // overlay, so the order never rests on which surface mounted last (ADE design system, "Layers").
@@ -21,10 +22,19 @@ const WINDOWS = new Set([
   "packages/ui/src/ImageViewer/ImageViewer.module.css",
 ]);
 
-/** The stylesheets of the floating cards, each of which puts its card on the floating-card surface. */
-const FLOATING_CARDS = new Set([
-  "packages/ui/src/InputCard/InputCard.module.css",
-  "packages/ui/src/FloatingCard/FloatingCard.module.css",
+/** The stylesheet of a floating card's one material, which every floating card wears. */
+const CARD_GLASS = "packages/ui/src/card-glass/card-glass.module.css";
+
+/** The elements that wear the card's material, by the stylesheet that lays each one out. */
+const FLOATING_CARDS = new Map([
+  [
+    "packages/ui/src/InputCard/InputCard.module.css",
+    { classes: ["card"], attributes: new Map([["data-surface", "floating"]]) },
+  ],
+  [
+    "packages/ui/src/FloatingCard/FloatingCard.module.css",
+    { classes: ["card"], attributes: new Map() },
+  ],
 ]);
 
 /** The properties that set a surface's fill. */
@@ -32,6 +42,32 @@ const FILL = ["background", "background-color"];
 
 /** Whether a rule puts its surface on the floating-card fill. */
 const isFloatingCard = (body) => declares(body, FILL, /^var\(--color-surface-floating-card\)/u);
+
+/** A layer an element draws under what it holds. */
+const UNDER = /::before$/u;
+
+/** How far a floating card's glass reaches past the card: to the end of its blur. */
+const REACH = "calc(var(--glass-overlay-blur) * var(--glass-overlay-reach))";
+
+/**
+ * Whether a rule's glass takes what lies behind from past the card's edge and is cut back to the
+ * card: it hangs out by the blur's reach on every side and clips by the same. The reach may stand in
+ * a custom property of the rule.
+ */
+function reachesPastEdge(body) {
+  const own = new Map(declarations(body).filter(([name]) => name.startsWith("--")));
+  const read = (property) =>
+    (valuesOf(body, property).at(-1) ?? "").replaceAll(
+      /var\((--[\w-]+)\)/gu,
+      (use, name) => own.get(name) ?? use,
+    );
+  return (
+    read("inset") === `calc(${REACH} * -1)` && read("clip-path").startsWith(`inset(${REACH} round `)
+  );
+}
+
+/** The blur of floating glass, which a floating card's glass takes too. */
+const BLUR = /^blur\(var\(--glass-overlay-blur\)\)/u;
 
 /** A border property; a corner's radius is no line. */
 const BORDER = /^border(?!-radius)(?:-[a-z-]+)?$/u;
@@ -179,9 +215,15 @@ export function elevationViolations(css, file) {
   // A surface floats by the rule that gives it its glass or its layer's shadow, but any other rule
   // on the same element can draw its edge, so the edge is checked on every rule that styles it.
   const floating = [{ glassMarker: true, classes: [], attributes: new Map() }];
-  const cards = [];
+  const worn = FLOATING_CARDS.get(file);
+  const cards = worn === undefined ? [] : [worn];
+  // The classes on a floating card's own shadow, whose layer under them is their glass.
+  const lifted = new Set();
+  const cardGlass = file === CARD_GLASS;
   for (const { selector, body } of rules(css)) {
     const glass = isGlass(body);
+    if (declares(body, "box-shadow", /--shadow-floating-card\b/u))
+      for (const { classes } of subjects(selector)) for (const name of classes) lifted.add(name);
     const into = isFloatingCard(body) ? cards : glass || hasFloatingShadow(body) ? floating : null;
     if (into !== null) into.push(...subjects(selector).filter(({ classes }) => classes.length > 0));
   }
@@ -208,8 +250,23 @@ export function elevationViolations(css, file) {
       else if (floating.some((surface) => styles(element, surface)))
         violations.push(`${file}: ${part} floats with a drawn edge`);
     }
-    if (isFloatingCard(body) && !declares(body, "box-shadow", /--shadow-floating-card\b/u))
-      violations.push(`${file}: ${selector} is a floating card without shadow.floatingCard`);
+    if (isFloatingCard(body) && !cardGlass)
+      violations.push(`${file}: ${selector} draws a floating card itself; wear the card glass`);
+    if (isFloatingCard(body) && cardGlass)
+      for (const { part, last, classes } of subjects(selector)) {
+        if (!classes.some((name) => lifted.has(name)))
+          violations.push(`${file}: ${part} is a floating card without shadow.floatingCard`);
+        if (!BLUR.test(valuesOf(body, "backdrop-filter").at(-1) ?? ""))
+          violations.push(
+            `${file}: ${part} is a floating card without glass.overlay.blur behind it`,
+          );
+        // On the card's own box, WebKit stretches the row at the edge into the card, so the text
+        // over it lost its contrast where a line crossed the edge (pli_e26182a6).
+        if (!UNDER.test(last) || !reachesPastEdge(body))
+          violations.push(
+            `${file}: ${part} blurs only what lies inside the card; its glass reaches past the edge by glass.overlay.reach`,
+          );
+      }
     // The last declaration of a property is the one that holds.
     const stack = valuesOf(body, "z-index").at(-1);
     if (stack !== undefined && !/^var\(--stack-[a-z-]+\)$/u.test(stack))
@@ -221,7 +278,7 @@ export function elevationViolations(css, file) {
     }
   }
   // A floating card that went back to glass, or lost its surface, would pass every rule above.
-  if (FLOATING_CARDS.has(file) && !rules(css).some(({ body }) => isFloatingCard(body)))
+  if (cardGlass && !rules(css).some(({ body }) => isFloatingCard(body)))
     violations.push(`${file}: holds a floating card that is not on color.surface.floatingCard`);
   return violations;
 }
@@ -230,7 +287,15 @@ export function elevationViolations(css, file) {
 export async function checkElevation(root) {
   // A named stylesheet that is gone would let its surface pass unseen, as when the design system
   // moves (ADR-0742), so each one the check names must be found.
-  const named = [...WINDOWS, ...FLOATING_CARDS, ...LAYERS.keys(), KEYBOARD_FOCUS.file];
+  const named = [
+    ...new Set([
+      ...WINDOWS,
+      CARD_GLASS,
+      ...FLOATING_CARDS.keys(),
+      ...LAYERS.keys(),
+      KEYBOARD_FOCUS.file,
+    ]),
+  ];
   const violations = await missingFiles(root, named, "elevation");
   for await (const path of interfaceFiles(root, /\.css$/u))
     violations.push(...elevationViolations(await readFile(path, "utf8"), relative(root, path)));

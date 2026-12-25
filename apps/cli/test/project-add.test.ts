@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 
 import { listRegisteredRepositories } from "@lervo/repository-registry";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cloneFolderName, newProjectFolderName } from "../src/project-add.js";
 import { runCli } from "../src/main.js";
@@ -21,6 +21,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   if (previous === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
   else process.env.LERVO_USER_STATE_DIRECTORY = previous;
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
@@ -78,6 +79,26 @@ describe("adding a project", () => {
     // The owner's folder is never committed for them.
     expect(git(folder, "rev-list", "-n", "1", "--all")).toBe("");
   });
+
+  it("says once that it started background knowledge upkeep", async () => {
+    const root = await workspace();
+    const add = async (name: string) => {
+      await mkdir(join(root, name));
+      const out: string[] = [];
+      const code = await runCli(["project", "add", "--folder", join(root, name), "--write"], {
+        cwd: root,
+        stdout: (message: string) => out.push(message),
+        stderr: (message: string) => out.push(message),
+      });
+      expect(code).toBe(0);
+      return out.join("");
+    };
+    // As outside a test: `lervo init` inside the command onboards, and its output is not shown.
+    vi.stubEnv("NODE_ENV", "production");
+    const started = "Lervo started background knowledge upkeep for every project on this host.";
+    expect(await add("first")).toContain(started);
+    expect(await add("second")).not.toContain(started);
+  }, 120_000);
 
   it("packages a cloned Lervo project's skills, as lervo init would", async () => {
     const root = await workspace();

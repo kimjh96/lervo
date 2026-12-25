@@ -450,7 +450,7 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
       record: { itemId: "pli_0123456789abcdef01234567", ...record },
       agent: { agentId: `agt_${"a".repeat(24)}`, workspaceId: `wsp_${"b".repeat(24)}` },
       sessionDigest: `sha256:${"c".repeat(64)}`,
-      seen: { shown: {}, delivered: { [mentions.itemId]: mentions.contentHash } },
+      seen: { shown: {}, delivered: [{ [mentions.itemId]: mentions.contentHash }] },
       repositoryRoot: "/repo",
       storage: null as never,
       readPlanLedger: null as never,
@@ -561,7 +561,7 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
     );
     expect(() => check(["done", "--commit", "abc1234", "--learned", "none"])).not.toThrow();
     expect(() => check(["done", "--commit", "abc1234", "--approve"])).not.toThrow();
-    expect(() => check(["done"])).not.toThrow();
+    expect(() => check(["done", "pli_0123456789abcdef01234567"])).not.toThrow();
     expect(() => check(["done", "--learned-path", "a.ts"])).toThrow(/goes with --learned/u);
     expect(() =>
       check(["ask", "--learned", "x", "--learned-subject", "a", "--learned-new-subject", "b"]),
@@ -590,8 +590,12 @@ describe("what an agent learned, kept with its work command (ADR-0726 decision 1
   });
 
   it("bases a write on the version the session saw, preferring the current one (ADR-0726 decision 5)", () => {
-    const seen = { shown: { memory_a: "sha256:shown" }, delivered: { memory_a: "sha256:hook" } };
+    const seen = {
+      shown: { memory_a: "sha256:shown" },
+      delivered: [{ memory_a: "sha256:hook" }, { memory_a: "sha256:subagent" }],
+    };
     expect(writeBase(seen, "memory_a", "sha256:hook")).toBe("sha256:hook");
+    expect(writeBase(seen, "memory_a", "sha256:subagent")).toBe("sha256:subagent");
     expect(writeBase(seen, "memory_a", "sha256:other")).toBe("sha256:shown");
     expect(writeBase(NOTHING_SEEN, "memory_a", "sha256:other")).toBeNull();
   });

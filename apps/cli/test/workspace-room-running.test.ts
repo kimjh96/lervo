@@ -10,6 +10,7 @@ import { advertisedCoreRequestNames } from "@lervo/session-host-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { registerAgent } from "@lervo/agent-workforce";
+import { terminalHookRuntimeStorePath } from "@lervo/repository-knowledge";
 
 import { commandAnswer } from "../src/core-link-commands.js";
 import type { CoreLinkHandlers } from "../src/core-link-handlers.js";
@@ -31,6 +32,9 @@ import { runCli } from "../src/main.js";
 import { startWorkspaceFromInstruction as startWorkspace } from "../src/workspace-launch-service.js";
 import { MAXIMUM_RUNNING_SESSIONS } from "../src/room-session-choice.js";
 import { joinWorkspaceRoom as joinRoom } from "../src/workspace-room.js";
+import { ensureHostTerminalLauncher, hostTerminalLauncherPath } from "../src/terminal-runtime.js";
+import { openWorkspace } from "../src/workspace-open-service.js";
+import { worktreeOfRecord } from "../src/workspace-worktree.js";
 import { providerRan } from "./provider-ran-fixture.js";
 import {
   foreignWorktreeAttentionItems,
@@ -260,6 +264,29 @@ describe("room.join when none of the agent's sessions runs", () => {
     // The core knows none of them, or names a session the agent does not have here.
     for (const room of [knows(null), knows("11111111-1111-4111-8111-111111111111"), undefined])
       expect((await joinWorkspaceRoom({ workspaceId, agentId }, room)).sessionId).toBe(IDLE);
+  });
+
+  it("continues the session that took over from the one that worked last, before its first turn", async () => {
+    const { workspaceId, agentId, working } = await twoSessions();
+    const path = hostedLaunchRecordsPath();
+    const own = await agentSessionRecords(path, workspaceId, agentId);
+    const successor = "00000000-0000-4000-8000-00000000cccc";
+    await recordHostedLaunch(path, {
+      ...own.find((record) => record.sessionId === working)!,
+      sessionId: successor,
+      continues: working,
+    });
+    const next = { workspaceId, agentId, instruction: "And in HTTP dates?" };
+    // The idle session had a turn too, before the continued one's; the successor has none yet.
+    const turns = [IDLE, working];
+    const room = {
+      working: async (_workspaceId: string, _agentId: string, sessionIds: readonly string[]) =>
+        turns.filter((turn) => sessionIds.includes(turn)).at(-1) ?? null,
+    };
+    expect((await joinWorkspaceRoom(next, room)).sessionId).toBe(successor);
+    // Once the idle session works after that, it is the one that worked last.
+    turns.push(IDLE);
+    expect((await joinWorkspaceRoom(next, room)).sessionId).toBe(IDLE);
   });
 
   it("prefers a session that runs over the one that worked last", async () => {
@@ -585,5 +612,36 @@ describe("a room.join the session host sends twice", () => {
     expect(third).toMatchObject({ sessionId: first.sessionId, resumed: true });
     expect(third.launch.arguments).toEqual(expect.arrayContaining(["--resume", first.sessionId]));
     expect(third.launch.initialInput).toBeNull();
+  });
+});
+
+describe("the claim handler of a worktree whose session continues", () => {
+  it("runs through the host launcher after an open and after a join, however the start wrote it", async () => {
+    const home = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-room-home-")));
+    roots.push(home);
+    vi.stubEnv("HOME", home);
+    const { root, workspaceId, agentId } = await twoSessions();
+    const records = await roomSessionRecords(hostedLaunchRecordsPath(), workspaceId);
+    const [lead, member] = await Promise.all(
+      [false, true].map(async (joined) => {
+        const record = records.find((one) => (one.agentId === agentId) === joined)!;
+        return resolve((await worktreeOfRecord(root, record))!, ".claude/settings.local.json");
+      }),
+    );
+    // The host launcher was not this CLI's at the start, as during an upgrade.
+    const slow = "lervo terminal hook --provider claude --contract 2 --claim";
+    expect(await readFile(lead!, "utf8")).toContain(slow);
+    expect(await readFile(member!, "utf8")).toContain(slow);
+
+    const store = terminalHookRuntimeStorePath();
+    await mkdir(store, { recursive: true });
+    await ensureHostTerminalLauncher(store);
+    await openWorkspace(workspaceId);
+    await joinWorkspaceRoom({ workspaceId, agentId });
+    for (const settings of [lead!, member!]) {
+      const text = await readFile(settings, "utf8");
+      expect(text).toContain(hostTerminalLauncherPath(store));
+      expect(text).not.toContain(slow);
+    }
   });
 });

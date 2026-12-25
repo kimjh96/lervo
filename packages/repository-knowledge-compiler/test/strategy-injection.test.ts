@@ -50,7 +50,11 @@ function fakeStrategy(
       files: [{ path: resolve(request.workingDirectory, "fake.json"), content: "fake" }],
     })),
     documentNormalizationRun: vi.fn(() => ({ arguments: ["normalize"], files: [] })),
-    parseRun: vi.fn((stdout: string) => ({ result: JSON.parse(stdout), usage })),
+    parseRun: vi.fn((stdout: string) => ({
+      result: JSON.parse(stdout),
+      usage,
+      observedModelIds: ["fake-model-1"],
+    })),
     isNativeFailureEvent: (event) => event.fake === "failure",
     ...overrides,
   };
@@ -106,6 +110,7 @@ it("runs the strategy's invocation and returns its result without capability tel
   await expect(runner.resolveObserved!(request)).resolves.toEqual({
     value: { tags: ["a"] },
     usage,
+    source: { provider: "codex", models: ["fake-model-1"], cliVersion: "fake 1.0.0" },
   });
   const run = vi.mocked(strategy.instructedRun).mock.calls[0]![0];
   // The runner names no effort its caller did not (ADR-0723).

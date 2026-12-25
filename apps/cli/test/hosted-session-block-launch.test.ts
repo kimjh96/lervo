@@ -13,7 +13,7 @@ import { addAgentInstruction, registerAgent } from "@lervo/agent-workforce";
 import type { HostedLaunch } from "@lervo/adapter-contract";
 
 import { runCli } from "../src/main.js";
-import { roomBlock } from "../src/room-context.js";
+import { roomSections } from "../src/room-context.js";
 import { readSessionBlockRecord } from "../src/session-block-size.js";
 import { sessionBlockAttentionItems } from "../src/session-block-attention.js";
 import { readSessionPromptEvidence } from "../src/session-prompt-evidence.js";
@@ -23,6 +23,10 @@ import { joinWorkspaceRoom } from "../src/workspace-room.js";
 import { providerRan } from "./provider-ran-fixture.js";
 
 const execute = promisify(execFile);
+
+/** The room text a start shows when all of it fits. */
+const roomText = async (...input: Parameters<typeof roomSections>) =>
+  (await roomSections(...input))?.map((section) => section.text).join("\n\n") ?? null;
 const roots: string[] = [];
 const ruleId = `rule_${"c".repeat(24)}`;
 const ruleText = `---\nlervo:\n  durableInstruction:\n    schemaVersion: 1\n    ruleId: ${ruleId}\n    authority: explicit_user\n---\n\n# Keep replies short\n\nReply in two sentences.\n`;
@@ -182,15 +186,28 @@ describe("the session block at every hosted launch (ADR-0728)", () => {
       providerSessionId: started.sessionId,
       environment: { LERVO_LAUNCH_ID: opened.launch.environment.LERVO_LAUNCH_ID! },
     });
-    const carried = await roomBlock(started.sessionId, {
+    const carried = await roomText(started.sessionId, {
       launchInstructionsDigest: reopenedEvidence!.instructionsDigest,
     });
     expect(carried).not.toContain("밝고 짧은 해요체로 말해요.");
     expect(carried).toContain("Lervo room: you are");
-    const stale = await roomBlock(started.sessionId, {
+    const stale = await roomText(started.sessionId, {
       launchInstructionsDigest: evidence!.instructionsDigest,
     });
     expect(stale).toContain("- (habit) 밝고 짧은 해요체로 말해요.");
+
+    // The room guide is the same at every start, so the launch's block holds it and the room text
+    // leaves it out; a session whose launch holds another guide, or none, gets it whole (ADR-0919).
+    const guideLine = "Never message another session through a provider's own tools";
+    expect(reopened).toContain(guideLine);
+    expect(reopened).toContain(`--started-by ${lead.agentId}`);
+    expect(
+      await roomText(started.sessionId, { launchGuideDigest: reopenedEvidence!.guideDigest! }),
+    ).not.toContain(guideLine);
+    expect(
+      await roomText(started.sessionId, { launchGuideDigest: `sha256:${"0".repeat(64)}` }),
+    ).toContain(guideLine);
+    expect(carried).toContain(guideLine);
 
     // A participant's own launches carry the rules and only its own instructions.
     const researcher = await registerAgent({
@@ -216,6 +233,8 @@ describe("the session block at every hosted launch (ADR-0728)", () => {
     // A block within the notice size gives no notice.
     const record = await readSessionBlockRecord(app.repository);
     expect(record.sessionBlock?.rules).toBe(1);
+    // The size the owner is asked to act on leaves the guide out: no rule of theirs shortens it.
+    expect(record.sessionBlock?.characters).toBeLessThan(member!.length - 2_000);
     expect(sessionBlockAttentionItems(record)).toEqual([]);
   });
 

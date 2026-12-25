@@ -29,18 +29,24 @@ import {
   locateWorkspaceSession,
   startWorkspaceFromInstruction,
 } from "../src/workspace-launch-service.js";
+import { planSessionLaunch } from "../src/hosted-session-rotation.js";
 import { openWorkspace } from "../src/workspace-open-service.js";
 import { openRanWorkspace, providerRan, providerRanWorkspace } from "./provider-ran-fixture.js";
 import { joinWorkspaceRoom, routeRoomTurn } from "../src/workspace-room.js";
 import { pendingStart, pendingStartsPath } from "../src/room-starts.js";
 import { startAgentConversation as startConversation } from "../src/workspace-agent-start.js";
-import { roomBlock } from "../src/room-context.js";
+import { roomSections } from "../src/room-context.js";
 import {
   hostedLaunchRecordsPath,
   recordHostedLaunch,
   markHostedWorkspaceRetired,
 } from "../src/hosted-launch-records.js";
 import { roomSessionRecords } from "../src/hosted-launch-conversations.js";
+import { turnOffHostUpkeep } from "./host-upkeep-fixture.js";
+
+/** The room text a start shows when all of it fits. */
+const roomText = async (...input: Parameters<typeof roomSections>) =>
+  (await roomSections(...input))?.map((section) => section.text).join("\n\n") ?? null;
 
 const execute = promisify(execFile);
 
@@ -93,6 +99,7 @@ async function fixture(options: { uncommitted?: boolean; noCommit?: boolean } = 
   // The user's own Claude settings must not decide which hooks a hosted launch adds here.
   vi.stubEnv("CLAUDE_CONFIG_DIR", resolve(root, "claude"));
   vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
+  await turnOffHostUpkeep();
   await git(repository, "init", "--initial-branch", "main");
   await git(repository, "config", "user.email", "lervo-test@example.invalid");
   await git(repository, "config", "user.name", "Lervo Test");
@@ -322,6 +329,62 @@ describe("lervo workspace start and open", () => {
     expect(resumed.continues).toBeUndefined();
     await expect(stat(claudeTranscriptPath(old))).rejects.toMatchObject({ code: "ENOENT" });
     expect((await newest()).continues).toBeUndefined();
+    const journal = await readFile(resolve(app.state, "hosted-transcript-removals.jsonl"), "utf8");
+    expect(
+      journal
+        .trimEnd()
+        .split("\n")
+        .map((line) => JSON.parse(line) as unknown),
+    ).toMatchObject(
+      ["started", "removed"].map((step) => ({
+        step,
+        workspaceId: started.workspaceId,
+        sessionId: started.sessionId,
+        continuedBy: rotated.sessionId,
+      })),
+    );
+  });
+
+  it("rotates past an ID the provider already holds and keeps both transcripts (pli_4e58c4bb)", async () => {
+    const app = await fixture();
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Fix the login form",
+      repository: app.projectId,
+    });
+    await providerRanWorkspace(started.workspaceId);
+    const { workingDirectory, adapter, repositoryRoot, previous } = await locateWorkspaceSession(
+      started.workspaceId,
+    );
+    const old = claudeTranscriptPath({ sessionId: started.sessionId, workingDirectory });
+    await truncate(old, HOSTED_TRANSCRIPT_BOUND_BYTES);
+    // An earlier session of the same place left a transcript under the ID the rotation derives.
+    const derived = await planSessionLaunch({
+      adapter,
+      session: {
+        sessionId: started.sessionId,
+        workingDirectory,
+        continues: undefined,
+        workspaceId: started.workspaceId,
+        agentId: previous.agentId,
+      },
+      runs: false,
+      carried: true,
+      repositoryRoot,
+      noteRemoval: async () => undefined,
+    });
+    const earlier = claudeTranscriptPath({ sessionId: derived.sessionId, workingDirectory });
+    await writeFile(earlier, "earlier\n");
+
+    const rotated = await openWorkspace(started.workspaceId, undefined, true);
+    expect(rotated).toMatchObject({ resumed: false, continues: started.sessionId });
+    expect(rotated.sessionId).not.toBe(derived.sessionId);
+    // It has not run, so the next launch starts it again and both transcripts stay.
+    expect(await openWorkspace(started.workspaceId, undefined, true)).toMatchObject({
+      resumed: false,
+      sessionId: rotated.sessionId,
+    });
+    expect((await stat(old)).size).toBe(HOSTED_TRANSCRIPT_BOUND_BYTES);
+    expect(await readFile(earlier, "utf8")).toBe("earlier\n");
   });
 
   it("opens one new session when two launches rotate a resting session at once (ADR-0821)", async () => {
@@ -856,7 +919,7 @@ describe("agents joining a conversation", () => {
       source: { via: "terminal", messageIds: [], saidAt: "2026-12-03T00:00:00.000Z" },
     });
     // Each agent's session learns who it is, who else is here, and how a mention works.
-    const block = await roomBlock(started.sessionId);
+    const block = await roomText(started.sessionId);
     expect(block).toContain(
       "The owner's instructions for you, in the owner's own words; follow them in every reply:\n- (persona) 차분하고 짧게 말해요.",
     );
@@ -869,7 +932,7 @@ describe("agents joining a conversation", () => {
     );
     expect(block).toContain("joins this conversation and works in its own worktree");
     expect(block).not.toContain("cannot change files");
-    const member = await roomBlock(joined.sessionId);
+    const member = await roomText(joined.sessionId);
     expect(member).toContain(`you are ${researcher.displayName}, the Researcher`);
     // Another agent's instructions are never in a session's room.
     expect(member).not.toContain("The owner's instructions for you");
@@ -884,7 +947,7 @@ describe("agents joining a conversation", () => {
     expect(member).toContain("Open a sub-conversation of this one for a long, separate stream");
     expect(member).toContain("add `--lead <agent ID>` to give it to the teammate whose work it is");
     expect(member).toContain("Never message another session through a provider's own tools");
-    expect(await roomBlock("00000000-0000-4000-8000-000000000000")).toBeNull();
+    expect(await roomText("00000000-0000-4000-8000-000000000000")).toBeNull();
 
     // Joining again continues the member's session in its own worktree, and reopening still
     // opens the lead's, once the provider ran the member's session.
@@ -1015,7 +1078,7 @@ describe("conversations an agent starts", () => {
     expect(listed).toMatchObject({ parentWorkspaceId: parent.workspaceId });
     expect(listed?.doneAt).toBeUndefined();
     // The parent's block names it among its open sub-conversations.
-    expect(await roomBlock(parent.sessionId)).toContain(
+    expect(await roomText(parent.sessionId)).toContain(
       `"Retry budget" (${sub.workspaceId}), led by`,
     );
     // Closed with its worktree left on disk, it is no conversation of the list any more.

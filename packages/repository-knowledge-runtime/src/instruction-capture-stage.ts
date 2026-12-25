@@ -35,6 +35,7 @@ import {
   authorityBlocked,
   captureBudgetAvailable,
   currentCaptureBudget,
+  isCoveredRuleUnknown,
   MAXIMUM_ASSESSMENTS_PER_CYCLE,
 } from "./instruction-capture-state.js";
 import { markRestatementHeld, restatementHoldReason } from "./instruction-capture-restatement.js";
@@ -165,8 +166,30 @@ function countSettled(counts: CycleCounts, outcome: string): void {
   if (outcome === "instruction_candidate") counts.instructionCandidateCount += 1;
   else if (outcome === "held") counts.decisionCount += 1;
   else if (outcome === "personal_preference") counts.personalPreferenceCount += 1;
-  else if (outcome === "covered") counts.coveredCount += 1;
+  else if (outcome === "covered" || isCoveredRuleUnknown(outcome)) counts.coveredCount += 1;
   else if (outcome === "ignored") counts.ignoredCount += 1;
+}
+
+/** Settles one assessed turn; null is a failed attempt, never a guess. */
+async function settleAssessedTurn({
+  response,
+  ...input
+}: Omit<Parameters<typeof settleInstructionCapture>[0], "assessment"> & {
+  response: unknown;
+}): Promise<Awaited<ReturnType<typeof settleInstructionCapture>> | null> {
+  try {
+    return await settleInstructionCapture({
+      ...input,
+      assessment: parseInstructionCaptureAssessment(response),
+    });
+  } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    // The same rule is already stored under another capture of the same words.
+    if (code === "knowledge_plan_stale") return "covered";
+    // An invalid assessment or a refused candidate fails the attempt; anything else is a defect.
+    if (!(error instanceof TypeError) && code === undefined) throw error;
+    return null;
+  }
 }
 
 /**
@@ -277,7 +300,7 @@ export async function runInstructionCaptureCycle(
     }
     // ADR-0755: a kept assessment was counted when it was made.
     if (!turn.kept) countAssessment(state.budget);
-    let outcome: Awaited<ReturnType<typeof settleInstructionCapture>> | null = null;
+    let outcome: Awaited<ReturnType<typeof settleAssessedTurn>> = null;
     // An assessed call was admitted, so it read its inputs.
     const { openPlanItems = [], catalog: read } = turn.inputs ?? {};
     if (call.status === "assessed" && read !== undefined) {
@@ -286,22 +309,14 @@ export async function runInstructionCaptureCycle(
       const tokens = ruleCaptureTokens(call, practice, openPlanItems);
       state.budget.tokensToday += tokens;
       counts.usageObserved += tokens;
-      try {
-        outcome = await settleInstructionCapture({
-          context: { ...context, provider: call.provider },
-          capture,
-          assessment: parseInstructionCaptureAssessment(call.value),
-          catalog: read,
-          state,
-          now,
-        });
-      } catch (error) {
-        // The same rule is already stored under another capture of the same words.
-        if ((error as { code?: unknown }).code === "knowledge_plan_stale") outcome = "covered";
-        // An invalid assessment or a refused candidate is a failed attempt, never a guess.
-        else if (!(error instanceof TypeError) && (error as { code?: unknown }).code === undefined)
-          throw error;
-      }
+      outcome = await settleAssessedTurn({
+        context: { ...context, provider: call.provider },
+        capture,
+        response: call.value,
+        catalog: read,
+        state,
+        now,
+      });
     }
     if (typeof outcome === "object" && outcome !== null) {
       // The cross-check could not run now; the turn stays queued for a later cycle with its
@@ -323,7 +338,11 @@ export async function runInstructionCaptureCycle(
       if (next.retained === true || next.attempts < MAXIMUM_ATTEMPTS) continue;
       counts.failedCount += 1;
     } else countSettled(counts, outcome);
-    state.assessed.push({ captureId: capture.captureId, at: now.toISOString() });
+    state.assessed.push({
+      captureId: capture.captureId,
+      at: now.toISOString(),
+      ...(isCoveredRuleUnknown(outcome) ? { coveredUnknown: outcome } : {}),
+    });
     await removeSettledCapture(root, capture, outcome, now);
   }
   // A deferral only delays the turn it stopped at and those after it, as a budget does; it never

@@ -6,15 +6,21 @@ import {
   emptiedKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "../src/terminal-knowledge-session.js";
+import type { CommitPlace } from "../src/terminal-commit-checkouts.js";
 import { readShellWrites } from "../src/terminal-shell-writes.js";
 
 const look = vi.hoisted(() => ({
+  /** What other checkouts show as changed, by root. */
+  others: {} as Record<string, readonly string[] | null>,
+  /** What was written where earlier commands committed. */
+  elsewhere: { files: [] as { path: string; at: number }[], unseen: [] as string[] },
   changed: [] as readonly string[] | null,
   looks: 0,
   committedUnknown: false,
 }));
 vi.mock("../src/checkout-changed-files.js", () => ({
-  lookAtCheckout: async (_root: string, since: Date | null) => {
+  lookAtCheckout: async (root: string, since: Date | null) => {
+    if (root !== "/repo") return { changed: look.others[root] ?? null, written: [] };
     look.looks += 1;
     const { changed, committedUnknown } = look;
     if (since === null) return { changed, written: [] };
@@ -26,6 +32,18 @@ vi.mock("../src/checkout-changed-files.js", () => ({
         .map((path) => ({ path, at: since.getTime() })),
     };
   },
+}));
+
+vi.mock("../src/terminal-commit-checkouts.js", () => ({
+  commitPlace: async (_root: string, directory: string | undefined): Promise<CommitPlace> =>
+    directory === undefined
+      ? { kind: "own" }
+      : directory === "/unmade"
+        ? { kind: "unknown", directory }
+        : directory in look.others
+          ? { kind: "checkout", root: directory }
+          : { kind: "ungoverned" },
+  filesCommittedElsewhere: async () => look.elsewhere,
 }));
 
 const start = new Date("2026-12-22T08:00:00.000Z");
@@ -45,6 +63,8 @@ const held = { [edit.ruleId]: edit.contentHash };
 const possible: KnowledgeDeliveryTrigger = { kind: "write", paths: ["pnpm"], possible: true };
 const read: KnowledgeDeliveryTrigger = { kind: "read", paths: ["apps/a.ts"] };
 const commit: KnowledgeDeliveryTrigger = { kind: "action", action: "commit" };
+/** A commit that runs in another directory than the call's. */
+const commitIn = (directory: string) => ({ ...commit, directory }) as KnowledgeDeliveryTrigger;
 const waiting: TerminalKnowledgeSession = {
   ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
   unprovenWrites: { since: start.toISOString() },
@@ -68,6 +88,8 @@ const selectors = (writes: Awaited<ReturnType<typeof at>>) =>
   writes.steps.map((step) => step.rules);
 
 beforeEach(() => {
+  look.others = {};
+  look.elsewhere = { files: [], unseen: [] };
   look.changed = [];
   look.looks = 0;
   look.committedUnknown = false;
@@ -238,5 +260,108 @@ describe("what a session's shell commands wrote (ADR-0886)", () => {
     const committing = await at([commit], waiting, after(1));
     expect(selectors(committing)).toEqual([commit, { kind: "write", paths: [], possible: true }]);
     expect(committing.uncheckedCommit).toBe(true);
+  });
+});
+
+describe("a commit in another checkout (ADR-0936)", () => {
+  it("is held for what that checkout shows, once for each, and leaves its own unlooked at", async () => {
+    look.others = { "/side": ["apps/s.ts"], "/clone": ["apps/c.ts"] };
+    look.changed = ["apps/own.ts"];
+    const [side, clone] = [commitIn("/side"), commitIn("/clone")];
+    const writes = await at([side, side, clone], waiting, after(1));
+    expect(selectors(writes)).toEqual([
+      side,
+      { kind: "write", paths: ["apps/s.ts"] },
+      side,
+      clone,
+      { kind: "write", paths: ["apps/c.ts"] },
+    ]);
+    expect(look.looks).toBe(0);
+    expect(writes.uncheckedCommit).toBe(false);
+    // What was written in the session's own checkout is still to be looked for.
+    expect(writes.after(waiting, given)).toEqual(waiting);
+    // Beside a commit of its own, each is held for its own files.
+    expect(selectors(await at([commit, side], waiting, after(1)))).toEqual([
+      commit,
+      { kind: "write", paths: ["apps/own.ts"] },
+      side,
+      { kind: "write", paths: ["apps/s.ts"] },
+    ]);
+  });
+
+  it("is held for every rule for editing and counted unchecked when that checkout cannot be read", async () => {
+    look.others = { "/side": null };
+    const writes = await at([commitIn("/side")], EMPTY_TERMINAL_KNOWLEDGE_SESSION, start);
+    expect(selectors(writes)[1]).toEqual({ kind: "write", paths: [], possible: true });
+    expect(writes.uncheckedCommit).toBe(true);
+  });
+
+  it("holds no possible write for a commit none of the project's rules govern", async () => {
+    const elsewhere = commitIn("/another-project");
+    const writes = await at([possible, elsewhere], EMPTY_TERMINAL_KNOWLEDGE_SESSION, start);
+    expect(selectors(writes)).toEqual([{ kind: "read", paths: [] }, elsewhere]);
+    expect(
+      writes.after(EMPTY_TERMINAL_KNOWLEDGE_SESSION, given).committedElsewhere,
+    ).toBeUndefined();
+  });
+
+  it("looks there at the next call when the same command may have written it", async () => {
+    look.others = { "/side": [] };
+    const both = await at([possible, commitIn("/side")], EMPTY_TERMINAL_KNOWLEDGE_SESSION, start);
+    expect(selectors(both)[0]).toBe(possible);
+    // A denied command did not run.
+    const none = both.after(EMPTY_TERMINAL_KNOWLEDGE_SESSION, { ...given, denied: true });
+    expect(none.committedElsewhere).toBeUndefined();
+    const left = both.after({ ...EMPTY_TERMINAL_KNOWLEDGE_SESSION, delivered: held }, given);
+    expect(left.committedElsewhere).toEqual({ since: start.toISOString(), directories: ["/side"] });
+    expect(left.unprovenWrites).toEqual({ since: start.toISOString() });
+
+    look.elsewhere.files = [{ path: "apps/s.ts", at: start.getTime() }];
+    const next = await at([read], left, after(1));
+    expect(next.written).toEqual({ kind: "written", paths: ["apps/s.ts"] });
+    expect(next.found.map(({ path }) => path)).toEqual(["apps/s.ts"]);
+    expect(next.after(left, given).committedElsewhere).toBeUndefined();
+    for (const answer of [
+      { ...given, denied: true },
+      { ...given, writtenRulesLeft: true },
+    ])
+      expect(next.after(left, answer).committedElsewhere).toEqual(left.committedElsewhere);
+  });
+
+  it("holds a commit in a directory not made yet, looks there next, and counts a failed look once", async () => {
+    const writes = await at([commitIn("/unmade")], EMPTY_TERMINAL_KNOWLEDGE_SESSION, start);
+    expect(selectors(writes)[1]).toEqual({ kind: "write", paths: [], possible: true });
+    // The next call's look tells whether it went unchecked.
+    expect(writes.uncheckedCommit).toBe(false);
+    const left = writes.after(EMPTY_TERMINAL_KNOWLEDGE_SESSION, given);
+    expect(left.committedElsewhere?.directories).toEqual(["/unmade"]);
+    look.elsewhere.unseen = ["/unmade"];
+    const failed = await at([read], left, after(1));
+    expect(failed.uncheckedCommit).toBe(true);
+    expect(failed.after(left, given).committedElsewhere).toBeUndefined();
+    // A held call counts nothing, so its repeat looks again.
+    expect(failed.after(left, { ...given, denied: true }).committedElsewhere).toEqual(
+      left.committedElsewhere,
+    );
+  });
+
+  it("brings the rules for what one directory shows beside another that is gone", async () => {
+    const left: TerminalKnowledgeSession = {
+      ...EMPTY_TERMINAL_KNOWLEDGE_SESSION,
+      committedElsewhere: { since: start.toISOString(), directories: ["/gone", "/side"] },
+    };
+    look.elsewhere = {
+      files: [{ path: "apps/s.ts", at: start.getTime() }],
+      unseen: ["/gone"],
+    };
+    const next = await at([read], left, after(1));
+    expect(next.written).toEqual({ kind: "written", paths: ["apps/s.ts"] });
+    expect(next.uncheckedCommit).toBe(true);
+    // Rules that did not fit keep the directory that answers, so the gone one is counted once.
+    expect(next.after(left, { ...given, writtenRulesLeft: true }).committedElsewhere).toEqual({
+      since: start.toISOString(),
+      directories: ["/side"],
+    });
+    expect(next.after(left, given).committedElsewhere).toBeUndefined();
   });
 });

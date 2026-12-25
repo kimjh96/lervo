@@ -4,6 +4,7 @@ import {
   sha256,
   type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
+  type PlannedWrites,
 } from "@lervo/repository-knowledge";
 
 import { obligationParkedSources } from "./convergence-parking.js";
@@ -115,14 +116,15 @@ export async function parkedForUserOwnedContent(input: {
 }
 
 /**
- * ADR-0561 and ADR-0610: applies a lifecycle plan as its own commit, the undo point its notice
- * names. A reviewed plan's notice names its reviewer; an unreviewed one names why no cross-check
+ * ADR-0561 and ADR-0708: applies a lifecycle plan in a convergence view, where harvest turns it
+ * into proposals; it commits nothing there. Only a command a person or agent runs in a checkout
+ * makes it a commit, the undo point its notice names (ADR-0610). A reviewed plan's notice names its reviewer; an unreviewed one names why no cross-check
  * was needed. A commit that does not land restores every changed path, so nothing stays applied
  * as an uncommitted change in the owner's checkout.
  */
 export async function applyLifecycleEffect<T>(input: {
   repositoryRoot: string;
-  paths: readonly string[];
+  writes: PlannedWrites;
   notice: KnowledgeEffectNotice;
   /** An unreviewed plan, which applies as is where no commit can protect anything. */
   generated: boolean;
@@ -131,7 +133,7 @@ export async function applyLifecycleEffect<T>(input: {
 }): Promise<{ receipt: T; commit: { before: string; after: string } | null }> {
   const effect = await applyCommittedKnowledgeEffect({
     repositoryRoot: input.repositoryRoot,
-    paths: input.paths,
+    writes: input.writes,
     notice: input.notice,
     generated: input.generated,
     apply: async () => {

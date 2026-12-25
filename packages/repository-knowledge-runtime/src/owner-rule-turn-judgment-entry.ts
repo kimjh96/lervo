@@ -32,7 +32,9 @@ export type TurnJudgmentStatus = "pending" | "judged" | "unchecked" | "unjudged"
  * `work_unreadable`: what the judgment reads could not be read; the last is the agent's open work
  * records, which a promise in its last message is judged against (ADR-0747).
  * `transcript_read_failed`: the transcript is there and reading it failed in a way that can pass,
- * such as a denied permission or no free descriptor (ADR-0852).
+ * such as a denied permission or no free descriptor (ADR-0852). `agent_unreadable`: the launch
+ * records could not say which agent the session runs, so whose instructions it was given is not
+ * known (ADR-0852, section 3).
  */
 export type TurnJudgmentUncheckedReason =
   | "budget"
@@ -45,7 +47,8 @@ export type TurnJudgmentUncheckedReason =
   | "transcript_unreadable"
   | "transcript_read_failed"
   | "rules_unreadable"
-  | "work_unreadable";
+  | "work_unreadable"
+  | "agent_unreadable";
 
 export interface TurnJudgmentViolation {
   ruleId: string;
@@ -74,6 +77,8 @@ export interface TurnJudgmentAfterHold {
    * whether they were put right (ADR-0753).
    */
   heldBy?: string;
+  /** The rules of these violations that hold named, each once (ADR-0945); absent as on an entry. */
+  heldFor?: string[];
   /** The holder's own: what its second `Stop` read, and when, for the resident (ADR-0764). */
   transcript?: { path: string; start: number; end: number };
   at?: string;
@@ -129,6 +134,12 @@ export interface TurnJudgmentEntry {
    * counted on that turn's entry, never on this one (ADR-0744).
    */
   heldBy?: string;
+  /**
+   * The rules of the entry's own violations its hold named, each once, written with `held`
+   * (ADR-0945). Empty when the turn was kept open only for an earlier turn's violations. Absent on
+   * a held entry written before it was recorded, so which rules held that turn is not known.
+   */
+  heldFor?: string[];
   afterHold?: TurnJudgmentAfterHold;
 }
 
@@ -146,11 +157,17 @@ export function entryOf(value: unknown): TurnJudgmentEntry | null {
     !Array.isArray(value.rules) ||
     !Array.isArray(value.violations) ||
     typeof value.sessionDigest !== "string" ||
-    (value.session !== undefined && !isSession(value.session))
+    (value.session !== undefined && !isSession(value.session)) ||
+    !isHeldFor(value.heldFor) ||
+    (isRecord(value.afterHold) && !isHeldFor(value.afterHold.heldFor))
   )
     return null;
   return value as unknown as TurnJudgmentEntry;
 }
+
+const isHeldFor = (value: unknown): value is string[] | undefined =>
+  value === undefined ||
+  (Array.isArray(value) && value.every((ruleId) => typeof ruleId === "string"));
 
 const isSession = (value: unknown): value is TurnJudgmentSession =>
   isRecord(value) &&

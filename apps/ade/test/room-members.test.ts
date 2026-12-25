@@ -1,5 +1,5 @@
 import type { HostMessage } from "@lervo/session-host-contract";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RoomMembers } from "../src/features/conversation/model/room-members";
 import { stillOpens } from "../src/features/conversation/model/opening";
@@ -229,6 +229,82 @@ describe("a joined agent's session in the open conversation", () => {
     expect([...useRoomStore.getState().arrived]).toEqual(["ses_arin:itm_2"]);
     stop();
     members.close();
+  });
+
+  it("shows the agents a conversation opens with in one update, a failed one included", async () => {
+    let read = 0;
+    const client = host(
+      () => false,
+      async () => {
+        read += 1;
+        if (read === 2) throw new RequestFailure("index_unreadable");
+        return { ...page, items: [said], stored: true };
+      },
+    );
+    const room = new RoomMembers(
+      client,
+      "agt_elio",
+      () => true,
+      () => false,
+    );
+    // Each new value of the lanes builds the conversation's whole timeline again.
+    const updates: number[] = [];
+    const unsubscribe = useRoomStore.subscribe(({ members }, before) => {
+      if (members !== before.members) updates.push(Object.keys(members).length);
+    });
+    room.follow(
+      ["arin", "bora", "cole"].map((name) => ({
+        agentId: `agt_${name}`,
+        sessionId: `ses_${name}`,
+      })),
+    );
+    await settle();
+    unsubscribe();
+    expect(updates).toEqual([3]);
+    room.close();
+  });
+
+  // The lane waits for the others to show, and its session is attached to again meanwhile: what
+  // the session said between the page and that attach is not known, so nothing joins the page.
+  it("joins no item past a gap to a lane that was read and does not show yet", async () => {
+    let receive: (message: HostMessage) => void = () => undefined;
+    let reads = 0;
+    const client = {
+      ...host(
+        () => true,
+        (sessionId) => {
+          if (sessionId === member.sessionId) reads += 1;
+          return sessionId === member.sessionId && reads === 1
+            ? Promise.resolve({ ...page, items: [said] })
+            : new Promise(() => undefined);
+        },
+      ),
+      onMessage: (listener: typeof receive) => {
+        receive = listener;
+        return () => undefined;
+      },
+    } as unknown as SessionHost;
+    const room = new RoomMembers(
+      client,
+      "agt_elio",
+      () => true,
+      () => false,
+    );
+    room.follow([member, { agentId: "agt_bora", sessionId: "ses_bora" }]);
+    await settle();
+    expect(useRoomStore.getState().members).toEqual({});
+    receive({ kind: "session.resync_required", sessionId: member.sessionId } as HostMessage);
+    await settle();
+    receive({
+      kind: "conversation.appended",
+      sessionId: member.sessionId,
+      sequence: 9,
+      items: [{ ...said, itemId: "itm_9" }],
+    } as HostMessage);
+    const lane = () => useRoomStore.getState().members[member.sessionId];
+    await vi.waitFor(() => expect(lane()).toBeDefined());
+    expect(lane()?.window.items.map((item) => item.itemId)).toEqual(["itm_1"]);
+    room.close();
   });
 });
 

@@ -5,16 +5,24 @@
 //! provider's run, unless it made itself a daemon that no look saw under the provider. A process nobody can tell about is not ended,
 //! and neither is one that Lervo runs behind a session.
 
+mod carried;
 mod commands;
 mod leftovers;
+#[cfg(unix)]
+mod memory;
+mod provider;
 mod table;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
+pub use carried::CarriedFamily;
 use commands::Commands;
-pub use leftovers::Left;
-use leftovers::is_daemon;
+pub use leftovers::{Left, Program, Why};
+use leftovers::{Told, is_daemon};
+#[cfg(unix)]
+pub use memory::{MemoryLook, MemoryWatch, Outgrown, Unknown, physical_memory};
+use provider::Provider;
 pub(crate) use table::RUN;
 use table::{Mark, Process, Table, table};
 
@@ -107,14 +115,38 @@ pub struct Family {
     blind: bool,
     /// The table it was found in, which the first look of its end reuses.
     first: Option<Table>,
-    /// What finished commands left, and was told that its command ended, with when it was.
-    told: BTreeMap<u32, (String, Instant)>,
+    /// What finished commands left, and was told that its command ended.
+    told: BTreeMap<u32, Told>,
     /// What stays after its command, and was reported.
     stays: BTreeMap<u32, String>,
-    /// What may be a running command's, and was reported.
-    unsure: BTreeMap<u32, String>,
-    /// Which command each kernel session came from.
+    /// What a child that still runs started, or may have, and was reported.
+    held: BTreeMap<u32, String>,
+    /// Which child of the provider each kernel session came from.
     commands: Commands,
+    /// The processes the provider is, as the last look found them: `provider` first.
+    provider_is: BTreeSet<u32>,
+    looked_for: Provider,
+}
+
+impl Family {
+    /// The provider alone, before any look.
+    fn unseen(root: &Root) -> Self {
+        Self {
+            provider: root.clone(),
+            seen: BTreeMap::new(),
+            members: BTreeSet::new(),
+            work: false,
+            left: false,
+            blind: false,
+            first: None,
+            told: BTreeMap::new(),
+            stays: BTreeMap::new(),
+            held: BTreeMap::new(),
+            commands: Commands::default(),
+            provider_is: BTreeSet::from([root.pid]),
+            looked_for: Provider::default(),
+        }
+    }
 }
 
 #[cfg(unix)]
@@ -123,19 +155,7 @@ impl Family {
     fn of(root: &Root, earlier: Option<Self>) -> Self {
         let mut family = earlier
             .filter(|earlier| earlier.provider == *root && !earlier.blind)
-            .unwrap_or_else(|| Self {
-                provider: root.clone(),
-                seen: BTreeMap::new(),
-                members: BTreeSet::new(),
-                work: false,
-                left: false,
-                blind: false,
-                first: None,
-                told: BTreeMap::new(),
-                stays: BTreeMap::new(),
-                unsure: BTreeMap::new(),
-                commands: Commands::default(),
-            });
+            .unwrap_or_else(|| Self::unseen(root));
         family.members.insert(root.pid);
         (family.work, family.left, family.first) = (false, false, None);
         family

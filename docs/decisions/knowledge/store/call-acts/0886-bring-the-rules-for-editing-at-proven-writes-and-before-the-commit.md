@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0860](0860-hold-a-shell-statement-lervo-does-not-model-as-a-possible-write-for-the-rules-for-editing.md) (a possible write no longer holds a call, and its second stage), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md#before-an-action)
-Amended by: [ADR-0908](0908-check-a-file-against-the-rules-held-when-it-was-written.md) (a file is checked against the rules held when it was written, and an emptied context brings the turn's rules back)
+Amended by: [ADR-0908](0908-check-a-file-against-the-rules-held-when-it-was-written.md) (a file is checked against the rules held when it was written, and an emptied context brings the turn's rules back), [ADR-0936](0936-look-at-the-checkout-a-commit-runs-in.md) (a commit is looked at in the checkout it runs in)
 Related: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md), [ADR-0853](../0853-record-what-each-rule-delivery-carried-and-for-which-call.md), [ADR-0856](0856-bring-an-action-rule-only-at-the-acts-it-governs-and-at-the-hand-over-that-decides-them.md), [ADR-0823](../0823-fill-a-denied-calls-answer-with-the-rules-it-selects.md)
 
 ## Context
@@ -82,6 +82,21 @@ Measured from the installed build over one full UTC day after install, from the 
 
 From schema 31 every emptied context has a `session_start` record, so the second denominator grows; compare denied calls per tool call as well. A figure the window cannot give is reported as unknown.
 
+### The installed day of 2026-12-24
+
+The whole UTC day in the `lervo` project, measured by `pli_9bdb9380`. The day ran builds 0.105.11 to 0.105.17, one after the other.
+
+| Measure                             | Before            | 2026-12-24                                                              | Target         | Result  |
+| ----------------------------------- | ----------------- | ----------------------------------------------------------------------- | -------------- | ------- |
+| Calls held only as a possible write | 212 of 288 (0.74) | 10 of 968 (0.01)                                                        | 0              | not met |
+| Denials                             | 500 of 288 (1.74) | 1,086 of 968 (1.12)                                                     | lower          | met     |
+| Rules that reached a written file   | unknown           | 103 of 308 all held, 90 with a rule missing, 115 with an unproven write | reported       | done    |
+| Hook cost                           | see below         | p95 300–350 ms, 5,721 of 42,717 (13.4%) over 200 ms                     | 200 ms or less | not met |
+
+- **The 10 calls.** In the transcripts, 9 run at the second of a command that also commits, which this decision holds on purpose: nothing could look between the write and the commit. The record names only that step's kind, so the measure counts them. No such command was found for the tenth, so its reason is unknown.
+- **The denials.** From schema 31 every emptied context has a `session_start` record, so part of the fall per start is a larger denominator. The baseline has no count per recorded tool-call delivery to compare with; this day has 1,075 of 9,329.
+- **The hook cost.** Every day since 2026-12-19 is in the [installed counts](../../../../specifications/execution/stage-observation-and-performance/compact-terminal-context/resident-context-socket.md#the-installed-day-of-2026-12-24).
+
 ## Rejected alternatives
 
 - **List the programs that only read.** Each new program needs a case.
@@ -95,12 +110,15 @@ From schema 31 every emptied context has a `session_start` record, so the second
 - The first shell write of a context can run before the rules for editing arrive. ADR-0860 rejected this order. It is accepted now because holding reads was the larger cost, a file tool's write is still held, and the commit is still held.
 - Once the session holds the rules for editing that name no path, later calls do not look. Path rules for a file written through the shell then come at the commit. For a script that commits by itself they do not come; `Stop` counts them as missing.
 - When one command writes a file and commits it, the rules for its path come after that commit, with the next call.
+- The next call takes that look once. If the command still runs then, the rules for a file it writes later do not come, and nothing records the miss. One day's calls (2026-12-23T13:00Z to 2026-12-24T13:00Z, `lervo` and `axli`) show no such case, so the look is not repeated:
+  - In the foreground, 229 commit commands had a later call requested before their result. The hook answered that call after the result in 200; the time is unknown in 29.
+  - In the background, `axli` ran 44 commit commands and `lervo` none. The next call came before the end in 20, and the end was not seen in 23. Read by their text, all 44 wrote only commit messages and logs, no file a commit takes. What a Git hook or a called program wrote is not known.
 - A rebase or an amend makes its commits anew, so their files count as written since.
 - A commit considers every changed file, not only the staged ones, so it can bring a rule for a file it does not take.
 - A commit that lacks both its own rules and rules for its files is held more than once.
 - Not seen: ignored files, and a write that lands after the look and before the commit's own run. A deletion is seen only at a commit or once committed.
 - Not seen either: a commit whose committer date is set before the first unproven write, because the log is read by that date, and a commit `HEAD` never was at, such as one made with `git commit-tree` and put on another branch with `git update-ref`. No record names their files.
-- Lervo looks at the session's own checkout. `git -C <another checkout> commit` is held for the commit's rules, but the files it takes there are not looked at, and no record says so.
+- Lervo looked only at the session's own checkout. [ADR-0936](0936-look-at-the-checkout-a-commit-runs-in.md) looks at another checkout of the project when a commit runs there.
 - A file another process wrote in the same checkout counts as the session's. Parallel hooks of one session can lose `unprovenWrites`; the commit still looks.
 - A read that writes through its own expression (`awk '{print > "f"}'`, `find -delete`) sets no unproven write. The commit sees its files.
 - A rule counted held at `Stop` may have arrived after the write. The record cannot tell for a file written through the shell.

@@ -1,4 +1,4 @@
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -60,8 +60,14 @@ import {
   writeFreshnessCycleState,
 } from "../../../packages/repository-knowledge-runtime/src/freshness-state-store.js";
 import { runDocumentFreshnessCycleByWriteRoute } from "../../../packages/repository-knowledge-runtime/src/freshness-write-route.js";
-import { knowledgeStoreViewOf } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-location.js";
+import {
+  knowledgeStoreViewLocation,
+  knowledgeStoreViewOf,
+} from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-location.js";
 import { syncKnowledgeStoreView } from "../../../packages/repository-knowledge-runtime/src/knowledge-store-view-sync.js";
+import { runAutonomousKnowledgeWorker } from "../../../packages/repository-knowledge-runtime/src/worker.js";
+// @ts-expect-error The verification scripts are plain ESM.
+import { observeRepositoryChange } from "../../../scripts/distribution/changed-verification/git-changes.mjs";
 import { runKnowledgeFreshness } from "../src/knowledge-freshness-command.js";
 import { runKnowledgeProposal } from "../src/knowledge-proposal-command.js";
 import { readKnowledgeStoreViewAttention } from "../src/knowledge-store-view-attention.js";
@@ -86,6 +92,10 @@ const record = (version: string) =>
 const GUIDE = "# Guide\n\nOld first line.\n\nOld second line.\n";
 const LAYOUT = ".lervo/knowledge/document-layout.yaml";
 const LAYOUT_MOVED = "docs/guides/guide.md";
+const GUIDE_MOVE = new Map([
+  ["docs/guide.md", null],
+  [LAYOUT_MOVED, sha256(GUIDE)],
+]);
 const BRIDGE = ".lervo/knowledge/instruction-bridges/claude.json";
 const now = () => new Date("2026-12-02T09:00:00.000Z");
 
@@ -132,8 +142,16 @@ function delegation(): string {
 }
 
 /** A repository whose knowledge moved to the store, by default with its cleanup merged. */
-async function moved(options: { cleanup?: boolean } = {}): Promise<string> {
+async function moved(options: { cleanup?: boolean; scannable?: boolean } = {}): Promise<string> {
   const root = await storeRepository(roots, { "docs/guide.md": GUIDE, [RECORD]: record("1") });
+  if (options.scannable === true) {
+    // The fixture's lineage file is no valid artifact, so a convergence scan would refuse it.
+    git(root, "rm", "--quiet", "-r", ".lervo/knowledge/source-lineage");
+    await write(root, "AGENTS.md", "# Agents\n");
+    git(root, "add", "AGENTS.md");
+    git(root, "commit", "--quiet", "-m", "chore: make the repository scannable");
+    git(root, "push", "--quiet", "origin", "main");
+  }
   await write(root, ".lervo/knowledge/convergence-delegation.json", delegation());
   const forge = new FakeForge();
   await withStore(root, async (storage) => {
@@ -255,12 +273,30 @@ describe("convergence under store authority", () => {
     );
     for (const path of [location.viewRoot, workspace]) {
       expect(await knowledgeStoreViewOf(path)).not.toBeNull();
-      expect(await readKnowledgeOwnerWriteRoute(path)).toEqual({ route: "repository" });
+      expect(await readKnowledgeOwnerWriteRoute(path)).toEqual({ route: "view" });
     }
     expect(await readKnowledgeOwnerWriteRoute(root)).toEqual({ route: "store" });
     expect(await lintKnowledgeAuthorityAgreement(location.viewRoot)).toEqual([]);
     // The base's own changes, such as the policy, are never harvested.
     expect(await harvestOnly(root, location)).toEqual({ status: "unchanged" });
+  });
+
+  it("gives a verification the view's last base, not the commit the view was made at", async () => {
+    const root = await moved();
+    const { viewRoot } = await sync(root);
+    expect(await observeRepositoryChange(viewRoot)).toEqual({
+      base: git(viewRoot, "rev-parse", "HEAD").trim(),
+      paths: [],
+    });
+    await write(root, "docs/other.md", "# Other\n\nMerged after the view was made.\n");
+    git(root, "add", "docs/other.md");
+    git(root, "commit", "--quiet", "-m", "docs: add another document");
+    await sync(root);
+    const base = git(viewRoot, "rev-parse", "HEAD").trim();
+    expect(await readFile(join(viewRoot, "docs/other.md"), "utf8")).toContain("Merged after");
+    await writeFile(join(viewRoot, "docs/guide.md"), "# Guide\n\nNormalized.\n");
+    git(viewRoot, "commit", "--quiet", "-am", "docs: normalize");
+    expect(await observeRepositoryChange(viewRoot)).toEqual({ base, paths: ["docs/guide.md"] });
   });
 
   it("stores a verified change as one proposal and one item, and proposes it only once", async () => {
@@ -387,7 +423,7 @@ describe("convergence under store authority", () => {
     );
     const effect = await applyCommittedKnowledgeEffect({
       repositoryRoot: location.viewRoot,
-      paths: ["docs/guide.md", LAYOUT_MOVED],
+      writes: GUIDE_MOVE,
       generated: true,
       notice: {
         effect: "repository_layout",
@@ -424,7 +460,7 @@ describe("convergence under store authority", () => {
           expect(await knowledgeEffectPreflight(view, paths)).toBeNull();
           await applyCommittedKnowledgeEffect({
             repositoryRoot: view,
-            paths,
+            writes: GUIDE_MOVE,
             generated: true,
             notice: {
               effect: "repository_layout",
@@ -570,7 +606,7 @@ describe("convergence under store authority", () => {
     const viewStorage = await openProjectStorage(location.viewRoot);
     const checkout = await openProjectStorage(root);
     try {
-      // In the view the route is `repository`: freshness applies there, and harvest proposes it.
+      // In the view freshness applies its edit, and harvest proposes it.
       expect(await routeVerifiedFreshness({ storage: viewStorage, now }, candidate)).toBeNull();
       // In the checkout itself it never writes; the candidate waits unchanged.
       expect(await routeVerifiedFreshness({ storage: checkout, now }, candidate)).toBe(candidate);
@@ -908,6 +944,87 @@ describe("convergence under store authority", () => {
     expect(await exists(resolve(viewRoot, ".lervo/verifications"))).toBe(false);
     expect(git(viewRoot, "status", "--porcelain", "--untracked-files=all")).toBe("");
   });
+
+  const guideIn = (location: { viewRoot: string }) =>
+    readFile(join(location.viewRoot, "docs/guide.md"), "utf8");
+  /** Commits the guide as `text` on the checked-out branch, as the owner would. */
+  async function commitGuide(root: string, text: string): Promise<void> {
+    await write(root, "docs/guide.md", text);
+    git(root, "commit", "--quiet", "-am", "docs: edit the guide");
+  }
+
+  it("follows the owner's own commits on the base branch", async () => {
+    const root = await moved();
+    await commitGuide(root, "# Guide\n\nThe owner's unpushed line.\n");
+    expect(await guideIn(await sync(root))).toContain("unpushed line");
+  });
+
+  it("reads the base branch, never the feature branch the checkout is on (ADR-0610)", async () => {
+    const root = await moved();
+    git(root, "push", "--quiet", "origin", "main");
+    git(root, "checkout", "--quiet", "-b", "feature");
+    await commitGuide(root, "# Guide\n\nUnfinished feature text.\n");
+    const head = git(root, "rev-parse", "HEAD");
+    const first = await sync(root);
+    expect(await guideIn(first)).toBe(GUIDE);
+    // A commit on the feature branch rebuilds nothing; a base that moved does.
+    const built = git(first.viewRoot, "rev-parse", "HEAD");
+    git(root, "commit", "--quiet", "--allow-empty", "-m", "wip");
+    expect(git((await sync(root)).viewRoot, "rev-parse", "HEAD")).toBe(built);
+    git(root, "reset", "--quiet", "--hard", head.trim());
+    const merged = git(root, "rev-parse", "HEAD").trim();
+    git(root, "update-ref", "refs/remotes/origin/main", merged);
+    expect(await guideIn(await sync(root))).toContain("Unfinished feature text");
+    expect(git(root, "rev-parse", "HEAD")).toBe(head);
+    expect(git(root, "status", "--porcelain")).toBe("");
+  });
+
+  it.each([
+    [
+      "names no branch",
+      (root: string) => git(root, "update-ref", "-d", "refs/remotes/origin/main"),
+    ],
+    ["does not exist", (root: string) => git(root, "remote", "remove", "origin")],
+  ])("reads the local base branch off it when origin %s", async (_state, change) => {
+    const root = await moved();
+    change(root);
+    git(root, "checkout", "--quiet", "--detach");
+    await commitGuide(root, "# Guide\n\nDetached text.\n");
+    expect(await guideIn(await sync(root))).toBe(GUIDE);
+  });
+
+  it.each([
+    ["on a feature branch", ["checkout", "--quiet", "-b", "feature"]],
+    ["on a base branch with the owner's own commits", null],
+  ] as const)(
+    "keeps maintaining a checkout %s and writes nothing there",
+    async (_state, branch) => {
+      const root = await moved({ scannable: true });
+      if (branch === null) await commitGuide(root, "# Guide\n\nThe owner's unpushed line.\n");
+      else git(root, ...branch);
+      const before = [git(root, "rev-parse", "HEAD"), git(root, "status", "--porcelain")];
+      const storage = await openProjectStorage(root);
+      try {
+        const cycle = await runAutonomousKnowledgeWorker({
+          storage,
+          workerId: "beside-the-owner",
+          provider: "claude",
+          executable: join(root, "no-provider"),
+          admissionDirectory: join(roots[0]!, "admission"),
+          liveWorkPending: async () => false,
+        });
+        expect(cycle).toMatchObject({ status: "processed" });
+      } finally {
+        await storage.close();
+      }
+      // Convergence reached the view.
+      const location = knowledgeStoreViewLocation(await realpath(root));
+      expect(await guideIn(location)).toBe(
+        branch === null ? "# Guide\n\nThe owner's unpushed line.\n" : GUIDE,
+      );
+      expect([git(root, "rev-parse", "HEAD"), git(root, "status", "--porcelain")]).toEqual(before);
+    },
+  );
 
   it("runs convergence in the view under store authority and retires the view after a restore", async () => {
     const root = await moved();

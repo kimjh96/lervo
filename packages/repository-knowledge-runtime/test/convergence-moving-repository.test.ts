@@ -37,13 +37,27 @@ async function delegateBatchesOf(root: string, maximumDocuments: number): Promis
   );
 }
 
+async function commitPath(root: string, path: string, message: string): Promise<void> {
+  const author = ["-c", "user.name=Test", "-c", "user.email=test@lervo.invalid"];
+  await execute("git", ["-C", root, "add", path]);
+  await execute("git", ["-C", root, ...author, "commit", "-m", message, "--", path]);
+}
+
 /** Teammates' work reaches the repository as commits, so the document only waits to be normalized. */
 async function commitDocument(root: string, name: string): Promise<void> {
   const path = `docs/specs/${name}.md`;
   await writeFile(resolve(root, path), `# Topic\n\nThe requirement ${name} stays local.\n`);
-  const author = ["-c", "user.name=Test", "-c", "user.email=test@lervo.invalid"];
-  await execute("git", ["-C", root, "add", path]);
-  await execute("git", ["-C", root, ...author, "commit", "-m", `add ${name}`, "--", path]);
+  await commitPath(root, path, `add ${name}`);
+}
+
+/**
+ * The first turn's lifecycle work changes AGENTS.md in the view. The owner takes that proposal:
+ * a change left uncommitted would be assessed again before every normalization turn (ADR-0901).
+ */
+async function takeInstructionProposal(root: string): Promise<void> {
+  const { stdout } = await execute("git", ["-C", root, "diff", "--name-only", "HEAD"]);
+  if (stdout.split("\n").includes("AGENTS.md"))
+    await commitPath(root, "AGENTS.md", "take the instruction proposal");
 }
 
 // From 2026-11-28 to 2026-12-23 no document was normalized: the repository changed between any two
@@ -74,6 +88,7 @@ it(
         ).length;
     const callsPerTurn: number[] = [];
     for (let turn = 0; turn < 6 && applied() === 0; turn++) {
+      await takeInstructionProposal(f.root);
       await commitDocument(f.root, `z-added-${turn}`);
       const before = (await requests()).length;
       await runAutonomousKnowledgeWorker({

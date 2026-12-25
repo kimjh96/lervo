@@ -34,7 +34,7 @@ export interface PlaceOutput {
 export interface PlaceLook {
   /** The last sign of use: what Git or a tool last wrote in the place. */
   readonly usedAt: number;
-  /** The directories a tool marked as its own, unmeasured. */
+  /** The directories a tool marked as its own, or tags cover (ADR-0926), unmeasured. */
   readonly marked: readonly Omit<PlaceOutput, "bytes">[];
 }
 
@@ -62,6 +62,11 @@ export interface RestingOutputOutcome {
   readonly unread: number;
   /** Directories that were to go and stayed. */
   readonly failed: number;
+  /**
+   * When the first of the `recent` places can have rested, in milliseconds since the epoch; null
+   * without one. A place in use has no such time: it can rest only once its process ended.
+   */
+  readonly restsAt: number | null;
 }
 
 interface RestingPlace {
@@ -70,7 +75,7 @@ interface RestingPlace {
   readonly outputs: readonly PlaceOutput[];
 }
 
-type Resting = RestingPlace | "in_use" | "recent";
+type Resting = RestingPlace | "in_use" | { readonly restsAt: number };
 
 async function restingPlace(
   port: RestingOutputPort,
@@ -79,10 +84,12 @@ async function restingPlace(
   restMs: number,
 ): Promise<Resting> {
   if (works(place.worktree)) return "in_use";
-  if (port.now() - place.usedAt < restMs) return "recent";
+  // A time ahead of the clock counts as now, so that no place is waited for longer than the rest.
+  const recent = (usedAt: number) => ({ restsAt: Math.min(usedAt, port.now()) + restMs });
+  if (port.now() - place.usedAt < restMs) return recent(place.usedAt);
   const look = await port.look(place);
   const usedAt = Math.max(place.usedAt, look.usedAt);
-  if (port.now() - usedAt < restMs) return "recent";
+  if (port.now() - usedAt < restMs) return recent(usedAt);
   const outputs: PlaceOutput[] = [];
   for (const output of look.marked) outputs.push({ ...output, bytes: await port.measure(output) });
   return { place, usedAt, outputs };
@@ -146,13 +153,16 @@ export async function boundRestingOutput(
   const { places, unread } = await port.places();
   const count = { cleared: 0, inUse: 0, recent: 0, unread, failed: 0 };
   const resting: RestingPlace[] = [];
+  let restsAt: number | null = null;
   const works = await port.processes();
   for (const place of places) {
     const found = await restingPlace(port, place, works, limits.restMs).catch(() => null);
     if (found === null) count.unread += 1;
     else if (found === "in_use") count.inUse += 1;
-    else if (found === "recent") count.recent += 1;
-    else resting.push(found);
+    else if ("restsAt" in found) {
+      count.recent += 1;
+      restsAt = Math.min(found.restsAt, restsAt ?? found.restsAt);
+    } else resting.push(found);
   }
   const before = bytesOf(resting.flatMap(({ outputs }) => outputs));
   let after = before;
@@ -167,5 +177,5 @@ export async function boundRestingOutput(
     // A place in use again is no resting place, so none of its output is under the bound.
     after -= used ? bytesOf(place.outputs) : freed;
   }
-  return { before, after, ...count };
+  return { before, after, ...count, restsAt };
 }

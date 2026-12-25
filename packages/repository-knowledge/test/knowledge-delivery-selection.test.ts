@@ -290,6 +290,39 @@ describe("knowledge delivery selection", () => {
     expect(alone.text).toContain("y".repeat(5000));
   });
 
+  it("defers a rule for every action that passes the text's own room, and records none of it (ADR-0919)", () => {
+    const short = rule("s1", "");
+    const long = rule("t1", "", "y".repeat(3300));
+    const start = (textCharacterLimit: number, session = EMPTY_KNOWLEDGE_DELIVERY_SESSION) =>
+      selectKnowledgeDelivery({
+        header: HEADER,
+        rules: [short, long],
+        trigger: { kind: "session_start" },
+        actor: anyone,
+        session,
+        characterLimit: KNOWLEDGE_SESSION_START_CHARACTERS,
+        repositoryWideCharacterLimit: 9000,
+        textCharacterLimit,
+      });
+    expect(start(9000).loadedRuleIds).toEqual([short.ruleId, long.ruleId]);
+    const bounded = start(3000);
+    expect(bounded.loadedRuleIds).toEqual([short.ruleId]);
+    expect(bounded.deferredRuleIds).toEqual([long.ruleId]);
+    expect(bounded.omittedRules).toEqual([]);
+    expect(bounded.session.delivered[long.ruleId]).toBeUndefined();
+    expect(bounded.ruleForms).toContainEqual({ ruleId: long.ruleId, form: "counted" });
+    expect(bounded.text.length).toBeLessThanOrEqual(3000);
+    expect(bounded.text).toContain("1 more owner rule");
+    // The next answer has only the deferred rule left, and brings it whole.
+    expect(select([short, long], { kind: "prompt" }, bounded.session).loadedRuleIds).toEqual([
+      long.ruleId,
+    ]);
+    // With no room for even the first, none is loaded rather than one the answer would drop.
+    const none = start(300, start(3000).session);
+    expect(none.loadedRuleIds).toEqual([]);
+    expect(none.deferredRuleIds).toEqual([long.ruleId]);
+  });
+
   it("delivers once per session, and again only when the text changed", () => {
     const first = rule("p1", "scope:\n  paths: [apps/**]");
     const read = { kind: "read", paths: ["apps/a.ts"] } as const;

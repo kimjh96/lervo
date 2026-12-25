@@ -6,6 +6,7 @@ Implemented and source-tested. Tests cover:
 
 - Policy contract, renewal window, horizon cap, revocation, and limit refusal.
 - Standing-policy adoption from a reviewed delegation, with same-scope renewal and an event.
+- Default-policy adoption with a host's first project, and a revocation that stops the host resident ([ADR-0939](../../../../../decisions/coordination/hosts/0939-start-knowledge-upkeep-with-a-hosts-first-project.md)). The installed product is not measured yet.
 - Two simulated hosts exchanging host records through a fake Hub, seeding the peer's delegation, and electing one owner and one waiting host.
 - A newly initialized repository reaching an active delegation, Hub mode, publication settings, and a lease on its first reconciliation.
 - A resident seeding and waiting for the holder on its first cycle.

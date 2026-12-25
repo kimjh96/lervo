@@ -113,3 +113,10 @@ export function endingOf(ending: Ending, from: number): ConversationItem[] {
       return [...stopping, notice("stopAgain", 3, "stop_unsaved")];
   }
 }
+
+/** The window of a conversation of `messages` items, ending with `ending` when given. */
+export const windowOf = (messages: number, ending?: Ending) => ({
+  items: [...itemsOf(messages), ...(ending === undefined ? [] : endingOf(ending, messages))],
+  hasEarlier: false,
+  hasLater: false,
+});

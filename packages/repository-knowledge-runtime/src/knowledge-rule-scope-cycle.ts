@@ -77,14 +77,19 @@ function governedAsk(
         runPrefix: stage === "derive" ? "rulescope" : "rulescopecheck",
         turnEventPrefix: "krsc",
         stage: KNOWLEDGE_RULE_SCOPE_STAGE,
-        ...(placement === true ? { placement: true } : {}),
+        ...(placement === true ? { purpose: "owner_rule_placement" } : {}),
       },
       systemPrompt,
       catalogEntries: [],
       sourceRevision: head,
       request: async () => request,
     });
-    if (call.status === "assessed") return { status: "answered", value: call.value };
+    if (call.status === "assessed")
+      return {
+        status: "answered",
+        value: call.value,
+        ...(call.source === undefined ? {} : { source: call.source }),
+      };
     if (call.status === "deferred")
       return call.attempted === true
         ? { status: "deferred", attempted: true }
@@ -233,6 +238,7 @@ function staleFallback(
     {
       decision: { outcome: "unsure", reasonIds: [KNOWLEDGE_RULE_SCOPE_GONE] },
       evidenceRefs: [],
+      answeredBy: [],
       inputsDigest: knowledgeRuleScopeInputsDigest({
         ruleContentHash: rule.contentHash,
         map: repository.map,
@@ -284,7 +290,7 @@ export async function runKnowledgeRuleScopeCycle(
           rule,
           repository,
           ask: placement ? placementAsk(ask, state, rule) : ask,
-          ...(why === "held" ? { heldProposal: state.held[rule.ruleId]!.value } : {}),
+          ...(why === "held" ? { heldProposal: state.held[rule.ruleId]! } : {}),
         });
         if (step.status === "waiting") break;
         if (step.status === "awaiting_check") {
@@ -292,7 +298,7 @@ export async function runKnowledgeRuleScopeCycle(
           state.held[rule.ruleId] = {
             contentHash: rule.contentHash,
             inputsDigest: step.inputsDigest,
-            value: step.proposalValue,
+            ...step.proposal,
             at: now.toISOString(),
           };
           break;

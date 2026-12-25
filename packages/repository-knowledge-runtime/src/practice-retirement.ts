@@ -21,6 +21,7 @@ import { KNOWLEDGE_OUTPUT_COMMIT_AUTHOR } from "./knowledge-output-commit.js";
 import { appendPracticeEvent } from "./practice-events.js";
 import { recordConvergenceMaterialization } from "./materialization-event.js";
 import { commitKnowledgeOutputPaths } from "./freshness-commit.js";
+import { assertPracticeCheckoutBase } from "./practice-checkout-base.js";
 import { retirePracticeByRoute } from "./practice-store-materialization.js";
 
 /** A review may propose retirement. Only the verified integration removal records retired. */
@@ -39,6 +40,7 @@ export async function retirePracticeSkill(
   // ADR-0687: once the store holds the knowledge, the skill leaves the store, not the checkout.
   if (await retirePracticeByRoute(context, state, skill)) return;
   const root = context.storage.paths.repositoryRoot;
+  await assertPracticeCheckoutBase(root);
   const loaded = await loadConvergenceDelegation(root);
   const delegation = await assertConvergenceDelegation({
     repositoryRoot: root,

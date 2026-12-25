@@ -32,9 +32,24 @@ function idleResult(by, scenario, focused) {
   return result?.windowFocused === true && result.focused === focused ? result : undefined;
 }
 
-/** Each budget's measure, the value the scenarios found, and whether it stayed within. */
+/**
+ * Each scenario's result, by its name. One that stopped with an error did not measure, so the
+ * figures it had read until then judge nothing and every value taken from it is unknown.
+ */
+function measured(results) {
+  return Object.fromEntries(
+    results
+      .filter((result) => result.error === undefined)
+      .map((result) => [result.scenario, result]),
+  );
+}
+
+/**
+ * Each budget's measure, the value the scenarios found, and whether it stayed within. Both are
+ * null, for unknown, when the scenario did not run or did not finish.
+ */
 export function verdicts(results) {
-  const by = Object.fromEntries(results.map((result) => [result.scenario, result]));
+  const by = measured(results);
   const focusedIdle = idleResult(by, "idle-visible", "textarea");
   const checks = [
     ["Cold start to the start screen", by["cold-start"]?.coldStartMs, budgets.coldStartMs],
@@ -87,7 +102,7 @@ export function verdicts(results) {
 
 /** Figures with no budget that explain the idle ones: the caret's cost and the material's share. */
 export function comparisons(results) {
-  const by = Object.fromEntries(results.map((result) => [result.scenario, result]));
+  const by = measured(results);
   const cpu = (scenario) => idleResult(by, scenario, "textarea")?.cpuPercent ?? null;
   return {
     focusedStartScreenCpuPercent: cpu("idle-visible"),

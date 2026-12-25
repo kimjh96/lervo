@@ -17,7 +17,7 @@ import {
 } from "../src/default-knowledge-suite.js";
 import { readInstalledDefinitions } from "../src/delegation-definition-ledger.js";
 import { verificationEnvironment } from "../src/verification-environment.js";
-import { fixture } from "./fixture.js";
+import { checkoutFixture } from "./fixture.js";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 async function repository() {
-  const f = await fixture(false);
+  const f = await checkoutFixture(false);
   cleanups.push(async () => {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });

@@ -6,6 +6,7 @@ import type {
 
 import type { ConvergenceOwnerVerdict } from "./convergence-owner-verdict.js";
 import type { BackLinkStepResult } from "./back-link-step.js";
+import type { DecisionComparisonStepResult } from "./decision-comparison-step.js";
 import type { DocumentFreshnessCycleResult } from "./freshness-stage.js";
 import type { OwnerTurnCaptureWorkResult } from "./owner-turn-capture-work.js";
 import type { ConvergenceSourceObservation } from "./source-observation.js";
@@ -58,17 +59,8 @@ export type KnowledgeWorkerCycleOutcome =
       status: "busy";
       reason?: "knowledge_cycle_yielded_to_upgrade" | "repository_owner_hold";
       freshnessPreparation?: DocumentFreshnessCycleResult;
-    }
-  | {
-      status: "busy";
-      /** ADR-0610 and ADR-0704 name the two base-branch reasons. */
-      reason: "repository_not_on_base" | "repository_base_has_other_commits";
-      /**
-       * Owner-turn work still runs while the cycle waits for the base branch, so its result is kept
-       * here as it is on every other cycle: without it, a checkout whose base holds the owner's
-       * commits for days showed no agent memory read in the host log (pli_0411f564).
-       */
-      ownerTurns: OwnerTurnCaptureWorkResult;
+      /** ADR-0930: kept when the cycle ended after the comparisons a commit asked for. */
+      comparedRequests?: DecisionComparisonStepResult;
     }
   | {
       status: "waiting_owner";
@@ -81,6 +73,10 @@ export type KnowledgeWorkerCycleOutcome =
       status: "processed";
       outcomes: RepositoryKnowledgeJobOutcome[];
       convergence: KnowledgeConvergenceStatus;
+      /** ADR-0930: comparisons of the decision records this Mac's checkouts asked about. */
+      comparedRequests?: DecisionComparisonStepResult;
+      /** ADR-0930: comparisons of the merged decision records nobody asked about. */
+      comparedBacklog?: DecisionComparisonStepResult;
       /** ADR-0852: the back-link step, which runs whenever convergence is not mid-stage. */
       backLinks?: BackLinkStepResult;
       /** The step after convergence, which applies edits; `yielded` while convergence has work. */

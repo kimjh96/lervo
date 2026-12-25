@@ -8,7 +8,9 @@ import {
   type KnowledgeQueryResult,
 } from "@lervo/repository-knowledge";
 import {
-  contextSizedHits,
+  selectEvidenceCandidates,
+  type EvidenceOmission,
+  type InteractiveKnowledgeEvidence,
   collectInteractiveKnowledgeSources,
   withRetrievalPreparationBudget,
   type RepositoryQualityInput,
@@ -99,11 +101,41 @@ function queryQualityInput(input: {
     instructionMaximumBytes: APPLIED_OWNER_RULES_MAXIMUM_BYTES,
     evidenceMaximumBytes: 12 * 1024,
     retrieval: "completed",
-    candidates: contextSizedHits(input.result.hits).slice(0, 5),
+    candidates: selectEvidenceCandidates(input.result.hits).candidates,
     sourceSnapshotId: input.result.sourceSnapshotId,
     retrievalBuildId: input.result.ranking?.adapterBuildId ?? "",
     projectedQueries: [input.projectedQuery],
   };
+}
+
+/** Every recommended document the answer gives no exact text for, and why. */
+function omittedEvidence(
+  result: KnowledgeQueryResult,
+  quality: { omittedPassages: EvidenceOmission[] },
+): EvidenceOmission[] {
+  return [...quality.omittedPassages, ...selectEvidenceCandidates(result.hits).omitted];
+}
+
+/** What the text answer starts with: the recommendations, or why there are none. */
+function recommendationLines(
+  retrieval: Awaited<ReturnType<typeof knowledgeQueryRetrieval>>,
+  knowledgeBuild: "built" | "not_built",
+  evidence: InteractiveKnowledgeEvidence,
+  omittedPassages: readonly EvidenceOmission[],
+  omittedWords: readonly string[],
+): string[] {
+  return retrieval.status === "completed"
+    ? knowledgeQueryResultLines(
+        retrieval.result,
+        knowledgeBuild,
+        evidence,
+        omittedPassages,
+        omittedWords,
+      )
+    : [
+        knowledgeQueryUnpreparedLine(retrieval),
+        ...knowledgeQueryCoverageNotes(knowledgeBuild, evidence),
+      ];
 }
 
 /** The query's arguments; a refusal here is a usage error, answered with the command's usage. */
@@ -198,6 +230,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
           supplementalSources,
           ranker: productDefaultRepositoryKnowledgeRanker,
           canon,
+          request: [query, ...(parsed.values.path ?? [])].join("\n"),
           signal,
         }),
       ),
@@ -231,6 +264,7 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
             roots.executionRoot,
           );
     const quality = observed?.preparation ?? null;
+    const omittedPassages = result && quality && omittedEvidence(result, quality);
     const verification = observed?.value.verification ?? null;
     const instructions =
       quality?.instructions ??
@@ -245,14 +279,15 @@ export async function runKnowledgeQuery(args: string[], io: CliIo): Promise<numb
     await recordRun(retrievalOutcome(retrieval));
     io.stdout(
       parsed.values.json
-        ? `${JSON.stringify({ ...result, retrieval: result === null ? retrieval : { status: "completed" }, knowledgeBuild, evidence, query, projection, instructions, quality: quality?.result ?? null, passages: quality?.passages ?? null, recording: quality?.recording ?? null, verification, verificationRecording: observed?.value.verificationRecording ?? null }, null, 2)}\n`
+        ? `${JSON.stringify({ ...result, retrieval: result === null ? retrieval : { status: "completed" }, knowledgeBuild, evidence, query, projection, instructions, quality: quality?.result ?? null, passages: quality?.passages ?? null, omittedPassages, recording: quality?.recording ?? null, verification, verificationRecording: observed?.value.verificationRecording ?? null }, null, 2)}\n`
         : [
-            ...(retrieval.status === "completed"
-              ? knowledgeQueryResultLines(retrieval.result, knowledgeBuild, evidence)
-              : [
-                  knowledgeQueryUnpreparedLine(retrieval),
-                  ...knowledgeQueryCoverageNotes(knowledgeBuild, evidence),
-                ]),
+            ...recommendationLines(
+              retrieval,
+              knowledgeBuild,
+              evidence,
+              omittedPassages ?? [],
+              projection.omittedWords,
+            ),
             `Applied owner instructions: ${instructions.report.status}; ${instructions.report.preparedCount} complete clauses prepared; ${instructions.report.omittedCount ?? "unknown"} omitted; provider delivery unobserved.`,
             ...(instructions.report.status === "complete"
               ? []

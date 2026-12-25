@@ -19,6 +19,7 @@ export type TerminalWorkName =
   | "claim_decision"
   | "claim_record"
   | "commit_freshness"
+  | "decision_comparison"
   | "every_reply_rules"
   | "failure_record"
   /** The hook itself, which had not answered. */
@@ -26,6 +27,8 @@ export type TerminalWorkName =
   | "knowledge_delivery"
   /** A tool call's line check of the session's new words (ADR-0854), parked from its first call. */
   | "line_check"
+  /** The comparison of a drafted step with the agent's lessons, in a trial (ADR-0928). */
+  | "lesson_comparison"
   | "merge_refusal_record"
   | "note_recall"
   | "observation_close"
@@ -37,6 +40,8 @@ export type TerminalWorkName =
   | "release_hold"
   | "room_block"
   | "rule_call_refusal_record"
+  /** Whether the rules a hold or a send-back names are still in force (ADR-0955). */
+  | "rule_standing"
   /** A tool call's delivery of what the session's send-back record holds (ADR-0854). */
   | "send_back"
   | "session_agent"
@@ -44,6 +49,7 @@ export type TerminalWorkName =
   | "resume"
   | "checkpoint"
   | "session_start_knowledge"
+  | "subagent_start"
   | "stage_record"
   | "stop_launch"
   | "merge_result_check"

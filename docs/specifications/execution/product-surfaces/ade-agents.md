@@ -106,7 +106,7 @@ Each instruction is only ever the owner's own words:
 
 Retiring one is the owner's decision too. Quoted words must pass the same check: that they take this instruction away from this agent, judged against the instruction's text. Without quotes, a person at a terminal confirms it. So an unrelated sentence of the owner's, such as "좋아요.", retires nothing.
 
-Anything else is refused, and the agent record does not change: `owner_words_missing`, `owner_words_not_found`, `owner_words_too_many`, `cross_check_disagreed`, `cross_check_unavailable`, or `agent_instruction_not_found` for an ID the agent does not hold.
+Anything else is refused, and the agent record does not change: `owner_words_missing`, `owner_words_partial` for a quote that is only part of a sentence the owner said, `owner_words_not_found`, `owner_words_too_many`, `cross_check_disagreed`, `cross_check_unavailable`, or `agent_instruction_not_found` for an ID the agent does not hold.
 
 The commands are `lervo agent instructions add --agent <id> --kind <persona|focus|habit> (--owner-words <sentence>... --provider <codex|claude> | --text <instruction>) --revision <n> --write`, `lervo agent instructions list --agent <id>`, and `lervo agent instructions retire --agent <id> --instruction <id> [--owner-words <sentence>... --provider <codex|claude>] --revision <n> --write`.
 

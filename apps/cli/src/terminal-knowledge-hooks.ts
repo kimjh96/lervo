@@ -16,6 +16,7 @@ import type { TerminalKnowledgeCall } from "./terminal-knowledge-delivery.js";
 import { checkedKnowledgeAnswer } from "./terminal-knowledge-checked-answer.js";
 import { noteReachedCheckouts } from "./terminal-turn-reached-checkouts.js";
 import { resolveTerminalRoots } from "./terminal-roots.js";
+import { decisionContextBeforeAction } from "./decision-comparison-checkout.js";
 import { freshnessContextBeforeCommit } from "./knowledge-freshness-gate.js";
 import { proposalContextBeforeTool } from "./terminal-proposal-gate.js";
 import {
@@ -27,6 +28,7 @@ import type { SessionAgent } from "./session-agent.js";
 import { workChangeBeforeTool, type WorkChangeLines } from "./terminal-work-change.js";
 import { answerWithHeavyCheck, contextRoom, heavyCheckHookRewrite } from "./heavy-check-hook.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
+import { outgrownCommandLines } from "./terminal-outgrown-command.js";
 
 import { endedWithEveryReplyRules, everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 import { startRuleLineCheck } from "./rule-line-check.js";
@@ -170,27 +172,45 @@ async function knowledgeHookAnswer(
     calls: classified ? calls : "unclassified",
     now,
   });
-  const freshness = await freshnessContextBeforeCommit({ workingDirectory, calls, now });
+  const [freshness, decisions] = await Promise.all([
+    freshnessContextBeforeCommit({ workingDirectory, calls, now }),
+    decisionContextBeforeAction({ workingDirectory, calls, now }),
+  ]);
   const present = (texts: readonly (string | null | undefined)[]) =>
     texts.filter((text): text is string => typeof text === "string" && text !== "");
   const knowledge = answer?.decision === "context" ? answer.text : null;
   const endingText = (await ending)?.text ?? null;
-  // pli_88758379: the work lines take only the room the provider's limit leaves, so a call they
-  // tell is never one the provider cut to a preview.
-  const room = contextRoom(
-    reading.contextCharacterLimit,
-    rewrite,
-    present([knowledge, proposals.text, freshness]),
-    endingText,
+  // pli_88758379: these lines take only the room the provider's limit leaves, so what they tell is
+  // never something the provider cut to a preview.
+  const roomBeside = (outgrown: string | null) =>
+    contextRoom(
+      reading.contextCharacterLimit,
+      rewrite,
+      present([knowledge, outgrown, proposals.text, freshness, decisions]),
+      endingText,
+    );
+  const outgrown = await outgrownCommandLines(
+    { ...input, provider },
+    environment,
+    roomBeside(null),
   );
+  const room = roomBeside(outgrown?.text ?? null);
   const work = await workChangeWithin(session, provider, input, now, room);
-  const context = present([knowledge, proposals.text, work?.text, freshness]);
+  const context = present([
+    knowledge,
+    outgrown?.text,
+    proposals.text,
+    work?.text,
+    freshness,
+    decisions,
+  ]);
   const answerText = answerWithHeavyCheck(reading, input.toolInput, rewrite, context, endingText);
   return context.length === 0
     ? only(answerText)
     : {
         answer: answerText,
         shown: async () => {
+          await outgrown?.shown();
           await proposals.shown();
           await work?.shown();
         },

@@ -1,6 +1,7 @@
 // Which of an agent's sessions in a conversation a join continues (Lervo ADE rooms, "Joining").
 import { agentSessionRecords } from "./hosted-launch-conversations.js";
-import type { HostedLaunchRecord } from "./hosted-launch-records.js";
+import { readContinuedSessions, type HostedLaunchRecord } from "./hosted-launch-records.js";
+import { lastWorkedWithContinued } from "./session-lineage.js";
 
 /** The most sessions `runningSessionIds` names; a longer list is ignored. */
 export const MAXIMUM_RUNNING_SESSIONS = 256;
@@ -48,9 +49,13 @@ export async function chosenRecord(
   room: RoomJoinKnowledge | undefined,
 ): Promise<{ record: HostedLaunchRecord; runs: boolean } | undefined> {
   const records = await agentSessionRecords(path, workspaceId, agentId);
+  const continued = await readContinuedSessions(path);
   const worked = async (among: readonly HostedLaunchRecord[]) => {
-    const sessionIds = among.map((record) => record.sessionId);
-    const sessionId = (await room?.working(workspaceId, agentId, sessionIds)) ?? null;
+    const sessionId = await lastWorkedWithContinued(
+      among.map((record) => record.sessionId),
+      continued,
+      async (sessionIds) => (await room?.working(workspaceId, agentId, sessionIds)) ?? null,
+    );
     return among.find((record) => record.sessionId === sessionId);
   };
   const listed = runningSessions(arguments_);

@@ -14,7 +14,7 @@ import {
   type WeekSize,
 } from "./agent-memory-growth-weeks.js";
 import { readAgentMemory, type StoredAgentMemory } from "./agent-memory-store.js";
-import { AGENT_MEMORY_UNUSED_SESSIONS } from "./agent-memory-unused.js";
+import { AGENT_MEMORY_UNUSED_SESSIONS, readMemoryUse } from "./agent-memory-unused.js";
 import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
 
 /**
@@ -204,18 +204,6 @@ async function readState(root: string): Promise<GrowthState> {
   };
 }
 
-async function readUse(root: string) {
-  const state = (await readPrivate(resolve(root, AGENT_MEMORY_STATE_ROOT, "unused.json"))) as {
-    items?: Record<string, { sessions?: unknown[]; acknowledged?: unknown }>;
-  } | null;
-  return (itemId: string) => {
-    const item = state?.items?.[itemId];
-    return item === undefined
-      ? undefined
-      : { sessions: item.sessions?.length ?? 0, acknowledged: item.acknowledged === true };
-  };
-}
-
 /**
  * In the resident's anchor step: records each agent's live memory for the week, and names an agent
  * whose memory grew four weeks in a row in the after-the-fact notice, once a week, with its largest
@@ -244,7 +232,7 @@ export async function checkMemoryGrowth(input: {
   const told: Record<string, string> = { ...state.told };
   const reports: Record<string, GrowthState["reports"][string]> = {};
   const unsent: Record<string, GrowthState["unsent"][string]> = {};
-  const use = await readUse(input.root);
+  const use = await readMemoryUse(input.root);
   const result = { told: [] as string[], unsent: {} as Record<string, string>, work: {} };
   const judged = { week, growing: [] as string[], level: [] as string[] };
   for (const [agentId, entries] of byAgent) {

@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 import { DEFAULT_MODEL_SELECTION } from "@lervo/execution-contract";
 
 const opened = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+const requested = vi.hoisted(() => [] as unknown[]);
 vi.mock("@lervo/repository-knowledge-compiler", async (load) => ({
   ...(await load<typeof import("@lervo/repository-knowledge-compiler")>()),
   createNoCapabilityProviderJsonRunner: async (options: Record<string, unknown>) => {
@@ -12,7 +13,10 @@ vi.mock("@lervo/repository-knowledge-compiler", async (load) => ({
 }));
 vi.mock("@lervo/repository-knowledge", async (load) => ({
   ...(await load<typeof import("@lervo/repository-knowledge")>()),
-  durableInstructionCrossCheckRequest: () => ({}),
+  durableInstructionCrossCheckRequest: (input: unknown) => {
+    requested.push(input);
+    return {};
+  },
   parseDurableInstructionCrossCheckResponse: () => ({ verdict: "agree" }),
 }));
 
@@ -35,4 +39,27 @@ it("runs the fidelity check on the review route for its provider (ADR-0612)", as
   });
   // A route without an effort leaves it to the provider: no review floor (ADR-0723).
   expect(opened[0]).not.toHaveProperty("reasoningEffort");
+});
+
+it("asks the check with everything it was given about the owner's words (ADR-0953)", async () => {
+  const about = {
+    ownerText: "Show it to me before you call it done.",
+    precedingAgentTurn: "The report page is fast now.",
+    earlierTurns: [
+      { ownerTurn: "The report page is still slow.", precedingAgentTurn: "I changed it." },
+    ],
+    ownerQuotes: ["Show it to me before you call it done."],
+    ownerTextOmitted: true,
+    replaces: [{ ruleId: "rule_replaced" }],
+    laterRules: [{ ruleId: "rule_later" }],
+    citedSections: [{ path: "docs/a.md" }],
+    corrects: { ruleId: "rule_corrected" },
+    instruction: { title: "The owner sees report page work first" },
+  };
+  await crossCheckDurableInstruction({
+    provider: "claude",
+    readSelection: async () => DEFAULT_MODEL_SELECTION,
+    ...(about as never as Omit<Parameters<typeof crossCheckDurableInstruction>[0], "provider">),
+  });
+  expect(requested.at(-1)).toEqual(about);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ProviderCliIdentity } from "../src/provider-cli-identity.js";
+import type { ProviderCliIdentity, UnidentifiedProviderCli } from "../src/provider-cli-identity.js";
 import { retainedProviderCliCache, type ProviderCliCache } from "../src/provider-cli-store.js";
 
 // ADR-0863: a rewrite keeps the identities a resolution did not see, and drops one only when the
@@ -51,6 +51,7 @@ describe("retainedProviderCliCache", () => {
     const kept = retainedProviderCliCache(cache([prior]), {
       identities: [observed],
       entries: [entry("new-version")],
+      unidentified: [],
     });
     expect(hashes(kept.identities)).toEqual(["new-version"]);
     expect(hashes(kept.entries)).toEqual(["new-version"]);
@@ -62,6 +63,7 @@ describe("retainedProviderCliCache", () => {
     const kept = retainedProviderCliCache(cache([prior]), {
       identities: [observed],
       entries: [entry("new-target")],
+      unidentified: [],
     });
     expect(hashes(kept.identities)).toEqual(["new-target"]);
     expect(hashes(kept.entries)).toEqual(["new-target"]);
@@ -78,6 +80,7 @@ describe("retainedProviderCliCache", () => {
     const kept = retainedProviderCliCache(cache([otherPath]), {
       identities: [observed],
       entries: [entry("changed-path")],
+      unidentified: [],
     });
     expect(hashes(kept.identities)).toEqual(["changed-path", "other-path"]);
     expect(hashes(kept.entries)).toEqual(["changed-path", "other-path"]);
@@ -91,11 +94,46 @@ describe("retainedProviderCliCache", () => {
     const kept = retainedProviderCliCache(cache(carried), {
       identities: [observed],
       entries: [entry("seen-now")],
+      unidentified: [],
     });
     expect(kept.identities).toHaveLength(32);
     expect(kept.identities[0]?.identityHash).toBe("seen-now");
     expect(hashes(kept.identities)).not.toContain("kept-31");
     expect(kept.entries[0]?.identityHash).toBe("seen-now");
     expect(kept.entries).toHaveLength(32);
+  });
+
+  const prior = identity({ identityHash: "admitted" });
+  /** What the version command left behind at `prior`'s path, on its bytes unless changed. */
+  const unidentified = (changes: Partial<UnidentifiedProviderCli>): UnidentifiedProviderCli => ({
+    provider: prior.provider,
+    executable: prior.executable,
+    realPath: prior.realPath,
+    executableHash: prior.executableHash,
+    environment: prior.environment,
+    withoutVersion: false,
+    ...changes,
+  });
+
+  it.each([
+    ["other bytes whose version check did not finish", { executableHash: "content-b" }, []],
+    ["another real path", { realPath: "/opt/claude/next/claude" }, []],
+    ["the same bytes, which now print no version", { withoutVersion: true }, []],
+    ["the same bytes, whose version check did not finish", {}, ["admitted"]],
+    [
+      "no version under another environment",
+      { withoutVersion: true, environment: { PATH: "/bin" } },
+      ["admitted"],
+    ],
+    ["no version at another path", { withoutVersion: true, executable: "/bin/x" }, ["admitted"]],
+    ["no version of the other provider", { withoutVersion: true, provider: "codex" }, ["admitted"]],
+  ] as const)("after a file it could not identify: %s", (_name, changes, stays) => {
+    const kept = retainedProviderCliCache(cache([prior]), {
+      identities: [],
+      entries: [],
+      unidentified: [unidentified(changes)],
+    });
+    expect(hashes(kept.identities)).toEqual(stays);
+    expect(hashes(kept.entries)).toEqual(stays);
   });
 });

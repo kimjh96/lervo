@@ -18,11 +18,17 @@ const QUEUE: usize = 256;
 /// Longest code or identifier the log keeps as written.
 const MAX_CODE_CHARS: usize = 128;
 
-/// One value of an entry: a count or a size, or a code or an identifier.
+/// What the log writes for a program whose name nobody knows.
+const NO_NAME: &str = "unknown";
+
+/// One value of an entry: a count or a size, a code or an identifier, or a program's name.
+#[derive(Clone, Copy)]
 pub enum Field<'a> {
     Number(u64),
     /// Written only when it looks like a code or an identifier; anything else is `redacted`.
     Code(&'a str),
+    /// The file name of a program, never its folder. A character that no code has becomes `_`.
+    Program(&'a str),
 }
 
 /// The handle every part of the host records through. A disabled log records nothing.
@@ -66,6 +72,13 @@ impl Diagnostics {
     }
 }
 
+/// Records one event at once, for a program that ends right after it.
+pub(crate) fn record_now(path: PathBuf, event: &str, fields: &[(&str, Field<'_>)]) {
+    if let Ok(mut writer) = BoundedLog::open(path, LOG_FILE_BYTES) {
+        let _ = writer.write(&entry(now_ms(), event, fields));
+    }
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -76,11 +89,23 @@ fn now_ms() -> u64 {
 
 /// Whether `value` can be written as it is: letters, digits, and `_ . : / -`, at most 128.
 fn is_code(value: &str) -> bool {
-    !value.is_empty()
-        && value.chars().count() <= MAX_CODE_CHARS
-        && value
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '/' | '-'))
+    !value.is_empty() && value.chars().count() <= MAX_CODE_CHARS && value.chars().all(in_code)
+}
+
+fn in_code(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '/' | '-')
+}
+
+/// The file name of `program` as a code.
+fn program_code(program: &str) -> String {
+    let name = program.rsplit('/').next().unwrap_or_default();
+    let as_code = |c| if in_code(c) { c } else { '_' };
+    let code: String = name.chars().take(MAX_CODE_CHARS).map(as_code).collect();
+    if code.is_empty() {
+        NO_NAME.to_owned()
+    } else {
+        code
+    }
 }
 
 /// One JSON line for an entry.
@@ -94,6 +119,7 @@ pub(crate) fn entry(at_ms: u64, event: &str, fields: &[(&str, Field<'_>)]) -> St
             Field::Number(number) => serde_json::Value::from(*number),
             Field::Code(code) if is_code(code) => serde_json::Value::from(*code),
             Field::Code(_) => serde_json::Value::from("redacted"),
+            Field::Program(program) => serde_json::Value::from(program_code(program)),
         };
         object.insert((*name).to_owned(), value);
     }
@@ -124,5 +150,22 @@ mod tests {
         assert_eq!(value["code"], "transport_io:BrokenPipe");
         assert_eq!(value["text"], "redacted");
         assert!(line.ends_with('\n'));
+    }
+
+    #[test]
+    fn writes_a_programs_file_name_as_a_code() {
+        let named = |program| {
+            let line = entry(
+                7,
+                "session.program_ended",
+                &[("program", Field::Program(program))],
+            );
+            let value: serde_json::Value = serde_json::from_str(&line).unwrap_or_default();
+            value["program"].as_str().unwrap_or_default().to_owned()
+        };
+        assert_eq!(named("python3.12"), "python3.12");
+        assert_eq!(named("Test Runner (GPU)"), "Test_Runner__GPU_");
+        assert_eq!(named("/Users/someone/bin/node"), "node");
+        assert_eq!(named(""), "unknown");
     }
 }

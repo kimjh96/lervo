@@ -47,6 +47,7 @@ import {
 import { declaredContinuationSource } from "./continuation-source-declaration.js";
 import { scanUnitsBySource } from "./scan-unit-index.js";
 import { planInstructionBridgeRebindings } from "./instruction-bridge-record.js";
+import { DocumentNormalizationAnswerRefusedError } from "./document-normalization-answer-refusal.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { repositoryPathMatchesPatterns } from "./knowledge-intake-policy.js";
 import {
@@ -60,6 +61,7 @@ import {
 } from "./types.js";
 import { normalizationMayRewrite } from "./normalization-protected-paths.js";
 import {
+  holdsWikiLink,
   outputMarkdownLinkTargetIdentities,
   protectedMarkdownFragments,
   resolvedMarkdownLinkTargetIdentity,
@@ -601,7 +603,7 @@ function normalizationEnvelopes(input: {
           ...(item.source.path === "README.md" && hasRootAgentInstructions
             ? { requiredAgentInstructionPath: "AGENTS.md" as const }
             : {}),
-          ...(item.source.content.includes("[[")
+          ...(holdsWikiLink(item.source.content)
             ? { rewriteWikiLinksAsMarkdown: true as const }
             : {}),
         },
@@ -801,9 +803,6 @@ function requiredResponse(
       for (const index of output.coveredUnitIndexes) covered.add(index);
     }
     const combinedOutput = document.outputs.map((output) => output.content).join("\n");
-    const proseOutput = combinedOutput
-      .replace(/```[^\n]*\n[\s\S]*?```/gu, "")
-      .replace(/~~~[^\n]*\n[\s\S]*?~~~/gu, "");
     if (
       source.constraints.requiredAgentInstructionPath !== undefined &&
       !combinedOutput.includes(source.constraints.requiredAgentInstructionPath)
@@ -815,7 +814,7 @@ function requiredResponse(
     }
     if (
       source.constraints.rewriteWikiLinksAsMarkdown === true &&
-      /\[\[[^\]\n]+\]\]/u.test(proseOutput)
+      document.outputs.some((output) => holdsWikiLink(output.content))
     ) {
       throw new RepositoryKnowledgeError(
         "knowledge_compile_failed",
@@ -862,6 +861,33 @@ function requiredResponse(
     }
   }
   return response as DocumentNormalizationResponse;
+}
+
+/**
+ * The answer the provider just gave. When it was asked for one document and the contract refuses
+ * what it wrote, the refusal names that document (ADR-0952), so the caller can go on without it.
+ */
+function requiredAnswer(
+  value: unknown,
+  envelope: DocumentNormalizationEnvelope,
+): DocumentNormalizationResponse {
+  try {
+    return requiredResponse(value, envelope);
+  } catch (error) {
+    const [document, ...others] = envelope.documents;
+    if (
+      document === undefined ||
+      others.length > 0 ||
+      !(error instanceof RepositoryKnowledgeError) ||
+      error.code !== "knowledge_compile_failed"
+    )
+      throw error;
+    throw new DocumentNormalizationAnswerRefusedError(
+      error.message,
+      { sourcePath: document.path, sourceContentHash: document.contentHash },
+      { cause: error },
+    );
+  }
 }
 
 function candidateMaterials(
@@ -1239,16 +1265,16 @@ async function validateDocumentNormalizationCandidateAgainstScan(input: {
       invalidCandidate("portable skill resources do not match the current repository inventory");
 
     const combinedOutput = item.outputs.map((output) => output.content).join("\n");
-    const proseOutput = combinedOutput
-      .replace(/```[^\n]*\n[\s\S]*?```/gu, "")
-      .replace(/~~~[^\n]*\n[\s\S]*?~~~/gu, "");
     if (
       item.sourcePath === "README.md" &&
       hasRootAgentInstructions &&
       !combinedOutput.includes("AGENTS.md")
     )
       invalidCandidate("the root README no longer routes agents to AGENTS.md");
-    if (expectedItem.source.content.includes("[[") && /\[\[[^\]\n]+\]\]/u.test(proseOutput))
+    if (
+      holdsWikiLink(expectedItem.source.content) &&
+      item.outputs.some((output) => holdsWikiLink(output.content))
+    )
       invalidCandidate("a non-portable wiki link remains in normalized prose");
     const outputLinkTargets = outputMarkdownLinkTargetIdentities(item.outputs);
     const missingProtected = protectedMarkdownFragments(
@@ -1442,7 +1468,7 @@ export async function compileDocumentNormalizationCandidateObserved(
               elapsedMilliseconds: Math.ceil(performance.now() - startedAt),
               tokenUsage: observed.tokenUsage,
             });
-            const normalized = requiredResponse(observed.response, providerEnvelope);
+            const normalized = requiredAnswer(observed.response, providerEnvelope);
             await recordNormalizedDocuments({
               normalized,
               documents,

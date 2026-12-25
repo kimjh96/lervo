@@ -88,6 +88,16 @@ export function failedChecks(runs: readonly CheckRun[]): CheckRun[] {
   return [...newest.values()];
 }
 
+/**
+ * Whether no open run can still change which failures stand. A report is left out once a run failed
+ * of its own, so one nobody closed, as on a head a later push replaced, holds nothing back then.
+ */
+export function checksSettled(runs: readonly CheckRun[]): boolean {
+  const open = runs.filter(({ outcome }) => outcome === null);
+  if (open.some(({ report }) => !report)) return false;
+  return open.length === 0 || failedChecks(runs).some(({ report }) => !report);
+}
+
 const clip = (text: string, limit: number) => {
   const characters = [...text];
   return characters.length <= limit ? text : `${characters.slice(0, limit - 1).join("")}…`;

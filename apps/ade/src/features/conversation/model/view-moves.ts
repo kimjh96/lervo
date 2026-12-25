@@ -10,9 +10,13 @@ const STILL_PX = 2;
  * of text: the list's text is laid out on lines shorter than this.
  */
 const FOLLOWED_LINE_PX = 32;
-/** Frames that move within this of each other are one move. */
+/** A move is over once the view was seen standing still for longer than this. */
 const APART_MS = 150;
-/** The longest one move grows before the next begins, so a move without end is still recorded. */
+/**
+ * The longest the frames seen before a move's last one cover, so a move without end is still
+ * recorded. The wait before that last frame, as in a hidden window, comes on top of it. `gapMs`
+ * alone does not show such a stop, because it also counts the wait before the first frame.
+ */
 const LONGEST_MS = 1000;
 /** What came this long before a move is told with it. */
 const BEFORE_MS = 250;
@@ -53,6 +57,8 @@ interface OpenMove {
   readonly first: ViewFrame;
   readonly came: Came[];
   last: ViewFrame;
+  /** When the first frame after `last` showed the view standing still; null before one did. */
+  stoodAt: number | null;
   frames: number;
   moved: number;
   largest: number;
@@ -88,15 +94,17 @@ export class ViewMoves {
       this.recent.shift();
     if (frame.rowsBefore || frame.rowsAfter || frame.listChange || frame.viewChange)
       this.recent.push(frame);
-    const ended = this.isOver(frame.atMs) ? this.end() : null;
+    const ended = this.isOver(frame) ? this.end() : null;
     if (frame.shift === null) {
       this.unread += 1;
+      this.stand(frame);
       return ended;
     }
     const read = readerScroll(frame);
     const jump = frame.shift + read;
     const follows = frame.live && jump < 0 && jump >= -FOLLOWED_LINE_PX;
     if (Math.abs(jump) >= STILL_PX && !follows) this.add(frame, jump, read);
+    else this.stand(frame);
     return ended;
   }
 
@@ -137,9 +145,22 @@ export class ViewMoves {
     };
   }
 
-  private isOver(now: number): boolean {
+  /**
+   * Whether the move under way ended before `frame`. Only the frames already seen tell: the time a
+   * late frame took shows no view standing still, and counting it would part two frames in a row.
+   */
+  private isOver(frame: ViewFrame): boolean {
     if (this.open === null) return false;
-    return now - this.open.last.atMs > APART_MS || now - this.open.first.atMs > LONGEST_MS;
+    const seenUntil = frame.atMs - frame.gapMs;
+    const { first, stoodAt } = this.open;
+    return (
+      seenUntil - first.atMs > LONGEST_MS || (stoodAt !== null && seenUntil - stoodAt > APART_MS)
+    );
+  }
+
+  /** Notes that the view did not move in `frame`. */
+  private stand(frame: ViewFrame): void {
+    if (this.open !== null) this.open.stoodAt ??= frame.atMs;
   }
 
   private add(frame: ViewFrame, jump: number, read: number): void {
@@ -148,6 +169,7 @@ export class ViewMoves {
       first: frame,
       came: [],
       last: frame,
+      stoodAt: null,
       frames: 0,
       moved: 0,
       largest: 0,
@@ -157,6 +179,7 @@ export class ViewMoves {
     move.came.push(...this.recent);
     this.recent = [];
     move.last = frame;
+    move.stoodAt = null;
     move.frames += 1;
     move.moved += jump;
     if (Math.abs(jump) > Math.abs(move.largest)) move.largest = jump;

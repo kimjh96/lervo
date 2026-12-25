@@ -70,14 +70,8 @@ it.each(["codex", "claude"] as const)(
     );
     expect(result.additionalContext).not.toContain("Document freshness:");
     expect(result.additionalContext).not.toContain("Instruction capture:");
-    // The reader re-expires freshness and names its two state sources instead of the fixture.
-    expect(result.attention.health?.measures.freshness).toEqual({
-      ...projection.measures.freshness,
-      source: [
-        ".lervo/state/knowledge/document-staleness.json",
-        ".lervo/state/knowledge/freshness-cycle.json",
-      ],
-    });
+    // The reader re-expires freshness and keeps the sources the projection says it read.
+    expect(result.attention.health?.measures.freshness).toEqual(projection.measures.freshness);
     expect(prefetchRepositoryHealth).not.toHaveBeenCalled();
     expect(lintRepositoryKnowledge).not.toHaveBeenCalled();
   },

@@ -2726,6 +2726,18 @@
       "value": "Tested the provider for knowledge upkeep"
     }
   ],
+  "lervo.command.knowledge.decisions": [
+    {
+      "type": 0,
+      "value": "Checked decision differences"
+    }
+  ],
+  "lervo.command.knowledge.decisions.keep": [
+    {
+      "type": 0,
+      "value": "Kept two decisions as they are"
+    }
+  ],
   "lervo.command.knowledge.freshness.acknowledge": [
     {
       "type": 0,
@@ -2802,6 +2814,12 @@
     {
       "type": 0,
       "value": "Withdrew an owner rule candidate"
+    }
+  ],
+  "lervo.command.knowledge.lessonComparison": [
+    {
+      "type": 0,
+      "value": "Worked on the lesson comparison trial"
     }
   ],
   "lervo.command.knowledge.lint": [

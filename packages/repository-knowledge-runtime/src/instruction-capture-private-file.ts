@@ -8,7 +8,8 @@ import { resolve } from "node:path";
  * non-directory on the path fails instead of being followed.
  */
 export const INSTRUCTION_CAPTURE_ROOT = ".lervo/state/knowledge/instruction-capture";
-const MAXIMUM_RECORD_BYTES = 64 * 1024;
+/** A private record larger than this reads as absent, unless its reader names another bound. */
+export const MAXIMUM_PRIVATE_RECORD_BYTES = 64 * 1024;
 
 /** Keeps the tail of a UTF-8 string within a byte bound without splitting a code point. */
 export function boundedUtf8Tail(value: string, maximumBytes: number): string {
@@ -49,7 +50,7 @@ export async function writePrivate(root: string, directory: string, name: string
 /** Reads one record; a record larger than `maximumBytes` reads as absent. */
 export async function readPrivate(
   path: string,
-  maximumBytes = MAXIMUM_RECORD_BYTES,
+  maximumBytes = MAXIMUM_PRIVATE_RECORD_BYTES,
 ): Promise<unknown> {
   try {
     const observed = await lstat(path);

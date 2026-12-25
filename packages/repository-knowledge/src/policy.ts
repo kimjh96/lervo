@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { posix, resolve } from "node:path";
 
 import { parse, stringify } from "yaml";
 import { transientToolCacheDirectoryNames } from "@lervo/context";
@@ -176,6 +176,8 @@ export function validateRepositoryKnowledgePolicy(value: unknown): RepositoryKno
   }
   return {
     ...(item as RepositoryKnowledgePolicy),
+    // One spelling for the folder: its pages, claims and scopes are compared as path text.
+    publicationRoot: posix.normalize(item.publicationRoot).replace(/\/$/u, ""),
     publication: { ...publication },
     normalization: { exclude: [...normalization.exclude] },
     ...(item.conversation === undefined ? {} : { conversation: { ...item.conversation } }),

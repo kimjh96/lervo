@@ -4,61 +4,36 @@
 // byte first and is idempotent; restore is the way back.
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  knowledgeStoreMigrationAppliedVersion,
-  knowledgeStoreMigrationCycle,
   knowledgeAuthority,
-  knowledgeStoreMigrationMeasuredCheck,
-  sha256,
-  checkKnowledgeStoreMigration,
+  knowledgeStoreMigrationCycle,
   type KnowledgeStoreMigrationBlocker,
-  type KnowledgeStoreMigrationCheck,
   type KnowledgeStoreMigrationPlan,
-  type KnowledgeStoreMigrationVerification,
 } from "@lervo/repository-knowledge";
 
+import { importKnowledgeToHostStore, planKnowledgeStoreMove } from "./knowledge-store-host-move.js";
+import { openPublicationPullRequests } from "./knowledge-store-migration-base.js";
+import { commitKnowledgeCleanupLocally } from "./knowledge-store-migration-cleanup-local.js";
 import {
   closeImportedPublicationPullRequests,
   openKnowledgeCleanupPullRequest,
 } from "./knowledge-store-migration-cleanup-pull.js";
 import {
-  KNOWLEDGE_PUBLICATION_BRANCH,
-  type KnowledgeStoreMigrationPullRequest,
-} from "./knowledge-store-migration-forge.js";
-import { readBlobs, remoteDefaultBranch, treeEntries } from "./knowledge-store-migration-git.js";
-import { importKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-import.js";
-import { collectKnowledgeStoreMigrationPlan } from "./knowledge-store-migration-planning.js";
-import {
-  readKnowledgeStoreMigrationPlan,
-  recordKnowledgeStoreMigrationPhase,
-  storeKnowledgeStoreMigrationPlan,
-  writeKnowledgeStoreMigrationBackup,
-} from "./knowledge-store-migration-records.js";
-import { readKnowledgeStore } from "./knowledge-store.js";
-import { knowledgeStoreIdentityKey } from "./knowledge-store-identity.js";
-import { knowledgeStoreMigrationGate } from "./knowledge-store-migration-gate.js";
-import { commitKnowledgeCleanupLocally } from "./knowledge-store-migration-cleanup-local.js";
-
-import {
   clock,
-  KnowledgeStoreMigrationError,
   recordOf,
   remoteOf,
   requireWritable,
   type KnowledgeStoreMigrationContext,
 } from "./knowledge-store-migration-context.js";
-
-async function planNow(context: KnowledgeStoreMigrationContext) {
-  const remote = remoteOf(context);
-  return collectKnowledgeStoreMigrationPlan({
-    repositoryRoot: context.repositoryRoot,
-    evidenceRoot: context.evidenceRoot,
-    storage: context.storage,
-    forge: context.forge,
-    identity: await knowledgeStoreIdentityKey(context.storage.manifest.projectId),
-    remote,
-    baseBranch: context.baseBranch ?? (await remoteDefaultBranch(context.repositoryRoot, remote)),
-  });
-}
+import type { KnowledgeStoreMigrationPullRequest } from "./knowledge-store-migration-forge.js";
+import {
+  recordKnowledgeStoreMigrationPhase,
+  storeKnowledgeStoreMigrationPlan,
+} from "./knowledge-store-migration-records.js";
+import {
+  verifyKnowledgeStoreMigration,
+  type KnowledgeStoreMigrationVerifyResult,
+} from "./knowledge-store-migration-verify.js";
+import { readKnowledgeStore } from "./knowledge-store.js";
 
 export interface KnowledgeStoreMigrationPlanResult {
   plan: KnowledgeStoreMigrationPlan;
@@ -74,7 +49,7 @@ export async function planKnowledgeStoreMigration(
   context: KnowledgeStoreMigrationContext,
   options: { record: boolean },
 ): Promise<KnowledgeStoreMigrationPlanResult> {
-  const { plan, blockers, remoteOnly } = await planNow(context);
+  const { plan, blockers, remoteOnly } = await planKnowledgeStoreMove(context);
   if (!options.record || blockers.length > 0)
     return { plan, blockers, recorded: false, remoteOnly };
   requireWritable(context.storage);
@@ -105,35 +80,8 @@ export interface KnowledgeStoreMigrationApplyResult {
   verification: KnowledgeStoreMigrationVerifyResult;
 }
 
-/** Every planned file's bytes, and each companion's, from the plan's revisions. */
-async function backupFiles(
-  repositoryRoot: string,
-  plan: KnowledgeStoreMigrationPlan,
-  contents: ReadonlyMap<string, Uint8Array>,
-) {
-  const companions = plan.items.flatMap((item) => item.companions);
-  const entries =
-    companions.length === 0 ? [] : await treeEntries(repositoryRoot, plan.baseRevision, companions);
-  const blobs = await readBlobs(
-    repositoryRoot,
-    entries.map((entry) => entry.blob),
-  );
-  return [
-    ...plan.items.map((item) => ({
-      path: item.path,
-      contentHash: item.contentHash,
-      mode: "100644",
-      bytes: contents.get(item.contentHash)!,
-    })),
-    ...entries.map((entry) => {
-      const bytes = new Uint8Array(blobs.get(entry.blob)!);
-      return { path: entry.path, contentHash: sha256(bytes), mode: entry.mode, bytes };
-    }),
-  ];
-}
-
 /**
- * Applies the plan: backup, import with history, `store` authority, then the forge steps. Run
+ * Applies the plan: the host's move (knowledge-store-host-move.ts), then the forge steps. Run
  * again after an interruption, it skips what is done and finishes the rest. `planId` names the
  * plan Sena posted; apply refuses when planning again gives another plan.
  */
@@ -142,70 +90,18 @@ export async function applyKnowledgeStoreMigration(
   options: { planId?: string } = {},
 ): Promise<KnowledgeStoreMigrationApplyResult> {
   const { storage } = context;
-  requireWritable(storage);
-  const gate = knowledgeStoreMigrationGate(storage, context);
-  if (gate !== null) throw new KnowledgeStoreMigrationError(gate.code, gate.message);
-  const repositoryId = storage.manifest.projectId;
-  const ledger = readKnowledgeStore(storage);
-  const appliedPlanId = ledger.appliedPlans.get(repositoryId);
-  if (
-    appliedPlanId !== undefined &&
-    options.planId !== undefined &&
-    appliedPlanId !== options.planId
-  )
-    throw new KnowledgeStoreMigrationError(
-      "knowledge_store_migration_other_plan_applied",
-      `This repository's knowledge already moved under plan ${appliedPlanId}.`,
-    );
-  let plan: KnowledgeStoreMigrationPlan;
-  let imported = false;
-  if (appliedPlanId !== undefined) {
-    plan = await readKnowledgeStoreMigrationPlan(storage, ledger.migrations.get(appliedPlanId)!);
-  } else {
-    const planning = await planNow(context);
-    if (planning.blockers.length > 0)
-      throw new KnowledgeStoreMigrationError(
-        "knowledge_store_migration_blocked",
-        `The plan has ${planning.blockers.length} blocker(s); nothing was changed.`,
-        planning.blockers,
-      );
-    plan = planning.plan;
-    if (options.planId !== undefined && plan.planId !== options.planId)
-      throw new KnowledgeStoreMigrationError(
-        "knowledge_store_migration_plan_stale",
-        `Planning again gives ${plan.planId}, not ${options.planId}: the base branch, a publication pull request, the capture queue, or the store changed. Post the new plan and apply it.`,
-      );
-    const planDigest = await storeKnowledgeStoreMigrationPlan(storage, plan);
-    const record = recordOf(plan, planDigest);
-    recordKnowledgeStoreMigrationPhase(
-      storage,
-      record,
-      { phase: "planned", storeVersion: readKnowledgeStore(storage).version },
-      clock(context),
-    );
-    await writeKnowledgeStoreMigrationBackup({
-      projectId: repositoryId,
-      planId: plan.planId,
-      files: await backupFiles(context.repositoryRoot, plan, planning.contents),
-    });
-    const storeVersion = await importKnowledgeStoreMigrationPlan(storage, {
-      plan,
-      planDigest,
-      contents: planning.contents,
-      now: clock(context),
-    });
-    recordKnowledgeStoreMigrationPhase(
-      storage,
-      record,
-      { phase: "applied", storeVersion },
-      clock(context),
-    );
-    imported = true;
-  }
+  const { plan, imported } = await importKnowledgeToHostStore(context, options);
   const publication = await closeImportedPublicationPullRequests({
     plan,
     forge: context.forge,
-    open: await context.forge.openPullRequests(KNOWLEDGE_PUBLICATION_BRANCH),
+    open:
+      plan.publicationPullRequests.length === 0
+        ? []
+        : await openPublicationPullRequests({
+            repositoryRoot: context.repositoryRoot,
+            remote: remoteOf(context),
+            forge: context.forge,
+          }),
   });
   const cycle = knowledgeStoreMigrationCycle(
     readKnowledgeStore(storage).migrations.get(plan.planId),
@@ -247,67 +143,6 @@ export async function applyKnowledgeStoreMigration(
     cleanupCommit: null,
     linkProposals: [],
     verification,
-  };
-}
-
-export interface KnowledgeStoreMigrationVerifyResult extends KnowledgeStoreMigrationVerification {
-  /** The baseline's measured checks this record does not carry yet; never counted as passed. */
-  pendingChecks: string[];
-}
-
-/**
- * Records `phase: verified` with the store's own checks and each measured check given. A failed
- * check leaves the authority as it is and is reported; restore is the way back.
- */
-export async function verifyKnowledgeStoreMigration(
-  context: KnowledgeStoreMigrationContext,
-  options: { planId: string; measured?: readonly KnowledgeStoreMigrationCheck[] },
-): Promise<KnowledgeStoreMigrationVerifyResult> {
-  const { storage } = context;
-  requireWritable(storage);
-  const ledger = readKnowledgeStore(storage);
-  const record = ledger.migrations.get(options.planId);
-  if (record === undefined || !record.phases.some((phase) => phase.phase === "applied"))
-    throw new KnowledgeStoreMigrationError(
-      "knowledge_store_migration_not_applied",
-      `Plan ${options.planId} was not applied in this store.`,
-    );
-  const plan = await readKnowledgeStoreMigrationPlan(storage, record);
-  // Compared with the store as this cycle's apply left it: a rule edited or retired since then is
-  // ordinary store history, not a failed move.
-  const verification = checkKnowledgeStoreMigration(
-    plan,
-    ledger,
-    knowledgeStoreMigrationAppliedVersion(record)!,
-  );
-  const measured = (options.measured ?? []).filter((check) =>
-    knowledgeStoreMigrationMeasuredCheck(check.checkId),
-  );
-  // Measured results an earlier verify of this cycle recorded stay; a newer result replaces one.
-  const earlier = new Map<string, KnowledgeStoreMigrationCheck>();
-  const cycleStart = record.phases.findLastIndex((phase) => phase.phase === "applied");
-  for (const phase of record.phases.slice(cycleStart))
-    for (const check of phase.phase === "verified" ? (phase.checks ?? []) : [])
-      if (knowledgeStoreMigrationMeasuredCheck(check.checkId)) earlier.set(check.checkId, check);
-  for (const check of measured) earlier.set(check.checkId, check);
-  const checks = [...verification.checks, ...earlier.values()];
-  recordKnowledgeStoreMigrationPhase(
-    storage,
-    record,
-    { phase: "verified", storeVersion: ledger.version, checks },
-    clock(context),
-  );
-  return {
-    ...verification,
-    checks,
-    pendingChecks: [
-      "change_to_delivery",
-      "hit_rate_per_turn",
-      "same_version_everywhere",
-      "hub_or_network_down",
-      "freshness_throughput",
-      "regression_list",
-    ].filter((checkId) => !earlier.has(checkId)),
   };
 }
 

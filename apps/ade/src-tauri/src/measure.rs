@@ -163,17 +163,38 @@ fn room_literal(room: Option<&str>) -> String {
     serde_json::to_string(&room).unwrap_or_else(|_| "null".to_owned())
 }
 
-/// Writes the page's report, a JSON document of at most 1 MiB, where the harness reads it.
+/// The most bytes a report may hold.
+const REPORT_LIMIT: usize = 1024 * 1024;
+
+/// Writes the page's report, a JSON document of at most `REPORT_LIMIT` bytes, where the harness
+/// reads it. The harness knows a run only by that file, so a report over the limit leaves its
+/// refusal there: with nothing written, the run looked like an app that never ended its scene.
 #[tauri::command]
 pub fn measure_report(
     state: tauri::State<'_, Option<Measurement>>,
     report: String,
 ) -> Result<(), String> {
     let measurement = state.inner().as_ref().ok_or("measurement_off")?;
-    if report.len() > 1024 * 1024 {
-        return Err("measure_report_too_large".to_owned());
+    write_report(measurement, &report)
+}
+
+fn write_report(measurement: &Measurement, report: &str) -> Result<(), String> {
+    let write = |document: &str| {
+        std::fs::write(&measurement.out, document)
+            .map_err(|_| "measure_report_unwritten".to_owned())
+    };
+    if report.len() <= REPORT_LIMIT {
+        return write(report);
     }
-    std::fs::write(&measurement.out, report).map_err(|_| "measure_report_unwritten".to_owned())
+    let refused = "measure_report_too_large";
+    let document = serde_json::json!({
+        "scenario": measurement.scenario,
+        "error": refused,
+        "reportBytes": report.len(),
+        "limitBytes": REPORT_LIMIT,
+    });
+    write(&document.to_string())?;
+    Err(refused.to_owned())
 }
 
 /// Hides the window, for the idle scenario with a hidden window.
@@ -223,7 +244,10 @@ pub fn measure_smallest(
 
 #[cfg(test)]
 mod tests {
-    use super::{Measurement, PRIVATE_STORE, room_literal, room_title, scenario_name, store_name};
+    use super::{
+        Measurement, PRIVATE_STORE, REPORT_LIMIT, room_literal, room_title, scenario_name,
+        store_name, write_report,
+    };
 
     /// A capture keeps a frame only for `PRIVATE_STORE`, so a store on disk, the user's, must
     /// never answer it, and an unread store must refuse rather than pass.
@@ -242,6 +266,30 @@ mod tests {
             room: None,
             main_epoch_ms: 0,
         }
+    }
+
+    /// A runner waits for the report's file, and stops at once on the `error` it names.
+    #[test]
+    fn a_report_over_the_limit_leaves_its_refusal_where_the_runner_reads() {
+        let out = std::env::temp_dir().join(format!("lervo-report-{}.json", std::process::id()));
+        let measurement = Measurement {
+            out: out.clone(),
+            ..measuring("scroll-keys-light")
+        };
+        let most = "x".repeat(REPORT_LIMIT);
+        assert_eq!(write_report(&measurement, &most), Ok(()));
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), most);
+        assert_eq!(
+            write_report(&measurement, &format!("{most}x")),
+            Err("measure_report_too_large".to_owned())
+        );
+        let read: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+        std::fs::remove_file(&out).unwrap();
+        assert_eq!(read["scenario"], "scroll-keys-light");
+        assert_eq!(read["error"], "measure_report_too_large");
+        assert_eq!(read["reportBytes"], REPORT_LIMIT + 1);
+        assert_eq!(read["limitBytes"], REPORT_LIMIT);
     }
 
     #[test]

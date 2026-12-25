@@ -23,7 +23,7 @@ import styles from "./Conversation.module.css";
 import { NoticesOver } from "./notices-over-context";
 import { Questions, type QuestionsView } from "./questions-context";
 import { ConversationItemView } from "./renderers";
-import { queuedReplies } from "../model/turns";
+import { NOTHING_QUEUED, queuedReplies, type QueuedSince } from "../model/turns";
 import { MentionJudgmentProvider } from "./mention-judgment";
 import { SpeakerLine } from "./SpeakerLine";
 import { BackedMention } from "./BackedMention";
@@ -40,21 +40,24 @@ import { useBoxHeight } from "./box-height";
 import type { RowLies } from "./rows-to-mount";
 import { useOver } from "./shown-rows";
 import { useViewMoves } from "./view-moves";
+import { useLeadRows, useMemberRows } from "./window-rows";
 
 /** The lanes of a conversation that shows none of its rows yet. */
-const NO_LANES = {};
+const NO_LANES: ReturnType<typeof useMemberRows> = [];
 
 /**
  * A conversation with joined agents as one timeline of their sessions (Lervo ADE rooms). One that
  * still opens has no rows until each session it opens with is read.
  */
 function useTimeline(opening: boolean) {
-  const lead = useConversationStore((store) => (opening ? emptyWindow : store.window));
+  const leadRows = useLeadRows();
+  const memberRows = useMemberRows();
+  const lead = opening ? emptyWindow : leadRows;
+  const members = opening ? NO_LANES : memberRows;
   const leadAgentId = useRoomStore((store) => store.leadAgentId);
-  const members = useRoomStore((store) => (opening ? NO_LANES : store.members));
   const listed = useAgentStore(useShallow((store) => store.agents.map((agent) => agent.agentId)));
   const view = useMemo(() => {
-    const view = roomView(lead, leadAgentId, Object.values(members));
+    const view = roomView(lead, leadAgentId, members);
     // Each agent message's mentions as the core judged them; a lead's item has no speaker of its
     // own when no agent joined.
     const senderOf = (itemId: string) => view.speakers.get(itemId) ?? leadAgentId;
@@ -210,8 +213,8 @@ export function Conversation(props: {
    * the conversation, so it scrolls with it instead of floating over it.
    */
   lead?: ReactNode;
-  /** When a reply was sent while the agent worked; such replies say they wait until it answers. */
-  queuedSince?: number | null | undefined;
+  /** Since when each agent's replies wait; such replies say they wait until it answers. */
+  queuedSince?: QueuedSince | undefined;
   /** Counts the messages the person sent; each returns the view to the end, where it lands. */
   sends?: number | undefined;
 }) {
@@ -247,12 +250,9 @@ export function Conversation(props: {
   const flowStart = rows.find(({ index }) => lies(index) === "flow")?.start ?? 0;
   const history = [shown[0]?.itemId, ...room.listed].join(" ");
   useLayoutEffect(() => rowsShown(shown), [rowsShown, shown]);
-  // A reply sent while the agent worked says it waits until the agent's next item arrives.
-  const queuedSince = props.queuedSince ?? null;
-  const queued = useMemo(
-    () => queuedReplies(window.items, queuedSince),
-    [window.items, queuedSince],
-  );
+  // A reply sent while the agent worked says it waits until that agent's next item arrives.
+  const queuedSince = props.queuedSince ?? NOTHING_QUEUED;
+  const queued = useMemo(() => queuedReplies(room, queuedSince), [room, queuedSince]);
   const jump = useJumpToLatest(scroller, props.sends ?? 0, props.onJumpToLatest, follow);
   const questions = useQuestionsView(room, !window.hasLater, (itemId) => {
     const index = shown.findIndex((item) => item.itemId === itemId);
@@ -275,7 +275,6 @@ export function Conversation(props: {
           <div className={styles.list} data-placed={placed ?? undefined}>
             <EarlierFailureLine
               ref={earlier}
-              window={window}
               startsConversation={startsConversation}
               onRetry={props.onRetryEarlier}
             />
@@ -324,7 +323,7 @@ export function Conversation(props: {
           <Presence arrival="rise" className={styles.jump}>
             {live ? null : (
               <div className={styles.jumpStack}>
-                <LatestFailureCard window={room.window} />
+                <LatestFailureCard />
                 <FloatingButton onClick={jump}>
                   <FormattedMessage id="conversation.jumpToLatest" />
                 </FloatingButton>

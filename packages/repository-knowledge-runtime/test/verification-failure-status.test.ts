@@ -8,10 +8,17 @@ function store() {
   const bytes = new Map<string, Uint8Array>();
   return {
     put(value: unknown): string {
-      const content = new TextEncoder().encode(canonicalJson(value));
+      return this.putText(canonicalJson(value));
+    },
+    putText(text: string): string {
+      const content = new TextEncoder().encode(text);
       const hash = sha256(content);
       bytes.set(`lervo-cas://sha256/${hash.slice(7)}`, content);
       return hash;
+    },
+    /** Changes the kept bytes under a hash, as damage on disk would. */
+    alter(hash: string): void {
+      bytes.set(`lervo-cas://sha256/${hash.slice(7)}`, new TextEncoder().encode("altered"));
     },
     artifacts: {
       get: async (uri: string) => {
@@ -54,6 +61,8 @@ it("names the first failed command of the suite a stop depends on (ADR-0562)", a
     status: "timed_out",
     exitCode: null,
     durationMs: 300356,
+    // This result names no output artifacts, so what the command printed is unknown.
+    output: { stderr: null, stdout: null },
   };
   expect(await verificationFailureFromEvidence(cas.artifacts, resultHash)).toEqual(expected);
   // An assignment failure proof names the result one level further.
@@ -78,4 +87,41 @@ it("names the first failed command of the suite a stop depends on (ADR-0562)", a
     await verificationFailureFromEvidence(cas.artifacts, `sha256:${"0".repeat(64)}`),
   ).toBeNull();
   expect(await verificationFailureFromEvidence(cas.artifacts, null)).toBeNull();
+});
+
+it("carries the end of what the failed command printed on each stream (ADR-0921)", async () => {
+  const cas = store();
+  const outputOf = async (stderr: string, stdout: string | null) => {
+    const command = {
+      ...result.commands[1],
+      stderrArtifact: { contentHash: cas.putText(stderr) },
+      stdoutArtifact: {
+        contentHash: stdout === null ? `sha256:${"0".repeat(64)}` : cas.putText(stdout),
+      },
+    };
+    const hash = cas.put({ ...result, commands: [command] });
+    return (await verificationFailureFromEvidence(cas.artifacts, hash))?.output;
+  };
+  expect(await outputOf("Error: Bun 1.3.3 is unavailable.\n", "")).toEqual({
+    stderr: "Error: Bun 1.3.3 is unavailable.",
+    stdout: "",
+  });
+  // An artifact that is gone is unknown, not empty.
+  expect(await outputOf("", null)).toEqual({ stderr: "", stdout: null });
+});
+
+it("calls an altered artifact unread instead of showing its bytes", async () => {
+  const cas = store();
+  const altered = cas.putText("Error: the real cause\n");
+  cas.alter(altered);
+  const command = {
+    ...result.commands[1],
+    stderrArtifact: { contentHash: altered },
+    stdoutArtifact: { contentHash: cas.putText("kept\n") },
+  };
+  const hash = cas.put({ ...result, commands: [command] });
+  expect((await verificationFailureFromEvidence(cas.artifacts, hash))?.output).toEqual({
+    stderr: null,
+    stdout: "kept",
+  });
 });

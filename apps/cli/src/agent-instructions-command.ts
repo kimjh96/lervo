@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 import {
   addAgentInstruction,
   agentInstructionBytes,
+  agentRoleDefaults,
   listAgents,
   MAXIMUM_AGENT_INSTRUCTION_BYTES,
   retireAgentInstruction,
@@ -24,7 +25,6 @@ import {
 } from "./agent-instruction-owner-words.js";
 import { CommandFailure } from "./command-error-output.js";
 import { commandActor } from "./organization-authority.js";
-import { agentRoleDefaults } from "./role-catalog.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
 import type { CliIo } from "./types.js";
 import { mutateWorkforceState } from "./workforce-mutation.js";

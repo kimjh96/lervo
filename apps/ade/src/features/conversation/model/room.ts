@@ -10,6 +10,11 @@ export interface MemberLane {
   readonly window: ConversationWindow;
 }
 
+/** What the timeline takes of a joined agent's lane: whose session it is, and its items. */
+export interface MemberRows extends Pick<MemberLane, "agentId" | "sessionId"> {
+  readonly window: Pick<ConversationWindow, "items">;
+}
+
 /** The conversation as one timeline, and the agent that said or did each item. */
 export interface RoomView {
   readonly window: ConversationWindow;
@@ -33,7 +38,8 @@ export interface RoomView {
  */
 const SAME_TURN_MS = 120_000;
 
-function spokenByAgent(item: ConversationItem): boolean {
+/** Whether an item is what a session's own agent said or did. */
+export function spokenByAgent(item: ConversationItem): boolean {
   return item.kind === "agent_message" || item.kind === "tool_activity" || item.kind === "question";
 }
 
@@ -60,7 +66,7 @@ export const recordedSender: SenderOf = (item) => item.fromAgentId;
 export function roomView(
   lead: ConversationWindow,
   leadAgentId: string | null,
-  members: readonly MemberLane[],
+  members: readonly MemberRows[],
   senderOf: SenderOf = recordedSender,
 ): RoomView {
   if (members.length === 0) {

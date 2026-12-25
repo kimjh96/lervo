@@ -115,8 +115,8 @@ export function coreOutdatedIn(message: HostMessage): boolean | undefined {
  * Offers to replace a session host of another build than the application's, or one whose resident
  * core runs an outdated CLI, on each connection. The interface replaces nothing on its own: it
  * cannot tell when it has heard every running session's status. The session host can, so once an
- * install leaves another session host beside it and nothing it runs is occupied, it starts that one
- * in its place; the next connection then reaches another version, which this states afterwards.
+ * install leaves another session host beside it, that one takes its place; the next connection then
+ * reaches another version, which this states afterwards.
  * The core's state belongs to one connection, so it is forgotten when the connection ends; the
  * next one's session host says it again. Returns the unsubscribe function.
  */

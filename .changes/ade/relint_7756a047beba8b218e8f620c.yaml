@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7756a047beba8b218e8f620c"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The record of view moves keeps a move whole when a frame arrives late on a busy Mac"

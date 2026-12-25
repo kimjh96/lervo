@@ -43,6 +43,38 @@
   }
 }
 
+/* A floating card's glass is a layer under what the card holds (`card-glass`), so the two parts of
+   the motion above run apart, on one clock: the card moves its shadow and its scale, and the layer
+   its tint and its blur's radius. The card itself never keys a blur: WebKit would then blur only
+   what lies inside the card, and the layer would show nothing of the conversation. */
+@keyframes lervo-card-close {
+  to {
+    box-shadow: none;
+    transform: scale(var(--motion-scale));
+  }
+}
+
+@keyframes lervo-card-open {
+  from {
+    box-shadow: none;
+    transform: scale(var(--motion-scale));
+  }
+}
+
+@keyframes lervo-card-glass-close {
+  to {
+    background-color: transparent;
+    backdrop-filter: blur(0) saturate(1);
+  }
+}
+
+@keyframes lervo-card-glass-open {
+  from {
+    background-color: transparent;
+    backdrop-filter: blur(0) saturate(1);
+  }
+}
+
 /* A breath: a wave from 0 to 1 and back that a status paints as its strength (ADE motion, "Working
    status"). A status keeps it on and pauses it while still, since WebKit sets an element's opacity
    at once when an animation is taken off it; a change of state moves what the status makes of the

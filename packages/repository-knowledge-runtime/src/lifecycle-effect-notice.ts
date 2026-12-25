@@ -15,7 +15,7 @@ type ReviewedLifecyclePlan =
       "planKind" | "planId" | "moves" | "userUpdates" | "referenceUpdates"
     >
   | Pick<KnowledgeInstructionBootstrapPlan, "planKind" | "planId">
-  | Pick<KnowledgeInstructionBridgePlan, "planId" | "profile">;
+  | Pick<KnowledgeInstructionBridgePlan, "planId" | "profile" | "target">;
 
 /** The cross-check line: the reviewer that agreed, or why an unreviewed plan needs none. */
 export function lifecycleCrossCheck(approval: { reviewerAgentId: string } | null): string {
@@ -58,7 +58,10 @@ export function lifecycleEffectNotice(
     : {
         effect: "instruction_bridge",
         planId: plan.planId,
-        reason: "reconciled the Claude instruction bridge with AGENTS.md",
+        reason:
+          plan.target.classification === "git_ignored"
+            ? `removed the Claude instruction bridge record, because Git ignores ${plan.target.path}`
+            : "reconciled the Claude instruction bridge with AGENTS.md",
         crossCheck,
       };
 }

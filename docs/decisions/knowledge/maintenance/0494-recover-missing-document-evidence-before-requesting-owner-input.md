@@ -5,6 +5,7 @@ Decision date: 2026-10-08
 Amends on acceptance: [ADR-0463](../documents/0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md), [ADR-0464](../documents/0464-report-document-drift-and-historical-documents.md)
 Amended by: [ADR-0706](../repository/source-intake/0706-share-one-repository-scan-across-a-knowledge-worker-cycle.md) (an evidence recovery event's identity includes its time)
 Amended by: [ADR-0721](../documents/freshness/0721-read-a-findings-evidence-pages-in-one-cycle.md) (an incomplete evidence bundle pages forward within one cycle)
+Amended by: [ADR-0943](../documents/freshness/0943-depend-on-a-referenced-directory-existing-not-on-its-content.md) (a referenced directory binds its existence, not its content)
 Related: [ADR-0493](0493-schedule-knowledge-maintenance-by-ready-work-and-safe-effects.md), [ADR-0495](0495-separate-fast-maintenance-status-from-expensive-verification.md)
 
 ## Context

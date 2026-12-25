@@ -126,7 +126,8 @@ export const codexNoCapabilityJsonInvocationStrategy: NoCapabilityJsonInvocation
   documentNormalizationRun: (request) => schemaConstrainedRun(request, []),
   parseRun: (stdout) => {
     const result = parseCodexNoCapabilityOutput(stdout);
-    return { result, usage: codexNoCapabilityUsage(stdout) };
+    // `exec --json` names no model in its events, so which one answered stays unknown.
+    return { result, usage: codexNoCapabilityUsage(stdout), observedModelIds: [] };
   },
   isNativeFailureEvent: (event) => event.type === "error" || event.type === "turn.failed",
 };

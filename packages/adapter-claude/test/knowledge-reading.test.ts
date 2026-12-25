@@ -4,7 +4,9 @@ import {
   claudeKnowledge,
   claudeKnowledgeToolCalls,
   claudeModelContexts,
+  claudeModelReplied,
   claudeNamedPaths,
+  claudePromptContexts,
   claudeTurnCall,
 } from "../src/knowledge-reading.js";
 
@@ -218,6 +220,35 @@ describe("Claude Code model contexts (ADR-0687)", () => {
   });
 });
 
+describe("what Claude Code recorded for a prompt (ADR-0931)", () => {
+  it("tells the contexts a prompt's hooks gave from every other hook's", () => {
+    const context = (hookEvent: string | undefined, content: unknown) =>
+      JSON.stringify({
+        type: "attachment",
+        attachment: { type: "hook_additional_context", hookEvent, content },
+      });
+    const lines = [
+      context("UserPromptSubmit", ["A", 1, "B"]),
+      context("UserPromptSubmit", "C"),
+      context("SessionStart", ["D"]),
+      context("PreToolUse", ["E"]),
+      context(undefined, ["F"]),
+    ];
+    expect(claudePromptContexts(lines)).toEqual(["A", "B", "C"]);
+    expect(claudeModelContexts(lines)).toEqual(["A", "B", "C", "D", "E", "F"]);
+  });
+
+  it("finds a reply only in a message of the session's own model", () => {
+    const replied = (record: unknown) => claudeModelReplied(["", JSON.stringify(record)]);
+    expect(replied({ type: "assistant", message: { content: [] } })).toBe(true);
+    expect(replied({ type: "assistant", isSidechain: false })).toBe(true);
+    expect(replied({ type: "assistant", isSidechain: true })).toBe(false);
+    expect(replied({ type: "user", message: { role: "assistant" } })).toBe(false);
+    expect(replied(null)).toBe(false);
+    expect(claudeModelReplied(['not json, but says "assistant"'])).toBe(false);
+  });
+});
+
 describe("which Claude Code calls were answered, and where (ADR-0900)", () => {
   it("names each call a user record holds a result for, held or run, and nothing else", () => {
     const record = (content: unknown, type = "user") =>
@@ -239,6 +270,8 @@ describe("which Claude Code calls were answered, and where (ADR-0900)", () => {
   it("names a subagent's transcript beside its session's, and none for another name", () => {
     const of = claudeKnowledge.subagentTranscript!;
     expect(of("/p/3b1f.jsonl", "a1-b_2")).toBe("/p/3b1f/subagents/agent-a1-b_2.jsonl");
+    // A hook inside the subagent may name its own transcript already.
+    expect(of("/p/3b1f/subagents/agent-a1.jsonl", "a1")).toBe("/p/3b1f/subagents/agent-a1.jsonl");
     expect(of("/p/3b1f.txt", "a1")).toBeNull();
     expect(of("/p/3b1f.jsonl", "../a1")).toBeNull();
     expect(of("/p/3b1f.jsonl", "")).toBeNull();
@@ -404,5 +437,35 @@ describe("Claude Code shell rewrite (ADR-0717)", () => {
       command: "y",
       run_in_background: true,
     });
+  });
+});
+
+describe("a call that changes a work record (ADR-0928)", () => {
+  it("is read from the shell command alone", () => {
+    expect(claudeKnowledge.recordsWork("Bash", { command: "lervo work done pli_1" })).toBe(true);
+    expect(claudeKnowledge.recordsWork("Bash", { command: "lervo work list" })).toBe(false);
+    expect(claudeKnowledge.recordsWork("Read", { command: "lervo work done pli_1" })).toBe(false);
+  });
+});
+
+describe("the message each call was drafted in (ADR-0928)", () => {
+  it("is the same for the calls of one message, one line each, and leaves out what it cannot read", () => {
+    const line = (id: string, toolUseId: string) =>
+      JSON.stringify({
+        type: "assistant",
+        message: { id, content: [{ type: "tool_use", id: toolUseId, name: "Bash", input: {} }] },
+      });
+    const lines = [
+      line("msg_1", "toolu_1").slice(20),
+      line("msg_1", "toolu_2"),
+      line("msg_1", "toolu_3"),
+      JSON.stringify({ type: "user", message: { id: "msg_1", content: '"tool_use"' } }),
+      line("msg_2", "toolu_4"),
+    ];
+    expect([...claudeKnowledge.callMessages!(lines)]).toEqual([
+      ["toolu_2", "msg_1"],
+      ["toolu_3", "msg_1"],
+      ["toolu_4", "msg_2"],
+    ]);
   });
 });

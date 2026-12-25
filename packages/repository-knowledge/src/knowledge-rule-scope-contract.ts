@@ -45,11 +45,11 @@ export interface KnowledgeRuleScopeArea {
   name: string | null;
   description: string | null;
   /**
-   * What the area holds itself, relative to its path: no file of a narrower area, no test, and no
-   * document the map lists with its title. Each file by name when the lists fit the map's budget;
-   * otherwise also name groups, globs ending in `*` such as `src/terminal-rule-*`. Every file of the
-   * area matches one entry. Without them, a rule about a mechanism could be placed only by guessing
-   * from directory names.
+   * What the area holds itself, relative to its path, tests included: no file of a narrower area and
+   * no document the map lists with its title. Each file by name when the lists fit the map's budgets,
+   * one for tests and one for the rest; otherwise also name groups, globs ending in `*` such as
+   * `src/terminal-rule-*`. Every file of the area matches one entry. Without them, a rule about a
+   * mechanism could be placed only by guessing from directory names.
    */
   files: string[];
   /** Whether `files` holds a group, which stands for files the map does not name one by one. */
@@ -172,7 +172,7 @@ const MEANING =
  * the product, not files, and package manifests rarely describe their package.
  */
 const MAP =
-  "repositoryMap.areas are the workspace packages and top-level directories. Each lists in files what it holds itself, relative to its path, leaving out tests and the documents repositoryMap.documents lists with their titles. When an area's files do not fit, filesGrouped is true and files also holds name groups: an entry ending in `*`, such as `src/terminal-rule-*`, stands for every file whose path starts that way, and the map does not name those files one by one. Every file of an area matches one of its entries. Find where the work a rule governs lives from these entries, the area names, and the document titles. Since the files inside a group are not shown, a glob that names only part of a group can miss files the rule governs: cover a group whole, or the directory that holds it.";
+  "repositoryMap.areas are the workspace packages and top-level directories. Each lists in files what it holds itself, relative to its path, leaving out the documents repositoryMap.documents lists with their titles. When an area's files do not fit, filesGrouped is true and files also holds name groups: an entry ending in `*`, such as `src/terminal-rule-*`, stands for every file whose path starts that way, and the map does not name those files one by one. Every file of an area matches one of its entries. Find where the work a rule governs lives from these entries, the area names, and the document titles. Since the files inside a group are not shown, a glob that names only part of a group can miss files the rule governs: cover a group whole, or the directory that holds it.";
 const COVER =
   "Paths are repository-relative globs: `*` matches within one path segment and `**` across segments. A scope a little wider than the rule needs costs one extra delivery; a scope that misses a file the rule governs means an agent changes it without the rule. So when the part a rule governs cannot be told apart from the rest of an area by path, the scope covers the whole area, and covering that area's neighboring files is right, not too wide.";
 /**

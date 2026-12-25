@@ -2,6 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-08-25
+- Amended by: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (backup, apply, verify, and restore replace the approval of provider configuration changes)
 
 ## Context
 

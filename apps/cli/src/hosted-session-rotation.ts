@@ -1,66 +1,95 @@
-// ADR-0821: how a launch continues an agent's session, and the removal of the provider record a
-// rotated session continues once that session has run.
+// ADR-0821: how a launch continues an agent's session and under which ID, and the removal of the
+// provider record a rotated session continues once that session has run.
 import { createHash } from "node:crypto";
 
-import { hasSessionRecords, type HostedSessionAdapter } from "@lervo/adapter-contract";
+import {
+  hasSessionRecords,
+  type HostedSessionAdapter,
+  type HostedSessionRecords,
+} from "@lervo/adapter-contract";
 
 import { holdEffect, releaseHeldEffects } from "./held-effect-debt.js";
 import { continuesSession, type SessionContinuation } from "./hosted-resume.js";
 import { providerSessionDigest } from "./hosted-session-events.js";
+import type {
+  HostedTranscriptRemoval,
+  NoteTranscriptRemoval,
+} from "./hosted-transcript-removals.js";
 
-/** How a launch continues a session, and the session its record names in `continues`. */
+/** How a launch continues a session, its ID, and the session its record names in `continues`. */
 export interface SessionLaunchPlan {
+  /** The session's own ID while it keeps it, otherwise the new session's. */
+  readonly sessionId: string;
   /** Null when the provider resumes no session, so every launch starts a new one. */
   readonly continuation: SessionContinuation | null;
   /** The session the launch's record continues, when one is still to be removed. */
   readonly continues: string | undefined;
 }
 
+/** A launch of an agent's session that `planSessionLaunch` decides. */
+interface SessionLaunch {
+  readonly adapter: HostedSessionAdapter;
+  readonly session: {
+    readonly sessionId: string;
+    readonly workingDirectory: string;
+    readonly continues: string | undefined;
+    readonly workspaceId: string;
+    readonly agentId: string | undefined;
+  };
+  readonly runs: boolean;
+  /** The launcher carries the conversation to a session that continues another (ADR-0821). */
+  readonly carried: boolean;
+  readonly repositoryRoot: string;
+  readonly noteRemoval: NoteTranscriptRemoval;
+}
+
 /**
- * How a launch continues `session`, which keeps its ID, and what its record continues.
+ * How a launch continues `session`, under which ID, and what its record continues.
  *
  * A session that rested with a record has run since it began, so the session it continues is
  * removed first. While that removal fails, the session resumes instead of rotating, so an agent's
  * place never holds more than one record past the bound. A running session, or one that never ran,
  * keeps what it continues for a later launch.
  */
-export async function planSessionLaunch(input: {
-  readonly adapter: HostedSessionAdapter;
-  readonly session: {
-    readonly sessionId: string;
-    readonly workingDirectory: string;
-    readonly continues: string | undefined;
-  };
-  readonly runs: boolean;
-  /** The launcher carries the conversation to a session that continues another (ADR-0821). */
-  readonly carried: boolean;
-  readonly repositoryRoot: string;
-}): Promise<SessionLaunchPlan> {
+export async function planSessionLaunch(input: SessionLaunch): Promise<SessionLaunchPlan> {
   const { adapter, session, runs, carried } = input;
+  const { sessionId } = session;
   const continuation = await continuesSession(adapter, session, { runs, carried });
-  if (continuation === null) return { continuation, continues: undefined };
+  if (continuation === null)
+    return { continuation, sessionId: await nextSessionId(adapter, session), continues: undefined };
   const rested = !runs && continuation !== "start";
-  if (!rested) return { continuation, continues: session.continues };
-  if (session.continues !== undefined) {
-    const removed = await removeContinuedRecord(input.adapter, input.repositoryRoot, {
-      sessionId: session.continues,
-      workingDirectory: session.workingDirectory,
-    });
-    if (!removed) return { continuation: "resume", continues: session.continues };
-  }
-  return {
-    continuation,
-    continues: continuation === "rotate" ? session.sessionId : undefined,
-  };
+  if (!rested) return { continuation, sessionId, continues: session.continues };
+  if (session.continues !== undefined && !(await removeContinuedRecord(input, session.continues)))
+    return { continuation: "resume", sessionId, continues: session.continues };
+  return continuation === "rotate"
+    ? { continuation, sessionId: await nextSessionId(adapter, session), continues: sessionId }
+    : { continuation, sessionId, continues: undefined };
 }
 
 /**
- * The ID of the session that continues `sessionId` when it rotates. It follows from the session it
- * continues alone, so two launches of a resting agent that rotate at once choose the same session
- * and record the same `continues`: neither leaves a provider record no launch record names. The
- * result is a UUID (version 8, RFC 9562), the form a provider takes as a session ID.
+ * The ID of the session that takes over from `session`: the first one derived from it that the
+ * provider holds no record under. A provider refuses to start a session under an ID it holds, and
+ * resuming that record would bring back another conversation's context, so a held ID is passed over
+ * and its record stays as it is.
+ *
+ * It follows from the session and the provider's records alone, so two launches of a resting agent
+ * that rotate at once choose the same session and record the same `continues`: neither leaves a
+ * provider record no launch record names.
  */
-export function rotatedSessionId(sessionId: string): string {
+async function nextSessionId(
+  adapter: HostedSessionAdapter,
+  session: { readonly sessionId: string; readonly workingDirectory: string },
+): Promise<string> {
+  const { workingDirectory } = session;
+  let sessionId = derivedSessionId(session.sessionId);
+  if (!hasSessionRecords(adapter)) return sessionId;
+  while ((await adapter.sessionRecordBytes({ sessionId, workingDirectory })) !== null)
+    sessionId = derivedSessionId(sessionId);
+  return sessionId;
+}
+
+/** A UUID (version 8, RFC 9562), the form a provider takes as a session ID, from `sessionId`. */
+function derivedSessionId(sessionId: string): string {
   const bytes = createHash("sha256").update(`lervo-session-rotation:${sessionId}`).digest();
   bytes[6] = (bytes[6]! & 0x0f) | 0x80;
   bytes[8] = (bytes[8]! & 0x3f) | 0x80;
@@ -69,19 +98,17 @@ export function rotatedSessionId(sessionId: string): string {
 }
 
 /**
- * Removes the provider record of a session a rotated session continues. A failure is Lervo debt
- * (`held_effect` `provider_transcript_removal`), and the record keeps `continues` so the next
- * launch after the session rests tries again; a removal that succeeds clears that debt.
+ * Removes the provider record of `continued`, the session the launch's session continues. A failure
+ * to remove or to note it is Lervo debt (`held_effect` `provider_transcript_removal`), and the
+ * record keeps `continues` so the next launch after the session rests tries again; a removal that
+ * succeeds clears that debt.
  */
-async function removeContinuedRecord(
-  adapter: HostedSessionAdapter,
-  repositoryRoot: string,
-  session: { readonly sessionId: string; readonly workingDirectory: string },
-): Promise<boolean> {
+async function removeContinuedRecord(input: SessionLaunch, continued: string): Promise<boolean> {
+  const { adapter, repositoryRoot } = input;
   if (!hasSessionRecords(adapter)) return true;
-  const subject = providerSessionDigest(adapter.provider, session.sessionId);
+  const subject = providerSessionDigest(adapter.provider, continued);
   try {
-    await adapter.removeSessionRecord(session);
+    await removeNoted(input, adapter, continued);
   } catch {
     await holdEffect({
       repositoryRoot,
@@ -97,4 +124,35 @@ async function removeContinuedRecord(
     (item) => item.subject !== subject,
   );
   return true;
+}
+
+/**
+ * Removes the record and notes it. The `started` note comes first and its failure stops the
+ * removal, so nothing leaves without one. Where the provider keeps nothing of the session, there is
+ * nothing to remove or to note.
+ */
+async function removeNoted(
+  { session, noteRemoval }: SessionLaunch,
+  adapter: HostedSessionAdapter & HostedSessionRecords,
+  continued: string,
+): Promise<void> {
+  const record = { sessionId: continued, workingDirectory: session.workingDirectory };
+  if (!(await adapter.keepsSessionRecord(record))) return;
+  const removal: HostedTranscriptRemoval = {
+    workspaceId: session.workspaceId,
+    agentId: session.agentId ?? null,
+    provider: adapter.provider,
+    sessionId: continued,
+    continuedBy: session.sessionId,
+    reason: "continued_session_rested",
+    bytes: await adapter.sessionRecordBytes(record),
+  };
+  await noteRemoval("started", removal);
+  try {
+    await adapter.removeSessionRecord(record);
+  } catch (error) {
+    await noteRemoval("failed", removal);
+    throw error;
+  }
+  await noteRemoval("removed", removal);
 }

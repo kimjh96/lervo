@@ -6,6 +6,7 @@ export {
   type DurableInstructionCheckedSupersede,
   type DurableInstructionCandidateInspection,
 } from "./durable-instruction-candidate.js";
+export type { DurableInstructionRestatedWords } from "./durable-instruction-restated-words.js";
 export {
   listDurableInstructionCandidates,
   loadDurableInstructionCandidate,
@@ -81,6 +82,7 @@ export type {
 export * from "./document-normalization-observation.js";
 export * from "./document-normalization-workset.js";
 export * from "./document-normalization.js";
+export { DocumentNormalizationAnswerRefusedError } from "./document-normalization-answer-refusal.js";
 export { markDocumentNormalizationCallRefused } from "./document-normalization-split-retry.js";
 export * from "./document-normalization-record-source.js";
 export * from "./document-format-ownership.js";
@@ -106,6 +108,19 @@ export { brokenRewrites } from "./document-size-split-link-check.js";
 export * from "./document-size-split-links.js";
 export * from "./durable-apply.js";
 export {
+  cutOffUndoSavesText,
+  linkIdentity,
+  listCutOffUndoSaves,
+  newerSavesSentence,
+  readPathContent,
+  undoPlannedWrites,
+  withNewerSaves,
+  type CutOffUndoSave,
+  type PathContent,
+  type PlannedWrites,
+} from "./planned-write-undo.js";
+export { listKeptSaves, type KeptSave } from "./kept-saves.js";
+export {
   assertNoKnowledgeMaterializationTransaction,
   describeKnowledgeMaterializationOwner,
   ENCLOSING_KNOWLEDGE_TRANSACTION_VARIABLE,
@@ -122,6 +137,7 @@ export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
 export * from "./durable-instruction-catalog.js";
 export * from "./durable-instruction-amendment.js";
+export { generatedRuleScopePaths } from "./durable-instruction-replacement.js";
 export * from "./cited-document-section.js";
 export * from "./durable-instruction-cross-check.js";
 export * from "./held-capture-review.js";
@@ -248,6 +264,12 @@ export {
   type ReverseHeaderDeclaration,
   type ReverseHeaderPlan,
 } from "./document-reverse-headers.js";
+export * from "./decision-comparison-contract.js";
+export * from "./decision-comparison-notice.js";
+export * from "./decision-comparison-older-records.js";
+export * from "./decision-comparison-report.js";
+export * from "./decision-comparison-store.js";
+export * from "./decision-record-text.js";
 export {
   reverseHeaderCandidate,
   reverseHeaderFindingDigest,
@@ -283,7 +305,7 @@ export { repositoryScanPriority } from "./scan-priority.js";
 export * from "./document-link-web.js";
 export { missingAmendmentBacklinks } from "./document-reverse-headers.js";
 export { repositorySourceKindForPath } from "./repository-source-classification.js";
-export { archiveScopes } from "./historical-documents.js";
+export { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
 export * from "./repository-change-source.js";
 export * from "./repository-knowledge-worker.js";
 export * from "./repository-knowledge-job-admission.js";
@@ -371,7 +393,14 @@ export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-scope-contract.js";
 export * from "./owner-rule-turn-judgment-contract.js";
 export * from "./owner-rule-turn-judgment-decision.js";
+export {
+  OWNER_RULE_JUDGMENT_ERROR_SAMPLE,
+  OWNER_RULE_JUDGMENT_ERROR_SUMMARY,
+  OWNER_RULE_JUDGMENT_ERROR_TEXT,
+  type OwnerRuleJudgmentErrorSample,
+} from "./owner-rule-turn-judgment-error.js";
 export * from "./turn-promise-requirement.js";
+export * from "./agent-instruction-subject.js";
 export * from "./knowledge-rule-scope-derivation.js";
 export * from "./knowledge-rule-scope-lifecycle.js";
 export {
@@ -390,6 +419,7 @@ export * from "./knowledge-store-migration-plan.js";
 export * from "./knowledge-store-migration-verification.js";
 export * from "./knowledge-store-migration-links.js";
 export * from "./knowledge-store-migration-cleanup.js";
+export * from "./policy-authority-text.js";
 export * from "./plan-ledger.js";
 export * from "./plan-ledger-items.js";
 export * from "./work-ledger-kept.js";
@@ -428,8 +458,13 @@ export * from "./practice-privacy.js";
 export * from "./document-governing-index.js";
 export { taskCanonOf, type TaskCanon } from "./task-canon.js";
 export * from "./relation-web-model.js";
-export { extractRelationDocument } from "./relation-web-extraction.js";
 export {
+  documentAdr,
+  extractRelationDocument,
+  relationContentHash,
+} from "./relation-web-extraction.js";
+export {
+  assembleRelationWeb,
   buildRelationWeb,
   type RelationWeb,
   type RelationWebBuild,

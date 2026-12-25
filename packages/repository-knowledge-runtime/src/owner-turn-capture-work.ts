@@ -5,6 +5,7 @@ import {
   runInstructionCaptureCycle,
   type InstructionCaptureCycleResult,
 } from "./instruction-capture-stage.js";
+import type { GovernedCallDeferral } from "./instruction-capture-assessment.js";
 import type { AgentMemoryCycleResult, runAgentMemoryCycle } from "./agent-memory-cycle.js";
 import { runAgentMemoryStep } from "./agent-memory-step-failures.js";
 import {
@@ -21,12 +22,11 @@ import { readRuleDeliveries } from "./rule-delivery-reads.js";
 import { ruleDeliverySection } from "./rule-delivery-section.js";
 import { readActionCheckRecords } from "./owner-rule-action-check-reads.js";
 import { ghOwnerRuleCiForge, recordOwnerRuleCiResults } from "./owner-rule-ci-results.js";
+import { readOwnerRuleDayReport, readReportedRules } from "./owner-rule-day-report.js";
 import {
-  readOwnerRuleDayReport,
-  readReportedRules,
   runOwnerRuleDayReportCycle,
   type OwnerRuleDayReportCycleResult,
-} from "./owner-rule-day-report.js";
+} from "./owner-rule-day-report-cycle.js";
 import {
   runOwnerRuleDenialEffectCycle,
   type OwnerRuleDenialEffectCycleResult,
@@ -35,6 +35,8 @@ import {
   runOwnerRuleRepeatCycle,
   type OwnerRuleRepeatCycleResult,
 } from "./owner-rule-repeat-cycle.js";
+import { ruleSendBackSection } from "./owner-rule-send-back-section.js";
+import { readSendBackRecords } from "./owner-rule-send-back-store.js";
 import {
   drainOwnerRuleTurnRejudges,
   type OwnerRuleTurnRejudgeDrainResult,
@@ -64,7 +66,14 @@ export interface OwnerTurnCaptureWorkResult {
   ruleRepeats: OwnerRuleRepeatCycleResult | { status: "unavailable" | "not_rule_writer" };
   /** ADR-0761: what settled agent turns did that a denial in force should have refused. */
   denialEffects: OwnerRuleDenialEffectCycleResult | { status: "unavailable" };
+  /**
+   * The provider calls this cycle's steps asked for and had put off, counted by stage and reason;
+   * empty when none was. A stage that made no call and is absent here asked for none.
+   */
+  deferredCalls: DeferredCalls;
 }
+
+type DeferredCalls = Record<string, Partial<Record<GovernedCallDeferral, number>>>;
 
 /**
  * Runs one step in its own process cost scope under `owner_turns`, so a host log names the step
@@ -90,6 +99,8 @@ export async function runOwnerTurnCaptureWork(input: {
   signal: AbortSignal;
   liveWorkPending(): Promise<boolean>;
   providerQuantum?: { remaining: number };
+  /** ADR-0574: whether an upgrade waits. A step of several calls asks it between them. */
+  yieldToUpgrade?: () => Promise<boolean>;
   /**
    * Applies the owner rules capture and intake stored (ADR-0545), between capture and scope
    * derivation, so a rule this cycle captured is due for derivation in the same cycle, placed
@@ -98,6 +109,7 @@ export async function runOwnerTurnCaptureWork(input: {
    */
   applyOwnerStatedInstructions?: (() => Promise<unknown>) | undefined;
 }): Promise<OwnerTurnCaptureWorkResult> {
+  const deferredCalls: DeferredCalls = {};
   const context = {
     storage: input.storage,
     provider: input.provider,
@@ -108,6 +120,11 @@ export async function runOwnerTurnCaptureWork(input: {
     signal: input.signal,
     liveWorkPending: input.liveWorkPending,
     ...(input.providerQuantum === undefined ? {} : { providerQuantum: input.providerQuantum }),
+    ...(input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade }),
+    noteDeferredCall(stage: string, reason: GovernedCallDeferral) {
+      const reasons = (deferredCalls[stage] ??= {});
+      reasons[reason] = (reasons[reason] ?? 0) + 1;
+    },
     now: () => new Date(),
   };
   const instructionCapture = await step("instruction_capture", () =>
@@ -163,6 +180,8 @@ export async function runOwnerTurnCaptureWork(input: {
           earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
           scan: (window) => readRuleDeliveries(root, window),
         }),
+      sendBacks: (day, entries) =>
+        ruleSendBackSection({ day, entries, read: (since) => readSendBackRecords(root, since) }),
     });
   }).catch((): OwnerTurnCaptureWorkResult["ruleReport"] => ({ status: "unavailable" }));
   // ADR-0744: no provider call; it writes rule profiles, so only the host that applies the rules.
@@ -194,6 +213,7 @@ export async function runOwnerTurnCaptureWork(input: {
     ruleReport,
     ruleRepeats,
     denialEffects,
+    deferredCalls,
   };
 }
 

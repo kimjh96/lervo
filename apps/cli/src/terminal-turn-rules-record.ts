@@ -28,6 +28,8 @@ import {
   emptiedKnowledgeSession,
   knowledgeDeliveryStateDirectory,
   knowledgeSessionKey,
+  readTerminalKnowledgeSession,
+  subagentKnowledgeKeys,
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
@@ -203,12 +205,62 @@ export async function endTurnRuleChecks(input: {
   await endRunningFile(directory, key, input.endedBy, input.now);
 }
 
+/** A context's state once its turn ended, and what the turn left in it. */
+function withoutTurnFields(state: TerminalKnowledgeSession): {
+  next: TerminalKnowledgeSession;
+  /** Whether a command may have written files that no look accounted for. */
+  uncounted: boolean;
+  changed: boolean;
+} {
+  const {
+    writtenPaths,
+    everyReplyRecorded,
+    unprovenWrites,
+    committedElsewhere,
+    heldBefore: _goesWithUnproven,
+    writtenRulesDue,
+    ...next
+  } = state;
+  const uncounted = unprovenWrites !== undefined || committedElsewhere !== undefined;
+  const ended = [writtenPaths, everyReplyRecorded, writtenRulesDue];
+  return { next, uncounted, changed: uncounted || ended.some((field) => field !== undefined) };
+}
+
+/**
+ * Ends the turn in the state of each of the session's subagents, and says how many left writes no
+ * look accounted for.
+ */
+async function endSubagentTurns(input: {
+  evidenceRoot: string;
+  provider: TerminalIntegrationProvider;
+  providerSessionId: string;
+}): Promise<number> {
+  const { evidenceRoot, provider, providerSessionId } = input;
+  let uncounted = 0;
+  for (const key of await subagentKnowledgeKeys(evidenceRoot, provider, providerSessionId)) {
+    const ended = withoutTurnFields(
+      await readTerminalKnowledgeSession(evidenceRoot, provider, providerSessionId, key),
+    );
+    if (ended.uncounted) uncounted += 1;
+    if (ended.changed)
+      await writeTerminalKnowledgeSession(
+        evidenceRoot,
+        provider,
+        providerSessionId,
+        ended.next,
+        key,
+      );
+  }
+  return uncounted;
+}
+
 /**
  * A prompt of a session whose pre-tool hook ran starts a turn: a turn whose Stop never ran ends
  * here, and the paths a change lists are only the ones this turn writes. With `reset`, a provider
  * with no observable compaction starts the prompt from an empty delivered set, and its tool calls
  * bring the rules again. Files a command of the ended turn may have written, which no look accounted
- * for, count as one unchecked write of that turn (ADR-0886).
+ * for, count as one unchecked write of that turn (ADR-0886), and one for each subagent that left
+ * some (ADR-0941).
  */
 export async function startPromptTurn(input: {
   evidenceRoot: string;
@@ -218,15 +270,9 @@ export async function startPromptTurn(input: {
   reset: boolean;
   now: Date;
 }): Promise<void> {
-  const {
-    writtenPaths,
-    everyReplyRecorded,
-    unprovenWrites,
-    heldBefore: _goesWithUnproven,
-    writtenRulesDue,
-    ...next
-  } = input.current;
-  if (unprovenWrites !== undefined)
+  const { next, uncounted, changed } = withoutTurnFields(input.current);
+  const contexts = (uncounted ? 1 : 0) + (await endSubagentTurns(input).catch(() => 0));
+  for (let context = 0; context < contexts; context += 1)
     await appendTurnWriteLine(
       input.evidenceRoot,
       input.provider,
@@ -234,8 +280,7 @@ export async function startPromptTurn(input: {
       oneUncheckedWrite(input),
     ).catch(() => undefined);
   await endTurnRuleChecks({ ...input, endedBy: "next_prompt" }).catch(() => undefined);
-  const ended = [writtenPaths, everyReplyRecorded, unprovenWrites, writtenRulesDue];
-  if (ended.every((field) => field === undefined) && !input.reset) return;
+  if (!changed && !input.reset) return;
   await writeTerminalKnowledgeSession(
     input.evidenceRoot,
     input.provider,

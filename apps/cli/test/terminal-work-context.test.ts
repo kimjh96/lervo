@@ -31,6 +31,7 @@ import { OWNER_RULE_REPEATS_UNREAD } from "../src/owner-rule-repeat-attention.js
 import { prepareTerminalPromptContext } from "../src/terminal-prompt-context.js";
 import { terminalWorkContext, terminalWorkOf } from "../src/terminal-work-context.js";
 import { CONVERSATION, repository, sessionOf, useSessionFixture } from "./agent-session-fixture.js";
+import { expectGuidedReturnsNameTheirWork } from "./guided-return-fixture.js";
 
 useSessionFixture();
 
@@ -132,7 +133,7 @@ describe("the work a turn is shown (ADR-0700)", () => {
       moveWork(storage, (ledger) => assignWork(ledger, { ...work, after: [], now }), { now });
       moveWork(storage, (ledger) => askWork(ledger, { itemId, by, to: OWNER }), { now });
       const waiting = [
-        "Waiting for the owner; take up what the owner's message answers with `lervo work return`:",
+        "Waiting for the owner; take up what the owner's message answers with `lervo work return <item-id>`:",
         `- ${itemId} "Choose a name": it asks the owner`,
       ];
       const shown = async () => terminalWorkContextLines(storage, session(juno), digest(juno));
@@ -141,6 +142,7 @@ describe("the work a turn is shown (ADR-0700)", () => {
       const owner = await shown();
       expect(owner[0]).toBe("Lervo work: 1 is yours, 1 waits for the owner (`lervo work list`).");
       expect(owner.slice(-2)).toEqual(waiting);
+      await expectGuidedReturnsNameTheirWork(waiting[0]!, root, juno);
       // Not for a session the owner did not write to, or one the records do not know.
       expect(await terminalWorkContextLines(storage, session(juno), digest(orin))).not.toContain(
         waiting[1],
@@ -471,6 +473,9 @@ describe("the work a turn is shown (ADR-0700)", () => {
         return headline === null ? [...lines] : [headline, ...lines];
       };
       moveWork(storage, (ledger) => assignWork(ledger, { ...work, after: [], now }), { now });
+      const held =
+        "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done <item-id>`, `lervo work return <item-id> --reason <text>`, or `lervo work drop <item-id>`:";
+      await expectGuidedReturnsNameTheirWork(held, root, juno);
       // Nothing the owner holds: the agents are not read, and nothing is shown.
       expect(await shown(async () => true)).toEqual([]);
       expect(reads).toEqual([]);
@@ -483,8 +488,8 @@ describe("the work a turn is shown (ADR-0700)", () => {
       try {
         expect(await shown(async () => true)).toEqual([
           "Lervo work: 1 held by the owner (`lervo work list`).",
-          "Held by the owner; as the owner's delegate, take, send back, or drop each for the owner with `lervo work done`, `lervo work return --reason <text>`, or `lervo work drop`:",
-          `- ${itemId} "Pick a launch date": it asks the owner`,
+          held,
+          `- ${itemId} "Pick a launch date": it asks the owner; its words were not kept on this host`,
         ]);
       } finally {
         whole.mockRestore();
@@ -601,7 +606,8 @@ describe("the work a turn is shown (ADR-0700)", () => {
       const names = new Map([[orin, "Orin"]]);
       said([orin, "agt_gone"]);
       const notice =
-        "`@Orin` and `@agt_gone` called nobody: no work links you, and a name asks nothing. Give work with `lervo work assign`, or send it on a record with `lervo work return`.";
+        "`@Orin` and `@agt_gone` called nobody: no work links you, and a name asks nothing. Give work with `lervo work assign`, or send it on a record with `lervo work return <item-id>`.";
+      await expectGuidedReturnsNameTheirWork(notice, root, juno);
       expect(await terminalWorkContextLines(storage, session(juno), undefined, names)).toEqual([
         notice,
       ]);

@@ -11,6 +11,7 @@ import { agentLaunchModel } from "../src/agent-launch-model.js";
 import { pendingAgentOrigins, recordPendingAgentOrigins } from "../src/agent-origin-stage.js";
 import { runCoreLinkAgentCommand } from "../src/core-link-agent-commands.js";
 import { runCoreLinkProjectCommand } from "../src/core-link-project-commands.js";
+import { turnOffHostUpkeep } from "./host-upkeep-fixture.js";
 
 const roots: string[] = [];
 const previous = process.env.LERVO_USER_STATE_DIRECTORY;
@@ -20,6 +21,8 @@ beforeEach(async () => {
   roots.push(state);
   // The registry lives here, never in the host's own state.
   process.env.LERVO_USER_STATE_DIRECTORY = state;
+  // Each test makes the Lervo agents it lists.
+  await turnOffHostUpkeep();
 });
 
 afterEach(async () => {

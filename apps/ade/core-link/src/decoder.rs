@@ -6,12 +6,14 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use lervo_session_core::ports::{
-    Core, Decoded, DeliveredTurn, Failure, FailureCode, OwnerMessage, SentImage, StreamDecoder,
+    CarriedDecoder, Core, Decoded, DeliveredTurn, Failure, FailureCode, OwnerMessage, SentImage,
+    StreamDecoder,
 };
 use lervo_session_protocol::core_link::CoreLinkResponse;
 use serde_json::{Value, json};
 
 mod answer;
+mod carry;
 mod close;
 mod late;
 mod open;
@@ -23,6 +25,7 @@ mod turn;
 use late::{LATE_ANSWER, Late};
 pub use stretch::OutputPatience;
 use stretch::Stretch;
+pub(crate) use turn::TurnEnd;
 
 use crate::advertised::Ask;
 use crate::link::{LinkError, Pin, Route};
@@ -60,9 +63,8 @@ pub struct LinkDecoder {
     routed: bool,
     /// Between a turn's start and its finish, as the decoded status events say.
     in_turn: bool,
-    /// The process that decoded the end of the last turn, until the session says that the turn
-    /// no longer runs.
-    ended_on: Option<u64>,
+    /// Where the last turn's end was read, until the session says that the turn no longer runs.
+    ended: Option<TurnEnd>,
     /// The last output ended inside a line, which the resident process holds until the rest.
     mid_line: bool,
     /// A message's text streams in, which only the process that started it continues.
@@ -122,7 +124,7 @@ impl LinkDecoder {
             named: false,
             routed: false,
             in_turn: false,
-            ended_on: None,
+            ended: None,
             mid_line: false,
             streaming: false,
             asking: false,
@@ -324,6 +326,10 @@ impl StreamDecoder for LinkDecoder {
     /// the current one, which it opens on inside the turn.
     async fn interrupt(&mut self) -> Result<(Vec<u8>, Vec<Decoded>), Failure> {
         self.stop_turn().await
+    }
+
+    fn carry(&self) -> Result<CarriedDecoder, &'static str> {
+        self.carry_at_boundary()
     }
 
     fn stop_input(&self) -> Option<Vec<u8>> {

@@ -5,6 +5,8 @@ const ports = vi.hoisted(() => ({
   snapshot: vi.fn(),
   cached: vi.fn(),
   head: vi.fn(),
+  recorded: vi.fn(),
+  record: vi.fn(),
 }));
 vi.mock("../src/repository-health-prefetch.js", () => ({
   prefetchRepositoryHealth: ports.health,
@@ -12,6 +14,12 @@ vi.mock("../src/repository-health-prefetch.js", () => ({
 vi.mock("../src/terminal-knowledge-snapshot.js", () => ({
   terminalKnowledgeSnapshotId: ports.snapshot,
   cachedKnowledgeSnapshotRevision: ports.cached,
+}));
+vi.mock("../src/terminal-knowledge-lifecycle-cache.js", () => ({
+  readRecordedKnowledgeLifecycle: ports.recorded,
+}));
+vi.mock("../src/terminal-knowledge-lifecycle-inspection.js", () => ({
+  recordRepositoryKnowledgeLifecycle: ports.record,
 }));
 vi.mock("@lervo/repository-knowledge-runtime", () => ({
   repositoryHeadIdentity: ports.head,
@@ -30,6 +38,8 @@ beforeEach(() => {
     cache = revision;
     return "ksnap_000000000000000000000000";
   });
+  ports.recorded.mockReset().mockResolvedValue({ current: true, recordedAt: new Date() });
+  ports.record.mockReset().mockResolvedValue("recorded");
   ports.head.mockReset().mockReturnValue({ head: "ref", ref: ["1", "1"], packedRefs: null });
 });
 
@@ -104,4 +114,81 @@ it("starts the scan before reporting a health step that failed after publishing"
   await expect(prefetchResidentProjections(`/fixture-${root}`)).rejects.toBe(failure);
   await settle();
   expect(ports.snapshot).toHaveBeenCalledWith(`/fixture-${root}`, "sha256:after-commit");
+});
+
+const HOUR = 60 * 60_000;
+const recordedAgo = (milliseconds: number) => ({
+  current: false,
+  recordedAt: new Date(Date.now() - milliseconds),
+});
+
+it("records the lifecycle again once the recorded one is earlier and an hour old", async () => {
+  cache = "sha256:after-commit";
+  ports.recorded.mockResolvedValue(recordedAgo(HOUR - 60_000));
+  await prefetchResidentProjections(`/fixture-${root}`);
+  await settle();
+  expect(ports.record).not.toHaveBeenCalled();
+
+  ports.recorded.mockResolvedValue(recordedAgo(HOUR + 60_000));
+  await prefetchResidentProjections(`/fixture-${root}`);
+  await settle();
+  expect(ports.record).toHaveBeenCalledExactlyOnceWith(`/fixture-${root}`, "sha256:after-commit");
+});
+
+it("tries a checkout's lifecycle once an hour even when nothing was kept", async () => {
+  cache = "sha256:after-commit";
+  ports.recorded.mockResolvedValue(null);
+  ports.record.mockRejectedValue(new Error("unreadable repository"));
+  await prefetchResidentProjections(`/fixture-${root}`);
+  await settle();
+  await prefetchResidentProjections(`/fixture-${root}`);
+  await settle();
+  expect(ports.record).toHaveBeenCalledTimes(1);
+});
+
+it("tries a discarded recording again after ten minutes, and a failed one after an hour", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    cache = "sha256:after-commit";
+    const checkout = `/fixture-${root}`;
+    ports.recorded.mockResolvedValue(recordedAgo(2 * HOUR));
+    const refreshAfter = async (milliseconds: number) => {
+      vi.setSystemTime(Date.now() + milliseconds);
+      await prefetchResidentProjections(checkout);
+      await settle();
+      return ports.record.mock.calls.length;
+    };
+    ports.record.mockResolvedValueOnce("repository_changed").mockResolvedValue("not_recorded");
+    expect(await refreshAfter(0)).toBe(1);
+    expect(await refreshAfter(9 * 60_000)).toBe(1);
+    expect(await refreshAfter(60_000)).toBe(2);
+    expect(await refreshAfter(59 * 60_000)).toBe(2);
+    expect(await refreshAfter(60_000)).toBe(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("records again when the recorded time lies in the future", async () => {
+  cache = "sha256:after-commit";
+  ports.recorded.mockResolvedValue(recordedAgo(-24 * HOUR));
+  await prefetchResidentProjections(`/fixture-${root}`);
+  await settle();
+  await prefetchResidentProjections(`/fixture-${root}`);
+  await settle();
+  expect(ports.record).toHaveBeenCalledTimes(1);
+});
+
+it("leaves the lifecycle for a later refresh while a snapshot scan runs", async () => {
+  let finish!: () => void;
+  ports.snapshot.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+  ports.recorded.mockResolvedValue(recordedAgo(2 * HOUR));
+  await prefetchResidentProjections(`/fixture-${root}`);
+  expect(ports.record).not.toHaveBeenCalled();
+  finish();
+  await settle();
+  cache = "sha256:after-commit";
+  await prefetchResidentProjections(`/fixture-${root}`);
+  expect(ports.record).toHaveBeenCalledTimes(1);
+  await settle();
 });
