@@ -30,13 +30,16 @@ export function noteAgentMemoryCanonFailure(
 
 /**
  * The entries a check is due for, in the order they are asked. A dormant entry reaches no one until
- * it wakes, so it waits behind the others; among the rest the newest goes first.
+ * it wakes, so it waits behind the others. Among the rest the one last given to an agent or written
+ * goes first: a few entries carry most deliveries, and the newest are seldom among them (ADR-0951).
  */
 export function agentMemoryCanonDue(
   state: AgentMemoryCanonState,
   entries: readonly StoredAgentMemory[],
   inForce: ReadonlySet<string>,
   now: Date,
+  /** When each entry's text last reached a session, by item ID. */
+  reachedAt: ReadonlyMap<string, string>,
 ): AgentMemoryCanonDue[] {
   const due = entries.flatMap((stored): AgentMemoryCanonDue[] => {
     const key = agentMemoryCanonKey(stored);
@@ -48,9 +51,12 @@ export function agentMemoryCanonDue(
   });
   const dormant = (item: AgentMemoryCanonDue) =>
     Number((item.stored.entry.dormant ?? null) !== null);
+  const lastSeen = ({ stored }: AgentMemoryCanonDue) =>
+    Math.max(
+      Date.parse(stored.entry.recordedAt),
+      Date.parse(reachedAt.get(stored.itemId) ?? stored.entry.recordedAt),
+    );
   return due.sort(
-    (left, right) =>
-      dormant(left) - dormant(right) ||
-      Date.parse(right.stored.entry.recordedAt) - Date.parse(left.stored.entry.recordedAt),
+    (left, right) => dormant(left) - dormant(right) || lastSeen(right) - lastSeen(left),
   );
 }
