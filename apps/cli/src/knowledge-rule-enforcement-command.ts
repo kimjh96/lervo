@@ -40,6 +40,7 @@ import {
 import { writeCommandError } from "./command-error-output.js";
 import { actionCheckLines } from "./knowledge-rule-action-check-lines.js";
 import { ruleDeliveryLines } from "./knowledge-rule-delivery-lines.js";
+import { agentInstructionLines } from "./knowledge-rule-instruction-lines.js";
 import { judgmentCostLines } from "./knowledge-rule-judgment-cost-lines.js";
 import { ruleSendBackLines } from "./knowledge-rule-send-back-lines.js";
 import { readSessionUsage } from "./session-usage-read.js";
@@ -50,6 +51,7 @@ import {
 } from "./knowledge-rule-enforcement-input.js";
 import { terminalConfirmation, type TerminalConfirmation } from "./terminal-confirmation.js";
 import { resolveCommandRoots } from "./terminal-roots.js";
+import { turnJudgeCountText } from "./turn-judge-count-text.js";
 import type { CliIo } from "./types.js";
 
 export { parseEnforcementPoint } from "./knowledge-rule-enforcement-input.js";
@@ -257,17 +259,17 @@ const pointLine = (point: ReportPoint) => {
   return [...counts, ...(point.note === null ? [] : [point.note])].join(" · ");
 };
 
-const countLine = (row: OwnerRuleDayReport["rules"][number]) => {
-  const count = row.turnJudge;
-  return `given ${count.given} · kept ${count.kept} · violated ${count.violated} · cleared ${count.cleared} · not judgeable ${count.not_judgeable} · unchecked ${count.unchecked}`;
-};
+const countLine = (row: OwnerRuleDayReport["rules"][number]) => turnJudgeCountText(row.turnJudge);
 
 export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
   const { turns } = report;
   const lines = [
     `Owner rules on ${report.day} (UTC), read at ${report.readAt}: ${turns.judged} turns judged, ${turns.unchecked} unchecked, ${turns.unjudged} unjudged, ${turns.pending} pending.`,
   ];
-  if (report.rules.some((row) => row.turnJudge.violated > 0))
+  if (
+    report.rules.some((row) => row.turnJudge.violated > 0) ||
+    report.instructions?.agents.some((agent) => agent.brokenTurns > 0)
+  )
     lines.push(OWNER_RULE_JUDGMENT_ERROR_TEXT);
   for (const row of report.rules) {
     lines.push(
@@ -316,6 +318,7 @@ export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
   lines.push(...actionCheckLines(report.actionChecks));
   lines.push(...judgmentCostLines(report.judgmentCost));
   lines.push(...ruleDeliveryLines(report.ruleDeliveries));
+  lines.push(...agentInstructionLines(report.instructions));
   lines.push(...ruleSendBackLines(report.sendBacks));
   return `${lines.join("\n")}\n`;
 }

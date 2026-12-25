@@ -9,7 +9,14 @@ import { FileSystemCas } from "@lervo/cas";
 import { SQLiteEventStore } from "@lervo/event-store-sqlite";
 import { applyInitPlan, createInitPlan, loadProjectManifest } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
-import { sha256, type KnowledgeItemKind } from "@lervo/repository-knowledge";
+import {
+  createDocumentMoveLineage,
+  sha256,
+  shardedKnowledgeArtifactPath,
+  stableId,
+  type KnowledgeItemKind,
+} from "@lervo/repository-knowledge";
+import { stringify } from "yaml";
 
 import type { KnowledgeStoreMigrationContext } from "../src/knowledge-store-migration-context.js";
 import { readKnowledgeStore, writeKnowledge } from "../src/knowledge-store.js";
@@ -161,6 +168,61 @@ export async function fixture(projectId = "prj_store_migration"): Promise<Fixtur
       now: () => new Date("2026-12-01T00:00:00.000Z"),
     },
   };
+}
+
+/** A normalization record as Lervo writes it. */
+export function normalizationRecord(sourcePath = "docs/guide.md"): { path: string; text: string } {
+  const ids = {
+    candidateId: stableId("knorm", { sourcePath }),
+    operationId: stableId("kdocop", { sourcePath }),
+  };
+  const recordId = stableId("knormdoc", ids);
+  const contentHash = sha256(new TextEncoder().encode(sourcePath));
+  return {
+    path: shardedKnowledgeArtifactPath(
+      ".lervo/knowledge/document-normalizations",
+      recordId,
+      "yaml",
+    ),
+    text: stringify(
+      {
+        schemaVersion: 2,
+        recordId,
+        ...ids,
+        sourcePath,
+        sourceContentHash: contentHash,
+        outputLanguage: "en",
+        formatVersion: "lervo.document.v1",
+        profile: "reference",
+        compiler: { provider: "background" },
+        sourceUnitVersionIds: ["unit_1"],
+        resourceBindings: [],
+        byteOwnership: { owner: "reviewer", rewritePolicy: "reviewed_exact" },
+        outputs: [{ path: sourcePath, contentHash, byteCount: 1 }],
+      },
+      { sortMapEntries: true },
+    ),
+  };
+}
+
+/** A record of one document move as Lervo writes it. */
+export function lineageRecord(
+  { storage }: Pick<Fixture, "storage">,
+  fromPath: string,
+  toPath: string,
+): { path: string; text: string } {
+  const { projectId } = storage.manifest;
+  const { file, content } = createDocumentMoveLineage({
+    projectId,
+    operationId: stableId("kdocop", { fromPath, toPath }),
+    fromPath,
+    toPath,
+    identityPath: fromPath,
+    sourceId: stableId("src", { projectId, path: fromPath }),
+    sourceContentHash: sha256(new TextEncoder().encode(fromPath)),
+    sourceUnitIds: ["unit_1"],
+  });
+  return { path: file, text: content };
 }
 
 export function remoteFile(remote: string, revision: string, path: string): string | null {

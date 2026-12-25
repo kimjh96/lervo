@@ -1,19 +1,14 @@
 // The roles a project can hire, with the names the ADE and conversations show.
-import {
-  effectiveAgentInstructions,
-  readAgentDefaults,
-  rolePersona,
-  type EffectiveAgentInstruction,
-  type WorkforceAgent,
-} from "@lervo/agent-workforce";
-import { listRoleTemplates, readRoleRegistry } from "@lervo/roles";
+import { readRoleRegistry } from "./repository.js";
+import { listRoleTemplates } from "./role-templates.js";
 
 /**
  * The project's roles with their names and one-line descriptions, and a map from role ID to name.
  * A template role, such as the product owner, can be hired before the project has it: hiring
  * writes it (Lervo ADE projects, "The product-owner role template"). A role whose file does not
  * resolve is not offered and names no agent; its agents show `role_unresolved` with the role's own
- * failure (ADR-0848), and the rest of the team and its roles still list.
+ * failure (ADR-0848), and the rest of the team and its roles still list. `failures` holds why each
+ * such role did not resolve, so a caller can tell it from a role the project does not have.
  */
 export async function roleCatalog(root: string) {
   const registry = await readRoleRegistry(root);
@@ -30,20 +25,9 @@ export async function roleCatalog(root: string) {
       !roles.some((role) => role.roleId === template.roleId)
     )
       roles.push({ ...template, source: "repository" });
-  return { roles, names: new Map(roles.map((role) => [role.roleId, role.name])) };
-}
-
-/**
- * The defaults an agent follows until the owner gives their own (pli_052e709f): its role's persona
- * and the repository's default instructions, for the kinds the owner gave none of.
- */
-export async function agentRoleDefaults(
-  root: string,
-  agent: Pick<WorkforceAgent, "roleId" | "instructions">,
-): Promise<EffectiveAgentInstruction[]> {
-  const { roles } = await roleCatalog(root).catch(() => ({ roles: [] }));
-  return effectiveAgentInstructions(agent.instructions, [
-    ...(await readAgentDefaults(root)),
-    ...rolePersona(roles.find((role) => role.roleId === agent.roleId) ?? {}),
-  ]).filter((item) => item.byDefault);
+  return {
+    roles,
+    names: new Map(roles.map((role) => [role.roleId, role.name])),
+    failures: registry.failures,
+  };
 }

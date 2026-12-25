@@ -16,7 +16,6 @@ import {
   replyTaken,
   type SentReply,
 } from "../model/reply-sending";
-import { useRoomStore } from "../model/room-store";
 import type { ConversationSource } from "../model/source";
 import { StandInConversation } from "../model/stand-in-conversation";
 import { startNotices } from "./StartNotice";
@@ -26,6 +25,7 @@ import { useLeadActivity } from "./lead-activity";
 import { BackedWorkProvider } from "./mention-judgment";
 import { useQueuedSince } from "./queued-since";
 import { useRoom } from "./room";
+import { useMemberRows } from "./window-rows";
 
 /** The longest a sent reply's line waits for the turn's status before it lets the reply go. */
 const SENT_WAIT_MS = 5_000;
@@ -195,14 +195,14 @@ function useHeldReply(source: ConversationSource, working: boolean) {
   // lets go once one of them works, when the conversation changes, or after `SENT_WAIT_MS`
   // without a status.
   const [sent, setSent] = useState<SentReply<ConversationSource> | null>(null);
-  const lanes = useRoomStore((store) => store.members);
+  const lanes = useMemberRows();
   const statuses = useWorkspaceStore((store) => store.statuses);
   const taken =
     sent !== null &&
     replyTaken(
       sent,
       working,
-      Object.values(lanes),
+      lanes,
       (sessionId) => visibleStatus(statuses[sessionId]) === "working",
     );
   if (sent !== null && (taken || sent.source !== source)) setSent(null);

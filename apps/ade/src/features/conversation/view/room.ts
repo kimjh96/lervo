@@ -9,8 +9,8 @@ import { mentionablesOf } from "../model/mentionables";
 import { RoomMembers } from "../model/room-members";
 import { roomPause } from "../model/room-pause";
 import { routeTurn } from "../model/room-routing";
-import { useRoomStore } from "../model/room-store";
 import { useConversationStore } from "../model/store";
+import { useMemberRows } from "./window-rows";
 
 /**
  * A conversation's room: it follows each joined agent's session, refreshes the list when an agent
@@ -32,7 +32,7 @@ export function useRoom(input: {
     store.workspaces.find((candidate) => candidate.workspaceId === workspaceId),
   );
   const leadAgentId = workspace?.agentId ?? null;
-  const lanes = useRoomStore((store) => store.members);
+  const lanes = useMemberRows();
   const agents = useAgentStore((store) => store.agents);
 
   const participants = workspace?.participants;
@@ -70,10 +70,7 @@ export function useRoom(input: {
   // "Bounds").
   const leadItems = useConversationStore((store) => store.window.items);
   const pause = useMemo(
-    () =>
-      coreRooms
-        ? roomPause([leadItems, ...Object.values(lanes).map((lane) => lane.window.items)])
-        : null,
+    () => (coreRooms ? roomPause([leadItems, ...lanes.map((lane) => lane.window.items)]) : null),
     [coreRooms, leadItems, lanes],
   );
 

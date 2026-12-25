@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MemberLanes } from "../src/features/conversation/model/member-lanes";
 import { useRoomStore } from "../src/features/conversation/model/room-store";
-import { applyAppended } from "../src/features/conversation/model/window";
+import { applyAppended, settled } from "../src/features/conversation/model/window";
 
 const SESSIONS = ["ses_arin", "ses_bora", "ses_cole"];
 
@@ -38,7 +38,7 @@ function say(lanes: MemberLanes, sessionId: string, text: string): void {
 function shown(): Record<string, string | undefined> {
   return Object.fromEntries(
     Object.values(useRoomStore.getState().members).map((lane) => {
-      const item = lane.window.items[0];
+      const item = settled(lane.window).items[0];
       return [lane.sessionId, item?.kind === "agent_message" ? item.text : undefined];
     }),
   );

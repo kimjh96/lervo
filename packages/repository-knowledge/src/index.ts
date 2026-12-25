@@ -401,6 +401,7 @@ export {
   type OwnerRuleJudgmentErrorSample,
 } from "./owner-rule-turn-judgment-error.js";
 export * from "./turn-promise-requirement.js";
+export * from "./agent-instruction-subject.js";
 export * from "./knowledge-rule-scope-derivation.js";
 export * from "./knowledge-rule-scope-lifecycle.js";
 export {
@@ -414,6 +415,7 @@ export * from "./knowledge-use-measurement.js";
 export * from "./knowledge-store-ledger.js";
 export * from "./knowledge-store-fold.js";
 export * from "./knowledge-store-write.js";
+export * from "./knowledge-record-authorship.js";
 export * from "./knowledge-store-migration-inventory.js";
 export * from "./knowledge-store-migration-plan.js";
 export * from "./knowledge-store-migration-verification.js";

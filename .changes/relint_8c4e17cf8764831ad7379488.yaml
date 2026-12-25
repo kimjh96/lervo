@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8c4e17cf8764831ad7379488"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Background knowledge maintenance now finishes in a repository whose first layout plan changes more than 128 files, instead of stopping at every cycle."

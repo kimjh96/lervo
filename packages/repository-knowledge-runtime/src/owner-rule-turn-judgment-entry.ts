@@ -32,7 +32,9 @@ export type TurnJudgmentStatus = "pending" | "judged" | "unchecked" | "unjudged"
  * `work_unreadable`: what the judgment reads could not be read; the last is the agent's open work
  * records, which a promise in its last message is judged against (ADR-0747).
  * `transcript_read_failed`: the transcript is there and reading it failed in a way that can pass,
- * such as a denied permission or no free descriptor (ADR-0852).
+ * such as a denied permission or no free descriptor (ADR-0852). `agent_unreadable`: the launch
+ * records could not say which agent the session runs, so whose instructions it was given is not
+ * known (ADR-0852, section 3).
  */
 export type TurnJudgmentUncheckedReason =
   | "budget"
@@ -45,7 +47,8 @@ export type TurnJudgmentUncheckedReason =
   | "transcript_unreadable"
   | "transcript_read_failed"
   | "rules_unreadable"
-  | "work_unreadable";
+  | "work_unreadable"
+  | "agent_unreadable";
 
 export interface TurnJudgmentViolation {
   ruleId: string;
