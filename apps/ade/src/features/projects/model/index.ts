@@ -23,5 +23,4 @@ export {
 export { watchCurrentProject } from "./current";
 export { currentProject, managesProjects, projectName } from "./decisions";
 export { useAddDependencies, useCurrentProject, useMarkThumbnail } from "./hooks";
-export { type ProjectSource, projectSourceOf } from "./sources";
 export { useProjectStore } from "./store";
