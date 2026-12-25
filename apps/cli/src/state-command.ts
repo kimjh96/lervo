@@ -14,6 +14,8 @@ import {
 import { openProjectStorage } from "@lervo/project-storage";
 import {
   assertNoKnowledgeMaterializationTransaction,
+  cutOffUndoSavesText,
+  listCutOffUndoSaves,
   recordRevertedRepositoryLayoutMoves,
 } from "@lervo/repository-knowledge";
 import { repositoryReleaseCommand } from "@lervo/repository-registry";
@@ -22,6 +24,7 @@ import { visitEventSnapshot } from "@lervo/storage-contract";
 import { holdEffect } from "./held-effect-debt.js";
 import { effectBackupUndoCommand, restoreEffectBackup, takeEffectBackup } from "./effect-backup.js";
 import { noticeEffect } from "./effect-notice.js";
+import { assertHoldsNoSave, withCutOffUndoSaves } from "./held-saves.js";
 import { foregroundKnowledgeMaterializationSettlement } from "./knowledge-materialization-wait.js";
 import { hasRemovedOption, REMOVED_APPLY_APPROVAL } from "./removed-approval-options.js";
 import { inspectStateRetentionEvidence } from "./state-retention-evidence.js";
@@ -214,7 +217,8 @@ async function runPrune(input: {
 /**
  * `lervo state restore <backup-id>` (ADR-0561): puts the backed-up paths back, then keeps what the
  * owner undid from being done again. A restored layout move stays in place while the document's
- * bytes stay; a restored provider hook merge waits until `lervo repository release`.
+ * bytes stay; a restored provider hook merge waits until `lervo repository release`. A save that a
+ * cut-off undo still holds is named whether the restore succeeds or refuses, and stays where it is.
  */
 async function runRestore(
   repositoryRoot: string,
@@ -222,7 +226,11 @@ async function runRestore(
   json: boolean | undefined,
   io: CliIo,
 ): Promise<number> {
-  const restored = await restoreEffectBackup({ repositoryRoot, backupId });
+  const restored = await restoreEffectBackup({ repositoryRoot, backupId }).catch(
+    async (error: unknown) => {
+      throw await withCutOffUndoSaves(repositoryRoot, error);
+    },
+  );
   if (restored.layoutMoves.length > 0)
     await recordRevertedRepositoryLayoutMoves({
       repositoryRoot,
@@ -237,10 +245,11 @@ async function runRestore(
       subject: restored.backupId,
       reasonCode: "owner_restored",
     });
+  const heldSaves = await listCutOffUndoSaves(repositoryRoot);
   io.stdout(
     json
-      ? `${JSON.stringify({ schemaVersion: 1, operation: "effect_backup_restored", ...restored, ownerHold }, null, 2)}\n`
-      : `Restored backup ${restored.backupId} (${restored.effect}): ${restored.restoredPaths} path(s).${ownerHold ? ` Lervo does not merge the provider hooks again until ${repositoryReleaseCommand(repositoryRoot)}.` : ""}\n`,
+      ? `${JSON.stringify({ schemaVersion: 1, operation: "effect_backup_restored", ...restored, ownerHold, heldSaves }, null, 2)}\n`
+      : `Restored backup ${restored.backupId} (${restored.effect}): ${restored.restoredPaths} path(s).${ownerHold ? ` Lervo does not merge the provider hooks again until ${repositoryReleaseCommand(repositoryRoot)}.` : ""}${cutOffUndoSavesText(heldSaves)}\n`,
   );
   return 0;
 }
@@ -345,13 +354,15 @@ export async function runStateCommand(
     }
     // ADR-0561: reset moves the derived state into one backup instead of deleting it, so
     // `lervo state restore` undoes it until the next reset replaces that backup.
+    const state = resolveProjectPaths(current.repositoryRoot).state;
+    await assertHoldsNoSave(current.repositoryRoot, state);
     const backup =
       current.status === "ready"
         ? await takeEffectBackup({
             repositoryRoot: current.repositoryRoot,
             effect: "state_reset",
             reason: `Reset ${current.fileCount} derived-state files (plan ${current.planId}).`,
-            movedDirectories: [resolveProjectPaths(current.repositoryRoot).state],
+            movedDirectories: [state],
           })
         : null;
     const receipt = {

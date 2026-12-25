@@ -107,11 +107,14 @@ export { brokenRewrites } from "./document-size-split-link-check.js";
 export * from "./document-size-split-links.js";
 export * from "./durable-apply.js";
 export {
+  cutOffUndoSavesText,
   linkIdentity,
+  listCutOffUndoSaves,
   newerSavesSentence,
   readPathContent,
   undoPlannedWrites,
   withNewerSaves,
+  type CutOffUndoSave,
   type PathContent,
   type PlannedWrites,
 } from "./planned-write-undo.js";

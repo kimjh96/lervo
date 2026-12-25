@@ -3,13 +3,16 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   readlink,
   rm,
   symlink,
   writeFile,
 } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
+
+import { syncDirectory } from "@lervo/filesystem-durability";
 
 import { moveAside, placeIfFree } from "./file-placement.js";
 import { sha256 } from "./integrity.js";
@@ -17,6 +20,10 @@ import { keepSave } from "./kept-saves.js";
 import { pruneEmptyParents } from "./safe-parent-directories.js";
 
 const SCRATCH_PARENT = ".lervo/state/knowledge";
+const SCRATCH_PREFIX = "undo-";
+/** Says which path each file an undo took out belongs to, and what the effect had written there. */
+const RECORD_NAME = ".lervo-undo.json";
+const TAKEN_OUT = /^written-(\d+)$/u;
 
 /**
  * What an effect leaves at each path it changes: the identity of the content (`sha256:` of a
@@ -79,6 +86,7 @@ async function undoWrite(
   const copy = resolve(scratch, `before-${index}`);
   if (before !== null) await placeCopy(before, copy);
   if (now !== null) {
+    // The name `TAKEN_OUT` reads.
     const aside = resolve(scratch, `written-${index}`);
     // A save that arrived between the look and the move goes back.
     if ((await moveAside(target, aside)) && identity(await readPathContent(aside)) !== written) {
@@ -87,6 +95,17 @@ async function undoWrite(
     }
   }
   return before === null || placeIfFree(copy, target);
+}
+
+/** Written before the first move, so a file that was taken out always has its path on record. */
+async function writeUndoRecord(scratch: string, files: readonly PlannedWriteUndo[]): Promise<void> {
+  const writes = files.map(({ path, written }) => ({ path, written }));
+  await writeFile(
+    resolve(scratch, RECORD_NAME),
+    `${JSON.stringify({ schemaVersion: 1, writes })}\n`,
+    { flag: "wx", mode: 0o600, flush: true },
+  );
+  await syncDirectory(scratch);
 }
 
 /**
@@ -100,7 +119,8 @@ export async function undoPlannedWrites(
 ): Promise<string[]> {
   const parent = resolve(repositoryRoot, SCRATCH_PARENT);
   await mkdir(parent, { recursive: true });
-  const scratch = await mkdtemp(resolve(parent, "undo-"));
+  const scratch = await mkdtemp(resolve(parent, SCRATCH_PREFIX));
+  await writeUndoRecord(scratch, files);
   const newer: string[] = [];
   for (const [index, file] of files.entries())
     if (!(await undoWrite(repositoryRoot, scratch, index, file))) newer.push(file.path);
@@ -108,6 +128,79 @@ export async function undoPlannedWrites(
   await rm(scratch, { recursive: true, force: true });
   await pruneEmptyParents(repositoryRoot, dirname(scratch));
   return newer;
+}
+
+/** A person's save that an undo had taken out of its place when it was cut off. */
+export interface CutOffUndoSave {
+  /** The file it was saved to, relative to the repository root, or null when no record says it. */
+  path: string | null;
+  /** Where it is now, relative to the repository root. */
+  heldAt: string;
+}
+
+/** What each taken-out file was, or null when the record cannot be read, whatever the reason. */
+async function readUndoRecord(
+  scratch: string,
+): Promise<{ path: string; written: string | null }[] | null> {
+  const text = await readFile(resolve(scratch, RECORD_NAME), "utf8").catch(() => null);
+  if (text === null) return null;
+  try {
+    const record = JSON.parse(text) as { schemaVersion?: unknown; writes?: unknown } | null;
+    if (record?.schemaVersion !== 1 || !Array.isArray(record.writes)) return null;
+    const writes = record.writes as ({ path?: unknown; written?: unknown } | null)[];
+    const readable = writes.every(
+      (write) =>
+        typeof write?.path === "string" &&
+        (write.written === null || typeof write.written === "string"),
+    );
+    return readable ? (writes as { path: string; written: string | null }[]) : null;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
+/**
+ * The saves that cut-off undos still hold. A taken-out file is one when it is not what the effect
+ * wrote and its place does not hold the same content. Without a readable record every taken-out
+ * file counts: naming a file that is no save is better than hiding a save. It changes nothing.
+ */
+export async function listCutOffUndoSaves(repositoryRoot: string): Promise<CutOffUndoSave[]> {
+  const parent = resolve(repositoryRoot, SCRATCH_PARENT);
+  const names = await readdir(parent).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const saves: CutOffUndoSave[] = [];
+  for (const name of names.filter((item) => item.startsWith(SCRATCH_PREFIX)).sort()) {
+    const scratch = resolve(parent, name);
+    const record = await readUndoRecord(scratch);
+    for (const file of (await readdir(scratch)).sort()) {
+      const index = TAKEN_OUT.exec(file)?.[1];
+      if (index === undefined) continue;
+      const held = resolve(scratch, file);
+      const planned = record?.[Number(index)];
+      if (planned !== undefined) {
+        const content = identity(await readPathContent(held));
+        if (content === null || content === planned.written) continue;
+        const inPlace = await readPathContent(resolve(repositoryRoot, planned.path));
+        if (content === identity(inPlace)) continue;
+      }
+      saves.push({ path: planned?.path ?? null, heldAt: relative(repositoryRoot, held) });
+    }
+  }
+  return saves;
+}
+
+/** One sentence per save that a cut-off undo holds, or nothing when there are none. */
+export function cutOffUndoSavesText(saves: readonly CutOffUndoSave[]): string {
+  return saves
+    .map(({ path, heldAt }) =>
+      path === null
+        ? ` ${heldAt} may be a save made while Lervo was writing; Lervo could not read which file it belongs to.`
+        : ` A save of ${path} made while Lervo was writing is at ${heldAt}. Take what you need from it, then delete it.`,
+    )
+    .join("");
 }
 
 /** One sentence for the paths `undoPlannedWrites` left alone, or nothing when there are none. */
