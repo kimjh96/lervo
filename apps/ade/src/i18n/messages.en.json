@@ -1635,6 +1635,14 @@
     "defaultMessage": "Updated the workstream",
     "description": "What Lervo did when the agent ran `lervo workstream update`, as a quiet line in the conversation."
   },
+  "notice.command_outgrew_memory": {
+    "defaultMessage": "Lervo ended a command that took too much memory ({code}). {program} and what it started held {held} GB, and one command may take {limit} GB on this computer. Lervo stopped nothing else.",
+    "description": "A Lervo notice beside a command's failed line: the command took more than half of the computer's memory, so Lervo ended it and everything it had started. {program} is the file name of its largest program, such as python3; {held} and {limit} are sizes with one decimal; {code} is the fixed code."
+  },
+  "notice.command_outgrew_memory.left": {
+    "defaultMessage": "Lervo ended a command that took too much memory, but some of it may still run ({code}). {program} and what it started held {held} GB, and one command may take {limit} GB on this computer. If the computer stays slow, quit {program} in Activity Monitor.",
+    "description": "The same as notice.command_outgrew_memory, when some of the command's programs were still there after Lervo killed them. Activity Monitor is the macOS app of that name."
+  },
   "notice.conversation_item_invalid": {
     "defaultMessage": "A message from the agent could not be shown.",
     "description": "The adapter produced an item outside the protocol's limits."
