@@ -502,6 +502,11 @@ export {
 } from "./instruction-capture-rule-check.js";
 export { keepRestatedOwnerWords, restatedOwnerWords } from "./instruction-capture-rule-restated.js";
 export {
+  settleSameWordsRule,
+  type PlannedInstruction,
+  type SameWordsSettlement,
+} from "./instruction-capture-same-words.js";
+export {
   citingRuleSources,
   forgetRuleSource,
   LATER_WORDS_CONFLICT,

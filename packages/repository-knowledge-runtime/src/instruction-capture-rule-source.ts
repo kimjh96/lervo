@@ -4,7 +4,7 @@
 import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "@lervo/repository-knowledge";
+import { generatedRulePath } from "@lervo/repository-knowledge";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import {
@@ -25,6 +25,7 @@ import {
   type CorrectedRuleSourceRecord,
   type RuleSource,
   type RuleSourceCitedSection,
+  type RuleSourceMessage,
   type RuleSourceRecord,
 } from "./instruction-capture-rule-source-record.js";
 
@@ -43,6 +44,7 @@ const RULE_SOURCE_ROOT = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources`;
 // One lock for every source: a writer holds it only to read one small file and write it back.
 const RULE_SOURCE_LOCK_PATH = `${INSTRUCTION_CAPTURE_ROOT}/rule-sources.lock`;
 const RULE_ID = /^rule_[a-f0-9]{24}$/u;
+const RULE_SOURCE_FILE = /^(rule_[a-f0-9]{24})\.json$/u;
 /** The check's reason when a rule contradicts one the owner stated after its words. */
 export const LATER_WORDS_CONFLICT = "later_owner_words_conflict";
 
@@ -158,8 +160,8 @@ export async function writeRuleSourceCitations(
   });
 }
 
-/** ADR-0809: every rule this Mac keeps a source for that cites a canonical document section. */
-export async function citingRuleSources(root: string): Promise<RuleSource[]> {
+/** The rules this Mac keeps a source for, by ID in a stable order. */
+async function sourcedRuleIds(root: string): Promise<string[]> {
   let names: string[];
   try {
     names = await readdir(resolve(root, RULE_SOURCE_ROOT));
@@ -167,14 +169,44 @@ export async function citingRuleSources(root: string): Promise<RuleSource[]> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
+  return names.sort().flatMap((name) => RULE_SOURCE_FILE.exec(name)?.[1] ?? []);
+}
+
+async function ruleSourcesWhere(
+  root: string,
+  matches: (source: RuleSource) => boolean,
+): Promise<RuleSource[]> {
   const sources: RuleSource[] = [];
-  for (const name of names.sort()) {
-    const ruleId = /^(rule_[a-f0-9]{24})\.json$/u.exec(name)?.[1];
-    if (ruleId === undefined) continue;
+  for (const ruleId of await sourcedRuleIds(root)) {
     const source = await readRuleSource(root, ruleId);
-    if (source !== null && (source.citedSections?.length ?? 0) > 0) sources.push(source);
+    if (source !== null && matches(source)) sources.push(source);
   }
   return sources;
+}
+
+/** ADR-0809: every rule this Mac keeps a source for that cites a canonical document section. */
+export function citingRuleSources(root: string): Promise<RuleSource[]> {
+  return ruleSourcesWhere(root, ({ citedSections }) => (citedSections?.length ?? 0) > 0);
+}
+
+/**
+ * Whether two records name one message of the owner's. The app numbers its messages; a message with
+ * no number is the same only when it came the same way at the same known time.
+ */
+function sameMessage(left: RuleSourceMessage, right: RuleSourceMessage): boolean {
+  return left.messageId !== null || right.messageId !== null
+    ? left.messageId === right.messageId
+    : left.via === right.via && left.saidAt !== null && left.saidAt === right.saidAt;
+}
+
+/** ADR-0975: every rule this Mac keeps a source for that came from one of these messages. */
+export function ruleSourcesFrom(
+  root: string,
+  messages: readonly RuleSourceMessage[],
+): Promise<RuleSource[]> {
+  return ruleSourcesWhere(root, (source) =>
+    source.messages.some((kept) => messages.some((message) => sameMessage(kept, message))),
+  );
 }
 
 /** What this Mac keeps of who said a rule; null when it keeps nothing. */
@@ -220,14 +252,6 @@ export async function rulesSaidLater(
  * older words must not contradict them. Only rules with a source on this Mac can be compared.
  */
 export async function rulePathsSaidAfter(root: string, saidAt: string | null): Promise<string[]> {
-  let names: string[];
-  try {
-    names = await readdir(resolve(root, RULE_SOURCE_ROOT));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
-    throw error;
-  }
-  const ruleIds = names.flatMap((name) => /^(rule_[a-f0-9]{24})\.json$/u.exec(name)?.[1] ?? []);
-  const later = await rulesSaidLater(root, ruleIds, saidAt);
-  return later.map((ruleId) => `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/${ruleId}.md`);
+  const later = await rulesSaidLater(root, await sourcedRuleIds(root), saidAt);
+  return later.map(generatedRulePath);
 }

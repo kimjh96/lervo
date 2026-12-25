@@ -37,6 +37,7 @@ import {
   currentCaptureBudget,
   isCoveredRuleUnknown,
   MAXIMUM_ASSESSMENTS_PER_CYCLE,
+  type InstructionCaptureState,
 } from "./instruction-capture-state.js";
 import { markRestatementHeld, restatementHoldReason } from "./instruction-capture-restatement.js";
 import { readCycleState, writeCycleState } from "./instruction-capture-state-edits.js";
@@ -158,6 +159,30 @@ function ruleCaptureTokens(
 function countAssessment(budget: { assessmentsThisHour: number; assessmentsToday: number }): void {
   budget.assessmentsThisHour += 1;
   budget.assessmentsToday += 1;
+}
+
+type SettledOutcome = Exclude<
+  Awaited<ReturnType<typeof settleInstructionCapture>>,
+  { deferred: string }
+>;
+
+/** A turn whose rule another one from the same words states is covered by it (ADR-0975). */
+function outcomeName(outcome: SettledOutcome): string {
+  return typeof outcome === "object" ? "covered" : outcome;
+}
+
+/** What the state keeps of one settled turn, or of one whose attempts are spent. */
+function assessedEntry(
+  captureId: string,
+  outcome: SettledOutcome | null,
+  now: Date,
+): InstructionCaptureState["assessed"][number] {
+  return {
+    captureId,
+    at: now.toISOString(),
+    ...(isCoveredRuleUnknown(outcome) ? { coveredUnknown: outcome } : {}),
+    ...(typeof outcome === "object" && outcome !== null ? { statedBy: outcome.statedBy } : {}),
+  };
 }
 
 /** Counts one settled turn by its outcome. */
@@ -318,7 +343,7 @@ export async function runInstructionCaptureCycle(
         now,
       });
     }
-    if (typeof outcome === "object" && outcome !== null) {
+    if (typeof outcome === "object" && outcome !== null && "deferred" in outcome) {
       // The cross-check could not run now; the turn stays queued for a later cycle with its
       // assessment kept, so that cycle spends its call on the cross-check (ADR-0755).
       if (call.status === "assessed" && !turn.kept)
@@ -337,13 +362,10 @@ export async function runInstructionCaptureCycle(
       // A retained owner rule is never dropped; it waits for its backoff instead.
       if (next.retained === true || next.attempts < MAXIMUM_ATTEMPTS) continue;
       counts.failedCount += 1;
-    } else countSettled(counts, outcome);
-    state.assessed.push({
-      captureId: capture.captureId,
-      at: now.toISOString(),
-      ...(isCoveredRuleUnknown(outcome) ? { coveredUnknown: outcome } : {}),
-    });
-    await removeSettledCapture(root, capture, outcome, now);
+    } else countSettled(counts, outcomeName(outcome));
+    state.assessed.push(assessedEntry(capture.captureId, outcome, now));
+    const settled = outcome === null ? null : outcomeName(outcome);
+    await removeSettledCapture(root, capture, settled, now);
   }
   // A deferral only delays the turn it stopped at and those after it, as a budget does; it never
   // lets them expire unassessed (Bora's note on #1052).

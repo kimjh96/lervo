@@ -21,14 +21,11 @@ import {
   rulesSaidLater,
 } from "./instruction-capture-rule-source.js";
 import { keepRuleStatedAgain, settleCoveredRule } from "./instruction-capture-covered-rule.js";
-import { checkCapturedHeldReplacements } from "./instruction-capture-held-check.js";
+import { storeAgreedInstruction } from "./instruction-capture-agreed-rule.js";
 import { ruleSourceCheck } from "./instruction-capture-rule-check.js";
 import { turnsSaidSince } from "./instruction-capture-rule-restated.js";
 import { sourceTurns } from "./instruction-capture-source-turns.js";
-import {
-  recordConversationCandidate,
-  storeCheckedInstruction,
-} from "./instruction-capture-stored-candidate.js";
+import { recordConversationCandidate } from "./instruction-capture-stored-candidate.js";
 import {
   recordInstructionCaptureDisagreement,
   type QueuedInstructionCapture,
@@ -72,6 +69,8 @@ type CaptureOutcome =
   | "later_words"
   /** ADR-0809: a restatement or a cited rule that settled without being stored, and why. */
   | RestatementHoldReason
+  /** ADR-0975: covered by this rule, already stored from the same words. */
+  | { statedBy: string }
   | { deferred: string };
 
 function held(input: {
@@ -224,21 +223,10 @@ async function materializeInstruction(input: {
     const rule = { ruleId: current, statement: statement ?? "", exceptions };
     return keepRuleStatedAgain(root, { ...rule, turns, check: agreed, now: input.now });
   }
-  // ADR-0782: one rule the statement reverses or repeats is superseded in its own version.
-  const checked = await checkCapturedHeldReplacements({
-    context: input.context,
-    captureId: capture.captureId,
-    plan,
-    readRule: store?.readRule ?? null,
-    sourceRevision: catalog.sourceSnapshotId,
-  });
-  if (checked?.status === "deferred") return { deferred: checked.reason };
-  if (checked !== null) input.state.budget.tokensToday += checked.tokens;
-  return storeCheckedInstruction({
+  return storeAgreedInstruction({
     ...input,
     plan,
     instruction,
-    checked,
     check: ruleSourceCheck("registered", agreed, input.now),
     turns,
     sections,

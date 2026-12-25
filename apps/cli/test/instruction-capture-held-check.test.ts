@@ -52,6 +52,13 @@ const oldPath = `docs/instructions/generated/${oldRuleId}.md`;
 const oldRule = `---\nlervo:\n  durableInstruction:\n    schemaVersion: 1\n    ruleId: ${oldRuleId}\n---\n\n# Restrict work to one host\n\nRun Lervo on the Mac only.\n`;
 const ownerTurn = "From now on resolve Mac and WSL conflicts without restricting work to one host.";
 const AGAIN = "Once more: Lervo stays on the Mac.";
+const messageOf = (turn: string) => `msg_${digest(turn).slice(7, 31)}`;
+/** A rule another writer stored from `ownerTurn` in its own words. */
+const statedRuleId = `rule_${"b".repeat(24)}`;
+const statedRule = oldRule
+  .replaceAll(oldRuleId, statedRuleId)
+  .replace("Restrict work to one host", "Both hosts count")
+  .replace("Run Lervo on the Mac only.", "Settle Mac and WSL conflicts and keep both hosts.");
 const statement = "Resolve Mac and WSL conflicts without restricting work to one host.";
 
 const fixtures: Array<{ storage: { close(): Promise<void> }; directory: string }> = [];
@@ -131,9 +138,10 @@ function planned(durableInstruction: Record<string, unknown>, coveredBy: string 
   };
 }
 
-/** A capture fixture whose store holds `oldRule`, as a migrated checkout's does. */
+/** A capture fixture whose store holds `oldRule` and `more`, as a migrated checkout's does. */
 async function storeCaptureFixture(
   answers: Record<string, unknown> = { [digest(ownerTurn)]: planned({}) },
+  more: Record<string, string> = {},
 ) {
   const base = await checkoutFixture(true, false, false, 0, 4);
   fixtures.push(base);
@@ -145,16 +153,23 @@ async function storeCaptureFixture(
   await activateStoreWriter(base.root);
   const store = await openKnowledgeStoreStorage(base.root);
   try {
-    const bytes = new TextEncoder().encode(oldRule);
+    const rules = Object.entries({ [oldRuleId]: oldRule, ...more }).map(([itemId, text]) => {
+      const bytes = new TextEncoder().encode(text);
+      return { itemId, bytes, contentHash: sha256(bytes) };
+    });
     await writeKnowledge(store, {
       request: {
         requestId: `kwr_${"1".repeat(24)}`,
         origin: "owner",
         baseVersion: 0,
         afterRequestIds: [],
-        changes: [{ itemId: oldRuleId, kind: "owner_rule", contentHash: sha256(bytes) }],
+        changes: rules.map(({ itemId, contentHash }) => ({
+          itemId,
+          kind: "owner_rule" as const,
+          contentHash,
+        })),
       },
-      contents: new Map([[sha256(bytes), bytes]]),
+      contents: new Map(rules.map(({ contentHash, bytes }) => [contentHash, bytes])),
       writer: "local",
     });
     store.events.append({
@@ -172,7 +187,7 @@ async function storeCaptureFixture(
         repositoryId: store.manifest.projectId,
         planId: `kmp_${"2".repeat(24)}`,
         phase: "applied",
-        itemCount: 1,
+        itemCount: rules.length,
         planDigest: sha256("plan"),
         storeVersion: 1,
         occurredAt: "2026-11-30T08:00:00.000Z",
@@ -185,8 +200,13 @@ async function storeCaptureFixture(
     resolve(providerDirectory, "instruction-capture-plan.json"),
     JSON.stringify(answers),
   );
+  /** Runs before each call of the cycle, as another writer can. */
+  let beforeCall = async (): Promise<void> => {};
   return {
     ...base,
+    onEachCall: (run: () => Promise<void>) => void (beforeCall = run),
+    sameWordsAnswer: (value: unknown) =>
+      writeFile(resolve(providerDirectory, "same-words-plan.json"), JSON.stringify(value)),
     conflictAnswer: (value: unknown) =>
       writeFile(resolve(providerDirectory, "rule-conflict-plan.json"), JSON.stringify(value)),
     async calls(): Promise<Array<Record<string, unknown>>> {
@@ -203,7 +223,7 @@ async function storeCaptureFixture(
         ownerTurn: said.turn,
         precedingAgentTurn: null,
         conversation: null,
-        messageId: `msg_${digest(said.turn).slice(7, 31)}`,
+        messageId: messageOf(said.turn),
         ...(said.at === undefined ? {} : { saidAt: said.at }),
         now: new Date(),
       });
@@ -213,7 +233,10 @@ async function storeCaptureFixture(
         executable,
         admissionDirectory: base.admissionDirectory,
         signal: new AbortController().signal,
-        liveWorkPending: async () => false,
+        liveWorkPending: async () => {
+          await beforeCall();
+          return false;
+        },
         now: () => new Date(),
       });
     },
@@ -343,6 +366,89 @@ describe("capture judges a rule the owner's words reverse without naming it (ADR
       deferred: "knowledge_provider_paused",
     });
     expect(await listDurableInstructionCandidates(f.root)).toEqual([]);
+  });
+});
+
+describe("a rule from the same message that states one which also ends another (ADR-0975)", () => {
+  /** The store holds the stated rule; `say` records that it came from the captured message. */
+  async function scene() {
+    const saidAt = new Date(Date.now() - 60_000);
+    const f = await storeCaptureFixture(undefined, { [statedRuleId]: statedRule });
+    await f.sameWordsAnswer({ "Keep both hosts available": { nearest: "Both hosts count" } });
+    await f.conflictAnswer({
+      schemaVersion: 1,
+      sharedScope: true,
+      relation: "repeat",
+      citations: [
+        { rule: "older", sentence: "Settle Mac and WSL conflicts and keep both hosts." },
+        { rule: "newer", sentence: statement },
+      ],
+    });
+    const say = () =>
+      recordRuleSource(f.root, {
+        ruleId: statedRuleId,
+        statement: "Settle Mac and WSL conflicts and keep both hosts.",
+        exceptions: [],
+        turns: [
+          {
+            turn: ownerTurn,
+            precedingAgentTurn: null,
+            messageId: messageOf(ownerTurn),
+            saidAt: saidAt.toISOString(),
+            via: "app",
+          },
+        ],
+        quotes: [],
+        check: agreed("registered"),
+        now: new Date(),
+      });
+    const tasks = async () =>
+      (await f.calls())
+        .map(({ task }) => task)
+        .filter((task) => task !== "instruction_capture_assessment");
+    /** The new rule ends the one that states it; the other rule it holds stays. */
+    const endsTheStatedRule = async () => {
+      const [candidate] = await listDurableInstructionCandidates(f.root);
+      expect(candidate?.checkedSupersedes).toMatchObject([
+        { ruleId: statedRuleId, reason: "merged" },
+      ]);
+      expect(candidate?.checkedKept).toMatchObject([{ ruleId: oldRuleId }]);
+    };
+    const read = () => f.capture({ turn: ownerTurn, at: saidAt });
+    return { ...f, say, read, tasks, endsTheStatedRule };
+  }
+
+  it("is judged with the rules the statement holds, and ended in its version", async () => {
+    const f = await scene();
+    await f.say();
+    expect(await f.read()).toMatchObject({ instructionCandidateCount: 1, deferred: null });
+    await f.endsTheStatedRule();
+    expect(await f.tasks()).toEqual([
+      "durable_instruction_cross_check",
+      "owner_rule_same_words_check",
+      "owner_rule_conflict_check",
+      "owner_rule_conflict_check",
+    ]);
+  });
+
+  it("is found when another writer stores it while the held rule is judged", async () => {
+    const f = await scene();
+    let stored = false;
+    // The call after the cross-check is the held rule's, so the first look already found nothing.
+    f.onEachCall(async () => {
+      if (stored || (await f.tasks().catch(() => [])).length === 0) return;
+      stored = true;
+      await f.say();
+    });
+    expect(await f.read()).toMatchObject({ instructionCandidateCount: 1, deferred: null });
+    await f.endsTheStatedRule();
+    expect(await f.tasks()).toEqual([
+      "durable_instruction_cross_check",
+      "owner_rule_conflict_check",
+      "owner_rule_same_words_check",
+      "owner_rule_conflict_check",
+      "owner_rule_conflict_check",
+    ]);
   });
 });
 

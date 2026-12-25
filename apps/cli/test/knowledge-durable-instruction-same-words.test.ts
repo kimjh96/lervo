@@ -1,0 +1,216 @@
+// ADR-0975: intake sees the rules already stored from the message it quotes, on both routes.
+import {
+  listQueuedInstructionCaptures,
+  readHeldCaptures,
+  recordOwnerTurn,
+  type KnowledgeRuleScopeAsk,
+} from "@lervo/repository-knowledge-runtime";
+import { listDurableInstructionCandidates } from "@lervo/repository-knowledge";
+import { describe, expect, it, vi } from "vitest";
+
+import { formatIntake } from "../src/knowledge-durable-instruction-command.js";
+import {
+  committedRepository,
+  correctionScene,
+  instruction,
+  intake,
+  DAY_MS,
+  LONG_AGO,
+  messageIdAt,
+  OTHER_WORDS,
+  pathOf,
+  storedRule,
+  storeRepository,
+} from "./owner-rule-correction-fixture.js";
+
+const WORDS = "Stop a screen test after one minute.";
+const YESTERDAY = new Date(Date.now() - DAY_MS);
+const FIRST = instruction("Limit screen tests", WORDS);
+const AGAIN = instruction("One minute a test", "A screen test may run for one minute.");
+const SAME_WORDS = "owner_rule_same_words_check";
+const CONFLICT = "owner_rule_conflict_check";
+
+type Request = { task?: string; storedRules?: { title: string; reference: string }[] };
+
+/** Answers each task with what the test gives; any other check of a rule is unavailable. */
+function model(answers: Record<string, (request: Request) => unknown>) {
+  const asked: string[] = [];
+  const ask: KnowledgeRuleScopeAsk = async ({ request }) => {
+    const { task = "" } = request as Request;
+    asked.push(task);
+    const answer = answers[task]?.(request as Request);
+    return answer === undefined ? { status: "failed" } : { status: "answered", value: answer };
+  };
+  return { ask, asked: (task: string) => asked.filter((name) => name === task).length };
+}
+const statedBy = (title: string) => (request: Request) => {
+  const nearest = request.storedRules!.find((rule) => rule.title === title)?.reference ?? null;
+  return { schemaVersion: 1, nearest, missing: [], alreadyStated: nearest !== null };
+};
+const agree = async () => ({ verdict: "agree" as const, reasonIds: [] });
+const again = (
+  root: string,
+  ask: KnowledgeRuleScopeAsk | undefined,
+  rule = AGAIN,
+  body: Record<string, unknown> = {},
+) => intake(root, { request: WORDS, ownerWords: [WORDS], ...body }, rule, agree, ask);
+
+describe.each([
+  ["files", committedRepository],
+  ["the knowledge store", storeRepository],
+])("intake of a rule the same message already gave, in %s (ADR-0975)", (_, repository) => {
+  correctionScene();
+
+  it("stores nothing and names the rule that states it", async () => {
+    const root = await repository();
+    const ruleId = await storedRule(root, WORDS, FIRST, YESTERDAY);
+    const { ask, asked } = model({ [SAME_WORDS]: statedBy(FIRST.title!) });
+
+    const { result, exitCode } = await again(root, ask);
+
+    expect(exitCode).toBe(0);
+    expect(result).toMatchObject({
+      status: "current",
+      ruleId,
+      targetPath: pathOf(ruleId),
+      candidate: null,
+      reasonIds: expect.arrayContaining(["already_stated_from_same_words"]),
+    });
+    expect(asked(SAME_WORDS)).toBe(1);
+    expect(await listDurableInstructionCandidates(root)).toEqual([]);
+    expect(formatIntake(result!, null)).toContain(`Stored no new rule: ${ruleId}`);
+  });
+
+  it("stores another rule of the same message", async () => {
+    const root = await repository();
+    const ruleId = await storedRule(root, WORDS, FIRST, YESTERDAY);
+    const { ask, asked } = model({ [SAME_WORDS]: statedBy("none of them") });
+
+    const { result } = await again(root, ask);
+
+    expect(result).toMatchObject({ status: "applied" });
+    expect(result!.ruleId).not.toBe(ruleId);
+    expect(asked(SAME_WORDS)).toBe(1);
+  });
+
+  it("asks nothing for a rule of another message", async () => {
+    const root = await repository();
+    await storedRule(root, OTHER_WORDS, FIRST, LONG_AGO);
+    vi.setSystemTime(YESTERDAY);
+    await recordOwnerTurn(root, {
+      turn: WORDS,
+      precedingAgentTurn: null,
+      messageId: `msg_${"2".repeat(24)}`,
+      now: YESTERDAY,
+    });
+    const { ask, asked } = model({ [SAME_WORDS]: statedBy(FIRST.title!) });
+
+    expect((await again(root, ask)).result).toMatchObject({ status: "applied" });
+    expect(asked(SAME_WORDS)).toBe(0);
+  });
+
+  it("queues the owner's words when the check cannot finish, and puts no rule in force", async () => {
+    const root = await repository();
+    await storedRule(root, WORDS, FIRST, YESTERDAY);
+
+    const { result } = await again(root, undefined);
+
+    expect(result).toMatchObject({
+      status: "queued",
+      reasonIds: expect.arrayContaining(["same_words_unchecked"]),
+    });
+    expect(await listQueuedInstructionCaptures(root)).toHaveLength(1);
+    expect(await listDurableInstructionCandidates(root)).toEqual([]);
+    expect(await readHeldCaptures(root)).toEqual([]);
+  });
+
+  it("does not compare a correction with the rule it corrects", async () => {
+    const root = await repository();
+    const corrects = await storedRule(root, WORDS, FIRST, YESTERDAY);
+    const { ask, asked } = model({ [SAME_WORDS]: statedBy(FIRST.title!) });
+
+    const { result } = await again(root, ask, AGAIN, { corrects });
+
+    expect(result).toMatchObject({ status: "applied", replacedPaths: [pathOf(corrects)] });
+    expect(asked(SAME_WORDS)).toBe(0);
+  });
+});
+
+describe("intake of a rule that also ends another one (ADR-0975)", () => {
+  correctionScene();
+
+  it("is stored, and the conflict check ends the rule from the same message that states it", async () => {
+    const root = await storeRepository();
+    const ended = await storedRule(root, OTHER_WORDS, instruction("Tests", OTHER_WORDS), LONG_AGO);
+    const ruleId = await storedRule(root, WORDS, FIRST, YESTERDAY);
+    const replacing = { ...AGAIN, operation: "replace" as const, replaces: [pathOf(ended)] };
+    const { ask, asked } = model({
+      [SAME_WORDS]: statedBy(FIRST.title!),
+      [CONFLICT]: () => ({
+        schemaVersion: 1,
+        sharedScope: false,
+        relation: "unrelated",
+        citations: [],
+      }),
+    });
+
+    const { result } = await again(root, ask, replacing);
+
+    expect(result).toMatchObject({ status: "applied" });
+    expect(result!.heldReplacementPaths.sort()).toEqual([pathOf(ended), pathOf(ruleId)].sort());
+    expect(asked(CONFLICT)).toBe(2);
+  });
+
+  it("keeps a rule whose title it repeats, which could state more", async () => {
+    const root = await storeRepository();
+    const ended = await storedRule(root, OTHER_WORDS, instruction("Tests", OTHER_WORDS), LONG_AGO);
+    const ruleId = await storedRule(root, WORDS, FIRST, YESTERDAY);
+    const { ask } = model({ [SAME_WORDS]: statedBy(FIRST.title!) });
+
+    const { result } = await again(root, ask, {
+      ...AGAIN,
+      title: FIRST.title,
+      operation: "replace",
+      replaces: [pathOf(ended)],
+    });
+
+    expect(result).toMatchObject({ status: "applied", replacedPaths: [] });
+    expect(result!.heldReplacementPaths).toEqual([pathOf(ended)]);
+    expect(result!.ruleId).not.toBe(ruleId);
+  });
+
+  it("finds a rule another writer stored while the held rule was judged", async () => {
+    const root = await storeRepository();
+    const ended = await storedRule(root, OTHER_WORDS, instruction("Tests", OTHER_WORDS), LONG_AGO);
+    await recordOwnerTurn(root, {
+      turn: WORDS,
+      precedingAgentTurn: null,
+      messageId: messageIdAt(YESTERDAY),
+      now: YESTERDAY,
+    });
+    const replacing = { ...AGAIN, operation: "replace" as const, replaces: [pathOf(ended)] };
+    const { ask: answer, asked } = model({
+      [SAME_WORDS]: statedBy(FIRST.title!),
+      [CONFLICT]: () => ({
+        schemaVersion: 1,
+        sharedScope: false,
+        relation: "unrelated",
+        citations: [],
+      }),
+    });
+    let ruleId: string | null = null;
+
+    const { result } = await again(
+      root,
+      async (call) => {
+        if ((call.request as Request).task === CONFLICT && ruleId === null)
+          ruleId = await storedRule(root, WORDS, FIRST, YESTERDAY);
+        return answer(call);
+      },
+      replacing,
+    );
+
+    expect(asked(SAME_WORDS)).toBe(1);
+    expect(result!.heldReplacementPaths).toContain(pathOf(ruleId!));
+  });
+});
