@@ -816,6 +816,7 @@ function stageRecords(f: Awaited<ReturnType<typeof fixture>>) {
           failureCode: string | null;
           nextObligationId: string | null;
           dependencyHash: string | null;
+          inputArtifactHash: string;
         },
     );
 }

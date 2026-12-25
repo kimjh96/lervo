@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-20
 Amends: [ADR-0434](../repository/canonicalization/0434-converge-background-canonicalization-normalization-and-knowledge.md) (what discovery does when the observed baseline is an open obligation's own), [ADR-0594](0594-keep-knowledge-publication-moving-and-apply-owner-rules-on-every-host.md) (a supersession or publication reset can undo an open obligation's commits)
-Amended by: [ADR-0820](../semantics/canonical-review/0820-settle-a-review-context-failure-its-cause-says-will-repeat.md) (a stage that waited for admission also carries its attempts, and the retry limit counts them), [ADR-0902](admission/0902-open-another-obligation-when-a-repository-returns-to-superseded-bytes.md) (a superseded obligation of the observed baseline gets a successor, and the cap counts across them), [ADR-0967](0967-assess-a-source-again-when-its-integrated-draft-was-undone.md) (the restart gets an input of its own, so no stored result of the undone run is reused)
+Amended by: [ADR-0820](../semantics/canonical-review/0820-settle-a-review-context-failure-its-cause-says-will-repeat.md) (a stage that waited for admission also carries its attempts, and the retry limit counts them), [ADR-0902](admission/0902-open-another-obligation-when-a-repository-returns-to-superseded-bytes.md) (a superseded obligation of the observed baseline gets a successor, and the cap counts across them), [ADR-0967](admission/0967-assess-a-source-again-when-its-integrated-draft-was-undone.md) (the restart gets an input of its own, so no stored result of the undone run is reused)
 Related: [ADR-0598](0598-keep-an-owner-resident-from-waking-itself.md), [core loop roadmap](../../../roadmap/core-loop.md) item 6
 
 ## Context

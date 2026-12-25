@@ -632,7 +632,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/canonicalization/0443-load-linked-child-contracts-for-canonical-review.md
 # sha256:c1187e57322e60a32cdf5bc02ff402e8009a3984c5460237d44ad660b94724ac
 /docs/decisions/knowledge/repository/canonicalization/0444-serialize-knowledge-materialization-with-managed-runs.md
-# sha256:662ac17dbfc58ad15fdb44b5d2b2c1fb426940c0fead88e431272f6120d82f05
+# sha256:1333105d39748c7cf47b037dd449b07a0158f50e69ecb872c39cf7d2f8c8bf61
 /docs/decisions/knowledge/repository/canonicalization/0446-retain-integrated-dispositions-across-baseline-supersession.md
 # sha256:d3ceffde12e4af6268d0da2571913ee26f41eb0c505d1083276919cd34a45340
 /docs/decisions/knowledge/repository/canonicalization/0447-close-historical-backlog-by-owner-acceptance.md

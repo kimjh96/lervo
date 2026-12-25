@@ -1,5 +1,5 @@
 "schemaVersion": 1
-"intentId": "relint_a8bdb48127894d05d91d3f40"
+"intentId": "relint_07c2652bc046eb4949fb1102"
 "package": "@lervo/cli"
 "impact": "patch"
 "summary": "When a reset undoes knowledge Lervo merged, the lost requirement is written again instead of the repository being recorded as current without it."
