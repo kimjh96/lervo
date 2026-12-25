@@ -19,7 +19,7 @@ After a release is installed and before its links switch, the host upgrade keeps
 
 - The running CLI starts `dist/bin.js` of the new install with `host keep-ledger-fold <repository>`, one repository at a time. The fold's identity covers the path and file of the bundle that made it, so the new install must do the work itself. The ADE core and this command run from the same bundle: on the installed 0.105.18, the fold file the core held open carries the identity of that install's `repository-runtime.js`.
 - The command is internal. The usage text leaves it out because no person or agent types it.
-- It runs with startup effects skipped, and outside every checkout, so it changes nothing but the fold.
+- It runs with startup effects skipped, and outside every checkout. It opens the store to read only and writes only the fold's own file. Opening the store to write would raise it to the new release's format while the previous release still serves it, and a return to that release would then find a store it cannot read. A store in an older format is folded as it is, and its format changes when the release that runs opens it. A repository without a store gets none.
 - All repositories share one limit of five minutes. When it is used up, the release activates without the remaining folds.
 - A repository the owner holds is left alone, as in `lervo upgrade`.
 - A fold is a rebuildable projection, so no failure here stops the release. `lervo upgrade` still keeps the fold afterwards, and a first read can still build it.
@@ -30,13 +30,13 @@ Two other ways were rejected. Naming a fold by a digest of the code's content wo
 
 The result of an activation, and the follower's cycle result and log line, carry `ledgerFolds`. It is `ran` with one entry for each repository: `kept`, `current`, `no_events`, or `skipped` with a reason.
 
-| Reason                            | Meaning                                                             |
-| --------------------------------- | ------------------------------------------------------------------- |
-| `repository_owner_hold`           | The owner holds the repository.                                     |
-| `work_ledger_fold_time_limit`     | The shared limit ended before this repository's fold was kept.      |
-| `work_ledger_fold_unanswered`     | The new CLI gave no outcome, as a release without the command does. |
-| `work_ledger_fold_failed:<code>`  | The store could not be opened or read, or the hold not checked.     |
-| `work_ledger_fold_<other reason>` | The store refused the fold, as `lervo upgrade` reports it.          |
+| Reason                            | Meaning                                                                                                                           |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `repository_owner_hold`           | The owner holds the repository.                                                                                                   |
+| `work_ledger_fold_time_limit`     | The shared limit ended before this repository's fold was kept.                                                                    |
+| `work_ledger_fold_unanswered`     | The new CLI gave no outcome, as a release without the command does.                                                               |
+| `work_ledger_fold_failed:<code>`  | The store could not be opened or read, or the hold not checked. A store whose format the new code does not read is one such case. |
+| `work_ledger_fold_<other reason>` | The store refused the fold, as `lervo upgrade` reports it.                                                                        |
 
 `ledgerFolds` is `skipped` with `repositories_unreadable` when the registry cannot be read. The text output names only what was not kept. The log gains repository paths, which the follower state already holds. No runtime event is added.
 
@@ -53,5 +53,6 @@ The result of an activation, and the follower's cycle result and log line, carry
 
 - `host-upgrade.test.ts`: the folds are kept before a link changes, once, and not again for a release that already runs; a skipped fold is reported and the release still activates.
 - `host-ledger-folds.test.ts`: order, holds, the shared limit, each failure, an install that does not answer, and the command in a real store.
+- `upgrade-work-ledger-stage.test.ts`: a store in format 3 whose repository has selected format 4 is folded and stays in format 3, while an open to write raises it to 4; a repository without a store gets none.
 - `host-follow-cycle.test.ts`: the cycle result carries the report.
 - Installed: not measured yet. A day after a release that was activated by this step, the late ends and the longest wait are counted again.
