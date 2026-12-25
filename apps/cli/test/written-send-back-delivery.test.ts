@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -175,9 +175,9 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     expect(await call()).not.toContain("ADR-0968");
   });
 
-  it("denies nothing for a line already corrected, or on another branch", async () => {
+  it("denies nothing for a line already corrected, or on a branch without its commit", async () => {
     const { root, checkout } = await broken();
-    git(root, "checkout", "--quiet", "-b", "side");
+    git(root, "checkout", "--quiet", "-b", "side", "HEAD~1");
     expect(await writtenSendBackWithinHook(checkout, now, () => true)).toBeNull();
     expect(await states(root)).toEqual(["undelivered"]);
     git(root, "checkout", "--quiet", "main");
@@ -206,6 +206,28 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     expect(await told()).toContain("In src/a.ts, commit");
   });
 
+  it("tells a break on any branch that holds its commit, and sees it corrected there", async () => {
+    // Moved to a new branch before the check, after it, and once the branch landed on main.
+    for (const move of ["before", "after", "landed"]) {
+      const root = await repository();
+      const checkout = { evidenceRoot: root, executionRoot: root };
+      await check(root);
+      if (move === "landed") git(root, "checkout", "--quiet", "-b", "feat");
+      await commit(root, "wait(500);");
+      if (move === "after") await check(root);
+      if (move === "landed") {
+        git(root, "checkout", "--quiet", "main");
+        git(root, "merge", "--quiet", "--ff-only", "feat");
+      } else git(root, "checkout", "--quiet", "-b", "next");
+      await check(root);
+      const told = await writtenSendBackWithinHook(checkout, now, () => true);
+      expect(told, move).toContain('"wait(500)"');
+      await commit(root, "wait(SETTLE_MS);");
+      await settleWrittenBreaksAtStop(checkout, now);
+      expect(await states(root), move).toEqual(["corrected_in_turn"]);
+    }
+  });
+
   it("keeps the break of a detached commit where another detached HEAD does not hold it", async () => {
     const root = await repository();
     const checkout = { evidenceRoot: root, executionRoot: root };
@@ -224,6 +246,27 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     git(root, "checkout", "--quiet", "--detach", base);
     await settleWrittenBreaksAtStop(checkout, now);
     expect(await states(root)).toEqual(["delivered"]);
+  });
+
+  it("keeps Git's answer until HEAD moves, and none where Git did not answer", async () => {
+    const { root, checkout } = await broken();
+    const told = () => writtenSendBackWithinHook(checkout, now, () => true);
+    const kept = async () => (await readWrittenRecord(root, root))!.outside;
+    const at = () => git(root, "rev-parse", "HEAD").trim();
+    const made = at();
+    git(root, "checkout", "--quiet", "-b", "side", "HEAD~1");
+    const [base, config] = [at(), resolve(root, ".git/config")];
+    const working = await readFile(config, "utf8");
+    await writeFile(config, "[");
+    expect([await told(), await kept()]).toEqual([null, undefined]);
+    await writeFile(config, working);
+    expect([await told(), await kept()]).toEqual([null, { head: base, commits: [made] }]);
+    await write(root, "src/z.ts", "other();\n");
+    git(root, "add", "src");
+    git(root, "commit", "--quiet", "-m", "feat: other");
+    expect([await told(), await kept()]).toEqual([null, { head: at(), commits: [made] }]);
+    git(root, "merge", "--quiet", "--no-edit", "main");
+    expect(await told()).toContain('"wait(500)"');
   });
 
   it("takes back what it marked when the hook stops waiting while it marks", async () => {

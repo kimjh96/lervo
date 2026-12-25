@@ -3,6 +3,7 @@
 // every answer to the diff and the rule's own text. A call that fails, and a check that cannot
 // tell, is counted as not decided, never as kept.
 import {
+  OWNER_RULE_WRITTEN_MAXIMUM_BREAKS,
   ownerRuleWrittenCheckInstruction,
   ownerRuleWrittenCheckRequest,
   ownerRuleWrittenJudgmentInstruction,
@@ -48,7 +49,7 @@ export interface WrittenJudgment {
   tooLong: string[];
   /** Places named as a break that the independent check cleared. */
   cleared: number;
-  /** Places whose check failed or could not tell. */
+  /** Places named and not checked, or whose check failed or could not tell. */
   undecided: number;
 }
 
@@ -122,7 +123,9 @@ async function judgePart(
   } catch {
     return failed;
   }
-  const places = named.flatMap((item) => placeOf(item, subjects, files) ?? []);
+  const places = named
+    .slice(0, OWNER_RULE_WRITTEN_MAXIMUM_BREAKS)
+    .flatMap((item) => placeOf(item, subjects, files) ?? []);
   const verdicts = await Promise.all(places.map((place) => checked(place, ask)));
   const count = (verdict: OwnerRuleWrittenVerdict) =>
     verdicts.filter((item) => item === verdict).length;
@@ -130,7 +133,7 @@ async function judgePart(
     breaks: places.flatMap(({ found }, at) => (verdicts[at] === "break" ? [found] : [])),
     failed: [],
     cleared: count("no_break"),
-    // A place that does not stand in the diff or the rule was named and never decided.
+    // A place past the limit, or one that does not stand in the diff or the rule, was never decided.
     undecided: count("cannot_tell") + named.length - places.length,
   };
 }
