@@ -1,4 +1,7 @@
 // ADR-0977: intake sees the rules already stored from the message it quotes, on both routes.
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
 import {
   listQueuedInstructionCaptures,
   readHeldCaptures,
@@ -23,6 +26,7 @@ import {
   storeRepository,
 } from "./owner-rule-correction-fixture.js";
 
+const execute = promisify(execFile);
 const WORDS = "Stop a screen test after one minute.";
 const YESTERDAY = new Date(Date.now() - DAY_MS);
 const FIRST = instruction("Limit screen tests", WORDS);
@@ -47,6 +51,12 @@ const statedBy = (title: string) => (request: Request) => {
   const nearest = request.storedRules!.find((rule) => rule.title === title)?.reference ?? null;
   return { schemaVersion: 1, nearest, missing: [], alreadyStated: nearest !== null };
 };
+const unrelated = () => ({
+  schemaVersion: 1,
+  sharedScope: false,
+  relation: "unrelated",
+  citations: [],
+});
 const agree = async () => ({ verdict: "agree" as const, reasonIds: [] });
 const again = (
   root: string,
@@ -136,8 +146,72 @@ describe.each([
   });
 });
 
+describe("which stored rules intake compares (ADR-0977)", () => {
+  correctionScene();
+
+  it("leaves out a waiting correction, which can still settle without a rule", async () => {
+    const root = await committedRepository();
+    const corrects = await storedRule(root, WORDS, FIRST, YESTERDAY);
+    await execute("git", ["-C", root, "checkout", "-q", "-b", "topic"]);
+    const correction = instruction("Stop long tests", "Stop a screen test after a minute.");
+    expect((await again(root, undefined, correction, { corrects })).result).toMatchObject({
+      status: "stored",
+    });
+    expect(await listDurableInstructionCandidates(root)).toMatchObject([
+      { restates: pathOf(corrects) },
+    ]);
+    const compared: string[][] = [];
+    const { ask } = model({
+      [SAME_WORDS]: (request) => {
+        compared.push(request.storedRules!.map(({ title }) => title));
+        return statedBy("none of them")(request);
+      },
+    });
+
+    await again(root, ask);
+
+    expect(compared).toEqual([[FIRST.title]]);
+  });
+
+  it("stores a rule that also rests on words the owner said later", async () => {
+    const root = await storeRepository();
+    const ruleId = await storedRule(root, WORDS, FIRST, YESTERDAY);
+    const later = "Yes, one minute for a screen test.";
+    await recordOwnerTurn(root, {
+      turn: later,
+      precedingAgentTurn: null,
+      messageId: messageIdAt(new Date()),
+      now: new Date(),
+    });
+    const { ask } = model({ [SAME_WORDS]: statedBy(FIRST.title!), [CONFLICT]: unrelated });
+
+    const { result } = await again(root, ask, AGAIN, { ownerWords: [WORDS, later] });
+
+    expect(result).toMatchObject({
+      status: "applied",
+      heldReplacementPaths: [pathOf(ruleId)],
+    });
+  });
+});
+
 describe("intake of a rule that also ends another one (ADR-0977)", () => {
   correctionScene();
+
+  it("is stored when it ends the other rule at once by keeping its title", async () => {
+    const root = await storeRepository();
+    const ended = await storedRule(root, OTHER_WORDS, instruction("Tests", OTHER_WORDS), LONG_AGO);
+    await storedRule(root, WORDS, FIRST, YESTERDAY);
+    const { ask } = model({ [SAME_WORDS]: statedBy(FIRST.title!), [CONFLICT]: unrelated });
+
+    const { result } = await again(root, ask, {
+      ...AGAIN,
+      title: "Tests",
+      operation: "replace",
+      replaces: [pathOf(ended)],
+    });
+
+    expect(result).toMatchObject({ status: "applied", replacedPaths: [pathOf(ended)] });
+  });
 
   it("is stored, and the conflict check ends the rule from the same message that states it", async () => {
     const root = await storeRepository();
@@ -146,12 +220,7 @@ describe("intake of a rule that also ends another one (ADR-0977)", () => {
     const replacing = { ...AGAIN, operation: "replace" as const, replaces: [pathOf(ended)] };
     const { ask, asked } = model({
       [SAME_WORDS]: statedBy(FIRST.title!),
-      [CONFLICT]: () => ({
-        schemaVersion: 1,
-        sharedScope: false,
-        relation: "unrelated",
-        citations: [],
-      }),
+      [CONFLICT]: unrelated,
     });
 
     const { result } = await again(root, ask, replacing);
@@ -191,12 +260,7 @@ describe("intake of a rule that also ends another one (ADR-0977)", () => {
     const replacing = { ...AGAIN, operation: "replace" as const, replaces: [pathOf(ended)] };
     const { ask: answer, asked } = model({
       [SAME_WORDS]: statedBy(FIRST.title!),
-      [CONFLICT]: () => ({
-        schemaVersion: 1,
-        sharedScope: false,
-        relation: "unrelated",
-        citations: [],
-      }),
+      [CONFLICT]: unrelated,
     });
     let ruleId: string | null = null;
 
