@@ -130,9 +130,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:5b29caa079173472798eb6336bf48275493d8a91021e51c25d760b6d1a16d477",
+      "contentHash": "sha256:bb0b52ff19396cb6361f721ecbb6dcd9b72f343e0a365bc0ce7ff2cdbec4870e",
       "responsibility": "Deterministic structural knowledge compiler",
-      "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers and document concept identity live in their own modules. The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual scans included.",
+      "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers, document concept identity, and reading what earlier generations recorded (recorded-generations.ts) live in their own modules. The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual scans included.",
       "disposition": "cohesive"
     },
     {
@@ -158,14 +158,14 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-move.ts",
-      "contentHash": "sha256:0c6b22e29f1ce2200fc4b833a57925094b1555713a858cb52083ea551296b54d",
+      "contentHash": "sha256:3c6884e014e28a9415c49616ad97bd75a98f945071ce591b74c53b1bab32d1ce",
       "responsibility": "Exact-approved document move operation",
       "rationale": "One exact-approved move binds destination safety, serialization, lineage, normalization record relocation and atomic apply. Shared modules retain record mechanics and layout policy. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-structure-split.ts",
-      "contentHash": "sha256:04986a378f4e5ef9872d4c72e0481b01bd38d4c1f28d168a0cf6c8f8019fa00f",
+      "contentHash": "sha256:351b9afdc2d69e6f109757cb117836369645b11a0236ff3bc8f7ffb731da7e74",
       "responsibility": "Exact-approved document split operation",
       "rationale": "One exact-approved split binds source and destination validation, byte-preserving partition, lineage, structural refresh and atomic apply. Registry digests and the hold of an unreadable concept file are delegated to concept-registry-holds (ADR-0713); the module only names its own source document for that check. No independent responsibility is added.",
       "disposition": "cohesive"
