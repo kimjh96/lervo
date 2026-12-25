@@ -1,7 +1,12 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import {
+  continuityPolicyDraftPath,
+  recordContinuityStart,
+} from "../src/continuity-policy-start.js";
+import { createPrivateJsonFile } from "../src/private-state-file.js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -9,7 +14,7 @@ import {
   readConvergenceContinuityPolicy,
   readUntoldContinuityStart,
   sealConvergenceContinuityPolicy,
-  settleContinuityStart,
+  settleContinuityStarts,
   writeConvergenceContinuityPolicy,
 } from "../src/index.js";
 
@@ -63,10 +68,35 @@ describe("the default continuity policy", () => {
     if (adopted.status !== "loaded") throw new Error("The default policy was not adopted.");
     const { policyId } = adopted.policy;
     expect(await readUntoldContinuityStart(path, policyId)).toEqual({ startedIn: "/a/project" });
-    await settleContinuityStart(path, policyId);
+    await settleContinuityStarts(path);
     expect(await readUntoldContinuityStart(path, policyId)).toBeNull();
     // Nothing else stays beside the policy, a part of a file being written included.
     expect(await readdir(dirname(path))).toEqual(["knowledge-continuity-policy.json"]);
+  });
+
+  it("forgets what a run left that was cut before it wrote its policy", async () => {
+    const path = await policyPath();
+    await recordContinuityStart(path, "kcpol_cut", "/a/cut/project");
+    await writeFile(continuityPolicyDraftPath(path, "kcpol_cut"), "{ half a poli");
+    const unrelated = join(dirname(path), ".another-writer.tmp");
+    await writeFile(unrelated, "");
+    const adopted = await adopt(path);
+    if (adopted.status !== "loaded") throw new Error("The default policy was not adopted.");
+    expect(await readUntoldContinuityStart(path, adopted.policy.policyId)).not.toBeNull();
+    await settleContinuityStarts(path);
+    expect(await readdir(dirname(path))).toEqual([
+      ".another-writer.tmp",
+      "knowledge-continuity-policy.json",
+    ]);
+  });
+
+  it("finds the policy in force when its own draft was removed as a lost one", async () => {
+    const path = await policyPath();
+    const draft = join(dirname(path), "no-such-folder", "draft");
+    await expect(createPrivateJsonFile(path, {}, draft)).rejects.toThrow("ENOENT");
+    await expect(access(path)).rejects.toThrow("ENOENT");
+    await writeFile(path, "{}");
+    expect(await createPrivateJsonFile(path, {}, draft)).toBe(false);
   });
 
   it("leaves one policy and one start when runs race to adopt", async () => {

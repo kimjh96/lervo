@@ -4,7 +4,7 @@ import { MODEL_PROVIDERS } from "@lervo/execution-contract";
 import {
   adoptDefaultContinuityPolicy,
   readUntoldContinuityStart,
-  settleContinuityStart,
+  settleContinuityStarts,
   type ConvergenceContinuityPolicyReading,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -41,9 +41,10 @@ export async function hostUpkeepStartUntold(
 
 /**
  * ADR-0939: records the start of upkeep in the notices of the checkout whose command started it,
- * or of `commandRoot` when that checkout is gone, and settles it. Returns whether there was a
- * start to tell; the caller then prints it. The record is settled last and the notice is keyed by
- * the policy, so a run cut in between adds no second notice.
+ * or of `commandRoot` when that checkout cannot keep it, and settles it. Returns whether there was
+ * a start to tell; the caller then prints it. The record is settled last and the notice is keyed by
+ * the policy, so a run cut in between adds no second notice. A start that no checkout could keep
+ * stays untold, so the next command prints it again and tries again.
  */
 export async function tellHostUpkeepStart(input: {
   path: string;
@@ -51,21 +52,32 @@ export async function tellHostUpkeepStart(input: {
   commandRoot: string;
 }): Promise<boolean> {
   const start = await untoldStart(input.path, input.reading);
-  if (start === null) return false;
+  if (start === null) {
+    if (input.reading.status === "loaded") await settleContinuityStarts(input.path);
+    return false;
+  }
+  // Resolved first, because recording a notice would create a folder that is gone.
   const startedIn =
     start.startedIn === null ? null : await realpath(start.startedIn).catch(() => null);
-  await noticeEffect({
-    repositoryRoot: startedIn ?? input.commandRoot,
+  const kept =
+    (startedIn !== null && (await noticeStart(startedIn, start.policyId))) ||
+    (await noticeStart(input.commandRoot, start.policyId));
+  if (kept) await settleContinuityStarts(input.path);
+  return true;
+}
+
+/** Keeps the notice of one start in a checkout; false when that checkout cannot hold it. */
+function noticeStart(repositoryRoot: string, policyId: string): Promise<boolean> {
+  return noticeEffect({
+    repositoryRoot,
     effect: "start_knowledge_upkeep",
-    subject: start.policyId,
+    subject: policyId,
     targets: ["host continuity policy", "host knowledge service"],
     reason: "This host had no continuity policy, so background knowledge upkeep could not start.",
     reviewers: [],
     verdict: "deterministic",
     undo: UNDO_KNOWLEDGE_UPKEEP,
   });
-  await settleContinuityStart(input.path, start.policyId);
-  return true;
 }
 
 /**

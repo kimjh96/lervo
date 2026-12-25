@@ -9,7 +9,11 @@ import {
   adoptConvergenceContinuityPolicy,
   type ConvergenceContinuityPolicyReading,
 } from "./continuity-policy-store.js";
-import { recordContinuityStart, settleContinuityStart } from "./continuity-policy-start.js";
+import {
+  continuityPolicyDraftPath,
+  recordContinuityStart,
+  withdrawContinuityStart,
+} from "./continuity-policy-start.js";
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -72,8 +76,12 @@ export async function adoptDefaultContinuityPolicy(input: {
 }): Promise<ConvergenceContinuityPolicyReading> {
   const policy = defaultContinuityPolicy(input.providers, input.now);
   await recordContinuityStart(input.path, policy.policyId, input.startedIn);
-  const reading = await adoptConvergenceContinuityPolicy(input.path, policy);
+  const reading = await adoptConvergenceContinuityPolicy(
+    input.path,
+    policy,
+    continuityPolicyDraftPath(input.path, policy.policyId),
+  );
   if (reading.status !== "loaded" || reading.policy.policyId !== policy.policyId)
-    await settleContinuityStart(input.path, policy.policyId);
+    await withdrawContinuityStart(input.path, policy.policyId);
   return reading;
 }

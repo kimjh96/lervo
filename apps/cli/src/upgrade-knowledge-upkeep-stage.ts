@@ -15,7 +15,10 @@ import {
   hostUpkeepStartUntold,
   tellHostUpkeepStart,
 } from "./default-host-policy-adoption.js";
-import { readHostRepositoryRoots } from "./knowledge-host-repositories.js";
+import {
+  readHostRepositoryRoots,
+  type UnresolvedRepositoryRoot,
+} from "./knowledge-host-repositories.js";
 
 /** Why this host's background knowledge upkeep needs a policy from the upgrade, or does not. */
 export type KnowledgeUpkeepReason =
@@ -28,7 +31,7 @@ export type KnowledgeUpkeepReason =
   | "continuity_policy_invalid"
   | "host_registry_unreadable"
   | "no_registered_project"
-  /** Every registered project's folder is away. */
+  /** No registered project's folder could be resolved. */
   | "registered_projects_unresolved"
   | "delegation_supplies_policy"
   | "no_project_to_start";
@@ -37,13 +40,13 @@ export interface KnowledgeUpkeepStage {
   /** `current` also covers what an upgrade must not change; the reason tells them apart. */
   disposition: "current" | "safe_apply";
   reason: KnowledgeUpkeepReason;
-  /** Registered projects this judgment could not look into, because their folder is away. */
-  unresolvedRoots: string[];
+  /** Registered projects this judgment could not look into, each with why. */
+  unresolvedRoots: UnresolvedRepositoryRoot[];
 }
 
 const nothingToApply = (
   reason: KnowledgeUpkeepReason,
-  unresolvedRoots: string[] = [],
+  unresolvedRoots: UnresolvedRepositoryRoot[] = [],
 ): KnowledgeUpkeepStage => ({ disposition: "current", reason, unresolvedRoots });
 
 function policyReason(policy: ConvergenceContinuityPolicyReading): KnowledgeUpkeepReason {
@@ -83,8 +86,8 @@ async function registryReadable(): Promise<boolean> {
 /**
  * ADR-0939: a host that already had projects gets its policy from `lervo upgrade --apply`, not
  * only from the next project it adds. Any policy file, and a delegation ADR-0469 can derive one
- * from, keep their own path. A project whose folder is away may hold such a delegation: it does not
- * hold the default back, and the stage names it.
+ * from, keep their own path. A project whose folder does not resolve may hold such a delegation: it
+ * does not hold the default back, and the stage names it.
  */
 export async function inspectKnowledgeUpkeepStage(now = new Date()): Promise<KnowledgeUpkeepStage> {
   const path = defaultConvergenceContinuityPolicyPath();
