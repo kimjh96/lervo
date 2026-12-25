@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use super::super::commands::reaches;
@@ -109,6 +110,24 @@ fn takes_nothing_for_a_command_that_ended_before_it_was_measured() {
         measure: |_| None,
     };
     assert!(matches!(large.judge(), Judgement::Within));
+}
+
+#[test]
+fn measures_a_command_once_when_all_of_it_is_its_own() {
+    static MEASURES: AtomicUsize = AtomicUsize::new(0);
+    // Nothing of this table runs, so nothing of it is Lervo's own.
+    let large = Large {
+        provider: 20,
+        command: 21,
+        members: seen(&running(), &BTreeMap::new(), &BTreeSet::from([21, 22])),
+        limit: 1,
+        measure: |_| {
+            MEASURES.fetch_add(1, Ordering::Relaxed);
+            Some(2)
+        },
+    };
+    assert!(matches!(large.judge(), Judgement::Outgrown(_)));
+    assert_eq!(MEASURES.load(Ordering::Relaxed), 1);
 }
 
 /// A provider of a test. Nothing it started runs on after the test, a failed one included.

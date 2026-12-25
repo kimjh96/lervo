@@ -124,6 +124,22 @@ impl Running {
         tokio::time::timeout(PATIENCE, found).await.unwrap()
     }
 
+    /// How often the log says that a command was not measured.
+    fn unmeasured(&self) -> usize {
+        let log = std::fs::read_to_string(self.directory.path().join("log")).unwrap_or_default();
+        log.matches("command_unmeasured").count()
+    }
+
+    /// Waits until the log says so for the `time`th time.
+    async fn says_unmeasured(&self, time: usize) {
+        let said = async {
+            while self.unmeasured() < time {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        tokio::time::timeout(PATIENCE, said).await.unwrap();
+    }
+
     /// A session that joined with `provider`; its receivers keep its actor's side open.
     fn join(&self, provider: &Child) -> (watch::Sender<Run>, mpsc::Receiver<Command>) {
         let (handle, commands, run) = SessionHandle::new(ConversationMode::Native, 1);
@@ -262,9 +278,49 @@ async fn says_once_that_a_command_was_not_measured_and_leaves_it() {
     }
     let entry = running.logged("session.command_memory_unwatched").await;
     assert_eq!(entry["cause"], "command_unmeasured");
-    let log = std::fs::read_to_string(running.directory.path().join("log")).unwrap();
-    assert_eq!(log.matches("command_unmeasured").count(), 1);
+    assert_eq!(running.unmeasured(), 1);
     assert!(running.told.try_recv().is_err());
+    drop(provider.stdin.take());
+    provider.wait().unwrap();
+}
+
+#[tokio::test]
+async fn says_again_that_a_command_was_not_measured_after_it_was() {
+    let running = running();
+    let mut provider = provider();
+    let _session = running.join(&provider);
+    let answers = [Judgement::Unmeasured, Judgement::Within];
+    let answers = Arc::new(Mutex::new(answers.into_iter()));
+    let judge = move |_: Large| {
+        let answer = answers.lock().unwrap().next();
+        answer.unwrap_or(Judgement::Unmeasured)
+    };
+    let memory = Some(80 * MEGABYTE);
+    tokio::spawn(follow(Arc::downgrade(&running.host), memory, judge));
+    running.says_unmeasured(2).await;
+    drop(provider.stdin.take());
+    provider.wait().unwrap();
+}
+
+#[tokio::test]
+async fn says_of_the_next_command_that_it_was_not_measured_once_the_first_is_gone() {
+    let running = running();
+    let mut provider = provider();
+    let _session = running.join(&provider);
+    let (ask, mut asked) = mpsc::unbounded_channel();
+    let judge = move |large: Large| {
+        let _ = ask.send(large.command);
+        Judgement::Unmeasured
+    };
+    let memory = Some(80 * MEGABYTE);
+    tokio::spawn(follow(Arc::downgrade(&running.host), memory, judge));
+    let first = tokio::time::timeout(PATIENCE, asked.recv()).await.unwrap();
+    running.says_unmeasured(1).await;
+    let mut kill = process::Command::new("/bin/kill");
+    let killed = kill.args(["-9", &first.unwrap().to_string()]).status();
+    assert!(killed.unwrap().success());
+    provider.stdin.as_mut().unwrap().write_all(b"\n").unwrap();
+    running.says_unmeasured(2).await;
     drop(provider.stdin.take());
     provider.wait().unwrap();
 }
