@@ -91,6 +91,8 @@ export type LearnedPlan =
   | { readonly none: true }
   | {
       readonly refusal: string;
+      /** The command's error code, when the refusal has one of its own. */
+      readonly code?: string;
       /** A version the refusal showed in full, which the session's next write starts from. */
       readonly shown?: { readonly itemId: string; readonly contentHash: string };
       /** Set when only naming a subject keeps the lesson: the same command is refused again. */
@@ -111,7 +113,9 @@ export async function prepareLearned(request: LearnedRequest): Promise<LearnedPl
     (request.commit === null ? "decision" : "result")) as AgentMemoryKind;
   if (!(LEARNED_KINDS as readonly string[]).includes(kind))
     return { refusal: `--learned-kind is one of ${LEARNED_KINDS.join(", ")}.` };
-  const paths = await learnedPaths(request);
+  const given = await learnedPaths(request);
+  if ("refusal" in given) return given;
+  const { paths } = given;
   const own = (await readAgentMemory(request.storage, request.agent.agentId)).entries;
   const live = own.filter(
     ({ entry }) =>

@@ -82,7 +82,7 @@ export async function checkLearnedFirst(
         plan.shown.itemId,
         plan.shown.contentHash,
       ).catch(() => undefined);
-    throw new CommandFailure("work_learned_not_kept", refusedFirstText(plan));
+    throw new CommandFailure(plan.code ?? "work_learned_not_kept", refusedFirstText(plan));
   } finally {
     await storage.close();
   }
