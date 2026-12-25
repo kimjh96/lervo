@@ -62,6 +62,11 @@ The `rule_compliance_unchecked` attention item gains the age of the oldest turn 
 
 The turn judge reads the agent's own instructions in force as subjects beside the owner rules, on one path: the same call, verdict record, send-back, and counts. A subject carries only its source, an owner rule or this agent's instruction, so the day report can count per agent. No kind of instruction has a path, context line, trigger, or hold of its own. Instructions with no words to judge, such as a role's scope of work, are `not_judgeable`, as rules are now.
 
+- A message that broke an instruction is not held, for ADR-0770's reason: the words are already shown. It goes back at the next tool call, as section 4 says for every shown word. An action or a work record that broke one holds the turn, as a rule's does.
+- A turn whose agent is not known is judged by the owner rules alone, and the day report counts such turns.
+- When the instructions cannot be read, the turn is left unchecked, never judged against part of what its agent was given.
+- How often a confirmed break of an instruction is wrong is not measured: ADR-0924's sample holds owner rules only.
+
 ### 4. The line check of ADR-0744 runs on every agent
 
 The check at the next tool call runs for every agent, not only one at step 2. A `PreToolUse` that finds new agent words since the last check hands them to the resident context server and does not wait. At most one check per session is in flight. Words that arrive meanwhile join the next one. Its subjects are the turn judge's. A later `PreToolUse` that reads a confirmed line denies that call once, with the quote, as ADR-0744 decided. Shown words are never held at `Stop` (ADR-0770), whatever they break. A denied call is not a hold. It sends the break back inside the turn that wrote it.

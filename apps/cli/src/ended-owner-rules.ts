@@ -2,13 +2,15 @@
 // nothing of anyone, so neither an agent's prompt nor the attention report brings it back. The
 // turn judgments keep it, and `lervo knowledge rules violations` still lists it.
 import { openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";
-import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
+import { turnSubjectSource } from "@lervo/repository-knowledge";
 import {
+  agentInstructionSubjects,
   readDeliverableKnowledgeRules,
   type DeliverableKnowledgeRules,
 } from "@lervo/repository-knowledge-runtime";
 
 import { noLongerApplies } from "./terminal-launch-carried-rules.js";
+import type { AgentInstructionsPort } from "./turn-judgment-instructions.js";
 
 type RulesInForce = Pick<
   DeliverableKnowledgeRules,
@@ -29,24 +31,62 @@ const readOwnerRules: OwnerRulesRead = async (root) => {
 
 /** What a line says of a rule that may have ended, so a repeat is never dropped on a guess. */
 export const OWNER_RULE_MAY_HAVE_ENDED =
-  "Lervo could not read whether this rule is still in force; if the owner has ended it, nothing here applies.";
+  "Lervo could not read whether this is still in force; if the owner has ended it, nothing here applies.";
 
 /** Whether a rule named by an earlier break still applies; `unknown` when that could not be read. */
 export type OwnerRuleStanding = "in_force" | "ended" | "unknown";
 
 /**
- * How each rule of `ruleIds` stands now. The rules are read only when an owner rule is named: a
- * promise with no record is Lervo's own requirement (ADR-0747), which no owner ends.
+ * How each instruction of `ruleIds` stands: in force while its agent still has it. A default is
+ * named by its text in this checkout, so one absent here may still be in force in another.
+ */
+async function instructionStandings(
+  root: string,
+  ruleIds: readonly string[],
+  read: AgentInstructionsPort,
+): Promise<Map<string, OwnerRuleStanding>> {
+  const own = ruleIds.flatMap((ruleId) => {
+    const subject = turnSubjectSource(ruleId);
+    return subject.source === "agent_instruction" ? [{ ruleId, ...subject }] : [];
+  });
+  const inForce = new Map(
+    await Promise.all(
+      [...new Set(own.map((item) => item.agentId))].map(async (agentId) => {
+        const subjects = await read(root, agentId).catch(() => null);
+        return [agentId, subjects && new Set(subjects.map((item) => item.ruleId))] as const;
+      }),
+    ),
+  );
+  return new Map(
+    own.map(({ ruleId, agentId, byDefault }): [string, OwnerRuleStanding] => {
+      const ids = inForce.get(agentId);
+      if (ids?.has(ruleId)) return [ruleId, "in_force"];
+      return [ruleId, !ids || byDefault ? "unknown" : "ended"];
+    }),
+  );
+}
+
+/**
+ * How each rule of `ruleIds` stands now. The rules are read only when an owner rule is named, and
+ * an agent's instructions only when one of them is: a promise with no record is Lervo's own
+ * requirement (ADR-0747), which no owner ends.
  */
 export async function ownerRuleStandings(
   root: string,
   ruleIds: Iterable<string>,
   read: OwnerRulesRead = readOwnerRules,
+  readInstructions: AgentInstructionsPort = agentInstructionSubjects,
 ): Promise<(ruleId: string) => OwnerRuleStanding> {
-  const named = [...ruleIds].some((ruleId) => ruleId !== TURN_PROMISE_REQUIREMENT_ID);
-  const rules = named ? await read(root).catch(() => null) : null;
+  const ids = [...ruleIds];
+  const named = ids.some((ruleId) => turnSubjectSource(ruleId).source === "owner_rule");
+  const [rules, instructions] = await Promise.all([
+    named ? read(root).catch(() => null) : null,
+    instructionStandings(root, ids, readInstructions),
+  ]);
   return (ruleId) => {
-    if (ruleId === TURN_PROMISE_REQUIREMENT_ID) return "in_force";
+    const { source } = turnSubjectSource(ruleId);
+    if (source === "lervo_requirement") return "in_force";
+    if (source === "agent_instruction") return instructions.get(ruleId) ?? "unknown";
     if (rules === null || rules.emptyHost || rules.unreadable.includes(ruleId)) return "unknown";
     if (!noLongerApplies(rules, ruleId)) return "in_force";
     // Rule files belong to one checkout, so a rule absent from this one may be in force in another.

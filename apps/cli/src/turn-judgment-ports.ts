@@ -12,6 +12,7 @@ import {
   type TerminalIntegrationProvider,
 } from "@lervo/repository-knowledge";
 import {
+  agentInstructionSubjects,
   findTurnPrompt,
   noteUnrecordedTurnJudgment,
   readTurnJudgmentRecord,
@@ -34,6 +35,7 @@ import { lookUpSessionAgent } from "./session-agent.js";
 import { knowledgeReading } from "./terminal-knowledge-reading.js";
 import { sessionOpenTerminalTurn, type OpenTerminalTurn } from "./terminal-open-turns.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
+import type { AgentInstructionsPort } from "./turn-judgment-instructions.js";
 import { turnJudgmentRules } from "./turn-judgment-rules.js";
 import { sessionWrittenRecords } from "./turn-written-records.js";
 import { answersOf } from "./work-answer-words.js";
@@ -59,6 +61,8 @@ export interface TurnJudgmentStopPorts {
   /** The records the agent wrote in a stretch (ADR-0877); a store that cannot be read rejects. */
   writtenRecords: typeof sessionWrittenRecords;
   rules: typeof turnJudgmentRules;
+  /** The agent's own instructions in force, judged beside the rules (ADR-0852, section 3). */
+  instructions: AgentInstructionsPort;
   transcript(path: string, start: number, end?: number): Promise<TurnTranscript | null>;
   /** The transcript's size now, which is where the turn a `Stop` ends stops; null when unknown. */
   transcriptEnd(path: string): Promise<number | null>;
@@ -160,6 +164,7 @@ export const defaultTurnJudgmentStopPorts: Omit<TurnJudgmentStopPorts, "openAsk"
   openWork: (root, agent, since) => agentOpenWork(root, agent, since),
   writtenRecords: sessionWrittenRecords,
   rules: turnJudgmentRules,
+  instructions: agentInstructionSubjects,
   transcript: readTurnTranscript,
   transcriptEnd: async (path) => {
     const stats = await lstat(path).catch(() => null);

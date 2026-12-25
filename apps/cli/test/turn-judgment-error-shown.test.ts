@@ -120,6 +120,10 @@ describe("every count of confirmed violations says how often one is wrong (ADR-0
     expect(text).toContain("violated 3");
     expect(text.split(OWNER_RULE_JUDGMENT_ERROR_TEXT)).toHaveLength(2);
     expect(day([])).not.toContain(OWNER_RULE_JUDGMENT_ERROR_TEXT);
+    // An agent's own instructions are counted apart from the rules, under the same words.
+    const own = day(thrice("agent_instruction:agt_noel:ain_1"));
+    expect(own).toContain("agt_noel: broken in 3 of 3 turns given them");
+    expect(own.split(OWNER_RULE_JUDGMENT_ERROR_TEXT)).toHaveLength(2);
   });
 
   it("says nothing of it in the violations report where nothing was confirmed", () => {

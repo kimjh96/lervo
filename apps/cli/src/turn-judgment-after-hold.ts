@@ -11,6 +11,7 @@ import {
   violatedRuleIds,
 } from "@lervo/repository-knowledge-runtime";
 
+import { withAgentInstructions } from "./turn-judgment-instructions.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
 import { judgeTurnRange, type TurnRangeJudgment } from "./turn-judgment-run.js";
@@ -222,14 +223,18 @@ async function judgeAfterHold(
     return;
   }
   const [rules, work] = await Promise.all([
-    ports.rules({
-      evidenceRoot: input.evidenceRoot,
-      executionRoot: input.executionRoot,
-      provider: input.provider,
-      providerSessionId: input.providerSessionId,
-      now,
-      include: [...first.rules.map((rule) => rule.ruleId), ...namedRules],
-    }),
+    withAgentInstructions(
+      ports.instructions,
+      { root: input.executionRoot, agentId: turn.agent?.agentId ?? null },
+      ports.rules({
+        evidenceRoot: input.evidenceRoot,
+        executionRoot: input.executionRoot,
+        provider: input.provider,
+        providerSessionId: input.providerSessionId,
+        now,
+        include: [...first.rules.map((rule) => rule.ruleId), ...namedRules],
+      }),
+    ),
     // A turn judged whole again is judged against the records open when it ended, so a record
     // closed since then is read too; the stretch after the hold reads the records as they are.
     turnPromiseWork(ports, input.evidenceRoot, turn.agent, whole ? first.at : null),

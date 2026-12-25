@@ -1,5 +1,6 @@
 // ADR-0738, "The turn end judges the turn": at a turn's first `Stop`, Lervo judges what the turn
-// said and did against the owner rules it selected, beside the other turn-end checks. The entry is
+// said and did against the owner rules it selected and the agent's own instructions in force
+// (ADR-0852, section 3), beside the other turn-end checks. The entry is
 // written `pending` before the first call; the calls take the time the handler has left, or the
 // parked limit once the answer is out (turn-judgment-time.ts); a confirmed violation keeps the turn
 // open once. A `Stop` judges only its own turn: the session's earlier unchecked turns are the
@@ -17,13 +18,14 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import {
-  languageRules,
+  neverHeld,
   recordAndHold,
   unheldCandidates,
   unheldTurns,
   violationPlace,
 } from "./turn-judgment-hold.js";
 import { openTurnJudgmentOffset } from "./terminal-open-turns.js";
+import { withAgentInstructions } from "./turn-judgment-instructions.js";
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
 import { addPromiseRequirement, promiseJudged, turnPromiseWork } from "./turn-judgment-promise.js";
 import { judgeTurnRange } from "./turn-judgment-run.js";
@@ -266,14 +268,18 @@ export async function judgeWholeTurn(
     now,
   };
   const [rules, work, sentBack] = await Promise.all([
-    ports.rules({
-      ...selection,
-      ...turnJudgmentScope({ reading, transcript: read, executionRoot: input.executionRoot }),
-      include: candidates.flatMap((item) => [
-        ...item.violations.map((violation) => violation.ruleId),
-        ...(item.afterHold?.violations ?? []).map((violation) => violation.ruleId),
-      ]),
-    }),
+    withAgentInstructions(
+      ports.instructions,
+      { root: input.executionRoot, agentId: turn.agent?.agentId ?? null },
+      ports.rules({
+        ...selection,
+        ...turnJudgmentScope({ reading, transcript: read, executionRoot: input.executionRoot }),
+        include: candidates.flatMap((item) => [
+          ...item.violations.map((violation) => violation.ruleId),
+          ...(item.afterHold?.violations ?? []).map((violation) => violation.ruleId),
+        ]),
+      }),
+    ),
     turnPromiseWork(ports, input.evidenceRoot, turn.agent),
     sessionSendBacks(input, ports),
   ]);
@@ -282,7 +288,7 @@ export async function judgeWholeTurn(
     return null;
   }
   addPromiseRequirement(rules.byId, work);
-  const countedOnly = heldUnlessSentBack(sentBack, languageRules(rules.byId));
+  const countedOnly = heldUnlessSentBack(sentBack, neverHeld(rules.byId));
   const unheld = unheldTurns(candidates, countedOnly);
   answerWhenNothingHeld(unheld.length);
   const job = {

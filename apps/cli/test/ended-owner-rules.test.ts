@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { knowledgeStoreDirectory, openKnowledgeStoreStorage } from "@lervo/project-storage";
-import { knowledgeRuleProfile, TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
+import {
+  agentInstructionSubject,
+  knowledgeRuleProfile,
+  TURN_PROMISE_REQUIREMENT_ID,
+} from "@lervo/repository-knowledge";
 import {
   changeKnowledgeRule,
   readTurnJudgmentRecord,
@@ -180,6 +184,33 @@ describe("how a named rule stands", () => {
     });
     expect(of(TURN_PROMISE_REQUIREMENT_ID)).toBe("in_force");
     expect(reads).toBe(0);
+  });
+
+  it("ends an agent's instruction the agent no longer has, and guesses at none (ADR-0852)", async () => {
+    const subject = (agentId: string, instructionId: string | null, text = "Keep it.") =>
+      agentInstructionSubject({ agentId, displayName: "Juno", instructionId, kind: "habit", text });
+    const kept = subject(JUNO, "ain_1");
+    const byDefault = subject(JUNO, null);
+    const gone = subject(JUNO, "ain_2");
+    const changedDefault = subject(JUNO, null, "Older words.");
+    const unread = subject("agt_noel", "ain_3");
+    const all = [kept, byDefault, gone, changedDefault, unread].map((item) => item.ruleId);
+    const reads: (string | null)[] = [];
+    const of = await ownerRuleStandings(
+      "/unused",
+      all,
+      async () => {
+        throw new Error("no owner rule is named, so none is read");
+      },
+      async (_root, agentId) => {
+        reads.push(agentId);
+        if (agentId !== JUNO) throw new Error("registry");
+        return [kept, byDefault];
+      },
+    );
+    // A default is named by its words here; another checkout may still give the older ones.
+    expect(all.map(of)).toEqual(["in_force", "in_force", "ended", "unknown", "unknown"]);
+    expect(reads.sort()).toEqual([JUNO, "agt_noel"]);
   });
 
   it("drops the items of ended rules alone", () => {

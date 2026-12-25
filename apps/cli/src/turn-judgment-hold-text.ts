@@ -5,6 +5,8 @@
 import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import type { TurnJudgmentViolation } from "@lervo/repository-knowledge-runtime";
 
+import { sentenceStart, subjectKinds, subjectName } from "./turn-subject-words.js";
+
 /** One turn's confirmed violations, with the full text of each rule they break. */
 export interface HeldTurnViolations {
   /** Null for the turn this `Stop` ends; the time an earlier turn of the session ended otherwise. */
@@ -42,7 +44,7 @@ export function turnJudgmentHoldText(turns: readonly HeldTurnViolations[]): stri
       );
       parts.push(
         [
-          turn.ruleText.get(ruleId)?.text ?? `Owner rule ${ruleId}`,
+          turn.ruleText.get(ruleId)?.text ?? sentenceStart(subjectName(ruleId)),
           "What broke it:",
           ...quotes,
         ].join("\n"),
@@ -53,14 +55,9 @@ export function turnJudgmentHoldText(turns: readonly HeldTurnViolations[]): stri
   const promised = turns.some((turn) =>
     turn.violations.some((violation) => violation.ruleId === TURN_PROMISE_REQUIREMENT_ID),
   );
-  const owner = turns.some((turn) =>
-    turn.violations.some((violation) => violation.ruleId !== TURN_PROMISE_REQUIREMENT_ID),
+  const broke = subjectKinds(
+    turns.flatMap((turn) => turn.violations.map((violation) => violation.ruleId)),
   );
-  const broke = !promised
-    ? "owner rules"
-    : owner
-      ? "owner rules and Lervo's promise requirement"
-      : "Lervo's promise requirement";
   return [
     `Lervo kept this turn open once: an independent check confirmed that it broke ${broke} it was given.`,
     ...parts,

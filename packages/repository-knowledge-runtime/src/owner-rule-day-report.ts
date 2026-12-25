@@ -9,11 +9,16 @@ import { resolve } from "node:path";
 import { openReadOnlyKnowledgeStoreStorage } from "@lervo/project-storage";
 import {
   knowledgeRuleUnenforced,
+  turnSubjectSource,
   type KnowledgeRuleEnforcementPointKind,
   type KnowledgeRuleProfile,
   type KnowledgeRuleUnenforcedReason,
 } from "@lervo/repository-knowledge";
 
+import {
+  agentInstructionSection,
+  type AgentInstructionSection,
+} from "./agent-instruction-day-section.js";
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
 import type { OwnerRuleActionCheckSection } from "./owner-rule-action-check-section.js";
 import type { JudgmentCostSection } from "./judgment-cost-section.js";
@@ -26,6 +31,11 @@ import type { readOwnerRulePointResults } from "./owner-rule-point-results.js";
 import type { RuleSendBackSection } from "./owner-rule-send-back-section.js";
 import type { RuleDeliverySection } from "./rule-delivery-section.js";
 import { ownerRuleEscalations, type OwnerRuleEscalation } from "./owner-rule-repeats.js";
+import {
+  emptyTurnJudgeCounts,
+  turnJudgeCounts,
+  type OwnerRuleTurnJudgeCounts,
+} from "./owner-rule-turn-judge-counts.js";
 import type { TurnJudgmentEntry } from "./owner-rule-turn-judgments.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -33,19 +43,6 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/u;
 export const OWNER_RULE_REPORTS_DIRECTORY = ".lervo/state/knowledge/rule-reports";
 /** Days of reports kept: one file a day stays a bounded set, never an archive that only grows. */
 export const OWNER_RULE_REPORT_RETENTION_DAYS = 90;
-
-/** What the turn judge answered for a rule over the day's turns. */
-export interface OwnerRuleTurnJudgeCounts {
-  /** Turns that gave the rule to the judge. */
-  given: number;
-  /** Turns whose judgment decided the rule: kept, violated, or cleared by the check. */
-  checked: number;
-  kept: number;
-  violated: number;
-  cleared: number;
-  not_judgeable: number;
-  unchecked: number;
-}
 
 /** The day's point result record as a report read it: how many lines it skipped, or unreadable. */
 export type OwnerRuleDayReportPointResults =
@@ -100,6 +97,8 @@ export interface OwnerRuleDayReport {
   ruleDeliveries?: RuleDeliverySection;
   /** ADR-0945: the breaks sent back by either path and what followed; absent as above. */
   sendBacks?: RuleSendBackSection;
+  /** ADR-0852 section 3: the day's counts of each agent's own instructions; absent as above. */
+  instructions?: AgentInstructionSection;
 }
 
 /** The UTC day `value` names, or the day before `now` when it names none. */
@@ -109,16 +108,6 @@ export function ownerRuleReportDay(value: string | undefined, now: Date): string
     throw new Error("--day takes a UTC date such as 2026-12-06.");
   return value;
 }
-
-const emptyCounts = (): OwnerRuleTurnJudgeCounts => ({
-  given: 0,
-  checked: 0,
-  kept: 0,
-  violated: 0,
-  cleared: 0,
-  not_judgeable: 0,
-  unchecked: 0,
-});
 
 export type { OwnerRuleDayReportPoint };
 
@@ -179,17 +168,8 @@ export function ownerRuleDayReport(input: {
     return at >= from && at < from + DAY_MS;
   });
   const turns = { pending: 0, judged: 0, unchecked: 0, unjudged: 0 };
-  const counts = new Map<string, OwnerRuleTurnJudgeCounts>();
-  for (const entry of entries) {
-    turns[entry.status] += 1;
-    for (const { ruleId, result } of entry.rules) {
-      const count = counts.get(ruleId) ?? emptyCounts();
-      count.given += 1;
-      count[result] += 1;
-      if (result === "kept" || result === "violated" || result === "cleared") count.checked += 1;
-      counts.set(ruleId, count);
-    }
-  }
+  for (const entry of entries) turns[entry.status] += 1;
+  const counts = turnJudgeCounts(entries);
   const inForce = input.rules.filter(reportedRuleInForce);
   const known = new Set(inForce.map((rule) => rule.ruleId));
   const rows: OwnerRuleDayReportRow[] = [
@@ -206,11 +186,13 @@ export function ownerRuleDayReport(input: {
         none: enforcement?.none ?? null,
         noMechanism: enforcement?.noMechanism ?? [],
         unenforced: knowledgeRuleUnenforced(enforcement, rule.scope.actions),
-        turnJudge: counts.get(rule.ruleId) ?? emptyCounts(),
+        turnJudge: counts.get(rule.ruleId) ?? emptyTurnJudgeCounts(),
       };
     }),
     ...[...counts.keys()]
-      .filter((ruleId) => !known.has(ruleId))
+      .filter(
+        (ruleId) => !known.has(ruleId) && turnSubjectSource(ruleId).source !== "agent_instruction",
+      )
       .map((ruleId) => ({
         ruleId,
         title: null,
@@ -236,6 +218,7 @@ export function ownerRuleDayReport(input: {
       input.pointResults === "unreadable"
         ? { status: "unreadable" }
         : { status: "read", skipped: input.pointResults.skipped },
+    instructions: agentInstructionSection(entries, counts),
     ...(input.ci === undefined ? {} : { ci: input.ci }),
     ...(input.actionChecks === undefined ? {} : { actionChecks: input.actionChecks }),
     ...(input.judgmentCost === undefined ? {} : { judgmentCost: input.judgmentCost }),

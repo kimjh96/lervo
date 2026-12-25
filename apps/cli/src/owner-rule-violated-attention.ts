@@ -3,10 +3,7 @@
 // paths sent back, a held `Stop` and a denied tool call (ADR-0854), and what followed. ADR-0770: a
 // rule that fixes the conversation language never holds a turn, and is sent back at a tool call.
 import type { OwnerRuleViolatedAttentionItemV1 } from "@lervo/application-contract";
-import {
-  OWNER_RULE_JUDGMENT_ERROR_TEXT,
-  TURN_PROMISE_REQUIREMENT_ID,
-} from "@lervo/repository-knowledge";
+import { OWNER_RULE_JUDGMENT_ERROR_TEXT, turnSubjectSource } from "@lervo/repository-knowledge";
 import {
   ruleSendBackCounts,
   uncheckedCorrections,
@@ -17,6 +14,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { judgedTurnPlace } from "./turn-judgment-quote.js";
+import { subjectBroken, subjectReadCommand } from "./turn-subject-words.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -68,6 +66,15 @@ function judgedViolations(
   return groups;
 }
 
+/** When a break of the subject goes back to its agent; empty for a rule a hold sends back. */
+function sentBackWhen(source: "owner_rule" | "agent_instruction", counted: boolean): string {
+  if (source === "agent_instruction")
+    return " A message that broke it goes back at the session's next tool call; an action or a work record holds its turn. Keep the instruction in the turns ahead.";
+  return counted
+    ? " Its breaks never hold a turn, since each message was already shown; they go back at the session's next tool call. Keep the rule in the turns ahead."
+    : "";
+}
+
 const timesText = (count: number) => `${count} time${count === 1 ? "" : "s"} in the last day`;
 
 /** What the item tells its agent; a promise with no record is Lervo's requirement (ADR-0747). */
@@ -84,12 +91,12 @@ function violatedInstruction(
       ? `${timesText(sent!.foundAt.length)}, as the check at a tool call found and no turn judgment confirmed; the newest: "${sent!.newestQuote}".`
       : `${timesText(judged.at.length)}, as turn judgments and their independent checks confirmed; the newest (${judgedTurnPlace(judged.session)}): "${judged.quote}". ${OWNER_RULE_JUDGMENT_ERROR_TEXT}`;
   const judgments = `\`lervo knowledge rules violations${group.agentId === null ? "" : ` --agent ${group.agentId}`}\``;
-  if (group.ruleId === TURN_PROMISE_REQUIREMENT_ID)
-    return `${who} ended a turn promising work no open work record covered ${times} Give each promise a record with \`lervo work assign\`, and read the judgments with ${judgments}.`;
-  const unheld = counted
-    ? " Its breaks never hold a turn, since each message was already shown; they go back at the session's next tool call. Keep the rule in the turns ahead."
-    : "";
-  return `${who} broke owner rule ${group.ruleId} ${times}${unheld} Read the rule with \`lervo knowledge rules show ${group.ruleId}\` and the judgments with ${judgments}.`;
+  const broke = subjectBroken(group.ruleId);
+  const { source } = turnSubjectSource(group.ruleId);
+  if (source === "lervo_requirement")
+    return `${who} ${broke} ${times} Give each promise a record with \`lervo work assign\`, and read the judgments with ${judgments}.`;
+  const subject = source === "owner_rule" ? "rule" : "instruction";
+  return `${who} ${broke} ${times}${sentBackWhen(source, counted)} Read the ${subject} with \`${subjectReadCommand(group.ruleId)}\` and the judgments with ${judgments}.`;
 }
 
 /**

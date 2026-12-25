@@ -138,7 +138,9 @@ describe("owner_rule_repeated (ADR-0744)", () => {
       actor: "owner",
       consequence: null,
       waitingSince: null,
-      recommendation: expect.stringMatching(/^None asked: agt_juno keeps breaking rule_c57d/u),
+      recommendation: expect.stringMatching(
+        /^None asked: agt_juno keeps breaking owner rule rule_c57d/u,
+      ),
       inspectCommand: "lervo knowledge rules violations --agent agt_juno",
     });
     // It clears once the day holds fewer than three of the agent's turns.

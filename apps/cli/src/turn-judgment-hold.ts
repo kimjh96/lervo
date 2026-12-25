@@ -4,8 +4,9 @@
 // resident's of an earlier turn (ADR-0796), and those a turn wrote after it was held. The
 // hold and its marks come from one write. ADR-0770: a break of the conversation language is
 // counted and never held, since the message that broke it is already shown and a hold could only
-// ask for it again. ADR-0854: a break the session's send-back record already carries is never held
+// ask for it again; ADR-0852 treats a message that broke an agent's own instruction alike. ADR-0854: a break the session's send-back record already carries is never held
 // either; it goes back once, at the session's next tool call.
+import { instructionBrokenByMessage } from "@lervo/repository-knowledge";
 import type { RuleSendBackTurnPart, TurnJudgmentEntry } from "@lervo/repository-knowledge-runtime";
 
 import { turnJudgmentHoldText, type HeldTurnViolations } from "./turn-judgment-hold-text.js";
@@ -28,18 +29,24 @@ export interface ViolationPlace {
 
 /**
  * Whether a violation recorded at `place` is never held: a rule placed in `every_reply` that fixes
- * the conversation language (ADR-0770), or a break the send-back record carries (ADR-0854).
+ * the conversation language (ADR-0770), a message that broke the agent's own instruction
+ * (ADR-0852), or a break the send-back record carries (ADR-0854).
  */
 export type CountedOnly = (
-  violation: Pick<Violation, "ruleId" | "at">,
+  violation: Pick<Violation, "ruleId" | "kind" | "at">,
   place: ViolationPlace,
 ) => boolean;
 
-/** The rules of `rules` that fix the conversation language, as `CountedOnly`. */
-export function languageRules(
+/**
+ * A break by words already shown, which a hold could only ask for again: of a rule of `rules` that
+ * fixes the conversation language, or of an agent's own instruction by a message (ADR-0852).
+ */
+export function neverHeld(
   rules: ReadonlyMap<string, { fixedLanguage?: string | undefined }>,
 ): CountedOnly {
-  return ({ ruleId }) => rules.get(ruleId)?.fixedLanguage !== undefined;
+  return (violation) =>
+    rules.get(violation.ruleId)?.fixedLanguage !== undefined ||
+    instructionBrokenByMessage(violation);
 }
 
 const holdable = (violations: readonly Violation[], countedOnly: CountedOnly, at: ViolationPlace) =>

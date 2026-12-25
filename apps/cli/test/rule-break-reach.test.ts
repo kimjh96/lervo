@@ -3,7 +3,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { sha256 } from "@lervo/repository-knowledge";
+import { agentInstructionSubject, sha256 } from "@lervo/repository-knowledge";
 import {
   UNKNOWN_RULE_REACH,
   type TurnJudgmentEntry,
@@ -59,6 +59,16 @@ it("shows the form that reached the session before the act's own line", async ()
 it("shows unknown, never full, without a delivery record, a position, or the transcript", async () => {
   const { violation, read, second } = await fixture();
   const placed = violation(second);
+  // A delivery record names owner rules only (ADR-0852, section 3).
+  const own = agentInstructionSubject({
+    agentId: "agt_noel",
+    displayName: "Noel",
+    instructionId: "ain_1",
+    kind: "habit",
+    text: "Keep it.",
+  });
+  const instruction = { ...placed, ruleId: own.ruleId };
+  expect((await read("session-1", [instruction])).of(instruction)).toEqual(UNKNOWN_RULE_REACH);
   expect((await read("session-2", [placed])).of(placed)).toEqual(UNKNOWN_RULE_REACH);
   const unplaced = violation();
   expect((await read("session-1", [unplaced])).of(unplaced)).toEqual(UNKNOWN_RULE_REACH);

@@ -172,6 +172,8 @@ export async function setUp(options: {
   transcriptAbsent?: boolean;
   /** The rules the turn selects; RULE alone by default. */
   rules?: (typeof RULE & { fixedLanguage?: string })[];
+  /** The agent's own instructions in force; none by default (ADR-0852, section 3). */
+  instructions?: TurnJudgmentStopPorts["instructions"];
 }) {
   // The first Stop's records close the turn's open-turn marker, as recordObservedTerminalTurn does.
   let markerClosed = false;
@@ -201,6 +203,7 @@ export async function setUp(options: {
               : { judgeFrom: position(resolve(root, "session.jsonl"), options.judgeFrom) }),
           },
     agent: async () => ({ agentId: "agt_noel", conversationId: "wsp_1" }),
+    instructions: options.instructions ?? (async () => []),
     openWork: options.openWork ?? (async () => null),
     writtenRecords: options.writtenRecords ?? (async () => []),
     // The turn's rules, and the text of each rule `include` names, as the store gives an earlier

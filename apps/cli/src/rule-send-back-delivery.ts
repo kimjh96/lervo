@@ -16,6 +16,7 @@ import {
 } from "@lervo/repository-knowledge-runtime";
 
 import { withinTerminalDeadline } from "./terminal-hook-budget.js";
+import { brokenCount, sentenceStart, subjectName } from "./turn-subject-words.js";
 
 /** How long delivery may take of the tool hook's budget; it runs beside the knowledge delivery. */
 export const SEND_BACK_DELIVERY_BUDGET_MS = 500;
@@ -33,9 +34,10 @@ export interface SendBackDeliveryInput extends SendBackSession {
  */
 export function sendBackDenial(sendBacks: readonly RuleSendBack[]): string {
   const items = sendBacks.map(
-    (item) => `Owner rule ${item.ruleId}: "${item.rule}" Your words: "${item.quote}".`,
+    (item) =>
+      `${sentenceStart(subjectName(item.ruleId))}: "${item.rule}" Your words: "${item.quote}".`,
   );
-  return `Lervo (ADR-0854) denied this one call: words you already wrote break ${sendBacks.length === 1 ? "an owner rule" : `${sendBacks.length} owner rules`}. ${items.join(" ")} Those words are already shown and stay as they are. Keep these rules from here on. Then make this call as you meant to; it is not denied again for the same words.`;
+  return `Lervo (ADR-0854) denied this one call: words you already wrote break ${brokenCount(sendBacks.map((item) => item.ruleId))}. ${items.join(" ")} Those words are already shown and stay as they are. Keep these rules from here on. Then make this call as you meant to; it is not denied again for the same words.`;
 }
 
 async function deliver(
