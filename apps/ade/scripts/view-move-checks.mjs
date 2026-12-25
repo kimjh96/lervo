@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 
 /** How far the rows twitch: past a line of text, so the live end does not take it for following. */
 const TWITCH_PX = 40;
-/** Past the reader's last frame at rest and the time that ends a move. */
+/** How long painted frames show the view at rest: past the time that ends a move. */
 const RESTED_MS = 600;
 /** Where the view rests, in px above the conversation's end. */
 const PLACES = { "at the live end": 0, "further up": 400 };
@@ -30,9 +30,30 @@ const twitch = (page) =>
     TWITCH_PX,
   );
 
+/**
+ * Waits until painted frames have shown the view for `RESTED_MS`, and one more was read. The time
+ * alone does not tell: a loaded machine can let it pass with no frame painted.
+ */
+const rested = (page) =>
+  page.evaluate(
+    (forMs) =>
+      new Promise((resolve) => {
+        let first;
+        let before;
+        const frame = (at) => {
+          first ??= at;
+          if (before - first > forMs) requestAnimationFrame(() => setTimeout(resolve, 0));
+          else requestAnimationFrame(frame);
+          before = at;
+        };
+        requestAnimationFrame(frame);
+      }),
+    RESTED_MS,
+  );
+
 /** The moves recorded since the last call, once the view has rested. */
 const recorded = async (page) => {
-  await page.waitForTimeout(RESTED_MS);
+  await rested(page);
   return page.evaluate(() => globalThis.__mainArea.takeMoves());
 };
 
