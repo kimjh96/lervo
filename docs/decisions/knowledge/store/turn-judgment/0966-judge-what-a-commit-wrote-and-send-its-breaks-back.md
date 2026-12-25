@@ -1,0 +1,64 @@
+# ADR-0966: Judge what a commit wrote and send its breaks back
+
+Status: `accepted`
+Decision date: 2026-12-25
+Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (what is judged), [ADR-0743](../0743-give-every-owner-rule-an-enforcement-point.md) (what reads a `review` point), [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (what a call is denied for), [ADR-0875](0875-record-each-judgment-calls-tokens-and-report-them-beside-the-agents.md) (the sources of a call), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md)
+Related: [ADR-0808](../0808-stop-reading-command-text-in-owner-rule-denials.md), [ADR-0908](../call-acts/0908-check-a-file-against-the-rules-held-when-it-was-written.md), [ADR-0955](0955-ask-again-whether-a-rule-is-in-force-before-acting-on-its-break.md), pli_7b4e51a60350c7693d2fbc10
+
+## Context
+
+ADR-0908 followed 8 breaks of owner rules in files. All 8 rules had reached the agent before the commit, from 6 seconds to 20 minutes before it. One break was corrected and 7 were committed as written. Nothing told the agent.
+
+Cause: no judgment reads what a turn writes to files.
+
+- The turn judge and the line check read the agent's messages, its actions, and its work records. Their evidence leaves the written text out on purpose (`packages/repository-knowledge-runtime/src/owner-rule-turn-evidence.ts`).
+- They judge the rules with a `turn_words` point, or a `tool_call` point that delivered the rule. On 2026-12-25, 38 of the 68 rules in force had `review` as their only point. No judgment in a turn reads those. They wait for a reviewer, after the turn.
+
+## Decision
+
+- **A commit is what is judged.** It is the point where the agent calls the text finished, and a checkout has few of them. A judgment for each edit would read text the agent is still changing, and call a model at every edit.
+- **No tool call pays for it.** After a served hook has answered a tool call or a `Stop`, Lervo compares the checkout's `HEAD` with the one it last saw. When it has not moved, nothing else is read. When it has, the reflog names the commits made there; merges, rebases, and switches are left out. An amended commit gives the amendment only. A checkout seen for the first time has nothing judged.
+- **The rules are those left to a review whose scope covers a file of the commit.** Each file is judged against its own rules, by the same selection that delivers a rule at an edit. A rule that covers every action, not files, is not judged here. No rule, file type, or language has its own handling.
+- **One call finds, another confirms.** The first call names a rule, a file, a line, and the rule's words. A quote that is in no line the commit added, or rule words that are not in the rule, is dropped. A second call gets one rule, the file's diff, and the line, without the first call's reason, and answers `break`, `no_break`, or `cannot_tell`. Only `break` is recorded.
+- **The balanced model does both.** See the measurement below. The words of a turn stay with the fast model.
+- **The next tool call in that checkout is denied once.** The reason gives the rule, the file, the commit, the line, and why, for at most three breaks. It asks the agent to correct them in this turn, or to leave a line that breaks nothing and say why. The same call then runs. Nothing waits for approval. A subagent's call is never denied.
+- **A break is asked about again before it is told.** A line already gone, or a rule the owner has ended, denies nothing. A break found on another branch waits until that branch is checked out.
+- **The turn's end says what became of it.** A delivered break's line is looked for in its file: gone is `corrected_in_turn`, still there is `left`, and a line that goes later is `corrected_later`. `left` holds the breaks not corrected and the wrong findings the agent left alone. Lervo does not tell them apart.
+- **What was not judged is counted.** A failed call's files are tried once more in a later check. After that they count as not read, as do a line too long for a call and a commit whose text or rules could not be read. A checkout whose new commits Git could not list keeps its place, and the report says so. `lervo knowledge rules violations` shows these beside the breaks.
+- **The record is small and per checkout.** `.lervo/state/knowledge/owner-rule-turn-judgments/written-breaks/` holds one host-private file (mode 0600) per checkout: at most 128 commits, 64 breaks, and 512 KiB, for at most 256 checkouts. A tool call reads its own checkout's file only, so its cost does not grow with history. The file holds the quoted line, the rule's text, and the path. Nothing of it leaves the host except the judgment's calls to the session's own provider, which already read the text.
+- **Its calls are recorded** with the source `written_check` (ADR-0875). They belong to no turn, so the report does not count them as calls with an unknown turn.
+
+## Measurement before the change
+
+The judgment ran outside the product on 12 commits drawn at random from the 215 of 2026-12-24 (361,181 characters, 36 rules), and on the 5 commits that hold the 8 known breaks. Orin labeled the 12 commits without seeing any judgment: 9 breaks, 2 of them with high confidence, and 1 unknown.
+
+|                                      | Fast model          | Balanced model     |
+| ------------------------------------ | ------------------- | ------------------ |
+| Breaks confirmed in the 12 commits   | 17                  | 15                 |
+| Of Orin's 9 places, found            | 4                   | 4                  |
+| Of the 2 with high confidence, found | 0                   | 0                  |
+| Confirmed, not in Orin's list        | 10                  | 9                  |
+| Of the 8 known breaks, found         | 3, then 1           | 4                  |
+| Calls, failed calls                  | 69, 0               | 41, 0              |
+| Time for all 12                      | 232 s               | 102 s              |
+| Input and output tokens              | 689,450 and 135,976 | 456,584 and 33,620 |
+
+The balanced model found as many of Orin's places and more of the known breaks, in less than half the time. Both miss more than half of what a reader finds. So a commit with nothing sent back is not a commit that keeps the rules, and a review still judges it. Whether the findings Orin did not list are breaks is being checked blind by a second reviewer.
+
+Of 128 commits a turn could be named for, a tool call came at least 90 seconds later in the same turn in 110. For 122 commits no turn could be named, so their share is unknown.
+
+## Rejected alternatives
+
+- **Judging at the edit, before it is written.** ADR-0908 delivers the rules there. A judgment there holds the edit for the time of a model call, 8 seconds at the median.
+- **Refusing the commit.** The commit would wait for the judgment, and a wrong finding would need a way around it.
+- **Holding the turn at its `Stop`.** The last commit's judgment is often not finished then. Its break goes to the next tool call in that checkout, which can be another turn's.
+- **Checks for each rule in code.** They would cover the cases seen so far and no others.
+- **Giving the 38 rules a `turn_words` point.** The turn judge still would not see the text.
+
+## Side effects
+
+- A commit someone else makes in the same checkout is judged too. A commit in another checkout is judged once a call runs there.
+- A turn that ends with a commit and is not followed by a call leaves its break undelivered. The report counts these.
+- A line that also stands elsewhere in its file reads as still there after one of the two is corrected.
+- A break of a branch no one checks out again stays undelivered.
+- The installed product has not been measured yet. The record's condition is there: breaks corrected, left, and wrong, with their denominators, tokens, and time, before and after.

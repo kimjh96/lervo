@@ -393,6 +393,8 @@ export * from "./knowledge-rule-scope-due.js";
 export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-scope-contract.js";
 export * from "./owner-rule-turn-judgment-contract.js";
+export * from "./owner-rule-written-judgment-contract.js";
+export * from "./owner-rule-written-text.js";
 export * from "./owner-rule-turn-judgment-decision.js";
 export {
   OWNER_RULE_JUDGMENT_ERROR_SAMPLE,

@@ -177,7 +177,8 @@ function sendBackCovers(item: RuleSendBack, violation: FoundBreak, where: FoundW
   );
 }
 
-const quoted = (text: string) => {
+/** A rule's text as a send-back carries it: on one line, and cut to a bound. */
+export const sendBackRuleText = (text: string) => {
   const flat = text.replace(/\s+/gu, " ").trim();
   return flat.length <= SEND_BACK_RULE_CHARACTERS
     ? flat
@@ -245,7 +246,7 @@ export function withJudgedWords(
       id: sendBackId(judged, violation),
       source: judged.source,
       ruleId: violation.ruleId,
-      rule: quoted(rule),
+      rule: sendBackRuleText(rule),
       quote: violation.quote,
       ...(violation.at === undefined ? {} : { at: violation.at }),
       path: judged.path,

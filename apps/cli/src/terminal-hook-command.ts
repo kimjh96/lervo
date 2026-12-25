@@ -37,6 +37,7 @@ import { resolveTerminalRoots } from "./terminal-roots.js";
 import { unverifiedClaimAnswer } from "./write-claims.js";
 import { rulePartOf } from "./terminal-rule-part-hook.js";
 import type { OpenTurnJudgmentAsk } from "./turn-judgment-ask.js";
+import { writtenTextAtStop } from "./written-text-stop.js";
 
 /**
  * What a hook that failed before answering prints: an empty answer, or for a claim handler, the
@@ -167,8 +168,17 @@ async function executeTerminalHookCommand(
       await timing.observe("session_checkpoint", () =>
         takeSessionCheckpoint(io, provider, input, "stop", startedAt),
       );
+    // ADR-0966: after either `Stop`'s answer, whatever became of the turn's records.
+    const writtenText = () =>
+      writtenTextAtStop(io, provider, input.providerSessionId, services.openTurnJudgmentAsk);
     if (input.event === "Stop" && input.stopHookActive)
-      return answerReenteredStop(input, provider, io, startedAt, services.openTurnJudgmentAsk);
+      return await answerReenteredStop(
+        input,
+        provider,
+        io,
+        startedAt,
+        services.openTurnJudgmentAsk,
+      ).finally(writtenText);
     const coordinates = unmanagedTerminalCoordinates(provider, input);
     const stageContext: {
       root: string;
@@ -259,7 +269,7 @@ async function executeTerminalHookCommand(
         startedAt,
         stageContext,
         served,
-      });
+      }).finally(writtenText);
     } catch (error) {
       const failureReason = terminalHookFailureReason(error);
       // A delivered prompt needs no fallback, so its base context is never prepared.

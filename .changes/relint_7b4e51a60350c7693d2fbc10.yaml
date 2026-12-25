@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7b4e51a60350c7693d2fbc10"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Lervo judges the lines a commit wrote against the owner rules that cover its files, and sends each confirmed break back at the next tool call in that checkout, so the agent corrects it while it still works."

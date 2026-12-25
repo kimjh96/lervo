@@ -16,8 +16,16 @@ const MAXIMUM_DAY_BYTES = 16 * 1024 * 1024;
 const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.jsonl$/u;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** What asked: a tool call's line check, a turn's first `Stop`, or the `Stop` after its hold. */
-export const JUDGMENT_CALL_SOURCES = ["line_check", "turn_end", "turn_after_hold"] as const;
+/**
+ * What asked: a tool call's line check, a turn's first `Stop`, the `Stop` after its hold, or the
+ * check of what a commit wrote (ADR-0966).
+ */
+export const JUDGMENT_CALL_SOURCES = [
+  "line_check",
+  "turn_end",
+  "turn_after_hold",
+  "written_check",
+] as const;
 export type JudgmentCallSource = (typeof JUDGMENT_CALL_SOURCES)[number];
 
 /** Tokens as every provider reports them; the input includes what the cache held. */
@@ -36,7 +44,8 @@ export interface JudgmentCallStart {
   provider: string;
   model: string | null;
   sessionDigest: string;
-  /** The turn a `Stop` judged. A line check runs before its turn has an entry, so it has none. */
+  /** The turn a `Stop` judged. A line check runs before its turn has an entry, and a check of a
+   * commit is of no one turn, so each has none. */
   turnKey: string | null;
   /** Where the words a line check judged end in the session's transcript, in bytes. */
   wordsEnd: number | null;

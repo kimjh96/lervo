@@ -30,7 +30,10 @@ export interface JudgmentTurnCost extends JudgmentCallCount {
 export interface JudgmentAgentCalls {
   bySource: Partial<Record<JudgmentCallSource, JudgmentCallCount>>;
   turns: JudgmentTurnCost[];
-  /** Line-check calls no recorded turn holds, such as those of a turn that has not ended. */
+  /**
+   * Line-check calls no recorded turn holds, such as those of a turn that has not ended. The check of
+   * a commit is of no turn (ADR-0966), so its calls stand under their source alone.
+   */
   withoutTurn: JudgmentCallCount;
 }
 
@@ -138,7 +141,7 @@ function agentCalls(
     addCall((bySource[call.source] ??= noCalls()), call);
     const entry = turnOf(call);
     if (entry === null) {
-      addCall(withoutTurn, call);
+      if (call.source !== "written_check") addCall(withoutTurn, call);
       continue;
     }
     const turn = turns.get(entry.turnKey) ?? { turnKey: entry.turnKey, at: entry.at, ...noCalls() };
