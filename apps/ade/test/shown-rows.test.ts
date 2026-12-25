@@ -40,6 +40,17 @@ describe("firstSettledRow", () => {
     expect(startOf(window(notices))).toBe(1);
   });
 
+  it("starts after the next message when a later copy repeats the first", () => {
+    const again = item(4, { kind: "agent_message", text: "Read 1." });
+    expect(startOf(window([says(1), says(2), reads(3)]))).toBe(1);
+    expect(startOf(window([says(1), says(2), reads(3), again]))).toBe(2);
+  });
+
+  it("shows what follows the first notice when only the last item has a speaker", () => {
+    const items = [notes(1, "turns_waiting"), notes(2, "work_inactive"), says(3)];
+    expect(startOf(window(items))).toBe(1);
+  });
+
   // The list started from the sent message, so every row before it left (pli_bca061c1).
   it("starts where it did when a message arrives in a window of agents' work alone", () => {
     const before = window([reads(1), reads(2), says(3)]);
