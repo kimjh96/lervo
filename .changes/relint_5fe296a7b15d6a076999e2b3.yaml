@@ -1,5 +1,5 @@
 "schemaVersion": 1
-"intentId": "relint_6850462dd275c51c9a6de307"
+"intentId": "relint_5fe296a7b15d6a076999e2b3"
 "package": "@lervo/cli"
 "impact": "patch"
 "summary": "A session another session host runs counts as running, so an agent no longer gets a second session beside it and its transcript stays."
