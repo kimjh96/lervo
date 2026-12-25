@@ -47,6 +47,7 @@ import { repositoryInstructionRouteBlock } from "./instruction-routes.js";
 import { summarizeIncrementalReconciliation } from "./incremental-reconciliation.js";
 import { loadDocumentLayoutContract } from "./document-layout-contract.js";
 import { publicationIgnoreOutput } from "./projection-ignore.js";
+import { repositoryOwnedEntrypoints } from "./recorded-entrypoints.js";
 import { scanUnitsBySource } from "./scan-unit-index.js";
 import { scanWithoutEvidence } from "./scan-without-evidence.js";
 import {
@@ -491,6 +492,10 @@ async function previousGenerated(root: string): Promise<{
         // Invalid old manifests are diagnosed by lint; they never grant write ownership.
       }
     }
+  }
+  for (const path of await repositoryOwnedEntrypoints(root, hashes)) {
+    paths.delete(path);
+    structuralPaths.delete(path);
   }
   return { paths, structuralPaths, hashes, structuralManifestPaths, currentStructuralOutputs };
 }
