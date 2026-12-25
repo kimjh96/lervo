@@ -171,7 +171,8 @@ impl<C: Core> Host<C> {
         }
     }
 
-    fn runs(&self, session: &Identifier) -> bool {
+    /// Whether this session host runs a process of `session`.
+    pub(crate) fn runs(&self, session: &Identifier) -> bool {
         self.registry()
             .sessions
             .get(session)

@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_68d0e3518b0b7249cf8cb198"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "A session host no longer starts an agent's next session beside the earlier one it still runs, when another session host has already recorded that next session."

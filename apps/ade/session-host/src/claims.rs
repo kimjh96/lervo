@@ -86,11 +86,6 @@ impl Claims {
         Ok(())
     }
 
-    /// Whether this session host claims `session`.
-    pub(crate) fn holds(&self, session: &str) -> bool {
-        self.held().contains_key(session)
-    }
-
     /// Releases the claim of `session` when it still belongs to `generation`: the process that
     /// generation started ended, and no later one took the claim over. Removing the file before
     /// unlocking it keeps the directory as large as the claims held.
