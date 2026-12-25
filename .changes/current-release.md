@@ -1,16 +1,15 @@
-<!-- lervo-release package="@lervo/cli" version="0.105.19" schema="1" -->
+<!-- lervo-release package="@lervo/cli" version="0.105.20" schema="1" -->
 
 ## What's changed
 
-- A save someone makes while a Lervo command changes the same files now stays when that command fails and undoes itself, and the error names the file
-- Continue the session that took over from the one that worked last, before its first turn, and note a removed session directory whose transcript was already gone.
-- Keep each repository's work ledger fold before a new release runs, so turn ends no longer wait for the core to fold its history after an install
-- Keep the host knowledge resident running while every checkout is held or none is registered, so a repaired checkout is picked up again
-- Keep the newest words and time when the owner states a rule in force again, and refuse a correction of that rule from the older words.
-- lervo state restore names a save that a cut-off undo still holds, with its page, and lervo state reset refuses to move such a save away.
-- Lervo tells the start of background knowledge upkeep once even when the run that started it was cut, and an upgrade plan names registered projects whose folder is away.
-- Record which provider, models, and CLI version proposed and checked each new owner rule scope, and show them in lervo knowledge rules show.
-- Send an owner rule again when a relaunched session's system prompt no longer carries it, and stop counting that rule as held
-- Stop promising background classification for an AI provider that the last detection no longer finds
-- Stop telling an agent to keep an owner rule that ended: its earlier breaks leave the prompt and the attention report, and stay in the judgment record
-- Words that say an owner rule again in other words keep their time on the rule they name, once the check agrees, so older words can no longer correct that rule.
+- Background capture of owner words also reads what the owner said to the same agent just before, so a rule keeps its subject
+- Background knowledge maintenance now finishes in a repository whose first layout plan changes more than 128 files, instead of stopping at every cycle.
+- Background knowledge upkeep goes on past a document whose answers Lervo refuses, and double brackets shown as code no longer count as a wiki link.
+- Background knowledge upkeep: lervo project add says it started, its notice is always kept, a cut start leaves no files, and an unreadable project folder is named with its reason
+- Bring a conversation worktree's claim handler to the host launcher whenever a session there opens or is joined, so writes in a worktree started during an upgrade no longer start the whole CLI each time.
+- Check agent memory against owner rules with calls of its own, up to eight a cycle, and ask first about the entries whose text reaches agents.
+- Hold no turn, deny no tool call, and raise no rule's weight for an owner rule that has ended.
+- Read the owner's earlier messages before writing or checking an owner rule, so a registered rule keeps the subject the owner was talking about.
+- Start knowledge upkeep from the pull request base when the checked-out default branch is behind and lacks the Lervo setup, and say to pull when origin already has it.
+- Stop counting an admitted provider CLI as available after its file was replaced by one that gives no version
+- Tell an agent why its command was ended when the command took more than half of the computer's memory

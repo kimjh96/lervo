@@ -30,10 +30,48 @@ async function paths(root: string, args: string[]): Promise<string[]> {
   }
 }
 
+async function answer(root: string, args: string[]): Promise<string> {
+  try {
+    return (await execute("git", ["-C", root, ...args])).stdout.trim();
+  } catch (error) {
+    throw new KnowledgeStoreMigrationGitError("checkout", { cause: error });
+  }
+}
+
+/**
+ * Knowledge files the checkout holds and Git does not track. Files Git ignores count too: delivery
+ * reads them from the folder, and no base branch holds them.
+ */
+export async function untrackedKnowledgePaths(root: string): Promise<string[]> {
+  return paths(root, ["ls-files", "-z", "--others"]);
+}
+
+export interface KnowledgeDeletions {
+  paths: ReadonlySet<string>;
+  /** False in a shallow clone: a deletion before its first commit is missing from `paths`. */
+  complete: boolean;
+}
+
+/** Knowledge files some commit of the base branch deleted, as far as this clone's history goes. */
+export async function knowledgeDeletedOnBase(
+  root: string,
+  baseRevision: string,
+): Promise<KnowledgeDeletions> {
+  // A repository without a commit is read as Git's empty tree, which has no history to ask.
+  if ((await answer(root, ["cat-file", "-t", baseRevision])) !== "commit")
+    return { paths: new Set(), complete: true };
+  // Asked before the log: a fetch that brings the rest of the history while the log is read must not
+  // make that shorter answer count as complete.
+  const complete = (await answer(root, ["rev-parse", "--is-shallow-repository"])) === "false";
+  // By default `git log` leaves out a merged branch whose files ended as they began, and shows no
+  // diff for a merge. `--full-history` and `-m` ask about every commit, and a merge's own changes.
+  const log = ["log", "--full-history", "-m", "--format=", "--name-only", "-z", "--no-renames"];
+  return { paths: new Set(await paths(root, [...log, "--diff-filter=D", baseRevision])), complete };
+}
+
 /** Knowledge files the working tree or the checked-out branch changed over the base. */
 async function changedInCheckout(root: string, baseRevision: string): Promise<Set<string>> {
-  // Files Git ignores count too: delivery reads them from the folder, and no base branch holds them.
-  const untracked = await paths(root, ["ls-files", "-z", "--others"]);
+  const untracked = await untrackedKnowledgePaths(root);
   if (!(await repositoryCommittable(root)))
     return new Set([...untracked, ...(await paths(root, ["ls-files", "-z"]))]);
   const names = ["diff", "--name-only", "-z", "--no-renames"];
@@ -44,11 +82,15 @@ async function changedInCheckout(root: string, baseRevision: string): Promise<Se
   ]);
 }
 
-/** One blocker for each file whose bytes in the checkout are not the ones the plan moves. */
+/**
+ * One blocker for each file whose bytes in the checkout are not the ones the plan moves.
+ * `historyUnknown` names the records only a shallow history kept out of the plan.
+ */
 export async function checkoutKnowledgeBlockers(
   root: string,
   baseRevision: string,
   items: readonly KnowledgeStoreMigrationItem[],
+  historyUnknown: ReadonlySet<string>,
 ): Promise<KnowledgeStoreMigrationBlocker[]> {
   const planned = new Map(items.map((item) => [item.path, item.contentHash]));
   const blockers: KnowledgeStoreMigrationBlocker[] = [];
@@ -62,7 +104,12 @@ export async function checkoutKnowledgeBlockers(
       },
     );
     if (held !== planned.get(path))
-      blockers.push({ code: "knowledge_store_migration_checkout_differs", path });
+      blockers.push({
+        code: historyUnknown.has(path)
+          ? "knowledge_store_migration_history_shallow"
+          : "knowledge_store_migration_checkout_differs",
+        path,
+      });
   }
   return blockers;
 }

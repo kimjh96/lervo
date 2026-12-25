@@ -24,7 +24,9 @@ import {
   extraPath,
   fixture,
   git,
+  lineageRecord,
   mergePull,
+  normalizationRecord,
   publicationPullRequest,
   remoteFile,
   removeKnowledgeStoreMigrationFixtures,
@@ -87,6 +89,46 @@ describe("knowledge store restore", { timeout: 20_000 }, () => {
     expect(await restoreKnowledgeStoreMigration(context, { planId })).toMatchObject({
       state: "restored",
     });
+  });
+
+  it("puts back a moved record no commit held, and keeps one changed since", async () => {
+    const setup = await fixture();
+    const { context, checkout } = setup;
+    const missing = normalizationRecord();
+    const edited = lineageRecord(setup, "docs/old.md", "docs/guide.md");
+    for (const { path, text } of [missing, edited]) await write(checkout, path, text);
+    const { planId } = await moveKnowledgeToHostStore(context);
+    await rm(join(checkout, missing.path));
+    await writeFile(join(checkout, edited.path), "changed: later\n");
+    expect(await restoreKnowledgeStoreMigration(context, { planId })).toMatchObject({
+      state: "restored",
+      restoredFiles: [missing.path],
+      keptFiles: [edited.path],
+    });
+    expect(await readFile(join(checkout, missing.path), "utf8")).toBe(missing.text);
+    expect(await readFile(join(checkout, edited.path), "utf8")).toBe("changed: later\n");
+  });
+
+  it("puts a record no commit held back in the folder after the cleanup merged", async () => {
+    const setup = await fixture();
+    const { context, checkout, remote } = setup;
+    const record = normalizationRecord();
+    await write(checkout, record.path, record.text);
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    mergeCleanup(setup, planId);
+    await rm(join(checkout, record.path));
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
+      "restore_opened",
+    );
+    const branch = `lervo/knowledge-store-restore-${planId}`;
+    // The pull request returns only what a commit held.
+    expect(remoteFile(remote, branch, record.path)).toBeNull();
+    mergePull(setup, branch);
+    expect(await restoreKnowledgeStoreMigration(context, { planId })).toMatchObject({
+      state: "restored",
+      restoredFiles: [record.path],
+    });
+    expect(await readFile(join(checkout, record.path), "utf8")).toBe(record.text);
   });
 
   it("restores after the cleanup merged only once the revert reaches the base", async () => {

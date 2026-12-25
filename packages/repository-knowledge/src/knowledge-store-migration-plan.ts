@@ -5,10 +5,14 @@
 import { canonicalJson, sha256 } from "./integrity.js";
 import type { KnowledgeItemKind } from "./knowledge-store-ledger.js";
 
-/** Where an item's bytes come from: the base branch, or an open publication pull request's head. */
+/**
+ * Where an item's bytes come from: the base branch, an open publication pull request's head, or
+ * the checkout's folder, for a record Lervo wrote there and nobody committed (ADR-0935).
+ */
 export type KnowledgeStoreMigrationSource =
   | { source: "base_tree" }
-  | { source: "publication_pull_request"; pullRequest: number; headRevision: string };
+  | { source: "publication_pull_request"; pullRequest: number; headRevision: string }
+  | { source: "checkout" };
 
 export interface KnowledgeStoreMigrationItem {
   itemId: string;
@@ -91,7 +95,12 @@ export interface KnowledgeStoreMigrationBlocker {
      * The checkout holds other bytes than the plan moves: uncommitted, or on a branch the base
      * lacks. The store would not have them, so they would stop applying (ADR-0935).
      */
-    | "knowledge_store_migration_checkout_differs";
+    | "knowledge_store_migration_checkout_differs"
+    /**
+     * An untracked record Lervo wrote, in a shallow clone: whether the base branch deleted it lies
+     * beyond the history the clone holds, and taking it could bring it back (ADR-0935, decision 9).
+     */
+    | "knowledge_store_migration_history_shallow";
   path: string;
 }
 
