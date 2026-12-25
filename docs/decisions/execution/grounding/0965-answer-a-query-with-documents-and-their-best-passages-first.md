@@ -1,4 +1,4 @@
-# ADR-0964: Answer a query with documents and their best passages first
+# ADR-0965: Answer a query with documents and their best passages first
 
 Status: `accepted`
 Decision date: 2026-12-25
