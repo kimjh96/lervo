@@ -26,6 +26,7 @@ import {
   type TurnJudgmentRecordUnreadableReason,
 } from "@lervo/repository-knowledge-runtime";
 
+import { itemsOfRulesInForce, ownerRuleStandings } from "./ended-owner-rules.js";
 import { storeRecordedAuthority } from "./knowledge-host-authority.js";
 import { ownerRuleRepeatedItems, ownerRuleRepeatedStep } from "./owner-rule-repeat-attention.js";
 import { ownerRuleViolatedItems } from "./owner-rule-violated-attention.js";
@@ -222,7 +223,8 @@ export function turnJudgmentsUnreadableItem(
 
 /**
  * Every turn item for the repository, ADR-0744's repeats too. A record that exists and cannot be
- * read yields the owner's item and the unrecorded turns, never the items of an empty record.
+ * read yields the owner's item and the unrecorded turns, never the items of an empty record. The
+ * breaks of a rule that has ended are in the record, and in no item.
  */
 export async function readOwnerRuleTurnAttention(
   repositoryRoot: string,
@@ -244,10 +246,17 @@ export async function readOwnerRuleTurnAttention(
       turnJudgmentsUnreadableItem(record.reason),
       ...ruleComplianceUncheckedItems([], unrecorded, now, sendBacks),
     ];
+  const violated = ownerRuleViolatedItems(record.entries, now, countedRules ?? [], sendBacks);
+  const repeated = ownerRuleRepeatedItems(record.entries, now, authority);
+  // Every repeated rule is among the violated ones. A rule that has ended asks nothing of anyone.
+  const standing = await ownerRuleStandings(
+    repositoryRoot,
+    violated.map((item) => item.ruleId),
+  );
   return [
-    ...ownerRuleViolatedItems(record.entries, now, countedRules ?? [], sendBacks),
+    ...itemsOfRulesInForce(violated, standing),
     ...ruleComplianceUncheckedItems(record.entries, unrecorded, now, sendBacks),
-    ...ownerRuleRepeatedItems(record.entries, now, authority),
+    ...itemsOfRulesInForce(repeated, standing),
   ];
 }
 

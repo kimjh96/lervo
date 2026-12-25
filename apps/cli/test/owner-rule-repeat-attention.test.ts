@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import {
+  knowledgeRuleProfile,
   OWNER_RULE_JUDGMENT_ERROR_TEXT,
   TURN_PROMISE_REQUIREMENT_ID,
 } from "@lervo/repository-knowledge";
@@ -243,30 +244,35 @@ describe("the second step in an agent's prompt (ADR-0744)", () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-owner-rule-repeat-"));
     roots.push(root);
     await writeTurnJudgments(root, entries, { now, waitMs: 1000 });
+    const lines = (of: TerminalWorkSession | undefined) =>
+      ownerRuleRepeatPromptLines(root, of, now, async () => ({
+        authority: "store",
+        emptyHost: false,
+        unreadable: [],
+        rules: [knowledgeRuleProfile(LANGUAGE, "# Answer in Korean\n", "sha256:r")!],
+      }));
 
-    const [mira] = await ownerRuleRepeatPromptLines(root, session("agt_mira"), now);
+    const [mira] = await lines(session("agt_mira"));
     expect(mira).toBe(
       `Lervo (ADR-0744): you broke owner rule ${LANGUAGE} in 2 turns of the last day, as turn judgments confirmed: 2026-12-06T14:16:22.505Z (session ses-mira-2, conversation wsp_room) "Sending the mock."; 2026-12-06T14:04:40.454Z (session and conversation not recorded) "Checking the layout.". ${OWNER_RULE_JUDGMENT_ERROR_TEXT} Keep it in this turn. Read it with \`lervo knowledge rules show ${LANGUAGE}\`.`,
     );
     // Three quotes at most, the oldest left out.
-    const [juno] = await ownerRuleRepeatPromptLines(root, session("agt_juno"), now);
+    const [juno] = await lines(session("agt_juno"));
     expect(juno).toContain("in 4 turns");
     expect(juno).toContain('"Next item."');
     expect(juno).not.toContain("Reading the hook first.");
-    const [sena] = await ownerRuleRepeatPromptLines(root, session("agt_sena"), now);
+    const [sena] = await lines(session("agt_sena"));
     expect(sena).toContain("Give each promise a record with `lervo work assign`.");
     expect(sena).toContain(OWNER_RULE_JUDGMENT_ERROR_TEXT);
     // A first violation is the hold's alone; a session no agent runs is shown none.
-    expect(await ownerRuleRepeatPromptLines(root, session("agt_orin"), now)).toEqual([]);
-    expect(await ownerRuleRepeatPromptLines(root, session(null), now)).toEqual([]);
-    expect(await ownerRuleRepeatPromptLines(root, undefined, now)).toEqual([]);
+    expect(await lines(session("agt_orin"))).toEqual([]);
+    expect(await lines(session(null))).toEqual([]);
+    expect(await lines(undefined)).toEqual([]);
 
     // A record that cannot be read is said so, never read as an agent without repeats.
     await writeFile(resolve(root, ".lervo/state/knowledge/turn-judgments.json"), "{not json");
-    expect(await ownerRuleRepeatPromptLines(root, session("agt_orin"), now)).toEqual([
-      OWNER_RULE_REPEATS_UNREAD,
-    ]);
-    expect(await ownerRuleRepeatPromptLines(root, session(null), now)).toEqual([]);
+    expect(await lines(session("agt_orin"))).toEqual([OWNER_RULE_REPEATS_UNREAD]);
+    expect(await lines(session(null))).toEqual([]);
   });
 
   it("cuts a long quote", () => {

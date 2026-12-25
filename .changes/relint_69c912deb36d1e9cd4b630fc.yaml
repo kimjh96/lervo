@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_69c912deb36d1e9cd4b630fc"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Stop promising background classification for an AI provider that the last detection no longer finds"

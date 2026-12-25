@@ -18,6 +18,7 @@ import { detectProviderCliPaths } from "./provider-cli-detection.js";
 import { observeProviderCli, type ProviderCliIdentification } from "./provider-cli-identity.js";
 import {
   providerCliCacheDirectory,
+  providerCliCandidatePaths,
   readProviderCliCache,
   readProviderCliOverrides,
 } from "./provider-cli-store.js";
@@ -145,13 +146,7 @@ async function admitProviderCli(input: ResolveProviderCliInput) {
       selected === null &&
       input.allowed.includes(provider);
     if (reprobe) paused = false;
-    const paths = [
-      ...new Set([
-        ...(overrides[provider] === undefined ? [] : [overrides[provider]!]),
-        ...detected.paths[provider],
-      ]),
-    ].slice(0, 16);
-    for (const path of paths) {
+    for (const path of providerCliCandidatePaths(provider, overrides, detected.paths)) {
       const previous = prior?.identities.find(
         (identity) => identity.provider === provider && identity.executable === path,
       );
