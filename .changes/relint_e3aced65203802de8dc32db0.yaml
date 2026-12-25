@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_e3aced65203802de8dc32db0"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The automatic first knowledge build no longer overwrites a generated page that a person edited; it leaves the page and names the command that keeps a copy."

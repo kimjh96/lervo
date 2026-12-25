@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_7753ef78a4cf0695a0c189ca"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Keep a document judgment when a folder it only links gains files, and stop reading machine paths in links as removed files."

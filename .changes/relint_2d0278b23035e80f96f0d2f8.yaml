@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_2d0278b23035e80f96f0d2f8"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A Mac with no admitted AI provider again reports provider_unavailable for a document that waits for classification, instead of promising background classification."

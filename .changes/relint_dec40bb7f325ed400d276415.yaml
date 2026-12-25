@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_dec40bb7f325ed400d276415"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Make the Git hooks' document check start faster: it loads only its own code and lists the staged files once."
