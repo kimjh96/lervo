@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_4b61186aaf9dc25b78dbfec4"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Lervo tells the start of background knowledge upkeep once even when the run that started it was cut, and an upgrade plan names registered projects whose folder is away."

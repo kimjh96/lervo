@@ -1,3 +1,4 @@
+import { storedAnswerRefusal, type AnswerRefusal } from "./answer-refusal.js";
 import {
   refusedByEarlierLogic,
   storedVerificationRefusal,
@@ -17,6 +18,8 @@ export type ParkedSourceStage = "canonical" | "normalization" | "lifecycle";
  * `review_rejected`: bounded regeneration with the reviewer's reasons was exhausted.
  * `verification_failed` (ADR-0920): bounded regeneration was exhausted and the repository's own
  * verification refused at least one rewrite. New Lervo logic readmits it.
+ * `answer_refused` (ADR-0952): bounded regeneration was exhausted and Lervo's answer contract refused
+ * at least one rewrite, while the repository's verification refused none. New Lervo logic readmits it.
  * `owner_decision`: written only by versions before ADR-0561, which parked a source its generator
  * could not decide as an owner decision; it now parses as Lervo debt like `review_rejected`.
  * `target_diverged` (ADR-0530): an approved draft's integration-target bytes differ from the
@@ -28,6 +31,7 @@ export type ParkedSourceStage = "canonical" | "normalization" | "lifecycle";
 export type ParkedSourceReason =
   | "review_rejected"
   | "verification_failed"
+  | "answer_refused"
   | "owner_decision"
   | "target_diverged"
   | "layout_capacity_exceeded"
@@ -58,11 +62,14 @@ export interface ParkedConvergenceSource {
   layoutCapacityHash?: string;
   /** `verification_failed` only: which logic judged the refusal, and the command that failed. */
   verification?: VerificationRefusal;
+  /** `answer_refused` only: which logic refused the answers. */
+  answer?: AnswerRefusal;
 }
 
 const PARKED_REASONS: ReadonlySet<unknown> = new Set([
   "review_rejected",
   "verification_failed",
+  "answer_refused",
   "owner_decision",
   "target_diverged",
   "layout_capacity_exceeded",
@@ -135,6 +142,9 @@ function parkedSource(value: unknown): ParkedConvergenceSource | null {
     (item.stage !== "normalization" || verification === null)
   )
     return null;
+  const answer = item.reason === "answer_refused" ? storedAnswerRefusal(item.answer) : null;
+  if (item.reason === "answer_refused" && (item.stage !== "normalization" || answer === null))
+    return null;
   return {
     stage: item.stage,
     path: item.path,
@@ -147,6 +157,7 @@ function parkedSource(value: unknown): ParkedConvergenceSource | null {
       ? { layoutCapacityHash: item.layoutCapacityHash }
       : {}),
     ...(verification === null ? {} : { verification }),
+    ...(answer === null ? {} : { answer }),
   };
 }
 
@@ -155,7 +166,8 @@ export function parkedSources(value: unknown): ParkedConvergenceSource[] {
   return Array.isArray(value) ? value.map(parkedSource).filter((item) => item !== null) : [];
 }
 
-/** Whether other logic settled the verification refusal that parked it (ADR-0920). */
-export function judgedAnew({ verification }: ParkedConvergenceSource): boolean {
-  return verification !== undefined && refusedByEarlierLogic(verification);
+/** Whether other logic made the refusal that parked it (ADR-0920, ADR-0952). */
+export function judgedAnew({ verification, answer }: ParkedConvergenceSource): boolean {
+  const refusal = verification ?? answer;
+  return refusal !== undefined && refusedByEarlierLogic(refusal);
 }
