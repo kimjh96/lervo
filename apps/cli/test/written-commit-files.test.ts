@@ -120,6 +120,9 @@ describe("the files a commit wrote (ADR-0968)", () => {
   });
 });
 
+const waiting = (path: string, quote: string, branch: string | null, commit: string) =>
+  ({ id: `${path} ${quote} ${branch} ${commit}`, path, quote, branch, commit }) as WrittenBreak;
+
 describe("how a checkout stands now (ADR-0968)", () => {
   it("says whether a line stands in its file on its branch, and unknown where it cannot look", async () => {
     const root = await repository();
@@ -127,7 +130,7 @@ describe("how a checkout stands now (ADR-0968)", () => {
     expect(await checkedOutHead(root)).toBe(head);
     expect(await checkedOutBranch(root)).toBe("main");
     const item = (path: string, quote: string, branch: string | null = "main", commit = head) =>
-      ({ id: `${path} ${quote} ${branch} ${commit}`, path, quote, branch, commit }) as WrittenBreak;
+      waiting(path, quote, branch, commit);
     const items = [
       item("a.ts", "wait(500)"),
       item("a.ts", "wait(900)"),
@@ -136,12 +139,13 @@ describe("how a checkout stands now (ADR-0968)", () => {
       item(".git", "x"),
     ];
     const now = await writtenLinesNow(root, items);
-    expect(items.map(now)).toEqual(["present", "gone", "gone", "present", "unknown"]);
+    expect(items.map(now.presence)).toEqual(["present", "gone", "gone", "present", "unknown"]);
     git(root, "checkout", "--quiet", "--detach");
     expect(await checkedOutBranch(root)).toBeNull();
     const later = await commit(root, { "a.ts": "" });
     const [made, next] = [head, later].map((at) => item("a.ts", "wait(500)", null, at));
-    const seen = async () => [made!, next!].map(await writtenLinesNow(root, [made!, next!]));
+    const seen = async () =>
+      [made!, next!].map((await writtenLinesNow(root, [made!, next!])).presence);
     expect(await seen()).toEqual(["gone", "gone"]);
     // The commit before it does not hold what it wrote, so nothing there says it was corrected.
     git(root, "checkout", "--quiet", "--detach", head);
@@ -152,5 +156,29 @@ describe("how a checkout stands now (ADR-0968)", () => {
     // Where Git does not say what HEAD contains, a line that is not there says nothing.
     await write(root, ".git/config", "[");
     expect(await seen()).toEqual(["not_looked", "not_looked"]);
+    expect((await writtenLinesNow(root, [made!, next!])).said).toBeNull();
+  });
+
+  it("asks Git only of the commits not already known to be outside this HEAD", async () => {
+    const root = await repository();
+    const base = await commit(root, { "a.ts": "wait(500);\n" });
+    git(root, "checkout", "--quiet", "--detach");
+    const away = await commit(root, { "b.ts": "1\n" });
+    git(root, "checkout", "--quiet", "main");
+    const [held, other] = [base, away].map((at) => waiting("a.ts", "wait(500)", null, at));
+    const look = async (known?: { head: string; commits: string[] }) => {
+      const { presence, said } = await writtenLinesNow(root, [held!, other!], known);
+      return [presence(held!), presence(other!), said];
+    };
+    expect(await look()).toEqual(["present", "not_looked", { head: base, commits: [away] }]);
+    expect(await look({ head: base, commits: [away] })).toEqual([
+      "present",
+      "not_looked",
+      { head: base, commits: [] },
+    ]);
+    // What is known is taken as it is, which a wrong answer shows: Git would place `base` here.
+    const known = [base, away];
+    expect(await look({ head: base, commits: known })).toEqual(["not_looked", "not_looked", null]);
+    expect(await look({ head: away, commits: known })).toEqual(await look());
   });
 });

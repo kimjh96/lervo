@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -246,6 +246,27 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     git(root, "checkout", "--quiet", "--detach", base);
     await settleWrittenBreaksAtStop(checkout, now);
     expect(await states(root)).toEqual(["delivered"]);
+  });
+
+  it("keeps Git's answer until HEAD moves, and none where Git did not answer", async () => {
+    const { root, checkout } = await broken();
+    const told = () => writtenSendBackWithinHook(checkout, now, () => true);
+    const kept = async () => (await readWrittenRecord(root, root))!.outside;
+    const at = () => git(root, "rev-parse", "HEAD").trim();
+    const made = at();
+    git(root, "checkout", "--quiet", "-b", "side", "HEAD~1");
+    const [base, config] = [at(), resolve(root, ".git/config")];
+    const working = await readFile(config, "utf8");
+    await writeFile(config, "[");
+    expect([await told(), await kept()]).toEqual([null, undefined]);
+    await writeFile(config, working);
+    expect([await told(), await kept()]).toEqual([null, { head: base, commits: [made] }]);
+    await write(root, "src/z.ts", "other();\n");
+    git(root, "add", "src");
+    git(root, "commit", "--quiet", "-m", "feat: other");
+    expect([await told(), await kept()]).toEqual([null, { head: at(), commits: [made] }]);
+    git(root, "merge", "--quiet", "--no-edit", "main");
+    expect(await told()).toContain('"wait(500)"');
   });
 
   it("takes back what it marked when the hook stops waiting while it marks", async () => {
