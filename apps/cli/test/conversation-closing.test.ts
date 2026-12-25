@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { conversationClosingEffects } from "../src/conversation-closing.js";
 import {
+  acknowledgeConversationCleanup,
   closedWorktreeFilesDirectory,
   conversationCleanupReportPath,
   readConversationCleanupReport,
@@ -73,13 +74,14 @@ function dropped(): string[] {
   return commits;
 }
 
-const closing = (carry: string[] = [], commits: string[] = []) =>
+const closing = (carry: string[] = [], commits: string[] = [], insidePlace?: true) =>
   conversationClosingEffects(environment).closing(launch, {
     root,
     title: "Closing",
     worktree,
     carry,
     commits,
+    ...(insidePlace === undefined ? {} : { insidePlace }),
   });
 
 const report = async () => {
@@ -241,5 +243,44 @@ describe("recording a worktree as its conversation closes (ADR-0703)", () => {
     expect(await exists(outside)).toBe(true);
     expect(await exists(inside)).toBe(false);
     expect(await exists(earlier)).toBe(false);
+  });
+
+  it("keeps worktrees closed inside a place apart from its conversation, by day and until seen", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-01T09:00:00Z") });
+    try {
+      const place = worktree;
+      const closeInside = async (name: string) => {
+        worktree = resolve(base, name);
+        git(root, "worktree", "add", "-q", "--detach", worktree);
+        await closing([], [], true);
+      };
+      const entries = async () =>
+        (await report()).removed.map(({ insidePlace, worktrees }) => [
+          insidePlace,
+          worktrees.length,
+        ]);
+      await closeInside("one");
+      await closeInside("two");
+      expect(await entries()).toEqual([[true, 2]]);
+      await acknowledgeConversationCleanup(conversationCleanupReportPath(environment));
+      vi.setSystemTime(new Date("2026-12-01T10:00:00Z"));
+      await closeInside("three");
+      expect(await entries()).toEqual([
+        [true, 2],
+        [true, 1],
+      ]);
+      vi.setSystemTime(new Date("2026-12-02T10:00:00Z"));
+      await closeInside("four");
+      worktree = place;
+      await closing();
+      expect(await entries()).toEqual([
+        [true, 2],
+        [true, 1],
+        [true, 1],
+        [undefined, 1],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

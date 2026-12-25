@@ -91,6 +91,8 @@ export interface ConversationClosingEffects {
       worktree: string;
       carry: readonly string[];
       commits: readonly string[];
+      /** It is inside the conversation's place, which stays, as the conversation does. */
+      insidePlace?: true;
     },
   ): Promise<{
     /**
@@ -282,7 +284,7 @@ export function conversationClosingEffects(
         );
     },
     notOpen: (launch) => forgetOpen(report, launch.workspaceId),
-    async closing(launch, { root, title, worktree, carry, commits }) {
+    async closing(launch, { root, title, worktree, carry, commits, insidePlace }) {
       const { workspaceId, projectId } = launch;
       const lervoFiles =
         carry.length === 0 ? undefined : await directoryForFiles(files, workspaceId, worktree);
@@ -301,7 +303,7 @@ export function conversationClosingEffects(
       const removed = { ...inGit, ...(lervoFiles === undefined ? {} : { lervoFiles }) };
       const { written, dropped } = await recordClosing(
         report,
-        { workspaceId, projectId, title },
+        { workspaceId, projectId, title, ...(insidePlace === true ? { insidePlace } : {}) },
         removed,
         new Date(),
       );

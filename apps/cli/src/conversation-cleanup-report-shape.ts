@@ -6,6 +6,11 @@ export interface Closed {
   workspaceId: string;
   projectId: string;
   title: string;
+  /**
+   * What closed are worktrees agents made inside this conversation's place, while the place and the
+   * conversation stay (ADR-0962).
+   */
+  insidePlace?: true;
 }
 
 /** One worktree of a closed conversation, with what brings it back. */
@@ -37,7 +42,8 @@ export interface LeftFiles {
 }
 
 /**
- * A conversation that was closed, or whose close stopped in between. Each worktree is added before
+ * A conversation that was closed, or whose close stopped in between, or worktrees closed inside the
+ * place of one that stays. Each worktree is added before
  * it is removed, so a close that dies at any point leaves what brings every removed one back.
  */
 export interface RemovedEntry extends Closed {
@@ -123,6 +129,7 @@ const isLeftFiles = (value: unknown) =>
 
 const isRemoved = (value: unknown) =>
   strings(value, ["workspaceId", "projectId", "title", "removedAt"]) &&
+  [undefined, true].includes((value as RemovedEntry).insidePlace) &&
   listOf((value as RemovedEntry).worktrees, isWorktree) &&
   listOf((value as RemovedEntry).restore, (item) => typeof item === "string");
 

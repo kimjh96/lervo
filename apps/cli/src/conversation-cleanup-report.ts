@@ -83,6 +83,10 @@ export function restoreCommand(worktree: RemovedWorktree): string {
   return `${git} merge-base --is-ancestor ${head} ${branch} 2>/dev/null && ${git} worktree add ${path} ${quote(worktree.branch)} || ${detached}${files}`;
 }
 
+/** The commands for all of them, the last closed first: one inside another closed before it. */
+const restoreCommands = (worktrees: readonly RemovedWorktree[]) =>
+  worktrees.toReversed().map(restoreCommand);
+
 /** Rewrites the report under its file lock. One that cannot be read is never written over. */
 async function update(
   path: string,
@@ -114,7 +118,7 @@ function withoutWorktree(entry: RemovedEntry, workspaceId: string, path: string)
   const worktrees = entry.worktrees.filter((item) => item.path !== path);
   return worktrees.length === 0
     ? []
-    : [{ ...entry, worktrees, restore: worktrees.map(restoreCommand) }];
+    : [{ ...entry, worktrees, restore: restoreCommands(worktrees) }];
 }
 
 /** Every directory the report names for files carried out of the worktree, oldest first. */
@@ -175,6 +179,24 @@ async function withoutPast(
 }
 
 /**
+ * Whether the latest entry goes on with this close. One for worktrees inside a place takes those of
+ * the same day the owner has not seen yet, so none grows for as long as its place is worked in.
+ */
+function goesOn(
+  last: RemovedEntry,
+  closed: Closed,
+  { acknowledgedAt }: ConversationCleanupReport,
+  since: string,
+): boolean {
+  if (last.workspaceId !== closed.workspaceId || last.insidePlace !== closed.insidePlace)
+    return false;
+  if (closed.insidePlace === undefined) return true;
+  const day = (time: string) => time.slice(0, "2026-12-25".length);
+  const unseen = acknowledgedAt === null || last.removedAt > acknowledgedAt;
+  return unseen && day(last.removedAt) === day(since);
+}
+
+/**
  * Adds a worktree that is about to be removed to its conversation's entry, with what earlier closes
  * of it left. `dropped` gets the worktrees past their days, never this one.
  */
@@ -193,17 +215,17 @@ export async function recordClosing(
     const present = await withoutPast({ ...report, removed }, now, dropped);
     const stays = present.removed;
     const last = stays.at(-1);
-    const open = last?.workspaceId === workspaceId ? last : null;
+    const since = now.toISOString();
+    const open = last !== undefined && goesOn(last, closed, present, since) ? last : null;
     const worktrees = [
       ...(open?.worktrees ?? []),
       { ...worktree, ...(earlierFiles.length === 0 ? {} : { earlierFiles }) },
     ];
-    const since = now.toISOString();
     const entry = {
       ...closed,
       removedAt: since,
       worktrees,
-      restore: worktrees.map(restoreCommand),
+      restore: restoreCommands(worktrees),
     };
     return {
       ...present,

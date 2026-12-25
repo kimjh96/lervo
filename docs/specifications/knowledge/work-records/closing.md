@@ -1,7 +1,7 @@
 # Closing conversations, and where work goes
 
 Status: `planned`
-As of: 2026-12-22
+As of: 2026-12-25
 
 Part of [work records](../work-records.md) ([ADR-0700](../../../decisions/coordination/work-records/0700-call-agents-only-when-work-changes.md), [ADR-0703](../../../decisions/coordination/work-records/0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0868](../../../decisions/coordination/work-records/0868-carry-out-what-git-ignores-instead-of-sorting-it.md), [ADR-0867](../../../decisions/coordination/work-records/0867-look-at-a-worktree-its-owner-removes-as-at-a-finished-one.md), [ADR-0869](../../../decisions/coordination/work-records/0869-close-the-places-agents-left.md), [ADR-0879](../../../decisions/coordination/work-records/0879-carry-work-that-waits-for-the-owner-to-the-conversation-above.md)). It replaces the sweep of ADR-0695, which nothing called, and `lervo workspace done`.
 
@@ -66,13 +66,25 @@ Either stays for 24 hours after it was prepared, or after its coordination recor
 
 A worktree of Lervo's that nothing says whose it was stays, and so does one no launch record names whose conversation began before the launch records did (`since` in the [record file](../../execution/product-surfaces/ade-sessions.md)): its record may have been lost with a file that did not read. The core's log line `unused_agent_places` counts both as `unowned`, beside `closed`, `kept`, `used` (taken up again meanwhile), `waiting` (past the 32), and `unread` (projects whose records could not be read, of which nothing is closed: the launch-record file or the eviction notes do not read, or a launch record has a shape this version does not know).
 
+## Worktrees agents made inside their places
+
+An agent makes a worktree for each task inside its own place and goes on there, so no close of a conversation reaches them. The pass over resting places closes the finished ones ([ADR-0962](../../../decisions/coordination/work-records/workspace-folders/0962-close-the-worktrees-agents-made-inside-their-places.md)). It looks only at registered worktrees strictly inside a place Lervo made, the deepest first. One closes when all of this holds:
+
+- **Its work landed:** the default branch holds its `HEAD`, or a copy of each of its changes.
+- **It rested:** nothing used the worktree itself for 24 hours, and no process works in it. That its agent still works in the place around it does not matter.
+- **Nothing in it keeps it:** nobody locked it, and it checks as one that goes, as in [How it closes](#how-it-closes).
+
+It goes by the steps above: first the record, the ref, and the files Git ignores, then `git worktree remove` without `--force`. The report lists it with `insidePlace`, in an entry of its own beside those of conversations, for 30 days. The owner reads how many went, and never that a conversation closed. The place, its conversation, and every branch stay. An agent that wants one back uses the command in the report. The commands of an entry run in the order they are listed, a worktree before those inside it.
+
+A pass starts no further one after 15 minutes; the rest wait for the next pass. The core's log line has the outcome under `worktrees`: `removed`, and why others stay, as `unlanded`, `inUse`, `recent`, `kept` by reason, `unowned` (nothing says whose the place is), `unread`, and `waiting`; or `failed` with a code when none was looked at. The output of resting places is bounded in either case. `apps/cli/src/inner-worktrees.ts` owns the decision.
+
 ## Output in resting places
 
 What tools can make again is bounded while conversations go on ([ADR-0888](../../../decisions/coordination/work-records/workspace-folders/0888-bound-what-tools-can-make-again-in-resting-places.md)). In all resting places of the host together, directories a tool marked as its own take at most 10 GiB. The mark is the one a closing looks for: a valid cache directory tag, or a `node_modules` its installer marked, with no other repository inside. A directory without a tag counts too when tagged directories at the same path in two other worktrees of the repository held every entry right inside it ([ADR-0926](../../../decisions/coordination/work-records/workspace-folders/0926-know-output-its-tool-could-not-mark.md), `apps/cli/src/output-mark-memory.ts`). Everything else Git ignores stays.
 
 A place is a worktree Lervo made, with the registered worktrees inside it. It rests when no process works in it and nothing used it for 6 hours. When a session ends, and when a place that was used too recently at the last pass can have rested, the resident core starts one pass as a low-priority process, at most once an hour. Past the bound, the pass clears the place at rest longest first, and asks again right before whether it is in use. The owner's own checkouts are never looked at.
 
-The core's log line `resting_output` holds the outcome: `before` and `after` in bytes, `cleared` and `failed` directories, places `inUse` and `recent`, `unread` places and projects, and `restsAt`, the time the first `recent` place can have rested. `resting_output_failed` says a pass did not finish; the next starts an hour after that one began. `apps/cli/src/resting-output-passes.ts` owns when a pass starts, and `apps/cli/src/resting-output.ts` what it clears.
+The core's log line `resting_output` holds the outcome: `before` and `after` in bytes, `cleared` and `failed` directories, places `inUse` and `recent`, `unread` places and projects, and `restsAt`, the time the first `recent` place, or `recent` worktree inside one, can have rested. `resting_output_failed` says a pass did not finish; the next starts an hour after that one began. `apps/cli/src/resting-output-passes.ts` owns when a pass starts, and `apps/cli/src/resting-output.ts` what it clears.
 
 ## Where work goes
 
