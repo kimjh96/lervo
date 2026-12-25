@@ -45,9 +45,11 @@ it("arms each work within the start delay, before and again after a cycle", asyn
   const { armed, beside } = start(new AbortController().signal);
   await vi.waitFor(() => expect([...armed.keys()].sort()).toEqual(NAMES));
   const { minimum, maximum } = RETENTION_START_DELAY_MILLISECONDS;
+  // Waiting moves the fake clock, and each work draws its delay at the time it arms.
+  const armedBy = Date.now();
   for (const at of armed.values()) {
     expect(at).toBeGreaterThanOrEqual(NOON + minimum);
-    expect(at).toBeLessThan(NOON + maximum);
+    expect(at).toBeLessThan(armedBy + maximum);
   }
   // The memory check armed at start has not run yet, so a cycle's end does not move it.
   armed.clear();
