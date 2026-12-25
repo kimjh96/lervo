@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 import { useViewChunk, viewChunk } from "../../../chunks";
 import { withMessages } from "../../../i18n/catalog";
-import { sheetUnavailable } from "../model/roles";
+import { sheetUnavailable } from "../model/sheets";
 import { useAgentStore } from "../model/store";
 
 // The sheets show only when the person opens one, so they load as their own chunk and the start

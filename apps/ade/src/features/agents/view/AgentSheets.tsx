@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 
-import type { AgentSheet } from "../model/roles";
+import type { AgentSheet } from "../model/sheets";
 import { useAgentStore } from "../model/store";
 import { HireSheet } from "./HireSheet";
 import { RoleSheet } from "./RoleSheet";

@@ -4,7 +4,8 @@ import { Button, Presence, SectionHeading, Select } from "@lervo/ui";
 
 import { useApplicationCommands } from "../../../ports";
 import { useWorkspaceStore } from "../../workspaces";
-import { moveAgentRole, openRoleSheet, ownRole } from "../model/roles";
+import { moveAgentRole, ownRole } from "../model/roles";
+import { openRoleSheet } from "../model/sheets";
 import { useAgentStore } from "../model/store";
 import styles from "./AgentProfile.module.css";
 
