@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { MAXIMUM_PRIVATE_RECORD_BYTES } from "../src/instruction-capture-private-file.js";
 import {
   keepRestatedOwnerWords,
   restatedOwnerWords,
@@ -14,10 +15,19 @@ import {
   recordCorrectedRuleSource,
   recordRuleSource,
   rulesSaidLater,
+  writeRuleSource,
   writeRuleSourceCitations,
   type RuleSource,
   type RuleSourceTurn,
 } from "../src/instruction-capture-rule-source.js";
+import { ruleSourceCheck, type RuleCheckOccasion } from "../src/instruction-capture-rule-check.js";
+
+const agreed = (occasion: RuleCheckOccasion) =>
+  ruleSourceCheck(
+    occasion,
+    { verdict: "agree", reasonIds: [] },
+    new Date("2026-12-01T00:00:00.000Z"),
+  );
 
 // ADR-0938: a rule the owner states again while it is in force is dated by the newest statement,
 // and keeps the words it came from beside it.
@@ -51,10 +61,18 @@ const first = (saidAt: string | null = FIRST) =>
     // Two quotes of one message: the words are not as many as the messages.
     quotes: ["Review it.", "Every change gets a review."],
     citedSections: [section],
+    check: agreed("registered"),
     now: new Date(FIRST),
   });
-const again = (turns: RuleSourceTurn[], quotes: string[] = []) =>
-  keepRestatedOwnerWords(root, { ruleId, ...rule, turns, quotes, now: new Date(THIRD) });
+const again = (turns: RuleSourceTurn[], quotes: string[] = [], check = agreed("stated_again")) =>
+  keepRestatedOwnerWords(root, {
+    ruleId,
+    ...rule,
+    turns,
+    quotes,
+    check,
+    now: new Date(THIRD),
+  });
 const source = async (): Promise<RuleSource> => (await readRuleSource(root, ruleId))!;
 
 describe("a rule the owner states again while it is in force", () => {
@@ -70,6 +88,7 @@ describe("a rule the owner states again while it is in force", () => {
         { via: "app", messageId: "msg_second", saidAt: SECOND, statedAgain: "beside" },
       ],
       ownerWords: ["Review it.", "Every change gets a review.", "Review all of it."],
+      checks: [agreed("registered"), agreed("stated_again")],
     });
     expect(restatedOwnerWords(before)).toBeNull();
     expect(restatedOwnerWords(after)).toEqual(["Review all of it."]);
@@ -89,14 +108,40 @@ describe("a rule the owner states again while it is in force", () => {
     expect(newestSaidAt((await source()).messages)).toBe(THIRD);
   });
 
-  it("adds nothing for a message it holds, an older one, or one of no known time", async () => {
+  it.each([
+    ["a message it holds", said("Once more.", THIRD)],
+    ["an older message", said("Between.", "2026-11-05T10:00:00.000Z")],
+    ["a message of no known time", said("Some day.", null)],
+  ])("adds no words for %s, and keeps how the check judged it", async (_name, turn) => {
     await first();
     await again([said("Once more.", SECOND)]);
-    const before = await source();
-    await again([said("Once more.", THIRD)]);
-    await again([said("Between.", "2026-11-05T10:00:00.000Z")]);
-    await again([said("Some day.", null)]);
-    expect(await source()).toEqual(before);
+    const { checks: _checks, ...before } = await source();
+    const check = ruleSourceCheck(
+      "stated_again",
+      { verdict: "agree", reasonIds: ["judged_again"] },
+      new Date(THIRD),
+    );
+    await again([turn], [], check);
+    expect(await source()).toEqual({ ...before, checks: [agreed("registered"), check] });
+  });
+
+  it("keeps the check of the same words for a rule stored before checks were kept", async () => {
+    await first();
+    const { checks: _checks, ...before } = await source();
+    await writeRuleSource(root, before);
+    await again([said("Review it. Every change gets a review.", FIRST, "first")]);
+    expect(await source()).toEqual({ ...before, checks: [agreed("stated_again")] });
+  });
+
+  it("keeps the words readable when they leave no room for a check", async () => {
+    await first();
+    const { checks: _checks, ...stored } = await source();
+    const size = (words: string): number =>
+      Buffer.byteLength(`${JSON.stringify({ ...stored, ownerWords: [words] })}\n`);
+    const full = { ...stored, ownerWords: ["x".repeat(MAXIMUM_PRIVATE_RECORD_BYTES - size(""))] };
+    await writeRuleSource(root, full);
+    await again([said("Review it. Every change gets a review.", FIRST, "first")]);
+    expect(await source()).toEqual(full);
   });
 
   it("dates words of no known time by the statement since", async () => {
@@ -130,6 +175,7 @@ describe("a rule the owner states again while it is in force", () => {
       ...rule,
       corrected: await source(),
       citedSections: [],
+      check: agreed("registered"),
       now: new Date(THIRD),
     });
     const corrected = (await readRuleSource(root, correctedId))!;
@@ -139,6 +185,7 @@ describe("a rule the owner states again while it is in force", () => {
       ...rule,
       turns: [said("And again.", THIRD)],
       quotes: [],
+      check: agreed("stated_again"),
       now: new Date(THIRD),
     });
     const after = (await readRuleSource(root, correctedId))!;

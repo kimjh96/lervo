@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_8f741d8bf35590f80fc743ca"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "A reply keeps saying it is queued while the agent it went to waits for your answer in the middle of its work, and after the room's member list is loaded again."

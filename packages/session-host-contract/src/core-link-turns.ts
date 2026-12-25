@@ -90,11 +90,16 @@ export const sessionStoppedRequestSchema = request(
  * host tells the current core, which counted the session as running from `turns.watch`. The current
  * core stops counting a turn it did not give, and gives what is due. It answers once it has. A core
  * that did not advertise `turns.ended` is not told.
+ *
+ * With `unread`, sent only to a core that advertised `turns.unread`, no core decoded the end: the
+ * output that may have held it was lost, and the provider stayed quiet (pli_aac69cff). No turn of
+ * the session runs, also none of what this core gave it, so the core judges what it still counts as
+ * running as cut off, once, and keeps the session.
  */
 export const turnsEndedRequestSchema = request(
   "TurnsEndedRequest",
   "turns.ended",
-  { sessionId: identifierSchema },
+  { sessionId: identifierSchema, unread: { type: "boolean" } },
   ["sessionId"],
 );
 

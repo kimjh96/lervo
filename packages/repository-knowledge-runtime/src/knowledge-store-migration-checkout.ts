@@ -52,6 +52,10 @@ export interface KnowledgeDeletions {
   complete: boolean;
 }
 
+/** Whether this clone holds the whole history at this moment. */
+const historyWhole = async (root: string): Promise<boolean> =>
+  (await answer(root, ["rev-parse", "--is-shallow-repository"])) === "false";
+
 /** Knowledge files some commit of the base branch deleted, as far as this clone's history goes. */
 export async function knowledgeDeletedOnBase(
   root: string,
@@ -60,13 +64,14 @@ export async function knowledgeDeletedOnBase(
   // A repository without a commit is read as Git's empty tree, which has no history to ask.
   if ((await answer(root, ["cat-file", "-t", baseRevision])) !== "commit")
     return { paths: new Set(), complete: true };
-  // Asked before the log: a fetch that brings the rest of the history while the log is read must not
-  // make that shorter answer count as complete.
-  const complete = (await answer(root, ["rev-parse", "--is-shallow-repository"])) === "false";
+  // Asked before and after the log: a fetch can bring the rest of the history, or cut it off, while
+  // the log is read, and neither short answer may count as complete.
+  const wholeBefore = await historyWhole(root);
   // By default `git log` leaves out a merged branch whose files ended as they began, and shows no
   // diff for a merge. `--full-history` and `-m` ask about every commit, and a merge's own changes.
   const log = ["log", "--full-history", "-m", "--format=", "--name-only", "-z", "--no-renames"];
-  return { paths: new Set(await paths(root, [...log, "--diff-filter=D", baseRevision])), complete };
+  const deleted = await paths(root, [...log, "--diff-filter=D", baseRevision]);
+  return { paths: new Set(deleted), complete: wholeBefore && (await historyWhole(root)) };
 }
 
 /** Knowledge files the working tree or the checked-out branch changed over the base. */

@@ -2,8 +2,8 @@
 
 Status: `accepted`
 Decision date: 2026-12-25
-Amends: [ADR-0953](0953-read-what-the-owner-was-talking-about-before-writing-the-rule.md) (background capture reads the owner's earlier messages too, which 0953 left out)
-Related: [ADR-0702](0702-capture-an-owner-record-as-one-exchange-and-keep-feature-choices-out-of-rules.md) (a record's messages are one exchange), [ADR-0467](../0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (background capture assesses owner turns), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md)
+Amends: [ADR-0953](0953-read-what-the-owner-was-talking-about-before-writing-the-rule.md) (background capture reads the owner's earlier messages too, which 0953 left out), [ADR-0702](0702-capture-an-owner-record-as-one-exchange-and-keep-feature-choices-out-of-rules.md) (a message that started no record is no longer assessed alone)
+Related: [ADR-0467](../0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (background capture assesses owner turns), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md)
 
 ## Context
 

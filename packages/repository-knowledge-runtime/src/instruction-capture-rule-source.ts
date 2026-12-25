@@ -17,6 +17,11 @@ import {
   readPrivate,
   writePrivate,
 } from "./instruction-capture-private-file.js";
+import {
+  withinRecordBound,
+  withRuleCheck,
+  type RuleSourceCheck,
+} from "./instruction-capture-rule-check.js";
 
 // One file per rule, so they are as many as the rules, which the rule folder bounds. Each holds at
 // most eight quotes or the owner's messages, which capture bounds.
@@ -96,6 +101,11 @@ export interface RuleSource {
    * it is asked again and other due rules get the cycle's calls. Cleared by a judgment.
    */
   citedJudgmentFailedAt?: string;
+  /**
+   * ADR-0959: how the check judged the rule, the newest of each occasion, oldest first. Absent from
+   * a source kept before this was, so what was compared then is unknown.
+   */
+  checks?: RuleSourceCheck[];
 }
 
 /** A message of the owner's a rule was checked against, with the reply it answered. */
@@ -125,6 +135,11 @@ function label(
   return { label: "checked_wording", message: null };
 }
 
+/** Every source is written here, so one with its checks still reads back. */
+async function writeSource(root: string, source: RuleSource): Promise<void> {
+  await writePrivate(root, RULE_SOURCE_ROOT, `${source.ruleId}.json`, withinRecordBound(source));
+}
+
 /** Labels each sentence of a rule's statement and exceptions by who said it, and keeps that. */
 export async function recordRuleSource(
   root: string,
@@ -137,6 +152,7 @@ export async function recordRuleSource(
     quotes: readonly string[];
     /** ADR-0809: the canonical sections the rule was checked against. */
     citedSections?: ReadonlyArray<{ path: string; heading: string; contentHash: string }>;
+    check: RuleSourceCheck;
     now: Date;
   },
 ): Promise<void> {
@@ -161,8 +177,9 @@ export async function recordRuleSource(
             contentHash,
           })),
         }),
+    checks: [input.check],
   };
-  await writePrivate(root, RULE_SOURCE_ROOT, `${input.ruleId}.json`, record);
+  await writeSource(root, record);
 }
 
 /**
@@ -179,6 +196,7 @@ export async function recordCorrectedRuleSource(
     exceptions: readonly string[];
     corrected: RuleSource;
     citedSections: ReadonlyArray<{ path: string; heading: string; contentHash: string }>;
+    check: RuleSourceCheck;
     now: Date;
   },
 ): Promise<void> {
@@ -209,14 +227,15 @@ export async function recordCorrectedRuleSource(
             contentHash,
           })),
         }),
+    checks: [input.check],
   };
-  await writePrivate(root, RULE_SOURCE_ROOT, `${input.ruleId}.json`, record);
+  await writeSource(root, record);
 }
 
 /** Writes a source whose words changed, as `readRuleSource` gave it otherwise. */
 export async function writeRuleSource(root: string, source: RuleSource): Promise<void> {
   if (!RULE_ID.test(source.ruleId)) return;
-  await writePrivate(root, RULE_SOURCE_ROOT, `${source.ruleId}.json`, source);
+  await writeSource(root, source);
 }
 
 function valid(value: unknown): value is RuleSource {
@@ -230,7 +249,8 @@ function valid(value: unknown): value is RuleSource {
     Array.isArray(record.messages) &&
     Array.isArray(record.sentences) &&
     Array.isArray(record.ownerWords) &&
-    (record.citedSections === undefined || Array.isArray(record.citedSections))
+    (record.citedSections === undefined || Array.isArray(record.citedSections)) &&
+    (record.checks === undefined || Array.isArray(record.checks))
   );
 }
 
@@ -239,17 +259,22 @@ export async function writeRuleSourceCitations(
   root: string,
   source: RuleSource,
   citedSections: readonly RuleSourceCitedSection[],
-  /** Set when this judgment failed; any other write clears it. */
-  judgmentFailedAt?: string,
+  judgment: {
+    /** Set when this judgment failed; any other write clears it. */
+    failedAt?: string | undefined;
+    /** ADR-0959: what the check answered, when it did. */
+    check?: RuleSourceCheck;
+  } = {},
 ): Promise<void> {
   if (!RULE_ID.test(source.ruleId)) return;
   // The owner can state the rule again while its sections are judged; those words stay.
   const { citedJudgmentFailedAt: _failed, ...kept } =
     (await readRuleSource(root, source.ruleId)) ?? source;
-  await writePrivate(root, RULE_SOURCE_ROOT, `${source.ruleId}.json`, {
+  await writeSource(root, {
     ...kept,
     citedSections: [...citedSections],
-    ...(judgmentFailedAt === undefined ? {} : { citedJudgmentFailedAt: judgmentFailedAt }),
+    ...(judgment.failedAt === undefined ? {} : { citedJudgmentFailedAt: judgment.failedAt }),
+    ...(judgment.check === undefined ? {} : { checks: withRuleCheck(kept.checks, judgment.check) }),
   });
 }
 

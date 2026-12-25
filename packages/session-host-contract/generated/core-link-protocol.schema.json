@@ -450,7 +450,7 @@
         },
         "commands": {
           "type": "array",
-          "maxItems": 64,
+          "maxItems": 128,
           "uniqueItems": true,
           "items": {
             "type": "string",
@@ -2465,6 +2465,9 @@
         },
         "sessionId": {
           "$ref": "#/$defs/Identifier"
+        },
+        "unread": {
+          "type": "boolean"
         }
       }
     },
