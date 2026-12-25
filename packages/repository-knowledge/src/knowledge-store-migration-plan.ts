@@ -5,10 +5,14 @@
 import { canonicalJson, sha256 } from "./integrity.js";
 import type { KnowledgeItemKind } from "./knowledge-store-ledger.js";
 
-/** Where an item's bytes come from: the base branch, or an open publication pull request's head. */
+/**
+ * Where an item's bytes come from: the base branch, an open publication pull request's head, or
+ * the checkout's folder, for a record Lervo wrote there and nobody committed (ADR-0935).
+ */
 export type KnowledgeStoreMigrationSource =
   | { source: "base_tree" }
-  | { source: "publication_pull_request"; pullRequest: number; headRevision: string };
+  | { source: "publication_pull_request"; pullRequest: number; headRevision: string }
+  | { source: "checkout" };
 
 export interface KnowledgeStoreMigrationItem {
   itemId: string;

@@ -30,10 +30,33 @@ async function paths(root: string, args: string[]): Promise<string[]> {
   }
 }
 
+/**
+ * Knowledge files the checkout holds and Git does not track. Files Git ignores count too: delivery
+ * reads them from the folder, and no base branch holds them.
+ */
+export async function untrackedKnowledgePaths(root: string): Promise<string[]> {
+  return paths(root, ["ls-files", "-z", "--others"]);
+}
+
+/** Knowledge files some commit of the base branch deleted. */
+export async function knowledgeDeletedOnBase(
+  root: string,
+  baseRevision: string,
+): Promise<Set<string>> {
+  // A repository without a commit is read as Git's empty tree, which has no history to ask.
+  const base = await execute("git", ["-C", root, "cat-file", "-t", baseRevision]).catch(
+    (error: unknown) => {
+      throw new KnowledgeStoreMigrationGitError("checkout", { cause: error });
+    },
+  );
+  if (base.stdout.trim() !== "commit") return new Set();
+  const log = ["log", "--format=", "--name-only", "-z", "--no-renames", "--diff-filter=D"];
+  return new Set(await paths(root, [...log, baseRevision]));
+}
+
 /** Knowledge files the working tree or the checked-out branch changed over the base. */
 async function changedInCheckout(root: string, baseRevision: string): Promise<Set<string>> {
-  // Files Git ignores count too: delivery reads them from the folder, and no base branch holds them.
-  const untracked = await paths(root, ["ls-files", "-z", "--others"]);
+  const untracked = await untrackedKnowledgePaths(root);
   if (!(await repositoryCommittable(root)))
     return new Set([...untracked, ...(await paths(root, ["ls-files", "-z"]))]);
   const names = ["diff", "--name-only", "-z", "--no-renames"];

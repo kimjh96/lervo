@@ -4,7 +4,6 @@
 import { loadDocumentRegistry } from "@lervo/project";
 import type { KnowledgeStoreStorage } from "@lervo/project-storage";
 import {
-  knowledgeInboundLinks,
   knowledgeStoreMigrationDecision,
   knowledgeStoreMigrationItemId,
   knowledgeStoreMigrationPlan,
@@ -27,14 +26,16 @@ import {
 import { checkoutKnowledgeBlockers } from "./knowledge-store-migration-checkout.js";
 import type { KnowledgeStoreMigrationForge } from "./knowledge-store-migration-forge.js";
 import {
+  GIT_SYMLINK_MODE,
   changedPaths,
   fetchRemoteRevision,
   fetchRevision,
-  filesHistory,
   readBlobs,
   treeEntries,
   type GitTreeEntry,
 } from "./knowledge-store-migration-git.js";
+import { planHistory, planInboundLinks } from "./knowledge-store-migration-planned-git.js";
+import { untrackedLervoRecords } from "./knowledge-store-migration-untracked-records.js";
 import { readPracticeState } from "./practice-store.js";
 
 const MAXIMUM_ITEM_BYTES = 64 * 1024;
@@ -45,7 +46,6 @@ export const INVENTORY_ROOTS = [
   ".agents/skills",
   ".claude/skills",
 ];
-const SYMLINK_MODE = "120000";
 
 export interface KnowledgeStoreMigrationPlanning {
   plan: KnowledgeStoreMigrationPlan;
@@ -72,10 +72,11 @@ interface PlanningInput {
 }
 
 interface Located {
-  entry: GitTreeEntry;
+  entry: Pick<GitTreeEntry, "path" | "blob">;
   kind: KnowledgeItemKind;
   from: KnowledgeStoreMigrationSource;
-  revision: string;
+  /** `null` for a record no commit holds. */
+  revision: string | null;
 }
 
 /**
@@ -124,7 +125,7 @@ function classify(
       if (
         entry.path.startsWith(".agents/skills/") &&
         entry.path.endsWith("/SKILL.md") &&
-        entry.mode !== SYMLINK_MODE &&
+        entry.mode !== GIT_SYMLINK_MODE &&
         skillDirectoryOnlyHoldsSkill(entry.path, entries)
       )
         skillCandidates.push(item);
@@ -268,6 +269,22 @@ export async function collectKnowledgeStoreMigrationPlan(
     input.repositoryRoot,
     [...byPath.values()].map((item) => item.entry.blob),
   );
+  const projectId = input.storage.manifest.projectId;
+  const untracked = await untrackedLervoRecords({
+    repositoryRoot: input.repositoryRoot,
+    projectId,
+    baseRevision,
+    decided: new Set([...byPath.keys(), ...publication.deleted]),
+    plannedLineage: async () =>
+      [...byPath.values()]
+        .filter((item) => item.kind === "citation" && item.entry.path.endsWith(".yaml"))
+        .map(({ entry }) => ({ path: entry.path, bytes: blobs.get(entry.blob)! })),
+  });
+  for (const { path, kind, bytes } of untracked) {
+    const blob = sha256(bytes);
+    blobs.set(blob, Buffer.from(bytes));
+    byPath.set(path, { entry: { path, blob }, kind, from: { source: "checkout" }, revision: null });
+  }
   const generatedSkills = await generatedSkillHashes(input.evidenceRoot);
   const items: KnowledgeStoreMigrationItem[] = [];
   const contents = new Map<string, Uint8Array>();
@@ -317,8 +334,8 @@ export async function collectKnowledgeStoreMigrationPlan(
   );
   const plan = knowledgeStoreMigrationPlan({
     schemaVersion: 1,
-    projectId: input.storage.manifest.projectId,
-    repositoryId: input.storage.manifest.projectId,
+    projectId,
+    repositoryId: projectId,
     baseBranch: input.baseBranch,
     baseRevision,
     // Only a local base is named, so a plan read from the remote keeps the ID it always had.
@@ -333,58 +350,4 @@ export async function collectKnowledgeStoreMigrationPlan(
     ? await remoteOnlyKnowledge(input, new Set(baseEntries.map((entry) => entry.path)))
     : [];
   return { plan, blockers, contents, remoteOnly };
-}
-
-/** Each moved file's commits on the revision it moves from, with the author as an HMAC only. */
-async function planHistory(
-  input: PlanningInput,
-  items: readonly KnowledgeStoreMigrationItem[],
-  located: ReadonlyMap<string, Located>,
-): Promise<KnowledgeStoreMigrationPlan["history"]> {
-  const byRevision = new Map<string, string[]>();
-  for (const item of items) {
-    const revision = located.get(item.path)!.revision;
-    byRevision.set(revision, [...(byRevision.get(revision) ?? []), item.path]);
-  }
-  const histories = new Map<string, Awaited<ReturnType<typeof filesHistory>>>();
-  for (const [revision, paths] of byRevision)
-    histories.set(revision, await filesHistory(input.repositoryRoot, revision, paths));
-  return items.map((item) => ({
-    itemId: item.itemId,
-    commits: (histories.get(located.get(item.path)!.revision)!.get(item.path) ?? []).map(
-      (commit) => ({
-        sha: commit.sha,
-        committedAt: commit.committedAt,
-        authorIdentityHash: input.identity.hash(commit.authorEmail),
-        identityKeyId: input.identity.keyId,
-      }),
-    ),
-  }));
-}
-
-/** Every Markdown document on the base branch that links to a planned item. */
-async function planInboundLinks(
-  repositoryRoot: string,
-  baseRevision: string,
-  items: readonly KnowledgeStoreMigrationItem[],
-): Promise<KnowledgeStoreMigrationPlan["inboundLinks"]> {
-  const moved = new Map<string, string>();
-  for (const item of items) {
-    moved.set(item.path, item.itemId);
-    for (const companion of item.companions) moved.set(companion, item.itemId);
-  }
-  const documents = (await treeEntries(repositoryRoot, baseRevision, ["."])).filter(
-    (entry) => entry.path.endsWith(".md") && entry.mode !== SYMLINK_MODE && !moved.has(entry.path),
-  );
-  const blobs = await readBlobs(
-    repositoryRoot,
-    documents.map((entry) => entry.blob),
-  );
-  return documents.flatMap((entry) =>
-    knowledgeInboundLinks(
-      entry.path,
-      new TextDecoder("utf8").decode(blobs.get(entry.blob) ?? Buffer.alloc(0)),
-      (path) => moved.has(path),
-    ).map((link) => ({ document: entry.path, ...link, itemId: moved.get(link.targetPath)! })),
-  );
 }

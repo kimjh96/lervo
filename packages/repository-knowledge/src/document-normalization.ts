@@ -272,7 +272,7 @@ export interface DocumentNormalizationCandidate {
   assurance: "unreviewed";
 }
 
-interface DocumentNormalizationRecord {
+export interface DocumentNormalizationRecord {
   schemaVersion: 1 | 2;
   recordId: string;
   candidateId: string;
@@ -1821,7 +1821,7 @@ async function userRegionHashAt(path: string): Promise<string | null> {
   }
 }
 
-function validDocumentNormalizationRecord(
+export function validDocumentNormalizationRecord(
   value: unknown,
   path: string,
   outputLanguage: string,

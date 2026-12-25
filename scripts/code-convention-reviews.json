@@ -144,9 +144,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:4ef33db7c2f5d10455e0a362b580201214d9476c611ba19e39d75da9119276c7",
+      "contentHash": "sha256:461843f7c9161ee98c1fb8603ff370ad945c11f00c348f8905fd3c474c7a4be7",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split rule (ADR-0752), bridge record rebinding (ADR-0912), and the refused-answer error (ADR-0952) are separate modules. The compiler applies the shared coverage guard before provider calls; ADR-0604 treats a same-snapshot mismatch as stale, and ADR-0653 asks the split layout about oversized documents.",
+      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split (ADR-0752), bridge rebinding (ADR-0912), the refused-answer error (ADR-0952), and record authorship (ADR-0935) are separate modules. Shared coverage is guarded before provider calls; ADR-0604 treats a same-snapshot mismatch as stale, and ADR-0653 asks the split layout about oversized documents.",
       "disposition": "cohesive"
     },
     {
@@ -193,9 +193,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/source-lineage.ts",
-      "contentHash": "sha256:7198dc8008cc56fb4ca7376ddafceba575b886c3d703b1d89fcc2c2e7c320164",
+      "contentHash": "sha256:6f002bed22b0ca8ed5a6fbde5d0f5678385ad6e20cf5bd4b41ee48c52b49dce9",
       "responsibility": "Document-structure lineage registry",
-      "rationale": "Move, split, and merge lineage creation and validation operate on one lineage schema and safe registry-loading boundary; loading also returns split and merge records for the relation web.",
+      "rationale": "Move, split, and merge lineage creation and validation operate on one lineage schema and safe registry-loading boundary; loading also returns split and merge records for the relation web. The registry check takes records from any source, so the store move asks the same question of uncommitted ones.",
       "disposition": "cohesive"
     },
     {
