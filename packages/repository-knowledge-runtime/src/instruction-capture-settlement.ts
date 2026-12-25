@@ -20,10 +20,10 @@ import {
   rulePathsSaidAfter,
   rulesSaidLater,
 } from "./instruction-capture-rule-source.js";
-import { settleCoveredRule } from "./instruction-capture-covered-rule.js";
+import { keepRuleStatedAgain, settleCoveredRule } from "./instruction-capture-covered-rule.js";
 import { checkCapturedHeldReplacements } from "./instruction-capture-held-check.js";
 import { ruleSourceCheck } from "./instruction-capture-rule-check.js";
-import { keepRestatedOwnerWords, turnsSaidSince } from "./instruction-capture-rule-restated.js";
+import { turnsSaidSince } from "./instruction-capture-rule-restated.js";
 import { sourceTurns } from "./instruction-capture-source-turns.js";
 import {
   recordConversationCandidate,
@@ -218,22 +218,11 @@ async function materializeInstruction(input: {
     );
     return "rejected";
   }
-  const kept = ruleSourceCheck(
-    current === null ? "registered" : "stated_again",
-    { ...check, verdict: check.status },
-    input.now,
-  );
+  const agreed = { ...check, verdict: check.status };
   if (current !== null) {
     const { statement, exceptions } = instruction;
     const rule = { ruleId: current, statement: statement ?? "", exceptions };
-    await keepRestatedOwnerWords(root, {
-      ...rule,
-      turns,
-      quotes: [],
-      check: kept,
-      now: input.now,
-    });
-    return "covered";
+    return keepRuleStatedAgain(root, { ...rule, turns, check: agreed, now: input.now });
   }
   // ADR-0782: one rule the statement reverses or repeats is superseded in its own version.
   const checked = await checkCapturedHeldReplacements({
@@ -250,7 +239,7 @@ async function materializeInstruction(input: {
     plan,
     instruction,
     checked,
-    check: kept,
+    check: ruleSourceCheck("registered", agreed, input.now),
     turns,
     sections,
     quotes: restates?.source?.ownerWords ?? [],
