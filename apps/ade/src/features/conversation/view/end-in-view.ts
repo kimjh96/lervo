@@ -23,7 +23,8 @@ import { wheelTaker } from "./wheel-taker";
  * behind by each fraction until the view no longer stood at the end (pli_d0c17226).
  *
  * It is judged by where the element stood just before the change, against the list laid out then,
- * and read past a place told from before the list last moved the view (`placeOf`).
+ * read past a place told from before the list last moved the view (`placeOf`), and with what the
+ * list's own corrections took it up (`placeKept`).
  * The page that brings the live end lands below a reader who had come to the end of the pages
  * loaded, and leaves them where they read. A scroll moves the element before its event is heard, so
  * judged by the last event, a reply that grew each frame took every scroll up back to the end.
@@ -75,7 +76,7 @@ export function useEndInView(input: {
   const stood = useRef(true);
   const rests = useCallback(
     (element: HTMLElement) =>
-      standsAtEnd(reader.placeOf(element), Math.min(laidOut.current.end, endOf(element))),
+      standsAtEnd(reader.placeKept(element), Math.min(laidOut.current.end, endOf(element))),
     [reader],
   );
   const follows = useCallback(
@@ -112,7 +113,9 @@ export function useEndInView(input: {
       onAtEnd(rests(element));
     };
     const turned = (event: WheelEvent) => {
-      if (event.deltaY < 0) reader.turnedUp(() => taker.isLists(event, element));
+      if (event.deltaY >= 0) return;
+      reader.turnedUp(element, event, () => taker.isLists(event, element));
+      if (stood.current && reader.wentUp(element)) virtualizer.cancelScroll();
     };
     // A block's scroll does not bubble, so it is heard on its way down.
     const blockScrolled = ({ target }: Event) => {

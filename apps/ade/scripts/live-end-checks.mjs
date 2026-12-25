@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 
 import { arrivalChecks, DOWN_TOLERANCE, FOLLOWED_MS, ROWS } from "./live-end-arrivals.mjs";
+import { fullWindowChecks } from "./live-end-full-window.mjs";
 import { sendChecks } from "./live-end-sends.mjs";
 
 /**
@@ -334,6 +335,7 @@ export const liveEndChecks = (theme, count, open) => [
       assert.ok(above <= 1, `${theme}: the view rests ${above} px above the end`);
     },
   ],
+  ...fullWindowChecks(theme),
   ...sendChecks(theme),
   [
     `another agent's reply that joins below a reader leaves the row they read, in ${theme}`,

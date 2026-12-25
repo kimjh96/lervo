@@ -43,18 +43,32 @@ describe("readersScroll", () => {
   /** A 600 px view at the end of a 1,000 px conversation, whose list writes distances. */
   const atEnd = () => {
     const element = { scrollTop: END, clientHeight: 600, scrollHeight: END + 600 };
-    const list = { scrollElement: element };
+    const list = { scrollElement: element, scrollOffset: END };
     const reader = readersScroll();
     type Write = Parameters<typeof reader.writes>[0];
-    const write = reader.writes((distance) => (element.scrollTop += distance));
+    const write = reader.writes((distance, { adjustments = distance }) => {
+      element.scrollTop += adjustments;
+    });
     reader.standsAt(element.scrollTop);
     return {
       element,
       write: (distance: number) => write(distance, {}, list as Parameters<Write>[2]),
+      /** The list corrects its scroll by `by` px, which goes no farther than its end. */
+      correct: (by: number) => {
+        const adjustments = Math.min(by, element.scrollHeight - 600 - element.scrollTop);
+        write(list.scrollOffset, { adjustments }, list as Parameters<Write>[2]);
+      },
       hear: () => reader.heard(element as HTMLElement),
-      turnUp: (scrollsList: () => boolean = () => true) => reader.turnedUp(scrollsList),
+      /** A wheel that turns up by 3 px, and sideways by `deltaX`. */
+      turnUp: (scrollsList: () => boolean = () => true, deltaX = 0) => {
+        reader.turnedUp(element as HTMLElement, { deltaX, deltaY: -3 }, scrollsList);
+      },
       wentUp: () => reader.wentUp(element as HTMLElement),
       place: () => reader.placeOf(element as HTMLElement),
+      kept: () => reader.placeKept(element as HTMLElement),
+      stands: () => {
+        reader.standsAt(element.scrollTop);
+      },
       /** The list grows by `by` px and is written to its new end. */
       follow: (by: number) => {
         element.scrollHeight += by;
@@ -176,10 +190,34 @@ describe("readersScroll", () => {
   });
 
   it("reads past the places of the list's moves after the wheel turned up", () => {
-    const { element, follow, turnUp, wentUp } = atEnd();
+    const { element, follow, turnUp, place } = atEnd();
     turnUp();
     follow(34);
     element.scrollTop = END;
+    expect(place()).toBe(END + 34);
+  });
+
+  it("counts a wheel up as the reader's before a scroll shows it, until the view stands at the end", () => {
+    const { turnUp, wentUp, stands } = atEnd();
+    turnUp();
+    expect(wentUp()).toBe(true);
+    stands();
+    expect(wentUp()).toBe(false);
+  });
+
+  it("counts a wheel that goes more sideways than up only once a scroll shows it", () => {
+    const { element, turnUp, wentUp } = atEnd();
+    turnUp(() => true, 12);
+    expect(wentUp()).toBe(false);
+    element.scrollTop -= 3;
+    expect(wentUp()).toBe(true);
+  });
+
+  it("counts no wheel up in a list that stands at its top", () => {
+    const { element, turnUp, wentUp } = atEnd();
+    element.scrollHeight = 600;
+    element.scrollTop = 0;
+    turnUp();
     expect(wentUp()).toBe(false);
   });
 
@@ -192,15 +230,46 @@ describe("readersScroll", () => {
     expect(place()).toBe(END + 34);
   });
 
-  it("asks whose a wheel is only while an old place could be told", () => {
-    const { follow, turnUp } = atEnd();
-    for (let passed = 0; passed < TOLD; passed += 1) nextFrame();
+  it("asks whose a wheel is only until one of the list's is known", () => {
+    const { turnUp } = atEnd();
     const scrollsList = vi.fn(() => true);
     turnUp(scrollsList);
-    expect(scrollsList).not.toHaveBeenCalled();
-    follow(34);
     turnUp(scrollsList);
     expect(scrollsList).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the place the list's own corrections took the view up from", () => {
+    const { correct, kept, place, wentUp } = atEnd();
+    correct(-14);
+    correct(27);
+    correct(-19);
+    expect(place()).toBe(END - 19);
+    expect(kept()).toBe(END);
+    expect(wentUp()).toBe(false);
+  });
+
+  it("takes a correction down off what those before it took the view up", () => {
+    const { element, correct, kept, place } = atEnd();
+    correct(-14);
+    element.scrollHeight += 40;
+    correct(30);
+    expect(place()).toBe(END + 16);
+    expect(kept()).toBe(END + 16);
+  });
+
+  it("keeps nothing of the corrections once the list goes to a place it was asked for", () => {
+    const { correct, write, kept } = atEnd();
+    correct(-14);
+    write(-30);
+    expect(kept()).toBe(END - 44);
+  });
+
+  it("keeps nothing of the corrections once the reader scrolls up", () => {
+    const { element, correct, hear, kept } = atEnd();
+    correct(-14);
+    element.scrollTop -= 1;
+    hear();
+    expect(kept()).toBe(END - 15);
   });
 
   it("counts those frames again from a scroll that still tells the old place", () => {
