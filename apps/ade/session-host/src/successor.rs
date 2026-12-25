@@ -29,6 +29,12 @@ const SETTLED: Duration = Duration::from_secs(60);
 /// answers is given up after the last ask.
 const MOST_ASKS: u32 = 10;
 
+/// Records that an installed file named no version, and why.
+fn record_unknown(diagnostics: &Diagnostics, reason: NoVersion) {
+    let reason = Field::Code(reason.code());
+    diagnostics.record("host.successor_unknown", &[("reason", reason)]);
+}
+
 /// Replaces this program with the one at the path inside this process. Returns only when the
 /// system refused.
 pub type Replace = Box<dyn Fn(&Path) -> std::io::Error + Send + Sync>;
@@ -239,8 +245,7 @@ impl Successor {
                 Ok((_, HandOver::Unanswered)) | Err(NoVersion::NoAnswer(NoAnswer::Silent))
                     if self.watching.ask_again(now) =>
                 {
-                    let reason = Field::Code(NoVersion::NoAnswer(NoAnswer::Silent).code());
-                    diagnostics.record("host.successor_unknown", &[("reason", reason)]);
+                    record_unknown(diagnostics, NoVersion::NoAnswer(NoAnswer::Silent));
                 }
                 Ok((_, hand_over)) => {
                     let field = ("handOver", Field::Code(hand_over.code()));
@@ -252,10 +257,7 @@ impl Successor {
                 }
                 Err(reason) => {
                     // The shell still offers its restart; another install is asked again.
-                    diagnostics.record(
-                        "host.successor_unknown",
-                        &[("reason", Field::Code(reason.code()))],
-                    );
+                    record_unknown(diagnostics, reason);
                     self.watching.know(settled);
                 }
             }
