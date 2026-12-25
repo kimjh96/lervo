@@ -66,6 +66,9 @@ function reachesPastEdge(body) {
   );
 }
 
+/** The blur of floating glass, which a floating card's glass takes too. */
+const BLUR = /^blur\(var\(--glass-overlay-blur\)\)/u;
+
 /** A border property; a corner's radius is no line. */
 const BORDER = /^border(?!-radius)(?:-[a-z-]+)?$/u;
 
@@ -253,6 +256,10 @@ export function elevationViolations(css, file) {
       for (const { part, last, classes } of subjects(selector)) {
         if (!classes.some((name) => lifted.has(name)))
           violations.push(`${file}: ${part} is a floating card without shadow.floatingCard`);
+        if (!BLUR.test(valuesOf(body, "backdrop-filter").at(-1) ?? ""))
+          violations.push(
+            `${file}: ${part} is a floating card without glass.overlay.blur behind it`,
+          );
         // On the card's own box, WebKit stretches the row at the edge into the card, so the text
         // over it lost its contrast where a line crossed the edge (pli_e26182a6).
         if (!UNDER.test(last) || !reachesPastEdge(body))

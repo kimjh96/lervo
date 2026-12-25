@@ -97,7 +97,10 @@ describe("the elevation check", () => {
 
   describe("a floating card's glass", () => {
     const file = "packages/ui/src/card-glass/card-glass.module.css";
-    const fill = "background: var(--color-surface-floating-card);";
+    const tint = "background: var(--color-surface-floating-card);";
+    const blur =
+      "backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));";
+    const fill = `${tint} ${blur}`;
     const lift = "box-shadow: var(--shadow-floating-card);";
     const reach =
       "--reach: calc(var(--glass-overlay-blur) * var(--glass-overlay-reach)); " +
@@ -121,6 +124,15 @@ describe("the elevation check", () => {
           file,
         ),
       ).toEqual([kept(".own"), kept(".card::before"), kept(".card[data-open]::before")]);
+    });
+
+    it("blurs what lies behind it by the overlay blur", () => {
+      const bare = `${file}: .card::before is a floating card without glass.overlay.blur behind it`;
+      const drawn = (glass: string) =>
+        elevationViolations(`.card { ${lift} }\n.card::before { ${glass} ${reach} }`, file);
+      expect(drawn(tint)).toEqual([bare]);
+      expect(drawn(`${fill} backdrop-filter: none;`)).toEqual([bare]);
+      expect(drawn(`${tint} backdrop-filter: blur(var(--glass-backdrop-blur));`)).toEqual([bare]);
     });
 
     it("takes its own shadow and no drawn edge", () => {
