@@ -35,7 +35,7 @@ export interface SemanticGroundingResolverPort {
 }
 
 /**
- * Room for an owner rule's intake (ADR-0951): four earlier exchanges of two turns each, the reply
+ * Room for an owner rule's intake (ADR-0953): four earlier exchanges of two turns each, the reply
  * the words answered, two notes of a correction, and the reason a restatement was refused.
  */
 const MAXIMUM_PRIOR_TURNS = 12;

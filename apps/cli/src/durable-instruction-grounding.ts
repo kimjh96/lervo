@@ -67,7 +67,7 @@ function refusalNote(reasonIds: readonly string[]): string {
 
 export async function groundDurableInstructionRequest(input: {
   request: string;
-  /** ADR-0951: what the owner said before these words in the same conversation, oldest first. */
+  /** ADR-0953: what the owner said before these words in the same conversation, oldest first. */
   earlierTurns?: readonly EarlierOwnerTurn[];
   /** The agent reply the owner's words answered, when the request is the owner's words. */
   precedingAgentTurn?: string | null;

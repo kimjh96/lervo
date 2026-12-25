@@ -67,7 +67,7 @@ export interface DurableInstructionCrossCheckVerdict {
   statesNoRule?: boolean;
 }
 
-/** ADR-0951: one message the owner sent before a rule's words, and the reply it answered. */
+/** ADR-0953: one message the owner sent before a rule's words, and the reply it answered. */
 export interface EarlierOwnerTurn {
   ownerTurn: string;
   precedingAgentTurn: string | null;
@@ -127,7 +127,7 @@ export function durableInstructionCrossCheckRequest(input: {
   ownerText: string;
   precedingAgentTurn: string | null;
   instruction: GroundedDurableInstruction;
-  /** ADR-0951: what the owner said before `ownerText` in the same conversation, oldest first. */
+  /** ADR-0953: what the owner said before `ownerText` in the same conversation, oldest first. */
   earlierTurns?: readonly EarlierOwnerTurn[];
   /** The owner's sentences an agent rests the rule on. */
   ownerQuotes?: readonly string[];

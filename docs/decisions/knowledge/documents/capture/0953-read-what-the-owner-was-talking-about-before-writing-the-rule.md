@@ -1,6 +1,6 @@
-# ADR-0951: Read what the owner was talking about before writing the rule
+# ADR-0953: Read what the owner was talking about before writing the rule
 
-Status: `proposed`
+Status: `accepted`
 Decision date: 2026-12-25
 Amends: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (the independent check finds the subject of the owner's words first, and intake gives it the owner's earlier messages)
 Related: [ADR-0702](0702-capture-an-owner-record-as-one-exchange-and-keep-feature-choices-out-of-rules.md) (background capture already reads a record's messages as one exchange), [ADR-0938](0938-correct-an-owner-rule-from-the-words-kept-beside-it.md) (a correction reads the words kept beside its rule), [ADR-0882](../../../coordination/work-records/0882-carry-the-owners-words-with-handed-work.md) (the kept owner turns), [durable-instruction intake](../../../../specifications/execution/events-and-privacy/knowledge-and-terminal-integration/durable-instruction-intake.md#what-the-words-were-about), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md)
@@ -48,11 +48,34 @@ Whether the check also needs the earlier messages was not settled: it passed 24 
 
 ## Verification
 
-MEASURED
+Three rounds on newly written scenes, each with criteria fixed before the run. The code was this branch, not an installed release. The scenes are model-written, each ran three times, and two blind graders judged every registered text. Where they differ, the text counts as unknown.
+
+- **Round 1** (24 scenes, whole intake route, subject in an earlier message): registered texts wider than the words fell from 29 of 72 to 1 of 72. The check alone passed 1 of 144 too wide texts, 37 before. One real owner message, which limits an earlier instruction, was registered 3 of 10 times, 10 of 10 before. Decisions 3 and 5 answer that.
+- **Round 2** (after a first form of decision 5): right rules from words that correct an earlier instruction rose from 5 of 60 to 33 of 60, but 6 of 60 were too narrow, and the real message was registered 8 of 10 times. Its criterion of 9 was missed, because writer and check drew the line differently.
+- **Round 3** (this text, 80 new scenes, before and after):
+
+| Scenes                                    | Runs | Right, before | Right, after | Too wide, before | Too wide, after | Refused, before | Refused, after |
+| ----------------------------------------- | ---- | ------------- | ------------ | ---------------- | --------------- | --------------- | -------------- |
+| Words that correct an earlier instruction | 60   | 3             | 44           | 0                | 0               | 1               | 14             |
+| An order about one subject                | 48   | 24            | 29           | 9                | 0               | 12              | 18             |
+| An order after an unrelated one           | 48   | 13            | 34           | 17               | 0               | 17              | 12             |
+| An order that holds everywhere            | 24   | 24            | 24           | 0                | 0               | 0               | 0              |
+| A request for the current task only       | 60   | none stored   | none stored  | 0                | 0               | 0               | 0              |
+
+Too narrow texts: 1 before, 1 after. The runs left over were unknown or stored no rule.
+
+Three of the five criteria of round 3 were met. Two were missed:
+
+- The real owner message was registered 14 of 20 times, against a criterion of 18. Its input held the earlier instruction only as an agent had quoted it, and the check refused it for that reason, as decision 3 says. The runs carried no catalog, so the usual case, in which the rule to be corrected is given with its text, was not measured.
+- Refusals of orders about one subject rose from 12 to 18 of 48, all six more in two scenes. One had been registered too wide before. The other lost two right texts and one unknown. The reason was `feature_decision_not_rule`, ADR-0702's line between a rule and a decision about one feature, which stays uncertain for a lasting order about one screen.
+
+Not fixed here: a message that opens a new work record is read by background capture without earlier words. There, 28 of 48 texts were too wide.
+
+Focused tests:
 
 - `packages/repository-knowledge-runtime/test/owner-words-to.test.ts`: which messages `ownerTurnsBefore` in `packages/repository-knowledge-runtime/src/instruction-capture-owner-turn.ts` returns: the same agent only, nearest first, bounded, none for an unknown agent, and a shared bound for several messages.
 - `packages/repository-knowledge/test/durable-instruction-cross-check-response.test.ts`: the request and instruction of `packages/repository-knowledge/src/durable-instruction-cross-check.ts`.
-- `apps/cli/test/knowledge-durable-instruction.test.ts` and `apps/cli/test/knowledge-durable-instruction-correction.test.ts`: writer and check get the same messages, on both intake routes, through `apps/cli/src/durable-instruction-owner-words.ts`, `apps/cli/src/durable-instruction-intake-attempt.ts`, `apps/cli/src/durable-instruction-fidelity.ts`, and `apps/cli/src/durable-instruction-cross-check.ts`.
+- `apps/cli/test/knowledge-durable-instruction.test.ts` and `apps/cli/test/knowledge-durable-instruction-correction.test.ts`: writer and check get the same messages, on both intake routes, through `apps/cli/src/durable-instruction-owner-words.ts`, `apps/cli/src/durable-instruction-grounding.ts`, `apps/cli/src/durable-instruction-intake-attempt.ts`, `apps/cli/src/durable-instruction-fidelity.ts`, and `apps/cli/src/durable-instruction-cross-check.ts`.
 - `apps/cli/test/semantic-grounding.test.ts`: the grounding instruction of `apps/cli/src/semantic-grounding.ts` says when a directive is temporary.
 - `apps/cli/test/agent-instructions-command.test.ts`: an instruction the owner gives one agent uses the same check, without earlier messages.
 - `packages/request-grounding/test/request-grounding.test.ts`: grounding takes 12 prior turns and refuses 13.

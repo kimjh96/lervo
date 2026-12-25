@@ -32,7 +32,7 @@ describe("the independent check's response (pli_2ac0b95f)", () => {
   });
 });
 
-describe("what the independent check is given of the conversation (ADR-0951)", () => {
+describe("what the independent check is given of the conversation (ADR-0953)", () => {
   const instruction = {
     authority: "explicit_user",
     scope: { kind: "repository", paths: [] },

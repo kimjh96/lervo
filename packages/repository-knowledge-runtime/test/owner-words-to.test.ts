@@ -209,7 +209,7 @@ describe("the owner's words a message starts", () => {
   });
 });
 
-/** ADR-0951: what a rule's words were said after, for its writer and its check. */
+/** ADR-0953: what a rule's words were said after, for its writer and its check. */
 describe("what the owner said before a message", () => {
   const words = async (root: string, minutes: number[], now = at(60)) =>
     (await ownerTurnsBefore(root, { messageIds: minutes.map(message), now })).map(

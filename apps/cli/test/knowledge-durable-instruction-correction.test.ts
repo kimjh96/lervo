@@ -149,7 +149,7 @@ describe("correcting an owner rule from the words kept beside it (ADR-0938)", ()
     },
   );
 
-  it("reads what the owner said before the corrected words while it is kept (ADR-0951)", async () => {
+  it("reads what the owner said before the corrected words while it is kept (ADR-0953)", async () => {
     const root = await fileRepository();
     const agent = `agt_${"a".repeat(24)}`;
     const recent = new Date(LONG_AGO.getTime() + 29 * DAY_MS);

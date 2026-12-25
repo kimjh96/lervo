@@ -219,13 +219,13 @@ export async function findOwnerTurnByMessageId(
   return null;
 }
 
-/** ADR-0951: the most earlier messages of the owner's that go with the words of one rule. */
+/** ADR-0953: the most earlier messages of the owner's that go with the words of one rule. */
 export const MAXIMUM_EARLIER_OWNER_TURNS = 4;
-/** ADR-0951: the most of one earlier message, and of the reply it answered; each end is kept. */
+/** ADR-0953: the most of one earlier message, and of the reply it answered; each end is kept. */
 export const MAXIMUM_EARLIER_OWNER_TURN_BYTES = 2_048;
 
 /**
- * ADR-0951: what the owner wrote just before the messages with these numbers, each in the same
+ * ADR-0953: what the owner wrote just before the messages with these numbers, each in the same
  * agent's conversation, oldest first. The nearest message before each number comes first when the
  * bound leaves some out. A message that names no agent, or is no longer kept, has none: which
  * conversation it was in is unknown.

@@ -31,7 +31,7 @@ export async function crossCheckDurableInstruction(input: {
   provider: "codex" | "claude";
   ownerText: string;
   precedingAgentTurn?: string | null;
-  /** ADR-0951: what the owner said before these words in the same conversation, oldest first. */
+  /** ADR-0953: what the owner said before these words in the same conversation, oldest first. */
   earlierTurns?: readonly EarlierOwnerTurn[];
   ownerQuotes?: readonly string[];
   ownerTextOmitted?: boolean;

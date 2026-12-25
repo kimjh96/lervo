@@ -20,7 +20,7 @@ export interface OwnerRuleWords {
   text: string;
   precedingAgentTurn: string | null;
   /**
-   * ADR-0951: what the owner said before these words in the same conversation, oldest first. It
+   * ADR-0953: what the owner said before these words in the same conversation, oldest first. It
    * shows what the words are about; it backs no obligation of its own.
    */
   earlierTurns: readonly EarlierOwnerTurn[];

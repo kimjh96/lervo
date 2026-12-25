@@ -532,7 +532,7 @@ describe("explicit durable-instruction intake (ADR-0561)", () => {
     expect(JSON.parse(stdout.join(""))).toMatchObject({ status: "applied" });
   });
 
-  it("gives the writer and the check what the owner said earlier in the same conversation (ADR-0951)", async () => {
+  it("gives the writer and the check what the owner said earlier in the same conversation (ADR-0953)", async () => {
     const root = await repository();
     const agent = `agt_${"a".repeat(24)}`;
     const owner = "From now on, show it to me before you call it done.";
