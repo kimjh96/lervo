@@ -36,7 +36,11 @@ interface SessionLaunch {
     readonly workspaceId: string;
     readonly agentId: string | undefined;
   };
-  readonly runs: boolean;
+  /**
+   * Whether a session runs, in any session host the launcher knows of: the launch's own, and the
+   * one it continues.
+   */
+  readonly runs: (sessionId: string) => boolean;
   /** The launcher carries the conversation to a session that continues another (ADR-0821). */
   readonly carried: boolean;
   readonly repositoryRoot: string;
@@ -47,13 +51,14 @@ interface SessionLaunch {
  * How a launch continues `session`, under which ID, and what its record continues.
  *
  * A session that rested with a record has run since it began, so the session it continues is
- * removed first. While that removal fails, the session resumes instead of rotating, so an agent's
- * place never holds more than one record past the bound. A running session, or one that never ran,
+ * removed first. While that removal fails, or that session still runs, the session resumes instead
+ * of rotating, so an agent's place never holds more than one record past the bound. A running session, or one that never ran,
  * keeps what it continues for a later launch.
  */
 export async function planSessionLaunch(input: SessionLaunch): Promise<SessionLaunchPlan> {
-  const { adapter, session, runs, carried } = input;
+  const { adapter, session, carried } = input;
   const { sessionId } = session;
+  const runs = input.runs(sessionId);
   const continuation = await continuesSession(adapter, session, { runs, carried });
   if (continuation === null)
     return { continuation, sessionId: await nextSessionId(adapter, session), continues: undefined };
@@ -98,7 +103,8 @@ function derivedSessionId(sessionId: string): string {
 }
 
 /**
- * Removes the provider record of `continued`, the session the launch's session continues. A failure
+ * Removes the provider record of `continued`, the session the launch's session continues, unless it
+ * still runs, as one another session host kept does: its provider writes that record. A failure
  * to remove or to note it is Lervo debt (`held_effect` `provider_transcript_removal`), and the
  * record keeps `continues` so the next launch after the session rests tries again; a removal that
  * succeeds clears that debt.
@@ -106,6 +112,7 @@ function derivedSessionId(sessionId: string): string {
 async function removeContinuedRecord(input: SessionLaunch, continued: string): Promise<boolean> {
   const { adapter, repositoryRoot } = input;
   if (!hasSessionRecords(adapter)) return true;
+  if (input.runs(continued)) return false;
   const subject = providerSessionDigest(adapter.provider, continued);
   try {
     await removeNoted(input, adapter, continued);

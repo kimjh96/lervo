@@ -6,6 +6,7 @@
 #![cfg(unix)]
 
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lervo_session_core::ports::{
@@ -25,8 +26,11 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::sync::oneshot;
 
 /// A core that resumes the same provider session for every open, as `lervo workspace open` does
-/// for a workspace that one store records.
-struct SharedStore;
+/// for a workspace that one store records. It keeps the claims each request named.
+#[derive(Clone, Default)]
+struct SharedStore {
+    named: Arc<Mutex<Vec<Value>>>,
+}
 
 impl Core for SharedStore {
     type Decoder = Disconnected;
@@ -39,7 +43,9 @@ impl Core for SharedStore {
         &self,
         workspace_id: &str,
         _mode: Option<ConversationMode>,
+        claimed: Vec<String>,
     ) -> Result<Launch, Failure> {
+        self.named.lock().unwrap().push(json!(claimed));
         Ok(Launch {
             session_id: "ses_held".to_owned(),
             workspace_id: workspace_id.to_owned(),
@@ -60,14 +66,19 @@ impl Core for SharedStore {
     async fn command(
         &self,
         _command: &str,
-        _arguments: Map<String, Value>,
+        arguments: Map<String, Value>,
     ) -> Result<CommandOutcome, Failure> {
+        self.named
+            .lock()
+            .unwrap()
+            .push(arguments["claimedSessionDigests"].clone());
         Err(Failure::new(FailureCode::ApplicationUnavailable))
     }
 }
 
 struct Served {
     layout: Layout,
+    core: SharedStore,
     stop: oneshot::Sender<()>,
     serving: tokio::task::JoinHandle<Result<(), ServeError>>,
 }
@@ -77,15 +88,16 @@ impl Served {
         let mut layout = Layout::at(root);
         layout.claims = claims.to_path_buf();
         let (stop, stopped) = oneshot::channel::<()>();
+        let core = SharedStore::default();
         let serving = {
-            let layout = layout.clone();
+            let (layout, core) = (layout.clone(), core.clone());
             tokio::spawn(async move {
                 let identity = HostIdentity {
                     host_id: "host_test".to_owned(),
                     name: "lervo-session-host".to_owned(),
                     version: "0.1.0".to_owned(),
                 };
-                run(&layout, SharedStore, identity, async {
+                run(&layout, core, identity, async {
                     let _ = stopped.await;
                 })
                 .await
@@ -99,6 +111,7 @@ impl Served {
         }
         Self {
             layout,
+            core,
             stop,
             serving,
         }
@@ -235,6 +248,40 @@ async fn a_second_host_refuses_a_session_another_host_runs() {
     }
     assert!(reopened.is_some(), "the second host never took the session");
     assert_held_elsewhere(&owner.open("req_5").await);
+
+    second.end().await;
+    first.end().await;
+}
+
+/// Without the names, a core that shares the first host's records takes its working session for one
+/// at rest, and may start another in its place or remove its record (pli_fe17f1dc).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_open_and_a_join_name_the_sessions_another_host_runs() {
+    let directory = tempfile::tempdir().unwrap();
+    let claims = directory.path().join("claims");
+    let first = Served::start(&directory.path().join("first"), &claims).await;
+    let second = Served::start(&directory.path().join("second"), &claims).await;
+    // SHA-256 of "ses_held", which the core computes from the session it recorded.
+    let held = json!(["5f2f937b6fb1a854f79ed6d8603191518d3c0901f1b0fe15f42cbb21f2cbda35"]);
+    let join = |request: &str| {
+        json!({
+            "kind": "application.command",
+            "requestId": request,
+            "command": "room.join",
+            "arguments": {"workspaceId": "wks_held", "agentId": "agt_arin"},
+        })
+    };
+
+    let mut owner = Client::connect(&first.layout).await;
+    owner.open("req_1").await;
+    let mut other = Client::connect(&second.layout).await;
+    other.open("req_2").await;
+    other.request(join("req_3")).await;
+    owner.request(join("req_4")).await;
+
+    assert_eq!(*second.core.named.lock().unwrap(), [held.clone(), held]);
+    // The host that runs the session names it as its own (`runningSessionIds`), not as another's.
+    assert_eq!(*first.core.named.lock().unwrap(), [json!([]), json!([])]);
 
     second.end().await;
     first.end().await;

@@ -7,7 +7,7 @@
  */
 import type { FromSchema } from "json-schema-to-ts";
 
-import { applicationCommandNames } from "./application-results.js";
+import { applicationCommandNames, baseApplicationCommandNames } from "./application-results.js";
 import { providerIdSchema } from "./application-workspace-results.js";
 import { codeSchema, identifierSchema } from "./primitives.js";
 import { watchedListNames } from "./lists-changed.js";
@@ -47,6 +47,9 @@ export const coreCommandRequestSchema = request(
   ["command", "arguments"],
 );
 
+/** The most sessions a request names in `runningSessionIds` or in `claimedSessionDigests`. */
+export const MAXIMUM_NAMED_SESSIONS = 256;
+
 export const coreOpenRequestSchema = request(
   "CoreOpenRequest",
   "core.open",
@@ -59,6 +62,17 @@ export const coreOpenRequestSchema = request(
      * argument. A session host sends it only to a core that advertises `session.continues`.
      */
     carriesContinues: { type: "boolean" },
+    /**
+     * The sessions other session hosts of the user claim, each by the SHA-256 of its ID as its
+     * claim file is named. The core counts them as running: it starts no session in their place
+     * and removes no record of them. `room.join` takes the same argument. A session host sends it
+     * only to a core that advertises `session.claimed`.
+     */
+    claimedSessionDigests: {
+      type: "array",
+      maxItems: MAXIMUM_NAMED_SESSIONS,
+      items: { type: "string", pattern: "^[0-9a-f]{64}$" },
+    },
   },
   ["workspaceId"],
 );
@@ -212,7 +226,7 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `decoder.stop_input` names `decoder.open`'s `stopInput`, and `decoder.in_turn` its `inTurn`.
  * `session.continues` names `core.open`'s
  * and `room.join`'s `carriesContinues`, without which the core never starts a session that
- * continues another (ADR-0821).
+ * continues another (ADR-0821). `session.claimed` names their `claimedSessionDigests`.
  * `decoder.message_id` names `decoder.send`'s `messageId`, `decoder.pressed_at` names its
  * `pressedAtMs`, and `core.notices` names `turns.watch`'s `notices`: a core that knows message
  * numbers may still end the link on these two fields, so each has its own name. `core.work_next`
@@ -254,8 +268,21 @@ export const advertisedCoreRequestNames = [
   "decoder.peer_sender",
   "work.read_people",
   "session.continues",
+  "session.claimed",
   "transcript.resume",
 ] as const;
+
+/**
+ * What a core names in `workspace.list`'s `commands`: every application command and core-link
+ * request a session host sends only to a core that names it. The base commands are not among them,
+ * since every session host sends those unasked and the names have a bound.
+ */
+export const advertisedNames: readonly string[] = [
+  ...applicationCommandNames.filter(
+    (name) => !(baseApplicationCommandNames as readonly string[]).includes(name),
+  ),
+  ...advertisedCoreRequestNames,
+];
 
 export const coreLinkRequestSchemas = [
   coreCommandRequestSchema,

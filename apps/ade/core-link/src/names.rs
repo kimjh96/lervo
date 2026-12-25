@@ -84,3 +84,6 @@ pub(crate) const ROOM_RUNNING: &str = "room.running";
 /// A core that advertises it reads `core.open`'s and `room.join`'s `carriesContinues` and may then
 /// start a session that continues another (ADR-0821). No other core hears the argument.
 pub(crate) const SESSION_CONTINUES: &str = "session.continues";
+/// A core that advertises it reads `core.open`'s and `room.join`'s `claimedSessionDigests` and
+/// counts those sessions as running. No other core hears the argument.
+pub(crate) const SESSION_CLAIMED: &str = "session.claimed";

@@ -67,7 +67,7 @@ async function plan(
   return planSessionLaunch({
     adapter,
     session: { sessionId, workingDirectory, continues, workspaceId: "wsp_a", agentId: "agt_a" },
-    runs: false,
+    runs: () => false,
     carried: true,
     repositoryRoot: rest.repositoryRoot ?? (await repository()),
     noteRemoval: async () => undefined,
@@ -156,13 +156,29 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
   it("keeps what a session continues while it runs or has not run yet", async () => {
     const { adapter, removed } = provider(new Map([["old", HOSTED_TRANSCRIPT_BOUND_BYTES]]));
     const kept = { sessionId: "new", continues: "old" };
-    expect(await plan(adapter, "new", { continues: "old", runs: true })).toEqual({
+    expect(await plan(adapter, "new", { continues: "old", runs: () => true })).toEqual({
       continuation: "resume",
       ...kept,
     });
     expect(await plan(adapter, "new", { continues: "old" })).toEqual({
       continuation: "start",
       ...kept,
+    });
+    expect(removed).toEqual([]);
+  });
+
+  it("keeps the record of a continued session that still runs, and rotates no further meanwhile", async () => {
+    // Another session host kept the old session when the new one started (pli_fe17f1dc).
+    const records = new Map([
+      ["old", HOSTED_TRANSCRIPT_BOUND_BYTES],
+      ["new", HOSTED_TRANSCRIPT_BOUND_BYTES],
+    ]);
+    const { adapter, removed } = provider(records);
+    const runs = (sessionId: string) => sessionId === "old";
+    expect(await plan(adapter, "new", { continues: "old", runs })).toEqual({
+      continuation: "resume",
+      sessionId: "new",
+      continues: "old",
     });
     expect(removed).toEqual([]);
   });

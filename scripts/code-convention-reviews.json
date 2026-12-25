@@ -4,7 +4,7 @@
   "reviews": [
     {
       "path": "apps/cli/src/core-link-server.ts",
-      "contentHash": "sha256:5349d192d26bd9e1cd35e6738508ed7f13beee5e350685576239b112d27d8683",
+      "contentHash": "sha256:314e12b0c6af47f5ba71a7cdc8cce1ff8f9fd8f596050ae0e2f1621f42fe31ee",
       "responsibility": "The resident process's reader of the core link: one validation, one dispatch, and one write order for every request.",
       "rationale": "Each method dispatches a validated request to its owner or keeps the link's order: commands run concurrently, decoder requests run at once and in order, and every answer goes through one write. Commands, decoded answers, the decoder table, rooms, list changes, turn pushes, work records, pages, waits, and usage live in their own modules; splitting out the decoder requests would split the ordering they share with that one write.",
       "disposition": "cohesive"

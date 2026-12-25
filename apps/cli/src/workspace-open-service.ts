@@ -31,6 +31,7 @@ import {
   transcriptRemovalJournal,
 } from "./hosted-transcript-removals.js";
 import { pendingStart, pendingStartsPath } from "./room-starts.js";
+import { runningSessions } from "./running-sessions.js";
 import { locateWorkspaceSession, recordEvents, recordLaunch } from "./workspace-launch-service.js";
 
 export interface WorkspaceOpenResult {
@@ -64,12 +65,14 @@ async function startWaits(workspaceId: string, agentId: string | undefined): Pro
 
 /**
  * Prepares the launch that continues a workspace's hosted session: a resume where the provider
- * supports one, otherwise a new session in the same worktree.
+ * supports one, otherwise a new session in the same worktree. `claimedSessionDigests` names the
+ * sessions other session hosts claim, as the session host that opens it sends them.
  */
 export async function openWorkspace(
   workspaceId: string,
   requestedMode?: HostedConversationMode,
   carried = false,
+  claimedSessionDigests: readonly string[] = [],
 ): Promise<WorkspaceOpenResult> {
   const { previous, workingDirectory, adapter, repositoryRoot } =
     await locateWorkspaceSession(workspaceId);
@@ -80,7 +83,8 @@ export async function openWorkspace(
   // it; otherwise it starts under its ID and waits for the owner's first message. One whose record
   // reached the bound starts under a new ID that continues it and waits the same way (ADR-0821),
   // when `carried` says the session host carries the conversation there; a terminal start does not.
-  // The session host opens only a session that does not run.
+  // The session host opens only a session it does not run itself. One another session host claims
+  // resumes under its ID, so the session host refuses it and nothing takes its place.
   const plan = await planSessionLaunch({
     adapter,
     session: {
@@ -90,7 +94,7 @@ export async function openWorkspace(
       workspaceId: previous.workspaceId,
       agentId: previous.agentId,
     },
-    runs: false,
+    runs: runningSessions({ claimedSessionDigests }).anywhere,
     carried,
     repositoryRoot,
     noteRemoval: transcriptRemovalJournal(hostedTranscriptRemovalsPath(), () => new Date()),

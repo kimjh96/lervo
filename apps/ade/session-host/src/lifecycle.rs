@@ -28,6 +28,9 @@ const STOP_DEADLINE: Duration = Duration::from_secs(10);
 /// The `reason` of a `session_start_failed` for a session another session host runs.
 const HELD_ELSEWHERE: &str = "session_held_elsewhere";
 
+/// The most sessions other hosts claim that a request names; the core ignores a longer list.
+const NAMED_CLAIMED_SESSIONS: usize = 256;
+
 /// Whose session a launch starts: the workspace's own, or an agent's that joined its conversation
 /// (Lervo ADE rooms).
 pub(crate) enum Role {
@@ -56,7 +59,8 @@ impl<C: Core> Host<C> {
                 return messages::failed(request, RequestFailedMessageCode::SessionStopTimeout);
             }
         }
-        match self.core.open(workspace.as_str(), mode).await {
+        let claimed = self.claimed_elsewhere().await;
+        match self.core.open(workspace.as_str(), mode, claimed).await {
             // Opening a conversation writes nothing; what it still has to send nobody wrote here.
             Ok(launch) => {
                 self.start_as(request, &launch, Role::Lead, FirstInput::Other)
@@ -267,6 +271,25 @@ impl<C: Core> Host<C> {
                 Ok(())
             }
         }
+    }
+
+    /// The sessions other session hosts claim, at most `NAMED_CLAIMED_SESSIONS`, for the core to
+    /// count as running (`CLAIMED_SESSIONS`). Claims that cannot be read, or that are more than the
+    /// core takes, are noted, and the core goes on knowing only the rest.
+    pub(crate) async fn claimed_elsewhere(&self) -> Vec<String> {
+        let claims = Arc::clone(&self.claims);
+        let read = tokio::task::spawn_blocking(move || claims.elsewhere()).await;
+        let Ok(Ok(mut digests)) = read else {
+            self.diagnostics.record("claims.unread", &[]);
+            return Vec::new();
+        };
+        if digests.len() > NAMED_CLAIMED_SESSIONS {
+            let unnamed = Field::Number((digests.len() - NAMED_CLAIMED_SESSIONS) as u64);
+            self.diagnostics
+                .record("claims.unnamed", &[("sessions", unnamed)]);
+            digests.truncate(NAMED_CLAIMED_SESSIONS);
+        }
+        digests
     }
 
     /// The second layer behind the claim: a process that holds the session without a claim, such

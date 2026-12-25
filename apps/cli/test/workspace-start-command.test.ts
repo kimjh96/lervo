@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   mkdir,
   mkdtemp,
@@ -345,6 +346,29 @@ describe("lervo workspace start and open", () => {
     );
   });
 
+  it("resumes a session another session host claims instead of rotating it (pli_fe17f1dc)", async () => {
+    const app = await fixture();
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Fix the login form",
+      repository: app.projectId,
+    });
+    await providerRanWorkspace(started.workspaceId);
+    const { workingDirectory } = await locateWorkspaceSession(started.workspaceId);
+    const transcript = claudeTranscriptPath({ sessionId: started.sessionId, workingDirectory });
+    await truncate(transcript, HOSTED_TRANSCRIPT_BOUND_BYTES);
+    const claimed = [createHash("sha256").update(started.sessionId).digest("hex")];
+
+    // The session host then refuses the launch, since the other one runs the session.
+    const opened = await openWorkspace(started.workspaceId, undefined, true, claimed);
+    expect(opened).toMatchObject({ resumed: true, sessionId: started.sessionId });
+    expect(opened.continues).toBeUndefined();
+    expect((await stat(transcript)).size).toBe(HOSTED_TRANSCRIPT_BOUND_BYTES);
+    // Once no other session host claims it, it rests and rotates.
+    expect(
+      await openWorkspace(started.workspaceId, undefined, true, ["0".repeat(64)]),
+    ).toMatchObject({ resumed: false, continues: started.sessionId });
+  });
+
   it("rotates past an ID the provider already holds and keeps both transcripts (pli_4e58c4bb)", async () => {
     const app = await fixture();
     const started = await startWorkspaceFromInstruction({
@@ -367,7 +391,7 @@ describe("lervo workspace start and open", () => {
         workspaceId: started.workspaceId,
         agentId: previous.agentId,
       },
-      runs: false,
+      runs: () => false,
       carried: true,
       repositoryRoot,
       noteRemoval: async () => undefined,

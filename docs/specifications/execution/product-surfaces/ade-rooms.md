@@ -97,8 +97,9 @@ The resident core decodes every hosted session's output, so it sees each turn en
   - Without `instruction`, the join only resumes. When the agent has nothing to resume here, it refuses with `room_resume_unavailable` and changes nothing. That happens when the agent has no record in the conversation, its member worktree is gone, or its provider cannot resume. A turn that mentions the agent starts it again. An empty or oversized `instruction` stays `room_request_invalid`.
   - **The session to continue.** A session host adds one argument to the join, only for a core that advertises `room.running`: `runningSessionIds` names every session the session host runs, whatever conversation each belongs to, at most 256. The core takes only those that are the agent's sessions in this conversation, by its launch records, and continues, in this order:
     1. the agent's session that runs. Of several, the one that works now or worked last by the core's own rule ("Several sessions of one agent"), else the one prepared last;
-    2. else the agent's session that worked last by that rule, which the records keep across an idle stop and a restart of the core;
-    3. else the session the newest record names, as without the argument.
+    2. else, by the same rule, the agent's session that another session host runs, which the session host names in `claimedSessionDigests` for a core that advertises `session.claimed` ([Lervo ADE core link](ade-core-link.md)). The session host then refuses to start it with `session_held_elsewhere`, so the turn fails where the owner sees it and no second session of the agent starts;
+    3. else the agent's session that worked last by that rule, which the records keep across an idle stop and a restart of the core;
+    4. else the session the newest record names, as without the argument.
 
     The answer is a launch that resumes that session in its own worktree, with or without `instruction`, and the launch record the join writes makes it the agent's newest. The order of the list means nothing.
     - **A session that runs is the answer, whatever else is true.** The join never follows the newest record past it, and never prepares a second session beside it.

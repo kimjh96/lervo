@@ -14,6 +14,12 @@ use crate::transcript::NoticeValue;
 /// beside it (Lervo ADE rooms, "The core link and the session host").
 pub const RUNNING_SESSIONS: &str = "runningSessionIds";
 
+/// `room.join`'s and `core.open`'s argument that names the sessions other session hosts of the
+/// user claim, each by the SHA-256 of its identifier in lowercase hex, as its claim file is named.
+/// The core counts them as running, so it starts no session in place of one another host runs and
+/// removes no record of it (Lervo ADE rooms, "The session to continue").
+pub const CLAIMED_SESSIONS: &str = "claimedSessionDigests";
+
 /// A turn for another agent of the conversation (Lervo ADE rooms, "The core link and the session
 /// host"). The session host gives it to the agent's session, joining the agent first through
 /// `room.join` when it has none, and after the session's running turn.
