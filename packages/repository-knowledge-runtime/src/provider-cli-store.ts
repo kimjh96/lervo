@@ -8,9 +8,13 @@ function privateEnvironment(value: unknown): value is NodeJS.ProcessEnv {
     )
   );
 }
-import { providerCliIdentityHash } from "./provider-cli-identity.js";
+import {
+  providerCliIdentityHash,
+  providerCliInvocationEnvironment,
+} from "./provider-cli-identity.js";
 import { providerCliExposedTools, providerCliRejectionReasons } from "@lervo/schemas";
 import { resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type { ProviderCliProbeResult } from "@lervo/repository-knowledge-compiler";
 import {
   defaultProviderCliDetectionPorts,
@@ -19,6 +23,9 @@ import {
   type ProviderCliIdentity,
 } from "./provider-cli-detection.js";
 import { readPrivateJsonFile, writePrivateJsonFile } from "./private-state-file.js";
+
+/** The most executables one admission looks at, and the cache holds, for one provider. */
+const MAXIMUM_CANDIDATE_PATHS = 16;
 
 /** The host's provider CLI cache for one home; the owner's home when none is named. */
 export function providerCliCacheDirectory(home = defaultProviderCliDetectionPorts().home): string {
@@ -75,7 +82,7 @@ export async function readProviderCliCache(directory: string): Promise<ProviderC
     ![value.paths?.codex, value.paths?.claude].every(
       (paths) =>
         Array.isArray(paths) &&
-        paths.length <= 16 &&
+        paths.length <= MAXIMUM_CANDIDATE_PATHS &&
         paths.every((path) => typeof path === "string"),
     ) ||
     ![null, "login_shell_failed", "login_shell_timed_out"].includes(value.detectionFailure) ||
@@ -144,23 +151,49 @@ export function writeProviderCliCache(directory: string, cache: ProviderCliCache
   return writePrivateJsonFile(resolve(directory, "current.json"), cache);
 }
 
+/** The executables an admission looks at for `provider`: the owner's override, then what it detected. */
+export function providerCliCandidatePaths(
+  provider: BackgroundProvider,
+  overrides: Partial<Record<BackgroundProvider, string>>,
+  detected: ProviderCliCache["paths"],
+): string[] {
+  const override = overrides[provider];
+  return [...new Set([...(override === undefined ? [] : [override]), ...detected[provider]])].slice(
+    0,
+    MAXIMUM_CANDIDATE_PATHS,
+  );
+}
+
 /**
- * Whether this host's admission has proved a CLI of `provider` that is still installed. It only
- * reads what admission recorded, so asking starts no shell, no probe, and no provider call.
+ * Whether this host's admission would select a CLI of `provider` from what it recorded. The cache
+ * also keeps results for executables the last detection no longer found, or found under another
+ * environment (see `retainedProviderCliCache`); admission selects none of those, so neither counts
+ * here. It only reads records, so asking starts no shell, no probe, and no provider call.
  */
 export async function providerCliAdmittedHere(
   provider: BackgroundProvider,
   directory: string,
+  home: string,
 ): Promise<boolean> {
   const cache = await readProviderCliCache(directory);
   if (cache === null) return false;
   const admitted = new Set(
     cache.entries.filter((entry) => entry.result.admitted).map((entry) => entry.identityHash),
   );
+  const candidates = providerCliCandidatePaths(
+    provider,
+    await readProviderCliOverrides(home),
+    cache.paths,
+  );
   for (const identity of cache.identities)
     if (
       identity.provider === provider &&
       admitted.has(identity.identityHash) &&
+      candidates.includes(identity.executable) &&
+      isDeepStrictEqual(
+        identity.environment,
+        providerCliInvocationEnvironment(identity.executable, cache.environment),
+      ) &&
       (await executableRealPath(identity.executable)) !== null
     )
       return true;

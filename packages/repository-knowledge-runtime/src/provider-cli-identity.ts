@@ -115,6 +115,17 @@ export async function identifyProviderCli(
   return observed.outcome === "identified" ? observed.identity : null;
 }
 
+/** The environment a detected executable runs in; it is part of that executable's identity. */
+export function providerCliInvocationEnvironment(
+  executable: string,
+  environment: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  return {
+    ...environment,
+    PATH: `${dirname(executable)}:${environment.PATH ?? "/usr/bin:/bin"}`,
+  };
+}
+
 export async function observeProviderCli(
   provider: BackgroundProvider,
   executable: string,
@@ -126,10 +137,7 @@ export async function observeProviderCli(
   const target = await executableRealPath(executable);
   if (target === null) return { outcome: "unidentified" };
   const before = await fingerprint(target);
-  const invocationEnvironment = {
-    ...environment,
-    PATH: `${dirname(executable)}:${environment.PATH ?? "/usr/bin:/bin"}`,
-  };
+  const invocationEnvironment = providerCliInvocationEnvironment(executable, environment);
   const unchangedFile =
     prior !== undefined && prior.realPath === target && prior.fingerprint === before;
   const needsVersionCheck = await providerCliNeedsVersionCheck(executable, target);
