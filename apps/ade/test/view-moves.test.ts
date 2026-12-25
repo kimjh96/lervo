@@ -115,6 +115,24 @@ describe("the conversation view's moves no reader made", () => {
     expect(moves[0]).toMatchObject({ frames: 2, moved: 0, largest: 40 });
   });
 
+  it("joins what follows a stop of frames, as in a hidden window, and tells the stop by its gap", () => {
+    // No frame shows whether the view stood while the window was hidden, so both are one move.
+    const moves = movesOf(
+      { atMs: 0, shift: 40 },
+      { atMs: 100, gapMs: 100 },
+      { atMs: 60_100, shift: 22, gapMs: 60_000 },
+      { atMs: 60_116, shift: 5 },
+    );
+    expect(moves).toHaveLength(2);
+    expect(moves[0]).toMatchObject({ frames: 2, moved: 62, spanMs: 60_100, gapMs: 60_000 });
+    expect(moves[1]).toMatchObject({ frames: 1, moved: 5 });
+  });
+
+  it("counts a wait before the first frame in the gap, which joined nothing", () => {
+    const [move] = movesOf({ atMs: 60_000, shift: 40, gapMs: 60_000 }, { atMs: 60_016, shift: 5 });
+    expect(move).toMatchObject({ frames: 2, moved: 45, spanMs: 16, gapMs: 60_000 });
+  });
+
   it("ends a move once the view was seen standing, or the move grew too long", () => {
     const stood = [{ atMs: 16 }, { atMs: 160, gapMs: 144 }, { atMs: 176 }];
     expect(movesOf({ shift: 40 }, ...stood, { atMs: 192, shift: -40 })).toHaveLength(2);
