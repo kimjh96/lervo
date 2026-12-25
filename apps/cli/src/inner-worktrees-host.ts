@@ -1,4 +1,4 @@
-// This host's worktrees inside agents' places, and how one goes (ADR-0962): by the looks and the
+// This host's worktrees inside agents' places, and how one goes (ADR-0964): by the looks and the
 // record a finished conversation's worktree goes by, while the place, its conversation, and every
 // branch stay as they are.
 import { access } from "node:fs/promises";
@@ -58,21 +58,13 @@ function innerWorktreePort(): InnerWorktreePort {
     async remove({ repositoryRoot: root, worktree, place, owner }, { carry, commits }) {
       const title = await closing.title(owner, place);
       try {
-        const recorded = await closing.closing(owner, {
-          root,
-          title,
-          worktree,
-          carry,
-          commits,
-          insidePlace: true,
-        });
-        try {
-          await removeWorktree(root, worktree, false);
-          return null;
-        } catch {
-          await recorded.undo();
-          return "not_removed";
-        }
+        const closed = await closing.closing(
+          owner,
+          { root, title, worktree, carry, commits, insidePlace: true },
+          () => removeWorktree(root, worktree, false),
+        );
+        if (closed === "removed") return null;
+        return closed === "gone" ? closed : "not_removed";
       } catch (error) {
         return errorCode(error);
       }

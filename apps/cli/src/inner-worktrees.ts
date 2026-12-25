@@ -1,4 +1,4 @@
-// Closing the worktrees agents made inside their places (ADR-0962). An agent makes one for each task
+// Closing the worktrees agents made inside their places (ADR-0964). An agent makes one for each task
 // and goes on in the same place, so no close of a conversation ever reaches them. One goes when its
 // work landed, nothing used it for a day, and it holds nothing its removal cannot keep.
 import type { HostedPlace } from "./hosted-launch-records.js";

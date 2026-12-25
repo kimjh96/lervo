@@ -148,15 +148,19 @@ function effects(state: {
           `${closed ? "left" : "open"} ${reason}${agentLeft === true ? " by its agent" : ""}`,
         ),
       notOpen: async () => void reports.push("not open"),
-      closing: async (_launch, { worktree, carry, commits }) => {
+      closing: async (_launch, { worktree, carry, commits }, remove) => {
         if (state.carryFails === true)
           throw Object.assign(new Error("not carried"), { code: "worktree_files_not_carried" });
         changes.push(
           `recorded ${worktree}${carry.length === 0 ? "" : ` carrying ${carry.join(",")}`}${commits.length === 0 ? "" : ` keeping ${commits.join(",")}`}`,
         );
-        return {
-          undo: async () => void changes.push(`forgot ${worktree}`),
-        };
+        try {
+          await remove();
+          return "removed";
+        } catch (refusal) {
+          changes.push(`forgot ${worktree}`);
+          return { refusal };
+        }
       },
       leave: async (_root, { workspaceId }) => {
         if (state.leaveFails === true) throw new Error("the store does not write");

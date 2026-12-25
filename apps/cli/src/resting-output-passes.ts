@@ -1,4 +1,4 @@
-// When the resident core tidies the places of agents: the finished worktrees inside them (ADR-0962),
+// When the resident core tidies the places of agents: the finished worktrees inside them (ADR-0964),
 // then the output in those at rest (ADR-0888). It does so once a place can have come to rest, as a
 // low-priority process of its own, so that reading and removing never holds up the core.
 import { spawn } from "node:child_process";

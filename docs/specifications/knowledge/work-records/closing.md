@@ -51,6 +51,10 @@ The core closes a conversation only for `workspace.retire` with `finished: true`
 3. Right before each worktree goes, the records and the worktree are both looked at once more.
 4. Before it is removed, the report ([conversation cleanup](../../execution/operating-attention/report-contract.md#conversation-cleanup)) gets the command that brings it back, and a ref under `refs/lervo/closed/` holds its commit for as long, 30 days. A ref beside it, `…-reflog-<n>`, holds each commit that only the worktree's reflog reaches and no branch or remote holds. What Git ignores without a tool's mark is carried out after that. A close that stops or is killed in between leaves what brings back every worktree that went. When that cannot be recorded, nothing is removed (`conversation_not_recorded`).
 
+Steps 3 and 4 run for one worktree at a time on this host, whoever closes it ([ADR-0964](../../../decisions/coordination/work-records/workspace-folders/0964-close-the-worktrees-agents-made-inside-their-places.md)). A close that waits for another one of the same path for 60 seconds refuses with `worktree_closing` (`reason: "in_use"`) and changes nothing. The refs are `refs/lervo/closed/<workspace>/<worktree>-<close>`, so no two closes share one, also when a worktree is made again at a path that closed. Each then has an entry of its own. The restore commands of both name the same path, so only one can come back there at a time.
+
+When Git does not remove the worktree, this close's own record and refs are taken back. When Git has let go of it and left some of its files, the record stays, because nothing else brings it back. A folder that is no worktree any more is left alone (`worktree_unregistered`).
+
 The owner's own removal takes none of these steps, but it looks at each worktree the same way and keeps the same things for the same 30 days. What the close would leave refuses the removal instead ([retiring a workspace](../../execution/product-surfaces/ade-sessions.md), ADR-0867).
 
 Whatever keeps a conversation open, or a worktree, is in the owner's list with its reason. It leaves the list when the conversation closes or has work again, or when the left worktree is gone. A conversation that was kept open is noted anew, and tried again, when a record of the project changes and what kept it is gone. A conversation that closed while worktrees of it were left is closed again once each time the resident core (`lervo application serve`) starts, when every worktree it left would go now, by the same rules; one that would still stay keeps it as it is. A close again that is refused, such as while a program runs in the folder, changes nothing of the list, so the conversation stays listed as closed and is tried again at the next start. Nothing looks by the clock.
@@ -68,7 +72,7 @@ A worktree of Lervo's that nothing says whose it was stays, and so does one no l
 
 ## Worktrees agents made inside their places
 
-An agent makes a worktree for each task inside its own place and goes on there, so no close of a conversation reaches them. The pass over resting places closes the finished ones ([ADR-0962](../../../decisions/coordination/work-records/workspace-folders/0962-close-the-worktrees-agents-made-inside-their-places.md)). It looks only at registered worktrees strictly inside a place Lervo made, the deepest first. One closes when all of this holds:
+An agent makes a worktree for each task inside its own place and goes on there, so no close of a conversation reaches them. The pass over resting places closes the finished ones ([ADR-0964](../../../decisions/coordination/work-records/workspace-folders/0964-close-the-worktrees-agents-made-inside-their-places.md)). It looks only at registered worktrees strictly inside a place Lervo made, the deepest first. One closes when all of this holds:
 
 - **Its work landed:** the default branch holds its `HEAD`, or a copy of each of its changes.
 - **It rested:** nothing used the worktree itself for 24 hours, and no process works in it. That its agent still works in the place around it does not matter.
@@ -76,7 +80,7 @@ An agent makes a worktree for each task inside its own place and goes on there, 
 
 It goes by the steps above: first the record, the ref, and the files Git ignores, then `git worktree remove` without `--force`. The report lists it with `insidePlace`, in an entry of its own beside those of conversations, for 30 days. The owner reads how many went, and never that a conversation closed. The place, its conversation, and every branch stay. An agent that wants one back uses the command in the report. The commands of an entry run in the order they are listed, a worktree before those inside it.
 
-A pass starts no further one after 15 minutes; the rest wait for the next pass. The core's log line has the outcome under `worktrees`: `removed`, and why others stay, as `unlanded`, `inUse`, `recent`, `kept` by reason, `unowned` (nothing says whose the place is), `unread`, and `waiting`; or `failed` with a code when none was looked at. The output of resting places is bounded in either case. `apps/cli/src/inner-worktrees.ts` owns the decision.
+A pass starts no further one after 15 minutes; the rest wait for the next pass. The core's log line has the outcome under `worktrees`: `removed`, and why others stay, as `unlanded`, `inUse`, `recent`, `kept` by reason (`gone` when another process closed it first), `unowned` (nothing says whose the place is), `unread`, and `waiting`; or `failed` with a code when none was looked at. The output of resting places is bounded in either case. `apps/cli/src/inner-worktrees.ts` owns the decision.
 
 ## Output in resting places
 

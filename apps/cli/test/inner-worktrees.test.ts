@@ -58,7 +58,7 @@ const NONE = {
   restsAt: null,
 };
 
-describe("closing the worktrees agents made inside their places (ADR-0962)", () => {
+describe("closing the worktrees agents made inside their places (ADR-0964)", () => {
   it("closes what landed and rested, and counts why each other one stays", async () => {
     const { port, removed } = host(
       {

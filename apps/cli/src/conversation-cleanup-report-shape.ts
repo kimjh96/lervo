@@ -8,7 +8,7 @@ export interface Closed {
   title: string;
   /**
    * What closed are worktrees agents made inside this conversation's place, while the place and the
-   * conversation stay (ADR-0962).
+   * conversation stay (ADR-0964).
    */
   insidePlace?: true;
 }
@@ -23,6 +23,8 @@ export interface RemovedWorktree {
   head: string;
   /** The ref that keeps `head` for as long as this. */
   headRef: string;
+  /** When Git made it, which tells it from one made at the same path later (ADR-0964). */
+  madeAt?: string;
   /** Refs that keep the commits only the worktree's reflog reached, for as long. */
   commitRefs?: string[];
   /** Where the files carried out of the worktree are, at their paths in it, for as long. */
@@ -119,6 +121,7 @@ const optionalStrings = (value: unknown) =>
 const isWorktree = (value: unknown) =>
   strings(value, ["repositoryRoot", "path", "head", "headRef"]) &&
   optionalString((value as RemovedWorktree).branch) &&
+  ["undefined", "string"].includes(typeof (value as RemovedWorktree).madeAt) &&
   ["undefined", "string"].includes(typeof (value as RemovedWorktree).lervoFiles) &&
   optionalStrings((value as RemovedWorktree).commitRefs) &&
   optionalStrings((value as RemovedWorktree).earlierFiles);

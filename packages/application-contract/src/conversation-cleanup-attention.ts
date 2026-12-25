@@ -25,7 +25,7 @@ export interface ConversationsCleanedAttentionItemV1 extends OperatingAttentionI
   prunedBranches?: number;
   /**
    * Worktrees agents made inside their places that Lervo closed since, once their work landed
-   * (ADR-0962), each restorable for 30 days; absent when none was. No conversation closed with them.
+   * (ADR-0964), each restorable for 30 days; absent when none was. No conversation closed with them.
    */
   insideWorktrees?: number;
 }

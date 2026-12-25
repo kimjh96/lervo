@@ -1,5 +1,5 @@
 // When something last used a worktree, and which of its directories a tool can make again: what the
-// tidying of resting places decides by (ADR-0888, ADR-0962).
+// tidying of resting places decides by (ADR-0888, ADR-0964).
 import { lstat, readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 

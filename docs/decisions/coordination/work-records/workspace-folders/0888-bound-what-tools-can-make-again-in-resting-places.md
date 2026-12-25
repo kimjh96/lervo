@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-22
-Amended by: [ADR-0926](0926-know-output-its-tool-could-not-mark.md) (decision 2: untagged output a tag covered elsewhere counts too), [ADR-0962](0962-close-the-worktrees-agents-made-inside-their-places.md) (a pass closes finished worktrees inside places first, and decisions 6 and 8 cover both)
+Amended by: [ADR-0926](0926-know-output-its-tool-could-not-mark.md) (decision 2: untagged output a tag covered elsewhere counts too), [ADR-0964](0964-close-the-worktrees-agents-made-inside-their-places.md) (a pass closes finished worktrees inside places first, and decisions 6 and 8 cover both)
 Related: [ADR-0703](../0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0868](../0868-carry-out-what-git-ignores-instead-of-sorting-it.md), [ADR-0869](../0869-close-the-places-agents-left.md) ([closing](../../../../specifications/knowledge/work-records/closing.md))
 
 ## Context

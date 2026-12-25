@@ -105,20 +105,12 @@ export async function removeOrLeave(
   }
   try {
     const { carry, commits } = state;
-    const recorded = await effects.closing.closing(launch, {
-      root,
-      title,
-      worktree,
-      carry,
-      commits,
-    });
-    try {
-      await effects.removeWorktree(root, worktree, false);
-      return "removed";
-    } catch {
-      await recorded.undo();
-      return leave("not_removed");
-    }
+    const closed = await effects.closing.closing(
+      launch,
+      { root, title, worktree, carry, commits },
+      () => effects.removeWorktree(root, worktree, false),
+    );
+    return typeof closed === "string" ? "removed" : await leave("not_removed");
   } catch (error) {
     if (errorCode(error) === "worktree_files_not_carried") return leave("not_removed");
     throw error;

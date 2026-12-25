@@ -1,5 +1,5 @@
 // One pass over the places of this host's agents: first the finished worktrees inside them go
-// (ADR-0962), then what tools can make again in the rest is brought within its bound (ADR-0888).
+// (ADR-0964), then what tools can make again in the rest is brought within its bound (ADR-0888).
 import { errorCode } from "./command-error-output.js";
 import type { InnerWorktreeOutcome } from "./inner-worktrees.js";
 import type { RestingOutputOutcome } from "./resting-output.js";

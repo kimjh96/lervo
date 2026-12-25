@@ -1,9 +1,9 @@
-# ADR-0962: Close the worktrees agents made inside their places
+# ADR-0964: Close the worktrees agents made inside their places
 
 Status: `accepted`
 Decision date: 2026-12-25
-Amends: [ADR-0888](0888-bound-what-tools-can-make-again-in-resting-places.md) (a pass closes finished worktrees inside places first, and decisions 6 and 8 cover both)
-Related: [ADR-0703](../0703-let-nothing-of-lervos-keep-a-finished-worktree.md), [ADR-0868](../0868-carry-out-what-git-ignores-instead-of-sorting-it.md), [ADR-0869](../0869-close-the-places-agents-left.md) ([closing](../../../../specifications/knowledge/work-records/closing.md))
+Amends: [ADR-0888](0888-bound-what-tools-can-make-again-in-resting-places.md) (a pass closes finished worktrees inside places first, and decisions 6 and 8 cover both), [ADR-0703](../0703-let-nothing-of-lervos-keep-a-finished-worktree.md) (decision 9 here: each close has its own refs, record, and lock)
+Related: [ADR-0868](../0868-carry-out-what-git-ignores-instead-of-sorting-it.md), [ADR-0869](../0869-close-the-places-agents-left.md) ([closing](../../../../specifications/knowledge/work-records/closing.md))
 
 ## Context
 
@@ -37,6 +37,13 @@ ADR-0888 bounds the marked output in them. It leaves their files, and the worktr
 7. **A pass starts no further one after 15 minutes,** half of the time a pass may take, so the bound on output still gets its turn. What is left waits for the next pass. If the closing fails, the output is bounded all the same.
 8. **The log says why each other one stays,** under `worktrees` in the `resting_output` line.
 
+9. **A close is one step with an identity of its own.** This holds for every worktree Lervo closes, also at a conversation's close and at its owner's removal.
+   - Closes of one path wait for each other, across processes. The second finds nothing there and leaves the record of the first (`gone`).
+   - Its record, its refs, and the directory of its files carry a name no other close has. A close that is taken back takes back only those. An agent may make a worktree again at a path that closed, and closing that one leaves the first record whole.
+   - The record names the worktree by the time Git made it (`madeAt`). Only a close that died, with the same worktree still there, is taken over by the next.
+   - The record is taken back only while Git still has the worktree. Git lets go of it before a removal fails on a file it cannot delete, and then only the record brings it back.
+10. **A directory a process works in is recognized by any name.** `lsof` prints bytes outside ASCII as escapes when the locale is C or unset, which it is for the resident core. Lervo asks for that one spelling and reads it back.
+
 ## Measured before the change
 
 The pass ran on the owner's Mac on 2026-12-25 with its last step, the removal, left out. It still used the old check for landed work.
@@ -64,5 +71,12 @@ It took 217 seconds at low priority: 69 to compare commits, 45 to find the last 
 - Carried files free no disk until the 30 days end. Output that carries a tool's mark is not carried, so it frees its space at once.
 - A landed worktree with uncommitted changes stays, and the log counts it. In the project above that is 97 of 296.
 - A branch of Lervo's own that holds only copies now also goes in a repository without an upstream. Its commit stays under a ref for 30 days.
+- `git cherry` finds the copies, so two rules of Git's hold. It ignores whitespace, and it finds a copy that the default branch took and reverted later. Both count as landed. The commit stays for 30 days, and the branch stays.
+- A release before this one lists such an entry as one closed conversation. It reads the rest of the report as before, and nothing is lost.
 - A process that works on a worktree from a directory outside it is not seen. The rest and the way back cover that.
 - Sizes from `du` count blocks that copies share more than once, so the disk that comes free is less than the sum. It has to be measured in the installed product.
+
+## Not tested
+
+- A file written in a worktree after its files were carried out and before Git removes it. Git refuses when it is untracked and not ignored. An ignored one goes with the worktree.
+- A report at its bounds of 1,024 entries and 8 MiB, and a pass stopped at its 30 minutes.
