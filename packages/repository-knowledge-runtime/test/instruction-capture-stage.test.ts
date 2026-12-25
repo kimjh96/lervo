@@ -921,6 +921,135 @@ describe("owner-turn instruction capture stage (ADR-0467)", () => {
       expect(await checksOf(f, AGAIN)).toEqual([]);
       expect(await readRuleSource(f.root, ruleId)).toEqual(source);
     });
+
+    // The reading calls the words covered and gives a text that is not the rule's own.
+    describe("when the reading calls the words covered", () => {
+      const pathOf = (ruleId: string) => `docs/instructions/generated/${ruleId}.md`;
+      const reading = (durableInstruction: unknown, coveredBy: unknown = null) => ({
+        schemaVersion: 1,
+        captureClass: "durable_instruction",
+        durableInstruction,
+        coveredBy,
+        decision: null,
+        reasonIds: [],
+      });
+      const COVERED = {
+        ...canonicalRule("Fridays stay quiet", "Do not push when it is Friday."),
+        conflict: "covered",
+      };
+      const settledAs = async (f: Awaited<ReturnType<typeof captureFixture>>) =>
+        (await readInstructionCaptureState(f.root)).assessed.at(-1)?.coveredUnknown;
+
+      it("dates the rule the reading names once the check agrees, so an older correction is held", async () => {
+        const { f, ruleId, source } = await ruleInForce("agree");
+        const older = "Push on Friday mornings only.";
+        await f.plan([
+          { ownerTurn: AGAIN, crossCheck: "agree", response: reading(COVERED, pathOf(ruleId)) },
+          {
+            ownerTurn: older,
+            crossCheck: "agree",
+            response: reading({
+              ...canonicalRule("No Friday pushes", older),
+              operation: "replace",
+              conflict: "possible",
+              replaces: [pathOf(ruleId)],
+            }),
+          },
+        ]);
+        await f.enqueue({ ownerTurn: AGAIN });
+        expect(await coveredBy(f)).toBe(1);
+        // The check saw the rule in force, not the text the reading wrote.
+        expect(await checksOf(f, AGAIN)).toEqual([
+          expect.objectContaining({ proposedRuleTitle: "No Friday pushes" }),
+        ]);
+        expect(await settledAs(f)).toBeUndefined();
+        const kept = (await readRuleSource(f.root, ruleId))!;
+        expect(kept.ownerWords).toEqual([...source.ownerWords, AGAIN]);
+        expect(newestSaidAt(kept.messages)! > newestSaidAt(source.messages)!).toBe(true);
+
+        await enqueueInstructionCapture({
+          repositoryRoot: f.root,
+          source: "terminal_prompt",
+          provider: "claude",
+          ownerTurn: older,
+          precedingAgentTurn: null,
+          messageId: `msg_${"5".repeat(24)}`,
+          saidAt: new Date(Date.parse(newestSaidAt(source.messages)!) + 1),
+          now: new Date(),
+        });
+        expect(await f.cycle()).toMatchObject({ instructionCandidateCount: 0 });
+        expect(await readHeldCaptures(f.root)).toEqual([
+          expect.objectContaining({ reasonIds: ["later_owner_words_kept"] }),
+        ]);
+      });
+
+      it.each([
+        ["names no rule", null, "agree", "covered_rule_unnamed", 0],
+        ["names another instruction file", "AGENTS.md", "agree", "covered_rule_unnamed", 0],
+        [
+          "names a rule that is not in force",
+          pathOf(`rule_${"0".repeat(24)}`),
+          "agree",
+          "covered_rule_not_in_force",
+          0,
+        ],
+        ["names a rule the check denies", "in force", "disagree", "covered_rule_unconfirmed", 1],
+      ] as const)(
+        "stays covered and leaves the rule's time when the reading %s",
+        async (_name, named, crossCheck, unknown, checks) => {
+          const { f, ruleId, source } = await ruleInForce("agree");
+          const path = named === "in force" ? pathOf(ruleId) : named;
+          await f.plan([{ ownerTurn: AGAIN, crossCheck, response: reading(COVERED, path) }]);
+          await f.enqueue({ ownerTurn: AGAIN });
+          expect(await coveredBy(f)).toBe(1);
+          expect(await settledAs(f)).toBe(unknown);
+          expect(await checksOf(f, AGAIN)).toHaveLength(checks);
+          expect(await readRuleSource(f.root, ruleId)).toEqual(source);
+          expect(await readHeldCaptures(f.root)).toEqual([]);
+          expect(await listQueuedInstructionCaptures(f.root)).toEqual([]);
+        },
+      );
+
+      it("asks no check for words no later than the ones the source holds", async () => {
+        const { f, ruleId, source } = await ruleInForce("agree");
+        await f.plan([
+          { ownerTurn: AGAIN, crossCheck: "disagree", response: reading(COVERED, pathOf(ruleId)) },
+        ]);
+        await enqueueInstructionCapture({
+          repositoryRoot: f.root,
+          source: "terminal_prompt",
+          provider: "claude",
+          ownerTurn: AGAIN,
+          precedingAgentTurn: null,
+          messageId: `msg_${"6".repeat(24)}`,
+          now: new Date(Date.now() - 3_600_000),
+        });
+        expect(await coveredBy(f)).toBe(1);
+        expect(await settledAs(f)).toBeUndefined();
+        expect(await checksOf(f, AGAIN)).toEqual([]);
+        expect(await readRuleSource(f.root, ruleId)).toEqual(source);
+      });
+
+      // A check that gave no answer decides nothing: the words wait and are asked again.
+      it.each([
+        ["fails", "fail", null],
+        ["cannot run now", "quota", "knowledge_provider_paused"],
+      ] as const)(
+        "keeps the words queued when the check %s",
+        async (_name, crossCheck, deferred) => {
+          const { f, ruleId, source } = await ruleInForce("agree");
+          await f.plan([
+            { ownerTurn: AGAIN, crossCheck, response: reading(COVERED, pathOf(ruleId)) },
+          ]);
+          await f.enqueue({ ownerTurn: AGAIN });
+          expect(await f.cycle()).toMatchObject({ assessedCount: 0, deferred });
+          expect(
+            (await listQueuedInstructionCaptures(f.root)).map((turn) => turn.ownerTurn),
+          ).toEqual([AGAIN]);
+          expect(await readRuleSource(f.root, ruleId)).toEqual(source);
+        },
+      );
+    });
   });
 
   // Monday's words, queued on Thursday by promote or a late intake, are not Thursday's words.

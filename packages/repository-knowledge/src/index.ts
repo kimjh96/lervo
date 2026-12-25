@@ -133,6 +133,7 @@ export * from "./materialization-settlement.js";
 export * from "./durable-instruction.js";
 export * from "./durable-instruction-catalog.js";
 export * from "./durable-instruction-amendment.js";
+export { generatedRuleScopePaths } from "./durable-instruction-replacement.js";
 export * from "./cited-document-section.js";
 export * from "./durable-instruction-cross-check.js";
 export * from "./held-capture-review.js";
