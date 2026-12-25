@@ -44,21 +44,19 @@ import {
   applyReaderAtLiveEnd,
   PAGE_ITEMS,
 } from "../../src/features/conversation/model/window";
-import type { ConversationSource } from "../../src/features/conversation/model/source";
 import { Conversation } from "../../src/features/conversation/view/Conversation";
 import { ConversationPane } from "../../src/features/conversation/view/ConversationPane";
 import pane from "../../src/features/conversation/view/ConversationPane.module.css";
 import { StatusLine } from "../../src/features/conversation/view/StatusLine";
 import { ToolLinesProvider } from "../../src/features/conversation/view/ToolLinesProvider";
 import { defaultLocale, messagesFor, withMessages } from "../../src/i18n/catalog";
-import { type Adapters, AdaptersProvider } from "../../src/ports/context";
-import type { ViewMove } from "../../src/ports/view-moves";
+import { AdaptersProvider } from "../../src/ports/context";
 import { commandModifier } from "../../src/platform/keyboard";
-import { noPageScrolls } from "../page-scrolls";
 
 import { type Ending, endingOf, itemsOf, read, words } from "./conversation-items";
 import { awaitJoined, join, joinPages } from "./joined-agents";
 import { loadEarlier, pagesRead, readBack, readWhole } from "./read-back";
+import { ADAPTERS, asked, forgetAsked, SOURCE, takeMoves } from "./stand-ins";
 
 /** The words the harness shows; a harness has no catalog of its own. */
 const TITLE = "Fix the flaky test";
@@ -123,23 +121,6 @@ let countSend: () => void = nothing;
 /** What comes right after the conversation asked to go to its end, before it has gone there. */
 let sentLands: () => void = nothing;
 
-/** Answers every use of it with itself, and does nothing. */
-const quiet: unknown = new Proxy(() => "", {
-  get: (_target, key) => (key === "then" ? undefined : quiet),
-  apply: () => "",
-});
-
-/** The moves the conversation recorded, for a driver to read. */
-const moves: ViewMove[] = [];
-/** Adapters that do nothing but keep those moves. */
-const ADAPTERS = new Proxy(
-  {
-    viewMoves: { record: (move) => void moves.push(move) },
-    pageScrolls: noPageScrolls,
-  } satisfies Partial<Adapters> as object,
-  { get: (known, key) => (Reflect.get(known, key) as unknown) ?? quiet },
-) as Adapters;
-
 /**
  * A workspace's view: its header, and under it the conversation with the reply card, and the
  * working line above the card while an agent works.
@@ -182,20 +163,6 @@ function Workspace(props: { working: boolean }) {
     </MainView>
   );
 }
-
-/** How often the pane has asked for the page before the one it opened with. */
-let earlierAsked = 0;
-
-/** A source that only counts the earlier pages asked of it. */
-const SOURCE = new Proxy({} as ConversationSource, {
-  get: (_target, key) =>
-    key === "loadEarlier"
-      ? () => {
-          earlierAsked += 1;
-          return Promise.resolve();
-        }
-      : quiet,
-});
 
 /** A workspace's view in the app's own pane, as a conversation opens in it. */
 function Opening() {
@@ -283,7 +250,7 @@ function render(view: string, content: ReactNode): void {
  */
 function open(theme: "light" | "dark", joined = 0): void {
   document.documentElement.dataset.theme = theme;
-  earlierAsked = 0;
+  forgetAsked();
   awaitJoined(joined);
   useConversationStore.setState({ sessionId: null, window: windowOf(0), arrived: new Set() });
   render("opening", <Opening />);
@@ -374,11 +341,6 @@ function grow(at: number): void {
 function hold(messages: number, hasLater: boolean): void {
   useConversationStore.setState({ window: { ...windowOf(messages), hasLater } });
 }
-
-const asked = () => earlierAsked;
-
-/** The moves recorded since the last call. */
-const takeMoves = (): ViewMove[] => moves.splice(0);
 
 const page = {
   readBack,
