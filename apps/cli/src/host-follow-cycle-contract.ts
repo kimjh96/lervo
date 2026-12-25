@@ -1,5 +1,6 @@
 import type { HostFollowPass, HostFollowState } from "./host-follow-state.js";
 import type { RepositoryReadProbe } from "./host-follow-rollback-hold.js";
+import type { HostLedgerFoldReport } from "./host-ledger-folds.js";
 import type { HostReleaseSource } from "./host-release-source.js";
 import type { RepositoryUpgradeRunner } from "./host-repository-upgrade-runner.js";
 import type { HostUpgradeDependencies } from "./host-upgrade.js";
@@ -63,6 +64,8 @@ export interface HostFollowCycleResult {
     outcome: "repositories_retried" | "repositories_upgraded";
     yielded: boolean;
   } | null;
+  /** ADR-0948: the work ledger folds kept before this cycle's install ran; null without one. */
+  ledgerFolds: HostLedgerFoldReport | null;
   consecutiveSourceFailures: number;
   /** The poll delay's backoff level: release-source failures or failed installs in a row. */
   backoff: number;

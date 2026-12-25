@@ -21,7 +21,7 @@ Measured on 2026-12-18 on the owner's Mac, with other sessions running, under `n
 
 ## The first read
 
-The first read with no kept fold, as after an install, was measured in four pairs, before and after in turn. On the owner's store, after was faster in each of three pairs: 12.1, 9.4, and 8.1 s before; 10.4, 7.0, and 6.1 s after. At ten times the history, after was faster in two of four pairs and slower in two: 124.2, 82.7, 67.8, and 53.4 s before; 182.2, 81.9, 53.9, and 106.8 s after. The load from other sessions varied more than the difference, so whether this change made that read faster or slower at ten times the history is unknown. `pli_d5b8519c` moves that read into `lervo upgrade`.
+The first read with no kept fold, as after an install, was measured in four pairs, before and after in turn. On the owner's store, after was faster in each of three pairs: 12.1, 9.4, and 8.1 s before; 10.4, 7.0, and 6.1 s after. At ten times the history, after was faster in two of four pairs and slower in two: 124.2, 82.7, 67.8, and 53.4 s before; 182.2, 81.9, 53.9, and 106.8 s after. The load from other sessions varied more than the difference, so whether this change made that read faster or slower at ten times the history is unknown. `pli_d5b8519c` moves that read into `lervo upgrade`. A host upgrade does it earlier, before the links switch, so the core does not start on a new release without a fold ([ADR-0948](../../../decisions/distribution/host-follower/0948-keep-ledger-folds-before-a-release-runs.md)).
 
 ## Reads that are slower on their own
 

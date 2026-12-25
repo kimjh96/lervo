@@ -80,6 +80,7 @@ export async function followHarness(): Promise<FollowHarness> {
     layout,
     installer: extractingInstaller,
     probes: installedCliProbes,
+    keepLedgerFolds: async () => ({ status: "ran", repositories: [] }),
     now: () => new Date("2026-11-17T00:00:00.000Z"),
     newActivationId: () => `hact_${String((counter += 1)).padStart(24, "0")}`,
     readCliPointer: async () => null,

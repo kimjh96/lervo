@@ -1,9 +1,9 @@
 # ADR-0571: Install the verified CLI on each host and roll back by activation id
 
-Status: `proposed` (Stage 1 is implemented; ADR-0573, ADR-0574, and ADR-0575 implement parts of Stages 2 and 3)
+Status: `proposed` (Stage 1 is implemented; ADR-0573, 0574, and 0575 implement parts of Stages 2 and 3)
 Decision date: 2026-11-16
-Amends: [ADR-0569](../release/packaging/0569-verify-the-release-matrix-before-merge-and-publish-its-exact-subjects.md) (hosts consume the release subjects), [ADR-0488](../operations/services/0488-point-node-configurations-at-one-current-cli.md) (host installs live beside the `current` pointer)
-Amended by: [ADR-0665](0665-keep-two-host-cli-installs-and-one-previous-node-runtime.md) (install retention)
+Amends: [ADR-0569](../release/packaging/0569-verify-the-release-matrix-before-merge-and-publish-its-exact-subjects.md) (hosts consume the release subjects), [ADR-0488](../operations/services/0488-point-node-configurations-at-one-current-cli.md) (installs beside the `current` pointer)
+Amended by: [ADR-0665](0665-keep-two-host-cli-installs-and-one-previous-node-runtime.md) (retention), [ADR-0948](host-follower/0948-keep-ledger-folds-before-a-release-runs.md)
 Related: [ADR-0164](../operations/services/0164-user-runtime-service-management-boundary.md), [ADR-0214](../operations/services/0214-bounded-repository-upgrade-orchestration.md), [ADR-0484](../operations/services/0484-keep-upgrades-exclusive-with-background-knowledge-work.md), [ADR-0466](../coordination/sync/0466-coordinate-cross-host-knowledge-convergence-with-a-hub-owner-lease.md)
 
 ## Context
@@ -88,7 +88,7 @@ Stage 1 lands on `main` now. It adds new modules and one route in `main.ts`, and
 
 ## Consequences
 
-Stage 1 removes packing, copying, and hand relinking (estimated ~33 minutes from publication to fleet instead of 35.6); repository upgrades still dominate until Stage 2. The 10-to-15-minute target also needs shorter PR verification (23.1 minutes on v0.23.7). Until a release carries this command and its plan succeeds on the first ADR-0569 release, the skill keeps the manual path.
+Stage 1 removes packing, copying, and hand relinking (~33 minutes from publication to fleet instead of 35.6); repository upgrades still dominate until Stage 2. The 10-to-15-minute target also needs shorter PR verification (23.1 minutes on v0.23.7). Until a release carries this command and its plan succeeds on the first ADR-0569 release, the skill keeps the manual path.
 
 ## Verification
 
