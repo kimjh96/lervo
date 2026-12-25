@@ -152,8 +152,35 @@ it("records the step a cycle is in to two levels, with its start, and tries a fa
           await new Promise((done) => setTimeout(done, 20));
         }),
       ),
-    { now: () => time, everyMilliseconds: 2 },
+    { now: () => time, writeAfterMilliseconds: 2 },
   );
   expect(refuse).toBe(false);
   expect(written).toEqual([["owner_turns/rule_report", 100]]);
+});
+
+it("writes the step a cycle is in once its deadline passes and arms nothing while a step lasts", async () => {
+  vi.useFakeTimers();
+  try {
+    const written: string[] = [];
+    await recordingFullCycleSteps(
+      { recordStep: async (step) => void written.push(step) },
+      async () => {
+        await withProcessCostScope("prepare", async () => undefined);
+        await withProcessCostScope("discover", async () => {
+          await vi.advanceTimersByTimeAsync(5_000);
+          expect(written).toEqual(["discover"]);
+          expect(vi.getTimerCount()).toBe(0);
+        });
+        await withProcessCostScope("retention", () => vi.advanceTimersByTimeAsync(5_000));
+        expect(written).toEqual(["discover", "retention"]);
+        await withProcessCostScope("publish", async () => undefined);
+      },
+      { now: () => 1 },
+    );
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(written).toEqual(["discover", "retention"]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
