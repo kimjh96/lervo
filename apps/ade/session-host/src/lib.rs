@@ -30,6 +30,7 @@ mod rooms;
 pub mod serve;
 mod session;
 mod signals;
+mod start_claims;
 mod start_failures;
 mod start_index;
 mod stops;

@@ -13,7 +13,7 @@ import {
 } from "./hosted-launch-records.js";
 import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { launchPreparedEvent, type HostedSessionEventOutcome } from "./hosted-session-events.js";
-import { planSessionLaunch } from "./hosted-session-rotation.js";
+import { launchContinues, planSessionLaunch } from "./hosted-session-rotation.js";
 import {
   hostedTranscriptRemovalsPath,
   transcriptRemovalJournal,
@@ -34,6 +34,8 @@ import {
 } from "./workspace-launch-service.js";
 import { teamAgents } from "./workspace-participants.js";
 import { chosenRecord, type RoomJoinKnowledge } from "./room-session-choice.js";
+import { runningSessions, type RunningSessions } from "./running-sessions.js";
+import { processNamesSession } from "./session-processes.js";
 import {
   absentWorktree,
   foreignWorktreeFailure,
@@ -64,8 +66,8 @@ export interface RoomJoinResult {
    */
   lead?: true;
   /**
-   * The agent's earlier session, which this new session continues because its provider record
-   * reached the bound (ADR-0821). The session host keeps that session's conversation as this
+   * The agent's earlier session, which this session, new or not run yet, continues because its
+   * provider record reached the bound (ADR-0821). The session host keeps that session's conversation as this
    * one's.
    */
   continues?: string;
@@ -122,15 +124,16 @@ export async function joinWorkspaceRoom(
   const newest = sessions.find((record) => record.agentId === agentId);
   // Only a provider that resumes can continue a session it is told of: for any other, a join
   // starts a new session, so the list and what the core knows are ignored.
+  const running = runningSessions(arguments_);
   const chosen = located.adapter.capabilities.resume
-    ? await chosenRecord(located.path, workspaceId, agentId, arguments_, room)
+    ? await chosenRecord(located.path, workspaceId, agentId, running, room)
     : undefined;
   const runs = chosen?.runs === true;
   const worktreeOf = (record: HostedLaunchRecord) =>
     record.room === undefined
       ? Promise.resolve(located.workingDirectory)
       : worktreeOfRecord(located.repositoryRoot, record);
-  // A session the session host says runs is the answer, whatever else is true. One that only
+  // A session a session host says runs is the answer, whatever else is true. One that only
   // worked last gives way to the newest record when its worktree is gone.
   const kept = chosen !== undefined && (runs || (await worktreeOf(chosen.record)) !== null);
   const own = kept ? chosen.record : newest;
@@ -155,7 +158,7 @@ export async function joinWorkspaceRoom(
     return joinAsMember(workspaceId, agentId, located, instructionArgument(arguments_));
   const worktree = await worktreeOf(own);
   if (worktree !== null)
-    return continueSession(arguments_, own, { ...located, workingDirectory: worktree }, runs);
+    return continueSession(arguments_, own, { ...located, workingDirectory: worktree }, running);
   // A member whose worktree is gone is prepared again, unless its session runs: the session
   // host keeps the running process and ignores the launch, and the answer says why.
   const absent = await absentWorktree(located.repositoryRoot, own);
@@ -168,7 +171,7 @@ export async function joinWorkspaceRoom(
   // The launch must start nothing: not in a directory that may hold the member's work, and not
   // at a path where one could be made meanwhile. It names a path where no directory can be.
   const workingDirectory = unstartableWorktreePath();
-  const joined = await continueSession(arguments_, own, { ...located, workingDirectory }, runs);
+  const joined = await continueSession(arguments_, own, { ...located, workingDirectory }, running);
   return { ...joined, worktree: absent };
 }
 
@@ -220,7 +223,7 @@ async function continueSession(
   arguments_: Record<string, unknown>,
   own: HostedLaunchRecord,
   conversation: LocatedConversation,
-  runs = false,
+  running: RunningSessions,
 ): Promise<RoomJoinResult> {
   const { previous, workingDirectory, adapter, repositoryRoot } = conversation;
   const workspaceId = previous.workspaceId;
@@ -243,7 +246,8 @@ async function continueSession(
             workspaceId: own.workspaceId,
             agentId,
           },
-          runs,
+          runs: running.anywhere,
+          processNames: processNamesSession,
           carried: arguments_.carriesContinues === true,
           repositoryRoot,
           noteRemoval: transcriptRemovalJournal(hostedTranscriptRemovalsPath(), () => new Date()),
@@ -339,7 +343,7 @@ async function continueSession(
     // The lead's own session opens as the conversation's, whether it starts, resumes, or
     // continues its session here.
     ...(leads && (starting !== null || resume || rotates) ? { lead: true as const } : {}),
-    ...(rotates ? { continues: own.sessionId } : {}),
+    ...launchContinues(plan, arguments_.carriesContinues === true),
   };
 }
 

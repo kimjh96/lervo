@@ -67,7 +67,8 @@ async function plan(
   return planSessionLaunch({
     adapter,
     session: { sessionId, workingDirectory, continues, workspaceId: "wsp_a", agentId: "agt_a" },
-    runs: false,
+    runs: () => false,
+    processNames: async () => false,
     carried: true,
     repositoryRoot: rest.repositoryRoot ?? (await repository()),
     noteRemoval: async () => undefined,
@@ -156,7 +157,7 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
   it("keeps what a session continues while it runs or has not run yet", async () => {
     const { adapter, removed } = provider(new Map([["old", HOSTED_TRANSCRIPT_BOUND_BYTES]]));
     const kept = { sessionId: "new", continues: "old" };
-    expect(await plan(adapter, "new", { continues: "old", runs: true })).toEqual({
+    expect(await plan(adapter, "new", { continues: "old", runs: () => true })).toEqual({
       continuation: "resume",
       ...kept,
     });
@@ -165,6 +166,59 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
       ...kept,
     });
     expect(removed).toEqual([]);
+  });
+
+  it("keeps the record of a continued session that still runs, and rotates no further meanwhile", async () => {
+    // Another session host kept the old session when the new one started (pli_fe17f1dc).
+    const records = new Map([
+      ["old", HOSTED_TRANSCRIPT_BOUND_BYTES],
+      ["new", HOSTED_TRANSCRIPT_BOUND_BYTES],
+    ]);
+    const { adapter, removed } = provider(records);
+    const runs = (sessionId: string) => sessionId === "old";
+    expect(await plan(adapter, "new", { continues: "old", runs })).toEqual({
+      continuation: "resume",
+      sessionId: "new",
+      continues: "old",
+    });
+    expect(removed).toEqual([]);
+  });
+
+  it("keeps the record of a continued session a process names, though no session host claims it", async () => {
+    // The provider outlived its killed session host (#2403's review).
+    const { adapter, removed } = provider(
+      new Map([
+        ["old", 10],
+        ["new", 10],
+      ]),
+    );
+    const kept = { continuation: "resume", sessionId: "new", continues: "old" };
+    const processNames = async (sessionId: string) => sessionId === "old";
+    expect(await plan(adapter, "new", { continues: "old", processNames })).toEqual(kept);
+    expect(removed).toEqual([]);
+  });
+
+  it("keeps the record and says so while the process table cannot be read", async () => {
+    const { adapter, removed } = provider(
+      new Map([
+        ["old", 10],
+        ["new", 10],
+      ]),
+    );
+    const repositoryRoot = await repository();
+    const processNames = async () => Promise.reject(new Error("ps"));
+    const launch = { continues: "old", repositoryRoot };
+    expect(await plan(adapter, "new", { ...launch, processNames })).toMatchObject({
+      continuation: "resume",
+      continues: "old",
+    });
+    expect(removed).toEqual([]);
+    expect(await readHeldEffects(repositoryRoot)).toMatchObject([
+      { effect: "provider_transcript_removal", reasonCode: "removal_failed" },
+    ]);
+    expect(await plan(adapter, "new", launch)).toMatchObject({ continues: undefined });
+    expect(removed).toEqual(["old"]);
+    expect(await readHeldEffects(repositoryRoot)).toEqual([]);
   });
 
   it("removes the continued record once the new session rested with a record of its own", async () => {

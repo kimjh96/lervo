@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-25
+Amended by: [ADR-0959](0959-keep-what-a-rule-check-compared-beside-the-rule.md) (a rule's private source can quote the earlier messages in what the check compared)
 Amends: [ADR-0953](0953-read-what-the-owner-was-talking-about-before-writing-the-rule.md) (background capture reads the owner's earlier messages too, which 0953 left out), [ADR-0702](0702-capture-an-owner-record-as-one-exchange-and-keep-feature-choices-out-of-rules.md) (a message that started no record is no longer assessed alone)
 Related: [ADR-0467](../0467-capture-owner-turns-semantically-in-the-knowledge-resident.md) (background capture assesses owner turns), [instruction capture runtime](../../../../specifications/knowledge/instruction-capture/runtime.md)
 
@@ -29,7 +30,7 @@ The assessment instruction stays within the runner's bound of 8,192 characters. 
 ## States, privacy, and failure meaning
 
 - New assessment-request field `untrustedEarlierTurns` (`ownerTurn`, `precedingAgentTurn`), left out when there is none. There is no new event, state, or reason.
-- The messages go only to the no-capability provider sessions that already read the owner's words. No event, candidate, or rule source carries them.
+- The messages go only to the no-capability provider sessions that already read the owner's words. No event or candidate carries them. A rule's private source holds only the parts that a check's comparison quotes ([ADR-0959](0959-keep-what-a-rule-check-compared-beside-the-rule.md)).
 - When no earlier message is kept, or its agent is unknown, the request is as before. Missing context is no failure, and it does not stop a rule.
 
 ## Consequences

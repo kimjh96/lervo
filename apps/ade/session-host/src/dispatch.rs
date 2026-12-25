@@ -52,7 +52,7 @@ impl<C: Core> Host<C> {
                 tokio::spawn(async move {
                     let request = command.request_id;
                     let arguments = if joins {
-                        host.joining(command.arguments)
+                        host.joining(command.arguments).await
                     } else {
                         command.arguments
                     };

@@ -661,6 +661,7 @@ impl Core for FakeCore {
         &self,
         workspace_id: &str,
         _mode: Option<ConversationMode>,
+        _: Vec<String>,
     ) -> Result<Launch, Failure> {
         if workspace_id == "wks_switch" {
             let mode = _mode.unwrap_or(ConversationMode::Cli);

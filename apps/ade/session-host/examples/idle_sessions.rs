@@ -52,6 +52,7 @@ impl Core for IdleCore {
         &self,
         workspace_id: &str,
         _mode: Option<ConversationMode>,
+        _: Vec<String>,
     ) -> Result<Launch, Failure> {
         let index: usize = workspace_id
             .trim_start_matches("wks_")

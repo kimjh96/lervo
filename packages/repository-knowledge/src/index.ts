@@ -341,6 +341,7 @@ export {
   KNOWLEDGE_STAGE_FAILURE_EVALUATION_CONTRACT,
   KNOWLEDGE_TURN_QUANTUM_SPENT,
   normalizedConvergenceFailure,
+  settledConvergenceFailureState,
   reevaluatedConvergenceFailure,
   VERIFICATION_ENVIRONMENT_FAILED,
   VERIFICATION_FAILURE_CODES,

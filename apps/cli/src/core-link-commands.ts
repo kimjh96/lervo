@@ -1,5 +1,5 @@
 // Which core handler answers each application command of the core link.
-import { advertisedCoreRequestNames, applicationCommandNames } from "@lervo/session-host-contract";
+import { advertisedNames } from "@lervo/session-host-contract";
 
 import { CommandFailure } from "./command-error-output.js";
 import type { CoreLinkHandlers } from "./core-link-handlers.js";
@@ -56,13 +56,13 @@ export function commandAnswer(
 ): CommandAnswer {
   switch (command) {
     case "workspace.list":
-      // The list names every command this core answers, so the session host sends a newer
-      // command only to a core that knows it.
+      // The list names every command past the base ones this core answers, so the session host
+      // sends a newer command only to a core that knows it.
       return {
         kind: "result",
         run: async () => ({
           ...(await handlers.listWorkspaces()),
-          commands: [...applicationCommandNames, ...advertisedCoreRequestNames],
+          commands: [...advertisedNames],
         }),
       };
     case "repository.list":
