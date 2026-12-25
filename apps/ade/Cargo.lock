@@ -2268,7 +2268,7 @@ dependencies = [
 
 [[package]]
 name = "lervo-scroll-frames"
-version = "0.27.23"
+version = "0.0.0"
 dependencies = [
  "block2",
  "libc",
