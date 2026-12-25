@@ -62,14 +62,25 @@ async function removeEndedRuns(parent) {
   }
 }
 
-/**
- * Vitest global setup: one folder for everything the setup files make for this run's workers. The
- * pool ends its workers with a signal, so no worker can remove its own; the run removes them all.
- */
-export default async function setup({ provide }) {
+/** Makes `directory` the temporary directory of `environment`, by the name its platform reads. */
+export function useTestRunDirectory(directory, environment = process.env) {
+  environment[process.platform === "win32" ? "TEMP" : "TMPDIR"] = directory;
+}
+
+/** Makes this run's folder, once the folders of ended runs are gone; `end` removes it. */
+export async function startTestRun() {
   const parent = testTemporaryDirectory();
   await removeEndedRuns(parent);
   const directory = await mkdtemp(resolve(parent, `${PREFIX}${process.pid}-`));
-  provide("lervoTestRunDirectory", directory);
-  return () => removeRun(directory);
+  return { directory, end: () => removeRun(directory) };
+}
+
+/**
+ * Vitest global setup: one folder for everything this run's workers and tests make. The pool ends
+ * its workers with a signal, so no worker can remove its own; the run removes them all.
+ */
+export default async function setup({ provide }) {
+  const run = await startTestRun();
+  provide("lervoTestRunDirectory", run.directory);
+  return run.end;
 }

@@ -4,7 +4,7 @@ import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, inject, it, vi } from "vitest";
 
 import startRun from "../lib/test-run-directory.mjs";
 
@@ -85,3 +85,57 @@ it("names a folder it cannot remove, at the start and at the end, and goes on in
     for (const lock of locks) await lock.open();
   }
 }, 10_000);
+
+it("keeps what a test makes in its temporary directory inside its run's folder", () => {
+  const run = inject("lervoTestRunDirectory");
+  expect(run).toMatch(/\/lervo-test-run-\d+-[^/]+$/u);
+  vi.unstubAllEnvs();
+  expect(tmpdir()).toBe(run);
+});
+
+it("leaves nothing of a failed test, and the next run takes what a killed one left", async () => {
+  const root = resolve(import.meta.dirname, "../../..");
+  const project = resolve(parent, "project");
+  const temporary = resolve(parent, "temporary");
+  await mkdir(project);
+  await mkdir(temporary);
+  const lib = resolve(root, "scripts/quality/lib");
+  await writeFile(
+    resolve(project, "vitest.config.mjs"),
+    `export default { test: ${JSON.stringify({
+      include: ["*.test.mjs"],
+      globals: true,
+      globalSetup: [resolve(lib, "test-run-directory.mjs")],
+      setupFiles: [resolve(lib, "test-user-state-isolation.mjs")],
+    })} };`,
+  );
+  // A test that leaves a folder and fails, or, when told to, kills its whole run half way.
+  await writeFile(
+    resolve(project, "leaves.test.mjs"),
+    `import { mkdtempSync } from "node:fs";
+     import { tmpdir } from "node:os";
+     import { basename, join } from "node:path";
+     it("leaves a folder", () => {
+       mkdtempSync(join(tmpdir(), "left-behind-"));
+       if (process.env.KILLS_RUN) process.kill(Number(/^lervo-test-run-(\\d+)-/u.exec(basename(tmpdir()))[1]), "SIGKILL");
+       throw new Error("fails after it");
+     });`,
+  );
+  const vitest = (more = {}) =>
+    spawnSync(
+      process.execPath,
+      [resolve(root, "node_modules/vitest/vitest.mjs"), "run", "--root", project],
+      { env: { ...process.env, TMPDIR: temporary, ...more }, encoding: "utf8" },
+    );
+  const left = async () =>
+    (await readdir(temporary)).filter((name) => /^(?:lervo|left)-/u.test(name));
+
+  const killed = vitest({ KILLS_RUN: "1" });
+  expect(killed.signal).toBe("SIGKILL");
+  expect(await left()).toHaveLength(1);
+
+  const failed = vitest();
+  expect(failed.stdout + failed.stderr).toContain("fails after it");
+  expect(failed.status).toBe(1);
+  expect(await left()).toEqual([]);
+}, 30_000);
