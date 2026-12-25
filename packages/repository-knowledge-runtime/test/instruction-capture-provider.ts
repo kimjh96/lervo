@@ -7,6 +7,9 @@ const fixtureProvider = resolve(
   "../../../scripts/distribution/fixtures/instruction-capture-claude.mjs",
 );
 
+/** The copied provider script, which the launcher starts from its own directory. */
+const PROVIDER_SCRIPT = "provider.mjs";
+
 /**
  * The provider as a script that answers `--version` itself and starts Node only for a request. The
  * product runs `--version` before every call and gives it 5 seconds, so on a busy machine a Node
@@ -17,13 +20,13 @@ if [ "$1" = "--version" ]; then
   echo "claude-instruction-capture-fixture 1.0.0"
   exit 0
 fi
-exec /usr/bin/env node "\${0%/*}/provider.mjs" "$@"
+exec /usr/bin/env node "\${0%/*}/${PROVIDER_SCRIPT}" "$@"
 `;
 
 /** Writes the provider into `directory`, beside the plan and the call log it reads and writes there. */
 export async function installInstructionCaptureProvider(directory: string): Promise<string> {
   await mkdir(directory, { recursive: true });
-  await copyFile(fixtureProvider, resolve(directory, "provider.mjs"));
+  await copyFile(fixtureProvider, resolve(directory, PROVIDER_SCRIPT));
   const executable = resolve(directory, "claude");
   await writeFile(executable, launcher, { mode: 0o700 });
   return executable;
