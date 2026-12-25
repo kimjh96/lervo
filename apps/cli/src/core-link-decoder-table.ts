@@ -5,7 +5,6 @@
 // session whose process ended. Without that a process refused `decoder.open` after its 256th
 // session.
 import {
-  ANSWER_HELD,
   reportsActivity,
   reportsBackground,
   type HostedBackgroundTask,
@@ -14,6 +13,10 @@ import {
   type HostedStreamDecoder,
   type HostedTurnUsage,
 } from "@lervo/adapter-contract";
+import { ANSWER_HELD } from "@lervo/session-host-contract";
+
+/** A decoded event as a session host applies it. */
+type ReadableEvent = Exclude<HostedDecodedEvent, { kind: "answer_held" }>;
 
 /** What a session host asked to read that not every one knows. */
 export interface DecoderReads {
@@ -128,17 +131,17 @@ export class DecoderTable {
   }
 
   /**
-   * The events of the decoder's output its session host reads: one that did not ask for the
-   * `answer_held` notice would show it as a warning.
+   * The events of the decoder's output as its session host reads them: a held answer's mark is the
+   * `answer_held` notice, which one that did not ask for it would show as a warning.
    */
-  readable(decoderId: string, events: readonly HostedDecodedEvent[]): HostedDecodedEvent[] {
-    if (this.reads.get(decoderId)?.heldAnswers === true) return [...events];
-    return events.filter(
-      (event) =>
-        event.kind !== "item" ||
-        event.content.kind !== "lervo_notice" ||
-        event.content.code !== ANSWER_HELD,
-    );
+  readable(decoderId: string, events: readonly HostedDecodedEvent[]): ReadableEvent[] {
+    const asked = this.reads.get(decoderId)?.heldAnswers === true;
+    return events.flatMap((event): ReadableEvent[] => {
+      if (event.kind !== "answer_held") return [event];
+      if (!asked) return [];
+      const content = { kind: "lervo_notice", code: ANSWER_HELD, parameters: {} } as const;
+      return [{ kind: "item", content, createdAtMs: event.createdAtMs }];
+    });
   }
 
   /**

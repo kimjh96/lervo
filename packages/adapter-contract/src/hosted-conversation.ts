@@ -79,7 +79,15 @@ export type HostedDecodedEvent =
       readonly createdAtMs: number;
     }
   | { readonly kind: "delta"; readonly text: string }
-  | { readonly kind: "finish" };
+  | { readonly kind: "finish" }
+  | {
+      /**
+       * The turn was about to end with the answer just decoded, and a hook of the provider sent
+       * the agent on. A provider that shows no hold never leads to one (ADR-0981).
+       */
+      readonly kind: "answer_held";
+      readonly createdAtMs: number;
+    };
 
 /**
  * Translates one native conversation between the provider's structured stream and common
@@ -243,13 +251,6 @@ export interface HostedStreamDecoding {
   createStreamDecoder(): HostedStreamDecoder;
 }
 
-/**
- * The notice right after an answer that a provider's hook held: the turn was about to end there,
- * and the hook sent the agent on. A stream decoder emits it, and the core writes it for a
- * transcript item marked `answerHeld`; a provider that shows no hold never leads to one (ADR-0981).
- */
-export const ANSWER_HELD = "answer_held";
-
 /** One complete item of a provider's own transcript, as the native conversation shows it. */
 export interface HostedTranscriptItem {
   readonly content: HostedDecodedContent;
@@ -266,9 +267,9 @@ export interface HostedTranscriptItem {
    */
   readonly endsAnswer?: true;
   /**
-   * The answer after which a hook of the provider kept the turn open ({@link ANSWER_HELD}): what
-   * the agent writes from here to the turn's end follows an answer already shown. A reader that
-   * cannot tell omits it.
+   * The answer after which a hook of the provider kept the turn open: what the agent writes from
+   * here to the turn's end follows an answer already shown, as after a stream decoder's
+   * `answer_held` event (ADR-0981). A reader that cannot tell omits it.
    */
   readonly answerHeld?: true;
   /**

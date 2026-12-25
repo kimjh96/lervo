@@ -2,7 +2,8 @@
 // rebuilds the native conversation's index from it (core-link protocol, `transcript.read`). A read
 // may start after a mark an earlier read's last page gave, so a host that keeps the mark reads only
 // what came after it (ADR-0824).
-import { ANSWER_HELD, type HostedTranscriptItem } from "@lervo/adapter-contract";
+import type { HostedTranscriptItem } from "@lervo/adapter-contract";
+import { ANSWER_HELD, TURN_ENDED } from "@lervo/session-host-contract";
 
 import {
   openWorkspaceTranscript,
@@ -79,7 +80,7 @@ function noticeAfter(
   heldAnswers: boolean,
 ): string | null {
   if (content.kind === "lervo_notice") return null;
-  if (endsTurn === true) return "turn_ended";
+  if (endsTurn === true) return TURN_ENDED;
   return answerHeld === true && heldAnswers ? ANSWER_HELD : null;
 }
 

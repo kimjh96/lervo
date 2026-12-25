@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ANSWER_HELD, type HostedDecodedEvent, reportsAnswerEnds } from "@lervo/adapter-contract";
+import { type HostedDecodedEvent, reportsAnswerEnds } from "@lervo/adapter-contract";
 
 import { ClaudeHostedStreamDecoder } from "../src/index.js";
 
@@ -84,10 +84,8 @@ describe("which answer a Stop hook held (ADR-0981)", () => {
     stopped("end_turn"),
   ];
   const notices = (events: readonly HostedDecodedEvent[]) =>
-    events.flatMap((event) =>
-      event.kind === "item" && event.content.kind === "lervo_notice" ? [event.content] : [],
-    );
-  const mark = { kind: "lervo_notice", code: ANSWER_HELD, parameters: {} };
+    events.filter((event) => event.kind === "answer_held");
+  const mark = { kind: "answer_held", createdAtMs: expect.any(Number) as number };
 
   it("marks a held answer once, however many hooks held it, and a later one again", () => {
     const { write } = decoder();

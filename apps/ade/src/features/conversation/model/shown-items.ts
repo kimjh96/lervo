@@ -1,11 +1,5 @@
 // Items the conversation records but does not show (Lervo ADE patterns, "A compaction").
-import type { ConversationItem } from "@lervo/session-host-contract";
-
-/** The session host's mark where the agent stopped: a turn ends there, whatever came between. */
-export const TURN_ENDED = "turn_ended";
-
-/** The core's mark after an answer that a provider's hook held: more words follow it (ADR-0981). */
-const ANSWER_HELD = "answer_held";
+import { ANSWER_HELD, TURN_ENDED, type ConversationItem } from "@lervo/session-host-contract";
 
 /**
  * Codes that show nothing: a record of the core's, one that only takes another line back, the

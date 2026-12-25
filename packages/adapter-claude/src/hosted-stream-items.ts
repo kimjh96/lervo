@@ -1,6 +1,6 @@
 // The conversation items Claude Code's stream and transcript share: relayed peer messages,
-// compaction and held-answer notices, and the placeholders that stand for a message's images.
-import { ANSWER_HELD, type HostedDecodedContent } from "@lervo/adapter-contract";
+// compaction notices, and the placeholders that stand for a message's images.
+import type { HostedDecodedContent } from "@lervo/adapter-contract";
 
 import { text, type Line } from "./hosted-stream-lines.js";
 
@@ -31,11 +31,6 @@ export function compacted(trigger: unknown): HostedDecodedContent {
     code: "context_compacted",
     parameters: { trigger: trigger === "manual" ? "manual" : "auto" },
   };
-}
-
-/** The notice for a Stop hook that sent the agent on after its answer. */
-export function answerHeld(): HostedDecodedContent {
-  return { kind: "lervo_notice", code: ANSWER_HELD, parameters: {} };
 }
 
 /** Claude Code's placeholders for `count` images, as its terminal writes them into a prompt. */
