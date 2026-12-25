@@ -30,7 +30,7 @@ impl LinkDecoder {
             (self.mid_line, not_yet::LINE_OPEN),
             (self.streaming, not_yet::MESSAGE_STREAMING),
             (self.asking, not_yet::QUESTION_WAITING),
-            (self.ended_on.is_some(), not_yet::TURN_END_UNTOLD),
+            (self.ended.is_some(), not_yet::TURN_END_UNTOLD),
             (!self.replies.is_empty(), not_yet::REPLY_UNWRITTEN),
             (!self.late.is_empty(), not_yet::OUTPUT_UNREAD),
         ];
