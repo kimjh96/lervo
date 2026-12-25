@@ -234,7 +234,7 @@ fn the_next_program_goes_on_from_what_the_last_one_found() {
     let (found, tell) = next.sort_left(&commands(), took_over, 10);
     assert_eq!((found, tell), (Left::default(), vec![]));
     let (found, _) = next.sort_left(&commands(), took_over + Duration::from_secs(6), 10);
-    assert_eq!(pids(&found.outlived), vec![51, 52, 53, 54]);
+    assert_eq!(pids(&found.outlived), vec![51, 53, 54]);
     assert!(alive(&commands(), &next.seen).contains(&53));
 }
 

@@ -55,6 +55,13 @@ fn child(table: &Table, provider: &BTreeSet<u32>, pid: u32) -> Option<u32> {
     line(table, |at| provider.contains(&at), pid)?.pop()
 }
 
+/// The first of the programs `ours` in the line of parents of `pid` when another than `pid` is it:
+/// the one that started it, by itself or through others that all still run.
+pub(super) fn starter(table: &Table, ours: &BTreeSet<u32>, pid: u32) -> Option<u32> {
+    let first = line(table, |at| !ours.contains(&at), pid)?.pop()?;
+    (first != pid).then_some(first)
+}
+
 impl Commands {
     /// Notes the child each kernel session in `table` came from, and forgets the sessions that are
     /// over. The provider's own says nothing: the session host and its other providers share it.

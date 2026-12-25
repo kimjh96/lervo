@@ -3,15 +3,16 @@
 //! that did not choose to outlive it. A command runs in a kernel session that its shell leads, so
 //! what it left is what the provider's run started, what no parent ties to the provider any more,
 //! and what has no leader in its kernel session, unless something that still runs under the
-//! provider started that session, or may have. No program is told by its name; its name is only
-//! reported.
+//! provider started that session, or may have. A program that chose to outlive the terminal keeps
+//! what it started: only the first of a line of programs is told, and the next one once that ended.
+//! No program is told by its name; its name is only reported.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use super::commands::{Commands, Whose, reaches};
+use super::commands::{Commands, Whose, reaches, starter};
 use super::table::{Mark, Process, Table};
 use super::{Root, background};
 
@@ -50,7 +51,8 @@ pub struct Left {
     /// Daemons: programs in a kernel session that something else leads. They were not told.
     pub daemons: Vec<Program>,
     /// Programs that a child of the provider which still runs started, with that child, or that one
-    /// may have started, without. They are told once no such child runs.
+    /// may have started, without; and those a program that stays started, with that program. They
+    /// are told once no such starter runs.
     pub held: Vec<(Program, Option<u32>)>,
 }
 
@@ -67,6 +69,8 @@ pub(super) struct Told {
 #[derive(Default)]
 struct Found {
     left: BTreeMap<u32, Why>,
+    /// What else was left, each with the untied program that started it and still runs.
+    started: BTreeMap<u32, u32>,
     daemons: BTreeSet<u32>,
     held: BTreeMap<u32, Option<u32>>,
 }
@@ -127,7 +131,8 @@ fn leftovers(
     for (pid, process) in &untied {
         let unread = process.mark == Mark::Unreadable;
         let known = unread && seen.get(pid) == Some(&process.started);
-        if process.run.as_ref() != Some(&root.run) && !known {
+        // One that is just ending shows no kernel session any more: nothing is known of it.
+        if process.session.is_none() || process.run.as_ref() != Some(&root.run) && !known {
             continue;
         }
         match led(table, root.pid, process) {
@@ -169,6 +174,14 @@ fn leftovers(
             found.held.insert(pid, *child);
         }
     }
+    let untied = found.left.keys().chain(&found.daemons);
+    let untied: BTreeSet<u32> = untied.chain(found.held.keys()).copied().collect();
+    for pid in untied.iter().filter(|pid| found.left.contains_key(pid)) {
+        found
+            .started
+            .extend(starter(table, &untied, *pid).map(|first| (*pid, first)));
+    }
+    found.left.retain(|pid, _| !found.started.contains_key(pid));
     found
 }
 
@@ -248,12 +261,14 @@ impl super::Family {
             }
             still
         });
+        // The end of the session still knows one that only its kernel session gave away.
+        for pid in sorted.left.keys().chain(sorted.started.keys()) {
+            self.members.insert(*pid);
+            self.seen.insert(*pid, table[pid].started.clone());
+        }
         let mut tell = Vec::new();
         for (pid, why) in sorted.left {
             let started = &table[&pid].started;
-            // The end of the session still knows one that only its kernel session gave away.
-            self.members.insert(pid);
-            self.seen.insert(pid, started.clone());
             if !self.told.contains_key(&pid) && !self.stays.contains_key(&pid) {
                 let told = Told {
                     started: started.clone(),
@@ -271,12 +286,6 @@ impl super::Family {
                 found.daemons.push(named(pid));
             }
         }
-        for (pid, child) in sorted.held {
-            let started = table[&pid].started.clone();
-            if self.held.insert(pid, started).is_none() {
-                found.held.push((named(pid), child));
-            }
-        }
         self.told.retain(|pid, told| {
             let waits = now.duration_since(told.at) < PATIENCE;
             if !waits {
@@ -285,6 +294,16 @@ impl super::Family {
             }
             waits
         });
+        // Whether a starter that was just told stays is not known yet.
+        let started = sorted.started.into_iter();
+        let started = started.filter(|(_, first)| !self.told.contains_key(first));
+        let started = started.map(|(pid, first)| (pid, Some(first)));
+        for (pid, child) in sorted.held.into_iter().chain(started) {
+            let started = table[&pid].started.clone();
+            if self.held.insert(pid, started).is_none() {
+                found.held.push((named(pid), child));
+            }
+        }
         (found, tell)
     }
 }
