@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use lervo_session_core::ports::{DeliveredTurn, RoomDelivery, StreamDecoder};
-use lervo_session_core::transcript::Content;
+use lervo_session_core::transcript::{Content, Input};
 use lervo_session_stream::StreamProcess;
 use lervo_session_stream::family::Ended;
 
@@ -86,6 +86,10 @@ impl<D: StreamDecoder> Native<D> {
         // turn of its own instead of joining one that nothing will finish.
         let ended = self.in_turn && !runs;
         if ended {
+            // A core process that ended mid-text never said the text's end. Left open, the text
+            // would hold back every line that waits for it, and keep the session busy.
+            let mut closed = self.transcript.apply(Input::Finish);
+            self.flush(&mut closed);
             self.notice(TURN_ENDED);
         }
         self.in_turn = runs;
