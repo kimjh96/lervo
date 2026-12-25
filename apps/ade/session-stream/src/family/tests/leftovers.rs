@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-use super::super::table::Table;
-use super::super::{Family, Left, Program, Root, Why};
+use super::super::table::{Mark, Table, read_environment};
+use super::super::{Family, Left, Program, Root, Why, alive};
 use super::{before, commands, looked, pids, root, seen, table};
 
 fn held(found: &Left) -> Vec<(u32, Option<u32>)> {
@@ -43,14 +43,14 @@ fn reports_what_ended_and_what_outlived_its_command_once() {
         later.remove(&pid);
     }
     let (found, _) = family.sort_left(&later, told + Duration::from_secs(1), 10);
-    // Each with its name, and with why it was told: nobody can read 53, which shares its kernel
-    // session. 52 ended with the program that started it and was not told.
+    // Each with its name, and with why it was told, also 53, which nobody can read. 52 ended with
+    // the program that started it and was not told.
     let ended = |pid, name: &str, why| {
         let name = name.to_owned();
         (Program { pid, name }, why)
     };
     let of_50 = Why::Command(50);
-    let all = [ended(51, "node", of_50), ended(53, "", Why::Shared)];
+    let all = [ended(51, "node", of_50), ended(53, "", of_50)];
     assert_eq!((found.ended, found.outlived), (all.to_vec(), vec![]));
     let (found, tell) = family.sort_left(&later, told + Duration::from_secs(6), 10);
     assert_eq!((found.ended, pids(&found.outlived)), (vec![], vec![54]));
@@ -58,6 +58,21 @@ fn reports_what_ended_and_what_outlived_its_command_once() {
     let (found, tell) = family.sort_left(&later, told + Duration::from_secs(7), 10);
     assert_eq!((found, tell), (Left::default(), vec![]));
     assert!(family.members.contains(&54), "its session still ends it");
+}
+
+#[test]
+fn tells_one_nobody_can_read_that_shares_an_unseen_kernel_session() {
+    // No look saw the kernel session 50, and nothing runs under the provider any more.
+    let mut family = Family::of(&root(), None);
+    let mut left = commands();
+    left.remove(&21);
+    left.remove(&22);
+    let (_, tell) = family.sort_left(&left, Instant::now(), 10);
+    assert!(tell.contains(&51) && tell.contains(&53));
+    left.retain(|pid, _| ![51, 52, 53].contains(pid));
+    let (found, _) = family.sort_left(&left, Instant::now(), 10);
+    let why: Vec<Why> = found.ended.iter().map(|(_, why)| *why).collect();
+    assert_eq!(why, [Why::Alone, Why::Shared]);
 }
 
 #[test]
@@ -96,6 +111,85 @@ fn takes_none_that_is_just_ending_for_a_daemon() {
     ending.remove(&51);
     let (found, _) = family.sort_left(&ending, Instant::now(), 10);
     assert_eq!(found.ended.len(), 1);
+}
+
+/// `table` with 55, what is left in the kernel session 50 of a program that a command started
+/// without the conversation's variables, and 56, one of the system's own that 55 left.
+fn with_a_clean_environment(mut table: Table) -> Table {
+    for pid in [51, 52, 53, 54, 70] {
+        table.remove(&pid);
+    }
+    let mut clean = table[&21].clone();
+    (clean.parent, clean.group, clean.session) = (1, 50, Some(50));
+    table.insert(56, clean.clone());
+    read_environment(&mut clean, &[], &["HOME=/h"]);
+    table.insert(55, clean);
+    table
+}
+
+#[test]
+fn tells_what_a_command_left_without_the_runs_name() {
+    let mut family = looked();
+    let left = with_a_clean_environment(commands());
+    let (_, tell) = family.sort_left(&left, Instant::now(), 10);
+    assert_eq!(tell, vec![55, 56]);
+    let mut gone = left.clone();
+    gone.remove(&55);
+    let (found, _) = family.sort_left(&gone, Instant::now(), 10);
+    assert_eq!(found.ended[0].1, Why::Command(50));
+    assert!(
+        alive(&gone, &family.seen).contains(&56),
+        "its session ends it"
+    );
+    // Without a look at the command, nobody can tell whose they are.
+    let mut never = Family::of(&root(), None);
+    let (found, tell) = never.sort_left(&left, Instant::now(), 10);
+    assert!(tell.is_empty() && held(&found).is_empty());
+}
+
+#[test]
+fn holds_what_a_running_command_left_without_the_runs_name() {
+    // 50 is a launcher that the command 21 started in a kernel session of its own.
+    let mut during = before();
+    during.get_mut(&50).unwrap().parent = 22;
+    let mut family = Family::of(&root(), None);
+    family.commands.note(&during, &BTreeSet::from([20]));
+    let left = with_a_clean_environment(commands());
+    let (found, tell) = family.sort_left(&left, Instant::now(), 10);
+    assert!(tell.is_empty());
+    assert_eq!(held(&found), [(55, Some(21)), (56, Some(21))]);
+    assert!(
+        alive(&left, &family.seen).contains(&55),
+        "its session ends it"
+    );
+}
+
+#[test]
+fn never_tells_a_program_that_names_another_run() {
+    let mut family = looked();
+    let mut left = with_a_clean_environment(commands());
+    left.get_mut(&55).unwrap().run = Some("ses_2:7".to_owned());
+    let (_, tell) = family.sort_left(&left, Instant::now(), 10);
+    assert!(!tell.contains(&55) && !family.seen.contains_key(&55));
+}
+
+#[test]
+fn never_tells_what_a_program_of_lervos_own_left() {
+    // The kernel session 50 is one that Lervo runs behind the session, which a hook started.
+    let mut during = before();
+    during.retain(|pid, process| *pid == 50 || process.session != Some(50));
+    let mut marked = during.clone();
+    marked.get_mut(&50).unwrap().mark = Mark::Background;
+    let left = with_a_clean_environment(commands());
+    // A look may see the program before its mark is there; the next one makes up for it.
+    for looks in [vec![&marked], vec![&during, &marked]] {
+        let mut family = Family::of(&root(), None);
+        for look in looks {
+            family.commands.note(look, &BTreeSet::from([20]));
+        }
+        let (found, tell) = family.sort_left(&left, Instant::now(), 10);
+        assert!(tell.is_empty() && held(&found).is_empty());
+    }
 }
 
 #[test]

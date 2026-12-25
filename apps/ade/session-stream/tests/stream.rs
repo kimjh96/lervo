@@ -222,6 +222,83 @@ async fn keeps_a_running_commands_server_until_that_command_ends() {
     );
 }
 
+/// A command that runs on and holds programs it started without the conversation's variables, as a
+/// script does that gives what it runs an environment of its own: a plain one, one that takes no
+/// SIGHUP, and one that leads a kernel session of its own.
+const CLEANED: &str = r#"exec python3 -c '
+import os, subprocess, time
+wait = "import os, signal, time; {}; print(os.getpid(), flush=True); time.sleep(60)"
+for first in ["pass", "signal.signal(signal.SIGHUP, signal.SIG_IGN)", "os.setsid()"]:
+    subprocess.Popen(["python3", "-c", wait.format(first)], env={"PATH": os.environ["PATH"]})
+    time.sleep(0.5)
+time.sleep(60)
+'"#;
+
+#[tokio::test]
+async fn ends_what_a_command_left_without_the_conversations_variables() {
+    let commands = [CLEANED.to_owned()];
+    let (mut process, left) = provider_of(&commands, 4, "ses_cleaned:1").await;
+    let (mut other, theirs) = provider_of(&commands, 4, "ses_cleaned:2").await;
+    assert_eq!((left.len(), theirs.len()), (4, 4));
+    // The look at a quiet moment, while the command runs.
+    let noted = Family::during_command(&process.root().unwrap(), None);
+    kill(left[0]);
+    kill(theirs[0]);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (_, ended, outlived, daemons) = after_another(&process, Some(noted)).await;
+    let kept: Vec<bool> = left[1..].iter().map(|pid| runs(*pid)).collect();
+    let others: Vec<bool> = theirs[1..].iter().map(|pid| runs(*pid)).collect();
+    for pid in left[1..].iter().chain(&theirs[1..]) {
+        kill(*pid);
+    }
+    process.kill().await.unwrap();
+    other.kill().await.unwrap();
+    assert_eq!(kept, [false, true, true]);
+    assert_eq!(others, [true; 3], "another session's programs run on");
+    assert_eq!(
+        (ended, outlived, daemons),
+        (vec![left[1]], vec![left[2]], vec![left[3]])
+    );
+}
+
+/// A command that starts a program of Lervo's own in a kernel session of its own. That one starts
+/// a program with a clean environment and one of the system's, whose environment nobody can read.
+/// The numbers of the three are printed in this order.
+const LERVOS_OWN: &str = r#"exec python3 -c '
+import os, subprocess, time
+runner = """
+import os, subprocess, time
+print(os.getpid(), flush=True)
+clean = {"PATH": os.environ["PATH"]}
+waits = ["python3", "-c", "import time; time.sleep(60)"]
+print(subprocess.Popen(waits, env=clean).pid, flush=True)
+print(subprocess.Popen(["/bin/sleep", "60"]).pid, flush=True)
+time.sleep(60)
+"""
+marked = dict(os.environ, LERVO_BACKGROUND="1")
+subprocess.Popen(["python3", "-c", runner], env=marked, start_new_session=True)
+time.sleep(60)
+'"#;
+
+#[tokio::test]
+async fn keeps_what_a_program_of_lervos_own_left_that_a_look_saw_during_the_command() {
+    let (mut process, pids) = provider_of(&[LERVOS_OWN.to_owned()], 4, "ses_lervos_own:1").await;
+    let [command, runner, clean, system] = pids[..] else {
+        panic!("{pids:?}");
+    };
+    let noted = Family::during_command(&process.root().unwrap(), None);
+    kill(runner);
+    kill(command);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let (_, ended, outlived, daemons) = after_another(&process, Some(noted)).await;
+    let kept = (runs(clean), runs(system));
+    kill(clean);
+    kill(system);
+    process.kill().await.unwrap();
+    assert_eq!(kept, (true, true));
+    assert_eq!((ended, outlived, daemons), (vec![], vec![], vec![]));
+}
+
 /// A program and one it started, which takes SIGHUP as the system gives it, as Claude Code does.
 /// Both numbers are printed, the starter's first.
 const STARTS_ONE: &str = r#"python3 -c '
