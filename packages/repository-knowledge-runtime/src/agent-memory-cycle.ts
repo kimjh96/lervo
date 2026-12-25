@@ -39,6 +39,11 @@ export type AgentMemoryCycleResult =
       /** Entries a check against the owner rules held back or released this cycle. */
       heldAgainstCanon: number;
       releasedByCanon: number;
+      /** What that check did: calls it made, entries it settled or could not, and those still due. */
+      canonCalls: number;
+      checkedAgainstCanon: number;
+      failedAgainstCanon: number;
+      dueAgainstCanon: number;
       /** Lessons from checks that failed on pushed commits (ADR-0896), and commits given up unread. */
       failedChecks: number;
       pushedHeadsGivenUp: number;
@@ -73,6 +78,10 @@ export async function runAgentMemoryCycle(
       expired,
       heldAgainstCanon: 0,
       releasedByCanon: 0,
+      canonCalls: 0,
+      checkedAgainstCanon: 0,
+      failedAgainstCanon: 0,
+      dueAgainstCanon: 0,
       failedChecks: 0,
       pushedHeadsGivenUp: 0,
       pushedHeadsWithoutForge: 0,
@@ -112,6 +121,10 @@ export async function runAgentMemoryCycle(
     const canon = await checkAgentMemoryAgainstCanon(context, store);
     result.heldAgainstCanon = canon.held;
     result.releasedByCanon = canon.released;
+    result.canonCalls = canon.calls;
+    result.checkedAgainstCanon = canon.checked;
+    result.failedAgainstCanon = canon.failed;
+    result.dueAgainstCanon = canon.due;
     await checkAgentMemoryAnchors({
       root,
       store,
@@ -155,7 +168,8 @@ export async function runAgentMemoryCycle(
       result.rose === 0 &&
       result.subjectOrigins === 0 &&
       result.subjectOriginsFailure === null &&
-      result.heldAgainstCanon + result.releasedByCanon === 0;
+      // An entry still due is no work done; a hold or release always counts as checked too.
+      result.canonCalls + result.checkedAgainstCanon + result.failedAgainstCanon === 0;
     return idle ? { status: "idle" } : { status: "completed", ...result };
   } finally {
     await store.close();

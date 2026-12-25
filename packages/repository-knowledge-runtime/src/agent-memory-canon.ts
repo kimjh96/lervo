@@ -15,6 +15,7 @@ import {
   noteAgentMemoryCanonFailure,
   type AgentMemoryCanonDue,
 } from "./agent-memory-canon-due.js";
+import { readLastReached } from "./agent-memory-reached.js";
 import {
   AgentMemoryError,
   readAgentMemory,
@@ -50,12 +51,18 @@ import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
 export const AGENT_MEMORY_CANON_STAGE = "agent_memory_canon_check";
 /** Two entries against a rule set of four parts, the longest one measured (ADR-0925). */
 const CALLS_PER_CYCLE = 8;
+/** No call starts later than this into the check: every repository's cycle waits for this one. */
+const CHECK_MILLISECONDS = 5 * 60_000;
 export interface AgentMemoryCanonResult {
   /** Entries this cycle settled against every rule in force. */
   checked: number;
   held: number;
   released: number;
   failed: number;
+  /** Provider calls that ran, whatever they gave. */
+  calls: number;
+  /** Entries still due a call when the check ended. */
+  due: number;
   deferred: boolean;
 }
 
@@ -217,9 +224,20 @@ export async function checkAgentMemoryAgainstCanon(
   const { digest, rules, gap } = read;
   const state = await readAgentMemoryCanonState(root);
   noteAgentMemoryCanonRules(state, read);
-  const result = { checked: 0, held: 0, released: 0, failed: 0, deferred: false };
+  const result = {
+    checked: 0,
+    held: 0,
+    released: 0,
+    failed: 0,
+    calls: 0,
+    due: 0,
+    deferred: false,
+  };
+  // The check has bounds of its own. The one call the turn gives all owner-turn work would let it
+  // ask one part of one entry a cycle, and leave none for the work beside it (ADR-0951).
+  const { providerQuantum: _shared, ...own } = context;
   const cycle: CanonCycle = {
-    context,
+    context: own,
     store,
     state,
     digest,
@@ -229,12 +247,14 @@ export async function checkAgentMemoryAgainstCanon(
     result,
   };
   const entries = (await readAgentMemory(store, null)).entries;
-  const all = agentMemoryCanonDue(state, entries, new Set(rules.keys()), now);
+  const reached = await readLastReached(root, store, new Set(entries.map((item) => item.itemId)));
+  const all = agentMemoryCanonDue(state, entries, new Set(rules.keys()), now, reached);
   // The rule that held it is gone and every other rule agrees: released without a call.
   if (cycle.whole)
     for (const item of all) if (item.missing.length === 0) await settle(cycle, item, null);
   const due = all.filter((item) => item.missing.length > 0);
-  for (let calls = 0; calls < CALLS_PER_CYCLE && due.length > 0; calls += 1) {
+  const inTime = () => context.now().getTime() - now.getTime() < CHECK_MILLISECONDS;
+  while (result.calls < CALLS_PER_CYCLE && due.length > 0 && inTime()) {
     const item = due[0]!;
     const missing = new Set(item.missing);
     const [part = []] = agentMemoryCanonRuleParts(
@@ -245,8 +265,10 @@ export async function checkAgentMemoryAgainstCanon(
       result.deferred = true;
       break;
     }
+    result.calls += 1;
     if (!(await takeVerdict(cycle, item, part.map(agentMemoryCanonRuleKey), verdict))) due.shift();
   }
+  result.due = due.length;
   await writeAgentMemoryCanonState(root, state, new Set(entries.map(agentMemoryCanonKey)));
   return result;
 }
