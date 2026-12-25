@@ -1,5 +1,11 @@
 import type { CitedSectionText } from "./cited-document-section.js";
 import { ruleAmendment } from "./durable-instruction-amendment.js";
+import {
+  readRuleComparison,
+  ruleComparisonsSchema,
+  type ComparedRequestTexts,
+  type RuleComparison,
+} from "./durable-instruction-comparison.js";
 import type { GroundedDurableInstruction } from "./durable-instruction.js";
 import { providerOutputSchema, type ProviderJsonRequest } from "@lervo/schemas";
 
@@ -16,6 +22,8 @@ export const durableInstructionCrossCheckResponseSchema = providerOutputSchema({
   additionalProperties: false,
   properties: {
     schemaVersion: { const: 1 },
+    // ADR-0959: before the verdict, so the check compares first and judges by what it compared.
+    comparisons: ruleComparisonsSchema,
     verdict: { type: "string", enum: ["agree", "disagree", "unclear"] },
     reasonIds: {
       type: "array",
@@ -29,7 +37,7 @@ export const durableInstructionCrossCheckResponseSchema = providerOutputSchema({
     },
     statesNoRule: { type: "boolean" },
   },
-  required: ["schemaVersion", "verdict", "reasonIds", "statesNoRule"],
+  required: ["schemaVersion", "comparisons", "verdict", "reasonIds", "statesNoRule"],
 } as const);
 
 export const durableInstructionCrossCheckInstruction = [
@@ -53,7 +61,8 @@ export const durableInstructionCrossCheckInstruction = [
   "Broad, policy, removal, or authority-changing rules are judged the same way: you check fidelity, not whether the rule is wise.",
   "Disagree, with reasonId feature_decision_not_rule, when proposedRule only fixes how one feature, screen, document, or piece of work looks or behaves: that is a decision for that work, not a rule for future work across the repository. What agents must do whenever they work on one subject is a rule about that subject, not such a decision.",
   "Set statesNoRule true only when the owner's words, read whole, state no rule for future work at all, such as a decision for one piece of work, a question, or a complaint, so that no restatement of them could be agreed. Set it false when they state a rule that proposedRule only restates wrongly, and whenever you agree.",
-  "Return verdict agree, disagree, or unclear, with reasonIds naming why, and statesNoRule, as exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",
+  "In comparisons, first pair every obligation, limit, and exception, the title's too: words is the exact text that states it, from the owner's words or else the section, rule, or reply that backs it; ruleText is the exact text of proposedRule; judgment is how proposedRule compares: same, added, dropped, narrower, wider, or changed. Leave words empty for added, and ruleText empty for dropped.",
+  "Return comparisons, verdict agree, disagree, or unclear, with reasonIds naming why, and statesNoRule, as exactly one raw JSON object that matches the response contract, with no Markdown or commentary.",
 ].join("\n");
 
 export interface DurableInstructionCrossCheckVerdict {
@@ -65,7 +74,15 @@ export interface DurableInstructionCrossCheckVerdict {
    * is not restated again. Absent from a verdict a caller made itself, and then false.
    */
   statesNoRule?: boolean;
+  /** ADR-0959: what the check compared. Absent from a verdict a caller made itself: unknown. */
+  comparison?: RuleComparison;
 }
+
+/** The request as built here; the comparison is read against the texts it carries. */
+export type DurableInstructionCrossCheckRequest = ProviderJsonRequest &
+  ComparedRequestTexts & {
+    proposedRule: Pick<GroundedDurableInstruction, "authority" | "scope">;
+  };
 
 /** ADR-0953: one message the owner sent before a rule's words, and the reply it answered. */
 export interface EarlierOwnerTurn {
@@ -142,7 +159,7 @@ export function durableInstructionCrossCheckRequest(input: {
   restates?: ReplacedRuleText;
   /** ADR-0938: the rule this one corrects from the owner's words kept beside it. */
   corrects?: ReplacedRuleText;
-}): ProviderJsonRequest {
+}): DurableInstructionCrossCheckRequest {
   const compared = input.corrects === undefined ? (input.replaces ?? []) : [input.corrects];
   return {
     schemaVersion: 1,
@@ -188,16 +205,20 @@ export function durableInstructionCrossCheckRequest(input: {
 
 const REASON_ID = /^[a-z][a-z0-9]*(?:[._/-][a-z0-9]+)*$/u;
 
-/** Validates one provider response; any deviation is a `TypeError`, never a guessed verdict. */
+/**
+ * Validates one provider response to `request`; any deviation is a `TypeError`, never a guessed
+ * verdict. Only the comparison is read leniently: one that cannot be used becomes unknown.
+ */
 export function parseDurableInstructionCrossCheckResponse(
   value: unknown,
+  request: ComparedRequestTexts,
 ): DurableInstructionCrossCheckVerdict {
   const body = value as Record<string, unknown> | null;
   if (
     body === null ||
     typeof body !== "object" ||
     Array.isArray(body) ||
-    Object.keys(body).length !== 4 ||
+    Object.keys(body).length !== ("comparisons" in body ? 5 : 4) ||
     body.schemaVersion !== 1 ||
     typeof body.statesNoRule !== "boolean" ||
     (body.verdict !== "agree" && body.verdict !== "disagree" && body.verdict !== "unclear") ||
@@ -213,5 +234,6 @@ export function parseDurableInstructionCrossCheckResponse(
     verdict: body.verdict,
     reasonIds: body.reasonIds as string[],
     statesNoRule: body.statesNoRule,
+    comparison: readRuleComparison(body.comparisons, request),
   };
 }

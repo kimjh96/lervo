@@ -118,7 +118,7 @@ export async function markRestatementHeld(
             },
           },
     ),
-    source.citedJudgmentFailedAt,
+    { failedAt: source.citedJudgmentFailedAt },
   );
 }
 
