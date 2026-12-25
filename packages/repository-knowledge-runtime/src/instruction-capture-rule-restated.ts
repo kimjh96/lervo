@@ -13,11 +13,12 @@ import {
 } from "./instruction-capture-rule-check.js";
 import {
   newestSaidAt,
-  readRuleSource,
-  recordRuleSource,
-  writeRuleSource,
+  ruleSourceOf,
+  updateRuleSource,
+  withCheckAlone,
   type RuleSource,
   type RuleSourceMessage,
+  type RuleSourceRecord,
   type RuleSourceTurn,
 } from "./instruction-capture-rule-source.js";
 
@@ -63,49 +64,13 @@ function withoutRestatement(source: RuleSource): Pick<RuleSource, "messages" | "
   };
 }
 
-/**
- * Keeps only how the check judged the rule: the source already holds these words, or newer ones. A
- * source whose words leave no room for a check stays as it is, because one past the bound reads as
- * no source at all.
- */
-async function keepCheckAlone(
-  root: string,
+/** The source with the turns said since it as the newest statement beside the rule's own words. */
+function withNewestStatement(
   source: RuleSource,
+  since: readonly RuleSourceTurn[],
   check: RuleSourceCheck,
-): Promise<void> {
-  const judged = { ...source, checks: withRuleCheck(source.checks, check) };
-  if (fitsPrivateRecord(withinRecordBound(judged))) await writeRuleSource(root, judged);
-}
-
-/**
- * Keeps the owner's newest words for a rule in force, which the independent check agreed say that
- * rule. The words the rule came from, who said each sentence, and its cited sections stay. Only the
- * newest statement is kept beside them, so the source does not grow each time.
- */
-export async function keepRestatedOwnerWords(
-  root: string,
-  input: {
-    ruleId: string;
-    statement: string;
-    exceptions: readonly string[];
-    turns: readonly RuleSourceTurn[];
-    /** The sentences an agent quoted from the turns; none when the rule came from the message. */
-    quotes: readonly string[];
-    /** ADR-0959: how the check judged the rule by these words. */
-    check: RuleSourceCheck;
-    now: Date;
-  },
-): Promise<void> {
-  const source = await readRuleSource(root, input.ruleId);
-  if (source === null) return recordRuleSource(root, input);
-  const since = turnsSaidSince(source, input.turns);
-  if (since.length === 0) return keepCheckAlone(root, source, input.check);
-  const addressees = await teamAgentNames(root);
-  const wordsOf = ({ turn }: RuleSourceTurn): string => {
-    if (input.quotes.length === 0) return turn;
-    const said = input.quotes.filter((quote) => ownerSaid(turn, quote, addressees));
-    return (said.length > 0 ? said : input.quotes).join("\n\n");
-  };
+  wordsOf: (turn: RuleSourceTurn) => string,
+): RuleSource {
   const earlier = withoutRestatement(source);
   const messages: RuleSourceMessage[] = since.map(({ via, messageId, saidAt }) => ({
     via,
@@ -117,12 +82,34 @@ export async function keepRestatedOwnerWords(
     ...source,
     messages: [...earlier.messages, ...messages],
     ownerWords: [...earlier.ownerWords, ...words],
-    checks: withRuleCheck(source.checks, input.check),
+    checks: withRuleCheck(source.checks, check),
   });
   const whole = kept(since.map(wordsOf));
   // A record past the read bound reads as no source at all. The time is what later words win by,
   // so it is kept without the words, and a correction from the earlier ones is still refused.
   // What the checks compared goes first, before any of the owner's words.
-  const fits = fitsPrivateRecord(withinRecordBound(whole));
-  await writeRuleSource(root, fits ? whole : kept(since.map(() => "")));
+  return fitsPrivateRecord(withinRecordBound(whole)) ? whole : kept(since.map(() => ""));
+}
+
+/**
+ * Keeps the owner's newest words for a rule in force, which the independent check agreed say that
+ * rule. The words the rule came from, who said each sentence, and its cited sections stay. Only the
+ * newest statement is kept beside them, so the source does not grow each time. Which words are the
+ * newest is decided from the source as it is when it is written.
+ */
+export async function keepRestatedOwnerWords(root: string, input: RuleSourceRecord): Promise<void> {
+  // Only a quote is looked for in what the owner said, without the names it is addressed to.
+  const addressees = input.quotes.length === 0 ? [] : await teamAgentNames(root);
+  const wordsOf = ({ turn }: RuleSourceTurn): string => {
+    if (input.quotes.length === 0) return turn;
+    const said = input.quotes.filter((quote) => ownerSaid(turn, quote, addressees));
+    return (said.length > 0 ? said : input.quotes).join("\n\n");
+  };
+  await updateRuleSource(root, input.ruleId, (source) => {
+    if (source === null) return input.turns.length === 0 ? null : ruleSourceOf(input);
+    const since = turnsSaidSince(source, input.turns);
+    return since.length === 0
+      ? withCheckAlone(source, input.check)
+      : withNewestStatement(source, since, input.check, wordsOf);
+  });
 }

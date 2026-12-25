@@ -10,12 +10,13 @@ import {
   restatedOwnerWords,
 } from "../src/instruction-capture-rule-restated.js";
 import {
+  forgetRuleSource,
   newestSaidAt,
   readRuleSource,
   recordCorrectedRuleSource,
   recordRuleSource,
   rulesSaidLater,
-  writeRuleSource,
+  updateRuleSource,
   writeRuleSourceCitations,
   type RuleSource,
   type RuleSourceTurn,
@@ -73,6 +74,15 @@ const again = (turns: RuleSourceTurn[], quotes: string[] = [], check = agreed("s
     check,
     now: new Date(THIRD),
   });
+const correct = async (corrected: RuleSource) =>
+  recordCorrectedRuleSource(root, {
+    ruleId,
+    ...rule,
+    corrected,
+    citedSections: [section],
+    check: agreed("registered"),
+    now: new Date(THIRD),
+  });
 const source = async (): Promise<RuleSource> => (await readRuleSource(root, ruleId))!;
 
 describe("a rule the owner states again while it is in force", () => {
@@ -128,7 +138,7 @@ describe("a rule the owner states again while it is in force", () => {
   it("keeps the check of the same words for a rule stored before checks were kept", async () => {
     await first();
     const { checks: _checks, ...before } = await source();
-    await writeRuleSource(root, before);
+    await updateRuleSource(root, ruleId, () => before);
     await again([said("Review it. Every change gets a review.", FIRST, "first")]);
     expect(await source()).toEqual({ ...before, checks: [agreed("stated_again")] });
   });
@@ -139,7 +149,7 @@ describe("a rule the owner states again while it is in force", () => {
     const size = (words: string): number =>
       Buffer.byteLength(`${JSON.stringify({ ...stored, ownerWords: [words] })}\n`);
     const full = { ...stored, ownerWords: ["x".repeat(MAXIMUM_PRIVATE_RECORD_BYTES - size(""))] };
-    await writeRuleSource(root, full);
+    await updateRuleSource(root, ruleId, () => full);
     await again([said("Review it. Every change gets a review.", FIRST, "first")]);
     expect(await source()).toEqual(full);
   });
@@ -202,5 +212,65 @@ describe("a rule the owner states again while it is in force", () => {
       ownerWords: ["Review it.", "Every change gets a review.", "Once more."],
       citedSections: [{ contentHash: "sha256:two" }],
     });
+  });
+});
+
+describe("two writers of one rule source at once", () => {
+  // Several rounds, because one overlap can happen to finish in the order that loses nothing.
+  const ROUNDS = 20;
+  const newer = () => again([said("Once more.", SECOND)]);
+  const both = [agreed("registered"), agreed("stated_again")];
+
+  it.each([
+    ["the same words again", () => again([said("Review it.", FIRST, "first")])],
+    ["older words", () => again([said("Between.", "2026-11-05T10:00:00.000Z")])],
+    ["the rule's registration", () => first()],
+    [
+      "its sections judged again",
+      async () => writeRuleSourceCitations(root, await source(), [section]),
+    ],
+  ])("keeps the newest words and both checks beside %s", async (_name, other) => {
+    for (let round = 0; round < ROUNDS; round += 1) {
+      await forgetRuleSource(root, ruleId);
+      await first();
+      await Promise.all(round % 2 === 0 ? [newer(), other()] : [other(), newer()]);
+      const after = await source();
+      expect(newestSaidAt(after.messages)).toBe(SECOND);
+      expect(after.ownerWords).toContain("Once more.");
+      expect(after.citedSections).toEqual([section]);
+      expect(after.checks).toEqual(expect.arrayContaining(both));
+      expect(after.checks).toHaveLength(2);
+    }
+  });
+
+  it("keeps later words written before the registration, with the sections it compared", async () => {
+    await newer();
+    await first();
+    const after = await source();
+    expect(after).toMatchObject({ ownerWords: ["Once more."], citedSections: [section] });
+    expect(after.checks).toEqual(expect.arrayContaining(both));
+  });
+
+  it("keeps later words written before a corrected rule's source", async () => {
+    await first();
+    const corrected = await source();
+    await forgetRuleSource(root, ruleId);
+    await newer();
+    await correct(corrected);
+    expect(newestSaidAt((await source()).messages)).toBe(SECOND);
+  });
+
+  it("keeps the check of the same words written before the registration", async () => {
+    await again([said("Review it. Every change gets a review.", FIRST, "first")]);
+    await first();
+    expect((await source()).checks).toEqual(expect.arrayContaining(both));
+  });
+
+  it("does not bring back the source of a rule retired while its sections were judged", async () => {
+    await first();
+    const judged = await source();
+    await forgetRuleSource(root, ruleId);
+    await writeRuleSourceCitations(root, judged, [section]);
+    expect(await readRuleSource(root, ruleId)).toBeNull();
   });
 });
