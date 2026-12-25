@@ -43,6 +43,9 @@ async function git(
   }
 }
 
+/** The mode Git gives a symbolic link; its blob is the link's target. */
+export const GIT_SYMLINK_MODE = "120000";
+
 export interface GitTreeEntry {
   path: string;
   mode: string;

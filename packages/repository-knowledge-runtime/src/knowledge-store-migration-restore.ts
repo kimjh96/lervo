@@ -36,7 +36,12 @@ import {
   type KnowledgeRestoreNotCarried,
 } from "./knowledge-store-migration-restore-carry.js";
 import { knowledgeRestorePullRequests } from "./knowledge-store-migration-restore-forge.js";
-import { backedUpFiles, restoreMissingFiles } from "./knowledge-store-migration-restore-files.js";
+import {
+  backedUpFiles,
+  baseTreePaths,
+  checkoutPaths,
+  restoreMissingFiles,
+} from "./knowledge-store-migration-restore-files.js";
 import {
   advanceKnowledgeRestorePullRequests,
   carriesAnything,
@@ -202,6 +207,11 @@ async function restoreOnce(
     // Reopened before the record: an interruption between them runs this step again, while one
     // after the record would leave the pull requests closed with no run that reopens them.
     const publication = await reopenImportedPublicationPullRequests({ plan, forge: context.forge });
+    // Records the plan took from the folder go back to the folder; no commit or pull request does it.
+    const uncommitted = await restoreMissingFiles(
+      context.repositoryRoot,
+      await backedUpFiles(context, plan, checkoutPaths(plan)),
+    );
     // `restoredFromVersion` names the store version the repository leaves; the store keeps every
     // version, so a later apply starts from the same history. A version written after the
     // comparison could hold a rule no reader would see again, so it stops the record.
@@ -212,7 +222,16 @@ async function restoreOnce(
     await withRepositoryKnowledgeWorkerLock(context.repositoryRoot, () =>
       retireKnowledgeStoreView(context.repositoryRoot),
     ).catch(() => undefined);
-    return restored(plan, checkout, publication, carry.notCarried);
+    return restored(
+      plan,
+      {
+        ...checkout,
+        restoredFiles: [...checkout.restoredFiles, ...uncommitted.restoredFiles].sort(),
+        keptFiles: [...checkout.keptFiles, ...uncommitted.keptFiles].sort(),
+      },
+      publication,
+      carry.notCarried,
+    );
   };
   // pli_b0304b57: a local plan's cleanup is a local commit, so its restore is one too.
   if (plan.baseSource === "local") {
@@ -224,10 +243,15 @@ async function restoreOnce(
       context,
       plan,
       cycle,
-      extra: restoreChanges(cleaned ? await backedUpFiles(context, plan) : null, carry),
+      extra: restoreChanges(
+        cleaned ? await backedUpFiles(context, plan, baseTreePaths(plan)) : null,
+        carry,
+      ),
     });
     return finish({
-      restoredFiles: cleaned ? plan.items.map((item) => item.path).sort() : [],
+      restoredFiles: cleaned
+        ? plan.items.filter((item) => item.from.source !== "checkout").map((item) => item.path)
+        : [],
       keptFiles: [],
       returnedPolicy: await returnCheckoutPolicy(context.repositoryRoot),
     });
@@ -248,7 +272,10 @@ async function restoreOnce(
     )
       return "cleanup_merged";
     return finish({
-      ...(await restoreMissingFiles(context.repositoryRoot, await backedUpFiles(context, plan))),
+      ...(await restoreMissingFiles(
+        context.repositoryRoot,
+        await backedUpFiles(context, plan, baseTreePaths(plan)),
+      )),
       returnedPolicy: await returnCheckoutPolicy(context.repositoryRoot),
     });
   }
@@ -263,7 +290,7 @@ async function restoreOnce(
     cycle,
     carry,
     revert: cleanup?.state === "merged" ? cleanup.mergeCommit : null,
-    backedUpFiles: () => backedUpFiles(context, plan),
+    backedUpFiles: () => backedUpFiles(context, plan, baseTreePaths(plan)),
     // A merged cleanup is the one `revert` names; only one that merged meanwhile starts again.
     beforeFirstPush: async () =>
       cleanup?.state === "merged" ||

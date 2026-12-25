@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bc601ca077f1ea3a937a28dd"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "The knowledge store move takes normalization and lineage records Lervo wrote and nobody committed from the checkout, so they no longer hold the move; owner rules and edited records still do."
