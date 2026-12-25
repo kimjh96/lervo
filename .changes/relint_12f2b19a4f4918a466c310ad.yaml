@@ -1,5 +1,5 @@
 "schemaVersion": 1
-"intentId": "relint_3c5b0f7e92a14d68b7e0c921"
+"intentId": "relint_12f2b19a4f4918a466c310ad"
 "package": "@lervo/cli"
 "impact": "patch"
 "summary": "A turn the core gave whose end was lost with its output is judged once as cut off when the app says so, and the agent gets its next work in the same session."
