@@ -3,13 +3,19 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { listAssignments, MAXIMUM_ASSIGNMENT_EXPECTED_PATHS } from "@lervo/agent-workforce";
 
 import { convergenceLeasePaths } from "../src/convergence-write-scope.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { fixture } from "./fixture.js";
+
+// Keeps the real decision and records what the assignment asks it.
+vi.mock(import("../src/convergence-write-scope.js"), async (original) => {
+  const actual = await original();
+  return { ...actual, convergenceLeasePaths: vi.fn(actual.convergenceLeasePaths) };
+});
 
 const files = (count: number, name: (index: number) => string) =>
   Array.from({ length: count }, (_, index) => name(index));
@@ -48,7 +54,8 @@ it(
   "applies a first layout plan that writes more files than an assignment holds",
   { timeout: 300_000 },
   async () => {
-    const f = await fixture(true);
+    const parent = [".lervo", "AGENTS.md", "CLAUDE.md", "README.md", "docs"];
+    const f = await fixture(true, false, false, 0, 4, parent);
     cleanups.push(async () => {
       await f.storage.close();
       await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -73,6 +80,7 @@ it(
       (await listAssignments(f.root)).find(
         (item) => item.convergence?.stage === "assessment" && item.accessMode === "write",
       );
+    vi.mocked(convergenceLeasePaths).mockClear();
     for (let cycle = 0; cycle < 6 && (await writer())?.status !== "completed"; cycle++)
       await runAutonomousKnowledgeWorker({
         storage: f.storage,
@@ -93,5 +101,14 @@ it(
     const assignment = (await writer())!;
     expect(assignment.status).toBe("completed");
     expect(assignment.expectedPaths.length).toBeLessThanOrEqual(MAXIMUM_ASSIGNMENT_EXPECTED_PATHS);
+    // The plan's writer acts within its parent's responsibility, so a folder may stand for files
+    // only there, never anywhere in the repository.
+    const pastTheBound = vi
+      .mocked(convergenceLeasePaths)
+      .mock.calls.filter(([paths]) => paths.length > MAXIMUM_ASSIGNMENT_EXPECTED_PATHS);
+    expect(pastTheBound.length).toBeGreaterThan(0);
+    for (const [, responsibility] of pastTheBound) expect(responsibility).toEqual(parent);
+    for (const claimed of assignment.expectedPaths)
+      expect(parent.some((scope) => under(scope, claimed))).toBe(true);
   },
 );

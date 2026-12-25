@@ -24,13 +24,16 @@ export type OwnerRuleCiRead =
   | { status: "unreadable"; reason: string };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/**
- * How long after its day ends a report waits for a reading that has not ended. The next day's
- * report takes its place an hour later, so the last chance to write it is taken with the `ci`
- * counts unknown.
- */
 const READING_WAIT_MS = 23 * 60 * 60 * 1000;
 const JOB_REFERENCE = /(\.github\/workflows\/[^\s#;()]+\.ya?ml)#([A-Za-z0-9_-]+)/gu;
+
+/**
+ * When the report of `day` stops waiting for a reading that has not ended. The next day's report
+ * takes its place an hour later, so the last chance to write it is taken with the `ci` counts
+ * unknown. A reading that fails from then on gives up, which wakes the cycle that writes it.
+ */
+export const ownerRuleCiReadingEndsAt = (day: string): number =>
+  Date.parse(`${day}T00:00:00.000Z`) + DAY_MS + READING_WAIT_MS;
 
 /** The `<workflow path>#<job id>` references a `ci` check text names, in order, once each. */
 export function ownerRuleCiJobReferences(check: string): string[] {
@@ -158,7 +161,7 @@ export async function recordOwnerRuleCiResults(input: {
   if (reading?.status === "unread") return ownerRuleCiUnread(reading.code);
   // A rule that named a workflow since the reading ended has the day read again for it.
   if (reading === null || [...targets.keys()].some((each) => !reading.workflows.includes(each)))
-    return input.now.getTime() < Date.parse(`${day}T00:00:00.000Z`) + DAY_MS + READING_WAIT_MS
+    return input.now.getTime() < ownerRuleCiReadingEndsAt(day)
       ? { status: "waiting" }
       : ownerRuleCiUnread("ci_read_unfinished");
   const runs = await storedRuns(root, day, new Set(targets.keys()), reading).catch(() => null);

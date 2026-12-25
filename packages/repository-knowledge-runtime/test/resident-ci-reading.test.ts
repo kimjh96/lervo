@@ -1,6 +1,17 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+
 import { expect, it, vi } from "vitest";
 
-import type { OwnerRuleCiReadingOutcome } from "../src/owner-rule-ci-reading.js";
+import { CheckForgeError } from "../src/check-forge-error.js";
+import {
+  ownerRuleCiReadingDueAt,
+  runOwnerRuleCiReading,
+  type OwnerRuleCiReadingOutcome,
+} from "../src/owner-rule-ci-reading.js";
+import { recordOwnerRuleCiResults } from "../src/owner-rule-ci-results.js";
+import type { ReportedRule } from "../src/owner-rule-day-report.js";
 import { residentCiReading } from "../src/resident-ci-reading.js";
 
 const START = 1_000_000;
@@ -35,6 +46,7 @@ const failed: OwnerRuleCiReadingOutcome = {
   status: "failed",
   code: "forge_unanswered",
   failures: 1,
+  by: START + 10_000_000,
 };
 
 it("wakes the cycle whose report waits when a reading ends, and else waits for the next day", async () => {
@@ -110,4 +122,67 @@ it("runs one reading at a time, and nothing for a held or stopped resident", asy
   await r.reading.arm();
   expect(r.deadlines).toEqual([]);
   expect(r.failures).toEqual([]);
+});
+
+it("wakes the cycle by itself when the report stops waiting, on a day with nothing else to do", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-ci-reading-end-"));
+  const day = "2026-12-06";
+  const end = Date.parse("2026-12-07T23:00:00.000Z");
+  const check = ".github/workflows/quality.yml#lint";
+  const rules = [
+    { ruleId: "rule_lint", status: "active", enforcement: { points: [{ point: "ci", check }] } },
+  ] as unknown as ReportedRule[];
+  const ciChecks = async () => [{ check, name: "lint" }];
+  // Every reading reads one more run and then fails, so the tries never add up to giving up.
+  let runs = 0;
+  const forge = {
+    runs: async () =>
+      Array.from({ length: runs + 2 }, (_, id) => ({ id, attempt: 1, completed: true })),
+    jobs: async (id: number) => {
+      if (id > runs) throw new CheckForgeError("forge_unanswered");
+      return [];
+    },
+  };
+  let now = Date.parse("2026-12-07T21:30:00.000Z");
+  let deadline: number | null = null;
+  const woken: number[] = [];
+  const reading = residentCiReading({
+    read: () => {
+      runs += 1;
+      return runOwnerRuleCiReading({
+        root,
+        now: () => now,
+        stopped: () => false,
+        rules: async () => ({ rules, unreadable: [] }),
+        ciChecks,
+        forge,
+      });
+    },
+    dueAt: (at) => ownerRuleCiReadingDueAt(root, at),
+    held: async () => false,
+    setDeadline: (at) => (deadline = at),
+    onSettled: () => void woken.push(now),
+    onFailure: () => undefined,
+    stopped: () => false,
+    now: () => now,
+    startDelay: () => 0,
+  });
+  try {
+    // Only the reading's own deadlines move the clock.
+    await reading.arm();
+    for (let turns = 0; turns < 20 && deadline !== null; turns += 1) {
+      now = deadline;
+      deadline = null;
+      await reading.run();
+    }
+    expect(woken).toEqual([end]);
+    expect(
+      await recordOwnerRuleCiResults({ root, day, now: new Date(end), rules, ciChecks }),
+    ).toMatchObject({
+      status: "unreadable",
+      reason: expect.stringContaining("forge_unanswered") as string,
+    });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

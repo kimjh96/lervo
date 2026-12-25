@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -183,6 +183,7 @@ describe("the reading of a day's CI runs outside the cycle (ADR-0959)", () => {
       status: "failed",
       code: "forge_unanswered",
       failures: 1,
+      by: Date.parse("2026-12-07T23:00:00.000Z"),
     });
     expect(readCiReadingState(root)).toEqual({
       settled: null,
@@ -229,6 +230,84 @@ describe("the reading of a day's CI runs outside the cycle (ADR-0959)", () => {
       failing: null,
     });
     expect(await read(dead.port)).toMatchObject({ status: "not_due" });
+  });
+
+  it("gives up as usual while a run never ends, and stores that run once", async () => {
+    const stuck = () =>
+      forge(
+        { [`commit-convention.yml ${DAY}`]: [run(11, { completed: false }), run(12)] },
+        (call) => {
+          if (call === "jobs 12") unanswered();
+        },
+      ).port;
+    const { milliseconds, failures } = CI_READING_GIVES_UP;
+    const at = (tries: number) => NOON + ((tries - 1) * milliseconds) / (failures - 1);
+    for (let tries = 1; tries < failures; tries += 1)
+      expect(await read(stuck(), { now: () => at(tries) })).toMatchObject({
+        status: "failed",
+        failures: tries,
+      });
+    expect(await read(stuck(), { now: () => at(failures) })).toMatchObject({
+      status: "settled",
+      stored: 0,
+    });
+    expect(readCiReadingState(root).settled).toMatchObject({
+      status: "unread",
+      code: "forge_unanswered",
+    });
+    const file = resolve(root, OWNER_RULE_CI_RUNS_DIRECTORY, `${DAY}.jsonl`);
+    expect((await readFile(file, "utf8")).split("\n").filter(Boolean)).toHaveLength(1);
+  });
+
+  it.each([
+    ["has ended", { completed: true }],
+    ["was run again", { completed: false, attempt: 2 }],
+  ])("starts the wait over when a run read before %s", async (_since, change) => {
+    const day = (first: OwnerRuleCiRun) =>
+      forge({ [`commit-convention.yml ${DAY}`]: [first, run(12)] }, (call) => {
+        if (call === "jobs 12") unanswered();
+      }).port;
+    const open = run(11, { completed: false });
+    await read(day(open));
+    expect(await read(day(open))).toMatchObject({ failures: 2 });
+    expect(await read(day({ ...open, ...change }))).toMatchObject({ failures: 1 });
+  });
+
+  it("keeps the wait going when a run only finished more jobs and has not ended", async () => {
+    const { port } = forge(
+      { [`commit-convention.yml ${DAY}`]: [run(11, { completed: false }), run(12)] },
+      (call) => {
+        if (call === "jobs 12") unanswered();
+      },
+    );
+    let finished = 0;
+    const growing: OwnerRuleCiForge = {
+      ...port,
+      jobs: async (runId) => {
+        const [job] = await port.jobs(runId);
+        finished += 1;
+        return Array.from({ length: finished }, (_, id) => ({ ...job!, id }));
+      },
+    };
+    expect(await read(growing)).toMatchObject({ failures: 1 });
+    expect(await read(growing)).toMatchObject({ failures: 2 });
+    const kept = await readStoredCiRuns(root, DAY);
+    expect([...kept.values()].map((each) => each.jobs.length)).toEqual([2]);
+  });
+
+  it("gives up at the first failure once the report waits no longer, with that failure's code", async () => {
+    const end = Date.parse("2026-12-07T23:00:00.000Z");
+    const dead = forge({}, unanswered);
+    expect(await read(dead.port, { now: () => end - 1 })).toMatchObject({
+      status: "failed",
+      failures: 1,
+      by: end,
+    });
+    expect(await read(dead.port, { now: () => end })).toMatchObject({ status: "settled" });
+    expect(readCiReadingState(root).settled).toMatchObject({
+      status: "unread",
+      code: "forge_unanswered",
+    });
   });
 
   it("stops between two answers when the resident stops, and settles nothing", async () => {
