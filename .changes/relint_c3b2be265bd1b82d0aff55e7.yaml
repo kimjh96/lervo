@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c3b2be265bd1b82d0aff55e7"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Read the owner rules and their state in groups of sixteen files instead of one by one, so each tool hook does about half the file operations"
