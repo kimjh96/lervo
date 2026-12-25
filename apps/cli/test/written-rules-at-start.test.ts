@@ -1,0 +1,208 @@
+// ADR-0908: a start that empties the context of a turn that wrote gives back the rules for its
+// files at once, so the turn's next write, often its first call, no longer runs without them.
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import { knowledgeStoreDirectoryOf } from "@lervo/project-storage";
+import { REPOSITORY_RULE_PART_HANDLERS } from "@lervo/repository-knowledge";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { readTerminalKnowledgeSession } from "../src/terminal-knowledge-session.js";
+import { repositoryRulePart } from "../src/terminal-rule-part-hook.js";
+import {
+  afterFixtureCommit,
+  commitRule,
+  deliveries,
+  hook,
+  pathRule,
+  repository,
+  required,
+  sessionStart,
+  tool,
+} from "./knowledge-delivery-fixture.js";
+
+const PROVIDER = "claude";
+const SESSION = "session-1";
+const held = (ruleId: string) => `Owner rule ${ruleId}:`;
+
+/** The session's transcript, whose size names the start its parts' evidence belongs to. */
+let transcriptPath = "";
+let providerHome = "";
+beforeEach(async () => {
+  providerHome = await mkdtemp(resolve(tmpdir(), "lervo-written-rules-provider-"));
+  await mkdir(join(providerHome, "projects"));
+  transcriptPath = join(providerHome, "projects", `${SESSION}.jsonl`);
+  await writeFile(transcriptPath, "");
+  vi.stubEnv("CLAUDE_CONFIG_DIR", providerHome);
+});
+afterEach(async () => {
+  vi.unstubAllEnvs();
+  await rm(providerHome, { recursive: true, force: true });
+});
+
+const compact = (root: string) =>
+  sessionStart(root, "compact", { transcript_path: transcriptPath });
+
+/** What each part handler of a start prints, in part order; "" for one that prints nothing. */
+async function startParts(root: string): Promise<string[]> {
+  const texts: string[] = [];
+  for (let part = 1; part <= REPOSITORY_RULE_PART_HANDLERS; part += 1) {
+    const answer = await hook(root, ["--rule-part", String(part)], {
+      hook_event_name: "SessionStart",
+      source: "compact",
+      transcript_path: transcriptPath,
+    });
+    texts.push(answer.hookSpecificOutput?.additionalContext ?? "");
+  }
+  return texts;
+}
+
+/** A session whose turn holds the editing rule and wrote `apps/a.ts` with the edit tool. */
+async function wrote(): Promise<string> {
+  const root = await repository();
+  await sessionStart(root, "startup", { transcript_path: transcriptPath });
+  const edit = { file_path: join(root, "apps/a.ts") };
+  // The first try brings the rule and holds the call; the second runs.
+  await tool(root, "Edit", edit);
+  const ran = await tool(root, "Edit", edit, { tool_use_id: "toolu_again" });
+  expect(ran.hookSpecificOutput?.permissionDecision).not.toBe("deny");
+  await appendFile(transcriptPath, "{}\n");
+  return root;
+}
+
+const session = (root: string) => readTerminalKnowledgeSession(root, PROVIDER, SESSION);
+
+describe("the rules for written files at the start that emptied the context (ADR-0908)", () => {
+  it.each(["before", "after"] as const)(
+    "come whole after the rules for every action, with the parts run %s the start's own handler",
+    async (order) => {
+      const root = await wrote();
+      if (order === "after") await compact(root);
+      const texts = await startParts(root);
+      if (order === "before") await compact(root);
+      expect(texts[0]).toContain(held(required));
+      expect(texts[0]).not.toContain(held(pathRule));
+      expect(texts[1]).toContain(held(pathRule));
+      expect(texts[1]).toContain("Split CLI modules by responsibility.");
+      expect(texts[1]).toContain("These rules cover files an earlier command wrote (apps/a.ts).");
+      expect(texts.join("")).not.toContain(held(commitRule));
+      expect(texts.slice(2)).toEqual(["", ""]);
+
+      // The next write runs at once: its rule is held by the part's evidence and not sent again.
+      const next = await tool(
+        root,
+        "Edit",
+        { file_path: join(root, "apps/a.ts") },
+        { tool_use_id: "toolu_next", transcript_path: transcriptPath },
+      );
+      expect(next.hookSpecificOutput?.permissionDecision).not.toBe("deny");
+      expect(JSON.stringify(next)).not.toContain(held(pathRule));
+      expect((await session(root)).delivered[pathRule]).toBeDefined();
+      expect((await session(root)).writtenRulesDue).toBeUndefined();
+      expect(await deliveries(root)).toContainEqual(
+        expect.objectContaining({
+          trigger: "session_start",
+          loadedRuleIds: expect.arrayContaining([pathRule]),
+        }),
+      );
+    },
+  );
+
+  it("come for a file only a look at the checkout finds", async () => {
+    const root = await repository();
+    await afterFixtureCommit();
+    await sessionStart(root, "startup");
+    await tool(root, "Bash", { command: "node scripts/generate.mjs" });
+    expect((await session(root)).unprovenWrites).toBeDefined();
+    await writeFile(resolve(root, "apps/a.ts"), "export const a = 1;\n");
+    await compact(root);
+    expect((await startParts(root))[1]).toContain(held(pathRule));
+  });
+
+  it("do not come when the turn wrote nothing, or nothing a rule covers", async () => {
+    const root = await repository();
+    await sessionStart(root, "startup");
+    await tool(root, "Read", { file_path: join(root, "apps/a.ts") });
+    await compact(root);
+    expect((await startParts(root)).slice(1)).toEqual(["", "", ""]);
+
+    await tool(root, "Write", { file_path: join(root, "notes.txt"), content: "x" });
+    expect((await session(root)).writtenPaths).toEqual(["notes.txt"]);
+    await compact(root);
+    expect((await startParts(root)).join("")).not.toContain("These rules cover files");
+  });
+
+  it("say so when they cannot be read, and stay due with the next call", async () => {
+    const root = await wrote();
+    await compact(root);
+    const directory = await knowledgeStoreDirectoryOf(root);
+    await startParts(root); // Builds the set beside the store, which outlives the broken store.
+    for (const file of ["events.sqlite-wal", "events.sqlite-shm"])
+      await rm(join(directory, file), { force: true });
+    await writeFile(join(directory, "events.sqlite"), "not a store");
+    const texts = await startParts(root);
+    expect(texts[0]).toContain("written_rules_failed");
+    expect(texts.join("")).not.toContain(held(pathRule));
+    expect((await session(root)).writtenRulesDue).toBe(true);
+  });
+});
+
+describe("the parts of the rules for written files", () => {
+  const LIMIT = 9_000;
+  const rules = (count: number, length: number, digit: string) =>
+    Array.from({ length: count }, (_, index) => ({
+      ruleId: `rule_${digit}${String(index).padStart(23, "0")}`,
+      contentHash: `sha256:${digit}${index}`,
+      block: "x".repeat(length),
+    }));
+  const loaded = (count: number) => ({
+    set: {
+      schemaVersion: 1 as const,
+      authority: "store" as const,
+      emptyHost: false,
+      version: 9,
+      seq: 1,
+      ruleSetDigest: "sha256:rules",
+      deliverySetDigest: "sha256:delivery",
+      builtAt: "2026-12-04T00:00:00.000Z",
+      unreadable: [],
+      rules: rules(count, 1_500, "a"),
+    },
+    freshness: "current" as const,
+    reason: null,
+  });
+  const written = (count: number, length = 1_500) => ({
+    cover: "These rules cover files.",
+    rules: rules(count, length, "b"),
+  });
+  const parts = (every: number, due: ReturnType<typeof written> | "failed" | null) =>
+    Array.from({ length: REPOSITORY_RULE_PART_HANDLERS }, (_, index) =>
+      repositoryRulePart(loaded(every), index + 1, LIMIT, due),
+    );
+  const printed = (answers: ReturnType<typeof parts>) =>
+    answers.flatMap((answer) => answer.rules.filter((rule) => !rule.named));
+
+  it("keep whole rules within the answer limit and count only what a part printed", () => {
+    const answers = parts(6, written(40));
+    for (const answer of answers) expect(answer.text!.length).toBeLessThanOrEqual(LIMIT);
+    // Two parts for six rules for every action, then five written rules in each part left.
+    expect(printed(answers).filter((rule) => rule.ruleId.startsWith("rule_a"))).toHaveLength(6);
+    expect(printed(answers).filter((rule) => rule.ruleId.startsWith("rule_b"))).toHaveLength(10);
+  });
+
+  it("leave a rule too long for a part to the next call, neither printed nor named", () => {
+    const answers = parts(0, written(1, LIMIT));
+    expect(answers.flatMap((answer) => answer.rules)).toEqual([]);
+  });
+
+  it("number the parts for every action among themselves", () => {
+    expect(parts(1, written(1))[0]!.text).toContain("(part 1 of 1)");
+  });
+
+  it("name a failed read in part 1 only", () => {
+    const answers = parts(1, "failed");
+    expect(answers[0]!.text).toContain("written_rules_failed");
+    expect(answers.slice(1).every((answer) => answer.text === null)).toBe(true);
+  });
+});
