@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_07de03fdcd6adf52cd50731c"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Stop counting an admitted provider CLI as available after its file was replaced by one that gives no version"
