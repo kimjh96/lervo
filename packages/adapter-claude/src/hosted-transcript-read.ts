@@ -3,7 +3,8 @@
 // after the mark (rule_e340d7b8, ADR-0824).
 import type { HostedTranscriptItem } from "@lervo/adapter-contract";
 
-import { ClaudeTranscriptDecoder, claudeTranscriptPath } from "./hosted-transcript.js";
+import { claudeTranscriptPath } from "./hosted-session-record.js";
+import { ClaudeTranscriptDecoder } from "./hosted-transcript.js";
 import {
   MAX_LINE_BYTES,
   MAX_LINE_CHARACTERS,

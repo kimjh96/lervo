@@ -139,7 +139,8 @@ export async function stoppedCorrection(
 /**
  * The request names no words of the owner's, so it is no owner rule. Without quotes the agent only
  * has to add them; a quote no kept turn holds, or holds only in part, may be a rule the owner did
- * state, so it stays held. A correction of a rule that is not in force has nothing to correct.
+ * state, so it stays held. A correction of a rule that is not in force has nothing to correct, and
+ * one that quotes only words the owner has since stated again has to quote the newest.
  */
 export async function refusedDurableInstruction(input: {
   repositoryRoot: string;
@@ -148,7 +149,8 @@ export async function refusedDurableInstruction(input: {
   now: Date;
 }): Promise<DurableInstructionIntakeResult> {
   return input.reasonId === "owner_words_missing" ||
-    input.reasonId === "corrected_rule_not_in_force"
+    input.reasonId === "corrected_rule_not_in_force" ||
+    input.reasonId === "newest_owner_words_not_quoted"
     ? { ...EMPTY_INTAKE_RESULT, status: "not_stored", reasonIds: [input.reasonId] }
     : holdUnconfirmed({
         ...input,

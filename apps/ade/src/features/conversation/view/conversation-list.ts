@@ -73,7 +73,7 @@ export function useConversationList<W extends ShownWindow>(input: {
    */
   onLiveEnd: (live: boolean) => void;
 }): {
-  /** The items the list shows, from its window's first whole turn, and how many come before. */
+  /** The items the list shows, from its window's first settled row, and how many come before. */
   shown: readonly ConversationItem[];
   behind: number;
   virtualizer: Virtualizer<HTMLDivElement, Element>;
@@ -84,7 +84,7 @@ export function useConversationList<W extends ShownWindow>(input: {
   follow: (read: Promise<boolean>) => void;
 } {
   const { scroller, window } = input;
-  const { behind, shown } = useShownItems(window);
+  const { behind, shown } = useShownItems(window, input.over);
   const startsConversation = !window.hasEarlier;
   const count = shown.length;
   // The conversation's first item keeps one key, so the session's copy of the first message

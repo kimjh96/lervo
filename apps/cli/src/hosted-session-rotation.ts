@@ -128,7 +128,8 @@ async function removeContinuedRecord(input: SessionLaunch, continued: string): P
 
 /**
  * Removes the record and notes it. The `started` note comes first and its failure stops the
- * removal, so no record leaves without one. A record already gone has nothing to note.
+ * removal, so nothing leaves without one. Where the provider keeps nothing of the session, there is
+ * nothing to remove or to note.
  */
 async function removeNoted(
   { session, noteRemoval }: SessionLaunch,
@@ -136,8 +137,7 @@ async function removeNoted(
   continued: string,
 ): Promise<void> {
   const record = { sessionId: continued, workingDirectory: session.workingDirectory };
-  const bytes = await adapter.sessionRecordBytes(record);
-  if (bytes === null) return adapter.removeSessionRecord(record);
+  if (!(await adapter.keepsSessionRecord(record))) return;
   const removal: HostedTranscriptRemoval = {
     workspaceId: session.workspaceId,
     agentId: session.agentId ?? null,
@@ -145,7 +145,7 @@ async function removeNoted(
     sessionId: continued,
     continuedBy: session.sessionId,
     reason: "continued_session_rested",
-    bytes,
+    bytes: await adapter.sessionRecordBytes(record),
   };
   await noteRemoval("started", removal);
   try {

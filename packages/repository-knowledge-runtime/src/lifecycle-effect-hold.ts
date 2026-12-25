@@ -4,6 +4,7 @@ import {
   sha256,
   type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
+  type PlannedWrites,
 } from "@lervo/repository-knowledge";
 
 import { obligationParkedSources } from "./convergence-parking.js";
@@ -123,7 +124,7 @@ export async function parkedForUserOwnedContent(input: {
  */
 export async function applyLifecycleEffect<T>(input: {
   repositoryRoot: string;
-  paths: readonly string[];
+  writes: PlannedWrites;
   notice: KnowledgeEffectNotice;
   /** An unreviewed plan, which applies as is where no commit can protect anything. */
   generated: boolean;
@@ -132,7 +133,7 @@ export async function applyLifecycleEffect<T>(input: {
 }): Promise<{ receipt: T; commit: { before: string; after: string } | null }> {
   const effect = await applyCommittedKnowledgeEffect({
     repositoryRoot: input.repositoryRoot,
-    paths: input.paths,
+    writes: input.writes,
     notice: input.notice,
     generated: input.generated,
     apply: async () => {

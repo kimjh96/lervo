@@ -20,18 +20,28 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-/** A provider that keeps one record per session ID, whose removal may fail. */
-function provider(records: Map<string, number>, failing = new Set<string>()) {
+/**
+ * A provider that keeps one record per session ID, whose removal may fail. Of the sessions in
+ * `beside` it keeps something besides the record.
+ */
+function provider(
+  records: Map<string, number>,
+  failing = new Set<string>(),
+  beside = new Set<string>(),
+) {
   const removed: string[] = [];
   const adapter: HostedSessionAdapter & HostedSessionRecords = {
     provider: "claude",
     capabilities: { resume: true },
     sessionRecordBytes: async ({ sessionId }: { sessionId: string }) =>
       records.get(sessionId) ?? null,
+    keepsSessionRecord: async ({ sessionId }: { sessionId: string }) =>
+      records.has(sessionId) || beside.has(sessionId),
     removeSessionRecord: async ({ sessionId }: { sessionId: string }) => {
       if (failing.has(sessionId)) throw Object.assign(new Error("busy"), { code: "EBUSY" });
       removed.push(sessionId);
       records.delete(sessionId);
+      beside.delete(sessionId);
     },
   } as unknown as HostedSessionAdapter & HostedSessionRecords;
   return { adapter, removed };
@@ -186,7 +196,19 @@ describe("a launch past the transcript bound (ADR-0821)", () => {
     ]);
   });
 
-  it("notes nothing for a continued record the provider no longer holds", async () => {
+  it("notes the removal of what outlasted the continued record, whose size is then unknown", async () => {
+    // Claude Code's own cleanup removes a transcript and leaves the session's directory.
+    const { adapter, removed } = provider(new Map([["new", 10]]), new Set(), new Set(["old"]));
+    const { notes, noteRemoval } = journal();
+    await plan(adapter, "new", { continues: "old", noteRemoval });
+    expect(removed).toEqual(["old"]);
+    expect(notes).toMatchObject([
+      { step: "started", sessionId: "old", continuedBy: "new", bytes: null },
+      { step: "removed", sessionId: "old", continuedBy: "new", bytes: null },
+    ]);
+  });
+
+  it("notes nothing for a continued session the provider keeps nothing of", async () => {
     const { adapter } = provider(new Map([["new", 10]]));
     const { notes, noteRemoval } = journal();
     expect(await plan(adapter, "new", { continues: "old", noteRemoval })).toMatchObject({

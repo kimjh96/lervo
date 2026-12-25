@@ -9,6 +9,7 @@ import {
   adoptConvergenceContinuityPolicy,
   type ConvergenceContinuityPolicyReading,
 } from "./continuity-policy-store.js";
+import { recordContinuityStart, settleContinuityStart } from "./continuity-policy-start.js";
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -60,15 +61,19 @@ function defaultContinuityPolicy(providers: Providers, now: Date): ConvergenceCo
 /**
  * ADR-0939: gives a host without any policy file the default one, so its first project gets
  * background upkeep. A revoked, invalid, or installed policy stays as it is and is returned.
- * `providers` lists who may do the work, the preferred one first.
+ * `providers` lists who may do the work, the preferred one first. An adopted policy leaves an
+ * untold start naming `startedIn`, which the caller tells and settles.
  */
-export function adoptDefaultContinuityPolicy(input: {
+export async function adoptDefaultContinuityPolicy(input: {
   path: string;
   providers: Providers;
+  startedIn: string;
   now: Date;
 }): Promise<ConvergenceContinuityPolicyReading> {
-  return adoptConvergenceContinuityPolicy(
-    input.path,
-    defaultContinuityPolicy(input.providers, input.now),
-  );
+  const policy = defaultContinuityPolicy(input.providers, input.now);
+  await recordContinuityStart(input.path, policy.policyId, input.startedIn);
+  const reading = await adoptConvergenceContinuityPolicy(input.path, policy);
+  if (reading.status !== "loaded" || reading.policy.policyId !== policy.policyId)
+    await settleContinuityStart(input.path, policy.policyId);
+  return reading;
 }

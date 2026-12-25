@@ -459,6 +459,7 @@ export {
   type CorrectedRule,
   type RuleCorrectionRefusal,
 } from "./instruction-capture-correction.js";
+export { keepRestatedOwnerWords, restatedOwnerWords } from "./instruction-capture-rule-restated.js";
 export {
   citingRuleSources,
   forgetRuleSource,
@@ -573,6 +574,7 @@ export {
   type ConvergenceContinuityPolicyReading,
 } from "./continuity-policy-store.js";
 export { adoptDefaultContinuityPolicy } from "./default-continuity-policy.js";
+export { readUntoldContinuityStart, settleContinuityStart } from "./continuity-policy-start.js";
 export {
   readConvergenceContinuityState,
   type ContinuityPeerSummary,
@@ -646,6 +648,7 @@ export { readWorkerProviderSelection } from "./provider-cli-selection.js";
 export {
   changesOnlyRebuildableBytes,
   lifecycleChangedPaths,
+  lifecyclePlannedWrites,
   type LifecycleOperations,
 } from "./lifecycle-plan-scope.js";
 export {

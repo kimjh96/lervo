@@ -1,6 +1,10 @@
+import { realpath } from "node:fs/promises";
+
 import { MODEL_PROVIDERS } from "@lervo/execution-contract";
 import {
   adoptDefaultContinuityPolicy,
+  readUntoldContinuityStart,
+  settleContinuityStart,
   type ConvergenceContinuityPolicyReading,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -19,33 +23,65 @@ const defaultProviders = () => [
   ...MODEL_PROVIDERS.filter((provider) => provider !== defaultHostedProvider),
 ];
 
+/** The adopted policy in force whose start nobody was told about, or null. */
+async function untoldStart(path: string, reading: ConvergenceContinuityPolicyReading) {
+  if (reading.status !== "loaded" || reading.policy.state !== "active") return null;
+  const { policyId } = reading.policy;
+  const start = await readUntoldContinuityStart(path, policyId);
+  return start === null ? null : { policyId, startedIn: start.startedIn };
+}
+
+/** Whether a run was cut after it started upkeep here and before it said so. */
+export async function hostUpkeepStartUntold(
+  path: string,
+  reading: ConvergenceContinuityPolicyReading,
+): Promise<boolean> {
+  return (await untoldStart(path, reading)) !== null;
+}
+
 /**
- * ADR-0939: gives a host without a policy file the default one, and records the effect in the
- * notices of the checkout whose command did it. The write creates the file or changes nothing, so
- * a policy that another process installed or the owner revoked meanwhile is only read back, and
- * `adopted` is false: this run started nothing.
+ * ADR-0939: records the start of upkeep in the notices of the checkout whose command started it,
+ * or of `commandRoot` when that checkout is gone, and settles it. Returns whether there was a
+ * start to tell; the caller then prints it. The record is settled last and the notice is keyed by
+ * the policy, so a run cut in between adds no second notice.
  */
-export async function adoptDefaultHostPolicy(input: {
+export async function tellHostUpkeepStart(input: {
   path: string;
-  noticeRoot: string;
-}): Promise<{ adopted: boolean; reading: ConvergenceContinuityPolicyReading }> {
-  const now = new Date();
-  const reading = await adoptDefaultContinuityPolicy({
-    path: input.path,
-    providers: defaultProviders(),
-    now,
-  });
-  if (reading.status !== "loaded" || reading.policy.issuedAt !== now.toISOString())
-    return { adopted: false, reading };
+  reading: ConvergenceContinuityPolicyReading;
+  commandRoot: string;
+}): Promise<boolean> {
+  const start = await untoldStart(input.path, input.reading);
+  if (start === null) return false;
+  const startedIn =
+    start.startedIn === null ? null : await realpath(start.startedIn).catch(() => null);
   await noticeEffect({
-    repositoryRoot: input.noticeRoot,
+    repositoryRoot: startedIn ?? input.commandRoot,
     effect: "start_knowledge_upkeep",
-    subject: reading.policy.policyId,
+    subject: start.policyId,
     targets: ["host continuity policy", "host knowledge service"],
     reason: "This host had no continuity policy, so background knowledge upkeep could not start.",
     reviewers: [],
     verdict: "deterministic",
     undo: UNDO_KNOWLEDGE_UPKEEP,
   });
-  return { adopted: true, reading };
+  await settleContinuityStart(input.path, start.policyId);
+  return true;
+}
+
+/**
+ * ADR-0939: gives a host without a policy file the default one, and tells it. The write creates
+ * the file or changes nothing, so a policy that another process installed or the owner revoked
+ * meanwhile is only read back, and `adopted` is false: this run started nothing.
+ */
+export async function adoptDefaultHostPolicy(input: {
+  path: string;
+  commandRoot: string;
+}): Promise<{ adopted: boolean; reading: ConvergenceContinuityPolicyReading }> {
+  const reading = await adoptDefaultContinuityPolicy({
+    path: input.path,
+    providers: defaultProviders(),
+    startedIn: input.commandRoot,
+    now: new Date(),
+  });
+  return { adopted: await tellHostUpkeepStart({ ...input, reading }), reading };
 }

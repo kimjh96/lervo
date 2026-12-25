@@ -262,6 +262,29 @@ describe("room.join when none of the agent's sessions runs", () => {
       expect((await joinWorkspaceRoom({ workspaceId, agentId }, room)).sessionId).toBe(IDLE);
   });
 
+  it("continues the session that took over from the one that worked last, before its first turn", async () => {
+    const { workspaceId, agentId, working } = await twoSessions();
+    const path = hostedLaunchRecordsPath();
+    const own = await agentSessionRecords(path, workspaceId, agentId);
+    const successor = "00000000-0000-4000-8000-00000000cccc";
+    await recordHostedLaunch(path, {
+      ...own.find((record) => record.sessionId === working)!,
+      sessionId: successor,
+      continues: working,
+    });
+    const next = { workspaceId, agentId, instruction: "And in HTTP dates?" };
+    // The idle session had a turn too, before the continued one's; the successor has none yet.
+    const turns = [IDLE, working];
+    const room = {
+      working: async (_workspaceId: string, _agentId: string, sessionIds: readonly string[]) =>
+        turns.filter((turn) => sessionIds.includes(turn)).at(-1) ?? null,
+    };
+    expect((await joinWorkspaceRoom(next, room)).sessionId).toBe(successor);
+    // Once the idle session works after that, it is the one that worked last.
+    turns.push(IDLE);
+    expect((await joinWorkspaceRoom(next, room)).sessionId).toBe(IDLE);
+  });
+
   it("prefers a session that runs over the one that worked last", async () => {
     const { workspaceId, agentId, working } = await twoSessions();
     const one = await joinWorkspaceRoom(

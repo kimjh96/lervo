@@ -6,7 +6,7 @@ Since [ADR-0694](../../../../decisions/coordination/hosts/0694-retire-the-hub-an
 
 ## Host policy
 
-`knowledge-continuity-policy.json` sits in the host user state directory, next to `repositories.json`: `$LERVO_USER_STATE_DIRECTORY`, `~/Library/Application Support/Lervo` on macOS, or `$XDG_STATE_HOME/lervo` (default `~/.local/state/lervo`) on Linux and WSL. It is owner-only and at most 16 KiB.
+`knowledge-continuity-policy.json` sits in the host user state directory, next to `repositories.json`: `$LERVO_USER_STATE_DIRECTORY`, `~/Library/Application Support/Lervo` on macOS, or `$XDG_STATE_HOME/lervo` (default `~/.local/state/lervo`) on Linux and WSL. It is owner-only and at most 16 KiB. While Lervo has adopted the default policy and not yet told anyone, `knowledge-continuity-start.<policy-id>.json` beside it names the checkout that started it; telling the start removes it ([ADR-0939](../../../../decisions/coordination/hosts/0939-start-knowledge-upkeep-with-a-hosts-first-project.md)).
 
 ```json
 {

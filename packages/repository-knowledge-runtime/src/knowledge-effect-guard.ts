@@ -1,8 +1,15 @@
 import { execFile } from "node:child_process";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { promisify } from "node:util";
 
+import {
+  newerSavesSentence,
+  readPathContent,
+  undoPlannedWrites,
+  withNewerSaves,
+  type PathContent,
+  type PlannedWrites,
+} from "@lervo/repository-knowledge";
 import { readRepositoryHold } from "@lervo/repository-registry";
 
 import {
@@ -115,47 +122,44 @@ export async function knowledgeEffectPreflight(
   return dirty.length === 0 ? null : { reason: "paths_uncommitted", paths: dirty.slice(0, 32) };
 }
 
-/** The exact bytes of each path before an effect, or null for a path that did not exist. */
+/** What each path held before an effect, or null for a path that did not exist. */
 async function snapshotPaths(
   repositoryRoot: string,
   paths: readonly string[],
-): Promise<Map<string, Buffer | null>> {
-  const snapshot = new Map<string, Buffer | null>();
+): Promise<Map<string, PathContent | null>> {
+  const snapshot = new Map<string, PathContent | null>();
   let total = 0;
-  for (const path of new Set(paths)) {
-    try {
-      const bytes = await readFile(resolve(repositoryRoot, path));
-      total += bytes.byteLength;
-      if (total > MAXIMUM_SNAPSHOT_BYTES)
-        throw new Error("The effect's paths exceed the bounded rollback snapshot.");
-      snapshot.set(path, bytes);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      snapshot.set(path, null);
-    }
+  for (const path of paths) {
+    const content = await readPathContent(resolve(repositoryRoot, path));
+    if (content?.kind === "file") total += content.bytes.byteLength;
+    if (total > MAXIMUM_SNAPSHOT_BYTES)
+      throw new Error("The effect's paths exceed the bounded rollback snapshot.");
+    snapshot.set(path, content);
   }
   return snapshot;
 }
 
-/** Puts every path back, then unstages what the failed commit had staged for them. */
+/**
+ * Puts every path back that still holds what the effect wrote, then unstages what the failed
+ * commit had staged for them. Answers the paths that hold a newer save, which stay as they are.
+ */
 async function restorePaths(
   repositoryRoot: string,
-  snapshot: ReadonlyMap<string, Buffer | null>,
-): Promise<void> {
-  for (const [path, bytes] of snapshot) {
-    const target = resolve(repositoryRoot, path);
-    if (bytes === null) await rm(target, { force: true });
-    else {
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, bytes);
-    }
-  }
+  snapshot: ReadonlyMap<string, PathContent | null>,
+  writes: PlannedWrites,
+): Promise<string[]> {
+  if (snapshot.size === 0) return [];
+  const newer = await undoPlannedWrites(
+    repositoryRoot,
+    [...snapshot].map(([path, before]) => ({ path, before, written: writes.get(path) ?? null })),
+  );
   const reset = (paths: string[]) =>
     execute("git", ["-C", repositoryRoot, "reset", "-q", "--", ...paths]);
   await reset([...snapshot.keys()]).catch(async () => {
     // A path Git never knew can fail the batch; reset the rest one by one.
     for (const path of snapshot.keys()) await reset([path]).catch(() => undefined);
   });
+  return newer;
 }
 
 /** The owner held the repository after the effect was planned; nothing was written. */
@@ -167,12 +171,15 @@ export class KnowledgeEffectOwnerHoldError extends Error {
   }
 }
 
-/** The effect applied but its commit did not land, so its bytes were put back. */
+/** The effect applied but its commit did not land, so its bytes were put back, except newer saves. */
 export class KnowledgeEffectUncommittedError extends Error {
   readonly code = "knowledge_effect_commit_failed";
-  constructor(readonly reason: string) {
+  constructor(
+    readonly reason: string,
+    newerSaves: readonly string[] = [],
+  ) {
     super(
-      `The effect could not be committed (${reason}), so its changed paths were restored and nothing stays applied.`,
+      `The effect could not be committed (${reason}), so its changed paths were restored and nothing stays applied.${newerSavesSentence(newerSaves)}`,
     );
     this.name = "KnowledgeEffectUncommittedError";
   }
@@ -200,31 +207,35 @@ async function inKnowledgeStoreView(repositoryRoot: string): Promise<boolean> {
   return (await knowledgeStoreViewOf(repositoryRoot)) !== null;
 }
 
-/** Applies an effect in a store view, restoring its paths when the apply throws part-way. */
+/** Applies an effect, restoring its paths when the apply throws part-way, and answers its undo. */
 async function applyRestoringOnError<T>(input: {
   repositoryRoot: string;
   paths: readonly string[];
+  writes: PlannedWrites;
   apply: () => Promise<T>;
-}): Promise<T> {
+}): Promise<{ receipt: T; restore: () => Promise<string[]> }> {
   const snapshot = await snapshotPaths(input.repositoryRoot, input.paths);
+  const restore = () => restorePaths(input.repositoryRoot, snapshot, input.writes);
   try {
-    return await input.apply();
+    return { receipt: await input.apply(), restore };
   } catch (error) {
-    await restorePaths(input.repositoryRoot, snapshot);
-    throw error;
+    throw withNewerSaves(error, await restore());
   }
 }
 
 /**
  * ADR-0561: applies an effect and commits it as the undo point. When the commit does not land,
  * every changed path is restored to its bytes before the apply, so no applied effect is ever left
- * without its undo, and the error is thrown. An apply that throws part-way, such as on a lost
- * lease after its writes, restores the same way. An effect that changed nothing Git tracks needs
- * no undo commit and stays applied. The owner's hold is read again right before the first write.
+ * without its undo, and the error is thrown. A path that someone saved meanwhile holds neither
+ * side of the effect: it stays as it is, and the error names it. An apply that throws part-way,
+ * such as on a lost lease after its writes, restores the same way. An effect that changed nothing
+ * Git tracks needs no undo commit and stays applied. The owner's hold is read again right before
+ * the first write.
  */
 export async function applyCommittedKnowledgeEffect<T>(input: {
   repositoryRoot: string;
-  paths: readonly string[];
+  /** What the effect leaves at every path it changes; only that is ever undone. */
+  writes: PlannedWrites;
   notice: KnowledgeEffectNotice;
   apply: () => Promise<T>;
   /** ADR-0610: a generated-only effect outside Git or before the first commit applies as is. */
@@ -234,8 +245,12 @@ export async function applyCommittedKnowledgeEffect<T>(input: {
 }): Promise<{ receipt: T; commit: CommittedKnowledgeEffect }> {
   if ((await readRepositoryHold(input.repositoryRoot)) !== null)
     throw new KnowledgeEffectOwnerHoldError();
+  const changed = [...input.writes.keys()];
   if (await inKnowledgeStoreView(input.repositoryRoot))
-    return { receipt: await applyRestoringOnError(input), commit: STORE_VIEW_EFFECT };
+    return {
+      receipt: (await applyRestoringOnError({ ...input, paths: changed })).receipt,
+      commit: STORE_VIEW_EFFECT,
+    };
   if (input.generated === true && !(await repositoryCommittable(input.repositoryRoot)))
     return {
       receipt: await input.apply(),
@@ -244,20 +259,11 @@ export async function applyCommittedKnowledgeEffect<T>(input: {
   // A generated effect's ignored paths, such as `.lervo/state` projections, leave nothing in Git,
   // so only the paths a commit carries are snapshotted, committed, and restored.
   const paths =
-    input.generated === true
-      ? await gitVisiblePaths(input.repositoryRoot, input.paths)
-      : input.paths;
+    input.generated === true ? await gitVisiblePaths(input.repositoryRoot, changed) : changed;
   // ADR-0610: off the base branch nothing is written, so there is nothing to restore either.
   const base = await baseBranchHold(input.repositoryRoot, input.ownerCommand === true);
   if (base !== null) throw new KnowledgeEffectUncommittedError(base);
-  const snapshot = await snapshotPaths(input.repositoryRoot, paths);
-  let receipt: T;
-  try {
-    receipt = await input.apply();
-  } catch (error) {
-    await restorePaths(input.repositoryRoot, snapshot);
-    throw error;
-  }
+  const { receipt, restore } = await applyRestoringOnError({ ...input, paths });
   const commit =
     paths.length === 0
       ? ({ status: "not_committed", reason: "nothing_to_commit" } as const)
@@ -274,6 +280,5 @@ export async function applyCommittedKnowledgeEffect<T>(input: {
           ? commit
           : { status: "not_committed", reason: "nothing_to_commit" },
     };
-  await restorePaths(input.repositoryRoot, snapshot);
-  throw new KnowledgeEffectUncommittedError(commit.reason);
+  throw new KnowledgeEffectUncommittedError(commit.reason, await restore());
 }

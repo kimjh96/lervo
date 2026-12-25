@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9be898f466350498db7d1c7c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "A stored owner rule that misstates the owner's words can be corrected from the words kept beside it, however long ago the owner said them."

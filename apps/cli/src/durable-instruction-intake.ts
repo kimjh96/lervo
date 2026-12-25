@@ -10,6 +10,7 @@ import {
   clearHeldOwnerRule,
   requestKnowledgeResidentCycle,
   instructionCandidateApplyAuthority,
+  keepRestatedOwnerWords,
   readStoreInstructionPlanning,
   recordCorrectedRuleSource,
   recordRuleSource,
@@ -106,6 +107,16 @@ export async function intakeDurableInstruction(
       fidelity: fidelity.fidelity,
     };
     if (plan.status === "current") {
+      // ADR-0938: the owner said it again, and later words win by when they were said.
+      if (plan.ruleId !== null)
+        await keepRestatedOwnerWords(input.repositoryRoot, {
+          ruleId: plan.ruleId,
+          statement: instruction.statement ?? "",
+          exceptions: instruction.exceptions,
+          turns: input.owner.turns,
+          quotes: input.owner.quotes,
+          now: input.now,
+        });
       await clearHeldOwnerRule(input.repositoryRoot, proposed);
       // A rule already current runs no check: each held rule takes the reason the store recorded
       // when this text was stated (ADR-0782), else `check_not_run`.

@@ -17,7 +17,7 @@ import {
 import { createProcessDocumentNormalizationCompiler } from "@lervo/repository-knowledge-compiler";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
-  lifecycleChangedPaths,
+  lifecyclePlannedWrites,
   noCapabilityJsonInvocationStrategy,
   KnowledgeWriterUpgradePendingError,
   readKnowledgeOwnerWriteRoute,
@@ -232,7 +232,7 @@ export async function runDocumentNormalizationCommand(
           ? {}
           : { provider: options.crossCheckProvider }),
         plan,
-        paths: lifecycleChangedPaths(plan),
+        writes: lifecyclePlannedWrites(plan),
         notice: {
           effect: "document_normalization",
           planId: plan.planId,

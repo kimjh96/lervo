@@ -1,7 +1,7 @@
 import { scanCompleteConfiguredRepositoryKnowledge } from "@lervo/repository-knowledge";
 import { resolveConvergenceCandidates } from "./candidate-resolution.js";
 import { lifecycleWriteScope } from "./convergence-write-scope.js";
-import { missingConvergencePaths } from "./lifecycle-plan-scope.js";
+import { lifecyclePlannedWrites, missingConvergencePaths } from "./lifecycle-plan-scope.js";
 import { convergenceOperationEffects } from "./effect-source-fence.js";
 import {
   classifyConvergenceAssets,
@@ -195,7 +195,7 @@ export async function verifyConvergenceLifecycle(
             : await applyKnowledgeMigrationPlan(plan, new Date(), record);
         const { receipt, commit } = await applyLifecycleEffect({
           repositoryRoot: root,
-          paths,
+          writes: lifecyclePlannedWrites(plan),
           notice: bridgePlan
             ? lifecycleEffectNotice(plan, lifecycleCrossCheck(approval))
             : knowledgeMigrationNotice(plan.planId),

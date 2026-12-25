@@ -1,5 +1,6 @@
 import {
   lifecycleChangedPaths,
+  lifecyclePlannedWrites,
   missingLifecyclePaths,
   userContentOutsideRoots,
 } from "./lifecycle-plan-scope.js";
@@ -223,7 +224,7 @@ export async function prepareConvergenceLifecycle(
             });
       const { receipt, commit } = await applyLifecycleEffect({
         repositoryRoot: root,
-        paths,
+        writes: lifecyclePlannedWrites(plan),
         notice: lifecycleEffectNotice(plan, lifecycleCrossCheck(approval)),
         generated: approval === null,
         apply,

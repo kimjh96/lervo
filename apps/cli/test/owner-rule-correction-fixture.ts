@@ -181,6 +181,8 @@ export async function storedRule(
   words: string,
   rule: GroundedDurableInstruction,
   saidAt: Date,
+  /** `current` when the rule is in force already, so the owner states it again. */
+  status: "applied" | "current" = "applied",
 ): Promise<string> {
   vi.setSystemTime(saidAt);
   await recordOwnerTurn(root, {
@@ -190,7 +192,7 @@ export async function storedRule(
     now: saidAt,
   });
   const stored = await intake(root, { request: words, ownerWords: [words] }, rule);
-  expect(stored.result, stored.stderr).toMatchObject({ status: "applied" });
+  expect(stored.result, stored.stderr).toMatchObject({ status });
   vi.setSystemTime(LONG_AGO.getTime() + 30 * DAY_MS);
   return stored.result!.ruleId!;
 }

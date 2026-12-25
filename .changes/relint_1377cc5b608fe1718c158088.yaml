@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_1377cc5b608fe1718c158088"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Start a rotated session under an ID the provider does not hold yet, and write down every transcript Lervo removes"

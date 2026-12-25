@@ -10,8 +10,10 @@ import { promisify } from "node:util";
 
 import {
   knowledgeStoreMigrationDecision,
+  linkIdentity,
   sha256,
   type KnowledgeStoreMigrationPlan,
+  type PlannedWrites,
 } from "@lervo/repository-knowledge";
 
 import {
@@ -92,6 +94,21 @@ async function writeChanges(root: string, changes: KnowledgeCleanupChanges): Pro
   }
 }
 
+/** What `writeChanges` leaves at each path. */
+function plannedWrites(changes: KnowledgeCleanupChanges): PlannedWrites {
+  const writes = new Map<string, string | null>(changes.remove.map((path) => [path, null]));
+  for (const [path, value] of changes.write)
+    writes.set(
+      path,
+      typeof value === "string"
+        ? sha256(value)
+        : value.mode === "120000"
+          ? linkIdentity(decode(value.bytes))
+          : sha256(value.bytes),
+    );
+  return writes;
+}
+
 /** Applies the changes as one local commit of Lervo's, or says why it waits. */
 async function commitLocally(input: {
   root: string;
@@ -111,7 +128,7 @@ async function commitLocally(input: {
   const { commit } = await applyCommittedKnowledgeEffect({
     repositoryRoot: input.root,
     ownerCommand: true,
-    paths,
+    writes: plannedWrites(input.changes),
     notice: {
       effect: input.effect,
       planId: input.tag,

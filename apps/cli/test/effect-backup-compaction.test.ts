@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
 import { resolveProjectPaths } from "@lervo/project";
+import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
 import {
@@ -187,7 +188,7 @@ it.skipIf(process.getuid?.() === 0)(
     try {
       const { effect: applied, undo } = await applyWorkingTreeEffect({
         repositoryRoot: root,
-        paths: [DERIVED],
+        writes: new Map([[DERIVED, sha256(generation(2))]]),
         notice: { effect: "refresh", planId: "plan_fixture", reason: "fixture" } as never,
         apply: () => write({ [DERIVED]: generation(2) }),
       });

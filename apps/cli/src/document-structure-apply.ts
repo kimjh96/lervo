@@ -6,7 +6,7 @@ import {
   lostPublications,
   type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
-import { lifecycleChangedPaths } from "@lervo/repository-knowledge-runtime";
+import { lifecycleChangedPaths, lifecyclePlannedWrites } from "@lervo/repository-knowledge-runtime";
 import { openProjectStorage } from "@lervo/project-storage";
 
 import { applyCrossCheckedEffect, crossCheckedEffectLines } from "./cross-checked-effect.js";
@@ -82,7 +82,7 @@ export async function applyDocumentStructureOperation<
       repositoryRoot,
       ...(input.provider === undefined ? {} : { provider: input.provider }),
       plan,
-      paths: changedPaths,
+      writes: lifecyclePlannedWrites(plan),
       notice: { effect: "document_structure", planId: plan.planId, reason: structure.reason },
       apply: async () => {
         return structure.apply({
