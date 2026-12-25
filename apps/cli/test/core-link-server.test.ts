@@ -140,6 +140,9 @@ function handlers(release?: Promise<void>): CoreLinkHandlers {
         throw new CommandFailure("git_failed", "failed", { stage: "changes" });
       return { ...started, restoredFrom: workspaceId };
     },
+    recordOutgrownCommand: async (sessionId, command) => ({
+      status: sessionId === started.sessionId && command.ended ? "recorded" : "unknown_session",
+    }),
     recordSessionExit: async (sessionId, exitCode) => ({
       status: sessionId === started.sessionId && exitCode === null ? "recorded" : "unknown_session",
     }),
@@ -480,6 +483,27 @@ describe("the core-link server", () => {
     expect(written[0]).toEqual({ kind: "core.result", id: 1, result: { status: "recorded" } });
     // A malformed report ends the link like any malformed line.
     expect(written).toHaveLength(1);
+  });
+
+  it("answers the session host's report of a command it ended, and advertises that it takes it", async () => {
+    const report = {
+      kind: "session.command_outgrew",
+      sessionId: started.sessionId,
+      program: "Python",
+      bytes: 13_000_000_000,
+      limitBytes: 12_884_901_888,
+      ended: true,
+    };
+    const { written } = await serve([
+      { kind: "core.command", id: 1, command: "workspace.list", arguments: {} },
+      { ...report, id: 2 },
+      { ...report, id: 3, ended: "yes" },
+    ]);
+    const listed = written[0] as { result: { commands: string[] } };
+    expect(listed.result.commands).toContain("session.command_outgrew");
+    expect(written[1]).toEqual({ kind: "core.result", id: 2, result: { status: "recorded" } });
+    // A malformed report ends the link like any malformed line.
+    expect(written).toHaveLength(2);
   });
 
   it("takes the decoder of the run that ended in the exit report, and advertises that it does", async () => {

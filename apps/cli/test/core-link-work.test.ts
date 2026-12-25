@@ -128,6 +128,7 @@ async function serve(
         ["agt_juno", "s2"],
       ]),
     }),
+    recordOutgrownCommand: async () => ({ status: "unknown_session" }),
     recordSessionExit: async () => ({}),
     recordTurnUsage: async () => "recorded",
     report: (line: string) => void logged.push(line),

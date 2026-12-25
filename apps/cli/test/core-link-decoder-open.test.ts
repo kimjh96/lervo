@@ -47,6 +47,7 @@ function handlers(
     listProviders: () => listHostedProviders({ PATH: "" }),
     createDecoder: decoder,
     readTranscript: missing,
+    recordOutgrownCommand: async () => ({ status: "unknown_session" }),
     recordSessionExit: () => Promise.resolve({ status: "unknown_session" }),
     recordTurnUsage: (_session, _accounting, usage) =>
       Promise.resolve({ status: "recorded", recorded: usage.length, duplicates: 0, dropped: 0 }),

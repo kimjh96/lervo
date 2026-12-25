@@ -171,6 +171,28 @@ export const sessionExitedRequestSchema = request(
 );
 
 /**
+ * The session host's report that it ended a command of a hosted session because the command took
+ * more memory than one may (ADR-0956). The core keeps it until the session's agent reads why. The
+ * session host sends it only to a core whose `workspace.list` advertises
+ * `session.command_outgrew`.
+ */
+export const sessionCommandOutgrewRequestSchema = request(
+  "SessionCommandOutgrewRequest",
+  "session.command_outgrew",
+  {
+    sessionId: identifierSchema,
+    /** The file name of the program that held the most of it. */
+    program: { type: "string", minLength: 1, maxLength: 255 },
+    /** What the command took with everything it started, and what one command may take. */
+    bytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    limitBytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+    /** False when some of its processes still ran after they were killed. */
+    ended: { type: "boolean" },
+  },
+  ["sessionId", "program", "bytes", "limitBytes", "ended"],
+);
+
+/**
  * Asks the core to report, from now on, each list of the interface that changes outside this
  * link: a `core.changed` message per change, with no `id`. The session host sends it only to a
  * core whose `workspace.list` advertises `changes.watch`, once per resident process, so a core
@@ -204,6 +226,7 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  */
 export const advertisedCoreRequestNames = [
   "session.exited",
+  "session.command_outgrew",
   "session.decoder",
   "decoder.session",
   "decoder.interrupt",
@@ -239,6 +262,7 @@ export const coreLinkRequestSchemas = [
   coreOpenRequestSchema,
   transcriptReadRequestSchema,
   sessionExitedRequestSchema,
+  sessionCommandOutgrewRequestSchema,
   changesWatchRequestSchema,
   turnsWatchRequestSchema,
   turnsReportRequestSchema,

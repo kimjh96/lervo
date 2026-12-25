@@ -134,6 +134,11 @@ impl PtyProcess {
             .map_err(|error| PtyError::Unavailable(error.to_string()))
     }
 
+    /// The number the system gave the process, while it was not waited for.
+    pub fn id(&self) -> Option<u32> {
+        self.child.process_id()
+    }
+
     /// Stops the process.
     pub fn kill(&mut self) -> Result<(), PtyError> {
         self.child.kill()?;

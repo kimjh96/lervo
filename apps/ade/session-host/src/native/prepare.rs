@@ -189,7 +189,9 @@ impl<D: StreamDecoder> Prepared<D> {
         first_input: FirstInput,
     ) -> Actor<D> {
         let (handle, commands, ended) = SessionHandle::new(ConversationMode::Native, self.channel);
-        let known = Known::new(self.process.root(), self.session.clone(), self.diagnostics);
+        let root = self.process.root();
+        let handle = handle.with_provider(root.as_ref().map(|root| root.pid));
+        let known = Known::new(root, self.session.clone(), self.diagnostics);
         let brake = Brake::new(&self.process, known.clone());
         let (standing, stood) = Standing::new(around.ask);
         let handle = handle.with_brake(brake.clone()).with_standing(stood);
