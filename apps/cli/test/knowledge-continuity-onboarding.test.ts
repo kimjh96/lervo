@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { readEffectNotices } from "@lervo/project";
 import {
   inspectConvergenceContinuity,
   loadConvergenceDelegation,
@@ -16,7 +17,7 @@ import { knowledgeBackgroundOwner } from "../src/knowledge-background-owner.js";
 import { knowledgeContinuityText } from "../src/knowledge-continuity-onboarding-text.js";
 import { onboardKnowledgeContinuity } from "../src/knowledge-continuity-onboarding.js";
 import { hostResidentCandidates } from "../src/knowledge-host-resident-candidates.js";
-import { turnOffHostUpkeep } from "./host-upkeep-fixture.js";
+import { cutHostUpkeepStart, turnOffHostUpkeep } from "./host-upkeep-fixture.js";
 
 const directories: string[] = [];
 let state = "";
@@ -115,6 +116,17 @@ describe("background knowledge on a host that never had a policy", () => {
       delegation: "active",
     });
     expect(await readFile(policyPath, "utf8")).toBe(policy);
+  }, 60_000);
+
+  it("tells the next project's run of a start that an earlier run was cut before telling", async () => {
+    const [first, second] = [await project(), await project()];
+    await cutHostUpkeepStart(first);
+    const input = { repositoryRoot: second, register: true, hostService: service() };
+    expect(await onboardKnowledgeContinuity(input)).toMatchObject({ policy: "adopted" });
+    expect(await readEffectNotices(first)).toEqual([
+      expect.objectContaining({ effect: "start_knowledge_upkeep" }),
+    ]);
+    expect(await onboardKnowledgeContinuity(input)).toMatchObject({ policy: "active" });
   }, 60_000);
 
   it("keeps the scope of a delegation the checkout already has", async () => {

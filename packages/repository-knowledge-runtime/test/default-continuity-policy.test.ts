@@ -1,13 +1,15 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
   adoptDefaultContinuityPolicy,
   readConvergenceContinuityPolicy,
+  readUntoldContinuityStart,
   sealConvergenceContinuityPolicy,
+  settleContinuityStart,
   writeConvergenceContinuityPolicy,
 } from "../src/index.js";
 
@@ -24,7 +26,12 @@ async function policyPath(): Promise<string> {
 }
 
 const adopt = (path: string) =>
-  adoptDefaultContinuityPolicy({ path, providers: ["claude", "codex"], now: NOW });
+  adoptDefaultContinuityPolicy({
+    path,
+    providers: ["claude", "codex"],
+    startedIn: "/a/project",
+    now: NOW,
+  });
 
 describe("the default continuity policy", () => {
   it("is adopted where no policy exists, with the limits ADR-0939 names", async () => {
@@ -50,6 +57,35 @@ describe("the default continuity policy", () => {
     expect(await readConvergenceContinuityPolicy(path)).toEqual(adopted);
   });
 
+  it("leaves its start to be told until someone settles it", async () => {
+    const path = await policyPath();
+    const adopted = await adopt(path);
+    if (adopted.status !== "loaded") throw new Error("The default policy was not adopted.");
+    const { policyId } = adopted.policy;
+    expect(await readUntoldContinuityStart(path, policyId)).toEqual({ startedIn: "/a/project" });
+    await settleContinuityStart(path, policyId);
+    expect(await readUntoldContinuityStart(path, policyId)).toBeNull();
+    // Nothing else stays beside the policy, a part of a file being written included.
+    expect(await readdir(dirname(path))).toEqual(["knowledge-continuity-policy.json"]);
+  });
+
+  it("leaves one policy and one start when runs race to adopt", async () => {
+    const path = await policyPath();
+    const readings = await Promise.all(
+      [0, 1, 2, 3].map((offset) =>
+        adoptDefaultContinuityPolicy({
+          path,
+          providers: ["claude"],
+          startedIn: `/project/${offset}`,
+          now: new Date(NOW.getTime() + offset),
+        }),
+      ),
+    );
+    const inForce = await readConvergenceContinuityPolicy(path);
+    expect(readings).toEqual(readings.map(() => inForce));
+    expect(await readdir(dirname(path))).toHaveLength(2);
+  });
+
   it("never replaces a policy the owner revoked", async () => {
     const path = await policyPath();
     const adopted = await adopt(path);
@@ -69,6 +105,7 @@ describe("the default continuity policy", () => {
     const path = await policyPath();
     await writeFile(path, "{ not a policy", { mode: 0o600 });
     expect((await adopt(path)).status).toBe("invalid");
+    expect(await readdir(dirname(path))).toEqual(["knowledge-continuity-policy.json"]);
     expect(await readFile(path, "utf8")).toBe("{ not a policy");
   });
 });

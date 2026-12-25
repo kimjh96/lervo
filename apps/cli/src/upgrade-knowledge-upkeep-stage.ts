@@ -10,18 +10,26 @@ import {
   type ConvergenceContinuityPolicyReading,
 } from "@lervo/repository-knowledge-runtime";
 
-import { adoptDefaultHostPolicy } from "./default-host-policy-adoption.js";
-import { hostRepositoryRoots } from "./knowledge-host-repositories.js";
+import {
+  adoptDefaultHostPolicy,
+  hostUpkeepStartUntold,
+  tellHostUpkeepStart,
+} from "./default-host-policy-adoption.js";
+import { readHostRepositoryRoots } from "./knowledge-host-repositories.js";
 
 /** Why this host's background knowledge upkeep needs a policy from the upgrade, or does not. */
 export type KnowledgeUpkeepReason =
   | "continuity_policy_missing"
+  /** An earlier run started upkeep and was cut before it said so. */
+  | "continuity_start_untold"
   | "continuity_policy_path_unavailable"
   | "continuity_policy_active"
   | "continuity_policy_revoked"
   | "continuity_policy_invalid"
   | "host_registry_unreadable"
   | "no_registered_project"
+  /** Every registered project's folder is away. */
+  | "registered_projects_unresolved"
   | "delegation_supplies_policy"
   | "no_project_to_start";
 
@@ -29,12 +37,14 @@ export interface KnowledgeUpkeepStage {
   /** `current` also covers what an upgrade must not change; the reason tells them apart. */
   disposition: "current" | "safe_apply";
   reason: KnowledgeUpkeepReason;
+  /** Registered projects this judgment could not look into, because their folder is away. */
+  unresolvedRoots: string[];
 }
 
-const nothingToApply = (reason: KnowledgeUpkeepReason): KnowledgeUpkeepStage => ({
-  disposition: "current",
-  reason,
-});
+const nothingToApply = (
+  reason: KnowledgeUpkeepReason,
+  unresolvedRoots: string[] = [],
+): KnowledgeUpkeepStage => ({ disposition: "current", reason, unresolvedRoots });
 
 function policyReason(policy: ConvergenceContinuityPolicyReading): KnowledgeUpkeepReason {
   if (policy.status === "absent") return "continuity_policy_missing";
@@ -73,33 +83,48 @@ async function registryReadable(): Promise<boolean> {
 /**
  * ADR-0939: a host that already had projects gets its policy from `lervo upgrade --apply`, not
  * only from the next project it adds. Any policy file, and a delegation ADR-0469 can derive one
- * from, keep their own path.
+ * from, keep their own path. A project whose folder is away may hold such a delegation: it does not
+ * hold the default back, and the stage names it.
  */
 export async function inspectKnowledgeUpkeepStage(now = new Date()): Promise<KnowledgeUpkeepStage> {
   const path = defaultConvergenceContinuityPolicyPath();
   if (path === null) return nothingToApply("continuity_policy_path_unavailable");
-  const reason = policyReason(await readConvergenceContinuityPolicy(path));
+  const policy = await readConvergenceContinuityPolicy(path);
+  const reason = policyReason(policy);
+  if (await hostUpkeepStartUntold(path, policy))
+    return { disposition: "safe_apply", reason: "continuity_start_untold", unresolvedRoots: [] };
   if (reason !== "continuity_policy_missing") return nothingToApply(reason);
-  const roots = await hostRepositoryRoots();
-  if (roots.length === 0)
+  const { roots, unresolved } = await readHostRepositoryRoots();
+  if (roots.length === 0) {
+    if (unresolved.length > 0) return nothingToApply("registered_projects_unresolved", unresolved);
     return nothingToApply(
       (await registryReadable()) ? "no_registered_project" : "host_registry_unreadable",
     );
+  }
   const standings = await Promise.all(roots.map((root) => delegationStanding(root, now)));
-  if (standings.includes("supplies_policy")) return nothingToApply("delegation_supplies_policy");
+  if (standings.includes("supplies_policy"))
+    return nothingToApply("delegation_supplies_policy", unresolved);
   return standings.includes("waits_for_policy")
-    ? { disposition: "safe_apply", reason }
-    : nothingToApply("no_project_to_start");
+    ? { disposition: "safe_apply", reason, unresolvedRoots: unresolved }
+    : nothingToApply("no_project_to_start", unresolved);
 }
 
-/** Looks again, then adopts the policy. When it does not, the reason is what it found instead. */
+/**
+ * Looks again, then adopts the policy, or tells the start an earlier run did not. When it does
+ * neither, the reason is what it found instead.
+ */
 export async function applyKnowledgeUpkeepStage(
-  noticeRoot: string,
+  commandRoot: string,
 ): Promise<{ applied: boolean; reason: KnowledgeUpkeepReason }> {
   const stage = await inspectKnowledgeUpkeepStage();
   const path = defaultConvergenceContinuityPolicyPath();
   if (stage.disposition !== "safe_apply" || path === null)
     return { applied: false, reason: stage.reason };
-  const { adopted, reading } = await adoptDefaultHostPolicy({ path, noticeRoot });
-  return { applied: adopted, reason: policyReason(reading) };
+  if (stage.reason === "continuity_start_untold") {
+    const reading = await readConvergenceContinuityPolicy(path);
+    const told = await tellHostUpkeepStart({ path, reading, commandRoot });
+    return { applied: told, reason: told ? stage.reason : policyReason(reading) };
+  }
+  const { adopted, reading } = await adoptDefaultHostPolicy({ path, commandRoot });
+  return { applied: adopted, reason: adopted ? stage.reason : policyReason(reading) };
 }
