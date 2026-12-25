@@ -125,11 +125,7 @@ describe("the motion check", () => {
     // The status line's dot changes state while it breathes, as the ring does (ADE motion,
     // "Performance").
     expect(
-      mainThreadOpacityViolations(
-        dot,
-        "apps/ade/src/features/conversation/view/StatusLine.module.css",
-        parts,
-      ),
+      mainThreadOpacityViolations(dot, "packages/ui/src/LineDot/LineDot.module.css", parts),
     ).toEqual([]);
     // CSS reads property and function names in any case, so the check does too (Bora on #1428).
     for (const written of [
@@ -342,7 +338,7 @@ describe("the motion check", () => {
     // Without one, a sidebar's ring repainted the window's tiles on every frame (pli_6e4f7888).
     const files = [
       "packages/ui/src/StatusRing/StatusRing.module.css",
-      "apps/ade/src/features/conversation/view/StatusLine.module.css",
+      "packages/ui/src/LineDot/LineDot.module.css",
     ];
     for (const file of files) {
       const css = await readFile(new URL(`../../../${file}`, import.meta.url), "utf8");

@@ -20,10 +20,15 @@ export interface KnowledgeWorkerCycleInput {
   signal?: AbortSignal;
   maximumStages?: number;
   /**
-   * The provider calls owner-turn work may make in one turn, and the calls everything after it may
-   * make (ADR-0881). Residents pass one; explicit one-shot workers retain their stage ceiling.
+   * The provider calls owner-turn work may make in one turn, and the calls everything after it
+   * shares (ADR-0881). Residents pass one; explicit one-shot workers retain their stage ceiling.
    */
   maximumProviderCallsPerTurn?: number;
+  /**
+   * The provider calls convergence may make in one turn while the call it shares is left
+   * (ADR-0978). Absent, it is bounded by `maximumProviderCallsPerTurn`.
+   */
+  maximumConvergenceCallsPerTurn?: number;
   admissionDirectory?: string;
   liveWorkPending?: () => Promise<boolean>;
   /** ADR-0485: another repository waits for the host's full-cycle admission; yield between stages. */

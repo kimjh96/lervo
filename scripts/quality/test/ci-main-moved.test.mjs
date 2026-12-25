@@ -227,6 +227,7 @@ describe("a push that changed only list entries (ADR-0889)", () => {
   const fixture = resolve(import.meta.dirname, "fixtures/main-moved-list-pushes.json");
   const ignore = ".prettierignore";
   const baseline = "scripts/quality/function-length-baseline.json";
+  const allowlist = "scripts/quality/idle-timer-allowlist.json";
   const base64 = (text) => ({
     encoding: "base64",
     content: Buffer.from(text).toString("base64").replace(/.{60}/gu, "$&\n"),
@@ -273,6 +274,18 @@ describe("a push that changed only list entries (ADR-0889)", () => {
     assert.deepEqual(held, { 2041: "same_path" });
     assert.equal(calls.filter(({ path }) => path.includes("/check-runs")).length > 0, true);
     assert.deepEqual(writesOf(calls), [`POST repos/${repository}/check-runs`]);
+  });
+
+  it("replays fd9726a80: an idle timer entry holds the one that shares a path, not #2417", async () => {
+    const { held } = await replay(2446);
+    assert.deepEqual(held, { 2451: "same_path" });
+  });
+
+  it("holds every pull request when the idle timer allowlist changed its scope", async () => {
+    const { lists } = await replay(2446);
+    const scope = lists[allowlist].after.replace("packages/sync/src", "packages/core/src");
+    const { held } = await replay(2446, { contents: { [allowlist]: base64(scope) } });
+    assert.deepEqual(held, { 2417: "shared_input", 2442: "shared_input", 2451: "shared_input" });
   });
 
   it("holds a pull request that changed a path only a list entry names, or a file below it", () => {
