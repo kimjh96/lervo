@@ -1,4 +1,4 @@
-// Which repositories a look need not read (ADR-0979). A look read the records of all of them on
+// Which repositories a look need not read (ADR-0980). A look read the records of all of them on
 // every change of one: on 2026-12-25, 5,689 looks read 45,512 times, and 90% gave out nothing. Now a
 // repository rests from the look that read it until its records change, a time they name comes, or
 // what it waits for outside them is asked again.

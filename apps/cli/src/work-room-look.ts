@@ -2,7 +2,7 @@
 // seconds at the median and up to 26, and a turn's end that came meanwhile waited for all of it. Now
 // each repository is two parts, its waits and then its calls, and the core link runs each in its own
 // place in the order, so an end waits for one part at most. A repository that rests has no part
-// (ADR-0979).
+// (ADR-0980).
 import { nextRecordTimeOf } from "./work-room-records.js";
 import type { RoomContext, RoomDelivery } from "./room-delivery.js";
 import { LookContexts } from "./work-look-contexts.js";

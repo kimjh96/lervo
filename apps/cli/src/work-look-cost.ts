@@ -31,7 +31,7 @@ export interface WorkLook {
   readonly longestMs: number;
   /** The repositories whose records the look read. */
   readonly repositories: number;
-  /** The repositories it did not read, because they rested (ADR-0979). */
+  /** The repositories it did not read, because they rested (ADR-0980). */
   readonly resting: number;
   /** The repositories it gave nothing for, because their cut-off turns were not settled yet. */
   readonly held: number;

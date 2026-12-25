@@ -19,7 +19,7 @@ import { RestingRepositories } from "../src/work-room-resting.js";
 
 /**
  * pli_420f7c4c: a look read every repository on each change of one. A repository now rests until
- * something may have moved in it (ADR-0979).
+ * something may have moved in it (ADR-0980).
  */
 const START = "2026-12-25T09:00:00.000Z";
 const after = (seconds: number): string =>
@@ -135,7 +135,7 @@ class Looks {
   }
 }
 
-describe("which repositories a look need not read (ADR-0979)", () => {
+describe("which repositories a look need not read (ADR-0980)", () => {
   it("reads a repository once while only its records can move it, whatever asks for a look", () => {
     const looks = new Looks();
     const { ledger } = quiet();

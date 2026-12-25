@@ -88,7 +88,7 @@ describe("the core's wake on work records (pli_873e1cb3)", () => {
   });
 });
 
-describe("where a repository's work events stand (ADR-0979)", () => {
+describe("where a repository's work events stand (ADR-0980)", () => {
   it("moves with each work event and with no other event", () => {
     const rows: Row[] = [{ seq: 7, type: "plan.work.changed" }];
     const head = new WorkEventHead(store(rows).events);

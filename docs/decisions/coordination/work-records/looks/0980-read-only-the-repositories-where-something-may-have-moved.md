@@ -1,4 +1,4 @@
-# ADR-0979: Read only the repositories where something may have moved
+# ADR-0980: Read only the repositories where something may have moved
 
 Status: `proposed`
 Decision date: 2026-12-26

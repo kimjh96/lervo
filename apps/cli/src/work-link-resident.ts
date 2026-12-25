@@ -75,7 +75,7 @@ export function residentWorkLink(
 ): WorkLink {
   let link: WorkLink | undefined;
   let notRaised: readonly RepositoryNotRaised[] = [];
-  // One watch of the records wakes the link and tells each look which of them changed (ADR-0979).
+  // One watch of the records wakes the link and tells each look which of them changed (ADR-0980).
   const records = new WatchedRecords(report);
   const room = new WorkRoom({
     ...residentRoomPorts(() => link, report, notice, joinFailures),

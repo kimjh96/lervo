@@ -721,7 +721,7 @@ describe("turns the core starts by itself (ADR-0700)", () => {
   });
 
   // pli_420f7c4c: a look for the records alone reads only the repositories where they moved.
-  it("says whether the records asked for a look or anything else did (ADR-0979)", async () => {
+  it("says whether the records asked for a look or anything else did (ADR-0980)", async () => {
     let free = () => {};
     let freed = Promise.resolve();
     const { made, causes, change, end, timers } = link({
@@ -755,7 +755,7 @@ describe("turns the core starts by itself (ADR-0700)", () => {
     expect(causes.at(-1)).toBe("records");
   });
 
-  it("keeps a look for a turn's end that when the records change before it begins (ADR-0979)", async () => {
+  it("keeps a look asked for by a turn's end when the records change before it begins (ADR-0980)", async () => {
     let free = () => {};
     let freed = Promise.resolve();
     const { made, did, causes, change, end } = link({ parts: 2, looking: () => freed });

@@ -73,7 +73,7 @@ export interface WorkRoomPorts {
   ledger(root: string): Promise<WorkLedger>;
   /**
    * Where a repository's work events stand: a number that changes with each of them, or null when
-   * that is not known, so every look reads the repository (ADR-0979). Absent where nothing watches.
+   * that is not known, so every look reads the repository (ADR-0980). Absent where nothing watches.
    */
   recordsHead?(root: string): number | null;
   /**

@@ -335,7 +335,7 @@ describe("when records next move, as a look in parts reads it (pli_a39b02bf)", (
   });
 });
 
-describe("a look that reads only where something may have moved (ADR-0979)", () => {
+describe("a look that reads only where something may have moved (ADR-0980)", () => {
   const DAY = "2026-12-23T08:00:00.000Z";
   /** Looks for the records' sake; answers the repositories it read, its calls, and its next time. */
   const look = async (host: Host) => {

@@ -1,5 +1,5 @@
 // The wake each repository's event store gives the work link, and where its work events stand
-// (ADR-0700, ADR-0979). A look asks the second, so a repository whose records did not change since
+// (ADR-0700, ADR-0980). A look asks the second, so a repository whose records did not change since
 // the look that settled it is not read again. Nothing here runs on a cadence.
 import { openProjectStorage, watchProjectEventChanges } from "@lervo/project-storage";
 import { WORK_LEDGER_EVENT_TYPES } from "@lervo/repository-knowledge-runtime";
