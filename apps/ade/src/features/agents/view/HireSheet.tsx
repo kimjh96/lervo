@@ -15,14 +15,8 @@ import {
 
 import { useApplicationCommands } from "../../../ports";
 import { useWorkspaceStore } from "../../workspaces";
-import {
-  changeFailureCode,
-  closeAgentSheet,
-  hireWithRole,
-  NEW_ROLE,
-  openRoleSheet,
-  ownRole,
-} from "../model/roles";
+import { changeFailureCode, hireWithRole, NEW_ROLE, ownRole } from "../model/roles";
+import { closeAgentSheet, openRoleSheet } from "../model/sheets";
 import { useAgentStore } from "../model/store";
 import { RoleFields, RoleMenu, type RoleWords, wordsReady } from "./RoleFields";
 

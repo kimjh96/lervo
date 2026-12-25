@@ -2,7 +2,7 @@ import { useEffect } from "react";
 
 import { useViewChunk, viewChunk } from "../../../chunks";
 import { withMessages } from "../../../i18n/catalog";
-import { hireMenuUnavailable } from "../model/roles";
+import { hireMenuUnavailable } from "../model/sheets";
 import type { HireMenuProps } from "./HireMenu";
 
 // The hire menu shows only when the person presses the plus, so it loads as its own chunk with the

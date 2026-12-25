@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_c6f79039247cf4c6ebdc30dd"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "In a team room, say why Jump to latest or an earlier page could not be read, whoever spoke first or last"

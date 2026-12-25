@@ -2,7 +2,7 @@ import type { AgentSummary, HireableRole } from "@lervo/session-host-contract";
 import { type IntlShape, useIntl } from "react-intl";
 import { PopoverMenu, type PopoverMenuEntry } from "@lervo/ui";
 
-import { openHireSheet } from "../model/roles";
+import { openHireSheet } from "../model/sheets";
 import { roleSummary } from "./role-summary";
 
 /** The control the hire menu hangs from, and what it offers. */

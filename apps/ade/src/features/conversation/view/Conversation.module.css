@@ -242,20 +242,16 @@
   /* The room at both sides belongs to this place, whose width is known: a share taken from the
      card's own width folded its line early and set it left of the button. */
   inset-inline: var(--space-32);
+  /* A jump that could not show the newest page says why just above the button, which stays where it
+     is: the two hang from the bottom edge, so the card takes its room upward. */
+  display: grid;
   justify-items: center;
+  gap: var(--space-8);
   pointer-events: none;
 }
 
 .jump button {
   pointer-events: auto;
-}
-
-/* A jump that could not show the newest page says why just above the button, which stays where it
-   is: the stack hangs from its bottom edge, so the card opens upward. */
-.jumpStack {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-8);
 }
 
 .latestFailure {

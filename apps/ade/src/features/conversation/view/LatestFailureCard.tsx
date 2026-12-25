@@ -10,15 +10,16 @@ import styles from "./Conversation.module.css";
  * "Following the stream"). The jump stays where it is, so pressing it again reads that page again.
  * It floats on glass with the jump, out of the list, so nothing the reader reads moves for it. The
  * failure is told by the window it was read for, the lead's own: a room's timeline ends at whichever
- * agent spoke last, so against it a failed jump showed nothing (pli_49250145).
+ * agent spoke last, so against it a failed jump showed nothing (pli_49250145). It leaves with the
+ * jump once the reader stands at the live end (`live`).
  */
-export function LatestFailureCard() {
+export function LatestFailureCard(props: { live: boolean }) {
   const failure = useConversationStore((store) =>
     shownLatestFailure(store.latestFailure, store.window),
   );
   return (
-    <Presence dwell={false}>
-      {failure === null ? null : (
+    <Presence arrival="rise">
+      {props.live || failure === null ? null : (
         <FloatingCard className={styles.latestFailure}>
           <InlineAlert size="meta">
             <FormattedMessage id="conversation.latestFailed" values={{ code: failure.code }} />
