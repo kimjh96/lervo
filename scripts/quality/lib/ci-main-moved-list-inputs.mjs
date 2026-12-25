@@ -7,11 +7,13 @@ import {
   FUNCTION_LENGTH_BASELINE,
   changedFunctionLengthPaths,
 } from "./function-length-baseline.mjs";
+import { IDLE_TIMER_ALLOWLIST, changedIdleTimerPaths } from "./idle-timer-allowlist.mjs";
 
 /** Each list file with its comparison: the paths whose entries differ, or null for any other change. */
 const LIST_INPUTS = new Map([
   [PRETTIER_IGNORE, changedFrozenPaths],
   [FUNCTION_LENGTH_BASELINE, changedFunctionLengthPaths],
+  [IDLE_TIMER_ALLOWLIST, changedIdleTimerPaths],
 ]);
 
 async function textAt(api, repository, path, revision) {

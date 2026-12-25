@@ -3,6 +3,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+#[cfg(target_os = "macos")]
+use super::{Inputs, looked_at};
 use super::{Lines, answer, recorded, running, says, until};
 use crate::diagnostics::Diagnostics;
 use crate::native::FirstInput;
@@ -226,6 +228,53 @@ async fn keeps_what_a_server_started_that_a_look_met_with_the_providers_input() 
     assert_eq!(stayed["reason"], "provider_unknown", "{}", seen.log);
 }
 
+/// A provider with a child whose input a look asks for. It says at once that a command ended, so the
+/// look for what that left and the note once it is quiet come together.
+#[cfg(target_os = "macos")]
+const ASKED_OF: &str = r#"sleep 60 & echo $! >"$0"; echo started; echo ran; cat >/dev/null"#;
+
+/// A session ends within its limit while `lsof` answers no look, and no other look goes first.
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn ends_in_time_while_nobody_answers_a_look() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = tempfile::tempdir().unwrap();
+    let kept = directory.path().join("programs");
+    let lsof = directory.path().join("lsof");
+    let hangs = "#!/bin/sh\necho asked >>\"$0.asked\"\nexec sleep 60\n";
+    std::fs::write(&lsof, hangs).unwrap();
+    std::fs::set_permissions(&lsof, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let asked = || std::fs::read_to_string(directory.path().join("lsof.asked"));
+    let asked = || asked().map_or(0, |asked| asked.lines().count());
+    let mut launch = running(ASKED_OF, &kept);
+    launch.session_id = format!("ses_unanswered-{}", std::process::id());
+    let turns = Arc::new(Turns::open(directory.path().join("turns.json")).0);
+    let diagnostics = Diagnostics::open(directory.path().join("diagnostics.jsonl"), 65536);
+    let handle = looked_at(
+        directory.path(),
+        &launch,
+        &turns,
+        diagnostics,
+        Inputs::told_by(lsof),
+    );
+    until("a look asks", || asked() > 0).await;
+    // The other look is due at the same time, and waits for this one.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let before = asked();
+    handle.send(Command::Stop).await;
+    assert!(
+        handle.ended_within(crate::stops::STOP_GRACE).await,
+        "the session ends"
+    );
+    assert_eq!(asked(), before, "no look goes before the end");
+    let child = std::fs::read_to_string(&kept).unwrap();
+    assert!(
+        !runs(child.trim().parse().unwrap()),
+        "it ends with its session"
+    );
+}
+
 #[cfg(unix)]
 fn names_what_became_of_them(seen: &Seen) {
     // The log names the one that ended with its command, the one whose server runs, and the one
@@ -304,14 +353,25 @@ async fn after_a_command(name: &str, script: &str) -> Seen {
     let sent = answer(says(&handle, "go on", turns.arrived()).await).await;
     assert!(sent.contains("session.sent"), "{sent}");
     // The look after the command ended what it left, or told of the last program that it stays.
-    let told = format!("\"pid\":{},", programs[2]);
-    let looked = || std::fs::read_to_string(&log).is_ok_and(|log| log.contains(&told));
+    let named = |pid: &u32| {
+        let told = format!("\"pid\":{pid},");
+        std::fs::read_to_string(&log).is_ok_and(|log| log.contains(&told))
+    };
     let deadline = tokio::time::Instant::now() + SCENE;
-    while programs.iter().all(|pid| runs(*pid)) && !looked() {
+    while programs.iter().all(|pid| runs(*pid)) && !named(&programs[2]) {
         assert!(tokio::time::Instant::now() < deadline, "a look is over");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     tokio::time::sleep(Duration::from_millis(700)).await;
+    // The look after a program ended names it, and the session's end waits for none that is due.
+    let deadline = tokio::time::Instant::now() + SCENE;
+    while !programs.iter().all(|pid| runs(*pid) || named(pid)) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "what ended is named"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     let still = programs.iter().map(|pid| runs(*pid)).collect();
     assert!(handle.is_occupied(), "the turn runs on");
     handle.send(Command::Stop).await;

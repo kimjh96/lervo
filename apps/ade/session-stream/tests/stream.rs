@@ -6,7 +6,7 @@
 
 use std::time::Duration;
 
-use lervo_session_stream::family::{Family, Program};
+use lervo_session_stream::family::{Family, Inputs, Program};
 use lervo_session_stream::{StreamCommand, StreamError, StreamProcess};
 
 fn shell(script: &str) -> StreamCommand {
@@ -144,7 +144,7 @@ async fn after_another(
     let (mut family, mut ended) = (earlier, Vec::new());
     let (mut outlived, mut daemons) = (Vec::new(), Vec::new());
     loop {
-        let (found, answer) = Family::after_command(&root, family);
+        let (found, answer) = Family::after_command(&root, family, &Inputs::default());
         let (left, again) = answer.unwrap();
         ended.extend(left.ended.into_iter().map(|(program, _)| program.pid));
         outlived.extend(numbers(left.outlived));
@@ -241,7 +241,7 @@ async fn ends_what_a_command_left_without_the_conversations_variables() {
     let (mut other, theirs) = provider_of(&commands, 4, "ses_cleaned:2").await;
     assert_eq!((left.len(), theirs.len()), (4, 4));
     // The look at a quiet moment, while the command runs.
-    let noted = Family::during_command(&process.root().unwrap(), None);
+    let noted = Family::during_command(&process.root().unwrap(), None, &Inputs::default());
     kill(left[0]);
     kill(theirs[0]);
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -286,7 +286,7 @@ async fn keeps_what_a_program_of_lervos_own_left_that_a_look_saw_during_the_comm
     let [command, runner, clean, system] = pids[..] else {
         panic!("{pids:?}");
     };
-    let noted = Family::during_command(&process.root().unwrap(), None);
+    let noted = Family::during_command(&process.root().unwrap(), None, &Inputs::default());
     kill(runner);
     kill(command);
     tokio::time::sleep(Duration::from_millis(300)).await;
