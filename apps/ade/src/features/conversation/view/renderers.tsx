@@ -9,6 +9,7 @@ import { useConversationStore } from "../model/store";
 import { AgentText } from "./agent-text";
 import { AnswerBubble } from "./AnswerBubble";
 import { ClaimLine, isClaimLine } from "./ClaimLine";
+import { OutgrownCommandLine, outgrownCommandOf } from "./OutgrownCommandLine";
 import { PeerMessage } from "./PeerMessage";
 import { ExchangeLine, isExchangeLine } from "./ExchangeLine";
 import { isStartFailedLine, StartFailedLine } from "./StartFailedLine";
@@ -223,6 +224,8 @@ function NoticeLine({ item }: { item: Extract<ConversationItem, { kind: "lervo_n
         message={typeof item.parameters.message === "string" ? item.parameters.message : undefined}
       />
     );
+  const outgrown = outgrownCommandOf(item);
+  if (outgrown !== null) return <OutgrownCommandLine code={item.code} command={outgrown} />;
   const sentence = noticeSentenceOf(item);
   if (sentence === undefined)
     return (

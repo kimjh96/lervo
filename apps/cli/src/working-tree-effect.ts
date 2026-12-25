@@ -12,6 +12,7 @@ import {
 import { CommandFailure } from "./command-error-output.js";
 import {
   compactEffectBackups,
+  deleteReleasedBackups,
   effectBackupKeptUntil,
   effectBackupUndoCommand,
   releaseEffectBackup,
@@ -19,6 +20,7 @@ import {
   takeEffectBackup,
   type BackedUpLayoutMove,
   type UncompactedBackup,
+  type UndeletedBackup,
 } from "./effect-backup.js";
 import { undoFailedEffect } from "./effect-backup-undo.js";
 
@@ -26,23 +28,25 @@ import { undoFailedEffect } from "./effect-backup-undo.js";
  * Where a command-run effect left its change. `working_tree`: in the checkout, for whoever ran the
  * command to commit, with the backup that undoes it. `store_view`: in a knowledge store view,
  * whose harvest carries it (ADR-0687). `rebuildable`: only generated files Git ignores changed, so
- * there is nothing to commit and no copy is kept (ADR-0933).
+ * there is nothing to commit and no undo is kept (ADR-0933).
  */
 export type WorkingTreeEffect =
-  | {
+  | ({
       status: "working_tree";
       changedPaths: string[];
       backupId: string;
       keptUntil: string;
-      /** Backups that still take their full size, because shrinking them failed (ADR-0916). */
-      uncompactedBackups?: UncompactedBackup[];
-    }
-  | {
-      status: "rebuildable";
-      changedPaths: string[];
-      uncompactedBackups?: UncompactedBackup[];
-    }
+    } & BackupUpkeepFailures)
+  | ({ status: "rebuildable"; changedPaths: string[] } & BackupUpkeepFailures)
   | { status: "store_view" };
+
+/** What the backups still take on disk because freeing it failed; absent when nothing failed. */
+interface BackupUpkeepFailures {
+  /** Backups that still take their full size, because shrinking them failed (ADR-0916). */
+  uncompactedBackups?: UncompactedBackup[];
+  /** Released backups whose folder is still on disk, because deleting it failed (ADR-0933). */
+  undeletedBackups?: UndeletedBackup[];
+}
 
 /**
  * How long an effect's backup stays. `announced`: for the retention window, because the notice
@@ -138,21 +142,19 @@ export async function applyWorkingTreeEffect<T>(input: {
   // Older backups may shrink against this one's copies, so it is released only after the pass.
   const uncompacted = await compactEffectBackups(repositoryRoot);
   const changedPaths = [...input.writes.keys()].sort();
-  if (
+  const released =
     input.backupStay === "until_applied" &&
-    (await releaseEffectBackup(repositoryRoot, backup.backupId))
-  ) {
-    const others = uncompacted.filter(({ backupId }) => backupId !== backup.backupId);
-    return {
-      receipt,
-      effect: {
-        status: "rebuildable",
-        changedPaths,
-        ...(others.length === 0 ? {} : { uncompactedBackups: others }),
-      },
-      undo: null,
-    };
-  }
+    (await releaseEffectBackup(repositoryRoot, backup.backupId));
+  const undeleted = await deleteReleasedBackups(repositoryRoot);
+  const kept = released
+    ? uncompacted.filter(({ backupId }) => backupId !== backup.backupId)
+    : uncompacted;
+  const failures: BackupUpkeepFailures = {
+    ...(kept.length === 0 ? {} : { uncompactedBackups: kept }),
+    ...(undeleted.length === 0 ? {} : { undeletedBackups: undeleted }),
+  };
+  if (released)
+    return { receipt, effect: { status: "rebuildable", changedPaths, ...failures }, undo: null };
   return {
     receipt,
     effect: {
@@ -160,35 +162,50 @@ export async function applyWorkingTreeEffect<T>(input: {
       changedPaths,
       backupId: backup.backupId,
       keptUntil: effectBackupKeptUntil(now),
-      ...(uncompacted.length === 0 ? {} : { uncompactedBackups: uncompacted }),
+      ...failures,
     },
     undo: effectBackupUndoCommand(backup.backupId),
   };
+}
+
+/** What the notice says when the backups still take space that Lervo tried to free. */
+function upkeepFailureLines(effect: BackupUpkeepFailures): string[] {
+  const lines: string[] = [];
+  const add = (
+    failures: ReadonlyArray<{ backupId: string | null; code: string }>,
+    say: (count: number | null, codes: string) => string,
+  ): void => {
+    if (failures.length === 0) return;
+    // A pass that looked at no backup knows no count.
+    const count = failures.some(({ backupId }) => backupId === null) ? null : failures.length;
+    lines.push(say(count, [...new Set(failures.map(({ code }) => code))].join(", ")));
+  };
+  add(
+    effect.uncompactedBackups ?? [],
+    (count, codes) =>
+      `Lervo could not shrink ${count === null ? "the older backups" : `${count} backup(s)`} (${codes}). They still work, and the next effect tries again.`,
+  );
+  add(
+    effect.undeletedBackups ?? [],
+    (count, codes) =>
+      `Lervo could not delete ${count === null ? "the backups" : `${count} backup(s)`} it no longer needs (${codes}). They still take disk space, and the next effect tries again.`,
+  );
+  return lines;
 }
 
 /** The after-the-fact notice of a command-run effect: where its change is and its undo. */
 export function workingTreeEffectLine(effect: WorkingTreeEffect, undo: string | null): string {
   if (effect.status === "store_view")
     return "Applied in the knowledge store view; harvest carries the change.";
-  const lines =
-    effect.status === "rebuildable"
-      ? [
-          `Rebuilt ${effect.changedPaths.length} generated files that Git ignores. There is nothing to commit, and no copy is kept.`,
-        ]
-      : [
-          `Left ${effect.changedPaths.length} changed paths in the working tree for you to commit.`,
-          `Undo: ${undo} (kept until ${effect.keptUntil})`,
-        ];
-  const uncompacted = effect.uncompactedBackups ?? [];
-  if (uncompacted.length > 0) {
-    const codes = [...new Set(uncompacted.map(({ code }) => code))].join(", ");
-    // A pass that looked at no backup knows no count.
-    const backups = uncompacted.some(({ backupId }) => backupId === null)
-      ? "the older backups"
-      : `${uncompacted.length} backup(s)`;
-    lines.push(
-      `Lervo could not shrink ${backups} (${codes}). They still work, and the next effect tries again.`,
-    );
-  }
-  return lines.join("\n");
+  const failures = upkeepFailureLines(effect);
+  if (effect.status === "rebuildable")
+    return [
+      `Rebuilt ${effect.changedPaths.length} generated files that Git ignores. There is nothing to commit${effect.undeletedBackups === undefined ? ", and no copy is kept" : ""}.`,
+      ...failures,
+    ].join("\n");
+  return [
+    `Left ${effect.changedPaths.length} changed paths in the working tree for you to commit.`,
+    `Undo: ${undo} (kept until ${effect.keptUntil})`,
+    ...failures,
+  ].join("\n");
 }
