@@ -81,9 +81,10 @@ async function setUpOnBranch(unpushedLine?: string): Promise<string> {
 
 /**
  * Origin's `main` gets the setup, while the local `main` checked out here stays one merge behind.
- * That holds the project file, which opens the store, but not the policy.
+ * That holds the project file, which opens the store, but not the policy. The setup branch goes on
+ * with a line of its own.
  */
-function checkOutMainBehindOrigin(root: string): void {
+async function checkOutMainBehindOrigin(root: string): Promise<void> {
   git(root, "checkout", "--quiet", "--no-track", "-b", "main", "refs/remotes/origin/main");
   git(root, "checkout", SETUP, "--", ".lervo/project.yaml");
   git(root, "commit", "--quiet", "-m", "chore: name the project");
@@ -93,6 +94,10 @@ function checkOutMainBehindOrigin(root: string): void {
     ...["commit-tree", `${SETUP}^{tree}`, "-p", behind, "-p", SETUP, "-m", "chore: set up Lervo"],
   ).trim();
   git(root, "push", "--quiet", "origin", `${merged}:refs/heads/main`);
+  git(root, "checkout", "--quiet", SETUP);
+  await commitGuide(root, "A later line of the old branch.");
+  git(root, "push", "--quiet", "origin", SETUP);
+  git(root, "checkout", "--quiet", "main");
   git(root, "fetch", "--quiet", "origin");
 }
 
@@ -156,11 +161,7 @@ describe("the knowledge store view of a repository whose default branch has no L
 
   it("shares origin's default branch with proposals while the local one is behind it", async () => {
     const root = await setUpOnBranch();
-    checkOutMainBehindOrigin(root);
-    git(root, "checkout", "--quiet", SETUP);
-    await commitGuide(root, "A later line of the old branch.");
-    git(root, "push", "--quiet", "origin", SETUP);
-    git(root, "checkout", "--quiet", "main");
+    await checkOutMainBehindOrigin(root);
     const before = checkoutState(root);
     expect(await viewGuide(root)).toContain("Pushed line");
     expect(await proposalBase(root)).toBe("refs/remotes/origin/main");
@@ -171,7 +172,7 @@ describe("the knowledge store view of a repository whose default branch has no L
 
   it("shares it as well while the local default branch holds commits of its own", async () => {
     const root = await setUpOnBranch();
-    checkOutMainBehindOrigin(root);
+    await checkOutMainBehindOrigin(root);
     await commitGuide(root, "The owner's line beside no setup.");
     expect(await viewGuide(root)).toContain("Pushed line");
     expect(await proposalBase(root)).toBe("refs/remotes/origin/main");
@@ -187,7 +188,7 @@ describe("the knowledge store view of a repository whose default branch has no L
 
   it("says to pull when only origin's default branch holds the setup", async () => {
     const root = await setUpOnBranch("The owner's unpushed line.");
-    checkOutMainBehindOrigin(root);
+    await checkOutMainBehindOrigin(root);
     await commitGuide(root, "The owner's line beside no setup.");
     deleteSetupBranch(root);
     await expect(sync(root)).rejects.toMatchObject({
