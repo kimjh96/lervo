@@ -85,6 +85,26 @@ it("lets a login shell in the private home find this Node.js, as the developer's
   expect(found.trim()).toBe(resolve(dirname(process.execPath), "node"));
 });
 
+it("lets a test commit in the private home, as CI's configured home does", () => {
+  const { HOME } = afterSetup({ HOME: "/Users/owner" });
+  const repository = resolve(run, "commits");
+  // Git refuses here to make an identity up, as it does on a CI host.
+  const env = {
+    HOME,
+    PATH: process.env.PATH,
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "user.useConfigOnly",
+    GIT_CONFIG_VALUE_0: "true",
+  };
+  execFileSync("git", ["init", "--quiet", repository], { env });
+  execFileSync("git", ["-C", repository, "commit", "--quiet", "--allow-empty", "-m", "a"], { env });
+  const branch = execFileSync("git", ["-C", repository, "branch", "--show-current"], {
+    encoding: "utf8",
+    env,
+  });
+  expect(branch.trim()).toBe("main");
+});
+
 it.runIf(process.platform === "darwin" || process.platform === "linux")(
   "leaves pnpm the folders it already has, so no test downloads pnpm again",
   () => {

@@ -26,6 +26,18 @@ function writeLoginPath(home) {
     writeFileSync(resolve(home, name), `export PATH='${directory}':"$PATH"\n`);
 }
 
+/**
+ * Gives Git an identity in the new home. A test that commits otherwise needs the one the developer
+ * or the CI job configured, which a private home does not have, and Git then refuses the commit
+ * wherever it cannot make a name up from the host.
+ */
+function writeGitIdentity(home) {
+  writeFileSync(
+    resolve(home, ".gitconfig"),
+    "[user]\n\tname = Lervo test\n\temail = test@lervo.invalid\n[init]\n\tdefaultBranch = main\n",
+  );
+}
+
 const PNPM_FOLDERS = {
   darwin: { PNPM_HOME: "Library/pnpm", PNPM_CONFIG_CACHE_DIR: "Library/Caches/pnpm" },
   linux: { PNPM_HOME: ".local/share/pnpm", PNPM_CONFIG_CACHE_DIR: ".cache/pnpm" },
@@ -63,6 +75,7 @@ export function isolateTestUserState(parent) {
   const home = isolate(parent, "HOME", "h-");
   if (home !== null) {
     writeLoginPath(home);
+    writeGitIdentity(home);
     if (developerHome !== undefined) keepBuildTools(developerHome);
   }
   // User capability discovery (ADR-0565) otherwise probes `~/.lervo/capabilities/packages`, so a
