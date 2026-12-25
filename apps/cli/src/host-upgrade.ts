@@ -42,7 +42,7 @@ export interface HostUpgradeDependencies {
   layout: HostUpgradeLayout;
   installer: HostCliInstaller;
   probes: HostCliProbes;
-  /** ADR-0948: keeps each repository's work ledger fold with the release about to run. */
+  /** ADR-0950: keeps each repository's work ledger fold with the release about to run. */
   keepLedgerFolds: KeepHostLedgerFolds;
   now: () => Date;
   newActivationId: () => string;
@@ -77,7 +77,7 @@ type HostUpgradeOutcome = { reconciledActivations: string[] } & (
       reusedInstall: boolean;
       /** The release directories install retention removed; `retention.installs` says more. */
       pruned: string[];
-      /** ADR-0948: the folds the core starts from; a skipped one says why. */
+      /** ADR-0950: the folds the core starts from; a skipped one says why. */
       ledgerFolds: HostLedgerFoldReport;
     }
 );

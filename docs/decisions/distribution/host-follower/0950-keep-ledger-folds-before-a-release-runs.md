@@ -1,4 +1,4 @@
-# ADR-0948: Keep each work ledger fold before a new release runs
+# ADR-0950: Keep each work ledger fold before a new release runs
 
 Status: `proposed`
 Decision date: 2026-12-25
@@ -11,13 +11,13 @@ A kept work ledger fold is reused only by the code that made it (ADR-0826, ADR-0
 
 Over 28.1 hours on the owner's host (2026-12-23 18:57Z to 2026-12-24 23:03Z), 2 of 579 turn ends took over 10 seconds. One of them, 11.6 seconds, waited behind a look of a core that had just started. Three core starts had a settle step of 10.0 to 31.9 seconds. All three came right after an install, and the fold files of both codes that could still be checked were born at or after the core's start.
 
-On a clone of that store, with 5,656 work records and a host load near 29, the first read without a kept fold took 12.7 seconds in one block. The next two processes, with the fold kept, took 11 and 7 ms.
+On a clone of that store, with 5,656 work records and a host load near 29, the first read without a kept fold took 12.7 seconds in one block. The next two processes, with the fold kept, took 11 and 7 ms. On 2026-12-25, at a load of 30 to 43, the new command took 7.8 to 19.7 seconds in six runs on a clone without a fold, and 0.8 seconds in the one run that found its fold kept.
 
 ## Decision
 
 After a release is installed and before its links switch, the host upgrade keeps each registered repository's fold with the new release's own code.
 
-- The running CLI starts `dist/bin.js` of the new install with `host keep-ledger-fold <repository>`, one repository at a time. The fold's identity covers the path and file of the bundle that made it, so the new install must do the work itself.
+- The running CLI starts `dist/bin.js` of the new install with `host keep-ledger-fold <repository>`, one repository at a time. The fold's identity covers the path and file of the bundle that made it, so the new install must do the work itself. The ADE core and this command run from the same bundle: on the installed 0.105.18, the fold file the core held open carries the identity of that install's `repository-runtime.js`.
 - The command is internal. The usage text leaves it out because no person or agent types it.
 - It runs with startup effects skipped, and outside every checkout, so it changes nothing but the fold.
 - All repositories share one limit of five minutes. When it is used up, the release activates without the remaining folds.

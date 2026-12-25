@@ -1,4 +1,4 @@
-// ADR-0948: keeps every repository's work ledger fold with a release's own code before that release
+// ADR-0950: keeps every repository's work ledger fold with a release's own code before that release
 // runs. A kept fold is reused only by the code that made it, so without this the core restarts on
 // the new release with none and folds each repository's whole history while turn ends wait for it.
 import { resolve } from "node:path";

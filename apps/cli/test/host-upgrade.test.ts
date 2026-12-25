@@ -158,7 +158,7 @@ describe("applyReleaseUpgrade", () => {
     expect(await readActivationJournal(deps.layout)).toHaveLength(1);
   });
 
-  it("keeps the ledger folds with the new release before its links switch, once (ADR-0948)", async () => {
+  it("keeps the ledger folds with the new release before its links switch, once (ADR-0950)", async () => {
     // The core restarted on a new release with no kept fold and folded each history itself while
     // turn ends waited up to 11.6 s behind it (pli_8dca1c5b).
     const home = await temporaryHome();

@@ -2,7 +2,7 @@
 // by the code that made it, so after an install the first work command in each repository folded
 // every work event again: about 20 s on the owner's store of 45,121 work events, and 227 to 287 s
 // on a store ten times its size, four to six times a day (pli_d5b8519c). `lervo upgrade` keeps it
-// once per repository, and a host upgrade before it lets the new release run (ADR-0948).
+// once per repository, and a host upgrade before it lets the new release run (ADR-0950).
 import { openProjectStorage } from "@lervo/project-storage";
 import { keepWorkLedgerFold, type WorkLedgerKeep } from "@lervo/repository-knowledge-runtime";
 

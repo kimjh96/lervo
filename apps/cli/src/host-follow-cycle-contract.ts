@@ -64,7 +64,7 @@ export interface HostFollowCycleResult {
     outcome: "repositories_retried" | "repositories_upgraded";
     yielded: boolean;
   } | null;
-  /** ADR-0948: the work ledger folds kept before this cycle's install ran; null without one. */
+  /** ADR-0950: the work ledger folds kept before this cycle's install ran; null without one. */
   ledgerFolds: HostLedgerFoldReport | null;
   consecutiveSourceFailures: number;
   /** The poll delay's backoff level: release-source failures or failed installs in a row. */
