@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_3bd9d2cdf024f104d0560a91"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Give each subagent the owner rules its own context lacks, instead of counting what its session received."

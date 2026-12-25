@@ -54,6 +54,8 @@ export async function correctionStop(
 const NEXT_STEPS: Readonly<Record<string, string>> = {
   corrected_rule_not_in_force:
     "The rule named in corrects is not in force. lervo knowledge rules lists the rules that are.",
+  newest_owner_words_not_quoted:
+    "The owner has stated this rule again since the quoted words, and later words win. Quote a sentence of the newest words, which lervo knowledge rules show <rule-id> lists as stated again; when they do not say what the correction says, the rule stays as it is.",
   correction_not_queued:
     "Lervo could not finish the check, and a correction is never retried in the background. The rule it names stays in force as it is; submit the correction again.",
   restatement_unchanged:

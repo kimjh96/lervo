@@ -118,6 +118,7 @@ class Host {
   readonly providers = new Map<string, string>();
   /** Every session of the agents that have several. */
   readonly agentSessions = new Map<string, readonly string[]>();
+  readonly continuedSessions = new Map<string, string>();
   /** The first turn of a conversation an agent started, until its session opens. */
   /** How often nothing can be written. */
   failing = 0;
@@ -212,6 +213,7 @@ class Host {
           ...context("yuna"),
           workspaceId,
           agentSessions: this.agentSessions,
+          continuedSessions: this.continuedSessions,
           ...(parent === undefined
             ? {}
             : { parent: { workspaceId: parent, startedBy: "agt_yuna" } }),
@@ -1821,6 +1823,28 @@ describe("which session a call goes to (ADR-0700)", () => {
     expect(await host.room.lastWorked("wsp_room", "agt_juno", ["older", session("juno")])).toBe(
       "older",
     );
+  });
+
+  it("is the one that took over from the session that worked last, before its first turn", async () => {
+    const { host, root } = await twoSessions();
+    host.continuedSessions.set("continued", session("juno"));
+    // The older session's turn ends, and the continued session's after it.
+    for (const sessionId of ["older", "continued"]) {
+      host.assign("yuna", "juno", root);
+      await host.room.ownerWrote(context("juno"), sessionId, false);
+      await host.ended(context("juno"), sessionId, {
+        end: { kind: "normal" },
+        text: null,
+        said: [],
+        shown: [],
+        background: false,
+      });
+    }
+    const visible = ["older", session("juno")];
+    expect(await host.room.lastWorked("wsp_room", "agt_juno", visible)).toBe("older");
+    host.restart();
+    const turns = await host.end("yuna");
+    expect(turns.map(({ sessionId }) => sessionId)).toEqual([session("juno")]);
   });
 
   it("is none while any session of the agent runs", async () => {

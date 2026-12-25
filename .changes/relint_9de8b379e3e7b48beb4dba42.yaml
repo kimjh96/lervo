@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_9de8b379e3e7b48beb4dba42"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "Knowledge upkeep runs in a project whose default branch does not hold the Lervo setup yet: it starts from the branch the setup is on, and names the missing setup when no branch holds it."

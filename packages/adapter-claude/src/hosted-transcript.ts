@@ -1,6 +1,4 @@
-import { rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
 
 import {
   type HostedDecodedContent,
@@ -67,20 +65,6 @@ const ASK_USER_QUESTION = "AskUserQuestion";
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
-}
-
-/**
- * Where Claude Code keeps a session's transcript: `projects/<directory>/<session>.jsonl` under
- * its configuration directory, where `<directory>` is the working directory with every character
- * other than a letter or a digit replaced by `-`.
- */
-export function claudeTranscriptPath(
-  session: { readonly sessionId: string; readonly workingDirectory: string },
-  environment: NodeJS.ProcessEnv = process.env,
-): string {
-  const configuration = environment.CLAUDE_CONFIG_DIR ?? join(homedir(), ".claude");
-  const directory = session.workingDirectory.replaceAll(/[^A-Za-z0-9]/gu, "-");
-  return join(configuration, "projects", directory, `${session.sessionId}.jsonl`);
 }
 
 /**
@@ -337,47 +321,4 @@ export class ClaudeTranscriptDecoder {
 
 function item(content: HostedDecodedContent, createdAtMs: number): HostedTranscriptItem {
   return { content, createdAtMs };
-}
-
-/**
- * The size of Claude Code's transcript of the session in `workingDirectory`, or null when it keeps
- * none. Claude Code writes one once the session's first message arrives, and `--resume` of a
- * session without one ends at once with "No conversation found". A failure other than a missing
- * file is thrown, so an unreadable transcript is never taken for an absent one.
- */
-export async function claudeTranscriptBytes(
-  session: { readonly sessionId: string; readonly workingDirectory: string },
-  environment: NodeJS.ProcessEnv = process.env,
-): Promise<number | null> {
-  try {
-    return (await stat(claudeTranscriptPath(session, environment))).size;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-
-/**
- * Removes Claude Code's record of the session: its transcript and the directory beside it named
- * by the session ID, which holds its subagents' transcripts and the tool results it kept apart.
- * Claude Code's own cleanup removes only the transcript, so a directory left behind would stay.
- * Either already gone is no failure. The transcript goes last, so a removal that stops part way
- * leaves the record to be found and removed again.
- */
-export async function removeClaudeTranscript(
-  session: { readonly sessionId: string; readonly workingDirectory: string },
-  environment: NodeJS.ProcessEnv = process.env,
-): Promise<void> {
-  const { sessionId } = session;
-  // The directory is removed whole, so it must be the session's own and never a parent of it.
-  if (
-    sessionId === "" ||
-    sessionId === "." ||
-    sessionId === ".." ||
-    basename(sessionId) !== sessionId
-  )
-    throw new Error(`Lervo could not remove the session record of ${JSON.stringify(sessionId)}.`);
-  const transcript = claudeTranscriptPath(session, environment);
-  await rm(join(dirname(transcript), sessionId), { recursive: true, force: true });
-  await rm(transcript, { force: true });
 }

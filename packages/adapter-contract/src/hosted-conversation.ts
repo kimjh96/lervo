@@ -328,6 +328,14 @@ export interface HostedSessionRecords {
     readonly sessionId: string;
     readonly workingDirectory: string;
   }): Promise<number | null>;
+  /**
+   * Whether the provider keeps anything {@link removeSessionRecord} would remove. That may be more
+   * than the record a resume continues, and what it keeps beside that record may outlast it.
+   */
+  keepsSessionRecord(session: {
+    readonly sessionId: string;
+    readonly workingDirectory: string;
+  }): Promise<boolean>;
   /** Removes the provider's record of the session; a record already gone is no failure. */
   removeSessionRecord(session: {
     readonly sessionId: string;
@@ -342,6 +350,7 @@ export function hasSessionRecords(
   const records = adapter as Partial<HostedSessionRecords>;
   return (
     typeof records.sessionRecordBytes === "function" &&
+    typeof records.keepsSessionRecord === "function" &&
     typeof records.removeSessionRecord === "function"
   );
 }
