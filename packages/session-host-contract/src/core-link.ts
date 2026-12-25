@@ -220,6 +220,7 @@ export const changesWatchRequestSchema = request("ChangesWatchRequest", "changes
  * `work.read` takes and answers null for `fromAgentId` and `toAgentId`, the person, and never for
  * Lervo, which `work_next` names `lervo` (pli_ea026e37): an older core answers `work: null` to such
  * a request, which an interface would show as a failure.
+ * `turns.unread` names `turns.ended`'s `unread`.
  * `room.interrupted` names no request: a core that advertises it closes a
  * delivered turn that shows no end as interrupted and routes nothing the turn said, so a session
  * host may close a decoder when its session's process ends.
@@ -239,6 +240,7 @@ export const advertisedCoreRequestNames = [
   "turns.watch",
   "session.stopped",
   "turns.ended",
+  "turns.unread",
   "turns.unwatch",
   "room.running",
   "room.interrupted",
