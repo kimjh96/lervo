@@ -4,12 +4,11 @@
 // was given, which a path with a space or a symbolic link makes differ, and it then did nothing and
 // exited 0, so a check passed without running (Orin on #1132).
 import { spawnSync } from "node:child_process";
-
 import { join } from "node:path";
 
 import { cargoEnvironment } from "./shared-target.mjs";
 import { pruneDue } from "./shared-target-prune.mjs";
-import { HOLDS, runLocked } from "./target-lock.mjs";
+import { HOLDS, runLocked, runOwning } from "./target-lock.mjs";
 
 const [command, ...args] = process.argv.slice(2);
 if (command === undefined) {
@@ -30,15 +29,11 @@ if (command === undefined) {
       },
     );
   // The whole command holds the build cache, so its tests run the binaries it built
-  // (`target-lock.mjs`).
+  // (`target-lock.mjs`), and Cargo builds the worktree it runs in.
   const run =
     target === undefined
       ? spawnSync(command, args, { stdio: "inherit", env })
-      : runLocked(target, command, args, {
-          env,
-          waiting: () =>
-            process.stderr.write(`Waiting for another worktree's command in ${target}.\n`),
-        });
+      : runOwning(target, command, args, env, process.cwd());
   if (run.error !== undefined) process.stderr.write(`${run.error.message}\n`);
   process.exitCode = run.status ?? 1;
 }

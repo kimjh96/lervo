@@ -26,8 +26,9 @@ pub(crate) enum Ask {
 /// Where a session stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Stood {
-    /// It follows its provider, or something of it is half done and soon is not.
-    Busy,
+    /// It follows its provider, or something of it is half done and soon is not. The code says
+    /// which.
+    Busy(&'static str),
     /// It cannot stand still until someone acts, for this reason.
     Blocked(&'static str),
     /// It reads nothing, and everything it read is stored.
@@ -36,10 +37,34 @@ pub(crate) enum Stood {
     Left(Arc<CarriedNative>),
 }
 
+impl Stood {
+    /// What keeps the session from standing still; none once it does.
+    pub(crate) fn condition(&self) -> Option<&'static str> {
+        match self {
+            Self::Busy(condition) | Self::Blocked(condition) => Some(condition),
+            Self::Still | Self::Left(_) => None,
+        }
+    }
+}
+
 /// The question the owner has not answered is an open request of the provider's.
 const QUESTION_OPEN: &str = "question_open";
 /// The session's index is damaged, so the next program could not go on from it.
 const INDEX_DAMAGED: &str = "index_damaged";
+
+/// Why a session is busy, beside what its decoder says of itself (`StreamDecoder::carry`).
+mod busy {
+    /// It has not looked at what the session host asks yet.
+    pub(super) const FOLLOWING: &str = "following";
+    /// Its provider ended, or is asked or made to.
+    pub(super) const PROVIDER_ENDING: &str = "provider_ending";
+    /// The owner stopped the turn that runs, and it has not ended.
+    pub(super) const TURN_STOPPING: &str = "turn_stopping";
+    /// What the owner wrote waits for a stop.
+    pub(super) const WORDS_HELD: &str = "words_held";
+    /// A message is shown whose end has not come.
+    pub(super) const MESSAGE_OPEN: &str = "message_open";
+}
 
 /// A session's end of the asking.
 pub(super) struct Standing {
@@ -49,7 +74,7 @@ pub(super) struct Standing {
 
 impl Standing {
     pub(super) fn new(ask: watch::Receiver<Ask>) -> (Self, watch::Receiver<Stood>) {
-        let (stood, seen) = watch::channel(Stood::Busy);
+        let (stood, seen) = watch::channel(Stood::Busy(busy::FOLLOWING));
         (Self { ask, stood }, seen)
     }
 
@@ -83,7 +108,7 @@ impl<D: StreamDecoder> Native<D> {
     ) -> bool {
         let ask = *self.standing.ask.borrow_and_update();
         if ask == Ask::GoOn {
-            self.standing.say(Stood::Busy);
+            self.standing.say(Stood::Busy(busy::FOLLOWING));
             return false;
         }
         if let Err(stood) = self.whole(process, leaves).await {
@@ -100,7 +125,7 @@ impl<D: StreamDecoder> Native<D> {
             let _ = self.standing.ask.wait_for(|ask| *ask != Ask::Leave).await;
             let _ = process.keep().await;
         }
-        self.standing.say(Stood::Busy);
+        self.standing.say(Stood::Busy(busy::FOLLOWING));
         false
     }
 
@@ -110,16 +135,17 @@ impl<D: StreamDecoder> Native<D> {
         if self.fanout.needs_user() {
             return Err(Stood::Blocked(QUESTION_OPEN));
         }
-        let whole = leaves
-            && !self.brake.ending()
-            && self.brake.stopping().is_none()
-            && self.held.is_empty()
-            && self.transcript.open().is_none()
-            && process.id().is_some()
-            && self.decoder.carry().is_some();
-        if !whole {
-            return Err(Stood::Busy);
+        let ending = !leaves || self.brake.ending() || process.id().is_none();
+        let half_done = [
+            (ending, busy::PROVIDER_ENDING),
+            (self.stopping(), busy::TURN_STOPPING),
+            (!self.held.is_empty(), busy::WORDS_HELD),
+            (self.transcript.open().is_some(), busy::MESSAGE_OPEN),
+        ];
+        if let Some((_, reason)) = half_done.into_iter().find(|(open, _)| *open) {
+            return Err(Stood::Busy(reason));
         }
+        self.decoder.carry().map_err(Stood::Busy)?;
         // An empty read is answered after every item given before it is stored.
         match self.index.read(0, 0).await {
             Ok(Some(_)) => Ok(()),

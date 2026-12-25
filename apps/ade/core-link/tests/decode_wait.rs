@@ -193,6 +193,41 @@ async fn ends_a_turn_whose_output_was_lost_once_its_provider_stays_quiet() {
     );
 }
 
+/// A lost answer leaves open whether the turn ended, for as long as the provider keeps writing. On
+/// 2026-12-25 that held a session host to its old program for hours (pli_6acfaeae), so the doubt
+/// goes to the next program, which ends the turn once its provider stays quiet.
+#[tokio::test]
+async fn a_turn_whose_output_was_lost_goes_on_in_the_next_program() {
+    let core = core(Duration::from_millis(300));
+    let mut decoder = core.decoder(&launch());
+    decoder.send("go").await;
+    assert!(decoder.carry().is_ok(), "a turn alone holds nothing");
+    assert!(shown(&decoder.output(b"broken\n").await).1);
+    let carried = decoder.carry();
+    assert!(carried.is_ok(), "{carried:?}");
+    let mut next = core.carried_decoder(carried.unwrap()).unwrap();
+    // It still writes, so the turn is not over.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!ends_turn(&next.output(b"more\n").await));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!ends_turn(&next.output(b"").await));
+    let decoded = read_waiting(&mut next, ends_turn).await;
+    assert!(ends_turn(&decoded), "{decoded:?}");
+}
+
+/// The next program would read the rest of a line without its start.
+#[tokio::test]
+async fn lost_output_that_ends_inside_a_line_stays_until_the_line_ends() {
+    let core = core(Duration::from_millis(300));
+    let mut decoder = core.decoder(&launch());
+    decoder.send("go").await;
+    assert!(shown(&decoder.output(b"broken\nhalf").await).1);
+    assert_eq!(decoder.carry(), Err("line_open"));
+    decoder.output(b" and the rest\n").await;
+    let carried = decoder.carry();
+    assert!(carried.is_ok(), "{carried:?}");
+}
+
 #[tokio::test]
 async fn reads_again_in_order_what_a_process_that_ended_had_not_answered() {
     let starts = std::env::temp_dir().join(format!("lervo-gone-starts-{}", std::process::id()));
