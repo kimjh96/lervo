@@ -111,6 +111,20 @@ describe("judgmentCostByAgent", () => {
     });
   });
 
+  it("counts a check of a commit under its source alone, for it is of no turn (ADR-0966)", () => {
+    const [juno] = judgmentCostByAgent({
+      day,
+      entries: [entry("t1", "s1", "agt_juno")],
+      calls: [call("a", "s1", { source: "written_check", model: "sonnet", wordsEnd: null })],
+      usage: [],
+    });
+    expect(juno!.calls).toEqual({
+      bySource: { written_check: { calls: 1, unknown: 0, tokens } },
+      turns: [],
+      withoutTurn: { calls: 0, unknown: 0, tokens: none },
+    });
+  });
+
   it("leaves out a call that was never made, and still knows its turn's calls", () => {
     const [juno] = judgmentCostByAgent({
       day,
