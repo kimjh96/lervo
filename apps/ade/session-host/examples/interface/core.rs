@@ -9,6 +9,7 @@ use lervo_session_core::ports::{
 use serde_json::{Map, Value, json};
 
 use crate::decoder::ScriptDecoder;
+use crate::team::Team;
 
 /// The session whose index holds the seeded conversation.
 pub const HISTORY_SESSION: &str = "ses_history";
@@ -116,15 +117,17 @@ pub struct InterfaceCore {
     /// How often each workspace was asked what its removal left.
     reads: Asked,
     provider: Provider,
+    team: Team,
 }
 
 impl InterfaceCore {
-    pub fn new(provider: Provider) -> Self {
+    pub fn new(provider: Provider, team: Team) -> Self {
         Self {
             modes: Mutex::default(),
             removals: Asked::default(),
             reads: Asked::default(),
             provider,
+            team,
         }
     }
 
@@ -238,11 +241,18 @@ impl Core for InterfaceCore {
                     .map(|workspace| listed(workspace, self.mode(workspace)))
                     .collect();
                 // Like a current core, it advertises stopping a turn and removing a workspace.
-                json!({
-                    "workspaces": workspaces,
-                    "commands": ["workspace.start", "workspace.list", "repository.list", "decoder.interrupt", "workspace.retire", "workspace.left"],
-                })
+                let mut commands = vec![
+                    "workspace.start",
+                    "workspace.list",
+                    "repository.list",
+                    "decoder.interrupt",
+                    "workspace.retire",
+                    "workspace.left",
+                ];
+                commands.extend(self.team.commands());
+                json!({ "workspaces": workspaces, "commands": commands })
             }
+            "agents.list" => self.team.agents(arguments.get("projectId"))?,
             "repository.list" => json!({ "repositories": [
                 { "projectId": "prj_interface_lervo", "name": "lervo" },
                 { "projectId": "prj_interface_shiflo", "name": "shiflo" },
@@ -314,7 +324,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_core_without_its_provider_refuses_every_open_as_the_lervo_core_does() {
-        let missing = InterfaceCore::new(Provider::Missing);
+        let missing = InterfaceCore::new(Provider::Missing, Team::None);
         for workspace in &WORKSPACES {
             let failure = missing.open(workspace.id, None).await.err();
             assert_eq!(
@@ -324,13 +334,13 @@ mod tests {
                 workspace.id
             );
         }
-        let present = InterfaceCore::new(Provider::Present);
+        let present = InterfaceCore::new(Provider::Present, Team::None);
         assert!(present.open(WORKSPACES[0].id, None).await.is_ok());
     }
 
     #[tokio::test]
     async fn a_removal_is_offered_and_answered_as_each_workspace_says() {
-        let core = InterfaceCore::new(Provider::Present);
+        let core = InterfaceCore::new(Provider::Present, Team::None);
         let listed = core.command("workspace.list", Map::new()).await;
         let offered = listed.is_ok_and(|outcome| {
             outcome.result["commands"]
@@ -371,7 +381,7 @@ mod tests {
     #[tokio::test]
     async fn an_unknown_workspace_is_not_found_whether_or_not_the_provider_is_there() {
         for provider in [Provider::Present, Provider::Missing] {
-            let failure = InterfaceCore::new(provider)
+            let failure = InterfaceCore::new(provider, Team::None)
                 .open("wks_unknown", None)
                 .await
                 .err();
