@@ -44,23 +44,19 @@ async function textOf(path: string): Promise<string | null | undefined> {
 }
 
 /**
- * Which of `items` the checkout stands on: those made on its branch, and, for one made on a detached
- * HEAD, those whose commit HEAD contains. A commit Git no longer has is on no HEAD, so its line is
- * looked for wherever the checkout is.
+ * Which of `items` the checkout stands on: those made on its branch, which may have amended their
+ * commit since, and those whose commit HEAD contains, whatever branch is checked out. A commit Git no
+ * longer has is on no HEAD, so its line is looked for wherever the checkout is.
  */
-async function madeHere(
+async function standsOn(
   root: string,
   items: readonly WrittenBreak[],
 ): Promise<(item: WrittenBreak) => boolean> {
-  const detached = [
-    ...new Set(items.flatMap(({ branch, commit }) => (branch === null ? [commit] : []))),
-  ];
-  const [branch, outside] = await Promise.all([
-    checkedOutBranch(root),
-    detached.length === 0 ? null : commitsOutsideHead(root, detached),
-  ]);
-  return (item) =>
-    item.branch === null ? outside !== null && !outside.has(item.commit) : item.branch === branch;
+  const branch = await checkedOutBranch(root);
+  const onBranch = (item: WrittenBreak) => item.branch !== null && item.branch === branch;
+  const elsewhere = [...new Set(items.flatMap((item) => (onBranch(item) ? [] : [item.commit])))];
+  const outside = elsewhere.length === 0 ? null : await commitsOutsideHead(root, elsewhere);
+  return (item) => onBranch(item) || (outside !== null && !outside.has(item.commit));
 }
 
 /** Those of `commits` that HEAD does not contain, among others; null when Git does not say. */
@@ -82,7 +78,7 @@ export async function writtenLinesNow(
   root: string,
   items: readonly WrittenBreak[],
 ): Promise<(item: WrittenBreak) => WrittenLinePresence> {
-  const isHere = await madeHere(root, items);
+  const isHere = await standsOn(root, items);
   const here = items.filter(isHere);
   const looked = new Set(here.map(({ id }) => id));
   const texts = new Map(

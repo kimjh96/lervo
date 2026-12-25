@@ -55,11 +55,15 @@ describe("the commits made in a checkout (ADR-0968)", () => {
     const last = await commit(root, { "c.ts": "1\n" });
     git(root, "merge", "--quiet", "--no-commit", detached);
     await commit(root, { "a.ts": "2\n" });
-    expect(await commitsMadeSince(root, since, soon())).toEqual([
+    const made = [
       { hash: first, previous: null, branch: "main" },
       { hash: detached, previous: first, branch: null },
       { hash: last, previous: first, branch: null },
-    ]);
+    ];
+    expect(await commitsMadeSince(root, since, soon())).toEqual(made);
+    // The branch checked out since is not where a detached commit was made.
+    git(root, "checkout", "--quiet", "main");
+    expect(await commitsMadeSince(root, since, soon())).toEqual(made);
   });
 
   it("rejects when the log of HEAD cannot be read", async () => {
@@ -132,7 +136,7 @@ describe("how a checkout stands now (ADR-0968)", () => {
       item(".git", "x"),
     ];
     const now = await writtenLinesNow(root, items);
-    expect(items.map(now)).toEqual(["present", "gone", "gone", "not_looked", "unknown"]);
+    expect(items.map(now)).toEqual(["present", "gone", "gone", "present", "unknown"]);
     git(root, "checkout", "--quiet", "--detach");
     expect(await checkedOutBranch(root)).toBeNull();
     const later = await commit(root, { "a.ts": "" });
@@ -145,5 +149,8 @@ describe("how a checkout stands now (ADR-0968)", () => {
     // One whose commit was made detached is found on a branch that holds it.
     git(root, "checkout", "--quiet", "-b", "kept", later);
     expect(await seen()).toEqual(["gone", "gone"]);
+    // Where Git does not say what HEAD contains, a line that is not there says nothing.
+    await write(root, ".git/config", "[");
+    expect(await seen()).toEqual(["not_looked", "not_looked"]);
   });
 });

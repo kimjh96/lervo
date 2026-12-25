@@ -175,9 +175,9 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     expect(await call()).not.toContain("ADR-0968");
   });
 
-  it("denies nothing for a line already corrected, or on another branch", async () => {
+  it("denies nothing for a line already corrected, or on a branch without its commit", async () => {
     const { root, checkout } = await broken();
-    git(root, "checkout", "--quiet", "-b", "side");
+    git(root, "checkout", "--quiet", "-b", "side", "HEAD~1");
     expect(await writtenSendBackWithinHook(checkout, now, () => true)).toBeNull();
     expect(await states(root)).toEqual(["undelivered"]);
     git(root, "checkout", "--quiet", "main");
@@ -204,6 +204,28 @@ describe("a tool call that delivers a break in a committed file (ADR-0968)", () 
     expect(await states(root)).toEqual(["undelivered"]);
     git(root, "checkout", "--quiet", "feat");
     expect(await told()).toContain("In src/a.ts, commit");
+  });
+
+  it("tells a break on any branch that holds its commit, and sees it corrected there", async () => {
+    // Moved to a new branch before the check, after it, and once the branch landed on main.
+    for (const move of ["before", "after", "landed"]) {
+      const root = await repository();
+      const checkout = { evidenceRoot: root, executionRoot: root };
+      await check(root);
+      if (move === "landed") git(root, "checkout", "--quiet", "-b", "feat");
+      await commit(root, "wait(500);");
+      if (move === "after") await check(root);
+      if (move === "landed") {
+        git(root, "checkout", "--quiet", "main");
+        git(root, "merge", "--quiet", "--ff-only", "feat");
+      } else git(root, "checkout", "--quiet", "-b", "next");
+      await check(root);
+      const told = await writtenSendBackWithinHook(checkout, now, () => true);
+      expect(told, move).toContain('"wait(500)"');
+      await commit(root, "wait(SETTLE_MS);");
+      await settleWrittenBreaksAtStop(checkout, now);
+      expect(await states(root), move).toEqual(["corrected_in_turn"]);
+    }
   });
 
   it("keeps the break of a detached commit where another detached HEAD does not hold it", async () => {
