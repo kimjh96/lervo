@@ -582,6 +582,17 @@ export {
   type InstructionCandidateApplyResult,
 } from "./durable-instruction-auto-apply.js";
 export {
+  DETACHED_RUN_FAILURE_CODE_LENGTH,
+  DetachedRunFailures,
+  detachedRunFailureCode,
+  type DetachedRunFailure,
+  type DetachedRunReading,
+} from "./detached-run-failures.js";
+export {
+  readOwnerTurnStepFailures,
+  type OwnerTurnStepFailure,
+} from "./owner-turn-step-failures.js";
+export {
   readInstructionApplyFailures,
   type InstructionApplyFailure,
 } from "./instruction-apply-failures.js";

@@ -22,6 +22,7 @@ import {
 } from "./durable-instruction-restatement-stop.js";
 import { writeOwnerKnowledgeRule } from "./knowledge-owner-writes.js";
 import { markKnowledgeRuleTextForPlacement } from "./knowledge-rule-scope-attempts.js";
+import { runOwnerTurnStep } from "./owner-turn-step-failures.js";
 import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
 import {
   generatedRuleIdOf,
@@ -134,13 +135,16 @@ export async function applyDurableInstructionByRoute(input: {
   const scopePlaced =
     input.scope?.derivation.basedOn === contentHash && decision.outcome === "publish";
   // ADR-0733: a statement applied without its scope is placed outside the foreground share.
-  // The rule is in force either way: a mark that could not be written leaves it to the share.
+  // The rule is in force either way: a mark that could not be written leaves it to the share, and
+  // the attention report names the failure until a later mark is written.
   if (decision.outcome === "publish" && !scopePlaced)
-    await markKnowledgeRuleTextForPlacement(
-      input.repositoryRoot,
-      candidate.ruleId,
-      contentHash,
-    ).catch(() => undefined);
+    await runOwnerTurnStep({
+      root: () => input.repositoryRoot,
+      step: "placement_mark",
+      now: input.now,
+      run: () =>
+        markKnowledgeRuleTextForPlacement(input.repositoryRoot, candidate.ruleId, contentHash),
+    });
   const checked = new Set(decision.checkedSupersededRuleIds);
   const isChecked = (path: string) => checked.has(generatedRuleIdOf(path) ?? "");
   return {

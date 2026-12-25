@@ -11,6 +11,7 @@ import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
 import {
   INSTRUCTION_CAPTURE_ROOT,
+  MAXIMUM_PER_ITEM_RECORD_BYTES,
   readPrivate,
   writePrivate,
 } from "./instruction-capture-private-file.js";
@@ -79,7 +80,12 @@ export async function withOwnerRuleWatchLock<T>(
 
 async function readWatch(checkout: string): Promise<Watch | null> {
   const root = await watchRoot(checkout);
-  const watch = (await readPrivate(root, INSTRUCTION_CAPTURE_ROOT, WATCH_FILE)) as {
+  const watch = (await readPrivate(
+    root,
+    INSTRUCTION_CAPTURE_ROOT,
+    WATCH_FILE,
+    MAXIMUM_PER_ITEM_RECORD_BYTES,
+  )) as {
     schemaVersion?: unknown;
     rules?: unknown;
   } | null;
@@ -97,12 +103,18 @@ async function readWatch(checkout: string): Promise<Watch | null> {
 }
 
 async function writeWatch(checkout: string, watch: Watch): Promise<void> {
-  await writePrivate(await watchRoot(checkout), INSTRUCTION_CAPTURE_ROOT, WATCH_FILE, {
-    schemaVersion: 3,
-    rules: Object.fromEntries(
-      [...watch.rules].sort(([left], [right]) => left.localeCompare(right)),
-    ),
-  });
+  await writePrivate(
+    await watchRoot(checkout),
+    INSTRUCTION_CAPTURE_ROOT,
+    WATCH_FILE,
+    {
+      schemaVersion: 3,
+      rules: Object.fromEntries(
+        [...watch.rules].sort(([left], [right]) => left.localeCompare(right)),
+      ),
+    },
+    MAXIMUM_PER_ITEM_RECORD_BYTES,
+  );
 }
 
 /**

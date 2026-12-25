@@ -12,6 +12,12 @@ import { setAsidePrivateRecord, type SetAsideReason } from "./private-record-set
 export const INSTRUCTION_CAPTURE_ROOT = ".lervo/state/knowledge/instruction-capture";
 /** The bound of a private record, unless its reader and its writer both name another one. */
 export const MAXIMUM_PRIVATE_RECORD_BYTES = 64 * 1024;
+/**
+ * The bound of a record that keeps an entry per owner rule, agent, or memory entry. It grows with
+ * the store, so the usual bound would refuse its writes once there are enough of them: about 260
+ * rules for the scope attempts (Nari's review of pli_3f687473).
+ */
+export const MAXIMUM_PER_ITEM_RECORD_BYTES = 16 * 1024 * 1024;
 
 /** Keeps the tail of a UTF-8 string within a byte bound without splitting a code point. */
 export function boundedUtf8Tail(value: string, maximumBytes: number): string {

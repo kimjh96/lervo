@@ -2,13 +2,15 @@
 // reverts and deleted paths put entries to rest only on what the base branch holds.
 import { execFile } from "@lervo/bounded-process";
 
+import { MAXIMUM_PER_ITEM_RECORD_BYTES } from "./instruction-capture-private-file.js";
+
 export const AGENT_MEMORY_STATE_ROOT = ".lervo/state/knowledge/agent-memory";
 /**
  * The bound for a record there that keeps something for every entry. Such a record grows with the
  * entries, so the default bound of a private record is too small for it: at 3,208 entries
  * `unused.json` held 422 KB and read as absent (ADR-0951).
  */
-export const AGENT_MEMORY_STATE_BYTES = 16 * 1024 * 1024;
+export const AGENT_MEMORY_STATE_BYTES = MAXIMUM_PER_ITEM_RECORD_BYTES;
 
 export function git(
   root: string,

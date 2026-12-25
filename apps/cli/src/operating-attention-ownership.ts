@@ -11,6 +11,7 @@ import { ownerRuleTurnStep } from "./turn-judgment-attention.js";
 import { ownerRuleUnenforcedStep } from "./owner-rule-enforcement-attention.js";
 import { denialEffectStep } from "./denial-effect-attention.js";
 import { workstreamStep } from "./operating-attention-workstream-step.js";
+import { heldEffectStep } from "./held-effect-attention-step.js";
 import { hookStep } from "./hook-attention-step.js";
 import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
@@ -23,6 +24,7 @@ import {
 } from "./knowledge-store-move-attention.js";
 import { knowledgeStopUnshownStep } from "./knowledge-stop-unshown-attention.js";
 import { turnSettlementStep } from "./turn-settlement-attention.js";
+import { ownerTurnStepStep } from "./owner-turn-step-attention.js";
 import { detachedRunRecordStep } from "./detached-run-attention.js";
 import { privateRecordStep } from "./private-record-attention.js";
 import { knowledgeProposalStep } from "./knowledge-proposal-attention.js";
@@ -53,13 +55,6 @@ export function attributeOperatingAttention(
     case "workstream_blocker":
       ({ actor, recommendation, inspectCommand } = workstreamStep(item, recommendation, ATTENTION));
       break;
-    // ADR-0561: the background canonical reviewer resolves every candidate; none waits for the owner.
-    case "canonicalization_review":
-      actor = "canonical reviewer";
-      waitingSince = item.createdAt;
-      recommendation = "Resolve the candidate in the next background review";
-      inspectCommand = `lervo knowledge canonicalization status ${item.candidateId} --json`;
-      break;
     // ADR-0561: freshness never waits for the owner; held work is Lervo debt with backoff.
     case "document_freshness_candidate":
     case "document_freshness_blocked":
@@ -81,6 +76,7 @@ export function attributeOperatingAttention(
     case "agent_memory_step_failed":
     case "knowledge_observer_failed":
     case "turn_settlement_failed":
+    case "owner_turn_step_failed":
     case "detached_run_record_unreadable":
     case "private_records_set_aside":
       ({ actor, waitingSince, recommendation } = failedBackgroundStep(item));
@@ -135,6 +131,7 @@ export function attributeOperatingAttention(
     case "session_block_unchecked":
       ({ actor, consequence, waitingSince, recommendation, inspectCommand } = ownerStep(item));
       break;
+    case "canonicalization_review":
     case "document_freshness_applied":
     case "knowledge_cycle_slot":
     case "knowledge_cycle_slot_unreadable":
@@ -200,6 +197,7 @@ function failedBackgroundStep(
         | "agent_memory_step_failed"
         | "knowledge_observer_failed"
         | "turn_settlement_failed"
+        | "owner_turn_step_failed"
         | "detached_run_record_unreadable"
         | "private_records_set_aside";
     }
@@ -212,6 +210,8 @@ function failedBackgroundStep(
       return knowledgeObserverStep(item);
     case "turn_settlement_failed":
       return turnSettlementStep(item);
+    case "owner_turn_step_failed":
+      return ownerTurnStepStep(item);
     case "detached_run_record_unreadable":
       return detachedRunRecordStep(item);
     case "private_records_set_aside":
@@ -219,12 +219,13 @@ function failedBackgroundStep(
   }
 }
 
-/** What the knowledge resident works through itself; nothing waits on the owner. */
+/** What the knowledge resident and its reviewer work through themselves; nothing waits on the owner. */
 function knowledgeResidentStep(
   item: Extract<
     OperatingAttentionItemV1,
     {
       kind:
+        | "canonicalization_review"
         | "document_freshness_applied"
         | "knowledge_cycle_slot"
         | "knowledge_cycle_slot_unreadable"
@@ -236,6 +237,14 @@ function knowledgeResidentStep(
   >,
 ) {
   switch (item.kind) {
+    // ADR-0561: the background canonical reviewer resolves every candidate; none waits for the owner.
+    case "canonicalization_review":
+      return {
+        actor: "canonical reviewer",
+        waitingSince: item.createdAt,
+        recommendation: "Resolve the candidate in the next background review",
+        inspectCommand: `lervo knowledge canonicalization status ${item.candidateId} --json`,
+      };
     case "document_freshness_applied":
       return {
         actor: "resident freshness cycle",
@@ -325,39 +334,6 @@ function waitedMilliseconds(waitingSince: string | null, now: Date): number | nu
   const since = Date.parse(waitingSince);
   if (!Number.isFinite(since) || since > now.getTime()) return null;
   return Math.max(0, now.getTime() - since);
-}
-
-type HeldEffectItem = Extract<OperatingAttentionItemV1, { kind: "held_effect" }>;
-
-const HELD_EFFECT_ACTOR: Readonly<Record<HeldEffectItem["effect"], string>> = {
-  upgrade_knowledge: "repository upgrade",
-  upgrade_terminal_integration: "repository upgrade",
-  capability_install: "capability installer",
-  repository_hold: "repository upgrade",
-  provider_transcript_removal: "hosted session launch",
-};
-
-const HELD_EFFECT_INSPECT: Readonly<Record<HeldEffectItem["effect"], string>> = {
-  upgrade_knowledge: "lervo upgrade",
-  upgrade_terminal_integration: "lervo upgrade",
-  capability_install: "lervo capability list",
-  repository_hold: "lervo upgrade",
-  provider_transcript_removal: ATTENTION,
-};
-
-/** ADR-0561: a held foreground effect is Lervo debt retried by the next run, never owner work. */
-function heldEffectStep(item: HeldEffectItem) {
-  return {
-    actor: HELD_EFFECT_ACTOR[item.effect],
-    waitingSince: item.since,
-    recommendation:
-      item.reasonCode === "owner_hold" || item.reasonCode === "owner_restored"
-        ? "Held by the owner; lervo repository release --root <repository> releases it"
-        : item.effect === "provider_transcript_removal"
-          ? `Retry removing ${item.subject} at the agent's next launch after its session rests`
-          : `Retry ${item.subject} once its plan or provider changes`,
-    inspectCommand: HELD_EFFECT_INSPECT[item.effect],
-  };
 }
 
 /** A concept nearing the registry's bound: Lervo still writes and reads it; nothing waits. */

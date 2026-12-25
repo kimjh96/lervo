@@ -10,7 +10,11 @@ import {
 } from "@lervo/repository-knowledge";
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
-import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
+import {
+  MAXIMUM_PER_ITEM_RECORD_BYTES,
+  readPrivate,
+  writePrivate,
+} from "./instruction-capture-private-file.js";
 
 const STATE_ROOT = ".lervo/state/knowledge";
 const STATE_FILE = "rule-scope-attempts.json";
@@ -64,7 +68,12 @@ const identified = (value: Partial<KnowledgeRuleScopeAttempt> | undefined) =>
 
 /** The record; a missing or unreadable one reads as empty, which only costs a provider call. */
 export async function readKnowledgeRuleScopeState(root: string): Promise<KnowledgeRuleScopeState> {
-  const value = (await readPrivate(root, STATE_ROOT, STATE_FILE)) as {
+  const value = (await readPrivate(
+    root,
+    STATE_ROOT,
+    STATE_FILE,
+    MAXIMUM_PER_ITEM_RECORD_BYTES,
+  )) as {
     schemaVersion?: unknown;
     attempts?: Record<string, Partial<KnowledgeRuleScopeAttempt>>;
     held?: Record<string, Partial<KnowledgeRuleScopeHeldProposal>>;
@@ -107,16 +116,22 @@ async function writeKnowledgeRuleScopeState(
 ): Promise<void> {
   const current = <T>(record: Record<string, T>) =>
     Object.entries(record).filter(([ruleId]) => ruleIds.has(ruleId));
-  await writePrivate(root, STATE_ROOT, STATE_FILE, {
-    schemaVersion: 1,
-    attempts: Object.fromEntries(current(state.attempts)),
-    held: Object.fromEntries(
-      current(state.held)
-        .sort(([, left], [, right]) => (left.at < right.at ? 1 : -1))
-        .slice(0, MAXIMUM_HELD),
-    ),
-    placements: Object.fromEntries(current(state.placements)),
-  });
+  await writePrivate(
+    root,
+    STATE_ROOT,
+    STATE_FILE,
+    {
+      schemaVersion: 1,
+      attempts: Object.fromEntries(current(state.attempts)),
+      held: Object.fromEntries(
+        current(state.held)
+          .sort(([, left], [, right]) => (left.at < right.at ? 1 : -1))
+          .slice(0, MAXIMUM_HELD),
+      ),
+      placements: Object.fromEntries(current(state.placements)),
+    },
+    MAXIMUM_PER_ITEM_RECORD_BYTES,
+  );
 }
 
 /** Every change to the record happens under this lock, on what the record holds at that moment. */

@@ -30,6 +30,7 @@ import {
   readKnowledgeContent,
   readKnowledgeRuleProfile,
   readKnowledgeStore,
+  readOwnerTurnStepFailures,
   readStoreInstructionPlanning,
   recordKnowledgeRuleEnforcement,
   recordOwnerTurn,
@@ -1615,6 +1616,22 @@ describe("an owner restating a rule the store holds (ADR-0687, rollout step 4)",
     expect((await readKnowledgeRuleScopeState(root)).placements[result.ruleId]).toEqual({
       contentHash: hash,
       calls: 0,
+    });
+  });
+
+  it("applies the rule when its placement mark cannot be written, and keeps that failure (pli_3f687473)", async () => {
+    const root = await clone();
+    await migrate(root);
+    // The mark is written under a lock file; a folder in its place stops the write.
+    await mkdir(resolve(root, ".lervo/state/knowledge/rule-scope-attempts.json.lock"), {
+      recursive: true,
+    });
+    const result = await intake(root, () => async () => ({ status: "failed" }));
+    expect(result).toMatchObject({ status: "applied", scope: { status: "not_placed" } });
+    const failures = await readOwnerTurnStepFailures(root);
+    expect(failures).toMatchObject({
+      status: "read",
+      failures: [{ step: "placement_mark", failures: 1 }],
     });
   });
 

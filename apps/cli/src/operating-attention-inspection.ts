@@ -18,6 +18,7 @@ import {
 } from "@lervo/repository-knowledge";
 import {
   readAgentMemoryStepFailures,
+  readOwnerTurnStepFailures,
   readSetAsidePrivateRecords,
 } from "@lervo/repository-knowledge-runtime";
 
@@ -147,12 +148,14 @@ async function readBackgroundStepAttention(repositoryRoot: string, observedAt: D
     setAsidePrivateRecords,
     knowledgeObserverFailures,
     turnSettlementFailures,
+    ownerTurnStepFailures,
   ] = await Promise.all([
     readAgentMemoryUnattributed(repositoryRoot).catch(() => null),
     readAgentMemoryStepFailures(repositoryRoot).catch(() => null),
     readSetAsidePrivateRecords(repositoryRoot, observedAt).catch(() => null),
     readKnowledgeObserverFailures(repositoryRoot).catch(() => null),
     terminalTurnSettlementFailures.read(repositoryRoot).catch(() => null),
+    readOwnerTurnStepFailures(repositoryRoot).catch(() => null),
   ]);
   return {
     agentMemoryUnattributed,
@@ -160,6 +163,7 @@ async function readBackgroundStepAttention(repositoryRoot: string, observedAt: D
     setAsidePrivateRecords,
     knowledgeObserverFailures,
     turnSettlementFailures,
+    ownerTurnStepFailures,
   };
 }
 

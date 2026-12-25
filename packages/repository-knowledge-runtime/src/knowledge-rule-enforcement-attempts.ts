@@ -8,7 +8,11 @@ import { resolve } from "node:path";
 
 import { withSqliteFileLock } from "@lervo/sqlite-connection";
 
-import { readPrivate, writePrivate } from "./instruction-capture-private-file.js";
+import {
+  MAXIMUM_PER_ITEM_RECORD_BYTES,
+  readPrivate,
+  writePrivate,
+} from "./instruction-capture-private-file.js";
 
 const STATE_ROOT = ".lervo/state/knowledge";
 const STATE_FILE = "rule-enforcement-attempts.json";
@@ -57,7 +61,12 @@ function entries<T>(record: unknown, keep: (item: Partial<T>) => boolean): Recor
 export async function readKnowledgeRuleEnforcementState(
   root: string,
 ): Promise<KnowledgeRuleEnforcementState> {
-  const value = (await readPrivate(root, STATE_ROOT, STATE_FILE)) as {
+  const value = (await readPrivate(
+    root,
+    STATE_ROOT,
+    STATE_FILE,
+    MAXIMUM_PER_ITEM_RECORD_BYTES,
+  )) as {
     schemaVersion?: unknown;
     attempts?: unknown;
     held?: unknown;
@@ -101,11 +110,17 @@ export async function writeKnowledgeRuleEnforcementEntry(
     set(latest.waited, entry.waited);
     const current = <T>(record: Record<string, T>) =>
       Object.fromEntries(Object.entries(record).filter(([id]) => ruleIds.has(id)));
-    await writePrivate(root, STATE_ROOT, STATE_FILE, {
-      schemaVersion: 1,
-      attempts: current(latest.attempts),
-      held: current(latest.held),
-      waited: current(latest.waited),
-    });
+    await writePrivate(
+      root,
+      STATE_ROOT,
+      STATE_FILE,
+      {
+        schemaVersion: 1,
+        attempts: current(latest.attempts),
+        held: current(latest.held),
+        waited: current(latest.waited),
+      },
+      MAXIMUM_PER_ITEM_RECORD_BYTES,
+    );
   });
 }
