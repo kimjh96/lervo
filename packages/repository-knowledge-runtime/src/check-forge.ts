@@ -2,26 +2,10 @@
 // runs, outcomes, and reasons only; the adapter below is the one place that knows GitHub's answers.
 import type { CheckRun } from "@lervo/repository-knowledge";
 
+import { askForge, listFromForge } from "./check-forge-error.js";
 import { ghRunner, type Runner } from "./github-cli-runner.js";
 
-/** Why the forge was not read. Each is safe to keep and show: none carries what the forge printed. */
-const UNREAD = {
-  forge_unsupported:
-    "no remote is on a GitHub host `gh` knows; `gh auth login` adds a GitHub Enterprise host",
-  forge_tool_missing: "`gh` is not installed; install it to read checks",
-  forge_signed_out: "`gh` is not signed in; `gh auth login` signs it in",
-  forge_refused: "GitHub refused the read; the signed-in account may not see this repository",
-  forge_rate_limited: "GitHub's request limit is reached; the read is tried again later",
-  forge_gone: "GitHub no longer keeps what was asked for",
-  forge_rejected: "GitHub did not accept the request",
-  forge_unanswered: "GitHub did not answer",
-} as const;
-
-export class CheckForgeError extends Error {
-  constructor(readonly code: keyof typeof UNREAD) {
-    super(`${code}: ${UNREAD[code]}`);
-  }
-}
+export { CheckForgeError } from "./check-forge-error.js";
 
 /** The forge reads, replaceable in tests. Each rejects with a CheckForgeError when it is not read. */
 export interface CheckForge {
@@ -66,37 +50,6 @@ interface GitHubWorkflowRun {
   attempt: number;
 }
 
-/** `gh`'s exit code for a command that needs a sign-in. */
-const SIGN_IN_NEEDED = 4;
-/** `gh` names a repository it cannot place on GitHub in words only. */
-const NO_GITHUB_REMOTE =
-  /no git remotes found|none of the git remotes configured .* known GitHub host/u;
-const HTTP_STATUS = /\(HTTP (\d{3})\)/u;
-/** GitHub answers a reached request limit with 403 as well as 429; only its words tell it apart. */
-const RATE_LIMIT = /rate limit/iu;
-/** What a refusing status means; another 4xx says only that the request was not accepted. */
-const REFUSALS: Readonly<Record<number, CheckForgeError["code"]>> = {
-  401: "forge_signed_out",
-  403: "forge_refused",
-  404: "forge_refused",
-  410: "forge_gone",
-  429: "forge_rate_limited",
-};
-
-/** `gh`'s own error can name hosts and credentials, so only what it means leaves the adapter. */
-function unread(error: unknown): CheckForgeError {
-  const { code, stderr } = error as { code?: unknown; stderr?: unknown };
-  const words = typeof stderr === "string" ? stderr : "";
-  const status = Number(HTTP_STATUS.exec(words)?.[1] ?? 0);
-  if (code === "ENOENT") return new CheckForgeError("forge_tool_missing");
-  if (code === SIGN_IN_NEEDED) return new CheckForgeError("forge_signed_out");
-  if (NO_GITHUB_REMOTE.test(words)) return new CheckForgeError("forge_unsupported");
-  if (status === 403 && RATE_LIMIT.test(words)) return new CheckForgeError("forge_rate_limited");
-  if (status >= 400 && status < 500)
-    return new CheckForgeError(REFUSALS[status] ?? "forge_rejected");
-  return new CheckForgeError("forge_unanswered");
-}
-
 /** Where a runner checks the repository out: `…/work/<repository>/<repository>/`. */
 const RUNNER_CHECKOUT = /\/[^\s:"'()]*\/_?work\/([^/\s]+)\/\1\//gu;
 
@@ -114,14 +67,8 @@ export function failedStepOutput(log: string): string | null {
 /** The `gh` adapter: the repository is the one `gh` resolves from the checkout. */
 export function ghCheckForge(root: string, run: Runner = ghRunner(root, "gh")): CheckForge {
   const lines = (text: string) => text.split("\n").filter((line) => line !== "");
-  const ask = (args: string[]) =>
-    run(args).catch((error: unknown) => {
-      throw unread(error);
-    });
-  const list = async <T>(path: string, each: string): Promise<T[]> =>
-    lines(await ask(["api", `repos/{owner}/{repo}/${path}`, "--paginate", "--jq", each])).map(
-      (line) => JSON.parse(line) as T,
-    );
+  const ask = (args: string[]) => askForge(run, args);
+  const list = <T>(path: string, each: string) => listFromForge<T>(run, path, each);
   /** The attempt each job ran in, for the workflow runs that had more than one. */
   const attempts = async (workflowRuns: readonly GitHubWorkflowRun[]) => {
     const attemptOf = new Map<number, number>();
