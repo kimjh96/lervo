@@ -13,7 +13,11 @@ import {
   resolveProjectPaths,
 } from "@lervo/project";
 import type { ProjectStorage } from "@lervo/project-storage";
-import { knowledgeRuleSetDigest, type AgentMemoryEntry } from "@lervo/repository-knowledge";
+import {
+  knowledgeRuleSetDigest,
+  observeProcessCost,
+  type AgentMemoryEntry,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { scanGonePaths } from "../src/agent-memory-paths-gone.js";
@@ -159,6 +163,59 @@ describe("entries at rest on evidence (ADR-0726 decision 4)", () => {
     await git("revert", "--no-edit", "HEAD");
     expect(await scanGonePaths({ store: storage, root, now })).toMatchObject({ woken: 2 });
     expect((await bySubject(storage)).get("old")!.entry.dormant ?? null).toBeNull();
+  });
+
+  it("asks only the commits since the last scan for paths the base branch never held", async () => {
+    const storage = await project();
+    const root = storage.paths.repositoryRoot;
+    const commit = async (message: string, ...change: string[]) => {
+      const identity = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
+      if (change.length > 0) await execute("git", ["-C", root, ...change]);
+      await execute("git", [
+        ...["-C", root, ...identity, "commit", "-q", "--allow-empty", "-m", message],
+      ]);
+    };
+    await execute("git", ["-C", root, "init", "-q", "-b", "main"]);
+    await commit("start");
+    for (const name of ["a", "b", "c"])
+      await recordAgentMemory(storage, {
+        entry: lesson(name, [`fresh/${name}.ts`]),
+        checkEvidence: verified,
+      });
+    const now = new Date("2026-12-06T10:00:00.000Z");
+    /** What one scan found, and the `git log` processes it started. */
+    const scan = async () => {
+      const observer = observeProcessCost();
+      try {
+        const { dormant } = await scanGonePaths({ store: storage, root, now });
+        const scopes = Object.values(observer.snapshot().scopes);
+        return {
+          dormant,
+          logs: scopes.reduce((sum, scope) => sum + (scope.gitProcesses.log ?? 0), 0),
+        };
+      } finally {
+        observer.close();
+      }
+    };
+    expect(await scan()).toEqual({ dormant: 0, logs: 3 });
+    await commit("elsewhere");
+    expect(await scan()).toEqual({ dormant: 0, logs: 1 });
+    // One path came and went between two scans: it is gone, and the other two still never were.
+    await mkdir(resolve(root, "fresh"));
+    await writeFile(resolve(root, "fresh/a.ts"), "a\n");
+    await commit("add", "add", "fresh/a.ts");
+    await commit("drop", "rm", "-q", "fresh/a.ts");
+    expect(await scan()).toEqual({ dormant: 1, logs: 4 });
+    await commit("elsewhere again");
+    expect(await scan()).toEqual({ dormant: 0, logs: 1 });
+    // A tip Git no longer knows answers nothing, so each path is asked in full.
+    const path = resolve(root, ".lervo/state/knowledge/agent-memory/paths-gone.json");
+    const kept = JSON.parse(await readFile(path, "utf8")) as { neverHeld: { paths: string[] } };
+    expect(kept.neverHeld.paths).toEqual(["fresh/b.ts", "fresh/c.ts"]);
+    const unknownTip = { ...kept.neverHeld, tip: "f".repeat(40) };
+    await writeFile(path, JSON.stringify({ ...kept, neverHeld: unknownTip }));
+    await commit("elsewhere a third time");
+    expect(await scan()).toEqual({ dormant: 0, logs: 3 });
   });
 
   it("rests an entry whose text reached 10 sessions with no acknowledgement, counting from its current version", async () => {

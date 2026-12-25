@@ -35,6 +35,14 @@ The same harness reproduced the `event_id_conflict`. `appendFreshnessMaintenance
 
 A timer or promise created inside the scope keeps its async context after the run settles. Before this decision, that held the scope's last scans for as long as the timer or promise lived. On the `lervo` copy, the heap after a forced GC grew from about 120 MB to about 290 MB once the cycle opened a scope. `withRepositoryKnowledgeScanReuse` therefore marks its scope closed and empties it when the run settles. A continuation that outlives the run scans without keeping anything, and the heap returned to about 120 MB.
 
+### The same run reads one commit's author history once
+
+Amended 2026-12-26. Tool ownership (ADR-0473) asks Git which authors touched every document, in one `git log` per 256 documents. On the owner's Mac, 53 `lervo` cycles of one day asked 625 times and started 4,705 `git log` processes for 83 minutes of wall time, while HEAD moved 35 times.
+
+Inside the scope, a chunk's history is kept under its repository, commit, and exact paths. A commit names everything it can reach, so a kept answer needs no check, and a moved HEAD is another commit and is read. The 512-commit window still belongs to the whole chunk, so no answer changes. A history Git could not read is not kept. At most 64 chunks are kept, and they are released when the run settles.
+
+Twelve checks of 2,153 documents took 111.4, 57.1, and 82.4 seconds with 108 `git log` processes before, and 5.4, 10.9, and 19.1 seconds with 9 after, with equal results (three alternating pairs from source, load 50 to 55). The installed cycle is not measured yet.
+
 ### An evidence recovery event is named by its receipt and time
 
 `appendFreshnessMaintenanceEvent` derives a `document.freshness.evidence.recovered` event's ID from the type, the receipt hash, and `occurredAt`. A recovery that recurs later is a new event and no longer an `event_id_conflict`. An exact retry with the same receipt and time stays idempotent.
@@ -71,5 +79,6 @@ Each test below fails on origin/main.
 
 - `worker-cycle-scan-reuse.test.ts`: in the worker fixture, the cycle that verifies currency scans at most twice and checks the reused scan's fingerprint; on origin/main it scans 32 times. All cycles together scan at most 40 times; 137 on origin/main.
 - `scan-reuse.test.ts`: a continuation started inside a scope that runs after the scope settles scans each time instead of reusing the settled scope's scan; on origin/main it reuses it.
+- `document-author-history.test.ts`: three checks of the same documents in one run start one `git log`; a commit, another set of documents, another repository, a failed read, and a caller that outlives the run are each read again.
 - `freshness-maintenance-events.test.ts`: the same recovery receipt appended at two different times records two events; on origin/main the second append fails with `event_id_conflict`. An exact retry stays one event. An assessment event is found again by `documentFreshnessAssessmentEventId`, as the assessment store reads it; this case failed on the first revision of this change, which named assessments by their time too.
 - `maintenance-recovery.test.ts` (`settles no-change only after an independent schema-5 assessment`) guards the assessment store's read-back end to end; it failed on that same first revision.
