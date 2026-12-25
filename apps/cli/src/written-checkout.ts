@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { gitCheckedOutBranchFromFiles, gitHeadFromFiles } from "@lervo/orchestrator";
 import type { WrittenBreak, WrittenLinePresence } from "@lervo/repository-knowledge-runtime";
 
-import { turnGit } from "./terminal-turn-authored-files.js";
+import { turnGit } from "./terminal-turn-git.js";
 
 /** How long Git may take to name HEAD where the repository's files do not. */
 const HEAD_GIT_MS = 200;

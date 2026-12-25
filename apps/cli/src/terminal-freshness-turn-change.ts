@@ -14,18 +14,14 @@ import {
   readPreparedRepositorySnapshot,
   type PreparedRepositorySnapshot,
 } from "./terminal-prepared-snapshot.js";
-import {
-  commitStarts,
-  createdCommits,
-  turnAuthoredFiles,
-  turnGit,
-} from "./terminal-turn-authored-files.js";
+import { commitStarts, createdCommits, turnAuthoredFiles } from "./terminal-turn-authored-files.js";
 import {
   preparedCheckout,
   preparingCheckout,
   TurnStartUnknownError,
   unpreparedCheckout,
 } from "./terminal-turn-checkouts.js";
+import { turnGit } from "./terminal-turn-git.js";
 import { reachedCheckouts } from "./terminal-turn-reached-checkouts.js";
 
 const nulList = (output: string) => output.split("\0").filter((path) => path !== "");

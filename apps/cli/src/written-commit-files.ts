@@ -2,7 +2,8 @@
 // rebase, a pull, and a switch bring text that was written elsewhere.
 import type { WrittenFile } from "@lervo/repository-knowledge";
 
-import { createdCommits, turnGit } from "./terminal-turn-authored-files.js";
+import { createdCommits } from "./terminal-turn-authored-files.js";
+import { turnGit } from "./terminal-turn-git.js";
 import { checkedOutBranch } from "./written-checkout.js";
 
 /** A commit, where HEAD was before it, and the branch it was made on; null for a detached HEAD. */

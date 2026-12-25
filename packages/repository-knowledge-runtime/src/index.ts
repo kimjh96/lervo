@@ -693,6 +693,7 @@ export {
   type LifecycleOperations,
 } from "./lifecycle-plan-scope.js";
 export {
+  baseBranchElsewhere,
   checkoutOnBaseBranch,
   gitVisiblePaths,
   repositoryBaseBranch,

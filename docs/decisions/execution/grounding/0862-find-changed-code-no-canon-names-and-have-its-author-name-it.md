@@ -3,7 +3,7 @@
 Status: `accepted`  
 Date: 2026-12-21  
 Amends: [ADR-0552](0552-check-changes-against-the-canon-that-names-them.md) (what Stop records and the next turn shows), [ADR-0669](../providers/hooks/0669-keep-turn-evidence-for-cached-base-and-stop-less-turns.md) (what settling a turn without a Stop records)  
-Amended by: [ADR-0913](0913-note-the-checkouts-a-turn-reaches-as-its-calls-run.md) (a checkout the turn only reached is judged too)  
+Amended by: [ADR-0913](0913-note-the-checkouts-a-turn-reaches-as-its-calls-run.md) (a checkout the turn only reached is judged too), [ADR-0966](0966-count-work-on-the-local-base-branch-as-shared.md) (work on the local base branch is shared)  
 Related: [ADR-0852](../../knowledge/store/0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) section 8 (a query prefers the canon nearest its target; this decision gets the target named), [ADR-0716](../../knowledge/documents/freshness/0716-check-living-documents-at-the-commit-and-turn-that-change-what-they-name.md) (freshness of documents that name a path), [Find evidence](../../../evidence/quality/knowledge-query-find-2026-12-18.md), pli_354064ecaaa10e997f77dbf3
 
 ## Context
