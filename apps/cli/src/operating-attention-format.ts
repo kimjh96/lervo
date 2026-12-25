@@ -13,6 +13,7 @@ import {
 } from "./owner-rule-send-back-summary.js";
 import { ownerRuleUnenforcedSummary } from "./owner-rule-enforcement-attention.js";
 import { denialEffectSummary } from "./denial-effect-attention.js";
+import { knowledgeCycleSlotSummary } from "./knowledge-cycle-slot.js";
 import { launchRecordsRestoreText } from "./launch-records-attention.js";
 import { ownerTurnsTooLongDescription } from "./long-owner-turns-attention.js";
 
@@ -114,6 +115,8 @@ const DESCRIBE: { [K in AttentionKind]: (item: AttentionOf<K>) => string } = {
     `${item.count} refused · ${[...item.agentIds, ...(item.unattributed === 0 ? [] : [`${item.unattributed} unattributed`])].join(", ")} · since ${item.firstAt}`,
   heavy_check_queue: (item) =>
     `${item.holding} of ${item.cap} held · ${item.waiting} waiting · last hour ${item.lastHourWaited} waited, longest ${Math.round(item.lastHourLongestWaitMs / 1000)}s, ${item.lastHourGaveUp} gave up · since ${item.since}`,
+  knowledge_cycle_slot: knowledgeCycleSlotSummary,
+  knowledge_cycle_slot_unreadable: (item) => `${item.code} · holder unknown`,
   cli_resident_stale: (item) =>
     `${item.resident} · pid ${item.processId} · runs ${item.runningVersion} · installed ${item.installedVersion} · ${Math.floor(item.ageSeconds / 60)} minutes old · since ${item.since}`,
   knowledge_convergence_owner: (item) =>

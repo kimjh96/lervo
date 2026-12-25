@@ -387,6 +387,7 @@ export { foreignEventsHead, RESIDENT_AUTHORED_EVENT_TYPES } from "./resident-aut
 export { residentWakeKey } from "./convergence-queue-observation.js";
 export { knowledgeCandidateStoreIdentity } from "./source-fingerprint.js";
 export { acquireFullCycleAdmission, type FullCycleAdmission } from "./full-cycle-admission.js";
+export { readFullCycleSlot, type FullCycleSlotReading } from "./full-cycle-slot.js";
 export { inspectAutonomousKnowledgeStatus, readAutonomousKnowledgeStatus } from "./status.js";
 export {
   reobserveConvergence,

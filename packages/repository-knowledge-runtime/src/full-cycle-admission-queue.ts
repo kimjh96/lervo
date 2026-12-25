@@ -7,9 +7,9 @@ import { database, identifiedFailure } from "./full-cycle-admission-store.js";
 import { sqliteRow, sqliteRows } from "./sqlite-row.js";
 
 /** Rows with the presence each holder or waiter of this release recorded beside them. */
-const HOLDER =
+export const HOLDER =
   "SELECT h.*, p.presence FROM holder h LEFT JOIN admission_presence p ON p.nonce = h.nonce WHERE h.slot = 1";
-const WAITERS =
+export const WAITERS =
   "SELECT w.*, p.presence FROM waiters w LEFT JOIN admission_presence p ON p.nonce = w.nonce";
 
 /** A waiter of an earlier release that has not polled for this long has gone. */
@@ -25,7 +25,7 @@ export function alive(pid: number): boolean {
 }
 
 /** A row's process: its presence when it has one, else its pid (an earlier release). */
-async function rowAlive(row: { owner_pid?: unknown; presence?: unknown }): Promise<boolean> {
+export async function rowAlive(row: { owner_pid?: unknown; presence?: unknown }): Promise<boolean> {
   if (typeof row.presence === "string") {
     const probe = await probeProcessPresence(row.presence);
     return probe === "alive" || (probe === "unknown" && alive(Number(row.owner_pid)));

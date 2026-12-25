@@ -40,6 +40,7 @@ export * from "./apply.js";
 export * from "./artifact-paths.js";
 export * from "./git-ignored-paths.js";
 export {
+  followProcessCostScopes,
   measureProcessCost,
   observeProcessCost,
   openProcessCostScopes,

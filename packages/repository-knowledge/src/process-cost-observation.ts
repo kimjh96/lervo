@@ -40,10 +40,17 @@ interface CostTally {
   snapshot(): ProcessCostSnapshot;
 }
 
+/** Hears which scope a run is in; `open` holds its open scopes in the order they started. */
+interface ScopeFollower {
+  open: { readonly scope: string }[];
+  moved: (scope: string) => void;
+}
+
 interface CostContext {
   /** Empty at a measurement's root. */
   scope: string;
   tallies: readonly CostTally[];
+  followers: readonly ScopeFollower[];
 }
 
 const UNSCOPED = "unscoped";
@@ -68,6 +75,7 @@ const processObservers = new Set<CostTally>();
 const openScopes = new Map<string, Set<{ readonly startedAt: number }>>();
 let activeMeasurements = 0;
 let openScopeWatchers = 0;
+let activeFollowers = 0;
 let subscribed = false;
 
 /** A report object without a prototype, so no key can shadow or reach `Object.prototype`. */
@@ -120,9 +128,9 @@ function counting(): boolean {
   return processObservers.size > 0 || activeMeasurements > 0;
 }
 
-/** Whether a scope is more than a plain call: it is tallied, or its open runs are watched. */
+/** Whether a scope is more than a plain call: it is tallied, watched while open, or followed. */
 function observing(): boolean {
-  return counting() || openScopeWatchers > 0;
+  return counting() || openScopeWatchers > 0 || activeFollowers > 0;
 }
 
 function recordGit(args: readonly string[]): void {
@@ -178,11 +186,14 @@ export function withProcessCostScope<T>(name: string, run: () => T): T {
         ? parentScope
         : `${parentScope}/${label}`;
   const tallies = parent?.tallies ?? [];
+  const followers = parent?.followers ?? [];
   const startedAt = performance.now();
   const cpuBefore = process.cpuUsage();
+  const left = followers.map((follower) => enterScope(follower, scope));
   const open = openScopeWatchers > 0 ? openRun(scope, startedAt) : null;
   const settle = () => {
     open?.();
+    for (const leave of left) leave();
     if (tallies.length === 0 && processObservers.size === 0) return;
     const cpu = process.cpuUsage(cpuBefore);
     const wall = performance.now() - startedAt;
@@ -195,7 +206,7 @@ export function withProcessCostScope<T>(name: string, run: () => T): T {
   };
   let result: T;
   try {
-    result = contexts.run({ scope, tallies }, run);
+    result = contexts.run({ scope, tallies, followers }, run);
   } catch (error) {
     settle();
     throw error;
@@ -205,6 +216,43 @@ export function withProcessCostScope<T>(name: string, run: () => T): T {
   if (result instanceof Promise) result.then(settle, settle);
   else settle();
   return result;
+}
+
+/** Tells `follower` that `scope` started; the returned call tells it which scope is left. */
+function enterScope(follower: ScopeFollower, scope: string): () => void {
+  const entry = { scope };
+  follower.open.push(entry);
+  follower.moved(scope);
+  return () => {
+    follower.open.splice(follower.open.indexOf(entry), 1);
+    const innermost = follower.open.at(-1);
+    if (innermost !== undefined) follower.moved(innermost.scope);
+  };
+}
+
+/**
+ * Tells `moved` the scope `run` is in each time one starts or ends: the last one started that is
+ * still open. Only scopes of `run`'s own async context are heard, so a process that hosts several
+ * runs at once can say where each of them is. `moved` must not throw; it hears labels only.
+ */
+export async function followProcessCostScopes<T>(
+  moved: (scope: string) => void,
+  run: () => Promise<T>,
+): Promise<T> {
+  const parent = contexts.getStore();
+  activeFollowers += 1;
+  try {
+    return await contexts.run(
+      {
+        scope: parent?.scope ?? "",
+        tallies: parent?.tallies ?? [],
+        followers: [...(parent?.followers ?? []), { open: [], moved }],
+      },
+      run,
+    );
+  } finally {
+    activeFollowers -= 1;
+  }
 }
 
 /** Registers one run of `scope` as open; the returned call removes it. */
@@ -285,7 +333,11 @@ export async function measureProcessCost<T>(
   const cpuBefore = process.cpuUsage();
   try {
     const value = await contexts.run(
-      { scope: parent?.scope ?? "", tallies: [...(parent?.tallies ?? []), tally] },
+      {
+        scope: parent?.scope ?? "",
+        tallies: [...(parent?.tallies ?? []), tally],
+        followers: parent?.followers ?? [],
+      },
       run,
     );
     const cpu = process.cpuUsage(cpuBefore);

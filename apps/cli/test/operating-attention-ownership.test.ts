@@ -610,6 +610,25 @@ describe("attention authority at consequential effects", () => {
       lastHourGaveUp: 1,
       since: healthNow.toISOString(),
     },
+    knowledge_cycle_slot: {
+      ...base,
+      kind: "knowledge_cycle_slot",
+      state: "informational",
+      itemId: "knowledge_cycle_slot",
+      repository: "holder",
+      heldSince: healthNow.toISOString(),
+      step: "owner_turns/rule_report",
+      stepSince: healthNow.toISOString(),
+      waiting: 2,
+      waitingSince: healthNow.toISOString(),
+    },
+    knowledge_cycle_slot_unreadable: {
+      ...base,
+      kind: "knowledge_cycle_slot_unreadable",
+      state: "observed",
+      itemId: "knowledge_cycle_slot_unreadable",
+      code: "ERR_SQLITE_ERROR",
+    },
     knowledge_convergence_owner: {
       ...base,
       kind: "knowledge_convergence_owner",
@@ -821,6 +840,9 @@ describe("attention authority at consequential effects", () => {
     ["cli_resident_stale", "owner", true],
     // ADR-0717: the slots order heavy checks themselves, so nothing waits on anyone.
     ["heavy_check_queue", "host check slots", false],
+    // ADR-0960: the slot passes between residents on its own.
+    ["knowledge_cycle_slot", "knowledge resident", false],
+    ["knowledge_cycle_slot_unreadable", "knowledge resident", false],
     ["knowledge_convergence_owner", "knowledge resident", false],
     ["knowledge_publication", "knowledge resident", false],
     ["knowledge_convergence_continuity", "knowledge resident", false],

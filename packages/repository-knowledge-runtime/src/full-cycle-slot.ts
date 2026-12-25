@@ -1,0 +1,105 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { fullCycleAdmissionDirectory, fullCycleRepositoryHash } from "./full-cycle-admission.js";
+import {
+  HOLDER,
+  rowAlive,
+  WAITER_STALE_MILLISECONDS,
+  WAITERS,
+} from "./full-cycle-admission-queue.js";
+import { database, DATABASE_NAME } from "./full-cycle-admission-store.js";
+import { PRIORITY_ADVANCE_MILLISECONDS } from "./full-cycle-admission-wait.js";
+import { sqliteRow, sqliteRows } from "./sqlite-row.js";
+
+/** Who holds the host's one full-cycle admission. Times are epoch milliseconds. */
+export interface FullCycleSlotHolder {
+  /** The holder's root among the roots the reader named; null when it is none of them. */
+  repositoryRoot: string | null;
+  repositoryHash: string;
+  heldSince: number;
+  /** The step the holder recorded last, and since when; null when it recorded none. */
+  step: { name: string; since: number } | null;
+}
+
+/**
+ * - `free`: nothing holds the admission, or this host never used it.
+ * - `held`: a live holder holds it.
+ * - `unreadable`: the admission database did not answer, so the holder is unknown.
+ */
+export type FullCycleSlotReading =
+  | { status: "free" }
+  | {
+      status: "held";
+      holder: FullCycleSlotHolder;
+      /** Live waiters, and when the first of them started to wait. */
+      waiting: number;
+      waitingSince: number | null;
+    }
+  | { status: "unreadable"; code: string };
+
+/** An upgrade registers its turn a year back; this is when it really started to wait. */
+function waitStart(since: number, now: number): number {
+  return since < now - PRIORITY_ADVANCE_MILLISECONDS / 2
+    ? since + PRIORITY_ADVANCE_MILLISECONDS
+    : since;
+}
+
+/**
+ * ADR-0960: who holds the host's full-cycle admission, what it does, and who waits. It takes no
+ * turn and asks no holder to yield, and it creates nothing on a host that never used admission.
+ */
+export async function readFullCycleSlot(input: {
+  /** The repositories the reader can name; the database holds only their hashes. */
+  repositoryRoots: readonly string[];
+  now: number;
+  directory?: string;
+}): Promise<FullCycleSlotReading> {
+  const directory = fullCycleAdmissionDirectory(input.directory);
+  if (!existsSync(resolve(directory, DATABASE_NAME))) return { status: "free" };
+  try {
+    const db = await database(directory);
+    try {
+      const holder = sqliteRow(db.prepare(HOLDER).get());
+      if (
+        holder === undefined ||
+        Number(holder.expires_at) <= input.now ||
+        !(await rowAlive(holder))
+      )
+        return { status: "free" };
+      const step = sqliteRow(
+        db.prepare("SELECT step, since FROM holder_step WHERE nonce=?").get(String(holder.nonce)),
+      );
+      const waits: number[] = [];
+      for (const row of sqliteRows(
+        db
+          .prepare(`${WAITERS} WHERE p.presence IS NOT NULL OR w.heartbeat>=?`)
+          .all(input.now - WAITER_STALE_MILLISECONDS),
+      ))
+        if (await rowAlive(row)) waits.push(waitStart(Number(row.since), input.now));
+      const repositoryHash = String(holder.repository_hash);
+      return {
+        status: "held",
+        holder: {
+          repositoryRoot:
+            input.repositoryRoots.find(
+              (root) => fullCycleRepositoryHash(root) === repositoryHash,
+            ) ?? null,
+          repositoryHash,
+          heldSince: Number(holder.acquired_at),
+          step: step === undefined ? null : { name: String(step.step), since: Number(step.since) },
+        },
+        waiting: waits.length,
+        waitingSince: waits.length === 0 ? null : Math.min(...waits),
+      };
+    } finally {
+      db.close();
+    }
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code;
+    return {
+      status: "unreadable",
+      code: typeof code === "string" ? code : "full_cycle_slot_unreadable",
+    };
+  }
+}

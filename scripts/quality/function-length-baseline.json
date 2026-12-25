@@ -88,7 +88,6 @@
     "packages/repository-knowledge-runtime/src/freshness-assessment.ts:reviewPendingFreshnessAssessment": 184,
     "packages/repository-knowledge-runtime/src/freshness-evidence-bundle.ts:buildFreshnessEvidenceBundle": 186,
     "packages/repository-knowledge-runtime/src/freshness-stage.ts:runDocumentFreshnessCycle": 273,
-    "packages/repository-knowledge-runtime/src/full-cycle-admission.ts:acquireFullCycleAdmission": 162,
     "packages/repository-knowledge-runtime/src/lifecycle-final.ts:verifyConvergenceLifecycle": 275,
     "packages/repository-knowledge-runtime/src/lifecycle-prefix.ts:prepareConvergenceLifecycle": 201,
     "packages/repository-knowledge-runtime/src/loop.ts:startAutonomousKnowledgeWorker": 237,

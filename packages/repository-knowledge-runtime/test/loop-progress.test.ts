@@ -1,4 +1,5 @@
 import type { ProjectStorage } from "@lervo/project-storage";
+import { withProcessCostScope } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
@@ -168,6 +169,30 @@ it("stands still with a continuity turn that is stuck outside a cycle", async ()
     expect(still.at(-1)).toBeGreaterThan(3 * MINUTE);
   } finally {
     release();
+    await stop();
+  }
+});
+
+// ADR-0960: the slot's reader learns the step from the holder itself.
+it("records the step its admitted cycle is in while the cycle runs", async () => {
+  const recordStep = vi.fn(async () => undefined);
+  vi.mocked(acquireFullCycleAdmission).mockResolvedValueOnce({
+    release: async () => undefined,
+    recordStep,
+  } as unknown as Awaited<ReturnType<typeof acquireFullCycleAdmission>>);
+  let finish!: () => void;
+  vi.mocked(runAutonomousKnowledgeWorker).mockImplementation(() =>
+    withProcessCostScope(
+      "owner_turns",
+      () => new Promise((resolve) => (finish = () => resolve(done))),
+    ),
+  );
+  const { stop } = resident();
+  try {
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(recordStep.mock.calls).toEqual([["owner_turns", expect.any(Number)]]);
+  } finally {
+    finish();
     await stop();
   }
 });

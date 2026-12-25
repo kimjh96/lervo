@@ -5,7 +5,8 @@ import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connec
 
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 
-const DATABASE_NAME = "full-cycle-admission.sqlite";
+/** The admission database's file in its directory. */
+export const DATABASE_NAME = "full-cycle-admission.sqlite";
 /**
  * The base wait between admission retries. ADR-0602: a waiter of this release retries only on a
  * signal (a ping, a holder's or the waiter ahead's exit, a lease's expiry); this backoff applies
@@ -61,6 +62,10 @@ export async function database(directory: string): Promise<DatabaseSync> {
     // earlier releases, which insert rows by position, never see a changed column list.
     db.exec(
       "CREATE TABLE IF NOT EXISTS admission_presence(nonce TEXT PRIMARY KEY,presence TEXT NOT NULL)",
+    );
+    // ADR-0960: what the holder does now, for a reader; admission never reads it.
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS holder_step(slot INTEGER PRIMARY KEY CHECK(slot=1),nonce TEXT NOT NULL,step TEXT NOT NULL,since INTEGER NOT NULL)",
     );
     return db;
   } catch (error) {

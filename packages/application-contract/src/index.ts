@@ -24,6 +24,7 @@ export * from "./launch-records-attention.js";
 export * from "./knowledge-stop-attention.js";
 export * from "./work-attention.js";
 export * from "./heavy-check-attention.js";
+export * from "./knowledge-cycle-slot-attention.js";
 export * from "./repository-health.js";
 export * from "./operating-mandate.js";
 export * from "./work-responsibility.js";
