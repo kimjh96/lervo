@@ -30,13 +30,16 @@ import {
 import { uncommittedKnowledgeSetup } from "./uncommitted-knowledge-setup.js";
 import { recordVerificationBase } from "./verification-base.js";
 
+/** The failure code a cycle leaves when the view finds no Lervo setup to run with. */
+export const KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED = "knowledge_store_view_setup_uncommitted";
+
 /**
  * No branch the view may start from holds the repository's Lervo setup, and the checkout holds no
  * uncommitted one to read instead (ADR-0983), such as when only a feature branch committed it. The
  * next step differs when origin's default branch already holds it: then the checkout needs a pull.
  */
 export class KnowledgeStoreViewSetupUncommitted extends Error {
-  readonly code = "knowledge_store_view_setup_uncommitted";
+  readonly code = KNOWLEDGE_STORE_VIEW_SETUP_UNCOMMITTED;
   constructor(commit: string, originHoldsSetup: boolean) {
     super(
       `The base branch at ${commit.slice(0, 12)} has no ${KNOWLEDGE_POLICY_PATH}, so knowledge upkeep has no setup to run with; ${originHoldsSetup ? "origin's default branch has it, so pull it into the local default branch" : "commit the .lervo files there"} and the next cycle starts it.`,
