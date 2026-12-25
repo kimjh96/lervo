@@ -171,7 +171,7 @@ describe("comparing a decision a checkout just wrote (ADR-0930)", () => {
     },
   );
 
-  it("finishes the longest comparison in one cycle, so its answer can come before a merge", async () => {
+  it("compares eight older records in one cycle, so its answer can come before a merge", async () => {
     const older = Object.fromEntries(
       Array.from({ length: 8 }, (_, index) => {
         const adr = String(index + 1).padStart(4, "0");

@@ -40,8 +40,9 @@ const execute = promisify(execFile);
 /**
  * What each lane may spend. `requested` is a decision an agent just wrote, so it goes first and
  * its answer has to come before the merge; `backlog` is a merged record never compared. A cycle
- * has room for the longest comparison of a requested decision, 11 calls, because the next cycle
- * may start after the merge (60 decisions took 1 to 11 calls, median 3.5, measured 2026-12-25).
+ * has room for the 11 calls that eight older records take, because the next cycle may start after
+ * the merge (60 decisions took 1 to 11 calls, median 3.5, measured 2026-12-25). Records linked
+ * under `Related:` come on top of the eight, so such a comparison can go on in the next cycle.
  */
 const LANES = {
   requested: { callsPerCycle: 12, callsPerDay: 240 },
