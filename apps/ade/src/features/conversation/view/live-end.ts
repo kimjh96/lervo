@@ -93,8 +93,10 @@ export function readersScroll(): ReadersScroll {
       const element = list.scrollElement;
       // A write from a place told late still moves the view from where it stands.
       const before = element === null ? 0 : placeOf(element);
+      // The browser may have taken the view up to the end of a shorter list since the last write.
+      const stood = element === null ? 0 : standing(element);
       write(offset, options, list);
-      if (element !== null) puts(put + element.scrollTop - before);
+      if (element !== null) puts(stood + element.scrollTop - before);
     },
     standsAt: puts,
     heard: (element) => {

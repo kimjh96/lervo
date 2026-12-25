@@ -86,6 +86,18 @@ describe("readersScroll", () => {
     expect(wentUp()).toBe(false);
   });
 
+  it("counts a view held at a shorter list's end as no scroll up once the list grows again", () => {
+    const { element, write, wentUp } = atEnd();
+    element.scrollHeight -= 2;
+    element.scrollTop -= 2;
+    // The list writes itself to that end, which moves nothing, and a row arrives before the next.
+    write(0);
+    element.scrollHeight += 66;
+    expect(wentUp()).toBe(false);
+    element.scrollTop -= 1;
+    expect(wentUp()).toBe(true);
+  });
+
   it("takes a place told from before the list's write as the list's, in the frames it can come", () => {
     const { element, follow, wentUp, place } = atEnd();
     follow(34);
