@@ -1,7 +1,7 @@
 import { readRepositoryHold } from "@lervo/repository-registry";
 import { fullCycleRetentionSlice } from "./full-cycle-retention-slice.js";
-import { checkoutBaseHold } from "./checkout-base-branch.js";
-import { keepConvergenceDelegationHostLocal } from "./delegation-tracking.js";
+import { runDecisionComparisonStep } from "./decision-comparison-step.js";
+import { runDocumentUpkeep } from "./document-upkeep.js";
 import { runPracticeLearningCycle } from "./practice-stage.js";
 import { loadConvergenceDelegation } from "./delegation.js";
 import { foregroundWorkPending } from "./foreground-admission.js";
@@ -24,8 +24,6 @@ import {
   runDocumentFreshnessCycleByWriteRoute,
   runReservedFreshnessCycle,
 } from "./freshness-write-route.js";
-import { documentFreshnessMayRun } from "./freshness-convergence-gate.js";
-import { runBackLinkStep, type BackLinkStepResult } from "./back-link-step.js";
 import { runNonOwnerCycle } from "./non-owner-cycle.js";
 import { runOwnerTurnCaptureWork } from "./owner-turn-capture-work.js";
 import { materializationTransactionState } from "./materialization-transaction.js";
@@ -71,7 +69,7 @@ export async function runAutonomousKnowledgeWorker(
   input: KnowledgeWorkerCycleInput,
 ): Promise<KnowledgeWorkerCycleOutcome> {
   // Held outside the cycle, so a stage an upgrade abandons does not take the result with it.
-  const kept: KeptPreparation = {};
+  const kept: KeptFindings = {};
   try {
     return await withRepositoryKnowledgeScanReuse(() => runKnowledgeWorkerCycle(input, kept));
   } catch (error) {
@@ -132,36 +130,8 @@ function observeTerminalSkillsUnlessUpgradeWaits(input: KnowledgeWorkerCycleInpu
 }
 
 /**
- * The steps after convergence that write documents; neither failure blocks the cycle. Back links
- * (ADR-0852) run whenever no stage is in flight, before freshness, whose view sync harvests them.
- * Freshness runs after intake and convergence (ADR-0463) and only while convergence is parked, so
- * its commit never lands inside an ADR-0465 batch boundary. `null`: an upgrade is waiting.
- */
-async function documentUpkeep(
-  context: Parameters<typeof runDocumentFreshnessCycleByWriteRoute>[0]["context"],
-  convergence: KnowledgeConvergenceStatus,
-  upgradeWaiting: () => Promise<boolean>,
-): Promise<{ backLinks: BackLinkStepResult; freshness: DocumentFreshnessCycleResult } | null> {
-  if (await upgradeWaiting()) return null;
-  const backLinks = await withProcessCostScope("back_links", () =>
-    runBackLinkStep({ storage: context.storage, now: context.now, convergence }),
-  ).catch((error: unknown): BackLinkStepResult => ({ status: "failed", message: String(error) }));
-  if (await upgradeWaiting()) return null;
-  const freshness: DocumentFreshnessCycleResult = documentFreshnessMayRun(convergence)
-    ? await withProcessCostScope("freshness", () =>
-        runDocumentFreshnessCycleByWriteRoute({ context }),
-      ).catch((error: unknown): DocumentFreshnessCycleResult => {
-        // ADR-0832: an abandoned scan yields the cycle; any other failure defers freshness.
-        if (isUpgradePreemption(error)) throw error;
-        return { status: "unavailable" };
-      })
-    : { status: "yielded" };
-  return { backLinks, freshness };
-}
-
-/**
- * Every third cycle's freshness step before the other stages. Where an apply is a commit it only
- * observes and drafts, because a convergence batch may be open; in the store view it also applies.
+ * Every third cycle's freshness step before the other stages. It applies in the store view what it
+ * verified, unless a convergence stage is in flight.
  * `null`: this cycle's turn does not prepare.
  */
 async function prepareDocumentFreshness(
@@ -206,17 +176,47 @@ function stagesPerTurn(
   );
 }
 
-/**
- * What this cycle's freshness preparation found, once it finished. Every outcome after it carries
- * this; a cycle that a later stage fails has no outcome, only its error.
- */
-interface KeptPreparation {
-  freshnessPreparation?: DocumentFreshnessCycleResult;
+/** Bounds what earlier convergence work left and gives stalled change jobs their turn again. */
+async function retainConvergenceState(storage: ProjectStorage): Promise<void> {
+  await compactConvergenceWorkspaces(storage);
+  await compactConvergenceWorkforce(storage);
+  await requeueStalledRepositoryKnowledgeJobs({
+    repositoryRoot: storage.paths.repositoryRoot,
+    events: storage.events,
+  });
 }
+
+/** What every provider call of a cycle needs, whichever step makes it. */
+function providerCallContext(
+  input: KnowledgeWorkerCycleInput,
+  signal: AbortSignal,
+  liveWorkPending: () => Promise<boolean>,
+) {
+  return {
+    storage: input.storage,
+    provider: input.provider,
+    ...(input.executable === undefined ? {} : { executable: input.executable }),
+    ...(input.admissionDirectory === undefined
+      ? {}
+      : { admissionDirectory: input.admissionDirectory }),
+    signal,
+    liveWorkPending,
+  };
+}
+
+/**
+ * What this cycle's earlier steps found, once each finished: its freshness preparation and the
+ * comparisons a commit asked for. Every outcome after them carries this; a cycle that a later
+ * stage fails has no outcome, only its error.
+ */
+type KeptFindings = Pick<
+  Extract<KnowledgeWorkerCycleOutcome, { status: "processed" }>,
+  "freshnessPreparation" | "comparedRequests"
+>;
 
 async function runKnowledgeWorkerCycle(
   input: KnowledgeWorkerCycleInput,
-  kept: KeptPreparation,
+  kept: KeptFindings,
 ): Promise<KnowledgeWorkerCycleOutcome> {
   const root = input.storage.paths.repositoryRoot;
   // ADR-0561: the owner's repository hold stops every effect of the resident here. Nothing is
@@ -233,35 +233,19 @@ async function runKnowledgeWorkerCycle(
   // make, so it holds a quantum of its own and cannot spend the one convergence needs.
   const ownerTurnQuantum = { remaining: callsPerTurn };
   const providerQuantum = { remaining: callsPerTurn };
-  const callContext = {
-    storage: input.storage,
-    provider: input.provider,
-    ...(input.executable === undefined ? {} : { executable: input.executable }),
-    ...(input.admissionDirectory === undefined
-      ? {}
-      : { admissionDirectory: input.admissionDirectory }),
-    signal,
-    liveWorkPending,
-  };
+  const callContext = providerCallContext(input, signal, liveWorkPending);
   const practiceContext = { ...callContext, providerQuantum, now: () => new Date() };
+  const upgradePreemption =
+    input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade };
   const ownerTurnWork = (applyOwnerStatedInstructions?: () => Promise<unknown>) =>
     withProcessCostScope("owner_turns", () =>
       runOwnerTurnCaptureWork({
         ...callContext,
+        ...upgradePreemption,
         applyOwnerStatedInstructions,
         providerQuantum: ownerTurnQuantum,
       }),
     );
-  // ADR-0610, ADR-0704: every later stage can write or commit here, so the cycle stops off the base
-  // branch or on the owner's commits there. Owner-turn capture writes no repository bytes, so it
-  // still runs: its queue holds 32 turns for a day, and an owner who stays off base must not lose
-  // their rules or the plan items those turns carry. Every other stage stays due until then. Each
-  // of its parts keeps its own failure in the result, which the cycle returns as every cycle does.
-  const offBase = await checkoutBaseHold(root);
-  if (offBase !== null)
-    return { status: "busy", reason: `repository_${offBase}`, ownerTurns: await ownerTurnWork() };
-  // ADR-0610: an older repository still tracks its host-local delegation; untrack it once.
-  await keepConvergenceDelegationHostLocal(root).catch(() => undefined);
   // ADR-0660: under this host's retention turn, so the host-wide pace holds in full cycles too.
   await fullCycleRetentionSlice(input, liveWorkPending, signal, boundaries.at);
   const owner = input.owner === undefined ? null : await input.owner();
@@ -273,8 +257,6 @@ async function runKnowledgeWorkerCycle(
       observePractice: () => runPracticeLearningCycle(practiceContext, "observe"),
       upgradeWaiting,
     });
-  const upgradePreemption =
-    input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade };
   const shared = {
     ...upgradePreemption,
     ...callContext,
@@ -310,20 +292,20 @@ async function runKnowledgeWorkerCycle(
       };
     }
     if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
-    await withProcessCostScope("retention", async () => {
-      await compactConvergenceWorkspaces(input.storage);
-      await compactConvergenceWorkforce(input.storage);
-      await requeueStalledRepositoryKnowledgeJobs({
-        repositoryRoot: root,
-        events: input.storage.events,
-      });
-    });
+    await withProcessCostScope("retention", () => retainConvergenceState(input.storage));
     // Owner-turn capture (ADR-0467) runs first: it is small, bounded per cycle, and its result is
     // what the next prompt shows. Its failure leaves the queue for a later cycle and blocks nothing.
     if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
     const ownerTurns = await ownerTurnWork(
       ownerRuleApply(input.applyOwnerStatedInstructions, upgradeWaiting),
     );
+    if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
+    // ADR-0930: a commit's agent waits for these answers, so they come before the longer stages.
+    kept.comparedRequests = await runDecisionComparisonStep({
+      context: freshnessContext,
+      lane: "requested",
+      upgradeWaiting,
+    });
     if (await upgradeWaiting()) return YIELDED_TO_UPGRADE;
     await withProcessCostScope("practice", () =>
       runPracticeLearningCycle(practiceContext, "write"),
@@ -368,7 +350,7 @@ async function runKnowledgeWorkerCycle(
       if (stopped === "busy") return MATERIALIZATION_BUSY;
       return { outcomes, convergence: convergenceRecoveryStatus(input.storage), ownerTurns };
     }
-    const upkeep = await documentUpkeep(freshnessContext, convergence, upgradeWaiting);
+    const upkeep = await runDocumentUpkeep(freshnessContext, convergence, upgradeWaiting);
     if (upkeep === null) return YIELDED_TO_UPGRADE;
     return { outcomes, convergence, ...upkeep, ownerTurns };
   });

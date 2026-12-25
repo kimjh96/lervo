@@ -31,6 +31,7 @@ import {
   unshownLearnedNotice,
   type LearnedNoticeShown,
 } from "./learned-notice-state.js";
+import { preparedRepositoryCoordinates } from "./terminal-prepared-snapshot.js";
 import { measureTerminalRepositorySnapshot } from "./terminal-repository-snapshot.js";
 import type { TerminalStageObservationPort } from "./terminal-stage-observation.js";
 import type { TerminalWorkspaceBinding } from "./terminal-workspace-lifecycle.js";
@@ -260,11 +261,7 @@ export async function prepareCompactTerminalPromptContext(
     recommendationCount: 0,
     documents: [],
     selectedPointers,
-    repositoryRevision: repositorySnapshot.revision,
-    repositoryFiles: repositorySnapshot.files,
-    ...(repositorySnapshot.commits === undefined
-      ? {}
-      : { repositoryCommits: repositorySnapshot.commits }),
+    ...preparedRepositoryCoordinates(repositorySnapshot),
     workstream,
     attention,
     ...(learned === null ? {} : { learnedNotice: learned }),

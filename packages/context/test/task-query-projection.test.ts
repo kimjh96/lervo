@@ -34,6 +34,18 @@ it("adds no word that the request, its continuation or its paths did not contain
     expect(words(projectTaskQuery({ ...request, targetPaths }).query)).toEqual([...given]);
   }
 });
+it("lists the request's words and target paths the bounded query leaves out", () => {
+  const kept = Array.from({ length: 31 }, (_, index) => `word${index}`);
+  const longPath = `src/${"identifier".repeat(50)}.ts`;
+  const result = projectTaskQuery({
+    intent: [...kept, "docs/a-long-name.md", "last", "word0"].join(" "),
+    continuation: "context for a short request",
+    targetPaths: [longPath],
+  });
+  expect(result.query).toBe(kept.join(" "));
+  expect(result.omittedWords).toEqual(["docs/a-long-name.md", "last", longPath]);
+  expect(projectTaskQuery({ intent: "캐시 — 복구 규칙" }).omittedWords).toEqual([]);
+});
 function words(text: string): string[] {
   return text.split(" ");
 }

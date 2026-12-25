@@ -1,11 +1,13 @@
 // A failing setup step should stop the test at once, so this test module may unwrap.
 #![allow(clippy::unwrap_used)]
 
-use std::collections::{BTreeMap, BTreeSet};
+mod leftovers;
+
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use super::table::{Table, parse, read_environment};
-use super::{Family, Left, Root, alive, family};
+use super::{Family, Left, Program, Root, Why, alive, family};
 
 const TABLE: &str = "\
   10 1 10 Ss Wed Dec  2 20:00:00 2026
@@ -116,8 +118,12 @@ fn before() -> Table {
 /// The provider's family after a look during the command of the kernel session 50.
 fn looked() -> Family {
     let mut family = Family::of(&root(), None);
-    family.commands.note(&before(), 20);
+    family.commands.note(&before(), &BTreeSet::from([20]));
     family
+}
+
+fn pids(programs: &[Program]) -> Vec<u32> {
+    programs.iter().map(|program| program.pid).collect()
 }
 
 fn root() -> Root {
@@ -206,94 +212,11 @@ fn drops_a_member_whose_number_another_process_took() {
 }
 
 #[test]
-fn tells_only_what_a_finished_command_left_and_only_once() {
-    let mut family = looked();
-    let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
-    // 53, which nobody can read, shares the kernel session of 51. A running command, even its
-    // process without a parent, a daemon, Lervo's own, and another run's are not told.
-    assert_eq!(tell, vec![51, 52, 53, 54]);
-    assert_eq!((found.ended, found.outlived), (0, vec![]));
-    assert_eq!(found.daemons, vec![60, 61]);
-    let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
-    assert_eq!((found, tell), (Left::default(), vec![]));
-    // The running command's shell ends, and 23 stays behind it.
-    let mut later = commands();
-    later.remove(&21);
-    later.remove(&22);
-    assert_eq!(family.sort_left(&later, Instant::now(), 10).1, vec![23]);
-}
-
-#[test]
-fn reports_what_ended_and_what_outlived_its_command_once() {
-    let mut family = looked();
-    let told = Instant::now();
-    family.sort_left(&commands(), told, 10);
-    let mut later = commands();
-    for pid in [51, 52, 53] {
-        later.remove(&pid);
-    }
-    let (found, _) = family.sort_left(&later, told + Duration::from_secs(1), 10);
-    assert_eq!((found.ended, found.outlived), (3, vec![]));
-    let (found, tell) = family.sort_left(&later, told + Duration::from_secs(6), 10);
-    assert_eq!((found.ended, found.outlived), (0, vec![54]));
-    assert!(tell.is_empty());
-    let (found, tell) = family.sort_left(&later, told + Duration::from_secs(7), 10);
-    assert_eq!((found, tell), (Left::default(), vec![]));
-    assert!(family.members.contains(&54), "its session still ends it");
-}
-
-#[test]
-fn tells_one_nobody_can_read_when_it_was_seen_under_the_provider() {
-    let text = "  20 10 20 S Wed Dec  2 20:01:00 2026\n  80 1 79 S Wed Dec  2 20:06:00 2026\n";
-    let mut alone = table(text, "  20 LERVO_SESSION_TAG=ses_1:7\n");
-    alone.get_mut(&80).unwrap().session = Some(79);
-    let mut family = seen(&[(80, "20:06:00")]);
-    assert_eq!(family.sort_left(&alone, Instant::now(), 10).1, vec![80]);
-    // Without that look, or when a later process has its number, nobody can tell.
-    let mut later = seen(&[(80, "19:00:00")]);
-    assert!(later.sort_left(&alone, Instant::now(), 10).1.is_empty());
-    let mut never = Family::of(&root(), None);
-    assert!(never.sort_left(&alone, Instant::now(), 10).1.is_empty());
-    assert_eq!(never.stays, BTreeMap::new());
-}
-
-#[test]
-fn holds_what_may_be_a_running_commands_until_that_ends() {
-    let mut family = Family::of(&root(), None);
-    let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
-    // No look saw the kernel session 50 under a command, and the command 21 still runs.
-    // Nobody can read 52 and 53, which share that session.
-    assert!(tell.is_empty());
-    assert_eq!(found.unsure, vec![51, 52, 53, 54]);
-    let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
-    assert_eq!((found, tell), (Left::default(), vec![]));
-    let mut later = commands();
-    later.remove(&21);
-    let (_, tell) = family.sort_left(&later, Instant::now(), 10);
-    assert!([51, 52, 53, 54].iter().all(|pid| tell.contains(pid)));
-}
-
-#[test]
-fn leaves_a_running_commands_server_whose_launcher_ended() {
-    // 50 is a launcher that the command 21 started in a kernel session of its own.
-    let mut during = before();
-    during.get_mut(&50).unwrap().parent = 22;
-    let mut family = Family::of(&root(), None);
-    family.commands.note(&during, 20);
-    let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
-    assert_eq!((found.unsure, tell), (vec![], vec![]));
-    let mut later = commands();
-    later.remove(&21);
-    let (_, tell) = family.sort_left(&later, Instant::now(), 10);
-    assert!(tell.contains(&51));
-}
-
-#[test]
 fn ends_with_its_session_a_daemon_a_look_saw_under_the_provider() {
     let mut family = seen(&[(20, "20:01:00"), (60, "20:04:00")]);
     let (found, tell) = family.sort_left(&commands(), Instant::now(), 10);
     assert!(!tell.contains(&60), "a daemon is not told");
-    assert!(found.daemons.contains(&60));
+    assert!(pids(&found.daemons).contains(&60));
     assert!(alive(&commands(), &family.seen).contains(&60));
     let mut never = Family::of(&root(), None);
     never.sort_left(&commands(), Instant::now(), 10);
@@ -311,8 +234,25 @@ fn the_next_program_goes_on_from_what_the_last_one_found() {
     let (found, tell) = next.sort_left(&commands(), took_over, 10);
     assert_eq!((found, tell), (Left::default(), vec![]));
     let (found, _) = next.sort_left(&commands(), took_over + Duration::from_secs(6), 10);
-    assert_eq!(found.outlived, vec![51, 52, 53, 54]);
+    assert_eq!(pids(&found.outlived), vec![51, 53, 54]);
     assert!(alive(&commands(), &next.seen).contains(&53));
+}
+
+#[test]
+fn the_next_program_goes_on_from_a_record_without_reasons() {
+    let mut last = looked();
+    last.sort_left(&commands(), Instant::now(), 10);
+    let mut record = serde_json::to_value(last.carry().unwrap()).unwrap();
+    record.as_object_mut().unwrap().remove("reasons").unwrap();
+    let mut next = Family::carried(&root(), serde_json::from_value(record).unwrap());
+    let mut later = commands();
+    later.remove(&51);
+    let (found, _) = next.sort_left(&later, Instant::now(), 10);
+    let nameless = Program {
+        pid: 51,
+        name: String::new(),
+    };
+    assert_eq!(found.ended, vec![(nameless, Why::Unrecorded)]);
 }
 
 #[test]
@@ -320,41 +260,4 @@ fn the_next_program_takes_no_later_process_for_one_the_last_one_saw() {
     let last = seen(&[(20, "20:01:00"), (51, "19:00:00")]);
     let next = Family::carried(&root(), last.carry().unwrap());
     assert_eq!(alive(&commands(), &next.seen), vec![20]);
-}
-
-/// Two providers in the kernel session of a session host whose leader ended: 20, which left 92,
-/// and 90, whose program 91 nobody can read.
-const SHARED: &str = "\
-  20 10 20 S Wed Dec  2 20:01:00 2026
-  90 10 90 S Wed Dec  2 20:01:00 2026
-  91 90 90 S Wed Dec  2 20:02:00 2026
-  92 1 92 S Wed Dec  2 20:02:00 2026
-";
-
-#[test]
-fn leaves_another_sessions_program_in_the_kernel_session_all_providers_share() {
-    let environments = "  20 LERVO_SESSION_TAG=ses_1:7
-  90 LERVO_SESSION_TAG=ses_2:7
-  92 LERVO_SESSION_TAG=ses_1:7
-";
-    let mut shared = table(SHARED, environments);
-    for process in shared.values_mut() {
-        process.session = Some(9);
-    }
-    let mut family = Family::of(&root(), None);
-    let (_, tell) = family.sort_left(&shared, Instant::now(), 10);
-    assert_eq!(tell, vec![92]);
-    assert!(
-        !family.seen.contains_key(&91),
-        "its session ends it neither"
-    );
-
-    // While a command of 20 runs, 92 may be its, and 91 is still nobody's of this run.
-    let mut busy = shared.clone();
-    let mut command = busy[&20].clone();
-    (command.parent, command.group, command.session) = (20, 21, Some(21));
-    busy.insert(21, command);
-    let mut family = Family::of(&root(), None);
-    let (found, tell) = family.sort_left(&busy, Instant::now(), 10);
-    assert_eq!((found.unsure, tell), (vec![92], vec![]));
 }

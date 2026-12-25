@@ -28,14 +28,14 @@ import { measured, type MemorySelectionMeter } from "./terminal-memory-meter.js"
 import { trigger, type TerminalKnowledgeCall } from "./terminal-knowledge-trigger.js";
 import { toolAnswerRecorder, type TerminalToolAnswer } from "./terminal-answer-rule-forms.js";
 import { sessionWorkPaths } from "./session-work-paths.js";
-import { recordCarriedRuleParts } from "./terminal-carried-rule-parts.js";
-import { applyLaunchCarriedRules } from "./terminal-launch-carried-rules.js";
+import { applyCarriedRules } from "./terminal-carried-rules.js";
 import {
   knowledgeDeliveryRecorder,
   type ObservedKnowledgeCall,
 } from "./terminal-knowledge-delivery-record.js";
 
 import {
+  knowledgeSubagentKey,
   readTerminalKnowledgeSession,
   writeTerminalKnowledgeSession,
   type TerminalKnowledgeSession,
@@ -62,6 +62,11 @@ export interface TerminalKnowledgeDeliveryInput extends TerminalCallRoom {
   executionRoot: string;
   provider: TerminalIntegrationProvider;
   providerSessionId: string;
+  /**
+   * The subagent whose context the answer goes to, when it is not the session's own: that context
+   * holds only what was delivered to it, so its state is apart from the session's (ADR-0941).
+   */
+  subagentId?: string;
   calls: readonly TerminalKnowledgeCall[];
   /** Names the turn or tool call in the record; only its digest is kept. */
   occasion: string;
@@ -166,6 +171,24 @@ function roomBeside(
   };
 }
 
+/** Keeps the state of the context the answer goes to. */
+const keepSession = (
+  input: TerminalKnowledgeDeliveryInput,
+  session: TerminalKnowledgeSession,
+): Promise<void> =>
+  step("session_write", () =>
+    writeTerminalKnowledgeSession(
+      input.evidenceRoot,
+      input.provider,
+      input.providerSessionId,
+      session,
+      subagentKeyOf(input),
+    ),
+  );
+
+const subagentKeyOf = ({ subagentId }: TerminalKnowledgeDeliveryInput): string | null =>
+  subagentId === undefined ? null : knowledgeSubagentKey(subagentId);
+
 /** The session's state without the ending it last recorded, so the next one is recorded again. */
 function withoutRecordedEnding(session: TerminalKnowledgeSession): TerminalKnowledgeSession {
   const { everyReplyRecorded, ...rest } = session;
@@ -193,7 +216,12 @@ export async function deliverTerminalKnowledge(
     // Each awaited step runs in a named scope, so a context server that exits while one still
     // runs can say which (resident-context-socket.md).
     const stored = await step("session_read", () =>
-      readTerminalKnowledgeSession(input.evidenceRoot, input.provider, input.providerSessionId),
+      readTerminalKnowledgeSession(
+        input.evidenceRoot,
+        input.provider,
+        input.providerSessionId,
+        subagentKeyOf(input),
+      ),
     );
     const adjusted = input.session?.(stored) ?? stored;
     read = { stored, adjusted };
@@ -223,21 +251,8 @@ export async function deliverTerminalKnowledge(
       input.toolAnswer,
       input.calls,
     );
-    if (!starts)
-      session = await step("carried_rules", () =>
-        recordCarriedRuleParts({ ...input, rules, session, record }),
-      );
-    // ADR-0728: the rules the launch put in the system prompt, and those that no longer apply.
-    const launched = await step("launch_rules", () =>
-      applyLaunchCarriedRules({
-        ...input,
-        environment: input.environment ?? process.env,
-        rules,
-        session,
-        storage: opened,
-        record,
-      }),
-    );
+    const carried = { storage: opened, rules, session, starts, record };
+    const launched = await applyCarriedRules(input, carried);
     session = launched.session;
     const texts: string[] = [];
     let denied = false;
@@ -287,7 +302,7 @@ export async function deliverTerminalKnowledge(
         appendCallWrites(input, {
           ...rules,
           triggers: denied ? [] : calls,
-          delivered: adjusted.delivered,
+          delivered: launched.session.delivered,
           found: writesByHeldRules(shell.found, adjusted),
           uncheckedCommit: shell.uncheckedCommit && !denied,
         }),
@@ -298,15 +313,7 @@ export async function deliverTerminalKnowledge(
     if (replayTold !== null) session = replayTold.session;
     // Past the deadline only the adjustment stays, such as an emptied set after a compaction.
     const kept = answering() ? session : adjusted;
-    if (JSON.stringify(kept) !== JSON.stringify(stored))
-      await step("session_write", () =>
-        writeTerminalKnowledgeSession(
-          input.evidenceRoot,
-          input.provider,
-          input.providerSessionId,
-          kept,
-        ),
-      );
+    if (JSON.stringify(kept) !== JSON.stringify(stored)) await keepSession(input, kept);
     // Told after the call's own rules, unless the call is held, whose reason is the whole answer.
     if (replayTold !== null) texts.push(replayTold.notice);
     if (launched.notice !== null && !denied && answering()) {
@@ -340,14 +347,7 @@ async function keepAdjustment(
 ): Promise<void> {
   if (JSON.stringify(read.adjusted) === JSON.stringify(read.stored)) return;
   try {
-    await step("session_write", () =>
-      writeTerminalKnowledgeSession(
-        input.evidenceRoot,
-        input.provider,
-        input.providerSessionId,
-        read.adjusted,
-      ),
-    );
+    await keepSession(input, read.adjusted);
   } catch (writeFailure) {
     throw new AggregateError(
       [failure, writeFailure],

@@ -43,7 +43,26 @@ export interface RuleSourceMessage {
   messageId: string | null;
   /** When the owner said it, as the core kept it; null when that is no longer known. */
   saidAt: string | null;
+  /**
+   * ADR-0938: set on the messages of the owner's newest statement of a rule that was already in
+   * force. `beside`: the rule's text came from the earlier words alone. `within`: the text was
+   * written again since, from these words too.
+   */
+  statedAgain?: "beside" | "within";
 }
+
+/** A message as a rule written from it keeps it. */
+const writtenFrom = ({
+  via,
+  messageId,
+  saidAt,
+  statedAgain,
+}: RuleSourceMessage): RuleSourceMessage => ({
+  via,
+  messageId,
+  saidAt,
+  ...(statedAgain === undefined ? {} : { statedAgain: "within" }),
+});
 
 /**
  * ADR-0809: a canonical document section the rule takes content from. The repository document is
@@ -130,7 +149,7 @@ export async function recordRuleSource(
     schemaVersion: 1,
     ruleId: input.ruleId,
     recordedAt: input.now.toISOString(),
-    messages: input.turns.map(({ via, messageId, saidAt }) => ({ via, messageId, saidAt })),
+    messages: input.turns.map(writtenFrom),
     sentences,
     ownerWords: [...words],
     ...(input.citedSections === undefined || input.citedSections.length === 0
@@ -144,6 +163,60 @@ export async function recordRuleSource(
         }),
   };
   await writePrivate(root, RULE_SOURCE_ROOT, `${input.ruleId}.json`, record);
+}
+
+/**
+ * ADR-0938: the source of a rule that corrects another from the words kept beside it. The words and
+ * the messages are the corrected rule's own, so nothing said is lost or takes a newer time. A
+ * sentence that rule already had keeps who said it; a new one is the owner's only when it is in the
+ * kept words, and names a message only when there is just one it can be from.
+ */
+export async function recordCorrectedRuleSource(
+  root: string,
+  input: {
+    ruleId: string;
+    statement: string;
+    exceptions: readonly string[];
+    corrected: RuleSource;
+    citedSections: ReadonlyArray<{ path: string; heading: string; contentHash: string }>;
+    now: Date;
+  },
+): Promise<void> {
+  if (!RULE_ID.test(input.ruleId)) return;
+  const { messages, sentences, ownerWords } = input.corrected;
+  const known = new Map(sentences.map((sentence) => [sentence.text, sentence]));
+  const ownerLabel: RuleSentenceLabel = messages.some((message) => message.via === "terminal")
+    ? "confirmed_at_terminal"
+    : "owner_words";
+  const labelled = (text: string): RuleSource["sentences"][number] =>
+    known.get(text) ??
+    (ownerWords.some((words) => ownerSaid(words, text))
+      ? { text, label: ownerLabel, message: messages.length === 1 ? 0 : null }
+      : { text, label: "checked_wording", message: null });
+  const record: RuleSource = {
+    schemaVersion: 1,
+    ruleId: input.ruleId,
+    recordedAt: input.now.toISOString(),
+    messages: messages.map(writtenFrom),
+    sentences: [input.statement, ...input.exceptions].flatMap(ownerSentences).map(labelled),
+    ownerWords: [...ownerWords],
+    ...(input.citedSections.length === 0
+      ? {}
+      : {
+          citedSections: input.citedSections.map(({ path, heading, contentHash }) => ({
+            path,
+            heading,
+            contentHash,
+          })),
+        }),
+  };
+  await writePrivate(root, RULE_SOURCE_ROOT, `${input.ruleId}.json`, record);
+}
+
+/** Writes a source whose words changed, as `readRuleSource` gave it otherwise. */
+export async function writeRuleSource(root: string, source: RuleSource): Promise<void> {
+  if (!RULE_ID.test(source.ruleId)) return;
+  await writePrivate(root, RULE_SOURCE_ROOT, `${source.ruleId}.json`, source);
 }
 
 function valid(value: unknown): value is RuleSource {
@@ -170,7 +243,9 @@ export async function writeRuleSourceCitations(
   judgmentFailedAt?: string,
 ): Promise<void> {
   if (!RULE_ID.test(source.ruleId)) return;
-  const { citedJudgmentFailedAt: _failed, ...kept } = source;
+  // The owner can state the rule again while its sections are judged; those words stay.
+  const { citedJudgmentFailedAt: _failed, ...kept } =
+    (await readRuleSource(root, source.ruleId)) ?? source;
   await writePrivate(root, RULE_SOURCE_ROOT, `${source.ruleId}.json`, {
     ...kept,
     citedSections: [...citedSections],
@@ -250,9 +325,12 @@ export async function rulePathsSaidAfter(root: string, saidAt: string | null): P
   return later.map((ruleId) => `${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/${ruleId}.md`);
 }
 
-/** When the newest of these messages was said; null when any one's time is no longer known. */
+/**
+ * When the newest of these messages was said; null when no time is known. The messages of one
+ * statement all have a time or none has, so an unknown time beside a known one is that of earlier
+ * words the owner has since stated again.
+ */
 export function newestSaidAt(messages: readonly { saidAt: string | null }[]): string | null {
-  const times = messages.map((message) => message.saidAt);
-  if (times.length === 0 || times.some((time) => time === null)) return null;
-  return (times as string[]).sort().at(-1)!;
+  const times = messages.flatMap(({ saidAt }) => (saidAt === null ? [] : [saidAt]));
+  return times.sort().at(-1) ?? null;
 }

@@ -1,7 +1,7 @@
 import { scanCompleteConfiguredRepositoryKnowledge } from "@lervo/repository-knowledge";
 import { resolveConvergenceCandidates } from "./candidate-resolution.js";
 import { lifecycleWriteScope } from "./convergence-write-scope.js";
-import { missingConvergencePaths } from "./lifecycle-plan-scope.js";
+import { lifecyclePlannedWrites, missingConvergencePaths } from "./lifecycle-plan-scope.js";
 import { convergenceOperationEffects } from "./effect-source-fence.js";
 import {
   classifyConvergenceAssets,
@@ -21,7 +21,7 @@ import {
   parkLifecyclePlan,
 } from "./lifecycle-plan-parking.js";
 import { commitSettledOutputsAtBoundary } from "./settled-output-boundary.js";
-import { reopenVerificationParkedDocuments } from "./normalization-readmission.js";
+import { reopenRefusedDocuments } from "./normalization-readmission.js";
 import { nextLifecyclePlan } from "./lifecycle-next-plan.js";
 import { convergenceAssessmentSources, obligationCapturedSources } from "./assessment-scope.js";
 import {
@@ -74,7 +74,7 @@ export async function verifyConvergenceLifecycle(
       stageData: { canonicalRejection: null },
       proof: { status: "retained_rejection_isolated" },
     });
-  const reopened = await reopenVerificationParkedDocuments(context, state);
+  const reopened = await reopenRefusedDocuments(context, state);
   if (reopened !== null) return reopened;
   const candidates = await resolveConvergenceCandidates(context, state, assertLease);
   if (candidates !== null) return candidates;
@@ -150,8 +150,8 @@ export async function verifyConvergenceLifecycle(
           approval?.reviewerAgentId === authority.agent.agentId
         )
           throw new KnowledgeConvergenceRuntimeError("knowledge_authority_unavailable");
-        // ADR-0561 and ADR-0610: every effect applies only when it can land as its own commit on
-        // the base branch over clean user files.
+        // ADR-0561 and ADR-0708: in a convergence view an effect applies without a commit, unless
+        // the owner holds the repository; anywhere else the base-branch rule of ADR-0610 holds it.
         const hold = await knowledgeEffectPreflight(root, paths, { generated: approval === null });
         if (hold !== null)
           return waitForLifecycleEffect({ context, state, planId: plan.planId, hold });
@@ -195,7 +195,7 @@ export async function verifyConvergenceLifecycle(
             : await applyKnowledgeMigrationPlan(plan, new Date(), record);
         const { receipt, commit } = await applyLifecycleEffect({
           repositoryRoot: root,
-          paths,
+          writes: lifecyclePlannedWrites(plan),
           notice: bridgePlan
             ? lifecycleEffectNotice(plan, lifecycleCrossCheck(approval))
             : knowledgeMigrationNotice(plan.planId),

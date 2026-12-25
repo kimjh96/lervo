@@ -45,6 +45,10 @@ routes:
     path: knowledge/store/delivery-evidence
     priority: 97
     description: "What the records of a delivery prove about a turn: how an observed turn leads to the owner rules and documents its session was given, saw, and named, and what stays unknown."
+  - id: knowledge.store.move
+    path: knowledge/store/move
+    priority: 97
+    description: "How a repository's knowledge gets into this host's Lervo store: who runs the move and when, what it changes in the repository, and what makes it wait."
   - id: knowledge.store.turn-judgment
     path: knowledge/store/turn-judgment
     priority: 97
@@ -60,7 +64,7 @@ routes:
   - id: knowledge.maintenance.cycle-observation
     path: knowledge/maintenance/cycle-observation
     priority: 98
-    description: "How a resident cycle reads the repository: how its change fence and source captures run Git and read files, and what they may hold up while they run."
+    description: "How a resident cycle reads the repository: how its change fence and source captures run Git and read files, what they may hold up while they run, and which branch its view starts from."
   - id: knowledge.maintenance.wakes
     path: knowledge/maintenance/wakes
     priority: 98
@@ -101,6 +105,10 @@ routes:
     path: knowledge/semantics/canonical-review
     priority: 97
     description: "How the canonical review of a convergence workset retries, settles, and keeps its progress: review contexts that cannot load, failures whose cause repeats, and progress carried across superseded obligations."
+  - id: knowledge.semantics.normalization
+    path: knowledge/semantics/normalization
+    priority: 97
+    description: "How content normalization goes on when what the provider wrote for a document is refused: refused answers, counted generations, and parked documents."
   - id: knowledge.repository.canonicalization.scope
     path: knowledge/repository/canonicalization/scope
     priority: 97

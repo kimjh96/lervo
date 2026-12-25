@@ -62,7 +62,10 @@ afterEach(async () => {
 });
 
 it("names the next step a person takes, and leaves out what an agent does", async () => {
-  const unchecked = ruleComplianceUncheckedItems([], [{ at: now.toISOString() }], now);
+  const unchecked = ruleComplianceUncheckedItems([], [{ at: now.toISOString() }], now, {
+    records: [],
+    unreadable: 0,
+  });
   expect(unchecked).toHaveLength(1);
   const result = await using({
     agents: raises(...unchecked),
@@ -168,6 +171,19 @@ it("says launch records that do not read are unread, beside the foreign folders 
   expect(await told()).toEqual({ paths: [folder], unread: true });
   await chmod(path, 0o000);
   expect(await told()).toEqual({ paths: [], unread: true });
+});
+
+it("names a kept save until its file is gone", async () => {
+  const path = ".lervo/state/knowledge/kept-save-abc123/docs/guide.md";
+  const told = async () =>
+    (await ownerAttention(place())).items.filter(({ code }) => code === "knowledge_save_kept");
+  expect(await told()).toEqual([]);
+  await record(path, "the older save\n");
+  const item = expect.objectContaining({ path, name: "docs/guide.md" }) as unknown;
+  expect(await told()).toEqual([item]);
+  expect(await told()).toEqual([item]);
+  await rm(join(root, path));
+  expect(await told()).toEqual([]);
 });
 
 it("asks for a data folder it cannot list, and not for a damaged file it kept", async () => {

@@ -1,6 +1,6 @@
 // What `lervo knowledge lint` checks in store mode without a store (migration.md "Repository
 // checks"): once the policy says `knowledge.authority: store`, no moved item may reappear in the
-// repository, and the Prettier frozen list must exist and name only paths that exist.
+// repository, and a Prettier frozen list, where the repository has one, names only paths that exist.
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -56,24 +56,14 @@ export async function lintKnowledgeStoreMode(
           "This repository's Lervo knowledge is in the Lervo store; a file under a moved root is read by no one. Remove it, or state the rule to Lervo so it is stored.",
       });
   const ignore = await readFile(resolve(root, PRETTIER_IGNORE), "utf8").catch(() => "");
-  const frozen = knowledgeFrozenListPaths(ignore);
-  if (frozen === null)
-    issues.push({
-      code: "knowledge_frozen_list_missing",
-      severity: "error",
-      path: PRETTIER_IGNORE,
-      message:
-        "Store mode keeps the paths Prettier skipped before the move in a Lervo-managed block; it is missing.",
-    });
-  else
-    for (const path of frozen)
-      if (!(await exists(resolve(root, path))))
-        issues.push({
-          code: "knowledge_frozen_list_stale",
-          severity: "error",
-          path: PRETTIER_IGNORE,
-          target: path,
-          message: `${path} is listed in the frozen list but no longer exists; delete its line.`,
-        });
+  for (const path of knowledgeFrozenListPaths(ignore) ?? [])
+    if (!(await exists(resolve(root, path))))
+      issues.push({
+        code: "knowledge_frozen_list_stale",
+        severity: "error",
+        path: PRETTIER_IGNORE,
+        target: path,
+        message: `${path} is listed in the frozen list but no longer exists; delete its line.`,
+      });
   return issues;
 }

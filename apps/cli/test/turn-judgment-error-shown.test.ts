@@ -16,7 +16,7 @@ import { formatOperatingAttention } from "../src/operating-attention-format.js";
 import { createOperatingAttentionReport } from "../src/operating-attention-projection.js";
 import { ownerRuleRepeatedItems } from "../src/owner-rule-repeat-attention.js";
 import type { SendBackSummary } from "../src/rule-send-back-report.js";
-import { ownerRuleViolatedItems } from "../src/turn-judgment-attention.js";
+import { ownerRuleViolatedItems } from "../src/owner-rule-violated-attention.js";
 
 const RULE = "rule_c57d";
 const SENT_BACK_ONLY = "rule_6521";
@@ -52,7 +52,7 @@ const thrice = (ruleId: string) => [1, 2, 3].map((hour) => broke(hour, ruleId));
 const sendBacks: SendBackSummary = {
   sessions: 1,
   unreadable: 0,
-  states: { undelivered: 0, pending: 0, kept: 1, broken_again: 0 },
+  states: { undelivered: 0, pending: 0, kept: 1, broken_again: 0, rule_ended: 0 },
   unchecked: { stretches: 0, bytes: 0 },
   sendBacks: [
     {
@@ -73,12 +73,13 @@ const report = (entries: TurnJudgmentEntry[], sent: SendBackSummary | null) =>
     now,
     countedRules: [],
     sendBacks: sent,
+    standing: () => "in_force",
   });
 
 describe("every count of confirmed violations says how often one is wrong (ADR-0924)", () => {
   it.each([RULE, TURN_PROMISE_REQUIREMENT_ID])("in both attention items of %s", (ruleId) => {
     const items = [
-      ...ownerRuleViolatedItems(thrice(ruleId), now),
+      ...ownerRuleViolatedItems(thrice(ruleId), now, [], { records: [], unreadable: 0 }),
       ...ownerRuleRepeatedItems(thrice(ruleId), now, "store"),
     ];
     expect(items.map((item) => item.kind)).toEqual(["owner_rule_violated", "owner_rule_repeated"]);

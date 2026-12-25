@@ -20,11 +20,11 @@ export interface OwnerRuleJudgmentErrorSample {
  * there and here together. No rule has a rate of its own, so none is keyed by a rule here.
  */
 export const OWNER_RULE_JUDGMENT_ERROR_SAMPLE: Readonly<OwnerRuleJudgmentErrorSample> = {
-  rules: 4,
+  rules: 20,
   projects: 2,
-  reread: 64,
-  wrong: 16,
-  undecided: 3,
+  reread: 65,
+  wrong: 42,
+  undecided: 1,
   measuredOn: "2026-12-24",
 };
 

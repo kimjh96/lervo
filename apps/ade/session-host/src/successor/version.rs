@@ -32,6 +32,8 @@ pub(super) enum HandOver {
     Other,
     /// None: it is from before takeovers in place and refuses the question.
     None,
+    /// The system did not start it, so nobody knows.
+    NotStarted,
     /// It did not answer, so nobody knows.
     Unanswered,
 }
@@ -43,6 +45,7 @@ impl HandOver {
             Self::Same => "same",
             Self::Other => "other",
             Self::None => "none",
+            Self::NotStarted => "not_started",
             Self::Unanswered => "unanswered",
         }
     }
@@ -54,6 +57,7 @@ pub(super) fn ask_hand_over(executable: &Path, deadline: Duration) -> HandOver {
         Ok(output) if output.trim() == hand_over_format_line() => HandOver::Same,
         Ok(_) => HandOver::Other,
         Err(NoAnswer::Refused) => HandOver::None,
+        Err(NoAnswer::NotStarted) => HandOver::NotStarted,
         Err(NoAnswer::Silent) => HandOver::Unanswered,
     }
 }
@@ -64,18 +68,41 @@ pub fn version_line(version: &str) -> String {
     format!("{VERSION_PREFIX}{version}")
 }
 
-/// The version the file at `executable` prints with `--version`, or `None` when it does not print
-/// one within `deadline`, which ends it.
-pub(super) fn ask_version(executable: &Path, deadline: Duration) -> Option<String> {
-    version_in(&ask(executable, "--version", deadline).ok()?)
+/// Why a file names no version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NoVersion {
+    /// It gave no answer.
+    NoAnswer(NoAnswer),
+    /// It printed something else.
+    Other,
+}
+
+impl NoVersion {
+    /// The code the diagnostics log names it by.
+    pub(super) fn code(self) -> &'static str {
+        match self {
+            Self::NoAnswer(NoAnswer::NotStarted) => "not_started",
+            Self::NoAnswer(NoAnswer::Refused) => "refused",
+            Self::NoAnswer(NoAnswer::Silent) => "unanswered",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// The version the file at `executable` prints with `--version` within `deadline`, which ends it.
+pub(super) fn ask_version(executable: &Path, deadline: Duration) -> Result<String, NoVersion> {
+    let output = ask(executable, "--version", deadline).map_err(NoVersion::NoAnswer)?;
+    version_in(&output).ok_or(NoVersion::Other)
 }
 
 /// Why a file gave no answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum NoAnswer {
+pub(super) enum NoAnswer {
+    /// The system did not start it.
+    NotStarted,
     /// It ended with a failure, as a program does that does not know the argument.
     Refused,
-    /// It did not start, did not end in time, or could not be read.
+    /// It did not end in time, or could not be read.
     Silent,
 }
 
@@ -88,7 +115,7 @@ fn ask(executable: &Path, argument: &str, deadline: Duration) -> Result<String, 
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|_| NoAnswer::Silent)?;
+        .map_err(|_| NoAnswer::NotStarted)?;
     let until = std::time::Instant::now() + deadline;
     loop {
         match child.try_wait() {

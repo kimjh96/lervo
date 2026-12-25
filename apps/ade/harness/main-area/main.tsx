@@ -41,6 +41,16 @@ import { type Adapters, AdaptersProvider } from "../../src/ports/context";
 import type { ViewMove } from "../../src/ports/view-moves";
 import { growJoined, join, RowReads, rowsTaken } from "./joined-agent";
 
+import { loadEarlier, showAgentsWork, standsAtLiveEnd } from "./agents-work";
+import { jumpToLatest, showTeamRoom } from "./team-room";
+import {
+  followRoomAnew,
+  leadAnswers,
+  setStatuses,
+  showWaitingReply,
+  useShownQueuedSince,
+} from "./waiting-reply";
+
 /** The words the harness shows; a harness has no catalog of its own. */
 const TITLE = "Fix the flaky test";
 const ASK = "What should Lervo do?";
@@ -184,6 +194,7 @@ const ADAPTERS = {
  * working line above the card while an agent works.
  */
 function Workspace(props: { working: boolean }) {
+  const queuedSince = useShownQueuedSince();
   return (
     <MainView background="native">
       <PaneHeader title={TITLE} />
@@ -191,11 +202,12 @@ function Workspace(props: { working: boolean }) {
         <RowReads />
         <ToolLinesProvider conversation={CONVERSATION}>
           <Conversation
-            onLoadEarlier={nothing}
+            onLoadEarlier={loadEarlier}
             onRetryEarlier={nothing}
             onLoadLater={nothing}
-            onLiveEnd={nothing}
-            onJumpToLatest={() => Promise.resolve(true)}
+            onLiveEnd={standsAtLiveEnd}
+            onJumpToLatest={jumpToLatest}
+            queuedSince={queuedSince}
             dock={() => (
               <>
                 {props.working ? (
@@ -317,5 +329,20 @@ function grow(at: number, text = words(at)): void {
 /** The moves recorded since the last call. */
 const takeMoves = (): ViewMove[] => moves.splice(0);
 
-const page = { show, deliver, arrive, grow, join, growJoined, rowsTaken, takeMoves };
+const page = {
+  show,
+  showAgentsWork,
+  showTeamRoom,
+  showWaitingReply,
+  setStatuses,
+  followRoomAnew,
+  leadAnswers,
+  deliver,
+  arrive,
+  grow,
+  join,
+  growJoined,
+  rowsTaken,
+  takeMoves,
+};
 (globalThis as { __mainArea?: typeof page }).__mainArea = page;

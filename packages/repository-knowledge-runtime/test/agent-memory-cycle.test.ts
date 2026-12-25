@@ -238,6 +238,37 @@ describe("agent memory upkeep in the resident (ADR-0693, ADR-0701)", () => {
     expect(await readAgentMemoryStepFailures(storage.paths.repositoryRoot)).toEqual([]);
   });
 
+  it("counts what the check against canon did, and is idle while it only waits (ADR-0951)", async () => {
+    const { storage } = await project();
+    const cycle = () => runAgentMemoryCycle(context(storage), { openStore: openStore(storage) });
+    const counts = { checked: 0, held: 0, released: 0, failed: 0, calls: 0, due: 5 };
+    const canon = { ...counts, ended: "deferred" as const };
+    vi.mocked(checkAgentMemoryAgainstCanon).mockResolvedValueOnce(canon);
+    expect(await cycle()).toEqual({ status: "idle" });
+    vi.mocked(checkAgentMemoryAgainstCanon).mockResolvedValueOnce({
+      ...canon,
+      calls: 2,
+      ended: "upgrade_waiting",
+    });
+    expect(await cycle()).toMatchObject({
+      status: "completed",
+      canonCalls: 2,
+      dueAgainstCanon: 5,
+      canonEnded: "upgrade_waiting",
+    });
+    // An entry can settle without a call, and one that fails is not lost with the cycle.
+    const settled = { ...canon, checked: 2, held: 1, released: 1, failed: 3 };
+    vi.mocked(checkAgentMemoryAgainstCanon).mockResolvedValueOnce(settled);
+    expect(await cycle()).toMatchObject({
+      status: "completed",
+      canonCalls: 0,
+      checkedAgainstCanon: 2,
+      heldAgainstCanon: 1,
+      releasedByCanon: 1,
+      failedAgainstCanon: 3,
+    });
+  });
+
   it("keeps a pushed commit's failed check, and says when the checks cannot be read (ADR-0896)", async () => {
     const { root, storage, after } = await project();
     const agent = { agentId, workspaceId: `wsp_${"b".repeat(24)}` };

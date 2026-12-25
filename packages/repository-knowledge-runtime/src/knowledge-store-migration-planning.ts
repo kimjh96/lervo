@@ -21,12 +21,13 @@ import {
 
 import type { KnowledgeStoreIdentityKey } from "./knowledge-store-identity.js";
 import {
-  KNOWLEDGE_PUBLICATION_BRANCH,
-  type KnowledgeStoreMigrationForge,
-} from "./knowledge-store-migration-forge.js";
+  migrationBaseRevision,
+  openPublicationPullRequests,
+} from "./knowledge-store-migration-base.js";
+import { checkoutKnowledgeBlockers } from "./knowledge-store-migration-checkout.js";
+import type { KnowledgeStoreMigrationForge } from "./knowledge-store-migration-forge.js";
 import {
   changedPaths,
-  fetchBaseRevision,
   fetchRemoteRevision,
   fetchRevision,
   filesHistory,
@@ -176,7 +177,7 @@ async function publicationChanges(
   located: Located[];
   deleted: Set<string>;
 }> {
-  const pullRequests = await input.forge.openPullRequests(KNOWLEDGE_PUBLICATION_BRANCH);
+  const pullRequests = await openPublicationPullRequests(input);
   const located: Located[] = [];
   const deleted = new Set<string>();
   for (const pull of pullRequests) {
@@ -237,7 +238,7 @@ export async function collectKnowledgeStoreMigrationPlan(
   input: PlanningInput,
 ): Promise<KnowledgeStoreMigrationPlanning> {
   const blockers: KnowledgeStoreMigrationBlocker[] = [];
-  const fetched = await fetchBaseRevision(input.repositoryRoot, input.remote, input.baseBranch);
+  const fetched = await migrationBaseRevision(input.repositoryRoot, input.remote, input.baseBranch);
   const baseRevision = fetched.revision;
   const generatedDocuments = await generatedDocumentPaths(input.repositoryRoot);
   const baseEntries = await treeEntries(input.repositoryRoot, baseRevision, INVENTORY_ROOTS);
@@ -308,6 +309,7 @@ export async function collectKnowledgeStoreMigrationPlan(
           : [],
     });
   }
+  blockers.push(...(await checkoutKnowledgeBlockers(input.repositoryRoot, baseRevision, items)));
   const history = await planHistory(input, items, byPath);
   const inboundLinks = await planInboundLinks(input.repositoryRoot, baseRevision, items);
   const pendingCandidateIds = (await listDurableInstructionCandidates(input.evidenceRoot)).map(

@@ -9,7 +9,11 @@ import { join, relative } from "node:path";
 
 import { interfaceFiles } from "./interface-sources.mjs";
 import { interfaceModules, openingTags, rulesOf, stylesheetsOf } from "./jsx-controls.mjs";
-import { mainThreadOpacityViolations, opacityParts } from "./motion-registered-opacity.mjs";
+import {
+  mainThreadOpacityViolations,
+  opacityParts,
+  unlayeredBreathViolations,
+} from "./motion-registered-opacity.mjs";
 import {
   SHARED_MOTION,
   sharedKeyframeCopies,
@@ -38,6 +42,15 @@ const KEYFRAMED = new Set(["opacity", "transform", "background-position", "backd
 // A glass surface that closes leaves by its tint, its blur's radius, and its shadow, never by its own
 // opacity (ADE motion, principle 13): a keyframe that animates the blur may also animate these.
 const GLASS_CLOSING = new Set(["background-color", "box-shadow"]);
+// A floating card's glass is a layer under what it holds, so the card moves its shadow apart from the
+// blur, by these two shared keyframes alone (ADE motion, principle 13).
+const CARD_LIFT = new Set(["lervo-card-open", "lervo-card-close"]);
+/** Each closing of glass with the opening that plays it backwards. */
+const GLASS_PAIRS = [
+  ["lervo-glass-close", "lervo-glass-open"],
+  ["lervo-card-close", "lervo-card-open"],
+  ["lervo-card-glass-close", "lervo-card-glass-open"],
+];
 // The stylesheets that may key a blur: the shared glass keyframes and the one overlay motion, so the
 // sheet, the image viewer, and a menu never again open by copies that drift apart (pli_003f024e).
 const BLUR_OWNERS = new Set([
@@ -74,8 +87,8 @@ const CLOSING = /\[(?:(?:[\w-]+|\*)?\|)?data-(?:closing|leaving)(?:[~|^$*]?=[^\]
  * in one place leaves over `enter`, on the new content's clock (rule 3), as the launch mark does
  * under the frame.
  */
-const ARRIVALS = /\blervo-(?:appear|arrive|glass-open)\b/u;
-const LEAVINGS = /\blervo-(?:leave|glass-close)\b/u;
+const ARRIVALS = /\blervo-(?:appear|arrive|glass-open|card-open|card-glass-open)\b/u;
+const LEAVINGS = /\blervo-(?:leave|glass-close|card-close|card-glass-close)\b/u;
 
 function fadeViolations(property, value, file) {
   if (property !== "animation") return [];
@@ -250,10 +263,10 @@ function glassSurfaces(source) {
  */
 function glassOpeningViolations(source, file) {
   const violations = [];
-  if (/\blervo-glass-close\b/u.test(source) && !/\blervo-glass-open\b/u.test(source))
-    violations.push(
-      `${file}: glass closes by lervo-glass-close but never opens by lervo-glass-open`,
-    );
+  const names = new Set(source.match(/\blervo-[\w-]+/gu));
+  for (const [closing, opening] of GLASS_PAIRS)
+    if (names.has(closing) && !names.has(opening))
+      violations.push(`${file}: glass closes by ${closing} but never opens by ${opening}`);
   const surfaces = glassSurfaces(source);
   for (const [, selector, body] of source.matchAll(/([^{}@;]+)\{([^{}]*)\}/gu)) {
     const animation = animationOf(body);
@@ -305,6 +318,7 @@ export function motionViolations(css, file, parts = new Set()) {
       const animated = declaration[1];
       if (KEYFRAMED.has(animated) || parts.has(animated)) continue;
       if (glass && GLASS_CLOSING.has(animated)) continue;
+      if (file === SHARED_MOTION && CARD_LIFT.has(name) && animated === "box-shadow") continue;
       violations.push(`${file}: @keyframes ${name} animates ${animated}`);
     }
   }
@@ -357,6 +371,7 @@ export async function checkMotion(root) {
     violations.push(
       ...motionViolations(source, relative(root, path), parts),
       ...mainThreadOpacityViolations(source, relative(root, path), parts),
+      ...unlayeredBreathViolations(source, relative(root, path)),
       ...sharedKeyframeCopies(source, relative(root, path), shared),
     );
   const { sources, sourceOf } = await interfaceModules(root);

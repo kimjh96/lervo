@@ -99,8 +99,9 @@ export interface DocumentFreshnessUncheckedStore {
    */
   droppedCount: number | null;
   /**
-   * How many of the dropped are ranges of the resident, which no later check covers. Null when
-   * some were dropped and whose they were is unknown.
+   * How many of the dropped are ranges of the resident no later check covered. Only a check from
+   * the covered HEAD of a view covers them, and it makes this zero. Null when some were dropped
+   * and whose they were is unknown.
    */
   droppedResidentCount: number | null;
   lastDroppedAt: string | null;
@@ -187,8 +188,8 @@ function residentRange(change: DocumentFreshnessUncheckedChange): boolean {
 
 /**
  * The changes the bound keeps, in their order. The oldest misses of a gate go first, because the
- * resident still checks those changes; a range of the resident has no later check, so it goes only
- * when nothing else is left to drop.
+ * resident still checks those changes; a dropped range of the resident needs a check of everything
+ * since the covered HEAD, so it goes only when nothing else is left to drop.
  */
 function withinUncheckedBound(
   changes: DocumentFreshnessUncheckedChange[],
@@ -213,9 +214,11 @@ function withinUncheckedBound(
 async function updateUncheckedChanges(
   root: string,
   now: Date,
-  update: (changes: DocumentFreshnessUncheckedChange[]) => {
+  update: (store: DocumentFreshnessUncheckedStore) => {
     changes: DocumentFreshnessUncheckedChange[];
     covered: number;
+    /** Whether a check covered the ranges dropped before this update. */
+    droppedCovered?: boolean;
   },
 ): Promise<void> {
   await withSuspicionStoreLock(root, async () => {
@@ -224,7 +227,7 @@ async function updateUncheckedChanges(
       throw Object.assign(new Error("The unchecked changes could not be read."), {
         code: "freshness_unchecked_unreadable",
       });
-    const { changes: updated, covered } = update(store.changes);
+    const { changes: updated, covered, droppedCovered = false } = update(store);
     const changes = withinUncheckedBound(updated);
     const dropped = updated.length - changes.length;
     const droppedResident =
@@ -233,7 +236,10 @@ async function updateUncheckedChanges(
       schemaVersion: 1,
       changes,
       droppedCount: addToCount(store.droppedCount, dropped),
-      droppedResidentCount: addToCount(store.droppedResidentCount, droppedResident),
+      droppedResidentCount: addToCount(
+        droppedCovered ? 0 : store.droppedResidentCount,
+        droppedResident,
+      ),
       coveredCount: addToCount(store.coveredCount, covered),
       lastDroppedAt: dropped > 0 ? now.toISOString() : store.lastDroppedAt,
     });
@@ -250,7 +256,7 @@ export async function recordDocumentFreshnessUncheckedChange(
   root: string,
   change: DocumentFreshnessUncheckedChange,
 ): Promise<void> {
-  await updateUncheckedChanges(root, new Date(change.occurredAt), (changes) => ({
+  await updateUncheckedChanges(root, new Date(change.occurredAt), ({ changes }) => ({
     changes: [...changes.filter((item) => uncheckedKey(item) !== uncheckedKey(change)), change],
     covered: 0,
   }));
@@ -262,8 +268,52 @@ export async function clearDocumentFreshnessUncheckedChanges(
   covered: (change: DocumentFreshnessUncheckedChange) => boolean,
 ): Promise<void> {
   // Removing records never passes the bound, so the time of a drop is never needed here.
-  await updateUncheckedChanges(root, new Date(), (changes) => {
+  await updateUncheckedChanges(root, new Date(), ({ changes }) => {
     const kept = changes.filter((item) => !covered(item));
     return { changes: kept, covered: changes.length - kept.length };
   });
+}
+
+/**
+ * Removes the resident's ranges one successful check covered: those that name one of `starts`, and
+ * with `lost` every range that store held, the dropped ones included. `lost` is the store the check
+ * began from, so a range recorded or dropped while it ran stays.
+ */
+export async function clearDocumentFreshnessResidentRanges(
+  root: string,
+  covered: { starts: ReadonlySet<string>; lost: DocumentFreshnessUncheckedStore | null },
+): Promise<void> {
+  const { starts, lost } = covered;
+  const known = new Set(lost?.changes.map(uncheckedRecord));
+  await updateUncheckedChanges(root, new Date(), (store) => {
+    const kept = store.changes.filter(
+      (change) =>
+        !residentRange(change) ||
+        (!known.has(uncheckedRecord(change)) &&
+          (change.baseRevision === undefined || !starts.has(change.baseRevision))),
+    );
+    return {
+      changes: kept,
+      covered: store.changes.length - kept.length,
+      droppedCovered: lost !== null && sameDrops(lost, store),
+    };
+  });
+}
+
+/** One record as written: a range recorded again since has another time. */
+function uncheckedRecord(change: DocumentFreshnessUncheckedChange): string {
+  return `${uncheckedKey(change)}\u0000${change.occurredAt}`;
+}
+
+/** Whether nothing was dropped between two readings of the store. */
+function sameDrops(
+  before: DocumentFreshnessUncheckedStore,
+  after: DocumentFreshnessUncheckedStore,
+): boolean {
+  return (
+    before.unreadable === after.unreadable &&
+    before.droppedCount === after.droppedCount &&
+    before.droppedResidentCount === after.droppedResidentCount &&
+    before.lastDroppedAt === after.lastDroppedAt
+  );
 }

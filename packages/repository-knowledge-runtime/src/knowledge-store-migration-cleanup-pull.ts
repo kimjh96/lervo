@@ -1,14 +1,10 @@
 // The cleanup pull request opened at apply (migration.md "Cleanup pull request"), and closing the
 // publication pull requests whose items apply imported. The cleanup deletes the moved files, sets
-// `knowledge.authority: store`, writes the Prettier frozen list, and rewrites inbound links. A link
-// inside user-owned content changes only here, in a reviewed pull request (invariant 5).
-import { loadDocumentManifests } from "@lervo/project";
+// `knowledge.authority: store`, and rewrites inbound links. A link inside user-owned content
+// changes only here, in a reviewed pull request (invariant 5). It leaves `.prettierignore` alone:
+// what Prettier skips is the repository's own choice (migration.md "Prettier").
 import {
-  knowledgeFormatFrozenPaths,
   rewriteKnowledgeLinks,
-  sha256,
-  withKnowledgeFrozenList,
-  type KnowledgeFrozenListEntry,
   withPolicyKnowledgeAuthority,
   type KnowledgeLinkTarget,
   type KnowledgeStoreMigrationPlan,
@@ -27,8 +23,6 @@ import {
 } from "./knowledge-store-migration-git.js";
 
 const POLICY = ".lervo/knowledge/policy.yaml";
-const PRETTIER_IGNORE = ".prettierignore";
-const NORMALIZATIONS = ".lervo/knowledge/document-normalizations";
 
 /** The cleanup branch of a plan's cycle; a reapply after a restore opens its own. */
 export function knowledgeCleanupBranch(planId: string, cycle: number): string {
@@ -54,42 +48,17 @@ export function movedTargets(plan: KnowledgeStoreMigrationPlan): Map<string, Kno
   return targets;
 }
 
-/** The cleanup commit's changes, read from the plan's base revision. */
 /**
- * Each frozen path with the hash of the bytes the cleanup leaves it: its rewritten text, or its
- * bytes at the base. The cleanup is the list's snapshot, so its own link rewrites are what stays
- * frozen. A path the base tree lacks is not listed, because it would fail the check as stale.
- */
-async function frozenListEntries(
-  repositoryRoot: string,
-  baseRevision: string,
-  frozen: readonly string[],
-  written: ReadonlyMap<string, string>,
-): Promise<KnowledgeFrozenListEntry[]> {
-  const entries =
-    frozen.length === 0 ? [] : await treeEntries(repositoryRoot, baseRevision, frozen);
-  const blobs = await readBlobs(
-    repositoryRoot,
-    entries.map((entry) => entry.blob),
-  );
-  const onBase = new Map(entries.map((entry) => [entry.path, blobs.get(entry.blob)!]));
-  return frozen.flatMap((path) => {
-    const rewritten = written.get(path);
-    const bytes = rewritten === undefined ? onBase.get(path) : Buffer.from(rewritten);
-    return bytes === undefined ? [] : [{ path, contentHash: sha256(bytes) }];
-  });
-}
-
-/**
- * `revision` is the commit the changes apply to: the plan's base for a pull request, the checkout's
- * `HEAD` for a local commit. `rewriteLinks: false` leaves every document as it is, for a commit no
- * person reviews: links in user-owned documents then change only through a proposal (invariant 5).
+ * The cleanup commit's changes. `revision` is the commit they apply to: the plan's base for a pull
+ * request, the checkout's `HEAD` for a local commit. `rewriteLinks: false` leaves every document as
+ * it is, for a commit no person reviews: links in user-owned documents then change only through a
+ * proposal (invariant 5).
  */
 export async function knowledgeCleanupChanges(
   repositoryRoot: string,
   plan: KnowledgeStoreMigrationPlan,
   options: { revision?: string; rewriteLinks?: boolean } = {},
-): Promise<KnowledgeCleanupChanges & { frozenPathCount: number }> {
+): Promise<KnowledgeCleanupChanges> {
   const revision = options.revision ?? plan.baseRevision;
   const targets = movedTargets(plan);
   const documents =
@@ -97,14 +66,12 @@ export async function knowledgeCleanupChanges(
       ? []
       : [...new Set(plan.inboundLinks.map((link) => link.document))];
   const entries = await treeEntries(repositoryRoot, revision, [
-    ...new Set([...targets.keys(), POLICY, PRETTIER_IGNORE, NORMALIZATIONS, ...documents]),
+    ...new Set([...targets.keys(), POLICY, ...documents]),
   ]);
   const onBase = new Map(entries.map((entry) => [entry.path, entry]));
   const blobs = await readBlobs(
     repositoryRoot,
-    entries
-      .filter((entry) => !targets.has(entry.path) || entry.path.startsWith(NORMALIZATIONS))
-      .map((entry) => entry.blob),
+    entries.filter((entry) => !targets.has(entry.path)).map((entry) => entry.blob),
   );
   const read = (path: string) => {
     const entry = onBase.get(path);
@@ -112,18 +79,6 @@ export async function knowledgeCleanupChanges(
   };
   const remove = [...targets.keys()].filter((path) => onBase.has(path)).sort();
   const removed = new Set(remove);
-  // The ownership registry is untracked in some repositories, so this host's copy is read.
-  const documentRecords = (await loadDocumentManifests(repositoryRoot).catch(() => [])).map(
-    (manifest) => manifest.record,
-  );
-  const frozen = knowledgeFormatFrozenPaths({
-    documentRecords,
-    normalizationRecords: entries
-      .filter(
-        (entry) => entry.path.startsWith(`${NORMALIZATIONS}/`) && entry.path.endsWith(".yaml"),
-      )
-      .map((entry) => decode(blobs.get(entry.blob))),
-  }).filter((path) => !removed.has(path));
   const write = new Map<string, string>();
   write.set(POLICY, withPolicyKnowledgeAuthority(decode(read(POLICY)), "store"));
   for (const document of documents) {
@@ -132,12 +87,10 @@ export async function knowledgeCleanupChanges(
     const after = rewriteKnowledgeLinks(document, before, targets);
     if (after !== before) write.set(document, after);
   }
-  const listed = await frozenListEntries(repositoryRoot, revision, frozen, write);
-  write.set(PRETTIER_IGNORE, withKnowledgeFrozenList(decode(read(PRETTIER_IGNORE)), listed));
-  return { remove, write, frozenPathCount: listed.length };
+  return { remove, write };
 }
 
-function cleanupBody(plan: KnowledgeStoreMigrationPlan, frozenPathCount: number): string {
+function cleanupBody(plan: KnowledgeStoreMigrationPlan): string {
   const counts = new Map<string, number>();
   for (const item of plan.items) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
   return [
@@ -147,11 +100,7 @@ function cleanupBody(plan: KnowledgeStoreMigrationPlan, frozenPathCount: number)
     "",
     ...[...counts].sort().map(([kind, count]) => `- ${kind}: ${count}`),
     "",
-    `It sets \`knowledge.authority: store\` in \`${POLICY}\` for CI and fresh clones, lists ${frozenPathCount} paths Prettier skips today in a Lervo-managed block of \`${PRETTIER_IGNORE}\`, and rewrites ${plan.inboundLinks.length} inbound links as \`lervo:<kind>/<item-id>\`.`,
-    "",
-    "## Merging",
-    "",
-    "Merge this pull request with a merge commit, not a squash. The frozen-list check skips its changed-path rule only for the change that writes the list. A merge commit puts this pull request into the merge base of any branch stacked on it, so that branch is checked normally; after a squash, the branch would still read as writing the list and skip the rule. Restore also reverts the merge commit.",
+    `It sets \`knowledge.authority: store\` in \`${POLICY}\` for CI and fresh clones, and rewrites ${plan.inboundLinks.length} inbound links as \`lervo:<kind>/<item-id>\`.`,
     "",
     "## Undo",
     "",
@@ -183,8 +132,7 @@ export async function openKnowledgeCleanupPullRequest(input: {
       "chore: move Lervo knowledge to the Lervo store",
       "",
       `Removes the files that plan ${input.plan.planId} moved to the Lervo store,`,
-      "sets the store authority for readers without a store, and freezes the paths",
-      "Prettier skips today.",
+      "and sets the store authority for readers without a store.",
     ].join("\n"),
     changes,
   });
@@ -193,7 +141,7 @@ export async function openKnowledgeCleanupPullRequest(input: {
     headBranch: branch,
     baseBranch: input.plan.baseBranch,
     title: "chore: move Lervo knowledge to the Lervo store",
-    body: cleanupBody(input.plan, changes.frozenPathCount),
+    body: cleanupBody(input.plan),
   });
 }
 

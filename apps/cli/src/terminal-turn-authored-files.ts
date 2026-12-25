@@ -1,6 +1,7 @@
 import { promisify } from "node:util";
 
 import { execFile } from "@lervo/bounded-process";
+import { gitMergeHeadsFromFiles } from "@lervo/orchestrator";
 import {
   stopPastDeadline,
   WorkDeadlineExceededError,
@@ -71,6 +72,8 @@ function movesHead(entry: string): boolean {
 export interface TurnEnd {
   /** The commit the checkout was on when the turn ended; null when the end recorded none. */
   head: string | null;
+  /** The commits a merge that still waited for its own commit was bringing in. */
+  mergeHeads: readonly string[];
   at: Date;
 }
 
@@ -202,7 +205,9 @@ async function committedPaths(
 /**
  * The commits that already existed when the turn began and that the checkout now builds on: the
  * prepared head, the checked-out commit when the turn made none, and every older parent of a
- * commit the turn made, such as the branch it switched to or the base it merged.
+ * commit the turn made, such as the branch it switched to or the base it merged. A merge that still
+ * waits for its commit, as while its conflicts are resolved, has already written the files of the
+ * commits it brings in, but only `MERGE_HEAD` names them, so they are read as its parents would be.
  */
 async function preTurnTips(
   root: string,
@@ -210,18 +215,20 @@ async function preTurnTips(
   started: number,
   created: ReadonlySet<string> | null,
   deadlineAt: number | undefined,
-  endHead: string | null,
+  end: TurnEnd | undefined,
 ): Promise<string[]> {
-  const head = endHead ?? (await turnGit(root, ["rev-parse", "HEAD"], deadlineAt)).trim();
+  const head = end?.head ?? (await turnGit(root, ["rev-parse", "HEAD"], deadlineAt)).trim();
+  const merging = end?.mergeHeads ?? (await gitMergeHeadsFromFiles(root)) ?? [];
+  const heads = [head, ...merging];
   const listing = await turnGit(
     root,
-    ["rev-list", "--format=%H %ct %P", "--no-commit-header", head, "--not", preparedHead],
+    ["rev-list", "--format=%H %ct %P", "--no-commit-header", ...heads, "--not", preparedHead],
     deadlineAt,
   );
   // Commits no remote holds yet. Another agent's work merged to main during the turn is on
   // `origin/main`; a branch made elsewhere during the turn, such as a subagent's, is not.
   const unpublished = new Set(
-    (await turnGit(root, ["rev-list", head, "--not", preparedHead, "--remotes"], deadlineAt))
+    (await turnGit(root, ["rev-list", ...heads, "--not", preparedHead, "--remotes"], deadlineAt))
       .split("\n")
       .filter((hash) => hash !== ""),
   );
@@ -241,7 +248,7 @@ async function preTurnTips(
     });
   const tips = new Set([preparedHead]);
   const madeHere = new Set(commits.filter((commit) => commit.made).map((commit) => commit.hash));
-  if (!madeHere.has(head)) tips.add(head);
+  for (const tip of heads) if (!madeHere.has(tip)) tips.add(tip);
   for (const commit of commits)
     if (commit.made)
       for (const parent of commit.parents) if (!madeHere.has(parent)) tips.add(parent);
@@ -320,7 +327,7 @@ export async function turnAuthoredFiles(input: {
       started,
       created && new Set(created.map((commit) => commit.hash)),
       input.deadlineAt,
-      end?.head ?? null,
+      end,
     );
     for (const tip of tips) {
       const differs =

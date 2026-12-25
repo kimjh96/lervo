@@ -9,6 +9,7 @@ import type { TerminalIntegrationProvider } from "@lervo/repository-knowledge";
 import { terminalProviderSessionDigest } from "./terminal-event-coordinates.js";
 import { reconcileAtStop } from "./conversation-turn-reconciliation.js";
 import { recordCachedBaseTurnAtStop } from "./terminal-cached-base-turn-record.js";
+import { decisionDifferencesAtStop } from "./decision-comparison-checkout.js";
 import {
   freshnessBlockAtStop,
   settleFreshnessAtReenteredStop,
@@ -101,8 +102,9 @@ export function reconcileStop(
 
 /**
  * The first `Stop`'s block: the reconciliation's reason, the names in the turn's messages that
- * no work change of the turn reached (pli_e3e1ed02, pli_b1b8f789), and the living documents the turn's own
- * change left suspect (ADR-0716), in one answer; null to let the turn end. The turn starts when
+ * no work change of the turn reached (pli_e3e1ed02, pli_b1b8f789), the living documents the turn's
+ * own change left suspect (ADR-0716), and the differences between the checkout's new decisions and
+ * older ones (ADR-0930), in one answer; null to let the turn end. The turn starts when
  * its prompt's context was prepared; a turn without one, or a call without the session's
  * checkout, is not checked for documents.
  */
@@ -138,6 +140,11 @@ export async function stopBlockReason(
           turnStartedAt: new Date(expectation.preparedAt),
           now: new Date(),
         });
+  // ADR-0930: a difference the resident found in this checkout's new decisions, shown once.
+  const decisionBlock =
+    io === undefined
+      ? null
+      : await decisionDifferencesAtStop({ workingDirectory: io.cwd, now: new Date() });
   // pli_a0cabb24: every turn names the records behind its next steps, or none.
   const nextBlock = await nextStepsAtStop({
     root,
@@ -146,7 +153,13 @@ export async function stopBlockReason(
     since: expectation?.preparedAt ?? null,
     deadline: performance.now() + NEXT_STEPS_CHECK_MS,
   });
-  return joinStopBlocks(reconciliationBlock, handoffBlock, nextBlock, freshnessBlock);
+  return joinStopBlocks(
+    reconciliationBlock,
+    handoffBlock,
+    nextBlock,
+    freshnessBlock,
+    decisionBlock,
+  );
 }
 
 /**

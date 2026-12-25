@@ -34,6 +34,7 @@
 # "work\n" (`d29yawo=`) with a retry's activity and one background command.
 # "moving" also advertises `decoder.stop_input` and `decoder.in_turn`, and adds
 # "<pid> in_turn <decoderId>" to the trace for a `decoder.open` that says a turn runs.
+# "outgrown" also advertises `session.command_outgrew`, and records and answers it.
 # Every release records each `decoder.close`.
 # Its second argument, when given, is a file that collects every `session.exited`, `changes.watch`,
 # `decoder.open`, `decoder.send`, and `decoder.interrupt` it receives (an "older" release ends on a
@@ -72,7 +73,7 @@ case "$release" in fragile|brittle) [ "$(wc -l < "$starts" | tr -d ' ')" = 1 ] &
 launch='{"sessionId":"0b5f7d8e-4a1c-4c2e-9f3a-1d2e3f4a5b6c","workspaceId":"wsp_1","conversationMode":"native","provider":"claude","program":"/opt/claude","arguments":["--print"],"environment":{"LERVO_TEST":"1"},"workingDirectory":"/work/app-wt/fix","initialInput":"Fix it."}'
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
-  kind=$(printf '%s' "$line" | sed -n 's/.*"kind":"\([a-z.]*\)".*/\1/p')
+  kind=$(printf '%s' "$line" | sed -n 's/.*"kind":"\([a-z._]*\)".*/\1/p')
   decoder=$(printf '%s' "$line" | sed -n 's/.*"decoderId":"\([^"]*\)".*/\1/p')
   if [ -n "$trace" ] && [ -n "$decoder" ]; then
     printf '%s %s %s\n' "$$" "$kind" "$decoder" >> "$trace"
@@ -114,6 +115,7 @@ while IFS= read -r line; do
             continuing) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","session.continues"]}}\n' "$id" ;;
             running) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","room.join","room.running"]}}\n' "$id" ;;
             signals) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","session.background","session.activity"]}}\n' "$id" ;;
+            outgrown) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","session.command_outgrew"]}}\n' "$id" ;;
             questions) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.questions"]}}\n' "$id" ;;
             moving) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.stop_input","decoder.in_turn"]}}\n' "$id" ;;
             origins) printf '{"kind":"core.result","id":%s,"result":{"workspaces":[],"commands":["workspace.start","workspace.list","repository.list","provider.list","session.exited","decoder.session","decoder.interrupt","decoder.peer_origin"]}}\n' "$id" ;;
@@ -181,7 +183,7 @@ while IFS= read -r line; do
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       case "$release" in calling|numbering) ;; *) exit 1 ;; esac
       printf '{"kind":"core.result","id":%s,"result":{}}\n' "$id" ;;
-    session.exited)
+    session.exited|session.command_outgrew)
       [ -n "$reports" ] && printf '%s\n' "$line" >> "$reports"
       printf '{"kind":"core.result","id":%s,"result":{"status":"recorded"}}\n' "$id" ;;
     transcript.read)
@@ -232,7 +234,8 @@ while IFS= read -r line; do
         # A turn's end that answers after a read stopped waiting for it (pli_809926fe).
         *bGF0ZQo=*) sleep 1; printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"status","event":"turn_finished"}]}\n' "$id"; continue ;;
         # Output the process fails to decode, as when the core lost it.
-        *YnJva2VuCg==*) printf '{"kind":"core.failed","id":%s,"code":"decoding_failed"}\n' "$id"; continue ;;
+        # The second is the first with the start of another line behind it.
+        *YnJva2VuCg==*|*YnJva2VuCmhh*) printf '{"kind":"core.failed","id":%s,"code":"decoding_failed"}\n' "$id"; continue ;;
         *c3R1Y2sK*) sleep 1; printf '{"kind":"decoder.decoded","id":%s,"events":[]}\n' "$id"; continue ;;
         *YXNrCg==*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"question","text":"Which color?","choices":{"requestId":"req_1","questions":[{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Red","description":""},{"label":"Blue","description":""}]}]}},"createdAtMs":3},{"kind":"status","event":"question_asked"}],"input":"YWxsb3cK"}\n' "$id"; continue ;;
         *c2VudGVuY2UK*) printf '{"kind":"decoder.decoded","id":%s,"events":[{"kind":"item","content":{"kind":"lervo_notice","code":"room_from_a_newer_core","parameters":{"waiting":3,"sentence":"3 messages wait for Sena."}},"createdAtMs":6}]}\n' "$id"; continue ;;

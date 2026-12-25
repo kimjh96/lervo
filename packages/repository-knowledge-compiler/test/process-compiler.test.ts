@@ -325,6 +325,11 @@ describe("generate-only process semantic compilers", () => {
           totalTokens: 19,
           contextWindow: provider === "codex" ? null : 200_000,
         },
+        source: {
+          provider,
+          models: provider === "codex" ? [] : ["fixture"],
+          cliVersion: `${provider}-fixture 1.0.0`,
+        },
       });
       const invocation = JSON.parse(await readFile(item.log, "utf8")) as {
         args: string[];

@@ -8,7 +8,12 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { inspectAutonomousKnowledgeStatus } from "../src/status.js";
-import { runParkingWorker, settleParking } from "./convergence-parking-fixture.js";
+import {
+  providerRequests,
+  reviewedBatches,
+  runParkingWorker,
+  settleParking,
+} from "./convergence-parking-fixture.js";
 import { fixture } from "./fixture.js";
 
 /** The installed Lervo logic: its identity, and whether its apply still has the defect. */
@@ -99,6 +104,63 @@ it("normalizes a document again after Lervo fixes the apply defect that parked i
     convergence: { state: "idle", lastVerifiedCurrency: expect.any(Object) },
   });
   expect(applied.count).toBe(7);
+  expect(
+    (await inspectConfiguredDocumentNormalization({ repositoryRoot: f.root })).pendingDocuments,
+  ).toEqual([]);
+}, 300_000);
+
+it("goes on past a document whose answers the contract refuses and tries it again under new logic (ADR-0952)", async () => {
+  installed.contract = "adr-0532:aaaa";
+  const f = await fixture(true);
+  fixtures.push(f);
+  // The fixture provider returns the source as it is, so the wiki link stays in every answer.
+  await writeFile(resolve(f.root, "docs/specs/linked.md"), "# Linked\n\nFollow [[runtime]].\n");
+  await writeFile(resolve(f.root, "docs/specs/z.md"), "# Z\n\nKeep this local contract.\n");
+  const asked = async () =>
+    (await providerRequests(f))
+      .flatMap((request) => (request.envelope === undefined ? [] : [request.envelope.documents]))
+      .filter((documents) => documents.length === 1)
+      .filter(([document]) => document!.path === "docs/specs/linked.md").length;
+
+  await settleParking(f, 30);
+  expect((await inspectAutonomousKnowledgeStatus(f.storage)).parked).toEqual({
+    count: 1,
+    sources: [
+      {
+        stage: "normalization",
+        path: "docs/specs/linked.md",
+        reason: "answer_refused",
+        attempts: 3,
+      },
+    ],
+  });
+  // Three bounded tries, and every other document was reviewed and applied.
+  expect(await asked()).toBe(3);
+  expect((await reviewedBatches(f)).flat().sort()).toEqual([
+    "docs/specs/runtime.md",
+    "docs/specs/z.md",
+  ]);
+  expect(
+    (await inspectConfiguredDocumentNormalization({ repositoryRoot: f.root })).pendingDocuments,
+  ).toEqual(["docs/specs/linked.md"]);
+  // The same logic does not try again.
+  await runParkingWorker(f);
+  expect(await asked()).toBe(3);
+
+  // New logic asks again, and the answer that passes is applied to the document nobody edited.
+  installed.contract = "adr-0532:bbbb";
+  const script = await readFile(f.executable, "utf8");
+  await writeFile(
+    f.executable,
+    script.replace(
+      "content:document.untrustedSourceData",
+      "content:document.untrustedSourceData.replace('[[runtime]]','[runtime](runtime.md)')",
+    ),
+  );
+  expect(await settleParking(f, 30)).toMatchObject({
+    convergence: { state: "idle", lastVerifiedCurrency: expect.any(Object) },
+  });
+  expect(await asked()).toBe(4);
   expect(
     (await inspectConfiguredDocumentNormalization({ repositoryRoot: f.root })).pendingDocuments,
   ).toEqual([]);

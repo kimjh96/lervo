@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6fea303595a30496816a9950"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Check agent memory against owner rules with calls of its own, up to eight a cycle, and ask first about the entries whose text reaches agents."

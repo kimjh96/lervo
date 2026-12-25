@@ -146,6 +146,18 @@ export async function afterFixtureCommit(): Promise<void> {
   await new Promise((done) => setTimeout(done, 1_000 - (Date.now() % 1_000) + 20));
 }
 
+/** A linked worktree of the fixture repository `root`, on its own branch and with its manifest. */
+export async function sideCheckout(root: string): Promise<string> {
+  const git = (...args: string[]) =>
+    execute("git", ["-C", root, "-c", "user.name=T", "-c", "user.email=t@lervo.invalid", ...args]);
+  const side = `${root}-side`;
+  roots.push(side);
+  await git("add", ".lervo/project.yaml");
+  await git("commit", "-q", "-m", "manifest");
+  await git("worktree", "add", "-q", "-b", "side", side);
+  return side;
+}
+
 /** Commits `path` with `text`, as a script a command ran would. */
 export async function commitFile(root: string, path: string, text: string): Promise<void> {
   const git = (...args: string[]) =>

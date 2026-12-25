@@ -1,11 +1,12 @@
 import { resolve } from "node:path";
 
-import { canonicalJson, sha256, stableId } from "./integrity.js";
+import { canonicalJson, sha256 } from "./integrity.js";
 import { withProcessCostScope } from "./process-cost-observation.js";
 import { RepositoryScanFingerprintRecorder, repositoryScanWalkable } from "./scan-fingerprint.js";
 import { repositoryScanSignal } from "./scan-abandonment.js";
 import { RepositoryScanObservations } from "./scan-observations.js";
 import { reuseRepositoryKnowledgeScan, type FingerprintedScan } from "./scan-reuse.js";
+import { scanSnapshotIds } from "./scan-snapshot-ids.js";
 import { extractScanUnits, memoizedScanUnits, type ScanUnitSupply } from "./scanner-units.js";
 import {
   readRepositoryKnowledgeSources,
@@ -148,39 +149,12 @@ async function scanRepositoryKnowledgeOnce<Unit extends RepositorySourceUnitIden
       );
     }
   }
-  // A deferred source names the same bytes as a held one (ADR-0831), so identities ignore the mark.
-  const snapshotMaterials = sources.map(({ content: _content, ...source }) => {
-    if (source.contentRetention !== "deferred") return source;
-    const { contentRetention: _deferred, ...held } = source;
-    return held;
-  });
-  const contentSnapshotMaterials = snapshotMaterials.filter(
-    (source) =>
-      source.kind !== "revision_metadata" &&
-      source.kind !== "verification_result" &&
-      source.kind !== "execution_event",
-  );
-  const contentUnitVersions = units
-    .filter(
-      (unit) =>
-        unit.unitKind !== "revision" &&
-        unit.unitKind !== "verification" &&
-        unit.unitKind !== "event",
-    )
-    .map((unit) => unit.unitVersionId);
   return {
     schemaVersion: 1,
     projectId: input.projectId,
     policyId: input.policy.policyId,
     scannerBuild: "repository-scanner-v1",
-    snapshotId: stableId("ksnap", {
-      sources: snapshotMaterials,
-      units: units.map((item) => item.unitVersionId),
-    }),
-    contentSnapshotId: stableId("ksnap", {
-      sources: contentSnapshotMaterials,
-      units: contentUnitVersions,
-    }),
+    ...scanSnapshotIds({ sources, units }),
     coverage,
     skippedForBudget,
     retention,

@@ -15,6 +15,7 @@ import {
   noteAgentMemoryCanonFailure,
   type AgentMemoryCanonDue,
 } from "./agent-memory-canon-due.js";
+import { readLastReached } from "./agent-memory-reached.js";
 import {
   AgentMemoryError,
   readAgentMemory,
@@ -38,6 +39,7 @@ import {
   type InstructionCaptureContext,
 } from "./instruction-capture-assessment.js";
 import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
+import { upgradeWaiting } from "./upgrade-preemption.js";
 
 /**
  * ADR-0693 decision 3, "Against canon", in the knowledge resident. Every entry, whatever its kind,
@@ -50,13 +52,31 @@ import { readDeliverableKnowledgeRules } from "./knowledge-store-reads.js";
 export const AGENT_MEMORY_CANON_STAGE = "agent_memory_canon_check";
 /** Two entries against a rule set of four parts, the longest one measured (ADR-0925). */
 const CALLS_PER_CYCLE = 8;
+/** No call starts later than this into the check: every repository's cycle waits for this one. */
+const CHECK_MILLISECONDS = 5 * 60_000;
+
+/** Why the check asked nothing more this cycle. */
+export type AgentMemoryCanonEnd =
+  | "none_due"
+  | "calls_spent"
+  | "time_spent"
+  | "deferred"
+  /** The resident stops, or this host no longer owns the cycle. */
+  | "cycle_aborted"
+  /** An upgrade waits for the host, which gives up after 15 minutes (ADR-0574). */
+  | "upgrade_waiting";
+
 export interface AgentMemoryCanonResult {
   /** Entries this cycle settled against every rule in force. */
   checked: number;
   held: number;
   released: number;
   failed: number;
-  deferred: boolean;
+  /** Provider calls that ran, whatever they gave. */
+  calls: number;
+  /** Entries still due a call when the check ended. */
+  due: number;
+  ended: AgentMemoryCanonEnd;
 }
 
 /** Writes the hold or release a verdict asks for, onto the version that was checked only. */
@@ -113,12 +133,15 @@ interface CanonCycle {
   result: AgentMemoryCanonResult;
 }
 
-/** One entry against one part of the rules; `null` when the call gave no verdict to read. */
+/**
+ * One entry against one part of the rules; `null` when the call gave no verdict to read. A call the
+ * cycle's end cut short says nothing about the entry, so it is told apart from one that failed.
+ */
 async function judgeEntry(
   cycle: CanonCycle,
   { key, stored: { entry } }: AgentMemoryCanonDue,
   rules: readonly AgentMemoryCanonRule[],
-): Promise<AgentMemoryCanonVerdict | "deferred" | null> {
+): Promise<AgentMemoryCanonVerdict | "deferred" | "cycle_aborted" | null> {
   // The same question keeps its identity, so a deferred call is asked again as itself.
   const identity = JSON.stringify([key, rules.map(agentMemoryCanonRuleKey)]);
   const call = await runGovernedCaptureCall({
@@ -139,7 +162,7 @@ async function judgeEntry(
       }),
   });
   if (call.status === "deferred") return "deferred";
-  if (call.status !== "assessed") return null;
+  if (call.status !== "assessed") return cycle.context.signal.aborted ? "cycle_aborted" : null;
   try {
     return parseAgentMemoryCanonResponse(call.value, new Set(rules.map((rule) => rule.ruleId)));
   } catch {
@@ -206,7 +229,20 @@ async function takeVerdict(
   return false;
 }
 
-/** Judges entries due a check, a few calls a cycle; a deferral ends it until the next cycle. */
+/** Why no further call may start, or null when one may. */
+async function endBeforeCall(cycle: CanonCycle, due: number): Promise<AgentMemoryCanonEnd | null> {
+  const { context, now, result } = cycle;
+  if (due === 0) return "none_due";
+  if (context.signal.aborted) return "cycle_aborted";
+  if (result.calls >= CALLS_PER_CYCLE) return "calls_spent";
+  if (context.now().getTime() - now.getTime() >= CHECK_MILLISECONDS) return "time_spent";
+  return (await upgradeWaiting(context)) ? "upgrade_waiting" : null;
+}
+
+/**
+ * Judges entries due a check, a few calls a cycle, until one of `AgentMemoryCanonEnd`. Each answer
+ * is kept before the next call starts, so an error or a killed process loses at most one.
+ */
 export async function checkAgentMemoryAgainstCanon(
   context: InstructionCaptureContext,
   store: KnowledgeStoreStorage,
@@ -217,9 +253,20 @@ export async function checkAgentMemoryAgainstCanon(
   const { digest, rules, gap } = read;
   const state = await readAgentMemoryCanonState(root);
   noteAgentMemoryCanonRules(state, read);
-  const result = { checked: 0, held: 0, released: 0, failed: 0, deferred: false };
+  const result: AgentMemoryCanonResult = {
+    checked: 0,
+    held: 0,
+    released: 0,
+    failed: 0,
+    calls: 0,
+    due: 0,
+    ended: "none_due",
+  };
+  // The check has bounds of its own. The one call the turn gives all owner-turn work would let it
+  // ask one part of one entry a cycle, and leave none for the work beside it (ADR-0951).
+  const { providerQuantum: _shared, ...own } = context;
   const cycle: CanonCycle = {
-    context,
+    context: own,
     store,
     state,
     digest,
@@ -229,24 +276,31 @@ export async function checkAgentMemoryAgainstCanon(
     result,
   };
   const entries = (await readAgentMemory(store, null)).entries;
-  const all = agentMemoryCanonDue(state, entries, new Set(rules.keys()), now);
+  const reached = await readLastReached(root, store, new Set(entries.map((item) => item.itemId)));
+  const all = agentMemoryCanonDue(state, entries, new Set(rules.keys()), now, reached);
   // The rule that held it is gone and every other rule agrees: released without a call.
   if (cycle.whole)
     for (const item of all) if (item.missing.length === 0) await settle(cycle, item, null);
   const due = all.filter((item) => item.missing.length > 0);
-  for (let calls = 0; calls < CALLS_PER_CYCLE && due.length > 0; calls += 1) {
+  const current = new Set(entries.map(agentMemoryCanonKey));
+  const keep = () => writeAgentMemoryCanonState(root, state, current);
+  await keep();
+  let ended = await endBeforeCall(cycle, due.length);
+  while (ended === null) {
     const item = due[0]!;
     const missing = new Set(item.missing);
     const [part = []] = agentMemoryCanonRuleParts(
       [...rules].filter(([key]) => missing.has(key)).map(([, rule]) => rule),
     );
     const verdict = await judgeEntry(cycle, item, part);
-    if (verdict === "deferred") {
-      result.deferred = true;
+    if (verdict !== "deferred") result.calls += 1;
+    if (verdict === "deferred" || verdict === "cycle_aborted") {
+      ended = verdict;
       break;
     }
     if (!(await takeVerdict(cycle, item, part.map(agentMemoryCanonRuleKey), verdict))) due.shift();
+    await keep();
+    ended = await endBeforeCall(cycle, due.length);
   }
-  await writeAgentMemoryCanonState(root, state, new Set(entries.map(agentMemoryCanonKey)));
-  return result;
+  return { ...result, due: due.length, ended };
 }

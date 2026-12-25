@@ -17,7 +17,9 @@ import {
   OWNER_RULE_REPORT_RETENTION_DAYS,
   judgmentCostSection,
   readRuleDeliveries,
+  readSendBackRecords,
   ruleDeliverySection,
+  ruleSendBackSection,
   ownerRuleActionCheckSection,
   ownerRuleDayReport,
   ownerRuleReportDay,
@@ -39,6 +41,7 @@ import { writeCommandError } from "./command-error-output.js";
 import { actionCheckLines } from "./knowledge-rule-action-check-lines.js";
 import { ruleDeliveryLines } from "./knowledge-rule-delivery-lines.js";
 import { judgmentCostLines } from "./knowledge-rule-judgment-cost-lines.js";
+import { ruleSendBackLines } from "./knowledge-rule-send-back-lines.js";
 import { readSessionUsage } from "./session-usage-read.js";
 import {
   EnforcementUsageError,
@@ -313,6 +316,7 @@ export function formatOwnerRuleDayReport(report: OwnerRuleDayReport): string {
   lines.push(...actionCheckLines(report.actionChecks));
   lines.push(...judgmentCostLines(report.judgmentCost));
   lines.push(...ruleDeliveryLines(report.ruleDeliveries));
+  lines.push(...ruleSendBackLines(report.sendBacks));
   return `${lines.join("\n")}\n`;
 }
 
@@ -356,6 +360,11 @@ export async function runKnowledgeRuleReport(args: string[], io: CliIo): Promise
             day,
             earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
             scan: (window) => readRuleDeliveries(root, window),
+          }),
+          sendBacks: await ruleSendBackSection({
+            day,
+            entries,
+            read: (since) => readSendBackRecords(root, since),
           }),
           now,
         })

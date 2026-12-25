@@ -1,0 +1,260 @@
+// ADR-0938: when a rule stated again from words the owner said earlier must not come in force. The
+// words are not new, so they may only take the place of the rule they came from: they never add a
+// rule beside others, and never bring back one that was ended. A candidate can wait while the rules
+// change, so intake and capture ask this when they plan, and every apply asks it again.
+import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
+import { recordEffectNotice } from "@lervo/project";
+import {
+  generatedRuleReader,
+  listDurableInstructionCandidates,
+  type DurableInstructionCandidateInspection,
+  type DurableInstructionPlan,
+  type DurableInstructionRestatedWords,
+} from "@lervo/repository-knowledge";
+
+import { repositoryCommittable } from "./checkout-base-branch.js";
+import {
+  resolveUnappliedCandidate,
+  type AppliedDurableInstruction,
+} from "./durable-instruction-resolution.js";
+import { markRestatementHeld } from "./instruction-capture-restatement.js";
+import {
+  newestSaidAt,
+  readRuleSource,
+  rulePathsSaidAfter,
+  rulesSaidLater,
+} from "./instruction-capture-rule-source.js";
+import { generatedRuleIdOf, type StoreInstructionPlanning } from "./instruction-store-planning.js";
+
+const execute = promisify(execFile);
+const HISTORY_TIMEOUT_MS = 60_000;
+
+/** Why a waiting restatement is settled without coming in force. */
+export type RestatementStop =
+  /** The rule it restates was retired, superseded, or restated by another candidate meanwhile. */
+  | "restated_rule_not_in_force"
+  /** The words gave a rule that is out of force, which only new words of the owner's bring back. */
+  | "restates_inactive_rule"
+  /** The owner has since said a rule it would replace, in words later than its own. */
+  | "later_owner_words_kept"
+  /** The owner has since said a rule that the check of this one never compared it with. */
+  | "later_owner_words_unchecked";
+
+const STOP_EXPLANATIONS: Readonly<Record<RestatementStop, string>> = {
+  restated_rule_not_in_force: "the rule it was to replace is no longer in force",
+  restates_inactive_rule: "that rule was ended before",
+  later_owner_words_kept: "the owner stated the rule it was to replace again, in later words",
+  later_owner_words_unchecked:
+    "the owner stated another rule later, which its check had not compared it with",
+};
+
+const STATE_AGAIN =
+  "state the rule again from new words of the owner's: lervo knowledge instruction intake";
+
+/** What to do when the rule is still wanted. */
+const STOP_REMEDIES: Readonly<Record<RestatementStop, string>> = {
+  restated_rule_not_in_force: STATE_AGAIN,
+  restates_inactive_rule: STATE_AGAIN,
+  later_owner_words_kept: STATE_AGAIN,
+  later_owner_words_unchecked:
+    "correct the rule again once the later rule is in force, so the check compares the two: lervo knowledge instruction intake, naming the rule in corrects",
+};
+
+/** What a candidate that restates a rule keeps of its words, for each apply to compare again. */
+export function restatedWordsOf(
+  saidAt: string | null,
+  /** The later rules whose text the check was given. */
+  checkedLater: ReadonlyArray<{ path: string }>,
+): DurableInstructionRestatedWords {
+  return {
+    saidAt,
+    checkedLater: checkedLater.flatMap(({ path }) => generatedRuleIdOf(path) ?? []),
+  };
+}
+
+/** Whether a commit the checkout's HEAD reaches ever held `path`; outside Git nothing is known. */
+async function historyHeld(repositoryRoot: string, path: string): Promise<boolean> {
+  if (!(await repositoryCommittable(repositoryRoot))) return false;
+  // A failure is thrown: a rule whose past could not be read is not taken for one without a past.
+  const { stdout } = await execute(
+    "git",
+    [
+      "--no-optional-locks",
+      "--literal-pathspecs",
+      "-C",
+      repositoryRoot,
+      "log",
+      "-1",
+      "--full-history",
+      "--format=%H",
+      "HEAD",
+      "--",
+      path,
+    ],
+    { encoding: "utf8", timeout: HISTORY_TIMEOUT_MS, windowsHide: true },
+  );
+  return stdout.trim() !== "";
+}
+
+/**
+ * Whether the rule at `path`, which is not in force, was in force before: the store holds it as
+ * dormant, superseded, or retired, or its file was committed once and is gone. The files are asked
+ * in both places, because a rule retired before the store took the rules is only in Git.
+ */
+export async function ruleOutOfForce(
+  repositoryRoot: string,
+  store: StoreInstructionPlanning | null,
+  path: string,
+): Promise<boolean> {
+  if (store !== null && (await store.readTargetState(path)) !== null) return true;
+  return historyHeld(repositoryRoot, path);
+}
+
+/**
+ * The candidate's own record of its words. One stored before it was recorded has the time its source
+ * keeps, and no rule counts as checked: what the check saw is not known.
+ */
+async function wordsOf(
+  repositoryRoot: string,
+  candidate: Pick<DurableInstructionCandidateInspection, "ruleId" | "restatedWords">,
+): Promise<DurableInstructionRestatedWords> {
+  if (candidate.restatedWords !== undefined) return candidate.restatedWords;
+  const source = await readRuleSource(repositoryRoot, candidate.ruleId);
+  return { saidAt: newestSaidAt(source?.messages ?? []), checkedLater: [] };
+}
+
+/**
+ * Whether a rule said after the words is in force, may come back, or still waits to come in force,
+ * and no check compared them. Counting the waiting ones makes the outcome the same in whichever
+ * order the queue is applied.
+ */
+async function laterRuleUnchecked(
+  repositoryRoot: string,
+  words: DurableInstructionRestatedWords,
+  targetPath: string,
+  readRule: (path: string) => Promise<string | null>,
+): Promise<boolean> {
+  // The queue is read before the rules, so a rule applied in between is found in one or the other.
+  const waiting = new Set(
+    (await listDurableInstructionCandidates(repositoryRoot)).map((other) => other.targetPath),
+  );
+  for (const path of await rulePathsSaidAfter(repositoryRoot, words.saidAt)) {
+    if (path === targetPath || words.checkedLater.includes(generatedRuleIdOf(path)!)) continue;
+    if (waiting.has(path) || (await readRule(path)) !== null) return true;
+  }
+  return false;
+}
+
+/**
+ * Why the candidate, planned again against the rules as they are now, must not be applied; null
+ * when it may. A candidate that restates no rule rests on new words. One whose rule is already in
+ * force, such as an apply that was cut off before it settled, adds nothing, but may still replace.
+ * Later words win here as they do at intake (ADR-0938, decision 5): they can be said while it waits.
+ */
+export async function restatementStop(input: {
+  repositoryRoot: string;
+  candidate: Pick<DurableInstructionCandidateInspection, "ruleId" | "restates" | "restatedWords">;
+  plan: Pick<
+    DurableInstructionPlan,
+    "targetPath" | "replacedPaths" | "heldReplacementPaths" | "operations"
+  >;
+  store: StoreInstructionPlanning | null;
+}): Promise<RestatementStop | null> {
+  const { repositoryRoot, candidate, plan, store } = input;
+  const { restates } = candidate;
+  if (restates === undefined || plan.targetPath === null) return null;
+  const words = await wordsOf(repositoryRoot, candidate);
+  const replaces = [...plan.replacedPaths, ...plan.heldReplacementPaths];
+  if ((await rulesSaidLater(repositoryRoot, replaces, words.saidAt)).length > 0)
+    return "later_owner_words_kept";
+  if (plan.operations[0]?.action !== "create") return null;
+  if (!plan.replacedPaths.includes(restates)) return "restated_rule_not_in_force";
+  if (await ruleOutOfForce(repositoryRoot, store, plan.targetPath)) return "restates_inactive_rule";
+  const readRule = store?.readRule ?? generatedRuleReader(repositoryRoot);
+  return (await laterRuleUnchecked(repositoryRoot, words, plan.targetPath, readRule))
+    ? "later_owner_words_unchecked"
+    : null;
+}
+
+/** Whether another candidate still waits to bring the same rule in force from the same source. */
+async function sharedSource(
+  repositoryRoot: string,
+  candidate: DurableInstructionCandidateInspection,
+): Promise<boolean> {
+  const waiting = await listDurableInstructionCandidates(repositoryRoot);
+  return waiting.some(
+    (other) => other.ruleId === candidate.ruleId && other.candidateId !== candidate.candidateId,
+  );
+}
+
+/**
+ * Takes a stopped candidate out of the queue without a rule, and says so after the fact. The rule
+ * it restates, when still in force, keeps its text and is marked, so its divergence is no longer
+ * shown as the resident's to restate.
+ */
+export async function settleStoppedRestatement(input: {
+  repositoryRoot: string;
+  candidate: DurableInstructionCandidateInspection;
+  planId: string;
+  stop: RestatementStop;
+  store: StoreInstructionPlanning | null;
+  now: Date;
+}): Promise<AppliedDurableInstruction> {
+  const { repositoryRoot, candidate, stop, now } = input;
+  const restated = generatedRuleIdOf(candidate.restates ?? "");
+  if (restated !== undefined)
+    await markRestatementHeld(
+      repositoryRoot,
+      { restates: restated },
+      { outcome: "not_applied", reasonId: stop },
+    );
+  // A dormant rule may come back with its own source, so only a rule that cannot loses it.
+  const readRule = input.store?.readRule ?? generatedRuleReader(repositoryRoot);
+  const keepSource =
+    (await readRule(candidate.targetPath)) !== null ||
+    (await sharedSource(repositoryRoot, candidate));
+  await resolveUnappliedCandidate({ repositoryRoot, candidate, keepSource });
+  // A lost notice loses only the after-the-fact line; the candidate is settled either way.
+  await recordEffectNotice(repositoryRoot, {
+    noticeId: `owner_rule_restatement_not_applied:${candidate.candidateId}:${now.toISOString()}`,
+    occurredAt: now.toISOString(),
+    effect: "owner_rule_restatement_not_applied",
+    targets: [
+      candidate.candidateId,
+      candidate.ruleId,
+      ...(restated === undefined ? [] : [restated]),
+    ],
+    reason: `${stop}: rule ${candidate.ruleId}, stated again from earlier words, was not put in force because ${STOP_EXPLANATIONS[stop]}`,
+    crossCheck: { reviewers: ["the owner rules in force at the apply"], verdict: "agreed" },
+    undo: STOP_REMEDIES[stop],
+  }).catch(() => undefined);
+  return {
+    schemaVersion: 1,
+    status: "not_applied",
+    reasonId: stop,
+    candidateId: candidate.candidateId,
+    planId: input.planId,
+    ruleId: candidate.ruleId,
+    targetPath: candidate.targetPath,
+    replacedPaths: [],
+    heldReplacementPaths: [],
+    appliedAt: now.toISOString(),
+    commitHash: null,
+  };
+}
+
+/** The file route's whole answer: the settled candidate when it must not be applied, else null. */
+export async function settleIfStopped(input: {
+  repositoryRoot: string;
+  candidate: DurableInstructionCandidateInspection;
+  plan: DurableInstructionPlan;
+  now: Date;
+}): Promise<AppliedDurableInstruction | null> {
+  const { repositoryRoot, candidate, plan, now } = input;
+  const stop = await restatementStop({ repositoryRoot, candidate, plan, store: null });
+  if (stop === null) return null;
+  const { planId } = plan;
+  return settleStoppedRestatement({ repositoryRoot, candidate, planId, stop, store: null, now });
+}

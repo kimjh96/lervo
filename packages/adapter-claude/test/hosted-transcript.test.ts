@@ -166,12 +166,14 @@ describe("Claude Code transcripts", () => {
       vi.stubEnv("CLAUDE_CONFIG_DIR", configuration);
       const adapter = createClaudeHostedSessionAdapter();
       expect(await adapter.sessionRecordBytes(session)).toBeNull();
+      expect(await adapter.keepsSessionRecord(session)).toBe(false);
       await adapter.removeSessionRecord(session);
 
       const path = claudeTranscriptPath(session, { CLAUDE_CONFIG_DIR: configuration });
       await mkdir(join(path, ".."), { recursive: true });
       await writeFile(path, "x".repeat(1234));
       expect(await adapter.sessionRecordBytes(session)).toBe(1234);
+      expect(await adapter.keepsSessionRecord(session)).toBe(true);
 
       // Its subagents' transcripts and kept tool results sit in a directory named by the session,
       // which Claude Code's own cleanup leaves; another session's record beside it stays.
@@ -183,8 +185,15 @@ describe("Claude Code transcripts", () => {
       await mkdir(other);
       await writeFile(`${other}.jsonl`, "x");
 
+      // The directory alone is still something to remove, though no record to resume.
+      await rm(path);
+      expect(await adapter.sessionRecordBytes(session)).toBeNull();
+      expect(await adapter.keepsSessionRecord(session)).toBe(true);
+      await writeFile(path, "x");
+
       await adapter.removeSessionRecord(session);
       expect(await adapter.sessionRecordBytes(session)).toBeNull();
+      expect(await adapter.keepsSessionRecord(session)).toBe(false);
       await expect(stat(kept)).rejects.toMatchObject({ code: "ENOENT" });
       expect((await stat(other)).isDirectory()).toBe(true);
       expect((await stat(`${other}.jsonl`)).size).toBe(1);
@@ -193,7 +202,7 @@ describe("Claude Code transcripts", () => {
     }
   });
 
-  it("refuses to remove a record whose session ID is not one name", async () => {
+  it("refuses to look for or remove a record whose session ID is not one name", async () => {
     const configuration = await mkdtemp(join(tmpdir(), "lervo-claude-transcript-"));
     try {
       vi.stubEnv("CLAUDE_CONFIG_DIR", configuration);
@@ -201,9 +210,10 @@ describe("Claude Code transcripts", () => {
       const projects = join(configuration, "projects");
       await mkdir(projects, { recursive: true });
       for (const sessionId of ["", ".", "..", "a/b"])
-        await expect(adapter.removeSessionRecord({ ...session, sessionId })).rejects.toThrow(
-          "Lervo could not remove the session record",
-        );
+        for (const asked of [adapter.keepsSessionRecord, adapter.removeSessionRecord])
+          await expect(asked({ ...session, sessionId })).rejects.toThrow(
+            "Lervo could not find the session record",
+          );
       expect((await stat(projects)).isDirectory()).toBe(true);
     } finally {
       await rm(configuration, { recursive: true, force: true });

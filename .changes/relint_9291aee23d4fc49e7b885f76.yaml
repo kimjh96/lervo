@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_9291aee23d4fc49e7b885f76"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Hold no turn, deny no tool call, and raise no rule's weight for an owner rule that has ended."

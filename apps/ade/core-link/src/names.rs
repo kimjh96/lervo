@@ -10,6 +10,9 @@ pub(crate) const BASE_COMMANDS: [&str; 3] =
 /// The session host's exit report, a core-link request that a resident process advertises in
 /// `workspace.list` beside its application commands.
 pub(crate) const SESSION_EXITED: &str = "session.exited";
+/// The session host's report that it ended a command because of the memory it took, a core-link
+/// request that a resident process advertises.
+pub(crate) const SESSION_COMMAND_OUTGREW: &str = "session.command_outgrew";
 /// `session.exited`'s `decoderId`, which a resident process advertises beside `session.exited`.
 /// It names the decoder of the run that ended; no other process hears the field.
 pub(crate) const SESSION_DECODER: &str = "session.decoder";

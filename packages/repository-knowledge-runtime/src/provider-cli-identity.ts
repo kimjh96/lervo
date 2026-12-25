@@ -85,16 +85,26 @@ export function providerCliAnswerHash(identity: ProviderCliIdentity): string {
   const { PATH: _lookupPath, ...environment } = identity.environment;
   return providerCliIdentityHash({ ...identity, environment });
 }
+/** The file one identification read at an invocation path, although it could not identify it. */
+export interface UnidentifiedProviderCli {
+  provider: BackgroundProvider;
+  executable: string;
+  realPath: string;
+  executableHash: string;
+  environment: NodeJS.ProcessEnv;
+  /** The version command completed and printed no version, so this file is no provider CLI here. */
+  withoutVersion: boolean;
+}
+
 /**
  * What one identification observed. `unidentified` is a finished observation: no executable file
  * at the path, a file or link that changed while it was read, or a version command that completed
- * without a version. `unfinished` means the version command failed or timed out, so nothing about
- * the executable was learned.
+ * without a version. `unfinished` means the version command failed or timed out, so the version is
+ * unknown. `file` is what was read all the same, and is absent when nothing could be read.
  */
 export type ProviderCliIdentification =
   | { outcome: "identified"; identity: ProviderCliIdentity }
-  | { outcome: "unidentified" }
-  | { outcome: "unfinished" };
+  | { outcome: "unidentified" | "unfinished"; file?: UnidentifiedProviderCli };
 
 export async function identifyProviderCli(
   provider: BackgroundProvider,
@@ -115,6 +125,17 @@ export async function identifyProviderCli(
   return observed.outcome === "identified" ? observed.identity : null;
 }
 
+/** The environment a detected executable runs in; it is part of that executable's identity. */
+export function providerCliInvocationEnvironment(
+  executable: string,
+  environment: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  return {
+    ...environment,
+    PATH: `${dirname(executable)}:${environment.PATH ?? "/usr/bin:/bin"}`,
+  };
+}
+
 export async function observeProviderCli(
   provider: BackgroundProvider,
   executable: string,
@@ -126,10 +147,7 @@ export async function observeProviderCli(
   const target = await executableRealPath(executable);
   if (target === null) return { outcome: "unidentified" };
   const before = await fingerprint(target);
-  const invocationEnvironment = {
-    ...environment,
-    PATH: `${dirname(executable)}:${environment.PATH ?? "/usr/bin:/bin"}`,
-  };
+  const invocationEnvironment = providerCliInvocationEnvironment(executable, environment);
   const unchangedFile =
     prior !== undefined && prior.realPath === target && prior.fingerprint === before;
   const needsVersionCheck = await providerCliNeedsVersionCheck(executable, target);
@@ -151,11 +169,20 @@ export async function observeProviderCli(
   const version = result.stdout.match(
     /(?:^|\s)(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]{1,40})?)(?=\s|$)/u,
   )?.[1];
+  const file = {
+    provider,
+    executable,
+    realPath: target,
+    executableHash,
+    environment: invocationEnvironment,
+    withoutVersion: false,
+  };
   // A change seen during the command is an observation even when the command did not finish.
   if ((await executableRealPath(executable)) !== target || (await fingerprint(target)) !== before)
-    return { outcome: "unidentified" };
-  if (result.status !== "completed") return { outcome: "unfinished" };
-  if (version === undefined || version.length > 80) return { outcome: "unidentified" };
+    return { outcome: "unidentified", file };
+  if (result.status !== "completed") return { outcome: "unfinished", file };
+  if (version === undefined || version.length > 80)
+    return { outcome: "unidentified", file: { ...file, withoutVersion: true } };
   const identity = {
     provider,
     executable,

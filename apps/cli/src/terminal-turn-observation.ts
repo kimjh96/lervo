@@ -27,7 +27,10 @@ import type {
 } from "./terminal-hook-contract.js";
 import type { PreparedTerminalPromptContext } from "./terminal-prompt-context.js";
 import { invalidPreparedPayload, versionedPreparedPayload } from "./terminal-prepared-payload.js";
-import { writePreparedRepositorySnapshot } from "./terminal-prepared-snapshot.js";
+import {
+  preparedRepositorySnapshot,
+  writePreparedRepositorySnapshot,
+} from "./terminal-prepared-snapshot.js";
 import {
   carriedJudgeFrom,
   openTerminalTurn,
@@ -103,15 +106,10 @@ export async function recordPreparedTerminalContext(input: {
   input.context.documents.forEach((document) =>
     assertTerminalRepositoryRelativePath(document.path),
   );
-  await writePreparedRepositorySnapshot(input.executionRoot ?? input.root, {
-    schemaVersion: 1,
-    observationId: input.observationId,
-    revision: input.context.repositoryRevision,
-    files: input.context.repositoryFiles,
-    ...(input.context.repositoryCommits === undefined
-      ? {}
-      : { commits: input.context.repositoryCommits }),
-  });
+  await writePreparedRepositorySnapshot(
+    input.executionRoot ?? input.root,
+    preparedRepositorySnapshot(input.observationId, input.context),
+  );
   const payload = {
     observationId: input.observationId,
     executionMode: "unmanaged",

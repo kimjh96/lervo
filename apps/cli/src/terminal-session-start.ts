@@ -28,6 +28,10 @@ const CAUSE_LABELS: Record<TerminalEpochCause, string> = {
  */
 const BOOKKEEPING_LINE = "If this turn changes repository-authored bytes";
 
+/** The base lines a start prints: all but the bookkeeping instruction. */
+export const withoutBookkeeping = (lines: readonly string[]): string[] =>
+  lines.filter((line) => !line.startsWith(BOOKKEEPING_LINE));
+
 export interface TerminalSessionStart {
   /** The repository pointer and the line that names the epoch. */
   readonly epoch: string;
@@ -83,7 +87,7 @@ export async function prepareTerminalSessionStart(input: {
       now: input.now,
     }),
   ]);
-  const [pointer, ...rest] = lines.filter((line) => !line.startsWith(BOOKKEEPING_LINE));
+  const [pointer, ...rest] = withoutBookkeeping(lines);
   await writeTerminalContextEpoch(input.root, input.session.providerSessionId, {
     schemaVersion: 3,
     epochId,

@@ -77,7 +77,7 @@ it("keeps the code and evidence of a failure that names itself, and wraps only t
   const applying = (failure: Error) =>
     applyLifecycleEffect({
       repositoryRoot: root,
-      paths: ["CLAUDE.md"],
+      writes: new Map([["CLAUDE.md", null]]),
       notice: { effect: "instruction_bridge", planId: PLAN_ID, reason: "r", crossCheck: "c" },
       generated: true,
       apply: async () => {

@@ -13,6 +13,7 @@ import {
 // @ts-expect-error The registered opacity check is a plain build script without type declarations.
 import {
   mainThreadOpacityViolations,
+  unlayeredBreathViolations,
   opacityParts,
 } from "../scripts/motion-registered-opacity.mjs";
 // @ts-expect-error The frame cut is a plain build script without type declarations.
@@ -337,6 +338,22 @@ describe("the motion check", () => {
     ]);
   });
 
+  it("keeps a mark that breathes by a registered number on a layer of its own", async () => {
+    // Without one, a sidebar's ring repainted the window's tiles on every frame (pli_6e4f7888).
+    const files = [
+      "packages/ui/src/StatusRing/StatusRing.module.css",
+      "apps/ade/src/features/conversation/view/StatusLine.module.css",
+    ];
+    for (const file of files) {
+      const css = await readFile(new URL(`../../../${file}`, import.meta.url), "utf8");
+      expect(unlayeredBreathViolations(css, file)).toEqual([]);
+      const flat = css.replace("  will-change: opacity;\n", "");
+      expect(unlayeredBreathViolations(flat, file)).toEqual([
+        expect.stringContaining("breathes by a registered number without a layer of its own"),
+      ]);
+    }
+  });
+
   it("reads a stylesheet's rules as CSS resolves them, nested, escaped, namespaced, or named by a string", () => {
     // Each of these closed a glass by its opacity unseen while the check matched text (Orin, pli_cb33fefb).
     const glass = "backdrop-filter: blur(var(--glass-overlay-blur));";
@@ -412,6 +429,26 @@ describe("the motion check", () => {
       "x.css: .m[data-closing='a] b'] closes a glass surface by its opacity",
       'x.css: .k[data-open="x,y"] opens a glass surface by something other than its glass',
     ]);
+  });
+
+  it("opens a floating card's glass by the same motion that closes it, and moves its shadow only there", () => {
+    const run = (name: string) =>
+      `animation: global(${name}) var(--motion-duration-enter) var(--motion-easing-fade);`;
+    expect(
+      motionViolations(
+        `.card[data-leaving] { ${run("lervo-card-close")} }\n` +
+          `.card[data-leaving]::before { ${run("lervo-card-glass-close")} }`,
+        "x.css",
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        "x.css: glass closes by lervo-card-close but never opens by lervo-card-open",
+        "x.css: glass closes by lervo-card-glass-close but never opens by lervo-card-glass-open",
+      ]),
+    );
+    const lift = "@keyframes lervo-card-open { from { box-shadow: none; } }";
+    expect(motionViolations(lift, SHARED_MOTION)).toEqual([]);
+    expect(motionViolations(lift, "x.css")).not.toEqual([]);
   });
 
   it("reads the animation a rule runs from the declaration that wins, as CSS does", () => {

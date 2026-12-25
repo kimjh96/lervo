@@ -4,16 +4,19 @@
 #![allow(clippy::unwrap_used)]
 #![cfg(unix)]
 
+mod programs;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use lervo_core_link::CoreLink;
 use lervo_session_core::ports::{
-    ConversationMode, Core, CoreCall, CoreReport, Decoded, DeliveredTurn, FailureCode, ListChange,
-    Running, StreamDecoder, TranscriptMark,
+    CommandOutgrew, ConversationMode, Core, CoreCall, CoreReport, Decoded, DeliveredTurn,
+    FailureCode, ListChange, Running, StreamDecoder, TranscriptMark,
 };
 use lervo_session_core::signals::{BackgroundCounts, BackgroundKind, BackgroundTask, TurnActivity};
 use lervo_session_core::status::SessionEvent;
 use lervo_session_core::transcript::{Content, Input, NoticeValue, PeerOrigin};
+use programs::{install, install_stand_in};
 use serde_json::{Map, Value, json};
 
 fn core(program: &str) -> CoreLink {
@@ -403,6 +406,49 @@ async fn says_that_no_core_took_an_exit() {
 }
 
 #[tokio::test]
+async fn hands_a_command_that_outgrew_to_a_process_that_takes_it_and_logs_it_otherwise() {
+    let outgrew = CommandOutgrew {
+        session_id: SESSION.to_owned(),
+        program: "Python".to_owned(),
+        bytes: 13_000_000_000,
+        limit_bytes: 12_884_901_888,
+        ended: true,
+    };
+    for (release, cause) in [
+        ("outgrown", None),
+        ("current", Some("core_takes_no_report")),
+    ] {
+        let name = format!("lervo-command-outgrew-{release}-{}.log", std::process::id());
+        let reports = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_file(&reports);
+        let core = reporting(release, &reports);
+        let logged = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = std::sync::Arc::clone(&logged);
+        core.report_to(std::sync::Arc::new(move |report| {
+            kept.lock().unwrap().push(report);
+        }));
+        core.command_outgrew(&outgrew).await;
+        let taken = collected(&reports, "session.command_outgrew");
+        let unreported = cause.map(|cause| CoreReport::CommandOutgrewUnreported {
+            session_id: SESSION.to_owned(),
+            cause,
+        });
+        assert_eq!(taken.len(), usize::from(cause.is_none()), "{release}");
+        if let Some(report) = taken.first() {
+            assert_eq!(report["program"], "Python");
+            assert_eq!(report["bytes"], 13_000_000_000_u64);
+            assert_eq!(report["limitBytes"], 12_884_901_888_u64);
+            assert_eq!(report["ended"], true);
+        }
+        let logged = logged.lock().unwrap();
+        let of_command =
+            |report: &&CoreReport| matches!(report, CoreReport::CommandOutgrewUnreported { .. });
+        assert_eq!(logged.iter().find(of_command), unreported.as_ref());
+        let _ = std::fs::remove_file(&reports);
+    }
+}
+
+#[tokio::test]
 async fn closes_an_ended_sessions_decoder_and_names_it_only_where_a_process_advertised_each() {
     // Closing and naming are advertised apart: `room.interrupted` and `session.decoder`.
     for (release, closes, named) in [
@@ -589,11 +635,7 @@ fn installed(name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
         std::env::temp_dir().join(format!("lervo-core-link-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&directory).unwrap();
     let program = directory.join("lervo");
-    std::fs::copy(
-        format!("{}/tests/fake-resident.sh", env!("CARGO_MANIFEST_DIR")),
-        &program,
-    )
-    .unwrap();
+    install_stand_in(&program);
     let starts = directory.join("starts");
     let _ = std::fs::remove_file(&starts);
     (program, starts)
@@ -615,27 +657,7 @@ fn following(program: &std::path::Path, starts: &std::path::Path) -> CoreLink {
 fn upgrade(program: &std::path::Path) {
     let mut text = std::fs::read_to_string(program).unwrap();
     text.push_str("# upgraded\n");
-    replace(program, &text);
-}
-
-/// Puts `text` in place of the executable at `program`, as an installer renames a new file over
-/// the old one. The text reaches the file through `cp`, so this process never holds the new file
-/// open for writing: on Linux, a process started from a file that a forked child of another test
-/// still holds open for writing fails with `ETXTBSY`, which made follow checks flaky in CI.
-fn replace(program: &std::path::Path, text: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    let name = program.file_name().unwrap().to_string_lossy().into_owned();
-    let source = program.with_file_name(format!("{name}.source"));
-    let staged = program.with_file_name(format!("{name}.staged"));
-    std::fs::write(&source, text).unwrap();
-    let copied = std::process::Command::new("cp")
-        .arg(&source)
-        .arg(&staged)
-        .status()
-        .unwrap();
-    assert!(copied.success());
-    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::rename(&staged, program).unwrap();
+    install(program, &text);
 }
 
 fn started(starts: &std::path::Path) -> usize {
@@ -1163,14 +1185,14 @@ async fn keeps_the_old_process_when_the_new_executable_exits_at_once() {
     let core = following(&program, &starts);
     core.command("workspace.list", none()).await.unwrap();
     let complete = std::fs::read_to_string(&program).unwrap();
-    replace(&program, "#!/bin/sh\nexit 1\n");
+    install(&program, "#!/bin/sh\nexit 1\n");
     assert!(
         core.follow_install().await,
         "the outdated process still takes new work"
     );
     assert!(core.command("provider.list", none()).await.is_ok());
     assert_eq!(started(&starts), 1, "the outdated process kept serving");
-    replace(&program, &format!("{complete}# upgraded\n"));
+    install(&program, &format!("{complete}# upgraded\n"));
     assert!(
         !core.follow_install().await,
         "a later check starts the installed one"
@@ -1205,7 +1227,6 @@ async fn keeps_the_old_process_when_the_new_executable_cannot_start() {
 /// does. Renaming the staged file over `program` installs it and leaves the running process its
 /// own script.
 fn silent(program: &std::path::Path, gate: &std::path::Path) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::remove_file(gate);
     let script = format!(
         "#!/bin/sh\n[ -n \"$3\" ] && printf 'started\\n' >> \"$3\"\n\
@@ -1215,8 +1236,7 @@ fn silent(program: &std::path::Path, gate: &std::path::Path) -> std::path::PathB
         env!("CARGO_MANIFEST_DIR"),
     );
     let staged = program.with_file_name("lervo.next");
-    std::fs::write(&staged, script).unwrap();
-    std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755)).unwrap();
+    install(&staged, &script);
     staged
 }
 

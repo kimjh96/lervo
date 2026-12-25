@@ -94,9 +94,11 @@
     infinite alternate paused;
 }
 
+/* While it breathes, the dot is a layer of its own, as the status ring is. */
 .dot[data-tone="working"] {
   --dot-depth: calc(1 - var(--motion-breathe-min-opacity));
 
+  will-change: opacity;
   animation-play-state: running;
 }
 

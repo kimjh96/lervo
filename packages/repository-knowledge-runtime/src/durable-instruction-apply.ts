@@ -31,6 +31,7 @@ import {
 } from "./instruction-candidate-apply-authority.js";
 import { collectLocalKnowledgeSources } from "./knowledge-supplemental-sources.js";
 import { applyCandidateByRoute } from "./durable-instruction-store-apply.js";
+import { settleIfStopped } from "./durable-instruction-restatement-stop.js";
 import type { KnowledgeRuleScopeWrite } from "./knowledge-rule-scope-write.js";
 import {
   resolveAppliedCandidate,
@@ -127,11 +128,12 @@ const GENERATED_RULE_PATH = /^docs\/instructions\/generated\/rule_[a-f0-9]{24}\.
 
 /**
  * Whether the candidate may delete `path`: it declares the replace operation and its text names
- * the rule, as when it was planned (issue #830).
+ * the rule, or it restates that rule, as when it was planned (issue #830, ADR-0938).
  */
 function namesReplacement(candidate: DurableInstructionCandidateInspection, path: string): boolean {
   const { instruction } = candidate;
   if (instruction.operation !== "replace") return false;
+  if (candidate.restates === path) return true;
   const text = [instruction.title, instruction.statement, ...instruction.exceptions].join("\n");
   return text.includes(path.slice(path.lastIndexOf("/") + 1, -".md".length));
 }
@@ -287,6 +289,7 @@ async function applyLockedCandidate(input: {
       requestDigest: candidate.requestDigest,
       resolverResultDigest: candidate.resolverResultDigest,
       instruction: candidate.instruction,
+      ...(candidate.restates === undefined ? {} : { restates: candidate.restates }),
     });
     if (plan.ruleId !== candidate.ruleId || plan.targetPath !== candidate.targetPath)
       throw new Error("The durable-instruction candidate no longer plans the same rule.");
@@ -323,6 +326,9 @@ async function applyLockedCandidate(input: {
     }
     if (plan.status !== "ready")
       throw new Error("The durable-instruction materialization plan is stale.");
+    const { repositoryRoot, now } = input;
+    const stopped = await settleIfStopped({ repositoryRoot, candidate, plan, now });
+    if (stopped !== null) return stopped;
     const catalog = inspectDurableInstructionCatalog(
       await scanConfiguredRepositoryKnowledge(input.repositoryRoot, {
         supplementalSources: await collectLocalKnowledgeSources(input.repositoryRoot),

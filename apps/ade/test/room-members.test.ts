@@ -150,4 +150,27 @@ describe("a joined agent's session in the open conversation", () => {
     expect(Object.keys(useRoomStore.getState().members)).toEqual(["ses_arin_turn"]);
     expect(room.sessionOf("agt_arin")).toBe("ses_arin_turn");
   });
+
+  it("shows the agents a conversation opens with in one update, a failed one included", async () => {
+    let read = 0;
+    const client = host(
+      () => false,
+      async () => {
+        read += 1;
+        if (read === 2) throw new RequestFailure("index_unreadable");
+        return { ...page, items: [said], stored: true };
+      },
+    );
+    const room = new RoomMembers(client, "agt_elio", true, () => false);
+    const updates: number[] = [];
+    const unsubscribe = useRoomStore.subscribe(({ members }) =>
+      updates.push(Object.keys(members).length),
+    );
+    for (const name of ["arin", "bora", "cole"])
+      room.follow({ agentId: `agt_${name}`, sessionId: `ses_${name}` });
+    await settle();
+    unsubscribe();
+    expect(updates).toEqual([3]);
+    room.close();
+  });
 });

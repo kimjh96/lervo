@@ -5,6 +5,7 @@ import type {
 } from "@lervo/adapter-contract";
 import type { ResourceAccountingDescriptor } from "@lervo/schemas";
 
+import type { OutgrownCommand } from "./outgrown-commands.js";
 import type { OwnerWords } from "./owner-words.js";
 import type { NoticeShown, WorkLink, WorkNotice } from "./work-link.js";
 import type { NoticeKeeping } from "./work-notices-kept.js";
@@ -101,6 +102,11 @@ export interface CoreLinkHandlers {
   watchListChanges?(report: (change: ListChange) => void): ListChangeWatch;
   /** Records a hosted session's process exit unless its own hook recorded the end. */
   recordSessionExit(sessionId: string, exitCode: number | null): Promise<{ status: string }>;
+  /** Keeps, for its agent, a command the session host ended because of its memory (ADR-0956). */
+  recordOutgrownCommand(
+    sessionId: string,
+    command: Omit<OutgrownCommand, "reportedAt">,
+  ): Promise<{ status: string }>;
   /**
    * What the core adds to a decoded or transcript item before the session host receives it, such
    * as the Lervo command a shell call ran.

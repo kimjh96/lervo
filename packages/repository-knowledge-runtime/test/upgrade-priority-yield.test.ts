@@ -2,13 +2,24 @@ import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { observeProcessCost } from "@lervo/repository-knowledge";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
+import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
 import type { ConvergenceOwnerVerdict } from "../src/convergence-owner-verdict.js";
 import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
 import { readMaintenanceObservation } from "../src/maintenance-observation.js";
+import { runPracticeLearningCycle } from "../src/practice-stage.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
-import { fixture } from "./fixture.js";
+import { fixture, NO_REQUESTED_COMPARISON } from "./fixture.js";
+
+vi.mock("../src/agent-memory-cycle.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/agent-memory-cycle.js")>();
+  return { ...actual, runAgentMemoryCycle: vi.fn(actual.runAgentMemoryCycle) };
+});
+vi.mock("../src/practice-stage.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/practice-stage.js")>();
+  return { ...actual, runPracticeLearningCycle: vi.fn(actual.runPracticeLearningCycle) };
+});
 
 const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
@@ -113,7 +124,11 @@ it(
     });
     expect(boundariesBeforeConvergence).toBeGreaterThan(0);
     expect(stages()).toBe(1);
-    expect(result).toEqual({ status: "busy", reason: "knowledge_cycle_yielded_to_upgrade" });
+    expect(result).toEqual({
+      status: "busy",
+      reason: "knowledge_cycle_yielded_to_upgrade",
+      comparedRequests: NO_REQUESTED_COMPARISON,
+    });
   },
 );
 
@@ -254,5 +269,52 @@ it(
     expect(ownerRulesApplied).toBe(true);
     expect(scopes["owner_turns/owner_rules"]).toBeDefined();
     expect(scopes.owner_rules).toBeUndefined();
+  },
+);
+
+it(
+  "tells the agent memory step of a waiting upgrade, so its several calls can stop between two (ADR-0951)",
+  { timeout: 120_000 },
+  async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    vi.mocked(runAgentMemoryCycle).mockClear();
+    const reached = () => vi.mocked(runAgentMemoryCycle).mock.calls.length > 0;
+    await runAutonomousKnowledgeWorker({
+      storage: f.storage,
+      workerId: "resident",
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      yieldToUpgrade: async () => reached(),
+    });
+    const [context] = vi.mocked(runAgentMemoryCycle).mock.calls[0]!;
+    expect(await context.yieldToUpgrade?.()).toBe(true);
+  },
+);
+
+it(
+  "runs practice learning without the lesson check's upgrade sign, so its verification step cannot stop on it (ADR-0951)",
+  { timeout: 120_000 },
+  async () => {
+    const f = await fixture(true);
+    fixtures.push(f);
+    vi.mocked(runAgentMemoryCycle).mockClear();
+    vi.mocked(runPracticeLearningCycle).mockClear();
+    // The upgrade arrives while practice learning runs, after the last boundary before it.
+    const reached = () => vi.mocked(runPracticeLearningCycle).mock.calls.length > 0;
+    await runAutonomousKnowledgeWorker({
+      storage: f.storage,
+      workerId: "resident",
+      provider: "claude",
+      executable: f.executable,
+      admissionDirectory: f.admissionDirectory,
+      yieldToUpgrade: async () => reached(),
+    });
+    const [lessonCheck] = vi.mocked(runAgentMemoryCycle).mock.calls[0]!;
+    const [practice, mode] = vi.mocked(runPracticeLearningCycle).mock.calls[0]!;
+    expect(mode).toBe("write");
+    expect(await lessonCheck.yieldToUpgrade?.()).toBe(true);
+    expect(practice).not.toHaveProperty("yieldToUpgrade");
   },
 );

@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-06
 Amends: [ADR-0729](0729-narrow-owner-rules-to-the-actions-they-govern-and-check-the-conversation-language.md) (what the derivation reads, how sure it must be, and when an unsure decision is derived again), [rule lifecycle](../../../specifications/knowledge/knowledge-store/rule-lifecycle.md#deriving-scope) (inputs, actions, and decisions on the old map)
-Amended by: [ADR-0891](call-acts/0891-doubt-about-a-further-area-leaves-a-rule-its-scope.md) (what `high` confidence means, and what the check is told)
+Amended by: [ADR-0891](call-acts/0891-doubt-about-a-further-area-leaves-a-rule-its-scope.md) (what `high` confidence means, and what the check is told), [ADR-0946](call-acts/0946-show-scope-derivation-the-test-files-too.md) (tests are listed too, on a budget of their own)
 Related: [owner rule scope replay](../../../evidence/quality/owner-rule-scope-replay.md#rules-unsure-for-low-confidence-2026-12-06)
 
 ## Context

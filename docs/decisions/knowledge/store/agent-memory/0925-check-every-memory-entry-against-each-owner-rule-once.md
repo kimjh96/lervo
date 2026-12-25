@@ -3,6 +3,7 @@
 Status: `proposed`
 Decision date: 2026-12-24
 Amends: [ADR-0852](../0852-name-why-owner-discipline-goes-unchecked-and-rebuild-each-check-where-it-is-owned.md) (section 7: how the memory canon check is split and resumed)
+Amended by: [ADR-0951](0951-give-the-check-against-canon-calls-of-its-own-and-ask-first-about-what-reaches-agents.md) (the check has calls and a time bound of its own, and what last reached an agent goes first)
 Related: [ADR-0693](../0693-keep-agent-memory-as-merged-entries-in-the-knowledge-store.md) (decision 3, against canon), [agent memory entries](../../../../specifications/knowledge/knowledge-store/agent-memory-entries.md), pli_9c1907edd646f27555fd43da
 
 ## Context

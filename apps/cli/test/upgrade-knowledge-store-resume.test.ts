@@ -298,10 +298,10 @@ describe("lervo upgrade and an interrupted knowledge-store apply", () => {
     // The resumed import published the batch the interruption skipped, and the first only once.
     expect(moved.importVersions(planId).map((versions) => versions.length)).toEqual([1, 1]);
 
-    // A third upgrade finds the move done and changes nothing.
+    // A third upgrade finds the move done and its cleanup proposed, and changes nothing.
     expect(await inspectKnowledgeStoreStage(root, true)).toMatchObject({
       disposition: "current",
-      reason: "store_authority",
+      reason: "knowledge_store_cleanup_proposed",
       planId,
     });
     expect((await storeState(root)).version).toBe(moved.version);

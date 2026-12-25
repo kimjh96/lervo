@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_cb2322acd117e4522d6d4cb2"
-"package": "@lervo/ade"
-"impact": "patch"
-"summary": "Give the ADE version only to the shell and the session host, so a library crate that lands during a release cannot leave a stale version."

@@ -8,13 +8,13 @@ import { afterEach, expect, it } from "vitest";
 
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
 import { ConvergenceOwnership } from "../src/convergence-owner.js";
-import { LOCAL_BASE_RECORD_PATH, localBaseKeeper } from "../src/local-base-alignment.js";
+import { localBaseKeeper, readLocalBaseRecord } from "../src/local-base-alignment.js";
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
 import { writeHostConfig } from "./convergence-owner-hosts.js";
-import { fixture } from "./fixture.js";
+import { checkoutFixture } from "./fixture.js";
 
-const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
+const fixtures: Awaited<ReturnType<typeof checkoutFixture>>[] = [];
 const previous = process.env.LERVO_USER_STATE_DIRECTORY;
 const directories: string[] = [];
 afterEach(async () => {
@@ -33,7 +33,7 @@ it("applies nothing while the owner holds the repository, then resumes on releas
   const state = await mkdtemp(resolve(tmpdir(), "lervo-owner-hold-state-"));
   directories.push(state);
   process.env.LERVO_USER_STATE_DIRECTORY = state;
-  const f = await fixture(true);
+  const f = await checkoutFixture(true);
   fixtures.push(f);
   await holdRepository({ repositoryRoot: f.root, reason: "later" });
   const run = () =>
@@ -57,7 +57,7 @@ it("keeps no local base and reconciles no continuity while the owner holds the r
   const state = await mkdtemp(resolve(tmpdir(), "lervo-owner-hold-resident-"));
   directories.push(state);
   process.env.LERVO_USER_STATE_DIRECTORY = state;
-  const f = await fixture(true);
+  const f = await checkoutFixture(true);
   fixtures.push(f);
   await holdRepository({ repositoryRoot: f.root, reason: "later" });
   await writeHostConfig(f.root, {
@@ -127,7 +127,7 @@ it("fetches and follows a remote base another clone advanced, in one owner cycle
   const state = await mkdtemp(resolve(tmpdir(), "lervo-owner-local-base-"));
   directories.push(state);
   process.env.LERVO_USER_STATE_DIRECTORY = state;
-  const f = await fixture(true);
+  const f = await checkoutFixture(true);
   fixtures.push(f);
   await writeHostConfig(f.root, {
     hostId: `hst_${"4".repeat(32)}`,
@@ -164,12 +164,10 @@ it("fetches and follows a remote base another clone advanced, in one owner cycle
     ownership,
     keepLocalBase: localBaseKeeper(f.root),
   });
-  const record = resolve(f.root, LOCAL_BASE_RECORD_PATH);
   try {
     const deadline = Date.now() + 30_000;
     while (Date.now() < deadline) {
-      const kept = await readFile(record, "utf8").catch(() => null);
-      if (kept !== null && git(f.root, ["rev-parse", "refs/remotes/origin/main"]) === tip) break;
+      if (git(f.root, ["rev-parse", "HEAD"]) === tip) break;
       await new Promise((done) => setTimeout(done, 50));
     }
   } finally {
@@ -177,7 +175,7 @@ it("fetches and follows a remote base another clone advanced, in one owner cycle
   }
   expect(failures).toEqual([]);
   expect(git(f.root, ["rev-parse", "refs/remotes/origin/main"])).toBe(tip);
-  // The base now holds the remote tip, with any Lervo commit of the cycle replayed on top.
-  git(f.root, ["merge-base", "--is-ancestor", tip, "HEAD"]);
-  expect(JSON.parse(await readFile(record, "utf8"))).not.toHaveProperty("localBase.hold");
+  // The cycle commits nothing of its own (ADR-0708), so the base fast-forwards to the remote tip.
+  expect(git(f.root, ["rev-parse", "HEAD"])).toBe(tip);
+  expect(await readLocalBaseRecord(f.root)).toEqual({});
 }, 60_000);

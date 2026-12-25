@@ -901,6 +901,26 @@ describe("terminal integration CLI", () => {
     });
   });
 
+  it("keeps a save made during the verification that then failed, and names it", async () => {
+    const root = await initializedRepository();
+    const saved = '{"permissions":{"deny":["Read"]}}\n';
+    const codexHooks = await readFile(resolve(root, ".codex/hooks.json"), "utf8");
+    await writeFile(resolve(root, ".claude/settings.json"), "{}\n");
+    await expect(
+      applyTerminalIntegrationStage({
+        repositoryRoot: root,
+        prepared: await planTerminalIntegrationStage(root),
+        now: new Date(),
+        verify: async () => {
+          await writeFile(resolve(root, ".claude/settings.json"), saved);
+          return "the fixture reader rejected the hooks";
+        },
+      }),
+    ).rejects.toThrow("left them as they are: .claude/settings.json.");
+    expect(await readFile(resolve(root, ".claude/settings.json"), "utf8")).toBe(saved);
+    expect(await readFile(resolve(root, ".codex/hooks.json"), "utf8")).toBe(codexHooks);
+  });
+
   it("restores the provider hook files when the apply itself fails part-way", async () => {
     const root = await initializedRepository();
     const original = '{"permissions":{"deny":["Bash"]}}\n';

@@ -5,12 +5,13 @@ import { resolve } from "node:path";
 import { isProviderCliAdmissionProjection } from "@lervo/sync-contract";
 
 import { withProviderCliCacheLock } from "./provider-cli-cache-lock.js";
-import {
-  defaultProviderCliDetectionPorts,
-  type BackgroundProvider,
-} from "./provider-cli-detection.js";
+import type { BackgroundProvider } from "./provider-cli-detection.js";
 import { PROVIDER_CLI_STATE_PATH } from "./provider-cli-projection.js";
-import { readProviderCliCache, writeProviderCliCache } from "./provider-cli-store.js";
+import {
+  providerCliCacheDirectory,
+  readProviderCliCache,
+  writeProviderCliCache,
+} from "./provider-cli-store.js";
 import { readPrivateJsonFile } from "./private-state-file.js";
 
 /** A probe time every backoff has passed, so the next admission re-probes the entry. */
@@ -43,9 +44,7 @@ export async function invalidateProviderCliFailures(input: {
   /** The host cache directory; defaults to `~/.lervo/state/provider-clis`. */
   directory?: string;
 }): Promise<ProviderCliFailureInvalidation> {
-  const directory =
-    input.directory ??
-    resolve(defaultProviderCliDetectionPorts().home, ".lervo/state/provider-clis");
+  const directory = input.directory ?? providerCliCacheDirectory();
   return withProviderCliCacheLock(directory, async () => {
     let hostCacheEntries = 0;
     const cache = await readProviderCliCache(directory);

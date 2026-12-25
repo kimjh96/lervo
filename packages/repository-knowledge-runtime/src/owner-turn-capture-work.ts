@@ -22,12 +22,11 @@ import { readRuleDeliveries } from "./rule-delivery-reads.js";
 import { ruleDeliverySection } from "./rule-delivery-section.js";
 import { readActionCheckRecords } from "./owner-rule-action-check-reads.js";
 import { ghOwnerRuleCiForge, recordOwnerRuleCiResults } from "./owner-rule-ci-results.js";
+import { readOwnerRuleDayReport, readReportedRules } from "./owner-rule-day-report.js";
 import {
-  readOwnerRuleDayReport,
-  readReportedRules,
   runOwnerRuleDayReportCycle,
   type OwnerRuleDayReportCycleResult,
-} from "./owner-rule-day-report.js";
+} from "./owner-rule-day-report-cycle.js";
 import {
   runOwnerRuleDenialEffectCycle,
   type OwnerRuleDenialEffectCycleResult,
@@ -36,6 +35,8 @@ import {
   runOwnerRuleRepeatCycle,
   type OwnerRuleRepeatCycleResult,
 } from "./owner-rule-repeat-cycle.js";
+import { ruleSendBackSection } from "./owner-rule-send-back-section.js";
+import { readSendBackRecords } from "./owner-rule-send-back-store.js";
 import {
   drainOwnerRuleTurnRejudges,
   type OwnerRuleTurnRejudgeDrainResult,
@@ -98,6 +99,8 @@ export async function runOwnerTurnCaptureWork(input: {
   signal: AbortSignal;
   liveWorkPending(): Promise<boolean>;
   providerQuantum?: { remaining: number };
+  /** ADR-0574: whether an upgrade waits. A step of several calls asks it between them. */
+  yieldToUpgrade?: () => Promise<boolean>;
   /**
    * Applies the owner rules capture and intake stored (ADR-0545), between capture and scope
    * derivation, so a rule this cycle captured is due for derivation in the same cycle, placed
@@ -117,6 +120,7 @@ export async function runOwnerTurnCaptureWork(input: {
     signal: input.signal,
     liveWorkPending: input.liveWorkPending,
     ...(input.providerQuantum === undefined ? {} : { providerQuantum: input.providerQuantum }),
+    ...(input.yieldToUpgrade === undefined ? {} : { yieldToUpgrade: input.yieldToUpgrade }),
     noteDeferredCall(stage: string, reason: GovernedCallDeferral) {
       const reasons = (deferredCalls[stage] ??= {});
       reasons[reason] = (reasons[reason] ?? 0) + 1;
@@ -176,6 +180,8 @@ export async function runOwnerTurnCaptureWork(input: {
           earlierReport: (earlier) => readOwnerRuleDayReport(root, earlier),
           scan: (window) => readRuleDeliveries(root, window),
         }),
+      sendBacks: (day, entries) =>
+        ruleSendBackSection({ day, entries, read: (since) => readSendBackRecords(root, since) }),
     });
   }).catch((): OwnerTurnCaptureWorkResult["ruleReport"] => ({ status: "unavailable" }));
   // ADR-0744: no provider call; it writes rule profiles, so only the host that applies the rules.

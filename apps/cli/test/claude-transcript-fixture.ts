@@ -9,11 +9,20 @@ const line = (record: unknown) => `${JSON.stringify(record)}\n`;
 export const otherRecord = line({ type: "user", message: "ran" });
 
 /** The context a hook added, as the model received it. */
-export const contextRecord = (content: string) =>
+export const contextRecord = (content: string, hookEvent = "PreToolUse") =>
   line({
     type: "attachment",
-    attachment: { type: "hook_additional_context", hookEvent: "PreToolUse", content: [content] },
+    attachment: { type: "hook_additional_context", hookEvent, content: [content] },
   });
+
+/** The context a prompt's hook added. */
+export const promptContextRecord = (content: string) => contextRecord(content, "UserPromptSubmit");
+
+/** What the model wrote back. */
+export const replyRecord = line({
+  type: "assistant",
+  message: { role: "assistant", content: [{ type: "text", text: "Done." }] },
+});
 
 /** The result of the call `id`, which follows every context hooks added for the call. */
 export const resultRecord = (id = "toolu_Read") =>

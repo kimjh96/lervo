@@ -152,7 +152,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
   );
 
   it(
-    "F1 keeps the same safety correction to a user-owned AGENTS.md as a suggestion (invariant 5)",
+    "F1 applies the same safety correction to a user-owned AGENTS.md in the view as a proposal",
     { timeout: 120_000 },
     async () => {
       ownership.user.add("AGENTS.md");
@@ -175,23 +175,26 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
           ],
         },
       });
-      expect(await f.cycle()).toMatchObject({ status: "completed", appliedCount: 0 });
+      expect(await f.cycle()).toMatchObject({ status: "completed", appliedCount: 1 });
       const [candidate] = await listFreshnessCandidates(f.root);
       expect(candidate, JSON.stringify(candidate?.rejection ?? null)).toMatchObject({
         documentPath: "AGENTS.md",
-        state: "suggested",
+        state: "applied",
+        userOwnedBytes: "proposed",
       });
       expect(candidate!.hunks.map((hunk) => hunk.ownership)).toEqual(["user_owned", "user_owned"]);
-      // No cross-check runs for bytes Lervo never applies, and the document stays as it was.
+      // The owner's bytes need the same two agreeing checks before Lervo proposes them.
       expect((await f.providerCalls()).map((call) => call.task)).toEqual([
         "document_freshness_candidate",
+        "document_freshness_cross_check",
+        "document_freshness_cross_check",
       ]);
-      expect(await f.read("AGENTS.md")).toBe(AGENTS_V2);
-      expect(f.eventsOf("document.freshness.candidate.applied")).toHaveLength(0);
-      // A later cycle neither applies it nor regenerates it while the document is unchanged.
+      const corrected = AGENTS_V2.replaceAll("v2/argo_v2", "v4/argo4");
+      expect(await f.read("AGENTS.md")).toBe(corrected);
+      // A later cycle does not regenerate it.
       await f.cycle(new Date(testNow() + 60_000));
       expect(await listFreshnessCandidates(f.root)).toHaveLength(1);
-      expect(await f.read("AGENTS.md")).toBe(AGENTS_V2);
+      expect(await f.read("AGENTS.md")).toBe(corrected);
     },
   );
 
@@ -240,7 +243,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
   }
 
   it(
-    "F2 classifies README reference updates as factual and keeps the user-owned bytes a suggestion",
+    "F2 classifies README reference updates as factual and proposes the user-owned bytes",
     { timeout: 120_000 },
     async () => {
       const f = await setup();
@@ -248,7 +251,8 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
       expect(candidate).toMatchObject({
         documentPath: "README.md",
         priorityClass: "entrypoint",
-        state: "suggested",
+        state: "applied",
+        userOwnedBytes: "proposed",
         authorityRequired: "none",
       });
       expect(
@@ -257,16 +261,16 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
         ["factual_reference", "user_owned", "none"],
         ["factual_reference", "user_owned", "none"],
       ]);
-      expect(candidate.crossCheckRounds ?? []).toEqual([]);
+      expect(candidate.crossCheck).toBe("agreement");
       expect(candidate.checks.find((check) => check.code === "references_resolve")?.status).toBe(
         "passed",
       );
-      expect(await f.read("README.md")).toBe(README_V2);
+      expect(await f.read("README.md")).toContain("[v4 guide](v4/README.md)");
     },
   );
 
   it(
-    "F3 keeps an archive that rewrites nine inbound links as a suggestion",
+    "F3 archives a user-owned document and rewrites its nine inbound links in the view",
     { timeout: 120_000 },
     async () => {
       const f = await setup();
@@ -294,24 +298,27 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
       const candidate = (await listFreshnessCandidates(f.root)).find(
         (item) => item.documentPath === "FINAL-DESIGN.md",
       )!;
-      // AGENTS.md invariant 5: the archive would rewrite links in nine user-owned notes, so Lervo
-      // keeps it as a suggestion and runs no cross-check for it.
+      // The nine notes are user-owned too; in the view every rewrite becomes a proposal.
       expect(candidate).toMatchObject({
         operation: "archive",
-        state: "suggested",
+        state: "applied",
         authorityRequired: "none",
-        approval: null,
+        userOwnedBytes: "proposed",
       });
       expect(
         (await f.providerCalls())
           .filter((call) => call.document === "FINAL-DESIGN.md")
           .map((call) => call.task),
-      ).toEqual(["document_freshness_candidate"]);
+      ).toEqual([
+        "document_freshness_candidate",
+        "document_freshness_cross_check",
+        "document_freshness_cross_check",
+      ]);
       expect(candidate.archive?.targetPath).toBe("docs/archive/v1-final-design.md");
       expect(candidate.archive?.inboundLinkRewrites).toHaveLength(9);
       expect(candidate.archive?.banner).toMatch(/^> Historical: archived on \d{4}-\d{2}-\d{2}\./u);
-      expect(await f.read("FINAL-DESIGN.md")).toContain("# Final design");
-      expect(await f.read("docs/notes/note-1.md")).toContain("(../../FINAL-DESIGN.md)");
+      expect(await f.read("docs/archive/v1-final-design.md")).toContain("# Final design");
+      expect(await f.read("docs/notes/note-1.md")).toContain("(../archive/v1-final-design.md)");
     },
   );
 
@@ -807,15 +814,15 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
   );
 
   it(
-    "F5 supersedes a suggestion when the owner edits the document and regenerates after commit",
+    "F5 supersedes a waiting candidate when the document changes and regenerates after commit",
     { timeout: 120_000 },
     async () => {
       const f = await setup();
       await argoHistory(f, { "README.md": README_V2 });
-      await f.plan(readmePlan);
+      await f.plan({ "README.md": { ...readmePlan["README.md"], crossCheck: "invalid" } });
       await f.cycle();
       const [first] = await listFreshnessCandidates(f.root);
-      expect(first).toMatchObject({ state: "suggested" });
+      expect(first).toMatchObject({ state: "verified_pending_cross_check" });
       await f.write("README.md", `${README_V2}\nAn owner note.\n`);
       await f.cycle(new Date(testNow() + 1_000));
       const superseded = (await listFreshnessCandidates(f.root)).find(
@@ -834,7 +841,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
       await f.plan(readmePlan);
       await f.cycle(new Date(testNow() + 2_000));
       const next = (await listFreshnessCandidates(f.root)).filter(
-        (item) => item.documentPath === "README.md" && item.state === "suggested",
+        (item) => item.documentPath === "README.md" && item.state === "applied",
       );
       expect(next).toHaveLength(1);
       expect(next[0]!.candidateId).not.toBe(first!.candidateId);
@@ -876,7 +883,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
   );
 
   it(
-    "F7 applies the managed-block hunk and keeps the user prose hunk as a suggestion",
+    "F7 applies the managed-block hunk and the user prose hunk in the view",
     { timeout: 120_000 },
     async () => {
       const f = await setup();
@@ -919,7 +926,7 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
       });
       await f.cycle();
       const [candidate] = await listFreshnessCandidates(f.root);
-      expect(candidate).toMatchObject({ state: "partially_applied", authorityRequired: "none" });
+      expect(candidate).toMatchObject({ state: "applied", authorityRequired: "none" });
       const [managed, prose] = candidate!.hunks;
       expect(managed).toMatchObject({
         ownership: "lervo_managed",
@@ -933,16 +940,15 @@ describe("document freshness fixtures (ADR-0463, ADR-0561)", () => {
         authorityRequired: "none",
         crossCheckRequired: true,
       });
-      // AGENTS.md invariant 5: Lervo writes only its managed block; the prose stays a suggestion.
-      expect(candidate!.appliedHunkIds).toEqual([managed!.hunkId]);
-      expect(candidate!.pendingHunkIds).toEqual([prose!.hunkId]);
-      expect(await f.read("AGENTS.md")).toBe(agents("docs/routes.md", "ops/old-build.md"));
+      expect(candidate!.appliedHunkIds).toEqual([managed!.hunkId, prose!.hunkId]);
+      expect(candidate!.pendingHunkIds).toEqual([]);
+      expect(await f.read("AGENTS.md")).toBe(agents("docs/routes.md", "ops/build.md"));
       expect(f.eventsOf("document.freshness.candidate.applied").at(-1)?.payload).toMatchObject({
         approvalSource: "lervo_managed",
-        appliedHunkCount: 1,
-        pendingHunkCount: 1,
+        appliedHunkCount: 2,
+        pendingHunkCount: 0,
       });
-      // The partial apply is not regenerated while only the suggestion remains.
+      // A later cycle does not regenerate it.
       await f.cycle(new Date(testNow() + 60_000));
       expect(await listFreshnessCandidates(f.root)).toHaveLength(1);
     },

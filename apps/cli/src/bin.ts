@@ -23,8 +23,11 @@ if (argv.length === 3 && argv[0] === "work" && argv[1] === "wait-runner") {
 }
 
 async function runCliEntry(): Promise<void> {
+  // pli_a46381fb: the Git hooks' gate has two seconds, so it loads its own part of the runtime.
   const { ensureStartupHostTerminalRuntime, runCli, runWithCheckoutLervoShared } =
-    await import("./main.js");
+    argv[0] === "knowledge" && argv[1] === "gate"
+      ? await import("./knowledge-gate-entry.js")
+      : await import("./main.js");
 
   process.env.LERVO_CLI_ENTRY = fileURLToPath(import.meta.url);
 

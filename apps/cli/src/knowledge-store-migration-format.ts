@@ -159,6 +159,11 @@ export function formatKnowledgeStoreRestore(result: KnowledgeStoreMigrationResto
         ...(result.keptFiles.length === 0
           ? []
           : [`  Kept as the checkout holds them (other bytes): ${list(result.keptFiles)}`]),
+        ...(result.returnedPolicy
+          ? [
+              "  Set knowledge.authority back to repository in .lervo/knowledge/policy.yaml; commit that file so other checkouts read the repository too",
+            ]
+          : []),
         ...(result.reopenedPublicationPullRequests.length === 0
           ? []
           : [

@@ -38,6 +38,8 @@ export function storedVerificationRefusal(value: unknown): VerificationRefusal |
 }
 
 /** Whether other Lervo logic settled the refusal, so the current logic judges the document anew. */
-export function refusedByEarlierLogic({ evaluationContract }: VerificationRefusal): boolean {
+export function refusedByEarlierLogic({
+  evaluationContract,
+}: Pick<VerificationRefusal, "evaluationContract">): boolean {
   return settledUnderEarlierContract({ evaluationContract }, convergenceEvaluationContract());
 }

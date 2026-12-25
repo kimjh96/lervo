@@ -92,6 +92,15 @@ async function activeCandidatePaths(repositoryRoot: string): Promise<string[]> {
   return paths.sort();
 }
 
+/** A candidate's rule, apart from what its check was given, which can change while it waits. */
+function separateCheck(candidate: DurableInstructionCandidate) {
+  const { createdAt: _at, instructionCatalogDigest, restatedWords, ...rule } = candidate;
+  return {
+    rule,
+    check: { catalog: instructionCatalogDigest ?? null, words: restatedWords ?? null },
+  };
+}
+
 export async function storeDurableInstructionCandidate(input: {
   repositoryRoot: string;
   candidate: DurableInstructionCandidate;
@@ -109,16 +118,20 @@ export async function storeDurableInstructionCandidate(input: {
   const existing = await readCandidateBytes(path, true);
   if (existing !== undefined) {
     const stored = validateDurableInstructionCandidate(JSON.parse(existing.toString("utf8")));
-    const { createdAt: _storedAt, ...storedIdentity } = stored;
-    const { createdAt: _candidateAt, ...candidateIdentity } = input.candidate;
-    if (canonicalJson(storedIdentity) !== canonicalJson(candidateIdentity))
+    const [known, checked] = [stored, input.candidate].map(separateCheck);
+    if (canonicalJson(known!.rule) !== canonicalJson(checked!.rule))
       throw new RepositoryKnowledgeError(
         "knowledge_plan_stale",
         "The durable-instruction candidate identity conflicts with stored bytes.",
       );
-    return { ...stored, candidateHash: sha256(existing), artifactPath };
+    // The same rule checked again: the newer check may have been given rules stated since.
+    if (canonicalJson(known!.check) === canonicalJson(checked!.check))
+      return { ...stored, candidateHash: sha256(existing), artifactPath };
   }
-  if ((await activeCandidatePaths(root)).length >= MAXIMUM_ACTIVE_CANDIDATES)
+  if (
+    existing === undefined &&
+    (await activeCandidatePaths(root)).length >= MAXIMUM_ACTIVE_CANDIDATES
+  )
     throw new RepositoryKnowledgeError(
       "knowledge_source_limit_exceeded",
       `The durable-instruction candidate registry has ${MAXIMUM_ACTIVE_CANDIDATES} active records. Review or reject one before creating another.`,

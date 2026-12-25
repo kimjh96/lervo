@@ -310,6 +310,14 @@ describe("deriving a rule's scope (rule lifecycle, Deriving scope)", () => {
     );
   });
 
+  it("tells both sessions the map leaves out documents only, now that it lists tests (ADR-0946)", () => {
+    for (const instruction of [knowledgeRuleScopeInstruction, knowledgeRuleScopeCheckInstruction]) {
+      expect(instruction).toContain(
+        "leaving out the documents repositoryMap.documents lists with their titles",
+      );
+    }
+  });
+
   it("has both sessions keep an area in doubt, and leave out only what the rule excludes", () => {
     // Told to settle doubt by leaving the area out, both agreed on scopes without the CLI for rules
     // about the whole interface (ADR-0891).
@@ -429,6 +437,31 @@ describe("when a rule's scope is derived, and what it keeps", () => {
         decidedAt: now.toISOString(),
       },
     }) satisfies StoredKnowledgeRuleProfile;
+
+  it("reads who answered a derivation, a value not told, and a decision that recorded neither", () => {
+    const read = (answeredBy: unknown) =>
+      parseKnowledgeRuleProfile(
+        new TextEncoder().encode(
+          JSON.stringify({
+            ...derived("derived"),
+            scopeDerivation: { ...derived("derived").scopeDerivation, answeredBy },
+          }),
+        ),
+      );
+    const told = { stage: "derive", provider: "claude", models: ["m"], cliVersion: "2.1.0" };
+    const unknown = { stage: "check", provider: null, models: [], cliVersion: null };
+    expect(read([told, unknown])?.scopeDerivation?.answeredBy).toEqual([told, unknown]);
+    // A decision made before this was recorded still reads, and gains nothing by being read.
+    expect(read(undefined)).toEqual(derived("derived"));
+    for (const malformed of [
+      told,
+      [{ ...told, stage: "guess" }],
+      [{ ...told, models: "m" }],
+      [{ ...told, cliVersion: undefined }],
+      [{ ...told, provider: 1 }],
+    ])
+      expect(read(malformed)).toBeNull();
+  });
 
   it("derives a rule once per text, and says how an unsure one is retried", () => {
     const due = (profile: StoredKnowledgeRuleProfile) =>

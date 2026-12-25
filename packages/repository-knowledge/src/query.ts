@@ -171,6 +171,7 @@ export async function queryRepositoryKnowledge(input: {
   query: string;
   limit?: number;
   canon?: TaskCanon;
+  request?: string;
   supplementalSources?: RepositoryKnowledgeScanOptions["supplementalSources"];
   ranker?: RepositoryKnowledgeQueryRanker;
   signal?: AbortSignal;
@@ -187,5 +188,6 @@ export async function queryRepositoryKnowledge(input: {
     query: input.query,
     ...(input.limit === undefined ? {} : { limit: input.limit }),
     ...(input.canon === undefined ? {} : { canon: input.canon }),
+    ...(input.request === undefined ? {} : { request: input.request }),
   });
 }

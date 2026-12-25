@@ -6,10 +6,12 @@ import { claudeKnowledge } from "@lervo/adapter-claude/knowledge";
 import { openKnowledgeStoreStorage } from "@lervo/project-storage";
 import { knowledgeRuleBlock, sha256, type KnowledgeRuleScope } from "@lervo/repository-knowledge";
 import {
+  changeKnowledgeRule,
   ownerRuleDayReport,
   readDeliverableKnowledgeRules,
   TURN_JUDGMENT_RECORD_PATH,
   turnJudgmentScope,
+  updateSendBackRecord,
   writeOwnerKnowledgeRule,
   writeTurnJudgments,
 } from "@lervo/repository-knowledge-runtime";
@@ -240,6 +242,38 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
     expect((await read(false))?.scoped).toEqual([]);
   });
 
+  it("names no rule the owner ended, so a turn is judged against it nowhere (ADR-0955)", async () => {
+    const root = await migrated();
+    const named = () =>
+      defaultTurnJudgmentRulePorts.named({
+        evidenceRoot: root,
+        executionRoot: root,
+        ruleIds: [ruleId],
+        triggers: [],
+        everyRule: true,
+      });
+    expect((await named())?.named.map((rule) => rule.ruleId)).toEqual([ruleId]);
+    const storage = await openKnowledgeStoreStorage(root, { home: stateDirectory });
+    try {
+      await changeKnowledgeRule(storage, {
+        ruleId,
+        now: new Date("2026-12-06T15:00:00.000Z"),
+        request: {
+          kind: "state",
+          toState: "retired",
+          reason: "owner_said",
+          by: "owner",
+          evidenceRefs: [],
+        },
+      });
+    } finally {
+      await storage.close();
+    }
+    const after = await named();
+    expect(after?.named).toEqual([]);
+    expect(after?.scoped).toEqual([]);
+  });
+
   it("refuses a profile that is not one, and stores nothing", async () => {
     const root = await migrated();
     for (const args of [
@@ -362,6 +396,37 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       ],
       { now: new Date(), waitMs: 1000 },
     );
+    // ADR-0945: the same day's break that went back at a tool call.
+    await updateSendBackRecord(
+      root,
+      { provider: "claude", providerSessionId: "session" },
+      () => ({
+        record: {
+          provider: "claude",
+          transcriptPath: null,
+          checkedTo: 0,
+          unchecked: { stretches: 0, bytes: 0 },
+          updatedAt: at,
+          sendBacks: [
+            {
+              id: "rsb_1",
+              source: "line_check",
+              ruleId,
+              rule: "A rule.",
+              quote: "Words.",
+              path: null,
+              range: null,
+              foundAt: at,
+              deliveredAt: at,
+              deliveredOffset: 1,
+              outcome: "kept",
+            },
+          ],
+        },
+        result: null,
+      }),
+      { waitMs: 1000 },
+    );
     const output = io(root);
     expect(await runKnowledgeRuleReport(["--day", day], output.value)).toBe(0);
     const report = output.stdout.join("");
@@ -379,13 +444,15 @@ describe("lervo knowledge rules enforcement and report (ADR-0743)", () => {
       "Consequential actions (ADR-0855): none checked on the day (no record after event 0).",
     );
 
+    expect(report).toContain("at the next tool call: 1 break · put right 1 · broken again 0");
+
     const json = io(root);
     expect(await runKnowledgeRuleReport(["--day", day, "--json"], json.value)).toBe(0);
     expect(JSON.parse(json.stdout.join(""))).toMatchObject({
       day,
       escalation: [],
       rules: [{ ruleId, turnJudge: { given: 1, violated: 1 } }],
-      judgmentErrorSample: { reread: 64, wrong: 16, undecided: 3 },
+      judgmentErrorSample: { reread: 65, wrong: 42, undecided: 1 },
     });
 
     // A day the judgment record no longer keeps, with no report written for it, says so.

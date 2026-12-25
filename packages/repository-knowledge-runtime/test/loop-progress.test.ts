@@ -41,7 +41,7 @@ vi.mock("../src/resident-cycle-state.js", () => ({
   writeResidentCycleState: vi.fn(async () => undefined),
 }));
 vi.mock("../src/retention-only-slice.js", () => ({
-  runRetentionOnlySlice: vi.fn(async () => ({ kind: "off_base" as const })),
+  runRetentionOnlySlice: vi.fn(async () => ({ kind: "held" as const })),
 }));
 vi.mock("../src/held-presence.js", async (original) => ({
   ...(await original<typeof import("../src/held-presence.js")>()),

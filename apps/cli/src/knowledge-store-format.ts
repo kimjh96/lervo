@@ -1,7 +1,8 @@
-import type {
-  KnowledgeRuleListing,
-  KnowledgeSkillEntry,
-  RuleSource,
+import {
+  restatedOwnerWords,
+  type KnowledgeRuleListing,
+  type KnowledgeSkillEntry,
+  type RuleSource,
 } from "@lervo/repository-knowledge-runtime";
 import {
   KNOWLEDGE_RULE_SCOPE_GONE,
@@ -10,6 +11,7 @@ import {
   knowledgeRuleEnforcementLines,
   knowledgeRuleEveryReply,
   knowledgeRuleUnscoped,
+  type KnowledgeRuleScopeAnsweredBy,
   type KnowledgeUseCount,
   type KnowledgeUseMeasurement,
   type StoredKnowledgeRuleProfile,
@@ -98,6 +100,7 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
       `Notice: the derivation was unsure (${derivation.reasonIds.join(", ")}), so the rule keeps the scope its text names. ${unsureRetry(derivation.reasonIds)}`,
     );
   else lines.push("How: a derived scope was taken back; this text is not derived again.");
+  for (const answer of derivation?.answeredBy ?? []) lines.push(`  ${ruleScopeAnswerLine(answer)}`);
   // ADR-0743: where the rule is checked, decided on this text.
   const enforcement =
     profile.enforcement?.basedOn === profile.basedOn ? profile.enforcement : undefined;
@@ -107,6 +110,12 @@ export function formatRuleScope(ruleId: string, profile: StoredKnowledgeRuleProf
       : `Enforced at: ${knowledgeRuleEnforcementLines(enforcement).join(" · ")} (decided by ${enforcement.by === "owner" ? "the owner" : "Lervo"}, ${enforcement.decidedAt.slice(0, 16).replace("T", " ")}Z)`,
   );
   return lines.join("\n");
+}
+
+/** Who gave one answer of a derivation; what the provider did not tell reads as unknown. */
+function ruleScopeAnswerLine(answer: KnowledgeRuleScopeAnsweredBy): string {
+  const models = answer.models.length === 0 ? "unknown" : answer.models.join(", ");
+  return `${answer.stage === "derive" ? "Proposed" : "Checked"} by: provider ${answer.provider ?? "unknown"}, model ${models}, CLI version ${answer.cliVersion ?? "unknown"}`;
 }
 
 /**
@@ -180,8 +189,20 @@ function formatRuleSource(source: RuleSource | null): string {
           ? `- From the reply the owner answered${when(message)}: "${text}"`
           : `- An agent's wording, checked against the owner's words: "${text}"`,
   );
-  const words = source.ownerWords.map((text) => `> ${text.trim().replaceAll("\n", "\n> ")}`);
-  return `${heading}\n${lines.join("\n")}\nThe owner's words behind it:\n${words.join("\n")}\n`;
+  const quoted = (words: readonly string[]) =>
+    words.map((text) => `> ${text.trim().replaceAll("\n", "\n> ")}`).join("\n");
+  // ADR-0938: a correction has to quote the newest statement, so it is shown apart.
+  const again = restatedOwnerWords(source) ?? [];
+  const first = source.ownerWords.slice(0, source.ownerWords.length - again.length);
+  const newest = again
+    .map((text, index) => {
+      const at = when(source.messages.length - again.length + index);
+      return text === ""
+        ? `Stated again${at}, in words too long to keep here.\n`
+        : `Stated again${at}:\n${quoted([text])}\n`;
+    })
+    .join("");
+  return `${heading}\n${lines.join("\n")}\nThe owner's words behind it:\n${quoted(first)}\n${newest}`;
 }
 
 export function formatKnowledgeSkills(input: {

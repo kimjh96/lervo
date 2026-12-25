@@ -9,6 +9,7 @@ import {
   hostedLaunchRecordsPath,
   latestHostedLaunch,
   latestHostedLaunchOfSession,
+  readContinuedSessions,
 } from "./hosted-launch-records.js";
 import { roomSessionRecords, roomSessionsByAgent } from "./hosted-launch-conversations.js";
 import { sessionInstructionsDigest } from "./hosted-session-block.js";
@@ -64,6 +65,7 @@ export async function loadRoomContext(sessionId: string): Promise<SessionRoom | 
     team: await teamAgents(repository.repositoryRoot),
     sessions,
     agentSessions: await roomSessionsByAgent(path, workspaceId),
+    continuedSessions: await readContinuedSessions(path),
     branches,
     ...(lead?.parent !== undefined && lead.startedBy !== undefined
       ? { parent: { workspaceId: lead.parent, startedBy: lead.startedBy } }

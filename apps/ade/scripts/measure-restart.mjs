@@ -3,7 +3,8 @@
 // builds a bundle around a program built without the conversation's chunk, and starts it through
 // LaunchServices with the `chunk-restart` scenario. Once the window reports the failure line, it
 // moves a complete program over the running one, as an install replaces a bundle, and waits for
-// the window to press Restart and the relaunched window to report the conversation it shows.
+// the window to press Restart and the relaunched window to report the conversation it shows. A
+// report that names an error ends the theme's run at once, and the result shows it.
 //
 // It needs the scripted core and two programs, each built with the preview identifier, so the run
 // keeps its own WebKit storage:
@@ -27,7 +28,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
-  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -36,6 +36,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { restartReport } from "./restart-report.mjs";
 import { sharedTargetDir, targetDir } from "./shared-target.mjs";
 import { rerunHolding } from "./target-lock.mjs";
 
@@ -70,16 +71,6 @@ async function waitFor(ready, limitMs) {
     if (value !== undefined) return value;
     if (Date.now() > deadline) return undefined;
     await sleep(250);
-  }
-}
-
-/** The window's report once it names what the conversation showed. */
-function report(path) {
-  try {
-    const page = JSON.parse(readFileSync(path, "utf8"));
-    return page.view === undefined ? undefined : page;
-  } catch {
-    return undefined;
   }
 }
 
@@ -147,13 +138,13 @@ async function measure(theme, missing, complete) {
     );
     // `-g` leaves focus with the app in front, as the measured launch itself does.
     execFileSync("/usr/bin/open", ["-g", "-n", app]);
-    const first = await waitFor(() => report(out), FIRST_REPORT_WAIT_MS);
+    const first = await waitFor(() => restartReport(out), FIRST_REPORT_WAIT_MS);
     const [firstPid] = running(app);
     result.first = first ?? "absent";
     if (first?.view !== "failed" || firstPid === undefined) return result;
     rmSync(out);
     renameSync(join(run, "next"), program);
-    const second = await waitFor(() => report(out), SECOND_REPORT_WAIT_MS);
+    const second = await waitFor(() => restartReport(out), SECOND_REPORT_WAIT_MS);
     result.second = second ?? "absent";
     result.relaunched = running(app).some((pid) => pid !== firstPid);
     result.firstExited = !running(app).includes(firstPid);

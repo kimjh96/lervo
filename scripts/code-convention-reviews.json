@@ -4,7 +4,7 @@
   "reviews": [
     {
       "path": "apps/cli/src/core-link-server.ts",
-      "contentHash": "sha256:b20abb7f695d41c64cdcf3d342f4e5c59b7d662b7ed30538762587036c5cd890",
+      "contentHash": "sha256:5349d192d26bd9e1cd35e6738508ed7f13beee5e350685576239b112d27d8683",
       "responsibility": "The resident process's reader of the core link: one validation, one dispatch, and one write order for every request.",
       "rationale": "Each method dispatches a validated request to its owner or keeps the link's order: commands run concurrently, decoder requests run at once and in order, and every answer goes through one write. Commands, decoded answers, the decoder table, rooms, list changes, turn pushes, work records, pages, waits, and usage live in their own modules; splitting out the decoder requests would split the ordering they share with that one write.",
       "disposition": "cohesive"
@@ -88,7 +88,7 @@
     },
     {
       "path": "packages/application-contract/src/operating-attention.ts",
-      "contentHash": "sha256:d60d87e001a64c3e5758aec40e988e60ed982f7e3ff7f7f34cdce3699bda5263",
+      "contentHash": "sha256:602aff64a2f7c364d5c0592c8e629dd12859b3a88d7f304f7650ff69b053f01f",
       "responsibility": "Operating attention report V1 contract",
       "rationale": "The module only declares the typed items, item union, and report shape of OperatingAttentionReportV1, which change together when the report contract changes. It holds no logic. Item families with their own lifecycle, such as the conversation sweep's, the launch records', sent work's, the turn judgment's, owner_rule_unenforced, the denial effect audit's, agent memory's, the detached workers', the knowledge stops', and the work items live in their own contract modules and join the union by import.",
       "disposition": "cohesive"
@@ -130,23 +130,23 @@
     },
     {
       "path": "packages/repository-knowledge/src/compiler.ts",
-      "contentHash": "sha256:35718f90d3caee7c028674e0d6a77f683a80ec6cde209516a8fd731256e2c36d",
+      "contentHash": "sha256:5b29caa079173472798eb6336bf48275493d8a91021e51c25d760b6d1a16d477",
       "responsibility": "Deterministic structural knowledge compiler",
-      "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers and document concept identity live in their own modules. Complete-scan refusal is shared with other currency consumers and applied at the common migration builder, including virtual scans. The configured reader stays partial-capable; private diagnostics live in scan-coverage.ts.",
+      "rationale": "Publication rendering, historical-document grouping, desired output construction, recorded-output comparison, and plan creation are phases of one deterministic compilation contract; historical markers and document concept identity live in their own modules. The common builder leaves host evidence out of each scan (scan-without-evidence.ts) and refuses an incomplete one (scan-coverage.ts), virtual scans included.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-freshness-contract.ts",
-      "contentHash": "sha256:f78059b3a4bc4e05faadbf6ebaf24f51afb03557b3d7f73472e916d1b48e3602",
+      "contentHash": "sha256:3b6b9884ffdf795a936e6b02187ded5ec4c37500b977e023c4ef42c6aa55974d",
       "responsibility": "Document freshness finding, candidate, debt, and policy contract types",
       "rationale": "The module is a declarative schema: interfaces, literal unions, check and failure code catalogs, the default policy, and two bounds that every freshness producer and reader share. It holds no parsing, evaluation, I/O, or event mutation; response parsing, candidate building, verification, and runtime orchestration live in their own modules. Splitting the candidate shape from the finding and policy shapes would split one versioned contract that changes together.",
       "disposition": "cohesive"
     },
     {
       "path": "packages/repository-knowledge/src/document-normalization.ts",
-      "contentHash": "sha256:c11bba273cf9f8011433dd782398e5bea4c9c0c841825632f8fe8b97809d6690",
+      "contentHash": "sha256:4ef33db7c2f5d10455e0a362b580201214d9476c611ba19e39d75da9119276c7",
       "responsibility": "Reviewed document normalization lifecycle",
-      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split rule (ADR-0752), and bridge record rebinding (ADR-0912) are separate modules. The compiler applies the shared coverage guard before provider calls; ADR-0604 treats a same-snapshot mismatch as stale, and ADR-0653 asks the split layout about oversized documents.",
+      "rationale": "One reviewed rewrite lifecycle binds profiles, candidates, exact plans, and atomic apply. Observation, resource tracking, selection, caching, tool ownership, protected fragments, the failed-shard split rule (ADR-0752), bridge record rebinding (ADR-0912), and the refused-answer error (ADR-0952) are separate modules. The compiler applies the shared coverage guard before provider calls; ADR-0604 treats a same-snapshot mismatch as stale, and ADR-0653 asks the split layout about oversized documents.",
       "disposition": "cohesive"
     },
     {
@@ -172,9 +172,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/durable-apply.ts",
-      "contentHash": "sha256:f37b1c8d9056957c1179d6f9ee7c129813f4a4be4135f7a84630d42b6dad2892",
+      "contentHash": "sha256:4e9ce54b9a58abb6e6cd31b9e1e2ff8f4df751ea0ba5ac4153d2b3ffba4e7878",
       "responsibility": "Durable knowledge filesystem transaction",
-      "rationale": "One durable filesystem transaction owns staging, exact before/after bindings, publication, rollback and crash settlement. Apply snapshots operations, byte payloads and the document permit before acquiring its source gate; recovery captures the same root used for its gate. Terminal asset policy and validation remain in the runtime owner. Receipt interpretation stays with the caller; no provider or artifact policy enters the transaction.",
+      "rationale": "One transaction owns staging, exact before/after bindings, the order of publication, and crash settlement; materialization-originals owns undoing, kept-saves the saves with no free place, and transaction-disposal the clean-up. Apply snapshots operations, byte payloads and the document permit before acquiring its source gate; recovery captures the same root used for its gate. Receipt interpretation stays with the caller; no provider or artifact policy enters the transaction.",
       "disposition": "cohesive"
     },
     {
@@ -200,9 +200,9 @@
     },
     {
       "path": "packages/repository-knowledge/src/types.ts",
-      "contentHash": "sha256:778550b44d1f320a6f1fdadd814be3ea4bf323f95baaae43ecb05e05362ae770",
+      "contentHash": "sha256:9c11db4281d39b8f5170d5e961e38a54274caa159f6ff7e0179db04bcdb426a8",
       "responsibility": "Repository knowledge public contract types",
-      "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), ranker entries' projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839), a cached scan's unit identity (ADR-0842), and unsearched documents (ADR-0906). No runtime decisions or effects; those stay in their owners.",
+      "rationale": "Declarative contracts for scan, source, projection, query, lint, impact, and migration: coverage, incomplete scans, retention markers (ADR-0544, ADR-0831), ranker entries' projection keys (ADR-0843), knowledge authority (ADR-0687), conversation language (ADR-0726), the scan's abort signal (ADR-0825), preparation caches (ADR-0831, ADR-0837, ADR-0839), a cached scan's unit identity (ADR-0842), unsearched documents (ADR-0906), and replaced Lervo bytes (ADR-0933). No runtime decisions or effects.",
       "disposition": "cohesive"
     },
     {

@@ -10,7 +10,7 @@ import type { OutboxStore } from "@lervo/storage-contract";
 
 import { observeConvergenceQueue } from "./convergence-queue-observation.js";
 import { captureExchangeFence } from "./instruction-capture-exchange-wait.js";
-import { repositoryHeadIdentity } from "./repository-head-identity.js";
+import { baseBranchIdentityElsewhere, repositoryHeadIdentity } from "./repository-head-identity.js";
 import { earliestMoment, residentLocalWake } from "./resident-local-wake.js";
 import { convergenceSourceCaptureSettings } from "./source-capture-settings.js";
 
@@ -170,6 +170,20 @@ function instructionCaptureQueueNames(root: string): string[] {
 }
 
 /**
+ * ADR-0610: the base branch the store view reads while the checkout is elsewhere. This digest is
+ * also the one for a checkout whose Git metadata cannot be read directly (ADR-0599), so that state
+ * enters the digest under its own name instead of failing it. A base that moves there starts no
+ * cycle by itself; the next cycle anything else starts reads it.
+ */
+function observedBaseBranch(root: string): unknown {
+  try {
+    return baseBranchIdentityElsewhere(root);
+  } catch {
+    return "unreadable";
+  }
+}
+
+/**
  * The cheap change fence of ADR-0461. Any read failure propagates so the caller runs a full cycle;
  * equality proves only that the observed inputs did not change, never document currency.
  */
@@ -180,11 +194,14 @@ export async function convergenceRepositoryDigest(root: string): Promise<string>
   if (indexPath === undefined || head === undefined || !/^[a-f0-9]{40,64}$/u.test(head))
     throw new Error("Repository head observation is invalid.");
   const status = await git(root, ["status", "--porcelain=v2", "-z", "--untracked-files=all"]);
+  const base = observedBaseBranch(root);
   const index = metadata(resolve(root, indexPath));
   const settings = convergenceSourceCaptureSettings(root);
   return sha256(
     canonicalJson({
       head,
+      // Absent on the base branch, where `head` already moves with it.
+      ...(base === null ? {} : { base }),
       status: sha256(status),
       dirty: porcelainStatusPaths(status).map((path) => [path, metadata(resolve(root, path))]),
       index: index === null ? null : { size: index[1], mtimeNs: index[2] },

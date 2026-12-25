@@ -10,6 +10,7 @@ import type { MessageNumbering, ReplyOutcome } from "../model/reply-sending";
 import { NO_SESSION, shownSession } from "../model/shown-session";
 import type { ConversationSource } from "../model/source";
 import { useConversationStore } from "../model/store";
+import type { QueuedSince } from "../model/turns";
 import { Composer } from "./Composer";
 import { Conversation } from "./Conversation";
 import { ConversationImagesProvider } from "./ConversationImages";
@@ -69,8 +70,8 @@ export function ConversationPane(props: {
   acceptsImages?: boolean | undefined;
   /** The agents the reply card's `@` offers (Lervo ADE rooms). */
   mentionables?: readonly Mentionable[] | undefined;
-  /** When a reply was sent while the agent worked, so it waits for the agent's next step. */
-  queuedSince?: number | null | undefined;
+  /** Since when each agent's replies wait for its next step. */
+  queuedSince?: QueuedSince | undefined;
   /** Answers an agent's question with choices; without it, the choices show as text. */
   onAnswer?: AnswerQuestion | undefined;
 }) {
@@ -138,7 +139,7 @@ export function ConversationPane(props: {
                 onJumpToLatest={() => source.showLatest()}
                 continues={props.continues === true || conversation !== NO_SESSION.key}
                 lead={props.notice}
-                queuedSince={props.queuedSince ?? null}
+                queuedSince={props.queuedSince}
                 sends={sends}
                 dock={(live) => (
                   <>

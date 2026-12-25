@@ -249,6 +249,7 @@ it(
       directory: f.admissionDirectory,
     });
     const cycles: unknown[] = [];
+    const costs: ProcessCostMeasurement[] = [];
     const stop = startAutonomousKnowledgeWorker({
       storage: f.storage,
       workerId: "resident",
@@ -256,7 +257,10 @@ it(
       executable: f.executable,
       admissionDirectory: f.admissionDirectory,
       subscribe: () => () => undefined,
-      onCycle: (result) => cycles.push(result),
+      onCycle: (result, cost) => {
+        cycles.push(result);
+        costs.push(cost);
+      },
       onFailure: () => undefined,
       intervalMilliseconds: 100,
     });
@@ -280,6 +284,16 @@ it(
       expect(cycles).toEqual([]);
       await admitted.release();
       await until(() => cycles.length >= 1);
+      // The wait has its own scope: the 600 ms held above are in it, and no later step is.
+      const { scopes, wallMilliseconds } = costs[0]!;
+      expect(scopes.admission_wait).toMatchObject({ calls: 1, gitProcesses: {} });
+      expect(scopes.admission_wait!.wallMilliseconds).toBeGreaterThanOrEqual(590);
+      expect(scopes.admission_release).toMatchObject({ calls: 1, gitProcesses: {} });
+      expect(Object.keys(scopes).filter((name) => name.startsWith("admission_"))).toHaveLength(2);
+      const named = Object.entries(scopes)
+        .filter(([name]) => !name.includes("/"))
+        .reduce((sum, [, scope]) => sum + scope.wallMilliseconds, 0);
+      expect(named).toBeLessThanOrEqual(wallMilliseconds + Object.keys(scopes).length);
     } finally {
       await held.release();
       await stop();

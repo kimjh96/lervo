@@ -10,15 +10,19 @@ import {
 } from "@lervo/repository-knowledge";
 import type { InstructionCaptureContext } from "./instruction-capture-assessment.js";
 import { readStoreInstructionPlanning, storePlanReaders } from "./instruction-store-planning.js";
+import { restatedWordsOf, ruleOutOfForce } from "./durable-instruction-restatement-stop.js";
 import { crossCheckCapturedInstruction } from "./instruction-capture-cross-check.js";
 import { holdOwnerRule } from "./instruction-capture-held-rule.js";
 import {
   LATER_WORDS_CONFLICT,
   newestSaidAt,
+  readRuleSource,
   rulePathsSaidAfter,
   rulesSaidLater,
 } from "./instruction-capture-rule-source.js";
+import { settleCoveredRule } from "./instruction-capture-covered-rule.js";
 import { checkCapturedHeldReplacements } from "./instruction-capture-held-check.js";
+import { keepRestatedOwnerWords, turnsSaidSince } from "./instruction-capture-rule-restated.js";
 import { sourceTurns } from "./instruction-capture-source-turns.js";
 import {
   recordConversationCandidate,
@@ -28,7 +32,11 @@ import {
   recordInstructionCaptureDisagreement,
   type QueuedInstructionCapture,
 } from "./instruction-capture-queue.js";
-import type { HeldCapture, InstructionCaptureState } from "./instruction-capture-state.js";
+import type {
+  CoveredRuleUnknown,
+  HeldCapture,
+  InstructionCaptureState,
+} from "./instruction-capture-state.js";
 import { routeOwnerFeedbackToAgent } from "./instruction-capture-agent-feedback.js";
 import { routeOwnerInstructionToAgent } from "./instruction-capture-agent-instruction.js";
 import {
@@ -51,6 +59,8 @@ type CaptureOutcome =
   | "ignored"
   | "personal_preference"
   | "covered"
+  /** ADR-0938: covered, but the rule it states again took no new time, and why. */
+  | CoveredRuleUnknown
   | "rejected"
   | "regenerate"
   | "retry"
@@ -126,23 +136,31 @@ async function materializeInstruction(input: {
   // A rule's ID is its title, statement, scope, and exceptions: the same ID is the same rule.
   if (restates !== null && (plan.status === "current" || plan.ruleId === restates.ruleId))
     return "restatement_unchanged";
-  if (
-    restates === null &&
-    !restated &&
-    (plan.status === "current" || instruction.conflict === "covered")
-  )
-    return "covered";
+  // ADR-0938: the rule in force these words state again, when its plan names it.
+  const current = restates === null && !restated && plan.status === "current" ? plan.ruleId : null;
+  if (restates === null && !restated && current === null && instruction.conflict === "covered")
+    return settleCoveredRule({ ...input, store, readRule });
   if (plan.status === "ungrounded") return "retry";
-  if (plan.status !== "ready") return "ignored";
+  if (plan.status !== "ready" && current === null) return "ignored";
   // A restatement that would leave the old rule in force beside it is no restatement.
   if (restates !== null && !plan.replacedPaths.includes(restates.path))
     return "restated_rule_not_replaced";
+  // The words are not new, so they bring back no rule that was ended (ADR-0938).
+  if (
+    restates !== null &&
+    plan.targetPath !== null &&
+    (await ruleOutOfForce(root, store, plan.targetPath))
+  )
+    return "restates_inactive_rule";
   // Later words win by when the owner said them: a turn that waited never replaces a newer rule.
   // A restatement rests on the very messages of the rule it restates, said when they were.
   const turns =
     restates?.source == null
       ? await sourceTurns(root, capture, input.now)
       : restatementTurns(restates.source, capture);
+  // Words the rule's source already holds, or none said later, add nothing, so nothing is asked.
+  if (current !== null && turnsSaidSince(await readRuleSource(root, current), turns).length === 0)
+    return "covered";
   const saidAt = newestSaidAt(turns);
   const keepLater = async (): Promise<CaptureOutcome> => {
     const { title, statement } = instruction;
@@ -199,6 +217,12 @@ async function materializeInstruction(input: {
     );
     return "rejected";
   }
+  if (current !== null) {
+    const { statement, exceptions } = instruction;
+    const rule = { ruleId: current, statement: statement ?? "", exceptions };
+    await keepRestatedOwnerWords(root, { ...rule, turns, quotes: [], now: input.now });
+    return "covered";
+  }
   // ADR-0782: one rule the statement reverses or repeats is superseded in its own version.
   const checked = await checkCapturedHeldReplacements({
     context: input.context,
@@ -217,6 +241,9 @@ async function materializeInstruction(input: {
     turns,
     sections,
     quotes: restates?.source?.ownerWords ?? [],
+    ...(restates === null
+      ? {}
+      : { restates: restates.path, restatedWords: restatedWordsOf(saidAt, check.laterRules) }),
   });
 }
 

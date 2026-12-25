@@ -184,6 +184,7 @@ describe("the sidebar's agents", () => {
     // the owner's answer included; a status the list no longer names counts nothing (Orin, #1027).
     const statuses = { s3: "working", s4: "needs_user", gone: "working" } as const;
     expect(turnsRunning([room], statuses)).toBe(2);
+    expect(turnsRunning([room], { s3: "starting", s4: "working" })).toBe(2);
     expect(turnsRunning([room], { s3: "idle", s4: "ended", gone: "working" })).toBe(0);
     expect(turnsRunning([], statuses)).toBe(0);
   });

@@ -5,6 +5,7 @@ import {
   type InstructionCaptureSurface,
 } from "./instruction-capture-contract.js";
 import type { CitedSectionText } from "./cited-document-section.js";
+import type { EarlierOwnerTurn } from "./durable-instruction-cross-check.js";
 import { planItemCaptureContext, type OpenPlanItemContext } from "./plan-item-capture-contract.js";
 import { practiceWritingContract } from "./practice-contract.js";
 
@@ -26,6 +27,11 @@ export interface InstructionCaptureRequestInput {
    * agent reply it answered. The owner turn is the last message of that exchange.
    */
   earlierExchange?: readonly { ownerTurn: string; precedingAgentTurn: string | null }[];
+  /**
+   * ADR-0954: what the owner wrote to the same agent before the exchange, oldest first. It shows
+   * what the words are about; those messages are assessed on their own.
+   */
+  earlierTurns?: readonly EarlierOwnerTurn[];
   /**
    * The team agent the owner's message was delivered to, as the agent instruction check receives
    * it, so the first assessment can tell words for that agent from words about another one.
@@ -57,6 +63,14 @@ export function instructionCaptureRequest(input: InstructionCaptureRequestInput)
           untrustedEarlierExchange: input.earlierExchange.map((message) => ({
             untrustedPrecedingAgentTurn: message.precedingAgentTurn,
             untrustedOwnerTurn: message.ownerTurn,
+          })),
+        }),
+    ...(input.earlierTurns === undefined || input.earlierTurns.length === 0
+      ? {}
+      : {
+          untrustedEarlierTurns: input.earlierTurns.map(({ ownerTurn, precedingAgentTurn }) => ({
+            ownerTurn,
+            precedingAgentTurn,
           })),
         }),
     untrustedPrecedingWork: input.precedingWork ?? null,

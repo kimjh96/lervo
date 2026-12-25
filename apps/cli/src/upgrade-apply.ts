@@ -11,11 +11,13 @@ import {
   type EventWriterBackupRetentionOutcome,
 } from "./event-writer-backup-retention.js";
 import { applyUpgradeKnowledge } from "./upgrade-knowledge-apply.js";
+import { UNDO_KNOWLEDGE_UPKEEP } from "./default-host-policy-adoption.js";
+import { applyKnowledgeUpkeepStage } from "./upgrade-knowledge-upkeep-stage.js";
 import { applyKnowledgeStoreStep } from "./upgrade-knowledge-store-stage.js";
 import { pendingStages } from "./upgrade-pending-stages.js";
 import type { UpgradeActor } from "./upgrade-actor.js";
 import { noticeEffect } from "./effect-notice.js";
-import { applyHostResidentService } from "./knowledge-host-service.js";
+import { applyHostResidentService, inspectHostResidentService } from "./knowledge-host-service.js";
 import {
   applyRepositoryReplicaService,
   inspectRepositoryReplicaService,
@@ -126,20 +128,54 @@ async function applyStoreStages(
   clock.lap("work_ledger_fold");
 }
 
-/** The host resident and replica services, after every repository stage (ADR-0483). */
+/**
+ * ADR-0939: adopts the default continuity policy on a host with projects and no policy file, or
+ * tells the start of one that an earlier run adopted and was cut before telling.
+ */
+async function applyKnowledgeUpkeep(
+  approved: RepositoryUpgradePlan,
+  confirmExclusion: (nextStage: UpgradeStageName) => Promise<void>,
+  receipt: Pick<UpgradeReceipt, "appliedStages" | "skippedStages" | "notices">,
+): Promise<void> {
+  await confirmExclusion("knowledge_upkeep");
+  const { applied, reason } = await applyKnowledgeUpkeepStage(approved.repositoryRoot);
+  if (!applied) {
+    receipt.skippedStages.push({ stage: "knowledge_upkeep", reason });
+    return;
+  }
+  receipt.appliedStages.push("knowledge_upkeep");
+  receipt.notices.push({
+    stage: "knowledge_upkeep",
+    summary:
+      reason === "continuity_start_untold"
+        ? "An earlier run started background knowledge upkeep for every project on this host and stopped before it said so."
+        : "Started background knowledge upkeep for every project on this host, which had projects and no knowledge policy.",
+    undo: `${UNDO_KNOWLEDGE_UPKEEP}.`,
+  });
+}
+
+/** The host's knowledge policy, then its resident and replica services, after every repository stage (ADR-0483). */
 async function applyHostServiceStages(
   approved: RepositoryUpgradePlan,
   host: UpgradeHost,
   run: {
     confirmExclusion: (nextStage: UpgradeStageName) => Promise<void>;
     clock: UpgradeStageClock;
-    appliedStages: string[];
+    receipt: Pick<UpgradeReceipt, "appliedStages" | "skippedStages" | "notices">;
   },
 ): Promise<void> {
-  const { confirmExclusion, clock, appliedStages } = run;
-  if (approved.stages.hostService.disposition === "safe_apply") {
+  const { confirmExclusion, clock } = run;
+  const { appliedStages } = run.receipt;
+  // A policy that appeared since the plan enrolls projects the approved host stage did not count.
+  const policyWasMissing = approved.stages.knowledgeUpkeep.disposition === "safe_apply";
+  if (policyWasMissing) await applyKnowledgeUpkeep(approved, confirmExclusion, run.receipt);
+  clock.lap("knowledge_upkeep");
+  const hostStage = policyWasMissing
+    ? await inspectHostResidentService(host.hostService)
+    : approved.stages.hostService;
+  if (hostStage.disposition === "safe_apply") {
     await confirmExclusion("host_service");
-    const service = await applyHostResidentService(approved.stages.hostService, host.hostService);
+    const service = await applyHostResidentService(hostStage, host.hostService);
     if (service !== null) appliedStages.push("host_service");
   }
   clock.lap("host_service");
@@ -201,6 +237,7 @@ export async function applyRepositoryUpgrade(
   const appliedStages: string[] = [];
   const skippedStages: UpgradeReceipt["skippedStages"] = [];
   const notices: UpgradeReceipt["notices"] = [];
+  const receipt = { appliedStages, skippedStages, notices };
   const confirmExclusion = (nextStage: UpgradeStageName | "terminal_worker_entry" | null) =>
     exclusion.assertHeld({ nextStage, appliedStages });
   await confirmExclusion("terminal_worker_entry");
@@ -253,7 +290,7 @@ export async function applyRepositoryUpgrade(
     held,
     confirmExclusion,
     clock,
-    receipt: { appliedStages, skippedStages, notices },
+    receipt,
   });
 
   const knowledgeOutcome = await applyUpgradeKnowledge({
@@ -302,14 +339,9 @@ export async function applyRepositoryUpgrade(
     lintSkip === null ? await materialization.run(() => lintKnowledge(root)) : null;
   clock.lap("knowledge_lint");
 
-  await applyStoreStages(approved, host, {
-    held,
-    confirmExclusion,
-    clock,
-    receipt: { appliedStages, skippedStages, notices },
-  });
+  await applyStoreStages(approved, host, { held, confirmExclusion, clock, receipt });
 
-  await applyHostServiceStages(approved, host, { confirmExclusion, clock, appliedStages });
+  await applyHostServiceStages(approved, host, { confirmExclusion, clock, receipt });
 
   const backups = await applyRetentionStages(approved, host, {
     confirmExclusion,

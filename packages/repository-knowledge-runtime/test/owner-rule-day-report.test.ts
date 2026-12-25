@@ -11,9 +11,9 @@ import {
   ownerRuleDayReportPath,
   ownerRuleReportDay,
   readOwnerRuleDayReport,
-  runOwnerRuleDayReportCycle,
   type ReportedRule,
 } from "../src/owner-rule-day-report.js";
+import { runOwnerRuleDayReportCycle } from "../src/owner-rule-day-report-cycle.js";
 import {
   recordOwnerRulePointResult,
   type OwnerRulePointResult,

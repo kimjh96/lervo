@@ -36,6 +36,15 @@ function droppedResidentNote(
   return ` (${resident} of them ranges of the resident)`;
 }
 
+/** ADR-0940: how many open suspicions the dropped sets took with them. */
+function droppedOpenNote(
+  queue: NonNullable<DocumentFreshnessStatusReport["suspicionQueue"]>,
+): string {
+  if (queue.droppedSetCount === 0 || queue.droppedSetCount === null) return "";
+  // A cycle state an older version wrote has no such count.
+  return ` (${queue.droppedOpenSuspicionCount ?? "unknown"} open suspicions lost with them)`;
+}
+
 /**
  * ADR-0716: what the suspicion queue could not keep complete, said where the owner and agents
  * look, never as a passed check. Nothing here asks the owner to act.
@@ -48,7 +57,7 @@ function suspicionQueueLines(queue: DocumentFreshnessStatusReport["suspicionQueu
     `resident ${resident.status}${resident.status === "unchecked" ? ` (${resident.reasonCode}${resident.failedStep === undefined ? "" : ` at ${resident.failedStep}`})` : ""}`,
     `unchecked changes ${queue.uncheckedCount ?? "unknown"}`,
     `unchecked changes dropped ${queue.droppedUncheckedCount ?? "unknown"}${droppedResidentNote(queue)}`,
-    `sets dropped ${queue.droppedSetCount ?? "unknown"}`,
+    `sets dropped ${queue.droppedSetCount ?? "unknown"}${droppedOpenNote(queue)}`,
   ];
   return [`suspicion queue: ${parts.join(" · ")}`];
 }

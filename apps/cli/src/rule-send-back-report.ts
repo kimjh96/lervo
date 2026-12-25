@@ -2,10 +2,12 @@
 // shows it beside the turn judgments: each break sent back, with its rule and words, whether a
 // tool call delivered it, and what the session's next judged words did; and the words no line
 // check read, counted instead of passed.
-import type { RuleSendBack, RuleSendBackRecord } from "@lervo/repository-knowledge-runtime";
-
-/** What became of a send-back: not yet delivered, or delivered and what followed. */
-export type SendBackState = "undelivered" | RuleSendBack["outcome"];
+import {
+  sendBackState,
+  type RuleSendBack,
+  type SendBackRead,
+  type SendBackState,
+} from "@lervo/repository-knowledge-runtime";
 
 export interface SendBackSummary {
   /** Sessions whose record changed in the period. */
@@ -24,14 +26,8 @@ export interface SendBackSummary {
   }[];
 }
 
-const stateOf = (item: RuleSendBack): SendBackState =>
-  item.deliveredAt === undefined ? "undelivered" : item.outcome;
-
-export function sendBackSummary(
-  read: { records: readonly RuleSendBackRecord[]; unreadable: number },
-  since: Date,
-): SendBackSummary {
-  const states = { undelivered: 0, pending: 0, kept: 0, broken_again: 0 };
+export function sendBackSummary(read: SendBackRead, since: Date): SendBackSummary {
+  const states = { undelivered: 0, rule_ended: 0, pending: 0, kept: 0, broken_again: 0 };
   const unchecked = { stretches: 0, bytes: 0 };
   const sendBacks: SendBackSummary["sendBacks"] = [];
   for (const record of read.records) {
@@ -39,7 +35,7 @@ export function sendBackSummary(
     unchecked.bytes += record.unchecked.bytes;
     for (const item of record.sendBacks) {
       if (Date.parse(item.foundAt) < since.getTime()) continue;
-      const state = stateOf(item);
+      const state = sendBackState(item);
       states[state] += 1;
       sendBacks.push({
         at: item.foundAt,
@@ -62,6 +58,7 @@ export function sendBackSummary(
 
 const STATE_TEXT: Record<SendBackState, string> = {
   undelivered: "no tool call since",
+  rule_ended: "not delivered: its rule has ended",
   pending: "delivered, no judged words since",
   kept: "kept after",
   broken_again: "broken again after",
@@ -74,9 +71,9 @@ export function formatSendBackSummary(summary: SendBackSummary | null): string[]
       "Rule send-backs are kept per session, not per agent; run without --agent to see them.",
     ];
   const { states, unchecked } = summary;
-  const total = states.undelivered + states.pending + states.kept + states.broken_again;
+  const total = Object.values(states).reduce((sum, count) => sum + count, 0);
   const lines = [
-    `Rule send-backs (ADR-0854): ${total} in ${summary.sessions} sessions: ${states.kept} kept after, ${states.broken_again} broken again after, ${states.pending} delivered with no judged words since, ${states.undelivered} not delivered: no tool call since.`,
+    `Rule send-backs (ADR-0854): ${total} in ${summary.sessions} sessions: ${states.kept} kept after, ${states.broken_again} broken again after, ${states.pending} delivered with no judged words since, ${states.undelivered} not delivered: no tool call since, ${states.rule_ended} not delivered: their rule has ended.`,
   ];
   if (summary.unreadable > 0)
     lines.push(

@@ -19,7 +19,11 @@ import {
 
 import { readKnowledgeRuleProfile } from "./knowledge-rule-changes.js";
 import { readKnowledgeContent, readKnowledgeStore } from "./knowledge-store.js";
-import { knowledgeOwnerWriteRoute, withKnowledgeStoreAt } from "./knowledge-write-route.js";
+import {
+  knowledgeHeldAsFiles,
+  knowledgeOwnerWriteRoute,
+  withKnowledgeStoreAt,
+} from "./knowledge-write-route.js";
 
 const GENERATED_RULE_PATH = /^docs\/instructions\/generated\/(rule_[a-f0-9]{24})\.md$/u;
 
@@ -119,7 +123,7 @@ export function generatedRuleIdOf(path: string): string | undefined {
 export async function storeInstructionPlanning(
   storage: KnowledgeStoreStorage,
 ): Promise<StoreInstructionPlanning | null> {
-  if (knowledgeOwnerWriteRoute(storage).route === "repository") return null;
+  if (knowledgeHeldAsFiles(knowledgeOwnerWriteRoute(storage))) return null;
   const ledger = readKnowledgeStore(storage);
   const replaceable = new Map<string, string>();
   const active = new Set<string>();

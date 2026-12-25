@@ -1,9 +1,9 @@
-// Convergence as an authority-aware writer (ADR-0687). Canonicalization and normalization write
-// repository documents and their records while the repository holds its knowledge. Once the store
-// holds it, they run in the checkout's convergence view instead, and harvest stores their verified
-// results as store items and document proposals; Lervo never writes the checkout's bytes on its
-// own. A checkout whose event writer cannot write those results, or a store that cannot be read,
-// waits and says why; convergence results are rebuildable, so nothing is lost while it waits.
+// Convergence as an authority-aware writer (ADR-0687). Canonicalization and normalization run in
+// the checkout's convergence view, and harvest stores their verified results as store items and
+// document proposals; Lervo never writes the checkout's bytes on its own (ADR-0708). A repository
+// whose knowledge has not moved to the store, a checkout whose event writer cannot write those
+// results, or a store that cannot be read waits and says why; convergence results are rebuildable,
+// so nothing is lost while it waits.
 import type { ProjectStorage } from "@lervo/project-storage";
 import {
   processKnowledgeConvergence,
@@ -16,14 +16,20 @@ import {
   runConvergenceInKnowledgeStoreView,
 } from "./knowledge-store-view-convergence.js";
 import {
+  KNOWLEDGE_STORE_MIGRATION_PENDING,
+  KNOWLEDGE_STORE_UNREADABLE,
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
   readKnowledgeOwnerWriteRoute,
   type KnowledgeOwnerWriteRoute,
 } from "./knowledge-write-route.js";
 import { inspectConvergenceDebt } from "./status.js";
 
-/** The store could not be read, so where convergence may write is unknown; it does not guess. */
-export const KNOWLEDGE_STORE_UNREADABLE = "knowledge_store_unreadable";
+function waitingReason(route: KnowledgeOwnerWriteRoute | null): string {
+  if (route === null) return KNOWLEDGE_STORE_UNREADABLE;
+  return route.route === "repository"
+    ? KNOWLEDGE_STORE_MIGRATION_PENDING
+    : KNOWLEDGE_WRITER_UPGRADE_PENDING;
+}
 
 /**
  * What convergence reports while it may not run: nothing outstanding stays as it is; otherwise it
@@ -37,24 +43,24 @@ export function convergenceWaitingStatus(
   return {
     ...status,
     state: "waiting_authority",
-    reason: route === null ? KNOWLEDGE_STORE_UNREADABLE : KNOWLEDGE_WRITER_UPGRADE_PENDING,
+    reason: waitingReason(route),
   };
 }
 
 /**
- * Runs convergence where the route says: in the checkout under repository authority, in its view
- * under store authority. `run` receives the project storage of the root it runs in.
+ * Runs convergence where the route says: in the checkout's view under store authority, in place
+ * when the root is itself a view, and nowhere otherwise. `run` receives the project storage of the
+ * root it runs in.
  */
 export async function runConvergenceByWriteRoute(
   storage: ProjectStorage,
   run: (storage: ProjectStorage) => Promise<KnowledgeConvergenceStatus>,
 ): Promise<KnowledgeConvergenceStatus> {
   const route = await readKnowledgeOwnerWriteRoute(storage.paths.repositoryRoot).catch(() => null);
-  if (route?.route === "repository") {
-    // A view left from store authority, such as after a restore, is rebuildable and unused now.
+  if (route?.route === "view") return run(storage);
+  // A view left from store authority, such as after a restore, is rebuildable and unused now.
+  if (route?.route === "repository")
     await retireKnowledgeStoreView(storage.paths.repositoryRoot).catch(() => false);
-    return run(storage);
-  }
   if (route?.route === "store") {
     const turn = await runConvergenceInKnowledgeStoreView(storage, run);
     if (turn !== null) return turn.status;

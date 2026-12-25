@@ -12,7 +12,16 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { turnJudgmentAtStop } from "../src/turn-judgment-stop.js";
 
-import { assistant, now, removeRoots, RULE, setUp } from "./turn-judgment-fixture.js";
+import {
+  assistant,
+  now,
+  OTHER,
+  record,
+  removeRoots,
+  RULE,
+  setUp,
+  twoRuleJudge,
+} from "./turn-judgment-fixture.js";
 
 afterEach(removeRoots);
 
@@ -67,11 +76,14 @@ async function toldOnce() {
   await updateSendBackRecord(
     turn.root,
     session,
-    (current) => ({ record: takeUndelivered(current!, now, 1).record, result: null }),
+    (current) => ({ record: takeUndelivered(current!, now, 1, noneEnded).record, result: null }),
     { waitMs: 200 },
   );
   return turn;
 }
+
+/** No rule of these scenes has ended. */
+const noneEnded = () => false;
 
 const sendBacks = async (root: string) =>
   (await readSendBackRecord(root, session))?.sendBacks.map(({ quote, at, outcome }) => ({
@@ -132,6 +144,27 @@ describe("a break after the last tool call when the record holds an undelivered 
 });
 
 describe("a last message the transcript does not hold yet, after a send-back (ADR-0854)", () => {
+  it("is left out of the rules a hold for another rule names (ADR-0945)", async () => {
+    const turn = await setUp({
+      lines: [
+        assistant("m1", "Now the diffs."),
+        toolCall("t1"),
+        assistant("m2", "TODO 표시를 남겼어요."),
+      ],
+      rules: [RULE, OTHER],
+      ask: twoRuleJudge(),
+    });
+    await lineCheck(turn.root, { start: 0, end: 2 }, [{ quote: "Now the diffs.", at: 0 }]);
+    const held = await turnJudgmentAtStop(turn.input, turn.ports);
+    expect(held).toContain("TODO");
+    expect(held).not.toContain('"Now the diffs."');
+    const [own] = await record(turn.root);
+    expect(own!.violations.map((item) => item.ruleId).sort()).toEqual(
+      [RULE.ruleId, OTHER.ruleId].sort(),
+    );
+    expect(own!.heldFor).toEqual([OTHER.ruleId]);
+  });
+
   it("is held at the Stop as a break after the delivery", async () => {
     const turn = await setUp({
       lines: [assistant("m1", "Now the diffs.")],
@@ -141,7 +174,7 @@ describe("a last message the transcript does not hold yet, after a send-back (AD
     await updateSendBackRecord(
       turn.root,
       session,
-      (current) => ({ record: takeUndelivered(current!, now, 1).record, result: null }),
+      (current) => ({ record: takeUndelivered(current!, now, 1, noneEnded).record, result: null }),
       { waitMs: 200 },
     );
     const held = await turnJudgmentAtStop(turn.input, turn.ports);

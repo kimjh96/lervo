@@ -60,6 +60,7 @@ function completed(result: Record<string, unknown>, ...before: Array<Record<stri
 
 describeNoCapabilityJsonStrategyContract(strategy, {
   completed: (result) => completed(result),
+  completedModelIds: [],
   usedTool: (result) =>
     completed(result, { type: "item.completed", item: { type: "command_execution" } }),
   nativeFailureEvent: { type: "turn.failed", error: { message: "quota" } },

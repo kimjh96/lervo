@@ -103,6 +103,7 @@ export {
   type KnowledgeActionCheckFailureCause,
 } from "./knowledge-action-check.js";
 export {
+  KNOWLEDGE_STORE_MIGRATION_PENDING,
   KNOWLEDGE_WRITER_UPGRADE_PENDING,
   knowledgeOwnerWriteRoute,
   type KnowledgeOwnerWriteRoute,
@@ -123,13 +124,24 @@ export {
   applyKnowledgeStoreMigration,
   knowledgeStoreMigrationStatus,
   planKnowledgeStoreMigration,
-  verifyKnowledgeStoreMigration,
   type KnowledgeStoreMigrationApplyResult,
   type KnowledgeStoreMigrationPlanResult,
-  type KnowledgeStoreMigrationVerifyResult,
 } from "./knowledge-store-migration.js";
+export {
+  verifyKnowledgeStoreMigration,
+  type KnowledgeStoreMigrationVerifyResult,
+} from "./knowledge-store-migration-verify.js";
+export {
+  automaticKnowledgeMoveHold,
+  moveKnowledgeToHostStore,
+  type AutomaticKnowledgeMoveHold,
+  type KnowledgeHostMoveResult,
+} from "./knowledge-store-host-move.js";
 export type { KnowledgeStoreMigrationContext } from "./knowledge-store-migration-context.js";
-export { knowledgeLocalCleanupPending } from "./knowledge-store-migration-cleanup-local.js";
+export {
+  knowledgeCleanupPending,
+  knowledgeCleanupProposed,
+} from "./knowledge-store-cleanup-pending.js";
 export {
   checkKnowledgeStoreMigrationBackup,
   knowledgeStoreBackupWhole,
@@ -273,13 +285,37 @@ export {
   type LineCheckClaim,
 } from "./owner-rule-line-check-cursor.js";
 export {
-  hasUndelivered,
+  coverCall,
+  LESSON_COMPARISON_ARMS,
+  LESSON_HOLD_STATES,
+  lessonTrialRuns,
+  MAXIMUM_LESSON_TRIAL_DAYS,
+  withoutUnsentHold,
+  withRefusedAnswer,
+  type DraftRelation,
+  type LessonComparisonArm,
+  type LessonComparisonTrial,
+  type LessonComparisonTurn,
+  type LessonHoldState,
+} from "./lesson-comparison.js";
+export {
+  countUnnamedTurnCall,
+  readLessonComparisonTrial,
+  readLessonComparisonTurns,
+  startLessonComparisonTrial,
+  updateLessonComparisonTurn,
+  writeLessonComparisonTrial,
+  type LessonComparisonOutside,
+  type LessonComparisonRead,
+} from "./lesson-comparison-store.js";
+export {
   sendBackCarries,
   takeUndelivered,
   type JudgedWords,
   type RuleSendBack,
   type RuleSendBackRecord,
   type RuleSendBackTurnPart,
+  undeliveredRuleIds,
 } from "./owner-rule-send-back-record.js";
 export {
   readSendBackRecord,
@@ -410,18 +446,30 @@ export {
   findOwnerTurnByDigest,
   findOwnerTurns,
   MAXIMUM_OWNER_TURN_RECORD_BYTES,
+  ownerQuoteRefusal,
+  recordOwnerTurn,
+  type OwnerQuoteRefusal,
+  type OwnerTurn,
+} from "./instruction-capture-owner-turn.js";
+export {
+  ownerTurnsBefore,
   ownerWordsFrom,
   ownerWordsTo,
-  recordOwnerTurn,
-  type OwnerTurn,
   type OwnerWordsReading,
-} from "./instruction-capture-owner-turn.js";
+} from "./instruction-capture-owner-conversation.js";
+export {
+  findCorrectedRule,
+  type CorrectedRule,
+  type RuleCorrectionRefusal,
+} from "./instruction-capture-correction.js";
+export { keepRestatedOwnerWords, restatedOwnerWords } from "./instruction-capture-rule-restated.js";
 export {
   citingRuleSources,
   forgetRuleSource,
   LATER_WORDS_CONFLICT,
   newestSaidAt,
   readRuleSource,
+  recordCorrectedRuleSource,
   recordRuleSource,
   rulePathsSaidAfter,
   rulesSaidLater,
@@ -482,6 +530,7 @@ export {
   type KnowledgeSupersessionEntry,
   type KnowledgeSupersessionReconciliation,
 } from "./knowledge-supersession-ledger.js";
+export { restatedWordsOf, ruleOutOfForce } from "./durable-instruction-restatement-stop.js";
 export {
   applyDurableInstructionCandidate,
   InstructionApplyNotOnBaseError,
@@ -527,6 +576,8 @@ export {
   writeConvergenceContinuityPolicy,
   type ConvergenceContinuityPolicyReading,
 } from "./continuity-policy-store.js";
+export { adoptDefaultContinuityPolicy } from "./default-continuity-policy.js";
+export { readUntoldContinuityStart, settleContinuityStart } from "./continuity-policy-start.js";
 export {
   readConvergenceContinuityState,
   type ContinuityPeerSummary,
@@ -597,7 +648,12 @@ export {
   prepareLifecyclePlanCrossCheck,
 } from "./lifecycle-plan-review-input.js";
 export { readWorkerProviderSelection } from "./provider-cli-selection.js";
-export { lifecycleChangedPaths } from "./lifecycle-plan-scope.js";
+export {
+  changesOnlyRebuildableBytes,
+  lifecycleChangedPaths,
+  lifecyclePlannedWrites,
+  type LifecycleOperations,
+} from "./lifecycle-plan-scope.js";
 export {
   checkoutOnBaseBranch,
   gitVisiblePaths,
@@ -659,12 +715,12 @@ export {
   writePrivateTextFile,
 } from "./private-state-file.js";
 export * from "./agent-memory.js";
+export { DocumentProposalBaseUnresolved } from "./document-proposal-base.js";
 export {
   agedDocumentProposals,
   committedDocuments,
   declineDocumentProposal,
   documentProposalOffered,
-  DocumentProposalBaseUnresolved,
   inspectDocumentProposals,
   KNOWLEDGE_PROPOSAL_AGE_MS,
   recordDocumentProposalOffered,
@@ -690,17 +746,37 @@ export {
   type RepositoryRuleSetFile,
 } from "./repository-rule-set-file.js";
 export {
+  runOwnerRuleDayReportCycle,
+  type OwnerRuleDayReportCycleResult,
+} from "./owner-rule-day-report-cycle.js";
+export {
+  ruleSendBackCounts,
+  sendBackState,
+  type HeldRuleCounts,
+  type NextCallRuleCounts,
+  type RuleSendBackCounts,
+  type RuleSendBackRow,
+  type SendBackRead,
+  type SendBackState,
+} from "./owner-rule-send-back-counts.js";
+export { ruleSendBackSection } from "./owner-rule-send-back-section.js";
+export {
+  correctedRule,
+  heldCorrection,
+  sentBackRuleIds,
+  uncheckedCorrections,
+  type UncheckedCorrectionReason,
+} from "./turn-judgment-correction.js";
+export {
   ownerRuleDayReport,
   ownerRuleDayReportPath,
   readOwnerRuleDayReport,
   ownerRuleReportDay,
   readReportedRules,
   reportedRuleInForce,
-  runOwnerRuleDayReportCycle,
   OWNER_RULE_REPORTS_DIRECTORY,
   OWNER_RULE_REPORT_RETENTION_DAYS,
   type OwnerRuleDayReport,
-  type OwnerRuleDayReportCycleResult,
   type OwnerRuleDayReportPoint,
   type OwnerRuleDayReportPointResults,
   type OwnerRuleDayReportRow,
@@ -765,3 +841,4 @@ export {
   type KnowledgeRuleEnforcementInput,
   type KnowledgeRuleEnforcementProfileInput,
 } from "./knowledge-rule-enforcement-write.js";
+export { checkoutChangedDocuments, readDefaultBranchFiles } from "./decision-merged-records.js";

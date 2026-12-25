@@ -7,6 +7,7 @@
   --glass-backdrop-blur: 30px;
   --glass-overlay-blur: 12px;
   --glass-overlay-saturate: 1.6;
+  --glass-overlay-reach: 3;
   --color-surface-opaque: #F4F5F8;
   --color-surface-sidebar: rgba(255,255,255,0.35);
   --color-surface-input: rgba(255,255,255,0.80);
@@ -162,6 +163,7 @@
   --shadow-floating-card: 0 1px 2px rgba(40,52,80,0.06), 0 8px 28px rgba(40,52,80,0.11);
   --shadow-raised: 0 8px 24px rgba(40,52,80,0.08);
   --shadow-selected: 0 1px 2px rgba(20,30,50,0.08);
+  --stack-card-glass: -1;
   --stack-dock: 1;
   --stack-overlay: 2;
   --stack-dialog: 3;

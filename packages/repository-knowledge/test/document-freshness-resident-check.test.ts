@@ -391,6 +391,8 @@ describe("ADR-0716 resident check", () => {
         baseRevision,
         failedStep: "history_rewritten",
       });
+    // An older version recorded no covered HEAD.
+    repo.git("update-ref", "-d", "refs/worktree/lervo/freshness-covered-head");
     const gone = "f".repeat(40);
     await skipped(later.head, "2026-12-04T02:00:00.000Z");
     await skipped(gone, "2026-12-04T00:00:00.000Z");

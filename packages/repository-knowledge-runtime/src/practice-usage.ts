@@ -10,6 +10,7 @@ import { terminalSkillRevisionFiles } from "./terminal-skill-revision-files.js";
 import { sha256 } from "@lervo/repository-knowledge";
 import { retirePracticeSkill } from "./practice-retirement.js";
 import { observePracticeExposure } from "./practice-exposure.js";
+import { assertPracticeEffectBase } from "./practice-checkout-base.js";
 import { practiceReady, practiceResumeAt } from "./practice-deferral.js";
 
 const usageEventTypes: readonly string[] = [
@@ -101,6 +102,8 @@ export async function assessPracticeUsage(
     )
       continue;
     try {
+      // Before the review: its verdict could not be carried out, and each retry would ask again.
+      await assertPracticeEffectBase(root);
       const verdict = await reviewPracticeUsage(context, state, skill, usage);
       if (verdict === "retire") await retirePracticeSkill(context, state, skill, usage);
       skill.reevaluatedAt = context.now().toISOString();

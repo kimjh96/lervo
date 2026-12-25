@@ -27,6 +27,8 @@ export interface RuleDelivery {
   decision: string;
   selectedRules: number;
   loadedRuleIds: readonly string[];
+  /** Rules it says no longer apply to it: in a `launch`, those the earlier launch alone carried. */
+  droppedRuleIds: readonly string[];
   /** Null in a record written without them, whose forms are unknown. */
   ruleForms: readonly { ruleId: string; form: KnowledgeRuleForm }[] | null;
   /** Null in a record written without them, whose calls are unknown. */
@@ -69,6 +71,15 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const known = <T extends string>(values: readonly T[], value: unknown): value is T =>
   (values as readonly unknown[]).includes(value);
 
+/** The rules a record leaves out as not applying, apart from those it had no room for. */
+function droppedRuleIds(value: unknown): string[] {
+  return list(value).flatMap((item) => {
+    const omitted = item as Payload | null;
+    const ruleId = text(omitted?.itemId);
+    return ruleId !== null && omitted?.reason === "not_applicable" ? [ruleId] : [];
+  });
+}
+
 /** The listed forms, or null when the record has none or names one this reader does not know. */
 function ruleForms(value: unknown): RuleDelivery["ruleForms"] {
   if (!Array.isArray(value)) return null;
@@ -98,6 +109,7 @@ function delivery(payload: Payload, at: number): RuleDelivery | null {
     decision: text(payload.decision) ?? "unknown",
     selectedRules: list(payload.selectedRuleIds).length,
     loadedRuleIds: list(payload.loadedRuleIds).filter((id) => typeof id === "string"),
+    droppedRuleIds: droppedRuleIds(payload.omittedRules),
     ruleForms: ruleForms(payload.ruleForms),
     callKinds: Array.isArray(kinds)
       ? kinds.map((kind) => (known(KNOWLEDGE_CALL_KINDS, kind) ? kind : "unknown"))

@@ -5,7 +5,12 @@ import { readdir, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { listAgents } from "@lervo/agent-workforce";
-import { MAXIMUM_CAPTURED_AGENT_TURN_BYTES, ownerSaid, sha256 } from "@lervo/repository-knowledge";
+import {
+  MAXIMUM_CAPTURED_AGENT_TURN_BYTES,
+  ownerSaid,
+  ownerSaidOnlyPart,
+  sha256,
+} from "@lervo/repository-knowledge";
 
 import { countLongOwnerTurn } from "./instruction-capture-long-turns.js";
 
@@ -38,6 +43,7 @@ export interface OwnerTurn {
   addressedAgentId?: string;
   /** The end of the agent reply the owner answered, or null. */
   precedingAgentTurn: string | null;
+  /** When the owner said it. The file's name has when it was kept, which a late report makes later. */
   recordedAt: string;
 }
 
@@ -107,6 +113,7 @@ function ownerTurn(value: unknown): OwnerTurn | null {
     typeof record === "object" &&
     typeof record.turn === "string" &&
     typeof record.recordedAt === "string" &&
+    !Number.isNaN(Date.parse(record.recordedAt)) &&
     (record.messageId === undefined || typeof record.messageId === "string") &&
     (record.addressedAgentId === undefined || typeof record.addressedAgentId === "string") &&
     (record.precedingAgentTurn === null || typeof record.precedingAgentTurn === "string")
@@ -150,6 +157,36 @@ export async function findOwnerTurns(
   return null;
 }
 
+export type OwnerQuoteRefusal = "owner_words_partial" | "owner_words_not_found";
+
+/**
+ * Why `findOwnerTurns` found no turns for these quotes: `owner_words_partial` when each quote it
+ * misses is only part of a sentence of a kept turn, so quoting the whole sentence is enough;
+ * `owner_words_not_found` when any of them is in no kept turn at all.
+ */
+export async function ownerQuoteRefusal(
+  root: string,
+  quotes: readonly string[],
+  now: Date,
+): Promise<OwnerQuoteRefusal> {
+  const missing = new Set(quotes);
+  if (missing.size === 0) return "owner_words_not_found";
+  const addressees = await teamAgentNames(root);
+  for (const name of (await names(root)).reverse()) {
+    if (expired(name, now)) break;
+    const turn = await readOwnerTurn(root, name);
+    if (turn === null) continue;
+    for (const quote of missing)
+      if (
+        ownerSaid(turn.turn, quote, addressees) ||
+        ownerSaidOnlyPart(turn.turn, quote, addressees)
+      )
+        missing.delete(quote);
+    if (missing.size === 0) return "owner_words_partial";
+  }
+  return "owner_words_not_found";
+}
+
 /**
  * The kept turn whose text has this sha256 digest, as a capture's `promptDigest` names it; `null`
  * when no kept turn has it, as when it is older than seven days.
@@ -183,124 +220,23 @@ export async function findOwnerTurnByMessageId(
   return null;
 }
 
-/** ADR-0882: the most of one owner's turn an agent is shown, in UTF-16 code units. */
-export const MAXIMUM_OWNER_WORDS_PER_TURN = 2_000;
-/** ADR-0882: the most of the owner's words one reading gives, all turns together. */
-export const MAXIMUM_OWNER_WORDS_TOTAL = 8_000;
-
-export interface OwnerWordsTurn {
-  readonly messageId: string | null;
-  readonly saidAt: string;
-  /** The turn's words, cut to the per-turn bound. */
-  readonly words: string;
-  /** How many characters of the turn the bound left out; 0 when it is whole. */
-  readonly cut: number;
-}
-
-export interface OwnerWordsReading {
-  /** Newest first, the owner's turns in this agent's conversation at or before the time. */
-  readonly turns: readonly OwnerWordsTurn[];
-  /** Kept turns left out because the total bound was reached. */
-  readonly beyondBound: number;
-  /** Kept files that did not read as a turn; each may have been one to this agent. */
-  readonly unreadable: number;
-  /** Kept turns at or before the time that name no agent, as those kept before ADR-0882. */
-  readonly unaddressed: number;
-}
-
 /**
- * The text cut to at most `room` code units, never inside a surrogate pair: a lone surrogate is no
- * character, and a reader that decodes strictly, as the app's core link does, refuses the line.
+ * Every kept turn, the last one said first, and how many files did not read. A late report keeps a
+ * turn after later ones, so a reader that asks what was said before or after another turn takes this
+ * order, never the order they were kept in. Turns said at the same time stay in the kept order.
  */
-function cutBetweenCharacters(text: string, room: number): string {
-  const cut = text.slice(0, room);
-  const last = cut.charCodeAt(cut.length - 1);
-  return cut.length < text.length && last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
-}
-
-/** Gathers kept turns newest first within the per-turn and total bounds. */
-class OwnerWordsGathered {
-  private readonly turns: OwnerWordsTurn[] = [];
-  private total = 0;
-  private beyondBound = 0;
-  unreadable = 0;
-  unaddressed = 0;
-
-  add(turn: OwnerTurn): void {
-    const room = Math.min(MAXIMUM_OWNER_WORDS_PER_TURN, MAXIMUM_OWNER_WORDS_TOTAL - this.total);
-    if (room <= 0) {
-      this.beyondBound += 1;
-      return;
-    }
-    const words = cutBetweenCharacters(turn.turn, room);
-    // The room left holds only half of the turn's first character: none of it fits.
-    if (words.length === 0 && turn.turn.length > 0) {
-      this.beyondBound += 1;
-      return;
-    }
-    this.total += words.length;
-    this.turns.push({
-      messageId: turn.messageId ?? null,
-      saidAt: turn.recordedAt,
-      words,
-      cut: turn.turn.length - words.length,
-    });
-  }
-
-  reading(): OwnerWordsReading {
-    const { turns, beyondBound, unreadable, unaddressed } = this;
-    return { turns, beyondBound, unreadable, unaddressed };
-  }
-}
-
-/**
- * ADR-0882: what the owner wrote in one agent's conversation, newest first, at or before a time and
- * within seven days. Only words the app numbered are kept, so Lervo's notices and other agents'
- * messages are never among them. A store that cannot be listed throws; a file that does not read is
- * counted, never taken as no words.
- */
-export async function ownerWordsTo(
+export async function ownerTurnsAsSaid(
   root: string,
-  input: { readonly agentId: string; readonly through: Date; readonly now: Date },
-): Promise<OwnerWordsReading> {
-  const gathered = new OwnerWordsGathered();
-  const through = input.through.getTime();
+  now: Date,
+): Promise<{ readonly turns: readonly OwnerTurn[]; readonly unreadable: number }> {
+  const turns: OwnerTurn[] = [];
+  let unreadable = 0;
   for (const name of (await names(root)).reverse()) {
-    if (expired(name, input.now)) break;
+    if (expired(name, now)) break;
     const turn = await readOwnerTurn(root, name);
-    if (turn === null) gathered.unreadable += 1;
-    else if (!(Date.parse(turn.recordedAt) <= through)) continue;
-    else if (turn.addressedAgentId === undefined) gathered.unaddressed += 1;
-    else if (turn.addressedAgentId === input.agentId) gathered.add(turn);
+    if (turn === null) unreadable += 1;
+    else turns.push(turn);
   }
-  return gathered.reading();
-}
-
-/**
- * ADR-0882: the owner's message with this number first, then what the owner wrote before it in the
- * same agent's conversation, as `ownerWordsTo` reads them. `null` when no kept turn has the number,
- * as after seven days; a file that did not read may have been it, and is counted.
- */
-export async function ownerWordsFrom(
-  root: string,
-  input: { readonly messageId: string; readonly now: Date },
-): Promise<OwnerWordsReading | { readonly missing: true; readonly unreadable: number }> {
-  const gathered = new OwnerWordsGathered();
-  let agentId: string | null | undefined;
-  for (const name of (await names(root)).reverse()) {
-    if (expired(name, input.now)) break;
-    const turn = await readOwnerTurn(root, name);
-    if (turn === null) gathered.unreadable += 1;
-    else if (agentId === undefined) {
-      if (turn.messageId !== input.messageId) continue;
-      gathered.add(turn);
-      // A turn that names no agent is shown alone: no other turn is known to be in its conversation.
-      agentId = turn.addressedAgentId ?? null;
-      if (agentId === null) break;
-    } else if (turn.addressedAgentId === undefined) gathered.unaddressed += 1;
-    else if (turn.addressedAgentId === agentId) gathered.add(turn);
-  }
-  return agentId === undefined
-    ? { missing: true, unreadable: gathered.unreadable }
-    : gathered.reading();
+  turns.sort((left, right) => Date.parse(right.recordedAt) - Date.parse(left.recordedAt));
+  return { turns, unreadable };
 }

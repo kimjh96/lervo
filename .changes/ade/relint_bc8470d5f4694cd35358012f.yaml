@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_bc8470d5f4694cd35358012f"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The scripted core that serves test windows also lists the roles a team can hire, so the hire menu and sheet open there. The app itself does not change."

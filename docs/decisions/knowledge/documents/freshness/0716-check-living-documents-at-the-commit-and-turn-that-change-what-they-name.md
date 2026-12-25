@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-04
 Amends: [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md), [ADR-0464](../0464-report-document-drift-and-historical-documents.md), [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0700](../../../coordination/work-records/0700-call-agents-only-when-work-changes.md) (a second reason a `Stop` blocks once)
-Amended by: [ADR-0887](0887-compare-trees-in-the-resident-check.md)
+Amended by: [ADR-0887](0887-compare-trees-in-the-resident-check.md), [ADR-0940](0940-keep-a-settled-suspicion-settled-when-its-set-is-dropped.md)
 Related: [ADR-0631](../links/0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md), [ADR-0687](../../store/0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md)
 Evidence: [Replay of change-time freshness checks](../../../../evidence/quality/document-freshness-change-gate-replay.md)
 

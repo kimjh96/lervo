@@ -16,6 +16,10 @@ import { instructionCaptureStep } from "./instruction-capture-attention.js";
 import { ownerStep } from "./operating-attention-owner-step.js";
 import { agentMemoryStepStep } from "./agent-memory-step-attention.js";
 import { knowledgeObserverStep } from "./knowledge-observer-attention.js";
+import {
+  isKnowledgeStoreMoveItem,
+  knowledgeStoreMoveStep,
+} from "./knowledge-store-move-attention.js";
 import { knowledgeStopUnshownStep } from "./knowledge-stop-unshown-attention.js";
 import { turnSettlementStep } from "./turn-settlement-attention.js";
 import { detachedRunRecordStep } from "./detached-run-attention.js";
@@ -123,6 +127,7 @@ export function attributeOperatingAttention(
       ({ actor, waitingSince, recommendation } = structuralConceptStep(item));
       break;
     case "git_index_lock_stale":
+    case "knowledge_save_kept":
     case "agent_memory_unattributed":
     case "workspace_worktree_foreign":
     case "cli_resident_stale":
@@ -229,6 +234,8 @@ function knowledgeResidentStep(
       return { ...knowledgeStopUnshownStep(item), inspectCommand: ATTENTION };
     // ADR-0561: continuity renews within the installed policy limits; held continuity is debt.
     case "knowledge_convergence_continuity":
+      // ADR-0708: this wait ends only with the move, which the resident never makes.
+      if (isKnowledgeStoreMoveItem(item)) return knowledgeStoreMoveStep();
       return {
         actor: "knowledge resident",
         waitingSince: item.observedAt,

@@ -33,7 +33,10 @@ export function askKnowledgeRuleScope(
         systemPrompt,
         timeoutMs: SCOPE_CALL_TIMEOUT_MS,
       });
-      return { status: "answered", value: await runner.resolve(request) };
+      if (runner.resolveObserved === undefined)
+        return { status: "answered", value: await runner.resolve(request) };
+      const { value, source } = await runner.resolveObserved(request);
+      return { status: "answered", value, ...(source === undefined ? {} : { source }) };
     } catch {
       return { status: "failed" };
     }

@@ -73,6 +73,22 @@ export interface HeldCapture {
   reopenedAt?: string;
 }
 
+const COVERED_RULE_UNKNOWNS = [
+  /** The reading named no owner rule: nothing, a waiting rule, or another instruction file. */
+  "covered_rule_unnamed",
+  /** The rule it named is not in force, or its text cannot be read. */
+  "covered_rule_not_in_force",
+  /** The independent check did not agree that the words say the rule it named. */
+  "covered_rule_unconfirmed",
+] as const;
+
+/** Why covered words gave no rule a new time. */
+export type CoveredRuleUnknown = (typeof COVERED_RULE_UNKNOWNS)[number];
+
+export function isCoveredRuleUnknown(outcome: unknown): outcome is CoveredRuleUnknown {
+  return (COVERED_RULE_UNKNOWNS as readonly unknown[]).includes(outcome);
+}
+
 export interface InstructionCaptureState {
   schemaVersion: 1;
   budget: {
@@ -82,7 +98,8 @@ export interface InstructionCaptureState {
     assessmentsThisHour: number;
     tokensToday: number;
   };
-  assessed: Array<{ captureId: string; at: string }>;
+  /** `coveredUnknown`: the words state a rule again that took no new time from them (ADR-0938). */
+  assessed: Array<{ captureId: string; at: string; coveredUnknown?: CoveredRuleUnknown }>;
   held: HeldCapture[];
   /** ADR-0710: held items a review closed, each with `closed`; 64 for 30 days. */
   closed?: HeldCapture[];

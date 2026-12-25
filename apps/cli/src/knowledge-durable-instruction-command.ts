@@ -23,7 +23,13 @@ import {
   type DurableInstructionIntakeResult,
 } from "./durable-instruction-intake.js";
 import { EMPTY_INTAKE_RESULT } from "./durable-instruction-intake-outcomes.js";
-import { parseOwnerWords, resolveOwnerRuleSource } from "./durable-instruction-owner-words.js";
+import { correctionNextSteps } from "./durable-instruction-correction.js";
+import {
+  parseCorrects,
+  parseOwnerWords,
+  quoteRefusalSentence,
+  resolveOwnerRuleSource,
+} from "./durable-instruction-owner-words.js";
 import { formatIntakeEnforcement } from "./durable-instruction-enforcement.js";
 import { formatIntakeScope } from "./durable-instruction-scope.js";
 import { retireDurableInstruction } from "./durable-instruction-retire.js";
@@ -38,7 +44,12 @@ async function intakeRequest(
   from: string | undefined,
   useStdin: boolean,
   io: CliIo,
-): Promise<{ request: string; ownerWords: string[]; citedSections: CitedSection[] }> {
+): Promise<{
+  request: string;
+  ownerWords: string[];
+  corrects: string | null;
+  citedSections: CitedSection[];
+}> {
   if ((from === undefined) === !useStdin)
     throw new Error("Instruction intake requires exactly one of --from or --stdin.");
   const bytes = useStdin
@@ -50,6 +61,7 @@ async function intakeRequest(
     schemaVersion?: unknown;
     request?: unknown;
     ownerWords?: unknown;
+    corrects?: unknown;
     citedSections?: unknown;
   };
   if (
@@ -57,7 +69,8 @@ async function intakeRequest(
     typeof value !== "object" ||
     Array.isArray(value) ||
     Object.keys(value).some(
-      (key) => !["schemaVersion", "request", "ownerWords", "citedSections"].includes(key),
+      (key) =>
+        !["schemaVersion", "request", "ownerWords", "corrects", "citedSections"].includes(key),
     ) ||
     value.schemaVersion !== 1 ||
     typeof value.request !== "string" ||
@@ -65,11 +78,12 @@ async function intakeRequest(
     Buffer.byteLength(value.request) > 16 * 1024
   )
     throw new Error(
-      "Instruction intake expects {schemaVersion:1,request:<non-empty string>,ownerWords:[<sentence quoted from the owner>],citedSections?:[{path,heading}]}.",
+      "Instruction intake expects {schemaVersion:1,request:<non-empty string>,ownerWords:[<sentence quoted from the owner>],corrects?:<rule ID the words are kept beside>,citedSections?:[{path,heading}]}.",
     );
   return {
     request: value.request,
     ownerWords: parseOwnerWords(value.ownerWords),
+    corrects: parseCorrects(value.corrects),
     citedSections: value.citedSections === undefined ? [] : parseCitedSections(value.citedSections),
   };
 }
@@ -123,8 +137,12 @@ export function formatIntake(
     return `Not in force: the owner's words did not confirm this rule, and it waits for room among the held rules.\ncapture: ${result.captureId}\n${reasons}\nIt takes the place of a held rule you clear with lervo knowledge instruction capture --dismiss <capture-id>.\n`;
   if (result.status === "queued")
     return `The owner rule waits in the private capture queue; the knowledge resident retries it until it is stored.\ncapture: ${result.captureId}\n${reasons}\n`;
-  if (result.status === "held")
-    return `Held, not in force: the owner's words do not confirm this rule, so it was not stored.\ncapture: ${result.captureId}\n${reasons}\nTell the owner it is held. Quote the owner's sentences that state it, word for word, in ownerWords; or clear it with lervo knowledge instruction capture --dismiss ${result.captureId}.\n`;
+  if (result.status === "held") {
+    const partial = result.reasonIds.includes("owner_words_partial")
+      ? `${quoteRefusalSentence("owner_words_partial")}\n`
+      : correctionNextSteps(result.reasonIds);
+    return `Held, not in force: the owner's words do not confirm this rule, so it was not stored.\ncapture: ${result.captureId}\n${reasons}\n${partial}Tell the owner it is held. Quote the owner's sentences that state it, word for word, in ownerWords; or clear it with lervo knowledge instruction capture --dismiss ${result.captureId}.\n`;
+  }
   // ADR-0710: a held-capture review closed this text before; it is not held again.
   const closedBy = result.reasonIds.find(
     (reason) => reason.startsWith("covered_by:") || reason === "feature_decision_not_rule",
@@ -137,7 +155,7 @@ export function formatIntake(
   const cited = result.reasonIds.some((reason) => reason.startsWith("cited_section"))
     ? "Each entry of citedSections names a Markdown file by its repository path and one of its headings, by its text or as Parent > Child; together the sections stay within 12 KiB. Submit it again once they do.\n"
     : "";
-  return `Durable instruction intake: ${result.status}\n${reasons}\nNo repository instruction was stored.\n${quote}${cited}`;
+  return `Durable instruction intake: ${result.status}\n${reasons}\nNo repository instruction was stored.\n${quote}${cited}${correctionNextSteps(result.reasonIds)}`;
 }
 
 export async function runKnowledgeDurableInstruction(
@@ -167,7 +185,7 @@ export async function runKnowledgeDurableInstruction(
     // An owner rule is repository-wide: from a linked worktree it goes to the registered repository.
     const repositoryRoot = (await resolveCommandRoots(resolve(io.cwd, parsed.values.root ?? ".")))
       .evidenceRoot;
-    const { request, ownerWords, citedSections } = await intakeRequest(
+    const { request, ownerWords, corrects, citedSections } = await intakeRequest(
       parsed.values.from,
       parsed.values.stdin === true,
       io,
@@ -177,11 +195,20 @@ export async function runKnowledgeDurableInstruction(
       repositoryRoot,
       request,
       ownerWords,
+      corrects,
       now,
       confirm: terminalConfirmation,
     });
     // ADR-0809: each cited section is read from the repository, which stays canonical for it.
-    const cited = await readCitedSections(repositoryRoot, citedSections);
+    // A corrected rule keeps the sections it cites unless the correction names others (ADR-0938).
+    const kept =
+      source.status === "owner" ? source.words.corrects?.source.citedSections : undefined;
+    const cited = await readCitedSections(
+      repositoryRoot,
+      citedSections.length > 0
+        ? citedSections
+        : (kept ?? []).map(({ path, heading }) => ({ path, heading })),
+    );
     const result =
       source.status === "refused"
         ? await refusedDurableInstruction({

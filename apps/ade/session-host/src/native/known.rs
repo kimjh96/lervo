@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use lervo_session_core::content::ToolStatus;
 use lervo_session_core::transcript::{Content, Input};
 use lervo_session_protocol::Identifier;
-use lervo_session_stream::family::{CarriedFamily, Ended, Family, Left, Root};
+use lervo_session_stream::family::{CarriedFamily, Ended, Family, Left, Root, Why};
 
 use crate::diagnostics::{Diagnostics, Field};
 
@@ -19,8 +19,8 @@ use crate::diagnostics::{Diagnostics, Field};
 const SETTLE: Duration = Duration::from_millis(500);
 /// How long a row of looks waits between two of them.
 const BETWEEN_LOOKS: Duration = Duration::from_millis(250);
-/// How long a provider with background work says nothing before what runs then is noted: a command
-/// of its turn may run, and the background work would hide whose its leftovers are.
+/// How long a provider says nothing before what runs then is noted: a command may run, and what
+/// else the provider keeps running would hide whose its leftovers are.
 const QUIET: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
@@ -42,8 +42,6 @@ pub(super) struct Known {
     due: Arc<AtomicBool>,
     /// A row of looks runs.
     looking: Arc<AtomicBool>,
-    /// The provider holds background work.
-    background: Arc<AtomicBool>,
     /// The provider said something since the quiet was last waited for.
     said: Arc<AtomicBool>,
     /// The quiet is waited for.
@@ -59,7 +57,6 @@ impl Known {
             state: Arc::default(),
             due: Arc::default(),
             looking: Arc::default(),
-            background: Arc::default(),
             said: Arc::default(),
             listening: Arc::default(),
         }
@@ -75,12 +72,9 @@ impl Known {
         }
     }
 
-    /// The provider said something. Without background work, a command's leftovers are told apart
-    /// by its end alone, and nothing is noted.
+    /// The provider said something: once it is quiet, a command may run. This waits for no word of
+    /// background work, because a provider also keeps helpers running that it never tells of.
     pub(super) fn said(&self) {
-        if !self.background.load(Ordering::SeqCst) {
-            return;
-        }
         self.said.store(true, Ordering::SeqCst);
         if !self.listening.swap(true, Ordering::SeqCst) {
             tokio::spawn(self.clone().note_once_quiet());
@@ -112,10 +106,8 @@ impl Known {
         let _ = noted.await;
     }
 
-    /// The provider's background work changed: a command of it may have ended. It holds some now,
-    /// or none.
-    pub(super) fn background_changed(&self, some: bool) {
-        self.background.store(some, Ordering::SeqCst);
+    /// The provider's background work changed: a command of it may have ended.
+    pub(super) fn background_changed(&self) {
         self.command_ended();
     }
 
@@ -179,32 +171,49 @@ impl Known {
         again
     }
 
+    /// Records what one look found. The count goes first: it stays right when a full queue drops
+    /// some of the programs after it.
     fn report(&self, left: &Left) {
-        if left.ended > 0 {
-            let count = u64::try_from(left.ended).unwrap_or(u64::MAX);
+        if !left.ended.is_empty() {
+            let count = u64::try_from(left.ended.len()).unwrap_or(u64::MAX);
             self.record("session.programs_ended", &[("count", Field::Number(count))]);
         }
-        let outlived = left.outlived.iter().map(|pid| (pid, "hangup_outlived"));
-        let daemons = left.daemons.iter().map(|pid| (pid, "daemon"));
-        let unsure = left.unsure.iter().map(|pid| (pid, "command_unknown"));
-        for (pid, reason) in outlived.chain(daemons).chain(unsure) {
-            let fields = [
-                ("pid", Field::Number(u64::from(*pid))),
+        for (program, why) in &left.ended {
+            let (reason, command) = match why {
+                Why::Command(command) => ("command_ended", Some(*command)),
+                Why::Alone => ("nothing_runs", None),
+                Why::Shared => ("shares_session", None),
+                Why::Unrecorded => ("unrecorded", None),
+            };
+            let mut fields = vec![
+                ("pid", Field::Number(u64::from(program.pid))),
+                ("program", Field::Program(&program.name)),
                 ("reason", Field::Code(reason)),
             ];
+            fields.extend(command.map(|pid| ("command", Field::Number(u64::from(pid)))));
+            self.record("session.program_ended", &fields);
+        }
+        let outlived = left.outlived.iter();
+        let outlived = outlived.map(|one| (one, "hangup_outlived", None));
+        let daemons = left.daemons.iter().map(|one| (one, "daemon", None));
+        let held = left.held.iter().map(|(one, child)| match child {
+            Some(child) => (one, "starter_runs", Some(*child)),
+            None => (one, "command_unknown", None),
+        });
+        for (program, reason, child) in outlived.chain(daemons).chain(held) {
+            let mut fields = vec![
+                ("pid", Field::Number(u64::from(program.pid))),
+                ("program", Field::Program(&program.name)),
+                ("reason", Field::Code(reason)),
+            ];
+            fields.extend(child.map(|pid| ("command", Field::Number(u64::from(pid)))));
             self.record("session.program_stayed", &fields);
         }
     }
 
     fn record(&self, event: &str, more: &[(&str, Field<'_>)]) {
         let mut fields = vec![("session", Field::Code(self.session.as_str()))];
-        fields.extend(more.iter().map(|(name, field)| {
-            let field = match field {
-                Field::Number(number) => Field::Number(*number),
-                Field::Code(code) => Field::Code(code),
-            };
-            (*name, field)
-        }));
+        fields.extend_from_slice(more);
         self.diagnostics.record(event, &fields);
     }
 

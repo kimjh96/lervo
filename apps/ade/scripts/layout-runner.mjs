@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 import { buildPage, openServed, serve, webkit } from "./harness-page.mjs";
 import { HEIGHT, WIDE } from "./layout-working-line.mjs";
+import { watchTimers } from "./page-settle.mjs";
 
 /* global document, getComputedStyle -- handed to the page */
 
@@ -85,6 +86,7 @@ export const runLayoutChecks = async (checks) => {
         const began = performance.now();
         const took = () => `${((performance.now() - began) / 1000).toFixed(1)} s`;
         try {
+          await watchTimers(page);
           await openServed(page, site);
           await page.waitForFunction(() => globalThis.__layout !== undefined);
           await bounded(page, check);
