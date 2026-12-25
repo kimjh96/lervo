@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-22
 Amends: [ADR-0445](../0445-scope-baseline-assessment-to-observed-obligations.md)
+Amended by: [ADR-0958](../../../semantics/normalization/0958-take-turns-between-canonical-assessment-and-normalization.md) (normalization takes a turn after every canonical workset; each document is still assessed before its own normalization)
 
 ## Context
 

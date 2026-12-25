@@ -6,6 +6,7 @@ import {
   type KnowledgeConvergenceInput,
 } from "@lervo/repository-knowledge";
 
+import { pathsAwaitingAssessment } from "./assessment-normalization-turns.js";
 import {
   carriedParkedSources,
   mergeParkedSources,
@@ -18,7 +19,10 @@ import { admitNormalizationDocuments, normalizationRejections } from "./normaliz
 import type { captureConvergenceSources } from "./source-capture.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 
-/** The pending documents, split into fresh, regenerating, and parked ones for the exact bytes. */
+/**
+ * The pending documents, split into fresh, regenerating, and parked ones for the exact bytes.
+ * `unassessed` counts those left out because their own assessment is still to come (ADR-0958).
+ */
 export async function admitPendingNormalization(
   context: ConvergenceRuntimeContext,
   state: KnowledgeConvergenceInput,
@@ -32,17 +36,25 @@ export async function admitPendingNormalization(
         ?.sources ?? state.baseline.sources
     ).map((source) => [source.path, source.contentHash]),
   );
-  const admission = admitNormalizationDocuments(
+  const parked = mergeParkedSources(
+    await carriedParkedSources(context.storage, state),
+    obligationParkedSources(state),
+  );
+  const pending = admitNormalizationDocuments(
     // ADR-0594: a protected skill path never holds the pipeline, like a parked document.
     inspection.pendingDocuments.filter(normalizationMayRewrite),
     sources,
     normalizationRejections(state),
-    mergeParkedSources(
-      await carriedParkedSources(context.storage, state),
-      obligationParkedSources(state),
-    ),
+    parked,
   );
-  return { inspection, admission };
+  const awaiting = pathsAwaitingAssessment(state, parked);
+  const fresh = pending.fresh.filter((path) => !awaiting.has(path));
+  const regenerate = new Map([...pending.regenerate].filter(([path]) => !awaiting.has(path)));
+  return {
+    inspection,
+    admission: { fresh, regenerate, parked: pending.parked },
+    unassessed: pending.fresh.length + pending.regenerate.size - fresh.length - regenerate.size,
+  };
 }
 
 export interface NormalizationWork {

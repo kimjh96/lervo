@@ -1,5 +1,10 @@
 import type { AssignmentPathRefusal } from "@lervo/agent-workforce";
 
+import {
+  assessmentRemains,
+  NORMALIZATION_TURN_SKIP,
+  skipNormalizationTurn,
+} from "./assessment-normalization-turns.js";
 import { admittedBackgroundContext, backgroundProviderOptions } from "./background-provider.js";
 import { assertConvergenceDelegation } from "./delegation.js";
 import {
@@ -94,8 +99,27 @@ export async function generateNormalizationBatch(
   assertLease: () => void,
 ): Promise<KnowledgeConvergenceStageResult> {
   const root = context.storage.paths.repositoryRoot;
-  const { inspection, admission } = await admitPendingNormalization(context, state);
-  if (!admission.fresh.length && !admission.regenerate.size)
+  const { inspection, admission, unassessed } = await admitPendingNormalization(context, state);
+  // ADR-0958: while assessments remain, a turn without a batch goes to the next workset.
+  const skipTurn = (reason: string, proof: Record<string, unknown> = {}) =>
+    skipNormalizationTurn({
+      context,
+      state,
+      parkedSources: admission.parked,
+      reason,
+      proof: { ...proof, unassessedDocuments: unassessed },
+    });
+  const waitOrTakeTurns = (reason: string, dependency: unknown) =>
+    assessmentRemains(state)
+      ? skipTurn(reason, { dependency })
+      : waitingConvergenceStage({
+          artifacts: context.storage.artifacts,
+          state,
+          reason,
+          dependency,
+        });
+  if (!admission.fresh.length && !admission.regenerate.size) {
+    if (assessmentRemains(state)) return skipTurn(NORMALIZATION_TURN_SKIP.noDocumentReady);
     // ADR-0479: parked documents never hold the pipeline; later stages still run.
     return completeConvergenceStage({
       sources: convergenceSourceObservation(context),
@@ -110,6 +134,7 @@ export async function generateNormalizationBatch(
         parkedSources: admission.parked.map(({ path, contentHash }) => ({ path, contentHash })),
       },
     });
+  }
   const delegation = await assertConvergenceDelegation({
     repositoryRoot: root,
     projectId: state.baseline.projectId,
@@ -123,12 +148,12 @@ export async function generateNormalizationBatch(
     ...admission,
   });
   if (!work.paths.length)
-    return waitingConvergenceStage({
-      artifacts: context.storage.artifacts,
-      state,
-      reason: NORMALIZATION_OUTSIDE_DELEGATION,
-      dependency: normalizationScopeGap(state, work.admitted),
-    });
+    return waitOrTakeTurns(
+      NORMALIZATION_OUTSIDE_DELEGATION,
+      normalizationScopeGap(state, work.admitted),
+    );
+  if (!work.free && assessmentRemains(state))
+    return skipTurn(NORMALIZATION_TURN_SKIP.documentsHeld, { heldPaths: heldPathProof(work.held) });
   const admittedContext = await admittedBackgroundContext(context);
   const compiler = await createProcessDocumentNormalizationCompiler({
     ...backgroundProviderOptions(admittedContext),
@@ -155,27 +180,11 @@ export async function generateNormalizationBatch(
   );
   // A regeneration carries one document's reasons, so its review isolates that document.
   const selected = packed.slice(0, work.regenerating ? 1 : documentLimit);
-  if (!selected.length)
-    return waitingConvergenceStage({
-      artifacts: context.storage.artifacts,
-      state,
-      reason: "knowledge_authority_unavailable",
-      dependency: {
-        kind: "normalization_scope",
-        snapshotHash: state.snapshotHash,
-        delegationHash: state.baseline.delegationHash,
-      },
-    });
-  if (delegation.resourceCeilings.maximumProviderCalls < 2)
-    return waitingConvergenceStage({
-      artifacts: context.storage.artifacts,
-      state,
-      reason: "knowledge_authority_unavailable",
-      dependency: {
-        kind: "normalization_scope",
-        snapshotHash: state.snapshotHash,
-        delegationHash: state.baseline.delegationHash,
-      },
+  if (!selected.length || delegation.resourceCeilings.maximumProviderCalls < 2)
+    return waitOrTakeTurns("knowledge_authority_unavailable", {
+      kind: "normalization_scope",
+      snapshotHash: state.snapshotHash,
+      delegationHash: state.baseline.delegationHash,
     });
   const bounded = await selectNormalizationBatchWithinCallBudget({
     repositoryRoot: root,
@@ -185,12 +194,10 @@ export async function generateNormalizationBatch(
     maximumProviderCalls: delegation.resourceCeilings.maximumProviderCalls,
   });
   if (bounded.length === 0)
-    return waitingConvergenceStage({
-      artifacts: context.storage.artifacts,
-      state,
-      reason: "knowledge_authority_unavailable",
-      dependency: normalizationScopeGap(state, selected),
-    });
+    return waitOrTakeTurns(
+      "knowledge_authority_unavailable",
+      normalizationScopeGap(state, selected),
+    );
   return withConvergenceAssignment({
     storage: context.storage,
     provider: admittedContext.provider,

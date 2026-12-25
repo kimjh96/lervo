@@ -2,11 +2,23 @@
 
 A normalization batch that cannot be applied never keeps the documents behind it waiting while one of them is free ([ADR-0920](../../../../../../decisions/knowledge/semantics/0920-let-normalization-pass-a-batch-it-cannot-apply.md)).
 
+## Taking turns with assessment
+
+`packages/repository-knowledge-runtime/src/assessment-normalization-turns.ts` decides whose turn it is ([ADR-0958](../../../../../../decisions/knowledge/semantics/normalization/0958-take-turns-between-canonical-assessment-and-normalization.md)). While the canonical cursor has sources left, one normalization batch follows each settled canonical workset, and assessment goes on after it. In the tables and rules below, "generation goes on" then means after the next workset.
+
+A pending document whose own assessment is still to come is left out until then. A turn that has no batch to work on ends with `turn_skipped` and its reason in the proof, and goes to assessment:
+
+- `no_document_ready`: no assessed document is pending.
+- `documents_held`: another writer holds every ready document.
+- `knowledge_normalization_outside_delegation` or `knowledge_authority_unavailable`: the delegation covers none of them, or its call ceiling is too low for one batch.
+
+After the last assessment, the last three wait as described below. A failure is not a turn; it stops the stage at any time.
+
 ## Choosing a batch
 
 `packages/repository-knowledge-runtime/src/normalization-pending.ts` decides what normalization may work on, for generation and apply alike. Documents never rejected at their current bytes come first. Rejected ones then regenerate one at a time, at most three generations per content hash, and are parked after that ([ADR-0479](../../../../../../decisions/knowledge/semantics/0479-park-rejected-semantic-candidates-and-settle-opaque-assets-by-the-delegation-suite.md)). `packages/repository-knowledge-runtime/src/parked-source-record.ts` defines the record of a parked document. Within each group, the choice starts after `normalizationCursor` and wraps around.
 
-A document another writer holds is left out while any other is free. `packages/repository-knowledge-runtime/src/convergence-path-hold.ts` reads the holds through the same rule that would refuse the claim, and the obligation's own assignments do not count. The generation proof names the held documents and their holders in `heldPaths`. When every document is held, the choice ignores the holds and apply waits for the holder.
+A document another writer holds is left out while any other is free. `packages/repository-knowledge-runtime/src/convergence-path-hold.ts` reads the holds through the same rule that would refuse the claim, and the obligation's own assignments do not count. The generation proof names the held documents and their holders in `heldPaths`. When every document is held after the last assessment, the choice ignores the holds and apply waits for the holder.
 
 ## Answers the contract refuses
 
@@ -24,6 +36,8 @@ Lervo checks what the provider wrote before it becomes a candidate. When the pro
 | Verification failed, and passes on the rolled-back bytes                                       | Every document of the batch counts one verification refusal with the failed command as its reason; generation goes on | Past the batch |
 | Verification failed, and fails on the rolled-back bytes too                                    | The stage stops with `knowledge_verification_failed`; no document is charged                                          | Unchanged      |
 | Verification failed, and the second run could not finish                                       | The stage stops with the second run's failure; no document is charged                                                 | Unchanged      |
+| A path the batch writes is held while assessments remain                                       | The batch is left before any claim, with `batch_held` and the holders in the proof; assessment goes on                | Unchanged      |
+| The candidate is stale past its bound while assessments remain                                 | The batch is left with `stale_candidate_left` in the proof; assessment goes on                                        | Past the batch |
 | A path the batch writes and one of its source documents are held, and another document is free | The batch is left before any claim, with `batch_held` and the holders in the proof; generation goes on                | Unchanged      |
 | A path the batch writes is held otherwise                                                      | The claim is refused with `assignment_path_conflict` and the stage waits for the holder                               | Unchanged      |
 

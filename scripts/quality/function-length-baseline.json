@@ -92,7 +92,7 @@
     "packages/repository-knowledge-runtime/src/lifecycle-final.ts:verifyConvergenceLifecycle": 275,
     "packages/repository-knowledge-runtime/src/lifecycle-prefix.ts:prepareConvergenceLifecycle": 201,
     "packages/repository-knowledge-runtime/src/loop.ts:startAutonomousKnowledgeWorker": 245,
-    "packages/repository-knowledge-runtime/src/normalization-apply-stage.ts:applyNormalizationBatch": 179,
+    "packages/repository-knowledge-runtime/src/normalization-apply-stage.ts:applyNormalizationBatch": 166,
     "packages/repository-knowledge-runtime/src/normalization-review-stage.ts:reviewNormalizationBatch": 194,
     "packages/repository-knowledge-runtime/src/normalization-review-stage.ts:reviewNormalizationBatch.run": 165,
     "packages/repository-knowledge-runtime/src/practice-assignment.ts:runPracticeAssignment": 181,
