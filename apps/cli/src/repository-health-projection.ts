@@ -308,7 +308,8 @@ function find(input: HealthProjectionSources): RepositoryHealthProjectionV1["mea
     terminalPreparedCount: window.filter((e) => e.type === "terminal.context.prepared").length,
     turnCount: turns.length,
     selectedTurnCount: turns.filter((turn) => turn.selectedCount > 0).length,
-    pathMentionCount: turns.reduce((sum, turn) => sum + turn.pathMentionCount, 0),
+    pathMentionCount: turns.reduce((sum, turn) => sum + (turn.pathMentionCount ?? 0), 0),
+    pathMentionUnknownTurnCount: turns.filter((turn) => turn.pathMentionCount === null).length,
     replay: input.findReplay ?? null,
     ...(input.governance == null ? {} : input.governance),
   };

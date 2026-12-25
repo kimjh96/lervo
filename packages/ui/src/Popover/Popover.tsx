@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 
 import { useDismiss } from "./dismiss";
 import { useFocusReturn } from "../focus";
+import { glassStyles } from "../glass";
 import { useOpenerAway } from "../placement";
 import styles from "./Popover.module.css";
 import { type PopoverHang, usePopoverPlace } from "./popover-place";
@@ -47,7 +48,8 @@ export function usePopover(open: boolean, how?: PopoverHang): PopoverHandle {
  * fades while the person reads back. A `focusable` popover, such as one holding a link, takes the
  * focus as it opens and gives it back to its opener as it closes (`useFocusReturn`).
  *
- * `className` sets only what the popover holds, its padding, width, and type; the surface's
+ * `className` sets only what the popover holds, its padding, width, and type. A list that scrolls is
+ * an element inside it, since the glass reaches past the surface and would scroll too. The surface's
  * material is this component's alone (`scripts/check-surfaces.mjs`).
  */
 export function Popover(props: {
@@ -85,7 +87,9 @@ export function Popover(props: {
             id={props.id}
             role={props.role}
             aria-label={props.label}
-            className={[styles.surface, props.className].filter(Boolean).join(" ")}
+            className={[glassStyles.menu, styles.surface, props.className]
+              .filter(Boolean)
+              .join(" ")}
             onPointerEnter={props.onPointerEnter}
             onPointerLeave={props.onPointerLeave}
             onBlur={props.onBlur}
@@ -119,5 +123,5 @@ function Surface(
   useEffect(() => {
     if (focusable) surface.current?.focus();
   }, [focusable, surface]);
-  return <div ref={surface} tabIndex={focusable ? -1 : undefined} {...rest} />;
+  return <div ref={surface} data-glass="menu" tabIndex={focusable ? -1 : undefined} {...rest} />;
 }

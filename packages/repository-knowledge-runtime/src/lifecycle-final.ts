@@ -21,9 +21,14 @@ import {
   parkLifecyclePlan,
 } from "./lifecycle-plan-parking.js";
 import { commitSettledOutputsAtBoundary } from "./settled-output-boundary.js";
+import { canonicalCoverageComplete, type CanonicalCoverage } from "./canonical-coverage.js";
 import { reopenRefusedDocuments } from "./normalization-readmission.js";
 import { nextLifecyclePlan } from "./lifecycle-next-plan.js";
-import { convergenceAssessmentSources, obligationCapturedSources } from "./assessment-scope.js";
+import {
+  canonicalCursor,
+  convergenceAssessmentSources,
+  obligationCapturedSources,
+} from "./assessment-scope.js";
 import {
   canonicalJson,
   sha256,
@@ -232,7 +237,7 @@ export async function verifyConvergenceLifecycle(
   const lint = await lintRepositoryKnowledge(root);
   const after = sources.current(state.baseline.policyHash);
   const expectedSources = convergenceAssessmentSources(state);
-  const offset = Number(state.stageData.canonicalOffset ?? 0);
+  const offset = canonicalCursor(state);
   if (before.snapshotHash !== after.snapshotHash)
     throw new KnowledgeConvergenceRuntimeError("source_bytes_changed");
   const pendingNormalization = (
@@ -330,36 +335,6 @@ export async function verifyConvergenceLifecycle(
       });
     },
   });
-}
-
-interface CanonicalCoverage {
-  path: string;
-  contentHash: string;
-  disposition: string;
-}
-
-/** Whether canonical review settled the exact bytes of every expected source that is not parked. */
-function canonicalCoverageComplete(
-  coverage: readonly CanonicalCoverage[],
-  expectedSources: readonly { path: string; contentHash: string }[],
-  parked: readonly ParkedConvergenceSource[],
-): boolean {
-  const parkedCanonical = new Set(
-    parked.filter((item) => item.stage === "canonical").map((item) => item.path),
-  );
-  const coveredSources = expectedSources.filter((source) => !parkedCanonical.has(source.path));
-  return (
-    coverage.length === coveredSources.length &&
-    new Set(coverage.map((item) => item.path)).size === coveredSources.length &&
-    coveredSources.every((source) =>
-      coverage.some(
-        (item) =>
-          item.path === source.path &&
-          item.contentHash === source.contentHash &&
-          ["no_change", "covered", "candidate"].includes(item.disposition),
-      ),
-    )
-  );
 }
 
 /**

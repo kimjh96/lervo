@@ -87,7 +87,7 @@ export async function parkCanonicalTargetBatch(
     artifacts: context.storage.artifacts,
     state,
     stage: "canonical_integration",
-    nextStage: advance.nextStage,
+    nextStage: "normalization_generation",
     stageData: {
       ...advance.stageData,
       canonicalBatch: null,

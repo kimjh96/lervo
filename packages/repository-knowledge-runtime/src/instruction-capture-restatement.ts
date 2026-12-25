@@ -16,7 +16,7 @@ import {
 } from "./instruction-capture-queue.js";
 import {
   readRuleSource,
-  writeRuleSourceCitations,
+  updateRuleSource,
   type RuleSource,
   type RuleSourceTurn,
 } from "./instruction-capture-rule-source.js";
@@ -100,26 +100,25 @@ export async function markRestatementHeld(
 ): Promise<void> {
   if (capture.restates === undefined || RESTATEMENT_SETTLED_OUTCOMES.includes(input.outcome))
     return;
-  const source = await readRuleSource(root, capture.restates);
-  const sections = source?.citedSections ?? [];
-  if (source === null || !sections.some((section) => section.diverged !== undefined)) return;
   const marker = `${RESTATEMENT_REASON_PREFIX}held_${input.reasonId ?? input.outcome}`;
-  await writeRuleSourceCitations(
-    root,
-    source,
-    sections.map((section) =>
-      section.diverged === undefined
-        ? section
-        : {
-            ...section,
-            diverged: {
-              ...section.diverged,
-              reasonIds: [...new Set([...section.diverged.reasonIds, marker])],
+  await updateRuleSource(root, capture.restates, (source) => {
+    const sections = source?.citedSections ?? [];
+    if (source === null || !sections.some((section) => section.diverged !== undefined)) return null;
+    return {
+      ...source,
+      citedSections: sections.map((section) =>
+        section.diverged === undefined
+          ? section
+          : {
+              ...section,
+              diverged: {
+                ...section.diverged,
+                reasonIds: [...new Set([...section.diverged.reasonIds, marker])],
+              },
             },
-          },
-    ),
-    { failedAt: source.citedJudgmentFailedAt },
-  );
+      ),
+    };
+  });
 }
 
 /** The rule a restatement replaces, with the source its words came from. */

@@ -40,6 +40,7 @@ export * from "./apply.js";
 export * from "./artifact-paths.js";
 export * from "./git-ignored-paths.js";
 export {
+  followProcessCostScopes,
   measureProcessCost,
   observeProcessCost,
   openProcessCostScopes,
@@ -341,6 +342,7 @@ export {
   KNOWLEDGE_STAGE_FAILURE_EVALUATION_CONTRACT,
   KNOWLEDGE_TURN_QUANTUM_SPENT,
   normalizedConvergenceFailure,
+  settledConvergenceFailureState,
   reevaluatedConvergenceFailure,
   VERIFICATION_ENVIRONMENT_FAILED,
   VERIFICATION_FAILURE_CODES,
@@ -393,6 +395,8 @@ export * from "./knowledge-rule-scope-due.js";
 export * from "./knowledge-rule-held-kept.js";
 export * from "./knowledge-rule-scope-contract.js";
 export * from "./owner-rule-turn-judgment-contract.js";
+export * from "./owner-rule-written-judgment-contract.js";
+export * from "./owner-rule-written-text.js";
 export * from "./owner-rule-turn-judgment-decision.js";
 export {
   OWNER_RULE_JUDGMENT_ERROR_SAMPLE,
@@ -411,6 +415,7 @@ export {
   type StructuralConceptNearBound,
 } from "./concept-registry-read.js";
 export * from "./knowledge-store-items.js";
+export { searchableText } from "./query-publications.js";
 export * from "./knowledge-use-measurement.js";
 export * from "./knowledge-store-ledger.js";
 export * from "./knowledge-store-fold.js";

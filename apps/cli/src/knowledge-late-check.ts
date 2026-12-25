@@ -38,6 +38,11 @@ export interface CheckClaim {
    * ran. A check the hook gave up on removes the claim link, whose last reader it is.
    */
   settle(decision: CheckDecision): Promise<CheckClaimOwner>;
+  /**
+   * Whether no one has taken the claim yet. The hook takes it before it lets the action run past
+   * its deadline, so what a gate read before it finds the claim open was read before the action.
+   */
+  open(): Promise<boolean>;
   /** The decision this gate published by taking the claim, or null when it has not taken it. */
   published(): CheckDecision["outcome"] | null;
 }
@@ -70,6 +75,7 @@ export function checkClaimAt(path: string, show: (reason: string) => void): Chec
         );
       return settled;
     },
+    open: async () => !(await claimTaken(path)),
     published: () => published,
   };
 }
@@ -83,15 +89,18 @@ async function showUnlessTaken(
   path: string,
   show: (reason: string) => void,
 ): Promise<void> {
-  if (decision.outcome !== "held") return;
-  const taken = await lstat(path).then(
+  if (decision.outcome === "held" && !(await claimTaken(path))) show(decision.reason);
+}
+
+/** Whether the claim link at `path` is there: the hook or this gate has settled the check. */
+function claimTaken(path: string): Promise<boolean> {
+  return lstat(path).then(
     () => true,
     (error: unknown) => {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
       throw error;
     },
   );
-  if (!taken) show(decision.reason);
 }
 
 /**

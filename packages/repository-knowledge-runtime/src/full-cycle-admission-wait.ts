@@ -113,6 +113,8 @@ export async function waitForAdmission(input: {
   nonce: string;
   since: number;
   leaseMilliseconds: number;
+  /** ADR-0960: what the holder does from its admission on, when that is one thing. */
+  step?: string;
   /** ADR-0660: admit now or refuse; never insert a waiter row. */
   immediate?: boolean;
   signal: AbortSignal;

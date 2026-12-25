@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_6663b7cec6917d90b536a22e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Terminal coverage and repository health show cited references as unknown when a turn's last message was not received, and a Stop that cannot keep its governance check records that stage as failed"

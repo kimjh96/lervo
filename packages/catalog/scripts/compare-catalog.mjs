@@ -6,6 +6,7 @@
 //   pnpm --filter @lervo/catalog compare                          against origin/main
 //   pnpm --filter @lervo/catalog compare --base <ref>
 //   pnpm --filter @lervo/catalog compare --base-build <directory>  a catalog built before
+/* global document -- handed to the page */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,7 +68,18 @@ async function buildRevision(ref, directory) {
   }
 }
 
-/** Every section of a built catalog, shot in light and dark, by `<mode>/<section id>`. */
+/** Leaves only the outermost section that holds this one on the page. */
+function showAlone(section) {
+  for (const other of document.querySelectorAll("section")) {
+    if (other.parentElement.closest("section")) continue;
+    other.style.display = other.contains(section) ? "" : "none";
+  }
+}
+
+/**
+ * Every section of a built catalog, shot in light and dark, by `<mode>/<section id>`. Each is shot
+ * without the others, so one that grows does not move the rest and change their shots too.
+ */
 async function shoot(browser, directory) {
   const site = await serve(directory);
   const shots = new Map();
@@ -75,6 +87,7 @@ async function shoot(browser, directory) {
     for (const mode of ["light", "dark"]) {
       const page = await openCatalog(browser, site, mode, VIEWPORT);
       for (const [index, section] of (await page.$$("section")).entries()) {
+        await section.evaluate(showAlone);
         const id = (await section.getAttribute("id")) ?? `section-${index}`;
         const key = shots.has(`${mode}/${id}`) ? `${mode}/${id}-${index}` : `${mode}/${id}`;
         shots.set(key, await section.screenshot({ animations: "disabled" }));

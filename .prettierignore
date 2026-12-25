@@ -632,7 +632,7 @@ apps/ade/src/i18n/generated/
 /docs/decisions/knowledge/repository/canonicalization/0443-load-linked-child-contracts-for-canonical-review.md
 # sha256:c1187e57322e60a32cdf5bc02ff402e8009a3984c5460237d44ad660b94724ac
 /docs/decisions/knowledge/repository/canonicalization/0444-serialize-knowledge-materialization-with-managed-runs.md
-# sha256:662ac17dbfc58ad15fdb44b5d2b2c1fb426940c0fead88e431272f6120d82f05
+# sha256:1333105d39748c7cf47b037dd449b07a0158f50e69ecb872c39cf7d2f8c8bf61
 /docs/decisions/knowledge/repository/canonicalization/0446-retain-integrated-dispositions-across-baseline-supersession.md
 # sha256:d3ceffde12e4af6268d0da2571913ee26f41eb0c505d1083276919cd34a45340
 /docs/decisions/knowledge/repository/canonicalization/0447-close-historical-backlog-by-owner-acceptance.md
@@ -2649,8 +2649,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/recovery-and-retention/assignment-failure-and-retry.md
 # sha256:4ec6d3f5b028989a8cf58867278a7b7cdfbc0db6f4e6d20afb186d7c3d2321d6
 /docs/specs/background-knowledge-convergence/recovery-and-retention/known-effects-and-uncertainty.md
-# sha256:738ed43e76e5fadc285f036ccdb6ffb116afceeeec2112e4c96f08b3389400d2
-/docs/specs/background-knowledge-convergence/recovery-and-retention/workspace-closure-and-retention.md
 # sha256:8d9ebd0ec3ad2f7c6b65dac5adcedd77d326246bc1c95a084c3dfdf60a5c069f
 /docs/specs/background-knowledge-convergence/runtime.md
 # sha256:818cb48abd6892205e1149f45785b73ef23cfb522e5954bb1e33fc79a894355b
@@ -2718,8 +2716,6 @@ apps/ade/src/i18n/generated/
 /docs/specs/background-knowledge-convergence/scheduling-and-events.md
 # sha256:dad81a2b23d9d704f5b9e31909095a6c5c204aa1dd37b8546ae75db68c6cb1f1
 /docs/specs/background-knowledge-convergence/scheduling-and-events/discovery-and-scheduling.md
-# sha256:c90d406105d990a21facd8ff823d52e5653e1d5b7a7102520d69a8a2943a7d5e
-/docs/specs/background-knowledge-convergence/scheduling-and-events/discovery-and-scheduling/discovery-and-continuation.md
 # sha256:31faca7e8da340b321049ad4a83fbafbd4376659f73cc89685004c2fb9bce307
 /docs/specs/background-knowledge-convergence/scheduling-and-events/discovery-and-scheduling/resource-and-fairness-bounds.md
 # sha256:4b33cf1f595d664fb1b787cfa3cb710810eaa3fa132cf0daad8fcde5d1788925

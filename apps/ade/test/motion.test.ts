@@ -431,24 +431,61 @@ describe("the motion check", () => {
     ]);
   });
 
-  it("opens a floating card's glass by the same motion that closes it, and moves its shadow only there", () => {
+  it("opens each part of a floating surface by the motion that closes it, and all three together", () => {
     const run = (name: string) =>
       `animation: global(${name}) var(--motion-duration-enter) var(--motion-easing-fade);`;
+    const closing = (parts: [string, string][]) =>
+      parts.map(([part, name]) => `.menu[data-closing]${part} { ${run(name)} }`).join("\n");
     expect(
       motionViolations(
-        `.card[data-leaving] { ${run("lervo-card-close")} }\n` +
-          `.card[data-leaving]::before { ${run("lervo-card-glass-close")} }`,
+        closing([
+          ["", "lervo-lift-close"],
+          ["::before", "lervo-glass-close"],
+          ["::after", "lervo-cap-close"],
+        ]),
         "x.css",
       ),
-    ).toEqual(
-      expect.arrayContaining([
-        "x.css: glass closes by lervo-card-close but never opens by lervo-card-open",
-        "x.css: glass closes by lervo-card-glass-close but never opens by lervo-card-glass-open",
-      ]),
-    );
-    const lift = "@keyframes lervo-card-open { from { box-shadow: none; } }";
-    expect(motionViolations(lift, SHARED_MOTION)).toEqual([]);
-    expect(motionViolations(lift, "x.css")).not.toEqual([]);
+    ).toEqual([
+      "x.css: glass closes by lervo-glass-close but never opens by lervo-glass-open",
+      "x.css: glass closes by lervo-lift-close but never opens by lervo-lift-open",
+      "x.css: glass closes by lervo-cap-close but never opens by lervo-cap-open",
+    ]);
+    expect(
+      motionViolations(
+        `.menu { ${run("lervo-lift-open")} }\n.menu::before { ${run("lervo-glass-open")} }`,
+        "x.css",
+      ),
+    ).toEqual(["x.css: lervo-glass-open moves without lervo-cap-open, so the surface comes apart"]);
+  });
+
+  it("moves a surface's shadow and a cap's tint apart from the blur only in the shared motion", () => {
+    const lift = "@keyframes lervo-lift-open { from { box-shadow: none; } }";
+    const cap = "@keyframes lervo-cap-open { from { background-color: transparent; } }";
+    const swapped = "@keyframes lervo-cap-open { from { box-shadow: none; } }";
+    expect(motionViolations(`${lift}\n${cap}`, SHARED_MOTION)).toEqual([]);
+    expect(motionViolations(lift, "x.css")).toEqual([
+      "x.css: @keyframes lervo-lift-open animates box-shadow",
+    ]);
+    expect(motionViolations(swapped, SHARED_MOTION)).toEqual([
+      `${SHARED_MOTION}: @keyframes lervo-cap-open animates box-shadow`,
+    ]);
+  });
+
+  it("holds an element that wears the shared glass to the glass its own stylesheet does not show", () => {
+    const over = "var(--motion-duration-enter) var(--motion-easing-fade)";
+    const css = `
+      .sheet { animation: global(lervo-appear) ${over}; }
+      .sheet[data-closing] { animation: global(lervo-leave) ${over} forwards; }
+      .sheet::before { animation: global(lervo-lift-open) ${over}; }
+      .sheet .label { animation: global(lervo-appear) ${over}; }
+    `;
+    expect(motionViolations(css, "x.css")).toEqual([]);
+    expect(motionViolations(css, "x.css", new Set(), new Set(["sheet"]))).toEqual([
+      "x.css: .sheet fades in an element with a backdrop blur",
+      "x.css: .sheet[data-closing] closes a glass surface by its opacity",
+      "x.css: .sheet opens floating glass by something other than lervo-lift-open",
+      "x.css: .sheet::before opens floating glass by something other than lervo-glass-open",
+    ]);
   });
 
   it("reads the animation a rule runs from the declaration that wins, as CSS does", () => {

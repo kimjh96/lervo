@@ -177,6 +177,7 @@ function validValue(key: (typeof KEYS)[number], v: Record<string, unknown>): boo
           v.turnCount,
           v.selectedTurnCount,
           v.pathMentionCount,
+          v.pathMentionUnknownTurnCount,
           v.namedTurnCount,
           v.noQueryTurnCount,
           v.queryUnknownTurnCount,

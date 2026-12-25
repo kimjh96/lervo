@@ -157,6 +157,8 @@ export interface RepositoryHealthProjectionV1 {
       turnCount?: number;
       selectedTurnCount?: number;
       pathMentionCount?: number;
+      /** Turns whose last message was unavailable, so `pathMentionCount` leaves them out. */
+      pathMentionUnknownTurnCount?: number;
       /**
        * ADR-0852 section 5 seven-day turns that changed a path canon names, those that ran no
        * query, and those whose query runs are unknown.

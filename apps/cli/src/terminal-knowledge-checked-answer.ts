@@ -29,6 +29,7 @@ import type { SessionAgent } from "./session-agent.js";
 import { repositoryWideAnswerCharacters } from "./terminal-knowledge-reading.js";
 import type { everyReplyEndingAt } from "./terminal-every-reply-rules.js";
 import { sendBackWithinHook } from "./rule-send-back-delivery.js";
+import { writtenSendBackWithinHook } from "./written-send-back-delivery.js";
 import {
   comparisonWithinHook,
   lessonComparisonKinds,
@@ -120,6 +121,16 @@ export async function checkedKnowledgeAnswer({
     // checks, and its writes come with the same call when the agent makes it next.
     const sentBack = await sendBack;
     if (sentBack !== null) return { decision: "deny" as const, text: sentBack };
+    // ADR-0968: refused the same way for a line a commit wrote; a subagent's call is not told.
+    const written =
+      input.subagentId === undefined
+        ? await writtenSendBackWithinHook(
+            { evidenceRoot, executionRoot },
+            now,
+            () => answering && !abandoned.aborted,
+          )
+        : null;
+    if (written !== null) return { decision: "deny" as const, text: written };
     // ADR-0928: refused the same way, once, for the agent to compare the step with its lessons.
     compared.with = await comparisonBefore(
       input,

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterAll, expect, it } from "vitest";
@@ -10,12 +10,17 @@ const setup = pathToFileURL(resolve(import.meta.dirname, "../lib/test-user-state
 const run = mkdtempSync(resolve(tmpdir(), "lervo-isolation-"));
 afterAll(() => rmSync(run, { recursive: true, force: true }));
 const NAMES = [
+  "HOME",
   "LERVO_AGENT_ID",
   "LERVO_CONVERSATION_ID",
   "LERVO_SESSION_LABEL",
   "LERVO_USER_STATE_DIRECTORY",
   "LERVO_USER_CAPABILITY_ROOT",
   "LERVO_CI_TEST_PROFILE",
+  "PNPM_HOME",
+  "PNPM_CONFIG_CACHE_DIR",
+  "RUSTUP_HOME",
+  "CARGO_HOME",
 ];
 
 /** This process's environment without the setup's own markers, plus what a session brings. */
@@ -65,6 +70,72 @@ it("never uses the session's real Lervo state, so no test writes the owner's reg
   expect(left.LERVO_USER_CAPABILITY_ROOT).toMatch(
     new RegExp(`^${run}/user-capabilities-[^/]+$`, "u"),
   );
+});
+
+it("never uses the developer's home, so no test writes an installed Lervo's files there", () => {
+  expect(afterSetup({ HOME: "/Users/owner" }).HOME).toMatch(new RegExp(`^${run}/h-[^/]+$`, "u"));
+});
+
+it("lets a login shell in the private home find this Node.js, as the developer's own does", () => {
+  const { HOME } = afterSetup({ HOME: "/Users/owner" });
+  const found = execFileSync("/bin/sh", ["-lc", "command -v node"], {
+    encoding: "utf8",
+    env: { HOME, PATH: "/usr/bin:/bin" },
+  });
+  expect(found.trim()).toBe(resolve(dirname(process.execPath), "node"));
+});
+
+it("lets a test commit in the private home, as CI's configured home does", () => {
+  const { HOME } = afterSetup({ HOME: "/Users/owner" });
+  const repository = resolve(run, "commits");
+  // Git refuses here to make an identity up, as it does on a CI host.
+  const env = {
+    HOME,
+    PATH: process.env.PATH,
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "user.useConfigOnly",
+    GIT_CONFIG_VALUE_0: "true",
+  };
+  execFileSync("git", ["init", "--quiet", repository], { env });
+  execFileSync("git", ["-C", repository, "commit", "--quiet", "--allow-empty", "-m", "a"], { env });
+  const branch = execFileSync("git", ["-C", repository, "branch", "--show-current"], {
+    encoding: "utf8",
+    env,
+  });
+  expect(branch.trim()).toBe("main");
+});
+
+it.runIf(process.platform === "darwin" || process.platform === "linux")(
+  "leaves pnpm the folders it already has, so no test downloads pnpm again",
+  () => {
+    const home = resolve(run, "developer");
+    const [own, cache] =
+      process.platform === "darwin"
+        ? ["Library/pnpm", "Library/Caches/pnpm"]
+        : [".local/share/pnpm", ".cache/pnpm"];
+    mkdirSync(resolve(home, own), { recursive: true });
+    const unset = { HOME: home, PNPM_HOME: undefined, PNPM_CONFIG_CACHE_DIR: undefined };
+    // The cache folder is not there yet, so pnpm makes its own in the private home.
+    expect(afterSetup(unset)).toMatchObject({
+      PNPM_HOME: resolve(home, own),
+      PNPM_CONFIG_CACHE_DIR: null,
+    });
+    mkdirSync(resolve(home, cache), { recursive: true });
+    expect(afterSetup(unset).PNPM_CONFIG_CACHE_DIR).toBe(resolve(home, cache));
+    expect(afterSetup({ ...unset, PNPM_HOME: "/opt/pnpm" }).PNPM_HOME).toBe("/opt/pnpm");
+  },
+);
+
+it("leaves Rust the toolchain it already has, without which no test can build", () => {
+  const home = resolve(run, "rust-developer");
+  mkdirSync(resolve(home, ".rustup"), { recursive: true });
+  const unset = { HOME: home, RUSTUP_HOME: undefined, CARGO_HOME: undefined };
+  // A cargo that rustup did not install keeps nothing here, so it is left to its own default.
+  expect(afterSetup(unset)).toMatchObject({
+    RUSTUP_HOME: resolve(home, ".rustup"),
+    CARGO_HOME: null,
+  });
+  expect(afterSetup({ ...unset, RUSTUP_HOME: "/opt/rustup" }).RUSTUP_HOME).toBe("/opt/rustup");
 });
 
 it("keeps the directory it made for every test file of one process", () => {

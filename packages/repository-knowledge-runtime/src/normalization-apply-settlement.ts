@@ -6,6 +6,10 @@ import {
   type KnowledgeConvergenceStageResult,
 } from "@lervo/repository-knowledge";
 
+import {
+  assessmentRemains,
+  stageAfterNormalizationTurn,
+} from "./assessment-normalization-turns.js";
 import { convergenceHeldPaths, heldPathProof } from "./convergence-path-hold.js";
 import { assertConvergenceDelegation } from "./delegation.js";
 import type { NormalizationBatch } from "./normalization-generation.js";
@@ -46,7 +50,7 @@ function nextBatch(
     artifacts: context.storage.artifacts,
     state,
     stage: "normalization_apply",
-    nextStage: "normalization_generation",
+    nextStage: stageAfterNormalizationTurn(state, "normalization_generation"),
     stageData: { ...releasedBatch, ...stageData },
     proof,
   });
@@ -108,7 +112,8 @@ export async function settleRefusedNormalization(input: {
  * Leaves a batch another writer holds and goes on with the documents that are free, or returns
  * null to let the claim decide. It leaves only when the claim would be refused and a source of the
  * batch is held, because generation then keeps that source out until the holder ends and the same
- * batch cannot come straight back.
+ * batch cannot come straight back. While assessments remain it always leaves, because the next
+ * workset comes before that batch can return (ADR-0958).
  */
 export async function leaveHeldNormalization(
   context: ConvergenceRuntimeContext,
@@ -123,7 +128,11 @@ export async function leaveHeldNormalization(
     paths: [...new Set([...writePaths, ...batch.paths])],
   });
   const heldIn = (paths: readonly string[]) => held.some(({ path }) => paths.includes(path));
-  if (!heldIn(writePaths) || !heldIn(batch.paths)) return null;
+  if (!heldIn(writePaths)) return null;
+  const leave = () =>
+    nextBatch(context, state, {}, { status: "batch_held", heldPaths: heldPathProof(held) });
+  if (assessmentRemains(state)) return leave();
+  if (!heldIn(batch.paths)) return null;
   const delegation = await assertConvergenceDelegation({
     repositoryRoot,
     projectId: state.baseline.projectId,
@@ -137,8 +146,7 @@ export async function leaveHeldNormalization(
     normalizationRoots: delegation.normalizationRoots,
     ...admission,
   });
-  if (!work.free) return null;
-  return nextBatch(context, state, {}, { status: "batch_held", heldPaths: heldPathProof(held) });
+  return work.free ? leave() : null;
 }
 
 function failureCode(error: unknown): unknown {
