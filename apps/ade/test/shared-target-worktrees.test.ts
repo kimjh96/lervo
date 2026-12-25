@@ -129,6 +129,26 @@ describe("worktrees that share one Rust build cache (pli_7aab8f63)", () => {
     expect(says(second, more)).toBe(own(second, "second"));
   }, 120_000);
 
+  it("clean again after a cleaning that was cut short, whichever comes next", () => {
+    const { first, second, cache } = worktrees();
+    says(first);
+    // A Cargo that is killed with its wrapper while it cleans, once it has removed the record that
+    // the program is built and one of the two files that rustc's incremental cache needs together.
+    const bin = join(cache, "..", "bin");
+    mkdirSync(bin);
+    const real = execFileSync("rustup", ["which", "cargo"], { encoding: "utf8" }).trim();
+    const cut =
+      `#!/bin/sh\nif [ "$1" = clean ]; then\n` +
+      `  cd "$CARGO_TARGET_DIR" || exit 1\n` +
+      `  find . -type f \\( -path '*fingerprint/own-says*' -o -name query-cache.bin \\) -delete\n` +
+      `  kill -9 $PPID\n  exit 1\nfi\nexec '${real}' "$@"\n`;
+    writeFileSync(join(bin, "cargo"), cut, { mode: 0o755 });
+    const more = { PATH: `${bin}:${process.env.PATH}` };
+    expect(runWith(more, second, "cargo", "build", "-q", "--offline").status).not.toBe(0);
+    expect(says(first)).toBe(own(first, "first"));
+    expect(says(second)).toBe(own(second, "second"));
+  }, 120_000);
+
   it("leave alone what others put in a build folder that a person set", () => {
     const { first, second, cache } = worktrees();
     const target = join(cache, "..", "a-person's");

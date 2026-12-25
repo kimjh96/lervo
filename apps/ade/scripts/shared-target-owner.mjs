@@ -10,7 +10,7 @@
 // directory can be one a person set, with files of theirs in it (Orin on #2348). An app bundle
 // stays too; the install, the one script that reads it, reads the one it has just made.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { PROFILES } from "./shared-target-prune.mjs";
@@ -22,7 +22,8 @@ const CARGO_PROFILES = ["dev", "release"];
 
 /**
  * Makes the build cache at `target` the one of the Cargo workspace at `workspace`. The caller holds
- * the cache's lock. The mark is written last, so a takeover that was cut short is done again. It
+ * the cache's lock. The mark goes before Cargo cleans and comes back after it: a half-cleaned cache
+ * belongs to no worktree, so whichever comes next cleans it again, the former owner too. The mark
  * names Cargo's version too: a Cargo cleans only the places it knows, so while worktrees use two
  * versions, a change of version cleans again with the Cargo that builds next.
  */
@@ -37,6 +38,7 @@ export function takeOver(target, workspace) {
   const mark = join(target, MARK);
   const owner = `${workspace}\n${cargo("--version").trim()}\n`;
   if (existsSync(mark) && readFileSync(mark, "utf8") === owner) return;
+  rmSync(mark, { force: true });
   if (PROFILES.some((name) => existsSync(join(target, name))))
     for (const profile of CARGO_PROFILES)
       cargo("clean", "--quiet", "--workspace", "--profile", profile);
