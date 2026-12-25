@@ -351,6 +351,7 @@ describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
       agentId: null,
       now,
       countedRules: [],
+      standing: () => "in_force",
     });
     expect(
       report.violations.map((item) => [item.at, item.putRight, item.correctionUnchecked]),
@@ -373,6 +374,7 @@ describe("a held turn whose correction no judgment reached (ADR-0738)", () => {
         agentId: "agt_sena",
         now,
         countedRules: [],
+        standing: () => "in_force",
       }).violations.map((item) => item.correctionUnchecked),
     ).toEqual(["transcript_unreadable"]);
   });
@@ -398,6 +400,7 @@ describe("lervo knowledge rules violations (ADR-0738)", () => {
       agentId: null,
       now,
       countedRules: [],
+      standing: () => "in_force",
     });
     expect(report.turns).toEqual({
       pending: 0,
@@ -425,6 +428,7 @@ describe("lervo knowledge rules violations (ADR-0738)", () => {
         agentId: "agt_sena",
         now,
         countedRules: [],
+        standing: () => "in_force",
       }).violations,
     ).toEqual([]);
   });

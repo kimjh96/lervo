@@ -2,6 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-24
+Amended by: [ADR-0955](0955-ask-again-whether-a-rule-is-in-force-before-acting-on-its-break.md) (`ruleEnded`)
 Amends: [ADR-0738](0738-judge-each-turn-against-the-owner-rules-in-force-and-send-violations-back.md) (the attention report), [ADR-0770](0770-hold-a-turn-only-for-missing-actions-and-count-language-breaks.md) (what `owner_rule_violated` says of a language rule), [ADR-0854](0854-send-every-confirmed-owner-rule-break-back-at-the-next-tool-call.md) (The report), [ADR-0753](0753-hold-a-violation-found-after-its-turn-at-the-sessions-next-stop.md) (what a hold records), [ADR-0743](../0743-give-every-owner-rule-an-enforcement-point.md) (the daily report), [operating attention report contract](../../../../specifications/execution/operating-attention/report-contract.md), [knowledge delivery](../../../../specifications/knowledge/knowledge-store/delivery.md) (Visible)
 Related: [ADR-0764](0764-judge-an-unchecked-correction-again-in-the-resident.md), [ADR-0924](0924-show-how-often-a-confirmed-violation-is-wrong-beside-its-count.md), pli_11d0ff29370e232c9b3f419f
 

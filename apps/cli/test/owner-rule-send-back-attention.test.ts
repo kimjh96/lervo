@@ -120,6 +120,7 @@ describe("owner_rule_violated counts both paths (ADR-0945)", () => {
         brokenAgain: 2,
         notKnown: 3,
         undelivered: 1,
+        ruleEnded: 0,
         foundOnlyByLineCheck: 0,
       },
     });

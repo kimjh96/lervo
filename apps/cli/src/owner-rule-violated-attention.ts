@@ -165,6 +165,7 @@ const NOTHING_SENT_BACK: Pick<RuleSendBackRow, "held" | "nextCall"> = {
     brokenAgain: 0,
     notKnown: 0,
     undelivered: 0,
+    ruleEnded: 0,
     foundOnlyByLineCheck: 0,
   },
 };

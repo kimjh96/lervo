@@ -16,7 +16,9 @@ export interface OwnerRuleNextCallSendBacksV1 {
   notKnown: number;
   /** Recorded, and no tool call came after to deliver them; not in `sentBack`. */
   undelivered: number;
-  /** Of delivered and undelivered ones, those only the line check found, so not in `count`. */
+  /** Not sent back, since the owner had ended the rule by then; in none of the counts above. */
+  ruleEnded: number;
+  /** Of all these, those only the line check found, so not in `count`. */
   foundOnlyByLineCheck: number;
 }
 

@@ -5,6 +5,8 @@
 import { TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
 import type { TurnJudgmentViolation } from "@lervo/repository-knowledge-runtime";
 
+import { OWNER_RULE_MAY_HAVE_ENDED, type OwnerRuleStanding } from "./ended-owner-rules.js";
+
 /** One turn's confirmed violations, with the full text of each rule they break. */
 export interface HeldTurnViolations {
   /** Null for the turn this `Stop` ends; the time an earlier turn of the session ended otherwise. */
@@ -13,6 +15,8 @@ export interface HeldTurnViolations {
   afterHold?: true;
   violations: readonly TurnJudgmentViolation[];
   ruleText: ReadonlyMap<string, { readonly text: string }>;
+  /** How each rule stands as the hold is written; one that could not be read is held and says so. */
+  standing: (ruleId: string) => OwnerRuleStanding;
 }
 
 /** What the agent reads each kind of judged item called. */
@@ -43,6 +47,7 @@ export function turnJudgmentHoldText(turns: readonly HeldTurnViolations[]): stri
       parts.push(
         [
           turn.ruleText.get(ruleId)?.text ?? `Owner rule ${ruleId}`,
+          ...(turn.standing(ruleId) === "unknown" ? [OWNER_RULE_MAY_HAVE_ENDED] : []),
           "What broke it:",
           ...quotes,
         ].join("\n"),

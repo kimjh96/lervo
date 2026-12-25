@@ -7,12 +7,12 @@ import {
 } from "../src/owner-rule-line-check-cursor.js";
 import {
   emptySendBackRecord,
-  hasUndelivered,
   MAXIMUM_SEND_BACKS,
   SEND_BACK_RULE_CHARACTERS,
   sendBackCarries,
   SEND_BACKS_PER_DENIAL,
   takeUndelivered,
+  undeliveredRuleIds,
   withJudgedWords,
   type JudgedWords,
   type RuleSendBackRecord,
@@ -23,6 +23,8 @@ const later = (ms: number) => new Date(now.getTime() + ms);
 const PATH = "/transcripts/session.jsonl";
 const LANGUAGE = "rule_language";
 const EVIDENCE = "rule_evidence";
+
+const noneEnded = () => false;
 
 /** One finished judgment of a stretch of the session's words, of both rules. */
 function judged(fields: Partial<JudgedWords> = {}): JudgedWords {
@@ -55,7 +57,7 @@ function deliveredOne(ruleId: string, offset: number): RuleSendBackRecord {
     emptySendBackRecord("claude", now),
     judged({ violations: [found], send: [found] }),
   );
-  return takeUndelivered(record, later(1_000), offset).record;
+  return takeUndelivered(record, later(1_000), offset, noneEnded).record;
 }
 
 describe("the send-back record (ADR-0854)", () => {
@@ -80,7 +82,7 @@ describe("the send-back record (ADR-0854)", () => {
       { ruleId: EVIDENCE, rule: "Evidence comes before claims.", quote: "All checks pass." },
     ]);
     expect(record.sendBacks.every((item) => item.deliveredAt === undefined)).toBe(true);
-    expect(hasUndelivered(record)).toBe(true);
+    expect(undeliveredRuleIds(record)).toEqual([LANGUAGE, EVIDENCE]);
   });
 
   it("adds no break a hold already told, and none of a rule the judgment has no text for", () => {
@@ -136,7 +138,7 @@ describe("the send-back record (ADR-0854)", () => {
     expect(withJudgedWords(resident, before).sendBacks).toHaveLength(2);
     // Once it is told at 150, words written after that are a new break, in the same turn as in a
     // later one, and words written before it are still told by it.
-    const told = takeUndelivered(resident, later(1_000), 150).record;
+    const told = takeUndelivered(resident, later(1_000), 150, noneEnded).record;
     for (const words of [
       before,
       judged({
@@ -174,7 +176,7 @@ describe("the send-back record (ADR-0854)", () => {
     expect(sendBackCarries(item!, later60, where)).toBe(false);
     // Delivered at 50: it carries the breaks written before, not after, and nothing of another
     // rule or transcript.
-    const [told] = takeUndelivered(pending, later(1_000), 50).record.sendBacks;
+    const [told] = takeUndelivered(pending, later(1_000), 50, noneEnded).record.sendBacks;
     expect(sendBackCarries(told!, broke(LANGUAGE, "b", 45), where)).toBe(true);
     expect(sendBackCarries(told!, later60, where)).toBe(false);
     expect(sendBackCarries(told!, broke(EVIDENCE, "b", 45), where)).toBe(false);
@@ -298,13 +300,42 @@ describe("the send-back record (ADR-0854)", () => {
           send: [broke(LANGUAGE, `w${at}`)],
         }),
       );
-    const first = takeUndelivered(record, later(1_000), 500);
+    const first = takeUndelivered(record, later(1_000), 500, noneEnded);
     expect(first.taken.map((item) => item.quote)).toEqual(["w0", "w1", "w2"]);
     expect(first.taken.every((item) => item.deliveredOffset === 500)).toBe(true);
-    const second = takeUndelivered(first.record, later(2_000), 600);
+    const second = takeUndelivered(first.record, later(2_000), 600, noneEnded);
     expect(second.taken.map((item) => item.quote)).toEqual(["w3"]);
-    expect(hasUndelivered(second.record)).toBe(false);
-    expect(takeUndelivered(second.record, later(3_000), 700).taken).toEqual([]);
+    expect(undeliveredRuleIds(second.record)).toEqual([]);
+    expect(takeUndelivered(second.record, later(3_000), 700, noneEnded).taken).toEqual([]);
+  });
+
+  it("marks a break of an ended rule, never takes it, and gives its place to the next one", () => {
+    let record = emptySendBackRecord("claude", now);
+    const rules = [LANGUAGE, LANGUAGE, LANGUAGE, EVIDENCE];
+    rules.forEach((ruleId, at) => {
+      record = withJudgedWords(
+        record,
+        judged({
+          range: { start: at * 10, end: at * 10 + 10 },
+          violations: [broke(ruleId, `w${at}`)],
+          send: [broke(ruleId, `w${at}`)],
+        }),
+      );
+    });
+    const ended = (ruleId: string) => ruleId === LANGUAGE;
+    const { record: marked, taken } = takeUndelivered(record, later(1_000), 500, ended);
+    expect(taken.map((item) => item.quote)).toEqual(["w3"]);
+    expect(marked.sendBacks.map((item) => [item.quote, item.endedAt, item.deliveredAt])).toEqual([
+      ["w0", later(1_000).toISOString(), undefined],
+      ["w1", later(1_000).toISOString(), undefined],
+      ["w2", later(1_000).toISOString(), undefined],
+      ["w3", undefined, later(1_000).toISOString()],
+    ]);
+    expect(undeliveredRuleIds(marked)).toEqual([]);
+    // Nothing is left to change, so the same record comes back and nothing is written.
+    const again = takeUndelivered(marked, later(2_000), 600, ended);
+    expect(again).toEqual({ record: marked, taken: [] });
+    expect(again.record).toBe(marked);
   });
 
   it("keeps the newest send-backs to its bound and cuts a long rule's text", () => {
