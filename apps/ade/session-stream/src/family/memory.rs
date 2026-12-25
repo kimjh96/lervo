@@ -49,6 +49,8 @@ pub struct MemoryWatch {
     inputs: fn(&[u32]) -> BTreeMap<u32, String>,
     /// What processes take together, where the system tells.
     measure: fn(&BTreeSet<u32>) -> Option<u64>,
+    /// The processes that run, with what their environments tell of them.
+    table: fn() -> Option<Table>,
 }
 
 /// What one look saw.
@@ -71,6 +73,8 @@ pub struct Large {
     members: BTreeMap<u32, Member>,
     limit: u64,
     measure: fn(&BTreeSet<u32>) -> Option<u64>,
+    /// The processes that run, with what their environments tell of them.
+    table: fn() -> Option<Table>,
 }
 
 /// One process of a command, as the look saw it.
@@ -104,6 +108,7 @@ impl MemoryWatch {
             providers: BTreeMap::new(),
             inputs,
             measure: footprint,
+            table,
         }
     }
 
@@ -141,6 +146,7 @@ impl MemoryWatch {
                     members: seen(&now, &resident, &members),
                     limit: self.limit,
                     measure: self.measure,
+                    table: self.table,
                 });
             }
         }
@@ -158,7 +164,11 @@ impl Large {
             return judged;
         }
         // Only now are the environments worth reading, which tell Lervo's own programs.
-        let ours = without_background(self.members.keys().copied().collect(), table().as_ref());
+        // While nobody can read them, what the command itself takes is unknown.
+        let Some(now) = (self.table)() else {
+            return Judgement::Unmeasured;
+        };
+        let ours = without_background(self.members.keys().copied().collect(), &now);
         if ours.len() == self.members.len() {
             return judged;
         }
@@ -302,12 +312,8 @@ fn commands(table: &Table, provider: &BTreeSet<u32>) -> BTreeMap<u32, BTreeSet<u
     commands
 }
 
-/// `members` without what Lervo runs behind a session in `now`. Without a table nobody can tell,
-/// so none is left to end.
-fn without_background(mut members: BTreeSet<u32>, now: Option<&Table>) -> BTreeSet<u32> {
-    let Some(now) = now else {
-        return BTreeSet::new();
-    };
+/// `members` without what Lervo runs behind a session in `now`.
+fn without_background(mut members: BTreeSet<u32>, now: &Table) -> BTreeSet<u32> {
     let spared = background(now, &BTreeSet::new());
     members.retain(|pid| !spared.contains(pid));
     members

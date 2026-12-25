@@ -90,13 +90,12 @@ fn reads_the_share_of_a_process_with_what_is_in_swap() {
 }
 
 #[test]
-fn spares_what_lervo_runs_and_everything_when_nobody_can_tell() {
+fn spares_what_lervo_runs() {
     let mut table = running();
     table.get_mut(&22).unwrap().mark = Mark::Background;
     let members = BTreeSet::from([21, 22, 23]);
-    let spared = without_background(members.clone(), Some(&table));
+    let spared = without_background(members, &table);
     assert_eq!(spared, BTreeSet::from([21, 23]));
-    assert!(without_background(members, None).is_empty());
 }
 
 #[test]
@@ -108,6 +107,7 @@ fn takes_nothing_for_a_command_that_ended_before_it_was_measured() {
         members: seen(&running(), &BTreeMap::new(), &BTreeSet::from([21, 22])),
         limit: 1,
         measure: |_| None,
+        table: || None,
     };
     assert!(matches!(large.judge(), Judgement::Within));
 }
@@ -125,9 +125,25 @@ fn measures_a_command_once_when_all_of_it_is_its_own() {
             MEASURES.fetch_add(1, Ordering::Relaxed);
             Some(2)
         },
+        table: || Some(running()),
     };
     assert!(matches!(large.judge(), Judgement::Outgrown(_)));
     assert_eq!(MEASURES.load(Ordering::Relaxed), 1);
+}
+
+/// Some of what was measured may be Lervo's own, so a command over its limit is neither ended nor
+/// within it while nobody can tell.
+#[test]
+fn a_command_over_its_limit_is_unmeasured_while_nobody_reads_the_processes() {
+    let large = Large {
+        provider: 20,
+        command: 21,
+        members: seen(&running(), &BTreeMap::new(), &BTreeSet::from([21, 22])),
+        limit: 1,
+        measure: |_| Some(2),
+        table: || None,
+    };
+    assert!(matches!(large.judge(), Judgement::Unmeasured));
 }
 
 /// A provider of a test. Nothing it started runs on after the test, a failed one included.
