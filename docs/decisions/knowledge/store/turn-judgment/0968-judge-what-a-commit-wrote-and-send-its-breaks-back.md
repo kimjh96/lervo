@@ -62,6 +62,8 @@ While a break waits away from its commit, the first version asked Git at every t
 
 The longest call of a round, 16 to 49 ms in the last row, includes the one that asks Git and writes the record.
 
+With a full store the later calls gain and the first one pays. 256 checkouts were on record (47 MB) and this one held 128 commits and 64 waiting breaks (164 KB), over 20 moves of `HEAD` with 11 calls each, two rounds, at a load average of 16 to 22. A call at an unchanged `HEAD` went from 39.6 and 42.2 ms at p95 to 5.3 and 5.4 ms. The first call after a move went from 31.8 and 33.8 ms to 45.1 and 55.7 ms, because it also writes the record.
+
 ## Breaks on a branch the agent left
 
 First a break was looked for on its own branch only. A review found three cases where nothing was told although the line stood in the checkout: the agent moved to a branch started from the commit before the judgment ended, moved after it, or merged the commit and stayed where it landed. In 7 days of this repository's reflogs, 324 of 1,509 commits were left for another branch within 120 seconds. For 216 the agent came back. Of the 108 others, a later `HEAD` contained the commit for 85, among the next 60 moves, and none did for 23. These are commits, not breaks. The 85 are now told; the 23 still wait, because a line missing from a checkout that never held it does not show a correction.
