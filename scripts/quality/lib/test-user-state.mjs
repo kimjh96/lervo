@@ -1,5 +1,5 @@
-import { mkdtempSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 /**
  * Points `name` at a private directory made below `parent`, never at one the environment brought:
@@ -9,9 +9,38 @@ import { resolve } from "node:path";
  */
 function isolate(parent, name, prefix) {
   const own = `LERVO_TEST_OWN_${name}`;
-  if (process.env[own] !== undefined && process.env[name] === process.env[own]) return;
+  if (process.env[own] !== undefined && process.env[name] === process.env[own]) return null;
   process.env[name] = mkdtempSync(resolve(parent, prefix));
   process.env[own] = process.env[name];
+  return process.env[name];
+}
+
+/**
+ * Lets a login shell in the new home find this Node.js. Background work asks a login shell for its
+ * PATH, and a version manager adds `node` only in the developer's own startup files, which a
+ * private home does not have. zsh reads the first file, the other POSIX shells the second.
+ */
+function writeLoginPath(home) {
+  const directory = dirname(process.execPath).replaceAll("'", `'\\''`);
+  for (const name of [".zprofile", ".profile"])
+    writeFileSync(resolve(home, name), `export PATH='${directory}':"$PATH"\n`);
+}
+
+/** Where pnpm keeps itself and its registry answers below a home, unless a variable names it. */
+const PNPM_FOLDERS = {
+  darwin: { PNPM_HOME: "Library/pnpm", PNPM_CONFIG_CACHE_DIR: "Library/Caches/pnpm" },
+  linux: { PNPM_HOME: ".local/share/pnpm", PNPM_CONFIG_CACHE_DIR: ".cache/pnpm" },
+};
+
+/**
+ * Leaves pnpm its folders of the developer's home. They hold the pnpm version `packageManager`
+ * names, and in an empty home the first pnpm a test starts downloads that version again.
+ */
+function keepPackageManager(developerHome) {
+  for (const [name, folder] of Object.entries(PNPM_FOLDERS[process.platform] ?? {})) {
+    const path = resolve(developerHome, folder);
+    if (process.env[name] === undefined && existsSync(path)) process.env[name] = path;
+  }
 }
 
 /** Gives this test process private Lervo state below `parent`, and no agent's identity. */
@@ -20,6 +49,15 @@ export function isolateTestUserState(parent) {
   // touch the developer's host repository registry, continuity policy, host resident status, or
   // user services. A test that needs another directory stubs its own.
   isolate(parent, "LERVO_USER_STATE_DIRECTORY", "user-state-");
+  // Whatever else a test keeps under the home directory, a presence socket whose state path is too
+  // long for one (ADR-0602) among it, stays in the run too. The name is short because that socket's
+  // own path has a hundred bytes. Windows names the home by another variable and needs no socket.
+  const developerHome = process.env.HOME;
+  const home = isolate(parent, "HOME", "h-");
+  if (home !== null) {
+    writeLoginPath(home);
+    if (developerHome !== undefined) keepPackageManager(developerHome);
+  }
   // User capability discovery (ADR-0565) otherwise probes `~/.lervo/capabilities/packages`, so a
   // developer's installed capabilities could change results and the CI ledger records host state.
   isolate(parent, "LERVO_USER_CAPABILITY_ROOT", "user-capabilities-");

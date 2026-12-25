@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterAll, expect, it } from "vitest";
@@ -10,12 +10,15 @@ const setup = pathToFileURL(resolve(import.meta.dirname, "../lib/test-user-state
 const run = mkdtempSync(resolve(tmpdir(), "lervo-isolation-"));
 afterAll(() => rmSync(run, { recursive: true, force: true }));
 const NAMES = [
+  "HOME",
   "LERVO_AGENT_ID",
   "LERVO_CONVERSATION_ID",
   "LERVO_SESSION_LABEL",
   "LERVO_USER_STATE_DIRECTORY",
   "LERVO_USER_CAPABILITY_ROOT",
   "LERVO_CI_TEST_PROFILE",
+  "PNPM_HOME",
+  "PNPM_CONFIG_CACHE_DIR",
 ];
 
 /** This process's environment without the setup's own markers, plus what a session brings. */
@@ -66,6 +69,40 @@ it("never uses the session's real Lervo state, so no test writes the owner's reg
     new RegExp(`^${run}/user-capabilities-[^/]+$`, "u"),
   );
 });
+
+it("never uses the developer's home, so no test writes an installed Lervo's files there", () => {
+  expect(afterSetup({ HOME: "/Users/owner" }).HOME).toMatch(new RegExp(`^${run}/h-[^/]+$`, "u"));
+});
+
+it("lets a login shell in the private home find this Node.js, as the developer's own does", () => {
+  const { HOME } = afterSetup({ HOME: "/Users/owner" });
+  const found = execFileSync("/bin/sh", ["-lc", "command -v node"], {
+    encoding: "utf8",
+    env: { HOME, PATH: "/usr/bin:/bin" },
+  });
+  expect(found.trim()).toBe(resolve(dirname(process.execPath), "node"));
+});
+
+it.runIf(process.platform === "darwin" || process.platform === "linux")(
+  "leaves pnpm the folders it already has, so no test downloads pnpm again",
+  () => {
+    const home = resolve(run, "developer");
+    const [own, cache] =
+      process.platform === "darwin"
+        ? ["Library/pnpm", "Library/Caches/pnpm"]
+        : [".local/share/pnpm", ".cache/pnpm"];
+    mkdirSync(resolve(home, own), { recursive: true });
+    const unset = { HOME: home, PNPM_HOME: undefined, PNPM_CONFIG_CACHE_DIR: undefined };
+    // The cache folder is not there yet, so pnpm makes its own in the private home.
+    expect(afterSetup(unset)).toMatchObject({
+      PNPM_HOME: resolve(home, own),
+      PNPM_CONFIG_CACHE_DIR: null,
+    });
+    mkdirSync(resolve(home, cache), { recursive: true });
+    expect(afterSetup(unset).PNPM_CONFIG_CACHE_DIR).toBe(resolve(home, cache));
+    expect(afterSetup({ ...unset, PNPM_HOME: "/opt/pnpm" }).PNPM_HOME).toBe("/opt/pnpm");
+  },
+);
 
 it("keeps the directory it made for every test file of one process", () => {
   const script = `(await import(process.argv[1] + "?first")).isolateTestUserState(process.argv[2]); const first = process.env.LERVO_USER_STATE_DIRECTORY; (await import(process.argv[1] + "?second")).isolateTestUserState(process.argv[2]); console.log(JSON.stringify([first, process.env.LERVO_USER_STATE_DIRECTORY]));`;
