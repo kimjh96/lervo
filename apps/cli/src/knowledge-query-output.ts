@@ -1,10 +1,11 @@
 // The text lines `lervo knowledge query` prints for its hits, and their reading back. The ADE
 // shows what an agent's search found from these lines (ADE session-host protocol, "Tool detail"),
 // so the format and its reader live together and a test holds them to each other.
-import type {
-  EvidenceOmission,
-  InteractiveKnowledgeEvidence,
-  QualityPassage,
+import {
+  evidencePassageLines,
+  type EvidenceOmission,
+  type InteractiveKnowledgeEvidence,
+  type QualityPassage,
 } from "@lervo/repository-context";
 import type {
   KnowledgeFreshness,
@@ -23,11 +24,19 @@ export function knowledgeQueryHeadline(count: number): string {
   return `Repository knowledge recommendations (${count}; not evidence of loaded, injected, or used)`;
 }
 
-/** One hit's line: its score, title, path, and freshness. */
+/** Longer than the headings documents have, so only one no reader needs whole is cut. */
+const TITLE_CHARACTERS_SHOWN = 200;
+
+/** One hit's line: its score, title, path, and freshness. A longer title is cut, and shows it. */
 export function knowledgeQueryHitLine(
   hit: Pick<KnowledgeQueryHit, "score" | "title" | "path" | "freshness">,
 ): string {
-  return `  ${hit.score.toString().padStart(2)}  ${hit.title} · ${hit.path} · ${hit.freshness}`;
+  const title = [...hit.title];
+  const shown =
+    title.length > TITLE_CHARACTERS_SHOWN
+      ? `${title.slice(0, TITLE_CHARACTERS_SHOWN).join("")}…`
+      : hit.title;
+  return `  ${hit.score.toString().padStart(2)}  ${shown} · ${hit.path} · ${hit.freshness}`;
 }
 
 const UNAFFECTED = "repository files and owner rules are unaffected";
@@ -80,11 +89,13 @@ function unstoredPreparationCacheLine(unstored: UnstoredPreparationCache): strin
 
 const OMITTED_PATHS_SHOWN = 5;
 const OMISSION_CAUSES: Record<EvidenceOmission["reason"], string> = {
-  evidence_over_budget: "the best passage of each exceeds the bytes left for exact text",
+  evidence_over_budget:
+    "the best passage of each, with its headings, exceeds the bytes left for exact text",
   evidence_source_too_large: "the file is over the bound for a document read whole",
   evidence_observation_bound: "the preparation already holds as many sources or sections as it can",
   evidence_instruction_source: "the document is an instruction source of this query",
   evidence_rank_limit: "no passage of theirs is among the best for this query",
+  evidence_not_ranked: "one search cannot hold their passages with those of the others",
   evidence_not_prepared: "context preparation did not finish; the Context quality line says why",
 };
 
@@ -115,9 +126,6 @@ function omittedWordsLines(words: readonly string[]): string[] {
   ];
 }
 
-/** Starts each line of a document's own text, so none reads as one of this answer's lines. */
-const QUOTED = "| ";
-
 /**
  * The passages, each under its document and headings. They are parts of longer documents, so the
  * first line says what they leave out and what to do before relying on one.
@@ -127,13 +135,7 @@ function passageLines(passages: readonly QualityPassage[], documents: number): s
   const shown = new Set(passages.map(({ path }) => path)).size;
   return [
     `The passages that match the query best, from ${shown} of ${documents} recommended ${documents === 1 ? "document" : "documents"}. The rest of each document is not shown, and a condition, an exception, or a later decision may stand there: open the document before you answer, decide, or write by it.`,
-    ...passages.flatMap(({ path, headings, content }) => [
-      [path, ...headings.map((heading) => heading.replace(/\s+/gu, " "))].join(" › "),
-      ...content
-        .trimEnd()
-        .split("\n")
-        .map((line) => `${QUOTED}${line}`.trimEnd()),
-    ]),
+    ...passages.flatMap(evidencePassageLines),
   ];
 }
 

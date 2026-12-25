@@ -73,6 +73,13 @@ describe("the knowledge query's text output", () => {
     });
   });
 
+  it("cuts a title no reader needs whole, between characters, and shows that it did", () => {
+    const line = knowledgeQueryHitLine({ ...hit, title: "\u{1F600}".repeat(201) });
+    expect(line).toBe(`   9  ${"\u{1F600}".repeat(200)}… · ${hit.path} · current`);
+    const whole = { ...hit, title: "\u{1F600}".repeat(200) };
+    expect(knowledgeQueryHitLine(whole)).toContain(`${whole.title} · `);
+  });
+
   it("reads nothing from output that does not start with the headline", () => {
     expect(readKnowledgeQueryOutput("Usage: lervo knowledge query <text>")).toBeUndefined();
     expect(readKnowledgeQueryOutput(`${knowledgeQueryHeadline(0)}\n`)).toEqual({
@@ -135,6 +142,7 @@ describe("the knowledge query's text output", () => {
           path,
           reason: "evidence_rank_limit" as const,
         })),
+        { path: "blocks.md", reason: "evidence_not_ranked" },
       ],
       [],
     );
@@ -152,8 +160,9 @@ describe("the knowledge query's text output", () => {
       "preparation_cache_oversize: Lervo could not store the source-units preparation cache: it is 134217801 bytes, over the 134217728-byte bound. The next query prepares it again.",
       "preparation_cache_directory_unsafe: Lervo could not store the corpus-witness preparation cache: its directory under .lervo/state is missing, not a directory, or a link. The next query prepares it again.",
       "preparation_cache_write_failed: Lervo could not store the ranker preparation cache: the write failed with ENOSPC. The next query prepares it again.",
-      "evidence_over_budget: exact text is not shown for 1 recommended document, because the best passage of each exceeds the bytes left for exact text: long.md (15234 bytes, limit 3000).",
+      "evidence_over_budget: exact text is not shown for 1 recommended document, because the best passage of each, with its headings, exceeds the bytes left for exact text: long.md (15234 bytes, limit 3000).",
       "evidence_rank_limit: exact text is not shown for 6 recommended documents, because no passage of theirs is among the best for this query: 1.md, 2.md, 3.md, 4.md, 5.md, and 1 more.",
+      "evidence_not_ranked: exact text is not shown for 1 recommended document, because one search cannot hold their passages with those of the others: blocks.md.",
     ]);
     // The lines never read as hits, so the ADE's reading of the output is unchanged.
     expect(readKnowledgeQueryOutput(lines.join("\n"))).toEqual({

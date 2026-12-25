@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_547d6824e371cd3a2455ef7a"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep a knowledge query's answer in the size an agent sees whole when headings are long, say when a document was not ranked, and name the command that prints an owner rule in full."

@@ -206,7 +206,7 @@ describe("knowledge query with recorded evidence it cannot verify", () => {
       expect(text.code, text.stderr).toBe(0);
       // The open turn's hooks deliver the rule's text, so the answer says where to read it.
       expect(text.stdout).toContain(
-        "This session's hooks deliver these rules in full; read them now",
+        "This session's hooks deliver these rules in full; read one again in docs/instructions/generated/.",
       );
       expect(text.stdout).not.toContain(RULE_TEXT);
       expect(text.stdout).toContain(
