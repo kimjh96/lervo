@@ -239,7 +239,9 @@
   --overlay-origin: bottom center;
   position: absolute;
   inset-block-end: calc(100% + var(--space-8));
-  inset-inline: 0;
+  /* The room at both sides belongs to this place, whose width is known: a share taken from the
+     card's own width folded its line early and set it left of the button. */
+  inset-inline: var(--space-32);
   justify-items: center;
   pointer-events: none;
 }
@@ -257,7 +259,7 @@
 }
 
 .latestFailure {
-  max-width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
+  max-width: var(--layout-content-max-width);
   padding-block: var(--space-8);
   padding-inline: var(--space-16);
 }

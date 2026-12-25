@@ -245,7 +245,7 @@ export function Conversation(props: {
           tabIndex={0}
         >
           <div className={styles.list} data-placed={placed ?? undefined}>
-            <EarlierFailureLine ref={earlier} window={window} onRetry={props.onRetryEarlier} />
+            <EarlierFailureLine ref={earlier} onRetry={props.onRetryEarlier} />
             {/* The mounted rows lie in one flow that starts where the first of them does, so each
                 keeps its place under the one before it in the frame that one changes height. They
                 are placed by layout, never by a transform, which kept memory (`.list`). */}
@@ -290,7 +290,7 @@ export function Conversation(props: {
           <Presence arrival="rise" className={styles.jump}>
             {live ? null : (
               <div className={styles.jumpStack}>
-                <LatestFailureCard window={room.window} />
+                <LatestFailureCard />
                 <FloatingButton onClick={jump}>
                   <FormattedMessage id="conversation.jumpToLatest" />
                 </FloatingButton>
