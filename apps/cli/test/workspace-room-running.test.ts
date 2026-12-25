@@ -10,6 +10,7 @@ import { advertisedCoreRequestNames } from "@lervo/session-host-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { registerAgent } from "@lervo/agent-workforce";
+import { terminalHookRuntimeStorePath } from "@lervo/repository-knowledge";
 
 import { commandAnswer } from "../src/core-link-commands.js";
 import type { CoreLinkHandlers } from "../src/core-link-handlers.js";
@@ -31,6 +32,9 @@ import { runCli } from "../src/main.js";
 import { startWorkspaceFromInstruction as startWorkspace } from "../src/workspace-launch-service.js";
 import { MAXIMUM_RUNNING_SESSIONS } from "../src/room-session-choice.js";
 import { joinWorkspaceRoom as joinRoom } from "../src/workspace-room.js";
+import { ensureHostTerminalLauncher, hostTerminalLauncherPath } from "../src/terminal-runtime.js";
+import { openWorkspace } from "../src/workspace-open-service.js";
+import { worktreeOfRecord } from "../src/workspace-worktree.js";
 import { providerRan } from "./provider-ran-fixture.js";
 import {
   foreignWorktreeAttentionItems,
@@ -608,5 +612,36 @@ describe("a room.join the session host sends twice", () => {
     expect(third).toMatchObject({ sessionId: first.sessionId, resumed: true });
     expect(third.launch.arguments).toEqual(expect.arrayContaining(["--resume", first.sessionId]));
     expect(third.launch.initialInput).toBeNull();
+  });
+});
+
+describe("the claim handler of a worktree whose session continues", () => {
+  it("runs through the host launcher after an open and after a join, however the start wrote it", async () => {
+    const home = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-room-home-")));
+    roots.push(home);
+    vi.stubEnv("HOME", home);
+    const { root, workspaceId, agentId } = await twoSessions();
+    const records = await roomSessionRecords(hostedLaunchRecordsPath(), workspaceId);
+    const [lead, member] = await Promise.all(
+      [false, true].map(async (joined) => {
+        const record = records.find((one) => (one.agentId === agentId) === joined)!;
+        return resolve((await worktreeOfRecord(root, record))!, ".claude/settings.local.json");
+      }),
+    );
+    // The host launcher was not this CLI's at the start, as during an upgrade.
+    const slow = "lervo terminal hook --provider claude --contract 2 --claim";
+    expect(await readFile(lead!, "utf8")).toContain(slow);
+    expect(await readFile(member!, "utf8")).toContain(slow);
+
+    const store = terminalHookRuntimeStorePath();
+    await mkdir(store, { recursive: true });
+    await ensureHostTerminalLauncher(store);
+    await openWorkspace(workspaceId);
+    await joinWorkspaceRoom({ workspaceId, agentId });
+    for (const settings of [lead!, member!]) {
+      const text = await readFile(settings, "utf8");
+      expect(text).toContain(hostTerminalLauncherPath(store));
+      expect(text).not.toContain(slow);
+    }
   });
 });
