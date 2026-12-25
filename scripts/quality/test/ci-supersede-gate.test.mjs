@@ -122,7 +122,7 @@ describe("superseded main push gate", () => {
     });
   });
 
-  it("runs the tests when no other main run carries them, or GitHub cannot say (ADR-0982)", async () => {
+  it("runs the tests when no other main run carries them, or GitHub cannot say (ADR-0983)", async () => {
     // Merges that keep coming would otherwise supersede every run before its tests.
     expect(
       await decide({ head: commits["later code"], testedElsewhere: async () => false }),
@@ -221,7 +221,7 @@ describe("superseded main push gate", () => {
   });
 });
 
-// ADR-0982: at least one main push run carries the tests while merges keep coming.
+// ADR-0983: at least one main push run carries the tests while merges keep coming.
 describe("main tests elsewhere", () => {
   const shards = (status, conclusion = null) =>
     Array.from({ length: 6 }, (_, index) => ({

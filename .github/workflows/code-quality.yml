@@ -651,7 +651,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           overwrite: true
-      # ADR-0741, decision 1, and ADR-0982: a full main push that is no longer main's head leaves
+      # ADR-0741, decision 1, and ADR-0983: a full main push that is no longer main's head leaves
       # its test shards and distribution checks out, but only when the newer head's own change runs
       # at least the same checks and another main run already carries the tests. A
       # documentation-only push then never leaves the code before it untested, and merges that keep
@@ -673,7 +673,7 @@ jobs:
 
   supersede:
     name: Cancel a superseded main push run
-    # The build job decides (ADR-0982) as soon as the build is shared, so the shards never start. The cancel waits
+    # The build job decides (ADR-0983) as soon as the build is shared, so the shards never start. The cancel waits
     # for lint, which ended 1 to 6 minutes after the build on 2026-12-06, and cancels only when lint
     # passed: a lint or commit convention failure fails the run and names the broken commit. A
     # cancelled main push run is the `superseded` no verdict that the main guard, release

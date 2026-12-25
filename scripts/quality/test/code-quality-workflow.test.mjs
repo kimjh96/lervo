@@ -278,7 +278,7 @@ it("verifies a pull request merged into its base as it is when the run starts", 
     const align = steps[checkout + 1];
     assert.equal(align?.run, "node scripts/quality/ci-current-merge.mjs align", name);
     assert.match(align.if, /needs\.plan\.outputs\.revision != github\.sha/u, name);
-    // A main push may check out for its test decision alone (ADR-0982); it merges nothing.
+    // A main push may check out for its test decision alone (ADR-0983); it merges nothing.
     const condition = steps[checkout].if?.replace(" || env.MAIN_PUSH == 'true'", "");
     if (condition) assert.ok(align.if.startsWith(`${condition} && `), name);
     assert.ok([job.needs].flat().includes("plan"), name);
@@ -578,7 +578,7 @@ it("reuses only components that an earlier run executed for identical content", 
     // The build job first names its release metadata mode, which tag admission reads.
     const [reuse, ...rest] = definition.steps.slice(job === "release-artifacts" ? 1 : 0);
     assert.equal(reuse.if, "env.REUSED_RUN != ''");
-    // Beside the reused steps, a main push still checks out and decides on its tests (ADR-0982).
+    // Beside the reused steps, a main push still checks out and decides on its tests (ADR-0983).
     for (const step of rest)
       if (step.id !== "head") assert.match(step.if, /^env\.REUSED_RUN == ''/u, step.name);
   }
@@ -700,7 +700,7 @@ it("starts the build and shards beside lint while distribution and the aggregate
   assert.ok(!workflow.jobs["release-artifacts"].needs.includes("quality"));
   assert.doesNotMatch(JSON.stringify(workflow.jobs["release-artifacts"]), /needs\.quality\./u);
   // Lint takes longer than the build, so shards no longer wait for it (ADR-0725). The
-  // build job decides whether they start, so they wait for no runner in between (ADR-0982).
+  // build job decides whether they start, so they wait for no runner in between (ADR-0983).
   assert.deepEqual(workflow.jobs.test.needs, ["plan", "release-artifacts"]);
   assert.doesNotMatch(workflow.jobs.test.if, /needs\.quality\./u);
   assert.ok(workflow.jobs.distribution.needs.includes("quality"));
@@ -1085,7 +1085,7 @@ it("skips the tests of a main push that is no longer main's head (ADR-0741)", as
     assert.equal(mainPush({ event_name, ref: "refs/heads/main" }), "false");
   assert.equal(mainPush({ event_name: "push", ref: "refs/heads/other" }), "false");
   // It decides last, once the build is shared, and has a checkout and Node even in a run that
-  // reuses a verified build (ADR-0982).
+  // reuses a verified build (ADR-0983).
   const decide = build.steps.at(-1);
   assert.equal(decide.id, "head");
   assert.equal(build.steps.at(-2).name, "Share exact build with test consumers");

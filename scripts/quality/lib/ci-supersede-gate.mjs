@@ -16,7 +16,7 @@ export const UNREAD_REASONS = Object.freeze({
 
 /**
  * Whether a full `main` push run skips its tests and distribution checks because `main` moved
- * (ADR-0741, decision 1; ADR-0982). It skips only when the newer head's own run checks at least as much: the
+ * (ADR-0741, decision 1; ADR-0983). It skips only when the newer head's own run checks at least as much: the
  * head's first-parent change selects the full suite, and runs the distribution checks when this
  * run needed them. A skipped commit's code is then tested by that head, or by the head that skips
  * it in turn under the same rule, so a documentation-only push never leaves code untested. It also

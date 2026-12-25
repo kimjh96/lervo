@@ -10,7 +10,7 @@ const passing = new Set(["success", "skipped", "neutral"]);
 
 /**
  * Whether another `main` push run already carries the tests that this run would leave out
- * (ADR-0982): an unfinished run whose test shards exist and where no job has failed, or a newer
+ * (ADR-0983): an unfinished run whose test shards exist and where no job has failed, or a newer
  * run that passed with its shards. An older run counts too while it is unfinished: when it ends, the
  * next push to finish its build finds no run testing, and tests. A failed read throws.
  *

@@ -1,4 +1,4 @@
-# ADR-0982: Keep one main run testing while merges continue
+# ADR-0983: Keep one main run testing while merges continue
 
 Status: `proposed`
 Decision date: 2026-12-26
