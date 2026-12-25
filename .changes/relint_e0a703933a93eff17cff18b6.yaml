@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_e0a703933a93eff17cff18b6"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Remove the checkouts background knowledge work made for a batch as soon as that batch is recorded, instead of keeping two for each batch until the whole backlog is done"

@@ -157,6 +157,23 @@ describe("coordination record listings (pli_e25a5a25)", () => {
     await expect(labels(store)).rejects.toThrow("contains invalid JSON");
   });
 
+  it("names the records that do not read and gives the others, when asked for each alone", async () => {
+    const store = await records();
+    const [cut, open, whole] = ["wks_listing0001", "wks_listing0002", "wks_listing0003"] as const;
+    for (const recordId of [cut, open, whole]) await written(store, recordId, recordId);
+    const read = async () => {
+      const found = await store.listReadable<{ label: string }>("workspaces");
+      return [found.records.map(({ record }) => record.value.label), found.unreadable];
+    };
+    expect(await read()).toEqual([[cut, open, whole], []]);
+    await writeFile(recordPath(store, cut), "{");
+    if (process.platform !== "win32") await chmod(recordPath(store, open), 0o644);
+    expect(await read()).toEqual(
+      process.platform === "win32" ? [[open, whole], [cut]] : [[whole], [cut, open]],
+    );
+    await expect(labels(store)).rejects.toMatchObject({ code: "coordination_home_invalid" });
+  });
+
   it("reads again once a record is written, added, or removed", async () => {
     const store = await records();
     const first = await written(store, WORKSPACE, "first");

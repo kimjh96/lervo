@@ -65,9 +65,9 @@ describe("production repository quality composition", () => {
       expect(result.result.status).toBe("incomplete");
       expect(result.result.reasonCodes).toContain("context_corpus_incomplete");
       expect(result.result.reasonCodes).toContain("context_token_count_unavailable");
-      expect(result.passages[0]!.content).toContain("Detach only the cancelled waiter.");
-      expect(result.passages[0]!.content).toContain("Keep shared work for other consumers.");
-      expect(result.passages[0]!.content).not.toContain("noise");
+      expect(result.passages.map(({ headings, content }) => ({ headings, content }))).toEqual([
+        { headings: ["Runtime", "Cancellation"], content: "Detach only the cancelled waiter." },
+      ]);
       expect(result.instructions?.context).toContain(
         "Do not equate missing observations with zero.",
       );
