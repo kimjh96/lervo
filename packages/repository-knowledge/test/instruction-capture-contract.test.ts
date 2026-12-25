@@ -244,6 +244,10 @@ describe("instruction capture assessment contract (ADR-0467)", () => {
     expect(request.openPlanItems[0]).toEqual({ reference: "p1", kind: "plan", title: "Item 0" });
     expect(JSON.stringify(request.openPlanItems)).not.toContain("pli_");
     expect(instructionCaptureAssessmentInstruction).toContain("planItems");
+    // Without "status requests", 8 of 70 runs on questions about status became plan items (ADR-0954).
+    expect(instructionCaptureAssessmentInstruction).toContain(
+      "Questions, status requests, acknowledgements, and finished work are not items.",
+    );
   });
 
   it("reads plan closes on their own and never closes done without named evidence (ADR-0563)", () => {

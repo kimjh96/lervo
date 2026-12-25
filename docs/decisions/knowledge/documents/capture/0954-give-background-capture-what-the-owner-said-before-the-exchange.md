@@ -57,7 +57,7 @@ Six of the seven criteria were met. One was missed: right rules from an order th
 
 Two more criteria watched for side effects:
 
-- **Plan items.** A plan item that only an earlier message asked for appeared in 1 of 80 scenes, before and after (one grader).
+- **Plan items.** A plan item that only an earlier message asked for appeared in 1 of 80 scenes, before and after (one grader). The 80 scenes held no question about status, so they could not show that shortening the instruction had dropped status requests from what is not an item. The review found it with 14 such messages, five runs each: 0 of 70 gave a plan item before, 8 of 70 without those words, and 0 of 70 with them back. Work that was asked for became an item in 20 of 20 runs each time.
 - **The same scenes as one exchange**, one run each. Of the 60 scenes that state a rule, right texts went from 31 to 44 and too wide ones from 1 to 0. The 20 requests for the current task stored none.
 
 Focused tests:
