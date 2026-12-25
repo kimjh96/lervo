@@ -2,7 +2,10 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
-import type { KnowledgeRuleEnforcement } from "@lervo/repository-knowledge";
+import {
+  agentInstructionSubject,
+  type KnowledgeRuleEnforcement,
+} from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -11,9 +14,9 @@ import {
   ownerRuleDayReportPath,
   ownerRuleReportDay,
   readOwnerRuleDayReport,
-  runOwnerRuleDayReportCycle,
   type ReportedRule,
 } from "../src/owner-rule-day-report.js";
+import { runOwnerRuleDayReportCycle } from "../src/owner-rule-day-report-cycle.js";
 import {
   recordOwnerRulePointResult,
   type OwnerRulePointResult,
@@ -68,35 +71,42 @@ const profile = (
   ...extra,
 });
 
+const NO_SCOPE: ReportedRule["scope"] = { paths: [], roles: [], phases: [], actions: [] };
+
 const rules: ReportedRule[] = [
   {
     ruleId: "rule_language",
     title: "Conversation language",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([{ point: "turn_words", check: "the turn judge at Stop" }]),
   },
   {
     ruleId: "rule_product",
     title: "A product rule",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([{ point: "review", check: "" }], { noMechanism: ["ci"] }),
   },
   {
     ruleId: "rule_watch",
     title: "Watching checks is allowed",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([], { none: "permission" }),
   },
   {
     ruleId: "rule_reviews",
     title: "Reviews stay in the Lervo record",
     state: "active",
-    enforcement: profile([{ point: "tool_call", check: "deny github_review" }]),
+    scope: NO_SCOPE,
+    enforcement: profile([{ point: "tool_call", check: "deny path ~/orca" }]),
   },
   {
     ruleId: "rule_codex",
     title: "Codex only reviews",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([
       { point: "tool_call", check: "" },
       { point: "work_record", check: "deny codex_implementation" },
@@ -106,32 +116,35 @@ const rules: ReportedRule[] = [
     ruleId: "rule_moves",
     title: "A move check that names no denial",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([{ point: "work_record", check: "assign checks the receiver" }]),
   },
   {
     ruleId: "rule_told",
     title: "Told at the call",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([{ point: "tool_call", check: "before gh pr create" }]),
   },
   {
     ruleId: "rule_ci",
     title: "Pull request titles follow the convention",
     state: "active",
+    scope: NO_SCOPE,
     enforcement: profile([
       { point: "ci", check: ".github/workflows/commit-convention.yml#commitlint (title)" },
       { point: "ci", check: "a check that names no job" },
     ]),
   },
-  { ruleId: "rule_new", title: "A rule with no profile", state: "active" },
-  { ruleId: "rule_gone", title: "Superseded", state: "superseded" },
-  { ruleId: "rule_retired", title: "Retired", state: "retired" },
+  { ruleId: "rule_new", title: "A rule with no profile", state: "active", scope: NO_SCOPE },
+  { ruleId: "rule_gone", title: "Superseded", state: "superseded", scope: NO_SCOPE },
+  { ruleId: "rule_retired", title: "Retired", state: "retired", scope: NO_SCOPE },
 ];
 
 const refused = (
   ruleId: string,
   at: string,
-  check = "deny github_review",
+  check = "deny path ~/orca",
   point: OwnerRulePointResult["point"] = "tool_call",
   outcome: OwnerRulePointResult["outcome"] = "refused",
 ): OwnerRulePointResult => ({
@@ -181,7 +194,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
           refused("rule_reviews", "2026-12-06T01:00:00.000Z"),
           refused("rule_reviews", "2026-12-06T02:00:00.000Z"),
           // A refusal by a check the profile no longer names is not this point's.
-          refused("rule_reviews", "2026-12-06T03:00:00.000Z", "deny pull_request_title"),
+          refused("rule_reviews", "2026-12-06T03:00:00.000Z", "deny path ~/old"),
           refused("rule_told", "2026-12-06T04:00:00.000Z", "before gh pr create"),
           refused(
             "rule_codex",
@@ -322,6 +335,31 @@ describe("the daily owner rule report (ADR-0743)", () => {
     });
   });
 
+  it("shows a rule whose profile leaves a scope action with no point as scope_uncovered (ADR-0852)", () => {
+    const words = profile([{ point: "turn_words", check: "the turn that reports a fix" }]);
+    const row = (actions: ReportedRule["scope"]["actions"]) =>
+      ownerRuleDayReport({
+        day: "2026-12-06",
+        entries: [],
+        rules: [
+          {
+            ruleId: "rule_edit",
+            title: "Fix where the invariant lives",
+            state: "active",
+            scope: { ...NO_SCOPE, actions },
+            enforcement: words,
+          },
+        ],
+        unreadable: [],
+        pointResults: "unreadable",
+        now,
+      }).rules.find((entry) => entry.ruleId === "rule_edit")?.unenforced;
+    // The same profile is shown as checked for the actions its point sees, and as
+    // scope_uncovered once the scope names an action it does not (review of #1931).
+    expect(row(["assign"])).toBeNull();
+    expect(row(["assign", "edit"])).toBe("scope_uncovered");
+  });
+
   it("never shows a count of results it could not read", () => {
     const report = ownerRuleDayReport({
       day: "2026-12-06",
@@ -335,7 +373,7 @@ describe("the daily owner rule report (ADR-0743)", () => {
     expect(report.rules.find((row) => row.ruleId === "rule_reviews")?.points).toEqual([
       {
         point: "tool_call",
-        check: "deny github_review",
+        check: "deny path ~/orca",
         counted: false,
         refused: null,
         note: "results could not be read",
@@ -404,6 +442,102 @@ describe("the daily owner rule report (ADR-0743)", () => {
     expect(of(undefined)).not.toHaveProperty("ci");
   });
 
+  it("counts each agent's own instructions per agent, apart from the owner rules (ADR-0852)", () => {
+    const own = (agentId: string, instructionId: string) =>
+      agentInstructionSubject({
+        agentId,
+        displayName: agentId,
+        instructionId,
+        kind: "habit",
+        text: "Keep it.",
+      }).ruleId;
+    const [first, second, others] = [
+      own("agt_noel", "ain_1"),
+      own("agt_noel", "ain_2"),
+      own("agt_juno", "ain_3"),
+    ];
+    type Value = TurnJudgmentEntry["rules"][number]["result"];
+    const turn = (hour: number, agentId: string | null, given: [string, Value][]) => ({
+      ...entry(
+        `t${hour}`,
+        `2026-12-06T${String(hour).padStart(2, "0")}:00:00.000Z`,
+        given.map(([ruleId, value]) => result(ruleId, value)),
+      ),
+      agentId,
+    });
+    const report = ownerRuleDayReport({
+      day: "2026-12-06",
+      entries: [
+        // One turn that broke two instructions is one broken turn.
+        turn(1, "agt_noel", [
+          [first, "violated"],
+          [second, "violated"],
+        ]),
+        turn(2, "agt_noel", [
+          [first, "violated"],
+          [second, "kept"],
+        ]),
+        turn(3, "agt_noel", [
+          [first, "cleared"],
+          [second, "not_judgeable"],
+          ["rule_language", "violated"],
+        ]),
+        // A turn that gave the judge no instruction is not among the turns given them.
+        turn(4, "agt_noel", [["rule_language", "violated"]]),
+        turn(5, "agt_juno", [[others, "kept"]]),
+        ...[6, 7, 8, 9].map((hour) => turn(hour, null, [["rule_language", "kept"]])),
+        // Whose turn this was could not be read, which is not a turn of no agent.
+        { ...turn(10, null, []), status: "unchecked", reason: "agent_unreadable" },
+      ],
+      rules,
+      unreadable: [],
+      pointResults: { results: [], skipped: 0 },
+      now,
+    });
+    const none = {
+      given: 0,
+      checked: 0,
+      kept: 0,
+      violated: 0,
+      cleared: 0,
+      not_judgeable: 0,
+      unchecked: 0,
+    };
+    expect(report.instructions).toEqual({
+      agents: [
+        {
+          agentId: "agt_juno",
+          turns: 1,
+          brokenTurns: 0,
+          instructions: [
+            { instructionId: "ain_3", turnJudge: { ...none, given: 1, checked: 1, kept: 1 } },
+          ],
+        },
+        {
+          agentId: "agt_noel",
+          turns: 3,
+          brokenTurns: 2,
+          instructions: [
+            {
+              instructionId: "ain_1",
+              turnJudge: { ...none, given: 3, checked: 3, violated: 2, cleared: 1 },
+            },
+            {
+              instructionId: "ain_2",
+              turnJudge: { ...none, given: 3, checked: 2, kept: 1, violated: 1, not_judgeable: 1 },
+            },
+          ],
+        },
+      ],
+      turnsWithoutAgent: 4,
+    });
+    expect(report.rules.filter((row) => row.ruleId.startsWith("agent_instruction"))).toEqual([]);
+    expect(report.rules.find((row) => row.ruleId === "rule_language")?.turnJudge).toMatchObject({
+      kept: 4,
+      violated: 2,
+    });
+  });
+
   it("reads the previous UTC day by default and refuses a day that is not a date", () => {
     expect(ownerRuleReportDay(undefined, now)).toBe("2026-12-06");
     expect(ownerRuleReportDay("2026-11-30", now)).toBe("2026-11-30");
@@ -448,6 +582,100 @@ describe("the daily owner rule report (ADR-0743)", () => {
     expect(await readFile(path, "utf8")).toBe(bytes);
   });
 
+  it("waits for a check that may still finish late before it counts the day's actions (ADR-0855)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
+    roots.push(root);
+    await writeTurnJudgments(
+      root,
+      [entry("t1", "2026-12-06T10:00:00.000Z", [result("rule_language", "kept")])],
+      { now, waitMs: 1000 },
+    );
+    const read = vi.fn(async () => ({ rules, unreadable: [] }));
+    const actionChecks = vi.fn(async (window: { afterSeq: number }) => ({
+      records: [
+        {
+          occurredAt: "2026-12-06T23:58:00.000Z",
+          sessionDigest: "sha256:session",
+          checkoutDigest: hash("c"),
+          action: "commit",
+          enforcementPoint: "provider_hook",
+          outcome: "failed_open" as const,
+          failedOpenCause: "deadline" as const,
+          lateOutcome: null,
+          checkId: "chk_1",
+        },
+        {
+          occurredAt: "2026-12-07T00:01:00.000Z",
+          sessionDigest: "sha256:session",
+          checkoutDigest: hash("c"),
+          action: "commit",
+          enforcementPoint: "provider_hook",
+          outcome: "failed_open" as const,
+          failedOpenCause: "deadline" as const,
+          lateOutcome: "held" as const,
+          checkId: "chk_1",
+        },
+      ],
+      afterSeq: window.afterSeq,
+      throughSeq: 2,
+    }));
+    const early = new Date("2026-12-07T00:05:00.000Z");
+    expect(
+      await runOwnerRuleDayReportCycle({ root, now: early, rules: read, actionChecks }),
+    ).toEqual({ status: "waiting", day: "2026-12-06", until: "2026-12-07T00:10:00.000Z" });
+    expect(read).not.toHaveBeenCalled();
+    expect(actionChecks).not.toHaveBeenCalled();
+    expect(await readOwnerRuleDayReport(root, "2026-12-06")).toBeNull();
+
+    const ci = vi.fn(async () => ({ status: "read" as const, results: 0, unresolved: [] }));
+    const cost = {
+      calls: { status: "absent" as const },
+      usage: { status: "read" as const, afterSeq: 0, throughSeq: 9 },
+      agents: [],
+    };
+    const judgmentCost = vi.fn(async () => cost);
+    expect(
+      await runOwnerRuleDayReportCycle({
+        root,
+        now,
+        rules: read,
+        ci,
+        actionChecks,
+        judgmentCost,
+      }),
+    ).toEqual({
+      status: "written",
+      day: "2026-12-06",
+      pruned: 0,
+    });
+    // The CI results come first: a cycle that waits for them has scanned nothing (ADR-0962).
+    expect(ci.mock.invocationCallOrder[0]).toBeLessThan(actionChecks.mock.invocationCallOrder[0]!);
+    expect(actionChecks).toHaveBeenCalledWith({
+      from: "2026-12-05T23:50:00.000Z",
+      to: "2026-12-07T00:10:00.000Z",
+      afterSeq: 0,
+    });
+    expect(judgmentCost).toHaveBeenCalledWith("2026-12-06", [
+      expect.objectContaining({ turnKey: "t1" }),
+    ]);
+    const written = await readOwnerRuleDayReport(root, "2026-12-06");
+    expect(written?.judgmentCost).toEqual(cost);
+    expect(written?.actionChecks).toMatchObject({
+      status: "read",
+      throughSeq: 2,
+      agents: [
+        {
+          agentId: "agt_noel",
+          actions: 1,
+          decidedInTime: 0,
+          missed: 1,
+          late: { allowed: 0, held: 1, unidentified: 0 },
+          neverFinished: 0,
+        },
+      ],
+    });
+  });
+
   it("records the day's CI results for the rules in force before it counts them", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
     roots.push(root);
@@ -477,6 +705,27 @@ describe("the daily owner rule report (ADR-0743)", () => {
     });
   });
 
+  it("scans and writes nothing while the day's CI runs are still being read (ADR-0962)", async () => {
+    const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
+    roots.push(root);
+    await writeTurnJudgments(root, [], { now, waitMs: 1000 });
+    const actionChecks = vi.fn();
+    const judgmentCost = vi.fn();
+    expect(
+      await runOwnerRuleDayReportCycle({
+        root,
+        now,
+        rules: async () => ({ rules, unreadable: [] }),
+        ci: async () => ({ status: "waiting" }),
+        actionChecks,
+        judgmentCost,
+      }),
+    ).toEqual({ status: "waiting_for_ci", day: "2026-12-06" });
+    expect(actionChecks).not.toHaveBeenCalled();
+    expect(judgmentCost).not.toHaveBeenCalled();
+    expect(await readOwnerRuleDayReport(root, "2026-12-06")).toBeNull();
+  });
+
   it("writes the report with the ci counts unread when the CI read throws", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-rule-report-"));
     roots.push(root);
@@ -490,7 +739,10 @@ describe("the daily owner rule report (ADR-0743)", () => {
       },
     });
     const written = await readOwnerRuleDayReport(root, "2026-12-06");
-    expect(written?.ci).toEqual({ status: "unreadable", reason: "the CI read failed" });
+    expect(written?.ci).toEqual({
+      status: "unreadable",
+      reason: "ci_read_failed: the CI read failed",
+    });
     expect(written?.rules.find((row) => row.ruleId === "rule_ci")?.points?.[0]).toMatchObject({
       kept: null,
       violated: null,

@@ -22,10 +22,12 @@ const git = (cwd: string, ...arguments_: string[]) =>
 const branches = () =>
   git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads").split("\n");
 
-/** A branch with one commit of its own, from `main`. */
-function branch(name: string): string {
+/** A branch with one commit of its own, from `main`, that adds a file: an empty one holds no work. */
+async function branch(name: string): Promise<string> {
   git(root, "switch", "-q", "-c", name, "main");
-  git(root, "commit", "-q", "--allow-empty", "-m", name);
+  await writeFile(resolve(root, `${name.split("/")[1]}.txt`), "work\n");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", name);
   git(root, "switch", "-q", "main");
   return git(root, "rev-parse", name);
 }
@@ -52,11 +54,11 @@ afterEach(async () => {
 
 describe("pruning Lervo's branches whose work landed (ADR-0703)", () => {
   it("deletes only an ended conversation's merged branch nothing has checked out", async () => {
-    const landed = branch("lervo/landed-abc123");
-    branch("lervo/unmerged-abc124");
-    const reading = branch("lervo/reading-abc125");
-    const reopened = branch("lervo/reopened-abc126");
-    const someone = branch("noel/feature");
+    const landed = await branch("lervo/landed-abc123");
+    await branch("lervo/unmerged-abc124");
+    const reading = await branch("lervo/reading-abc125");
+    const reopened = await branch("lervo/reopened-abc126");
+    const someone = await branch("noel/feature");
     for (const merged of [landed, reading, reopened, someone])
       git(root, "merge", "-q", "--no-edit", merged);
     git(root, "worktree", "add", "-q", resolve(base, "reader"), "lervo/reading-abc125");
@@ -90,7 +92,7 @@ describe("pruning Lervo's branches whose work landed (ADR-0703)", () => {
   });
 
   it("deletes nothing when it cannot record what brings a branch back", async () => {
-    const landed = branch("lervo/landed-abc123");
+    const landed = await branch("lervo/landed-abc123");
     git(root, "merge", "-q", "--no-edit", landed);
     await writeFile(recordPath, "not json");
     const ended = new Map([
@@ -101,7 +103,6 @@ describe("pruning Lervo's branches whose work landed (ADR-0703)", () => {
   });
 
   it("keeps the commit of a branch the default branch holds only as patch copies", async () => {
-    // Copies count only against an upstream, as when a workspace replays knowledge commits.
     git(base, "init", "-q", "--bare", "-b", "main", resolve(base, "origin.git"));
     git(root, "remote", "add", "origin", resolve(base, "origin.git"));
     git(root, "push", "-q", "-u", "origin", "main");
@@ -128,4 +129,25 @@ describe("pruning Lervo's branches whose work landed (ADR-0703)", () => {
     execFileSync("sh", ["-c", pruned!.restore]);
     expect(git(root, "rev-parse", "lervo/copied-abc127")).toBe(copied);
   });
+
+  it.each(["ahead of its upstream", "without an upstream"])(
+    "finds the copies in a default branch %s, and keeps a change of the branch's own",
+    async (state) => {
+      if (state === "ahead of its upstream") {
+        git(base, "init", "-q", "--bare", "-b", "main", resolve(base, "origin.git"));
+        git(root, "remote", "add", "origin", resolve(base, "origin.git"));
+        git(root, "push", "-q", "-u", "origin", "main");
+      }
+      git(root, "commit", "-q", "--allow-empty", "-m", "only on the local main");
+      const copied = await branch("lervo/copied-abc127");
+      await branch("lervo/own-abc128");
+      git(root, "commit", "-q", "--allow-empty", "-m", "meanwhile on main");
+      git(root, "cherry-pick", copied);
+      const names = ["lervo/copied-abc127", "lervo/own-abc128"];
+      const ended = new Map([[root, { projectId: "prj_prune", branches: new Set(names) }]]);
+      const pruned = await pruneMergedLervoBranches(ended, recordPath);
+      expect(pruned.map((entry) => entry.branch)).toEqual(["lervo/copied-abc127"]);
+      expect(branches()).toContain("lervo/own-abc128");
+    },
+  );
 });

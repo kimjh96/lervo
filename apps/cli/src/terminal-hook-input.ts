@@ -59,6 +59,7 @@ export function parseTerminalHookIngress(
     tool_use_id?: unknown;
     permission_mode?: unknown;
     cwd?: unknown;
+    agent_id?: unknown;
   };
   if (
     parsed?.hook_event_name !== "UserPromptSubmit" &&
@@ -123,6 +124,7 @@ export function parseTerminalHookIngress(
       /^[A-Za-z]{1,32}$/u.test(parsed.permission_mode)
         ? { permissionMode: parsed.permission_mode }
         : {}),
+      ...subagentOf(parsed),
     };
   }
   if (parsed.hook_event_name === "PreCompact") return preCompactInput(parsed, parsed.session_id);
@@ -135,6 +137,7 @@ export function parseTerminalHookIngress(
         typeof parsed.source === "string" && SESSION_START_SOURCES.has(parsed.source)
           ? (parsed.source as ParsedSessionStartInput["source"])
           : "startup",
+      ...subagentOf(parsed),
       ...(typeof parsed.transcript_path === "string" && parsed.transcript_path.length <= 4096
         ? { transcriptPath: parsed.transcript_path }
         : {}),
@@ -178,15 +181,20 @@ export function parseTerminalHookIngress(
   };
 }
 
+/** A hook that runs inside a subagent carries the subagent's id with the main session's id. */
+const subagentOf = ({ agent_id: id }: { agent_id?: unknown }): { subagentId?: string } =>
+  typeof id === "string" && id.trim() !== "" && id.length <= 512 ? { subagentId: id } : {};
+
 /** A `PreCompact` (ADR-0726 decision 0): an unknown trigger reads as Claude's automatic one. */
 function preCompactInput(
-  parsed: { trigger?: unknown; transcript_path?: unknown },
+  parsed: { trigger?: unknown; transcript_path?: unknown; agent_id?: unknown },
   providerSessionId: string,
 ): ParsedPreCompactInput {
   return {
     event: "PreCompact",
     providerSessionId,
     trigger: parsed.trigger === "manual" ? "manual" : "auto",
+    ...subagentOf(parsed),
     ...(typeof parsed.transcript_path === "string" && parsed.transcript_path.length <= 4096
       ? { transcriptPath: parsed.transcript_path }
       : {}),

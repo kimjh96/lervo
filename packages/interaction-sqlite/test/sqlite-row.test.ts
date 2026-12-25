@@ -67,12 +67,21 @@ describe("SQLite row narrowing", () => {
   it("retains live statements across GC and releases an interrupted cursor", async () => {
     const root = await mkdtemp(resolve(tmpdir(), "lervo-sqlite-iteration-"));
     try {
-      for (const name of ["sqlite-row", "errors"]) {
-        const source = await readFile(new URL(`../src/${name}.ts`, import.meta.url), "utf8");
-        const compiled = transpileModule(source, {
+      // The statement holder comes from @lervo/sqlite-connection, compiled beside the rows.
+      const sources = {
+        "sqlite-row": new URL("../src/sqlite-row.ts", import.meta.url),
+        errors: new URL("../src/errors.ts", import.meta.url),
+        "statement-rows": new URL("../../sqlite-connection/src/statement-rows.ts", import.meta.url),
+      };
+      for (const [name, url] of Object.entries(sources)) {
+        const compiled = transpileModule(await readFile(url, "utf8"), {
           compilerOptions: { target: ScriptTarget.ES2022, module: ModuleKind.ESNext },
         });
-        await writeFile(resolve(root, `${name}.js`), compiled.outputText);
+        const output = compiled.outputText.replace(
+          '"@lervo/sqlite-connection"',
+          '"./statement-rows.js"',
+        );
+        await writeFile(resolve(root, `${name}.js`), output);
       }
       await writeFile(resolve(root, "package.json"), JSON.stringify({ type: "module" }));
       const result = spawnSync(process.execPath, ["--expose-gc", "--input-type=module", "-"], {

@@ -23,19 +23,47 @@ const CONVERGENCE_EVENT_TYPES = [
   "repository.knowledge.convergence.recorded",
 ] as const;
 
+/** The replayed rows, read only when a caller needs them, so readers can share one replay. */
+export type KnowledgeConvergenceReplay = () => readonly KnowledgeConvergenceProjection[];
+
+/** Where a replay stopped, so the next one reads only what was recorded since. */
+export interface KnowledgeConvergenceReplayState {
+  readonly active: ReadonlyMap<string, KnowledgeConvergenceProjection>;
+  readonly lastCurrent: KnowledgeConvergenceProjection | null;
+  /** The last convergence event folded, or null when the store held none. */
+  readonly anchor: { readonly eventId: string; readonly seq: number } | null;
+}
+
 /**
  * Paged canonical replay needs no retained acknowledged queue row or mutable cursor. The type
  * filter only narrows the pages; a store that ignores it still yields the same projection.
  */
 export function replayKnowledgeConvergence(events: OutboxStore): KnowledgeConvergenceProjection[] {
-  const active = new Map<string, KnowledgeConvergenceProjection>();
-  let lastCurrent: KnowledgeConvergenceProjection | null = null;
-  let afterSeq = 0;
+  return resumeKnowledgeConvergenceReplay(events, null).rows;
+}
+
+/**
+ * The same rows as a full replay, read from where `previous` stopped. A store whose anchor event is
+ * gone or moved was replaced, so it is read from the start. `previous` itself never changes.
+ */
+export function resumeKnowledgeConvergenceReplay(
+  events: OutboxStore,
+  previous: KnowledgeConvergenceReplayState | null,
+): { rows: KnowledgeConvergenceProjection[]; state: KnowledgeConvergenceReplayState } {
+  const resumed =
+    previous?.anchor != null && events.get(previous.anchor.eventId)?.seq === previous.anchor.seq
+      ? previous
+      : null;
+  const active = new Map(resumed?.active);
+  let lastCurrent = resumed?.lastCurrent ?? null;
+  let anchor = resumed?.anchor ?? null;
+  let afterSeq = anchor?.seq ?? 0;
   for (;;) {
     const page = events.list({ afterSeq, limit: 1_000, types: CONVERGENCE_EVENT_TYPES });
     if (page.length === 0) break;
     for (const event of page) {
       afterSeq = event.seq;
+      anchor = { eventId: event.eventId, seq: event.seq };
       if (event.type === "repository.knowledge.baseline.requested") {
         const baseline = event as KnowledgeConvergenceProjection["baseline"];
         if (
@@ -58,7 +86,7 @@ export function replayKnowledgeConvergence(events: OutboxStore): KnowledgeConver
           stage.payload.predecessorEventHash !== predecessor.eventHash
         )
           throw new Error("The convergence stage does not bind its canonical predecessor.");
-        row.latest = stage;
+        active.set(stage.payload.obligationId, { ...row, latest: stage });
       } else if (event.type === "repository.knowledge.convergence.recorded") {
         const outcome = event as NonNullable<KnowledgeConvergenceProjection["outcome"]>;
         const row = active.get(outcome.payload.obligationId);
@@ -69,17 +97,17 @@ export function replayKnowledgeConvergence(events: OutboxStore): KnowledgeConver
           outcome.payload.originalEventHash !== row.baseline.eventHash
         )
           throw new Error("The convergence outcome does not bind its canonical baseline.");
-        if (row !== undefined) {
-          row.outcome = outcome;
-          if (outcome.payload.terminalState === "current") lastCurrent = row;
-          active.delete(outcome.payload.obligationId);
-        }
+        if (outcome.payload.terminalState === "current") lastCurrent = { ...row, outcome };
+        active.delete(outcome.payload.obligationId);
       }
     }
   }
   if (active.size > MAXIMUM_CONVERGENCE_OBLIGATIONS)
     throw new Error("Canonical convergence history exceeds the active obligation ceiling.");
-  return [...(lastCurrent === null ? [] : [lastCurrent]), ...active.values()];
+  return {
+    rows: [...(lastCurrent === null ? [] : [lastCurrent]), ...active.values()],
+    state: { active, lastCurrent, anchor },
+  };
 }
 
 /**

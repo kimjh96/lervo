@@ -7,6 +7,7 @@ import {
   type ShellMessage,
 } from "../src/platform/session-host";
 import { RequestFailure } from "../src/ports";
+import { reachedHost } from "./reached-host";
 
 /** A client over a transport that records sends and lets the test answer them. */
 async function connected(options: { refuse?: string } = {}) {
@@ -16,6 +17,7 @@ async function connected(options: { refuse?: string } = {}) {
   const transport: HostTransport = {
     async connect(onControl) {
       emit = onControl;
+      onControl(reachedHost);
     },
     async send(message) {
       if (options.refuse !== undefined) throw new Error(options.refuse);
@@ -97,6 +99,7 @@ describe("timers in the request broker", () => {
       {
         async connect(onControl) {
           emit = onControl;
+          onControl(reachedHost);
         },
         async send(message) {
           sent.push(message);

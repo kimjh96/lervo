@@ -13,10 +13,10 @@ import {
   inspectConfiguredDocumentNormalization,
   scanConfiguredRepositoryKnowledge,
   serializableTerminalIntegrationPlan,
+  type KnowledgeMaterializationReceipt,
 } from "@lervo/repository-knowledge";
 import { openProjectStorage } from "@lervo/project-storage";
-import { lifecycleChangedPaths } from "@lervo/repository-knowledge-runtime";
-import { applyGeneratedEffect } from "./generated-effect.js";
+import { applyGeneratedEffect, generatedEffectLine } from "./generated-effect.js";
 import { assertNoOwnerHold } from "./working-tree-effect.js";
 import { planKnowledgeMigrationRouting } from "./knowledge-migration-routing.js";
 import { migrationDeferralOutput } from "./knowledge-migration-deferrals.js";
@@ -54,6 +54,17 @@ import {
   structuralKnowledgeLintCodes,
   validateKnowledgeStage,
 } from "./knowledge-stage-lint.js";
+
+/** What an applied materialization reports, its undo included, as text or JSON. */
+function materializedOutput(
+  applied: Awaited<ReturnType<typeof applyGeneratedEffect<KnowledgeMaterializationReceipt>>>,
+  json: boolean,
+): string {
+  const { receipt, effect, undo } = applied;
+  return json
+    ? `${JSON.stringify({ ...receipt, notice: { effect, undo } }, null, 2)}\n`
+    : `Repository knowledge materialized. Created ${receipt.created.length}, updated ${receipt.updated.length}, unchanged ${receipt.unchanged.length}\nsource snapshot: ${receipt.sourceSnapshotId}\n${generatedEffectLine(applied)}\n`;
+}
 
 export async function runKnowledgeMigration(input: {
   args: string[];
@@ -332,12 +343,12 @@ export async function runKnowledgeMigration(input: {
       supplementalSources,
     });
     const storage = await openProjectStorage(plan.repositoryRoot);
-    let receipt;
+    let applied;
     try {
       // ADR-0708: generated knowledge outputs stay in the working tree for whoever ran the command.
-      ({ receipt } = await applyGeneratedEffect({
+      applied = await applyGeneratedEffect({
         repositoryRoot: plan.repositoryRoot,
-        paths: lifecycleChangedPaths(plan),
+        plan,
         notice: {
           effect: "knowledge_migration",
           planId: plan.planId,
@@ -362,15 +373,11 @@ export async function runKnowledgeMigration(input: {
             },
             { supplementalSources },
           ),
-      }));
+      });
     } finally {
       await storage.close();
     }
-    io.stdout(
-      values.json
-        ? `${JSON.stringify(receipt, null, 2)}\n`
-        : `Repository knowledge materialized. Created ${receipt.created.length}, updated ${receipt.updated.length}, unchanged ${receipt.unchanged.length}\nsource snapshot: ${receipt.sourceSnapshotId}\n`,
-    );
+    io.stdout(materializedOutput(applied, values.json === true));
     return 0;
   } catch (error) {
     writeCommandError(io, error, { json: values.json === true });

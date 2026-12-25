@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { hireAgent } from "../src/agent-hire.js";
 import { runCli } from "../src/main.js";
 import { editProjectRole, removeProjectRole } from "../src/project-roles.js";
+import { turnOffHostUpkeep } from "./host-upkeep-fixture.js";
 
 const run = promisify(execFile);
 const roots: string[] = [];
@@ -64,6 +65,7 @@ async function repositoryWithWorktrees(registered = true) {
   vi.stubEnv("LERVO_USER_STATE_DIRECTORY", state);
   // The owner runs these commands, not an agent session that started the test.
   vi.stubEnv("LERVO_AGENT_ID", "");
+  await turnOffHostUpkeep();
   const main = resolve(base, "main");
   await git(base, "init", "-q", "--initial-branch", "main", main);
   await cli(main, ["init", "--name", "role-worktrees"]);

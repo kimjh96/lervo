@@ -3,20 +3,19 @@ import { assertKnowledgeConvergenceInput } from "./knowledge-convergence-input.j
 import {
   convergenceRetryLimit,
   convergenceStageFailureRecord,
-  KNOWLEDGE_TURN_QUANTUM_SPENT,
   MAXIMUM_CONVERGENCE_STAGE_ATTEMPTS,
   normalizedConvergenceFailure,
+  settledConvergenceFailureState,
 } from "./knowledge-convergence-failure.js";
 import type { KnowledgeConvergenceStage } from "@lervo/schemas";
 import type { ArtifactStore, OutboxStore } from "@lervo/storage-contract";
 
-import { canonicalJson, sha256 } from "./integrity.js";
+import { canonicalJson } from "./integrity.js";
 import { assertRepositoryKnowledgeJobLease } from "./repository-knowledge-job-lease.js";
 import {
   KNOWLEDGE_CONVERGENCE_DESTINATION,
   MAXIMUM_CONVERGENCE_OBLIGATIONS,
   type KnowledgeConvergenceHost,
-  type KnowledgeConvergenceInput,
   type KnowledgeConvergenceStageResult,
   type KnowledgeConvergenceStatus,
 } from "./knowledge-convergence-contract.js";
@@ -27,51 +26,13 @@ import {
 } from "./knowledge-convergence-replay.js";
 import { discoverKnowledgeConvergenceObligation } from "./knowledge-convergence-discovery.js";
 import { costScopedConvergenceHost } from "./knowledge-convergence-cost-scope.js";
-import { putConvergenceInput, resolveConvergenceInput } from "./knowledge-convergence-artifact.js";
+import { loadConvergenceInput, putConvergenceInput } from "./knowledge-convergence-artifact.js";
 import {
+  carriedAttempts,
   convergenceEventId,
   queuedConvergenceStage,
   settleKnowledgeConvergenceStage,
 } from "./knowledge-convergence-settlement.js";
-
-/** Failures that wait for authority, admission, or a path holder; none proves the stage wrong. */
-const WAITING_AUTHORITY_CODES = new Set([
-  "knowledge_authority_unavailable",
-  "knowledge_provider_paused",
-  "provider_not_admitted",
-  "knowledge_capacity_unavailable",
-  "knowledge_foreground_yield",
-  KNOWLEDGE_TURN_QUANTUM_SPENT,
-  "assignment_path_conflict",
-]);
-
-async function loadInput(
-  artifacts: ArtifactStore,
-  hash: string,
-  projectId: string,
-  obligationId: string,
-): Promise<KnowledgeConvergenceInput> {
-  if (!/^sha256:[a-f0-9]{64}$/u.test(hash))
-    throw new Error("The convergence input coordinate is invalid.");
-  const bytes = await artifacts.get(`lervo-cas://sha256/${hash.slice(7)}`);
-  if (bytes.byteLength > 16 * 1024 * 1024 || sha256(bytes) !== hash)
-    throw new Error("The convergence input artifact is invalid.");
-  // ADR-0667: a referenced input reads back with its baseline and large stage data entries.
-  const value = (await resolveConvergenceInput(
-    artifacts,
-    JSON.parse(new TextDecoder("utf8", { fatal: true }).decode(bytes)),
-  )) as KnowledgeConvergenceInput;
-  if (
-    value.schemaVersion !== 1 ||
-    value.obligationId !== obligationId ||
-    value.baseline?.projectId !== projectId ||
-    !Array.isArray(value.receipts) ||
-    value.stageData === null ||
-    typeof value.stageData !== "object"
-  )
-    throw new Error("The convergence input identity is invalid.");
-  return value;
-}
 
 async function resumeDependencies(
   input: OwnerInput,
@@ -91,6 +52,9 @@ async function resumeDependencies(
     // was bound to. At any other snapshot it would fail the same way, so discovery either opens a
     // successor or rewinds an obligation whose own effects were undone.
     const stale = row.latest.payload.state === "stale";
+    // ADR-0820: a stage that waited for admission resumes with the attempts it had already failed,
+    // so a failure that keeps returning between foreground turns still reaches its retry limit.
+    const carries = stale || row.latest.payload.state === "waiting_authority";
     if (stale) {
       if (row.latest.payload.snapshotHash !== discoveredSnapshotHash) continue;
     } else if (await input.host.dependencyCurrent(row.latest.payload.dependencyHash)) continue;
@@ -103,7 +67,7 @@ async function resumeDependencies(
       snapshotHash: row.latest.payload.snapshotHash,
       inputArtifactHash: hash,
       occurredAt: now.toISOString(),
-      ...(stale ? { priorAttempts: row.latest.payload.attemptCount } : {}),
+      ...(carries ? { priorAttempts: row.latest.payload.attemptCount } : {}),
     });
     input.events.transact((transaction) => {
       transaction.append(draft);
@@ -128,18 +92,23 @@ interface OwnerInput {
   host: KnowledgeConvergenceHost;
   now?: () => Date;
   maximumStages?: number;
+  /** ADR-0574: asked between any two stages. When it returns true, this cycle runs no further one. */
+  shouldStop?: () => boolean | Promise<boolean>;
   /**
-   * ADR-0485: asked between stages. When it returns true, this cycle stops after the stages it
-   * already ran, so another repository waiting for the host's full-cycle admission takes its turn.
+   * ADR-0485: asked before a stage this cycle already ran, that is, before it starts another round.
+   * When it returns true, the cycle ends there, so another repository waiting for the host's
+   * full-cycle admission takes its turn. A round is not cut short: its earlier stages are bound to
+   * the repository's present bytes, and the next change would discard them.
    */
   shouldYield?: () => boolean | Promise<boolean>;
   /**
    * ADR-0752: asked before every stage, the first included. When it returns false, the cycle
    * ends without claiming the next stage, which stays queued for a later cycle. The resident
    * passes whether its turn still has a provider call, so a stage never settles as waiting on
-   * capacity that earlier work of the same turn spent.
+   * capacity that earlier work of the same turn spent. `stage` is null when it is not known which
+   * stage the next delivery holds.
    */
-  stageAdmitted?: () => boolean | Promise<boolean>;
+  stageAdmitted?: (stage: KnowledgeConvergenceStage | null) => boolean | Promise<boolean>;
   /**
    * ADR-0667: whether an obligation opened in this cycle uses the digest-referenced form.
    * Absent means the reviewed `CONVERGENCE_DIGEST_REFERENCES_WRITABLE`.
@@ -180,8 +149,9 @@ export async function processKnowledgeConvergence(
   });
   await resumeDependencies(input, now(), replay, baseline.sourceSnapshotHash);
   reconcileKnowledgeConvergenceOutbox(input.events, replay(), now().toISOString());
-  for (let index = 0; index < (input.maximumStages ?? 8); index++) {
-    if (await stopsBeforeStage(input, index)) break;
+  const ran: KnowledgeConvergenceStage[] = [];
+  while (ran.length < (input.maximumStages ?? 8)) {
+    if (await stopsBeforeStage(input, ran, nextStage(replay()))) break;
     const [delivery] = input.events.claim({
       workerId: input.workerId,
       destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
@@ -194,21 +164,7 @@ export async function processKnowledgeConvergence(
     const row = replay().find(
       (item) => item.baseline.payload.obligationId === delivery.event.payload.obligationId,
     );
-    const terminal = input.events.get(
-      convergenceEventId([delivery.event.payload.obligationId, "terminal"]),
-    );
-    if (terminal?.type === "repository.knowledge.convergence.recorded") {
-      input.events.transact((transaction) => {
-        assertRepositoryKnowledgeJobLease({ events: input.events, delivery, now: now() });
-        transaction.acknowledge({
-          eventId: delivery.event.eventId,
-          destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
-          workerId: input.workerId,
-          acknowledgedAt: now().toISOString(),
-        });
-      });
-      continue;
-    }
+    if (clearsEndedObligation(input, delivery, now)) continue;
     if (row === undefined)
       throw new Error("The convergence continuation has no canonical baseline.");
     if ((row.latest ?? row.baseline).eventId !== delivery.event.eventId)
@@ -217,10 +173,11 @@ export async function processKnowledgeConvergence(
       delivery.event.type === "repository.knowledge.baseline.requested"
         ? "assessment"
         : (delivery.event.payload as { stage: KnowledgeConvergenceStage }).stage;
+    ran.push(stage);
     // ADR-0600: a requeued stage counts the attempts its queued record carried forward.
     const attempts = delivery.attemptCount + carriedAttempts(delivery.event);
     scoped.enterStage(stage);
-    const state = await loadInput(
+    const state = await loadConvergenceInput(
       input.artifacts,
       delivery.event.payload.inputArtifactHash as string,
       delivery.event.projectId,
@@ -261,8 +218,9 @@ export async function processKnowledgeConvergence(
       assertLease();
       const code = normalizedConvergenceFailure(error);
       const retryLimit = convergenceRetryLimit(code);
-      if (retryLimit !== null && delivery.attemptCount < retryLimit) {
-        const delay = Math.min(60 * 60_000, 60_000 * 2 ** (delivery.attemptCount - 1));
+      // ADR-0820: the limit counts the attempts the queued record carried, not only this delivery's.
+      if (retryLimit !== null && attempts < retryLimit) {
+        const delay = Math.min(60 * 60_000, 60_000 * 2 ** (attempts - 1));
         input.events.reschedule({
           eventId: delivery.event.eventId,
           destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
@@ -285,30 +243,7 @@ export async function processKnowledgeConvergence(
           }),
         ),
       );
-      const exhausted = attempts >= MAXIMUM_CONVERGENCE_STAGE_ATTEMPTS;
-      result = {
-        state:
-          code === "source_bytes_changed" && !exhausted
-            ? "stale"
-            : [
-                  "knowledge_effect_uncertain",
-                  "host_effect_uncertain",
-                  "knowledge_recovery_required",
-                  "knowledge_recovery_busy",
-                  "knowledge_recovery_invalid",
-                  "knowledge_rollback_failed",
-                ].includes(code)
-              ? "recovery_required"
-              : WAITING_AUTHORITY_CODES.has(code)
-                ? "waiting_authority"
-                : "attention_required",
-        input: state,
-        assignmentId: null,
-        leaseGeneration: null,
-        failureCode: exhausted ? "knowledge_retry_exhausted" : code,
-        dependencyHash: dependency.contentHash,
-        nextStage: null,
-      };
+      result = failedStageResult(code, attempts, state, dependency.contentHash);
     }
     const stored = await putConvergenceInput(input.artifacts, result.input);
     assertLease();
@@ -323,7 +258,8 @@ export async function processKnowledgeConvergence(
       result,
       resultArtifactHash: stored.contentHash,
       now: now(),
-      attempts,
+      // ADR-0820: a wait for admission proves nothing about the stage, so it spends no attempt.
+      attempts: result.state === "waiting_authority" ? attempts - 1 : attempts,
       assertSettlement: () => input.host.assertSettlement(result.input),
     });
   }
@@ -339,23 +275,85 @@ export async function processKnowledgeConvergence(
   );
 }
 
-/** ADR-0485 yields only between stages; ADR-0752 admits every stage, the first included. */
-async function stopsBeforeStage(input: OwnerInput, index: number): Promise<boolean> {
-  if (index > 0 && (await input.shouldYield?.()) === true) return true;
-  return (await input.stageAdmitted?.()) === false;
+/** Decides how a stage that will not be retried settles: what its failure code says it waits for. */
+function failedStageResult(
+  code: string,
+  attempts: number,
+  input: KnowledgeConvergenceStageResult["input"],
+  dependencyHash: string,
+): KnowledgeConvergenceStageResult {
+  const exhausted = attempts >= MAXIMUM_CONVERGENCE_STAGE_ATTEMPTS;
+  return {
+    state:
+      code === "source_bytes_changed" && exhausted
+        ? "attention_required"
+        : settledConvergenceFailureState(code),
+    input,
+    assignmentId: null,
+    leaseGeneration: null,
+    failureCode: exhausted ? "knowledge_retry_exhausted" : code,
+    dependencyHash,
+    nextStage: null,
+  };
 }
 
-function carriedAttempts(event: { type: string; payload: unknown }): number {
-  if (event.type !== "repository.knowledge.stage.recorded") return 0;
-  const count = (event.payload as { attemptCount?: unknown }).attemptCount;
-  return Number.isSafeInteger(count) && (count as number) > 0 ? (count as number) : 0;
+/** Acknowledges a delivery whose obligation already ended. ADR-0893: that is not a stage. */
+function clearsEndedObligation(
+  input: OwnerInput,
+  delivery: ReturnType<OutboxStore["claim"]>[number],
+  now: () => Date,
+): boolean {
+  const terminal = input.events.get(
+    convergenceEventId([delivery.event.payload.obligationId, "terminal"]),
+  );
+  if (terminal?.type !== "repository.knowledge.convergence.recorded") return false;
+  input.events.transact((transaction) => {
+    assertRepositoryKnowledgeJobLease({ events: input.events, delivery, now: now() });
+    transaction.acknowledge({
+      eventId: delivery.event.eventId,
+      destinationId: KNOWLEDGE_CONVERGENCE_DESTINATION,
+      workerId: input.workerId,
+      acknowledgedAt: now().toISOString(),
+    });
+  });
+  return true;
 }
 
-/** Read-only status never creates a baseline, a provider call or document effect. */
+/** The stage the next delivery holds, or null when no obligation or more than one has one queued. */
+function nextStage(
+  rows: readonly KnowledgeConvergenceProjection[],
+): KnowledgeConvergenceStage | null {
+  const queued = rows.filter(
+    (row) => row.outcome === null && (row.latest === null || row.latest.payload.state === "queued"),
+  );
+  if (queued.length !== 1) return null;
+  return queued[0]!.latest?.payload.stage ?? "assessment";
+}
+
+/**
+ * An upgrade stops the cycle between any two stages; ADR-0485 gives way only before another round,
+ * and also when the next stage is unknown; ADR-0752 admits every stage, the first included.
+ */
+async function stopsBeforeStage(
+  input: OwnerInput,
+  ran: readonly KnowledgeConvergenceStage[],
+  next: KnowledgeConvergenceStage | null,
+): Promise<boolean> {
+  if (ran.length > 0 && (await input.shouldStop?.()) === true) return true;
+  const startsRound = ran.length > 0 && (next === null || ran.includes(next));
+  if (startsRound && (await input.shouldYield?.()) === true) return true;
+  return (await input.stageAdmitted?.(next)) === false;
+}
+
+/**
+ * Read-only status never creates a baseline, a provider call or document effect. `rows` is a replay
+ * the caller already holds; without it the ledger is replayed here.
+ */
 export function inspectKnowledgeConvergenceStatus(input: {
   events: OutboxStore;
-  baseline: Awaited<ReturnType<KnowledgeConvergenceHost["discover"]>>;
+  baseline: Pick<KnowledgeConvergenceStatus, "debtCounts">;
   writableEventSchemaVersion: number;
+  rows?: readonly KnowledgeConvergenceProjection[];
   now?: Date;
 }): KnowledgeConvergenceStatus {
   return convergenceStatus(
@@ -363,5 +361,6 @@ export function inspectKnowledgeConvergenceStatus(input: {
     input.baseline,
     input.now ?? new Date(),
     input.writableEventSchemaVersion < 4 ? "reader_transition_required" : "ready",
+    input.rows,
   );
 }

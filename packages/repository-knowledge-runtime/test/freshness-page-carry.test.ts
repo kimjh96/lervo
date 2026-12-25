@@ -40,7 +40,11 @@ async function pagedFinding(maximumTokensPerDay: number) {
   await f.plan({
     "docs/specs/paged.md": { operation: "no_change_needed", hunks: [], inputTokens: 9_000 },
   });
-  await f.write("docs/specs/paged.md", "# Paged\n\nThe parts change together.\n");
+  await f.write("docs/specs/linked.md", "# Linked\n\nOld words.\n");
+  await f.write(
+    "docs/specs/paged.md",
+    "# Paged\n\nThe parts change together, as [the linked document](linked.md) says.\n",
+  );
   for (const [index, path] of pagedPaths.entries())
     await f.write(path, `${lines(`p${index}_`, 1)}\n`);
   await f.commit("add the parts", "2023-01-02T00:00:00Z");
@@ -52,6 +56,8 @@ async function pagedFinding(maximumTokensPerDay: number) {
   return {
     f,
     firstDay: () => f.cycle(new Date(at)),
+    // A resident's next turn: the same day, with one provider call to make.
+    turn: () => f.cycle(new Date((at += 60_000)), "apply", 1),
     // A later day: the observation is read again and the day's budget is spent from zero.
     nextDay: async () => {
       const state = await readFreshnessCycleState(f.root);
@@ -124,6 +130,76 @@ describe("ADR-0791 carried page answers", () => {
         state: "generated",
         requestPages: 4,
         tokensObserved: 4 * 9_300,
+      });
+    },
+  );
+
+  it(
+    "finishes a finding of four pages in four cycles that may each make one call",
+    { timeout: 240_000 },
+    async () => {
+      const { f, turn, pages, carried } = await pagedFinding(150_000);
+      const spent: number[] = [];
+      for (let cycle = 0; cycle < 3; cycle += 1) {
+        expect(await turn()).toMatchObject({
+          candidateCount: 0,
+          deferred: "knowledge_capacity_unavailable",
+        });
+        spent.push((await carried())![1].tokensObserved);
+      }
+      expect(spent).toEqual([9_300, 2 * 9_300, 3 * 9_300]);
+      expect(await turn()).toMatchObject({ candidateCount: 1, deferred: null });
+      expect(await pages()).toEqual([1, 2, 3, 4].map((number) => ({ number, count: 4 })));
+      expect(await carried()).toBeUndefined();
+      expect((await readFreshnessCycleState(f.root)).budget.tokensUsed).toBe(4 * 9_300);
+      const [candidate] = await listFreshnessCandidates(f.root);
+      expect(candidate).toMatchObject({
+        state: "generated",
+        requestPages: 4,
+        tokensObserved: 4 * 9_300,
+      });
+
+      // Its review asks one page a cycle as well, and settles with the fourth.
+      const reviewed: string[] = [];
+      for (let cycle = 0; cycle < 4; cycle += 1) {
+        await turn();
+        reviewed.push((await listFreshnessCandidates(f.root))[0]!.state);
+      }
+      expect(reviewed).toEqual(["generated", "generated", "generated", "verified"]);
+      const calls = await f.providerCalls();
+      expect(calls).toHaveLength(8);
+      expect((await readFreshnessCycleState(f.root)).budget.tokensUsed).toBe(8 * 9_300);
+    },
+  );
+
+  it(
+    "keeps the answers when only a file the document links moved",
+    { timeout: 240_000 },
+    async () => {
+      const { f, turn, pages, carried } = await pagedFinding(150_000);
+      await turn();
+      const [digest, first] = (await carried())!;
+
+      // The witness binds the linked file's object, and no page carries that file.
+      await f.write("docs/specs/linked.md", "# Linked\n\nNew words.\n");
+      await f.commit("change the linked document");
+      await turn();
+
+      expect(await pages()).toEqual([1, 2].map((number) => ({ number, count: 4 })));
+      const [key, second] = (await carried())!;
+      expect(key).toBe(digest);
+      expect(second.bundleHash).toBe(first.bundleHash);
+      expect(second.answers).toHaveLength(2);
+
+      await turn();
+      await turn();
+      const linked = (await f.git(["rev-parse", "HEAD:docs/specs/linked.md"])).trim();
+      const [candidate] = await listFreshnessCandidates(f.root);
+      expect(candidate).toMatchObject({ state: "generated", requestPages: 4 });
+      // The candidate stands on the witness of the bytes at the end, not of the first page's cycle.
+      expect(candidate!.dependencyWitness!.objects).toContainEqual({
+        path: "docs/specs/linked.md",
+        objectName: linked,
       });
     },
   );

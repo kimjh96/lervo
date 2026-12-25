@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { lstat, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 
-const DIRECTORY = ".lervo/state";
+/** The checkout-relative directory of the private state files. */
+export const PRIVATE_STATE_DIRECTORY = ".lervo/state";
 
 /** Reads one bounded private state file; missing, oversized, or unparsable state is null. */
 export async function readPrivateStateJson(
@@ -12,7 +13,7 @@ export async function readPrivateStateJson(
   maximumBytes: number,
 ): Promise<unknown> {
   try {
-    const path = resolve(root, DIRECTORY, file);
+    const path = resolve(root, PRIVATE_STATE_DIRECTORY, file);
     const stats = await lstat(path);
     if (!stats.isFile() || stats.size > maximumBytes) return null;
     return JSON.parse(await readFile(path, "utf8")) as unknown;
@@ -27,7 +28,7 @@ export async function writePrivateStateJson(
   file: string,
   value: unknown,
 ): Promise<void> {
-  const directory = resolve(root, DIRECTORY);
+  const directory = resolve(root, PRIVATE_STATE_DIRECTORY);
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const stats = await lstat(directory);
   if (!stats.isDirectory() || stats.isSymbolicLink())

@@ -8,6 +8,7 @@ import { documentFreshnessPolicy } from "../src/document-freshness-policy.js";
 import { missingReverseHeaders } from "../src/document-lifecycle-resolution.js";
 import { reverseHeaderCandidate } from "../src/document-reverse-header-candidate.js";
 import {
+  missingAmendmentBacklinks,
   planReverseHeaderEdit,
   reverseHeaderDeclarations,
   type ReverseHeaderDeclaration,
@@ -69,6 +70,62 @@ function planned(path: string, content: string, declarations: ReverseHeaderDecla
   return plan.output;
 }
 
+describe("missing amendment back-links", () => {
+  const base = "docs/decisions/0002-split.md";
+  const by = "docs/decisions/0003-amend.md";
+  const far = "docs/decisions/sync/0007-far.md";
+  const missing = (overrides: Record<string, string> = {}) =>
+    missingAmendmentBacklinks(web(overrides)).map((entry) => `${entry.path} -> ${entry.target}`);
+  const record = (header: string, body = "") =>
+    `# ADR-0002: Split\n\nStatus: \`accepted\`\n${header}\n## Decision\n\n${body}\n`;
+
+  it("counts each amendment the planner would write, and no superseded part", () => {
+    expect(missing()).toEqual([`${by} -> ${base}`, `${far} -> ${base}`]);
+  });
+
+  it("takes a link anywhere or a plain number in the header as naming back", () => {
+    expect(missing({ [base]: record("Amended by: ADR-0003, ADR-0007\n") })).toEqual([]);
+    expect(
+      missing({ [base]: record("", "See [three](0003-amend.md) and [seven](sync/0007-far.md).") }),
+    ).toEqual([]);
+  });
+
+  it("still counts an amendment the body only mentions by number or path", () => {
+    expect(
+      missing({ [base]: record("", "ADR-0003 and `docs/decisions/sync/0007-far.md` differ.") }),
+    ).toEqual([`${by} -> ${base}`, `${far} -> ${base}`]);
+  });
+
+  it("leaves out an amendment that is proposed, superseded, or declared by no ADR", () => {
+    const amend = (title: string, status: string, key = "Amends") =>
+      `# ${title}\n\nStatus: ${status}\n${key}: [ADR-0002](../0002-split.md)\n`;
+    const only = (content: string) =>
+      missing({ [far]: content }).filter((entry) => !entry.startsWith(by));
+    expect(only(amend("ADR-0007: Far", "`accepted`"))).toEqual([`${far} -> ${base}`]);
+    expect(only(amend("ADR-0007: Far", "`proposed`"))).toEqual([]);
+    expect(only(amend("ADR-0007: Far", "superseded by [ADR-0001](../0001-base.md)"))).toEqual([]);
+    const report = "docs/evidence/report.md";
+    expect(
+      missing({
+        [report]:
+          "# Report\n\nStatus: recorded\nContract: [ADR-0002](../decisions/0002-split.md)\n",
+      }).filter((entry) => entry.startsWith(report)),
+    ).toEqual([]);
+  });
+
+  it("keeps a full supersession by a record that is itself superseded", () => {
+    const relation = web({
+      "docs/decisions/0005-new.md":
+        "# ADR-0005: New\n\nStatus: superseded by [ADR-0001](0001-base.md)\nSupersedes: [ADR-0006](0006-old.md)\n",
+    });
+    expect(
+      missingReverseHeaders(relation, relation.documents.get("docs/decisions/0006-old.md")!).map(
+        (evidence) => evidence.reason,
+      ),
+    ).toEqual(["superseded_undeclared"]);
+  });
+});
+
 describe("reverse header declarations", () => {
   it("lists amendment and named-part lines another ADR declares, never a full supersession", () => {
     const relation = web();
@@ -83,6 +140,62 @@ describe("reverse header declarations", () => {
     ]);
     // Declaring a superseded status would overwrite the owner's `Status:` line.
     expect(of("docs/decisions/0006-old.md")).toEqual([]);
+  });
+
+  it("plans no line back for a proposed amender until its Status becomes accepted", () => {
+    const amending = (status: string) =>
+      `# ADR-0009: Pending\n\nStatus: \`${status}\`\nAmends, once accepted: [ADR-0004](0004-part.md)\nSupersedes in part: [ADR-0006](0006-old.md) (Retry)\n`;
+    const of = (status: string, path: string) => {
+      const relation = web({ "docs/decisions/0009-pending.md": amending(status) });
+      const document = relation.documents.get(path)!;
+      return {
+        missingBy: missingReverseHeaders(relation, document).map((evidence) => evidence.target),
+        declarations: reverseHeaderDeclarations(relation, document),
+      };
+    };
+    // The lifecycle check and the writer both read one rule: the proposal is not yet owed a line.
+    expect(of("proposed", "docs/decisions/0004-part.md")).toEqual({
+      missingBy: ["path:docs/decisions/0003-amend.md"],
+      declarations: [
+        declare("superseded_in_part", "docs/decisions/0003-amend.md", "0003", "Retry"),
+      ],
+    });
+    expect(of("proposed", "docs/decisions/0006-old.md")).toEqual({
+      missingBy: ["path:docs/decisions/0005-new.md"],
+      declarations: [],
+    });
+    expect(of("accepted", "docs/decisions/0004-part.md").declarations).toEqual([
+      declare("superseded_in_part", "docs/decisions/0003-amend.md", "0003", "Retry"),
+      declare("amended", "docs/decisions/0009-pending.md", "0009"),
+    ]);
+    expect(of("accepted", "docs/decisions/0006-old.md").declarations).toEqual([
+      declare("superseded_in_part", "docs/decisions/0009-pending.md", "0009", "Retry"),
+    ]);
+  });
+
+  it("lists the lines a specification an ADR amends lacks, and writes them after As of", () => {
+    const spec =
+      "# Rooms\n\nStatus: `proposed`\nAs of: 2026-12-07\n\nThis specification implements [ADR-0001](../decisions/0001-base.md).\n\n## Delivery\n";
+    const amending =
+      "# ADR-0008: Rooms\n\nStatus: `accepted`\nAmends: [rooms](../specifications/rooms.md) (Delivery)\n";
+    const overrides = {
+      "docs/specifications/rooms.md": spec,
+      "docs/decisions/0008-rooms.md": amending,
+    };
+    const relation = web(overrides);
+    const declarations = reverseHeaderDeclarations(
+      relation,
+      relation.documents.get("docs/specifications/rooms.md")!,
+    );
+    expect(declarations).toEqual([declare("amended", "docs/decisions/0008-rooms.md", "0008")]);
+    const output = planned("docs/specifications/rooms.md", spec, declarations);
+    expect(output).toBe(
+      "# Rooms\n\nStatus: `proposed`\nAs of: 2026-12-07\nAmended by: [ADR-0008](../decisions/0008-rooms.md)\n\nThis specification implements [ADR-0001](../decisions/0001-base.md).\n\n## Delivery\n",
+    );
+    const after = web({ ...overrides, "docs/specifications/rooms.md": output });
+    const document = after.documents.get("docs/specifications/rooms.md")!;
+    expect(missingReverseHeaders(after, document)).toEqual([]);
+    expect(reverseHeaderDeclarations(after, document)).toEqual([]);
   });
 
   it("writes lines that settle the mechanical reasons and plans nothing a second time", () => {
@@ -212,15 +325,40 @@ describe("reverse header edit plan", () => {
         declarations: [],
       }),
     ).toEqual({ status: "skipped", reason: "self_check_failed" });
-    // A line that would push the record past the documentation bound is not written.
-    const long = `# ADR-0009\n\nStatus: \`accepted\`\n\n## Context\n\n${"y".repeat(16_340)}\n`;
-    expect(
-      planReverseHeaderEdit({ path: "docs/decisions/0009-loose.md", content: long, declarations }),
-    ).toEqual({ status: "skipped", reason: "document_bound" });
+  });
+
+  it("writes into a record at the documentation bound, which does not count the lines (ADR-0876)", () => {
+    const declarations = [declare("amended", "docs/decisions/0003-amend.md", "0003")];
+    const long = `# ADR-0009\n\nStatus: \`accepted\`\n\n## Context\n\n${"y".repeat(16_330)}\n`;
+    expect(Buffer.byteLength(long)).toBeLessThanOrEqual(16_384);
+    expect(planned("docs/decisions/0009-loose.md", long, declarations)).toBe(
+      long.replace(
+        "Status: `accepted`\n",
+        "Status: `accepted`\nAmended by: [ADR-0003](0003-amend.md)\n",
+      ),
+    );
     const tall = `# ADR-0009\n\nStatus: \`accepted\`\n\n## Context\n${"z\n".repeat(234)}`;
-    expect(
-      planReverseHeaderEdit({ path: "docs/decisions/0009-loose.md", content: tall, declarations }),
-    ).toEqual({ status: "skipped", reason: "document_bound" });
+    expect(planned("docs/decisions/0009-loose.md", tall, declarations)).toBe(
+      tall.replace(
+        "Status: `accepted`\n",
+        "Status: `accepted`\nAmended by: [ADR-0003](0003-amend.md)\n",
+      ),
+    );
+  });
+
+  it("writes into a document already past the bound, which the documentation check does not bound", () => {
+    const declarations = [declare("amended", "docs/decisions/0003-amend.md", "0003")];
+    const body = "A long specification line that the documentation check never bounds.\n".repeat(
+      400,
+    );
+    const spec = `# Sessions\n\nStatus: \`proposed\`\nAs of: 2026-12-05\n\n## Kinds\n\n${body}`;
+    expect(Buffer.byteLength(spec)).toBeGreaterThan(16_384);
+    expect(planned("docs/specifications/sessions.md", spec, declarations)).toBe(
+      spec.replace(
+        "As of: 2026-12-05\n",
+        "As of: 2026-12-05\nAmended by: [ADR-0003](../decisions/0003-amend.md)\n",
+      ),
+    );
   });
 });
 

@@ -8,6 +8,7 @@ import {
   inspectIntegrationTargetAbsorption,
   type IntegrationTargetAbsorption,
 } from "./integration-target-absorption.js";
+import { reboundBridgeRecords } from "./integration-target-bridge.js";
 import { restoreDiscardedIntegratedDrafts } from "./integration-target-discard.js";
 
 const execute = promisify(execFile);
@@ -62,7 +63,7 @@ async function createIntegrationTarget(
 /**
  * Root apply commits integrated drafts as ordinary working-branch commits, so the integration ref
  * drifts from `HEAD`. When every ref-only change is an integrated draft that already reached the
- * working tree, record a merge with `HEAD`'s exact tree. When a squash merge absorbed the ref
+ * working tree, or the bridge record rebound to one (ADR-0912), record a merge with `HEAD`'s exact tree. When a squash merge absorbed the ref
  * (ADR-0482), move it to `HEAD`; otherwise leave the ref untouched. An absent ref starts at `HEAD`.
  * A ref ahead of `HEAD` returns integrated drafts the working branch discarded (ADR-0530).
  */
@@ -116,7 +117,9 @@ export async function synchronizeIntegrationTarget(input: {
     .split("\0")
     .filter(Boolean);
   const hashes = await committedBlobHashes(root, target, changed);
+  const rebound = await reboundBridgeRecords({ repositoryRoot: root, base, target, changed });
   for (const path of changed) {
+    if (rebound.has(path)) continue;
     const hash = hashes.get(path) ?? null;
     if (hash === null || !input.integrated(path, hash)) {
       const absorption = await inspectIntegrationTargetAbsorption(root, target, head);

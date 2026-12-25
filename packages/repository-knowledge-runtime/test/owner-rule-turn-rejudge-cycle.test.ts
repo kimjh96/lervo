@@ -4,7 +4,11 @@ import { resolve } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { TURN_PROMISE_REQUIREMENT, TURN_PROMISE_REQUIREMENT_ID } from "@lervo/repository-knowledge";
+import {
+  agentInstructionSubject,
+  TURN_PROMISE_REQUIREMENT,
+  TURN_PROMISE_REQUIREMENT_ID,
+} from "@lervo/repository-knowledge";
 
 import type { InstructionCaptureContext } from "../src/instruction-capture-assessment.js";
 import {
@@ -18,6 +22,7 @@ import {
   writeTurnJudgments,
   type TurnJudgmentEntry,
 } from "../src/owner-rule-turn-judgments.js";
+import { readSendBackRecord } from "../src/owner-rule-send-back-store.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -68,7 +73,11 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     },
   ];
 
-  async function unchecked(live = false, agentId: string | null = null) {
+  async function unchecked(
+    live = false,
+    agentId: string | null = null,
+    session: TurnJudgmentEntry["session"] = undefined,
+  ) {
     const idle = await context(live);
     const root = idle.storage.paths.repositoryRoot;
     const path = resolve(root, "session.jsonl");
@@ -83,6 +92,7 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
           updatedAt: now.toISOString(),
           agentId,
           sessionDigest: "s",
+          ...(session === undefined ? {} : { session }),
           turnDigest: "d",
           provider: "claude",
           judge: null,
@@ -163,6 +173,28 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
       status: "judged",
       violations: [{ quote: "Now the diffs." }, { quote: "Merging it." }],
     });
+  });
+
+  it("sends back what it confirms in a turn its Stop left unchecked, quoting the rule (ADR-0854)", async () => {
+    const session = { id: "session-1", conversationId: null };
+    const { idle, root } = await unchecked(false, null, session);
+    await runOwnerRuleTurnRejudgeCycle(idle, { ask: oneAtATime(), rules: async () => rules });
+    const [entry] = await readTurnJudgments(root, now);
+    const record = await readSendBackRecord(root, {
+      provider: "claude",
+      providerSessionId: "session-1",
+    });
+    expect(record?.sendBacks).toMatchObject([
+      {
+        source: "turn_judgment",
+        ruleId: "rule_a",
+        rule: "Owner rule rule_a: # Korean All language is Korean.",
+        quote: "Now the diffs.",
+        path: entry!.transcript!.path,
+        turn: { key: "t1", part: "turn" },
+        outcome: "pending",
+      },
+    ]);
   });
 
   it("judges an unchecked turn while another turn runs, one call at a time (ADR-0745)", async () => {
@@ -300,6 +332,83 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
     });
   });
 
+  it("settles a turn whose words cannot be read without a call, and reaches the next (ADR-0852)", async () => {
+    const { idle, root } = await unchecked();
+    const [t1] = await readTurnJudgments(root, now);
+    const gone = { path: resolve(root, "gone.jsonl"), start: 0, end: 10 };
+    await writeTurnJudgments(root, [{ ...t1!, transcript: gone }], { now, waitMs: 1_000 });
+    const calls: string[] = [];
+    const ask: OwnerRuleTurnResidentAsk = async (entry, call) => {
+      calls.push(entry.turnKey);
+      return oneAtATime(() => "answer")(entry, call);
+    };
+    const run = () => runOwnerRuleTurnRejudgeCycle(idle, { ask, rules: async () => rules });
+    const settled = { status: "unreadable", turnKey: "t1", failed: false, code: null };
+    expect(await run()).toEqual(settled);
+    expect(await run()).toEqual(settled);
+    expect(calls).toEqual([]);
+    expect(
+      (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1"),
+    ).toMatchObject({
+      status: "unchecked",
+      reason: "transcript_unreadable",
+      residentAttempts: 2,
+      judge: null,
+      transcript: gone,
+    });
+    // Past its attempts, the turn is not tried again and the next one is judged.
+    expect(await run()).toEqual({ status: "judged", turnKey: "t2" });
+    expect(new Set(calls)).toEqual(new Set(["t2"]));
+  });
+
+  it("judges no turn whose agent no Stop could read, and reaches the next (ADR-0852)", async () => {
+    const { idle, root } = await unchecked();
+    const [t1] = await readTurnJudgments(root, now);
+    const unread = { ...t1!, reason: "agent_unreadable" as const };
+    await writeTurnJudgments(root, [unread], { now, waitMs: 1_000 });
+    const run = () =>
+      runOwnerRuleTurnRejudgeCycle(idle, { ask: oneAtATime(), rules: async () => rules });
+    expect(await run()).toEqual({ status: "judged", turnKey: "t2" });
+    expect(await run()).toEqual({ status: "idle" });
+    const kept = async () =>
+      (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1");
+    expect(await kept()).toEqual(unread);
+    // One that names its agent is judged as that agent's.
+    await writeTurnJudgments(root, [{ ...unread, agentId: "agt_a" }], { now, waitMs: 1_000 });
+    expect(
+      await runOwnerRuleTurnRejudgeCycle(idle, {
+        ask: oneAtATime(),
+        rules: async () => rules,
+        instructions: async () => [],
+      }),
+    ).toEqual({ status: "judged", turnKey: "t1" });
+  });
+
+  it("writes no unreadable outcome over an entry a Stop changed meanwhile (ADR-0852)", async () => {
+    const { idle, root } = await unchecked();
+    const [t1] = await readTurnJudgments(root, now);
+    const gone = { path: resolve(root, "gone.jsonl"), start: 0, end: 10 };
+    await writeTurnJudgments(root, [{ ...t1!, transcript: gone }], { now, waitMs: 1_000 });
+    const [read] = await readTurnJudgments(root, now);
+    // The session's `Stop` records its own outcome after the cycle read the record.
+    const stopped = {
+      ...read!,
+      reason: "budget" as const,
+      updatedAt: new Date(now.getTime() + 1_000).toISOString(),
+    };
+    const result = await runOwnerRuleTurnRejudgeCycle(idle, {
+      ask: oneAtATime(() => "answer"),
+      rules: async () => {
+        await writeTurnJudgments(root, [stopped], { now, waitMs: 1_000 });
+        return rules;
+      },
+    });
+    expect(result).toEqual({ status: "unreadable", turnKey: "t1", failed: false, code: null });
+    const kept = (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1");
+    expect(kept).toEqual(stopped);
+    expect(kept).not.toHaveProperty("residentAttempts");
+  });
+
   describe("a held turn's correction its second Stop left unchecked (ADR-0764)", () => {
     const confirmed = (index: number, quote: string) => ({
       ruleId: "rule_a",
@@ -385,10 +494,14 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
           also.push(named);
           return rules;
         },
+        instructions: async (_root, _entry, named) => {
+          also.push(named);
+          return [];
+        },
       });
       expect(result).toEqual({ status: "judged", turnKey: "t9" });
-      // The rules the hold named are judged beside the turn's own.
-      expect(also).toEqual([["rule_a"]]);
+      // The rules the hold named are judged beside the turn's own, an instruction as an owner rule.
+      expect(also).toEqual([["rule_a"], ["rule_a"]]);
       const words = [{ quote: "Now the diffs." }, { quote: "Merging it." }];
       const t9 = await read("t9");
       expect(t9.afterHold).toMatchObject({
@@ -404,6 +517,27 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
       expect(await runOwnerRuleTurnRejudgeCycle(idle, { ask: oneAtATime() })).toEqual({
         status: "idle",
       });
+    });
+
+    it("judges no correction of a turn whose agent no Stop could read (ADR-0852)", async () => {
+      const options = { ask: keptAll, rules: async () => rules };
+      const atSecond = await heldCorrection((transcript) => ({
+        afterHold: {
+          status: "unchecked",
+          reason: "agent_unreadable",
+          violations: [],
+          transcript,
+          at: now.toISOString(),
+        },
+      }));
+      expect(await runOwnerRuleTurnRejudgeCycle(atSecond.idle, options)).toEqual({
+        status: "idle",
+      });
+      const atFirst = await heldCorrection(() => ({
+        status: "unchecked",
+        reason: "agent_unreadable",
+      }));
+      expect(await runOwnerRuleTurnRejudgeCycle(atFirst.idle, options)).toEqual({ status: "idle" });
     });
 
     it("writes onto an entry its hold named only what breaks that entry's rules", async () => {
@@ -614,6 +748,39 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
       ).rejects.toBeInstanceOf(TurnJudgmentRecordUnreadableError);
       expect(await readFile(file, "utf8")).toBe("{torn");
     });
+
+    it("settles a correction whose words cannot be read on the held turn and its named entry (ADR-0852)", async () => {
+      const gone = { path: "/nonexistent/lervo-gone.jsonl", start: 0, end: 10 };
+      const { idle, read } = await heldCorrection((stretch) => ({
+        afterHold: {
+          status: "unchecked",
+          reason: "timeout",
+          violations: [],
+          transcript: { ...stretch, path: gone.path },
+          at: now.toISOString(),
+        },
+      }));
+      const calls: string[] = [];
+      const result = await runOwnerRuleTurnRejudgeCycle(idle, {
+        ask: async (entry, call) => {
+          calls.push(entry.turnKey);
+          return keptAll(entry, call);
+        },
+        rules: async () => rules,
+      });
+      expect(result).toEqual({ status: "unreadable", turnKey: "t9", failed: false, code: null });
+      expect(calls).toEqual([]);
+      expect((await read("t9")).afterHold).toMatchObject({
+        status: "unchecked",
+        reason: "transcript_unreadable",
+        residentAttempts: 1,
+      });
+      expect((await read("t1")).afterHold).toMatchObject({
+        status: "unchecked",
+        reason: "transcript_unreadable",
+        by: "t9",
+      });
+    });
   });
 
   describe("an agent's promises (ADR-0747)", () => {
@@ -639,6 +806,7 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
       const result = await runOwnerRuleTurnRejudgeCycle(idle, {
         ask: promiseCheck(calls),
         rules: async () => rules,
+        instructions: async () => [],
         openWork: (agentId, endedAt) => {
           asked.push([agentId, endedAt]);
           return [work];
@@ -668,6 +836,7 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
       const result = await runOwnerRuleTurnRejudgeCycle(idle, {
         ask: promiseCheck(calls),
         rules: async () => rules,
+        instructions: async () => [],
         openWork: () => {
           throw new Error("store locked");
         },
@@ -685,9 +854,87 @@ describe("the resident's judgment of an unchecked turn (ADR-0738)", () => {
       await runOwnerRuleTurnRejudgeCycle(idle, {
         ask: promiseCheck(calls),
         rules: async () => rules,
+        instructions: async () => [],
         openWork: () => null,
       });
       expect((calls[0]!.request as { untrustedRules: unknown[] }).untrustedRules).toHaveLength(1);
+    });
+  });
+
+  describe("the agent's own instructions (ADR-0852, section 3)", () => {
+    const own = agentInstructionSubject({
+      agentId: "agt_a",
+      displayName: "Juno",
+      instructionId: "ain_1",
+      kind: "habit",
+      text: "Never say a merge is under way.",
+    });
+
+    it("judges a turn against them beside the rules, and sends back a message that broke one", async () => {
+      const { idle, root } = await unchecked(false, "agt_a", {
+        id: "session-1",
+        conversationId: null,
+      });
+      const asked: unknown[] = [];
+      const given: string[][] = [];
+      const result = await runOwnerRuleTurnRejudgeCycle(idle, {
+        ask: async (_entry, { stage, request }) => {
+          if (stage === "check")
+            return { status: "answered", value: { schemaVersion: 1, verdict: "violation" } };
+          given.push(
+            (request as unknown as { untrustedRules: { text: string }[] }).untrustedRules.map(
+              (rule) => rule.text,
+            ),
+          );
+          const violations = [{ kind: "message", index: 1, quote: "Merging it." }];
+          return {
+            status: "answered",
+            value: {
+              schemaVersion: 1,
+              kept: [0],
+              notJudgeable: [],
+              violated: [{ rule: 1, violations }],
+            },
+          };
+        },
+        rules: async () => rules,
+        instructions: async (from, entry, also) => {
+          asked.push([from, entry.agentId, also]);
+          return [own];
+        },
+        openWork: () => null,
+      });
+      expect(result).toEqual({ status: "judged", turnKey: "t1" });
+      expect(asked).toEqual([[root, "agt_a", []]]);
+      expect(given).toEqual([[rules[0]!.text, own.text]]);
+      const entry = (await readTurnJudgments(root, now)).find((item) => item.turnKey === "t1")!;
+      expect(entry.rules).toEqual([
+        { ruleId: "rule_a", contentHash: "sha256:a", result: "kept" },
+        { ruleId: own.ruleId, contentHash: own.contentHash, result: "violated" },
+      ]);
+      const record = await readSendBackRecord(root, {
+        provider: "claude",
+        providerSessionId: "session-1",
+      });
+      expect(record?.sendBacks).toMatchObject([{ ruleId: own.ruleId, quote: "Merging it." }]);
+    });
+
+    it("judges nothing while they cannot be read, and leaves the turn for a later cycle", async () => {
+      const { idle, root } = await unchecked(false, "agt_a");
+      const ask = vi.fn<OwnerRuleTurnResidentAsk>();
+      const result = await runOwnerRuleTurnRejudgeCycle(idle, {
+        ask,
+        rules: async () => rules,
+        instructions: async () => {
+          throw new Error("registry");
+        },
+        openWork: () => null,
+      });
+      expect(result).toEqual({ status: "unavailable" });
+      expect(ask).not.toHaveBeenCalled();
+      expect(
+        (await readTurnJudgments(root, now)).find((entry) => entry.turnKey === "t1"),
+      ).toMatchObject({ status: "unchecked", reason: "timeout" });
     });
   });
 });

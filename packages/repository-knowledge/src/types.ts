@@ -113,8 +113,13 @@ export interface RepositorySource {
   byteCount: number;
   contentHash: string | null;
   reason?: string;
-  /** ADR-0544: hashed and change-tracked, but its text was released after the read. */
-  contentRetention?: "observed_only";
+  /**
+   * ADR-0544 `observed_only`: hashed and change-tracked, but its text was released after the read.
+   * ADR-0831 `deferred`: a query-preparation scan recalled this unchanged file's reading by its
+   * stat stamp and left its text on disk; the text is read, and checked against `contentHash`, only
+   * where the scan needs it. Units and snapshot identities equal those of a full read.
+   */
+  contentRetention?: "observed_only" | "deferred";
   content?: string;
   origin?: "git_revision_adapter" | "verification_event_cas" | "execution_event_store";
   agentArtifact?: RepositoryAgentArtifact;
@@ -135,6 +140,11 @@ export interface RepositorySupplementalSource {
 export interface RepositoryKnowledgeScanOptions {
   supplementalSources?: readonly RepositorySupplementalSource[];
   sourceUnitFailureMode?: "fail" | "file_only";
+  /**
+   * A scan only reads, so a caller may abandon it: once aborted, the scan stops at its next file,
+   * directory, or fingerprint check and rejects with the signal's reason.
+   */
+  signal?: AbortSignal;
 }
 
 export interface RepositorySourceUnit {
@@ -150,6 +160,15 @@ export interface RepositorySourceUnit {
   title?: string;
 }
 
+/**
+ * What a scan whose units come from the query preparation cache holds of each unit (ADR-0842):
+ * its identity, version, source, and kind. A query reads nothing else of a unit.
+ */
+export type RepositorySourceUnitIdentity = Pick<
+  RepositorySourceUnit,
+  "unitId" | "unitVersionId" | "sourceId" | "unitKind"
+>;
+
 export type RepositoryScanPriorityClass =
   | "instructions"
   | "portable_skills"
@@ -158,7 +177,9 @@ export type RepositoryScanPriorityClass =
   | "source_and_configuration"
   | "execution_evidence";
 
-export interface RepositoryKnowledgeScan {
+export interface RepositoryKnowledgeScan<
+  Unit extends RepositorySourceUnitIdentity = RepositorySourceUnit,
+> {
   schemaVersion: 1;
   projectId: string;
   policyId: string;
@@ -179,7 +200,7 @@ export interface RepositoryKnowledgeScan {
     complete: boolean;
   };
   sources: RepositorySource[];
-  units: RepositorySourceUnit[];
+  units: Unit[];
 }
 
 export interface RepositoryKnowledgePreparedScanOptions {
@@ -196,10 +217,16 @@ export interface KnowledgeFileOperation {
   path: string;
   action: KnowledgeOperationAction;
   ownership: "lervo_generated" | "managed_blocks" | "user";
-  mediaType: "text/markdown" | "application/yaml" | "application/json" | "text/javascript";
+  mediaType:
+    "text/markdown" | "text/plain" | "application/yaml" | "application/json" | "text/javascript";
   content?: string;
   expectedCurrentHash?: string;
   desiredHash: string;
+  /**
+   * The bytes this operation replaces or deletes are a recorded Lervo generation or Lervo's own
+   * derived state. Absent when they may be someone's words (ADR-0933).
+   */
+  replacesLervoBytes?: true;
   reason?: string;
 }
 
@@ -341,7 +368,11 @@ export interface KnowledgeLintResult {
     documents: number;
     evaluated: number;
     current: number;
-    stale: number;
+    /**
+     * Documents, records included, whose last verification no longer covers HEAD or whose review
+     * interval elapsed. Stale documents are the freshness stage's findings instead (ADR-0887).
+     */
+    verificationDue: number;
     unknown: number;
     unevaluated: number;
   };
@@ -357,6 +388,8 @@ export interface KnowledgeQueryHit {
   assurance: "unreviewed" | "human_reviewed";
   freshness: KnowledgeFreshness;
   contentHash: string;
+  /** The document's size, so a caller that takes only bounded sources can leave it out. */
+  byteCount: number;
   /** Present only on a historical document returned because the query targets history. */
   historical?: true;
 }
@@ -368,13 +401,20 @@ export interface RepositoryKnowledgeRankerEntry {
   contentHash: string;
   labels: string[];
   text: string;
+  /**
+   * A digest of the title, path, labels, and text: equal keys promise equal values, so a ranker
+   * may reuse what it prepared from an entry under the same key without reading the text again.
+   */
+  projectionKey?: string;
 }
 
 export interface PreparedRepositoryKnowledgeQueryRanker {
   engine: { id: string; version: number };
   adapterBuildId: string;
+  /** Concepts of the given entries that the ranker's corpus had no room for; none when absent. */
+  leftOut?: readonly string[];
   /** Optional rebuildable adapter projection. Never evidence or a replacement for current inputs. */
-  preparationProjection?: unknown;
+  preparationProjection?: KeyedPreparationProjection;
   /**
    * At most `limit` results, never more than the engine allows. `exclude` names concepts the
    * caller withholds; an adapter that honors it fills the page with the rest.
@@ -388,10 +428,59 @@ export interface PreparedRepositoryKnowledgeQueryRanker {
 
 export interface RepositoryKnowledgeQueryRanker {
   prepare(
+    /** In the order a corpus without room for all of them keeps them. */
     entries: readonly RepositoryKnowledgeRankerEntry[],
     /** Adapters validate their own format and fall back to analyzing all current entries. */
-    reuse?: { previousProjection: unknown },
+    reuse?: { previousProjection: KeyedPreparationProjection | null },
   ): PreparedRepositoryKnowledgeQueryRanker | Promise<PreparedRepositoryKnowledgeQueryRanker>;
+}
+
+/**
+ * A rebuildable query-preparation projection as it is stored (ADR-0831). Each key determines its
+ * value under `header`, so an entry whose key is unchanged never needs storing again; a changed
+ * header replaces every entry. Readers validate both and treat anything else as a miss.
+ */
+export interface KeyedPreparationProjection {
+  header: unknown;
+  entries: readonly (readonly [key: string, value: unknown])[];
+}
+
+/** The rebuildable projections a query preparation keeps between processes. */
+export type PreparationCacheName =
+  "file-reads" | "source-units" | "ranker" | "corpus" | "corpus-witness";
+
+/**
+ * A projection this preparation computed but did not store. The answer is unaffected; the next
+ * query computes the projection again, so a repeated entry means every query pays that cost.
+ */
+export type UnstoredPreparationCache =
+  | {
+      cache: PreparationCacheName;
+      code: "preparation_cache_oversize";
+      bytes: number;
+      maximumBytes: number;
+    }
+  | { cache: PreparationCacheName; code: "preparation_cache_directory_unsafe" }
+  | { cache: PreparationCacheName; code: "preparation_cache_write_failed"; reason: string };
+
+/** Why a query could not search a current document's text. */
+export type UnsearchedDocumentReason =
+  /** Over the policy's `limits.maxFileBytes`. */
+  | "file_size_limit"
+  | "binary_content"
+  | "invalid_utf8"
+  /** Its text was released to keep the scan within `limits.maxTotalBytes`. */
+  | "scan_budget"
+  /** It changed or could not be read safely after the scan; the next query reads it again. */
+  | "unreadable"
+  /** The search corpus had no room left for it. */
+  | "search_corpus_limit";
+
+/** Current documents left out of a query for one reason; `paths` names the first few. */
+export interface UnsearchedDocuments {
+  reason: UnsearchedDocumentReason;
+  count: number;
+  paths: string[];
 }
 
 export interface KnowledgeQueryResult {
@@ -405,6 +494,10 @@ export interface KnowledgeQueryResult {
   coverage: RepositoryKnowledgeScan["coverage"];
   skippedForBudget: RepositoryKnowledgeScan["skippedForBudget"];
   retention: RepositoryKnowledgeScan["retention"];
+  /** Current documents this query could not search; empty when it searched every one. */
+  unsearchedDocuments: UnsearchedDocuments[];
+  /** Empty when every projection this preparation computed was stored. */
+  unstoredPreparationCaches: UnstoredPreparationCache[];
   sourceSnapshotId: string;
   impactReportId: string;
   hits: KnowledgeQueryHit[];
@@ -414,6 +507,8 @@ export class RepositoryKnowledgeError extends Error {
   constructor(
     readonly code:
       | "knowledge_source_unsafe"
+      /** The policy text has no place where the authority can change alone; nothing was written. */
+      | "knowledge_policy_authority_unwritable"
       | "source_bytes_changed"
       | "knowledge_source_limit_exceeded"
       | "knowledge_evidence_source_invalid"

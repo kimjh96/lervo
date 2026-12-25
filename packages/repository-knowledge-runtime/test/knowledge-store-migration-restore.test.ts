@@ -5,13 +5,16 @@ import { knowledgeStoreDirectory } from "@lervo/project-storage";
 import {
   knowledgeRuleProfile,
   knowledgeSkillItemId,
+  policyTextKnowledgeAuthority,
   sha256,
+  withPolicyKnowledgeAuthority,
   type KnowledgeStoreMigrationPlan,
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { changeKnowledgeRule } from "../src/knowledge-rule-changes.js";
 import { readPracticeState, writePracticeState } from "../src/practice-store.js";
+import { moveKnowledgeToHostStore } from "../src/knowledge-store-host-move.js";
 import { knowledgeCleanupBranch } from "../src/knowledge-store-migration-cleanup-pull.js";
 import { knowledgeChangedSinceApply } from "../src/knowledge-store-migration-restore-carry.js";
 import { restoreKnowledgeStoreMigration } from "../src/knowledge-store-migration-restore.js";
@@ -21,7 +24,9 @@ import {
   extraPath,
   fixture,
   git,
+  lineageRecord,
   mergePull,
+  normalizationRecord,
   publicationPullRequest,
   remoteFile,
   removeKnowledgeStoreMigrationFixtures,
@@ -86,8 +91,49 @@ describe("knowledge store restore", { timeout: 20_000 }, () => {
     });
   });
 
+  it("puts back a moved record no commit held, and keeps one changed since", async () => {
+    const setup = await fixture();
+    const { context, checkout } = setup;
+    const missing = normalizationRecord();
+    const edited = lineageRecord(setup, "docs/old.md", "docs/guide.md");
+    for (const { path, text } of [missing, edited]) await write(checkout, path, text);
+    const { planId } = await moveKnowledgeToHostStore(context);
+    await rm(join(checkout, missing.path));
+    await writeFile(join(checkout, edited.path), "changed: later\n");
+    expect(await restoreKnowledgeStoreMigration(context, { planId })).toMatchObject({
+      state: "restored",
+      restoredFiles: [missing.path],
+      keptFiles: [edited.path],
+    });
+    expect(await readFile(join(checkout, missing.path), "utf8")).toBe(missing.text);
+    expect(await readFile(join(checkout, edited.path), "utf8")).toBe("changed: later\n");
+  });
+
+  it("puts a record no commit held back in the folder after the cleanup merged", async () => {
+    const setup = await fixture();
+    const { context, checkout, remote } = setup;
+    const record = normalizationRecord();
+    await write(checkout, record.path, record.text);
+    const { planId } = await applyKnowledgeStoreMigration(context);
+    mergeCleanup(setup, planId);
+    await rm(join(checkout, record.path));
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
+      "restore_opened",
+    );
+    const branch = `lervo/knowledge-store-restore-${planId}`;
+    // The pull request returns only what a commit held.
+    expect(remoteFile(remote, branch, record.path)).toBeNull();
+    mergePull(setup, branch);
+    expect(await restoreKnowledgeStoreMigration(context, { planId })).toMatchObject({
+      state: "restored",
+      restoredFiles: [record.path],
+    });
+    expect(await readFile(join(checkout, record.path), "utf8")).toBe(record.text);
+  });
+
   it("restores after the cleanup merged only once the revert reaches the base", async () => {
-    const { context, storage, forge, checkout, remote } = await fixture();
+    const setup = await fixture();
+    const { context, storage, forge, checkout, remote } = setup;
     const { planId } = await applyKnowledgeStoreMigration(context);
     const branch = knowledgeCleanupBranch(planId, 0);
     git(checkout, "fetch", "--quiet", "origin", branch);
@@ -112,7 +158,7 @@ describe("knowledge store restore", { timeout: 20_000 }, () => {
     expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
       "restore_pending",
     );
-    forge.pulls.find((pull) => pull.head === revertBranch)!.state = "merged";
+    mergePull(setup, revertBranch);
     expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe("restored");
     expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe(
       "repository",
@@ -148,6 +194,107 @@ describe("knowledge store restore", { timeout: 20_000 }, () => {
     expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe("store");
     mergePull(setup, branch);
     expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe("restored");
+  });
+
+  it("takes the store out of a base policy no cleanup wrote, with the rules it carries", async () => {
+    const setup = await fixture();
+    const { context, storage, forge, checkout, remote } = setup;
+    const policy = ".lervo/knowledge/policy.yaml";
+    const before = await readFile(join(checkout, policy), "utf8");
+    const { planId } = await moveKnowledgeToHostStore(context);
+    await write(checkout, policy, withPolicyKnowledgeAuthority(before, "store"));
+    git(checkout, "commit", "--quiet", "-am", "chore: start in the store");
+    git(checkout, "push", "--quiet", "origin", "main");
+    await storeWrite(storage, "owner", [
+      { itemId: stated, kind: "owner_rule", bytes: statedText(0) },
+    ]);
+    const branch = `lervo/knowledge-store-restore-${planId}`;
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
+      "restore_opened",
+    );
+    expect(remoteFile(remote, branch, statedPath)).toBe(new TextDecoder().decode(statedText(0)));
+    expect(policyTextKnowledgeAuthority(remoteFile(remote, branch, policy)!)).toBe("repository");
+    expect(forge.bodies.at(-1)).toContain(policy);
+    mergePull(setup, branch);
+    expect(await restoreKnowledgeStoreMigration(context, { planId })).toMatchObject({
+      state: "restored",
+      returnedPolicy: false,
+    });
+    expect(git(checkout, "status", "--porcelain")).toBe("");
+  });
+
+  it("changes only the authority in the checkout's policy when no pull request carries it", async () => {
+    const { context, forge, checkout } = await fixture();
+    const policy = join(checkout, ".lervo/knowledge/policy.yaml");
+    const before = await readFile(policy, "utf8");
+    const { planId } = await moveKnowledgeToHostStore(context);
+    await writeFile(policy, withPolicyKnowledgeAuthority(before, "store"));
+    git(checkout, "commit", "--quiet", "-am", "chore: start in the store");
+    git(checkout, "push", "--quiet", "origin", "main");
+    expect(await restoreKnowledgeStoreMigration(context, { planId })).toMatchObject({
+      state: "restored",
+      returnedPolicy: true,
+    });
+    expect(await readFile(policy, "utf8")).toBe(withPolicyKnowledgeAuthority(before, "repository"));
+    expect(forge.pulls).toEqual([]);
+  });
+
+  it("keeps the comments of the checkout's policy", async () => {
+    const { context, checkout } = await fixture();
+    const policy = join(checkout, ".lervo/knowledge/policy.yaml");
+    const commented = `${await readFile(policy, "utf8")}knowledge: # where our rules live\n  authority: store\n`;
+    const { planId } = await moveKnowledgeToHostStore(context);
+    await writeFile(policy, commented);
+    git(checkout, "commit", "--quiet", "-am", "chore: start in the store");
+    git(checkout, "push", "--quiet", "origin", "main");
+    expect(await restoreKnowledgeStoreMigration(context, { planId })).toMatchObject({
+      state: "restored",
+      returnedPolicy: true,
+    });
+    expect(await readFile(policy, "utf8")).toBe(
+      commented.replace("authority: store", "authority: repository"),
+    );
+  });
+
+  it("names a checkout's policy that does not read, and finishes once it does", async () => {
+    const { context, storage, checkout } = await fixture();
+    const policy = join(checkout, ".lervo/knowledge/policy.yaml");
+    const before = await readFile(policy, "utf8");
+    const { planId } = await moveKnowledgeToHostStore(context);
+    const broken = `${before}knowledge:\n  authority: store\nknowledge: [\n`;
+    await writeFile(policy, broken);
+    await expect(restoreKnowledgeStoreMigration(context, { planId })).rejects.toMatchObject({
+      code: "knowledge_source_unsafe",
+      message: expect.stringContaining(".lervo/knowledge/policy.yaml is not valid YAML") as string,
+    });
+    expect(await readFile(policy, "utf8")).toBe(broken);
+    expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe("store");
+    await writeFile(policy, before);
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe("restored");
+  });
+
+  it("follows up a merged restore whose base names the store since it was opened", async () => {
+    const setup = await fixture();
+    const { context, storage, checkout, remote } = setup;
+    const policy = ".lervo/knowledge/policy.yaml";
+    const before = await readFile(join(checkout, policy), "utf8");
+    const { planId } = await moveKnowledgeToHostStore(context);
+    await storeWrite(storage, "owner", [
+      { itemId: stated, kind: "owner_rule", bytes: statedText(0) },
+    ]);
+    const branch = `lervo/knowledge-store-restore-${planId}`;
+    await restoreKnowledgeStoreMigration(context, { planId });
+    await write(checkout, policy, withPolicyKnowledgeAuthority(before, "store"));
+    git(checkout, "commit", "--quiet", "-am", "chore: start in the store");
+    git(checkout, "push", "--quiet", "origin", "main");
+    mergePull(setup, branch);
+    expect((await restoreKnowledgeStoreMigration(context, { planId })).state).toBe(
+      "restore_opened",
+    );
+    expect(policyTextKnowledgeAuthority(remoteFile(remote, `${branch}-carry`, policy)!)).toBe(
+      "repository",
+    );
+    expect(readKnowledgeStore(storage).authorities.get(storage.manifest.projectId)).toBe("store");
   });
 
   it("puts a rule stated while the restore pull request is open on its branch", async () => {

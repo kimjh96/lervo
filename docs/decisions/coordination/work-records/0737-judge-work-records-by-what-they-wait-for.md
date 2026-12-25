@@ -38,7 +38,7 @@ A record without a result that waits for something outside Lervo says so on its 
 
 - **A merge hold is not a record.** The release merge window (ADR-0725, decision 3, `release-merge-window.ts`) already holds other agents' merges while a release pull request is brought up to date. A hold record adds nothing to that and is not made. The merge holds of 2026-12-06 (Mira `pli_69e5e96b`, Haru `pli_8a3bb189`, Noel `pli_62bc2d6e`) were such records, with no result and no link, so they had no wait. Assigning one `--after` the release record would only remove the climb: it would reach its worker after the hold had lifted.
 - **The record that merges waits for the release record.** A worker whose record must wait for a record that is not linked to it, such as its merge for the release record, runs `lervo work wait --for <item-id>`. This adds that record to its record's `after` list, so the record has the `record` wait until it ends. It is the record form of a handed wait. The worker may run it only on its own move as the worker, and only for an open record of the same project that does not wait for this one (`work_circle` otherwise).
-- **Anything else is a handed wait.** A pull request's checks or a merge before a result exists is the agent's own watch, handed with `--run`.
+- **Anything else is a handed wait.** A pull request's checks are the agent's own watch, handed with `--run`. A merge before a result exists is handed with `--landed` (section 7).
 
 A record without a result that has none of these waits for nothing, and rule 2 judges its turn ends as before. Such a turn did not move its work and said nothing it waits for.
 
@@ -82,6 +82,12 @@ The core reads `landing` at each look it already makes: when the event store cha
 - `plan.work.changed` with cause `waits_for`: `lervo work wait --for` adding a record to `after`.
 - `waiting_too_long`: a reason in the owner's list, not an event.
 
+### 7. A wait for a commit to land
+
+Added 2026-12-17 (`pli_182d0b7e`). A record without a result that waits for a commit to reach main hands `lervo work wait [<item-id>] --landed <commit>`. It is a handed wait of kind `landed` (ADR-0730) with a 24-hour deadline, and it goes alone: with `--run`, `--until`, `--within`, `--for`, or a program it is `work_usage`. Git resolves the name to the full commit. A name Git does not know fails with `work_commit_unknown`, which says to fetch, and a commit a ref of section 1 already holds fails with `work_commit_landed`. `plan.work.waiting` carries `on: landed` and `commit`, the full SHA; no other wait carries a commit.
+
+At each look of section 5, before waits that ran out end, a held `landed` wait whose commit a ref of section 1 holds ends `met` and calls its worker once, even after the deadline. A ref answers only when `merge-base --is-ancestor` exits 0 or 1; a commit no ref answers for is unknown, never "not held" (`pli_20e2ba47`). `--landed` refuses it with `work_default_branch_unknown`, and nothing closes on it. At the deadline the wait ends `timeout`, or `lost` when its commit is unknown, and calls the worker once, never as a step of rule 2. Like `landing`, it sees a merge only at the first look after some fetch.
+
 ## Today's cases under this decision
 
 - **Case 1.** No hold record is made; the release merge window holds merges. The record of whoever merges runs `lervo work wait --for <release record>` and has the `record` wait until the release record ends. A worker with an approved result whose commit is not merged has the `landing` wait. A worker that waits for CI before a result hands its watch with `lervo work wait --run` (ADR-0730, in 0.88.0). None of their turn ends is judged, and nothing climbs.
@@ -106,5 +112,6 @@ Tests replay each case from the records named above. Each test fails on the code
 3. A result without a commit that its review approved only before it was given has the `approval` wait. It calls its holder once. A later turn for the owner's words does not call again. `lervo work return` on the closed review is refused with `work_ended`, while `lervo work assign --reviews` opens a new review, and the record's wait becomes `review`. Its verdict calls the holder again.
 4. When an approved result commit reaches `origin/main`, a result the owner holds closes with cause `landed`. A result an agent holds is not closed, and its holder is called once. A result without a commit does not close.
 5. `plan.work.shown` is not written again for the same revision and wait.
+6. `lervo work wait --landed` on a real repository holds the record until a merge brings the commit to main, then ends `met` once, also at a look past the deadline; without the merge it ends `timeout` at the deadline, or `lost` when no ref answers. It refuses each commit section 7 refuses, with its code.
 
 Orin reviews this decision against the four cases before implementation merges.

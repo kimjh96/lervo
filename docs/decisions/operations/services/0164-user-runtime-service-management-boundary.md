@@ -12,6 +12,7 @@
 - Shared Discord channel binding amendment: 2026-09-28
 - Asynchronous launchd stop and retained admission scope amendment: 2026-10-05
 - Knowledge host target amendment: 2026-10-06
+- Amended by: [ADR-0511](0511-tell-a-loaded-launchd-job-from-a-running-one.md), [ADR-0575](../../distribution/0575-follow-published-releases-on-every-host.md)
 
 ## Context
 

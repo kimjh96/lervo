@@ -33,15 +33,18 @@
   margin-block-start: auto;
 }
 
+/* It cuts what reaches past it and never scrolls. Only hidden, that overflow could still be scrolled
+   to, by a selection dragged past the bottom or by a caret, and the whole main area moved with it: a
+   floating card's glass reaches past the window's bottom (pli_e26182a6). */
 .content {
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
 }
 
-/* A view taller than the window scrolls on its own; the frame's content hides overflow. */
+/* A view taller than the window scrolls on its own; the frame's content cuts its overflow. */
 .scroll {
   flex: 1;
   min-height: 0;

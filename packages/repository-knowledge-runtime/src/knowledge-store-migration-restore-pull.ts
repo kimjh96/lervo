@@ -26,6 +26,7 @@ import type {
   KnowledgeRestoreCarry,
   KnowledgeRestoreFile,
 } from "./knowledge-store-migration-restore-carry.js";
+import { KNOWLEDGE_POLICY_PATH, policyReturnedAt } from "./knowledge-store-policy-authority.js";
 
 type BackupFile = KnowledgeStoreMigrationBackupFile & { bytes: Uint8Array };
 type Changes = KnowledgeCleanupChanges & {
@@ -57,8 +58,9 @@ function restorePullRequestBody(
   planId: string,
   kind: "restore" | "revert" | "follow_up",
   carry: KnowledgeRestoreCarry,
-  keptLaterChanges: readonly string[] = [],
+  options: { returnsPolicy: boolean; keptLaterChanges?: readonly string[] },
 ): string {
+  const { returnsPolicy, keptLaterChanges = [] } = options;
   const notCarried = new Map<string, number>();
   for (const item of carry.notCarried)
     notCarried.set(item.reason, (notCarried.get(item.reason) ?? 0) + 1);
@@ -80,6 +82,12 @@ function restorePullRequestBody(
           "",
           `It writes back ${carry.skills.length} learned skill(s) the store changed since the move: ${carry.skills.join(", ")}.`,
         ]),
+    ...(returnsPolicy
+      ? [
+          "",
+          `It sets \`knowledge.authority\` back to \`repository\` in \`${KNOWLEDGE_POLICY_PATH}\`.`,
+        ]
+      : []),
     ...(keptLaterChanges.length === 0
       ? []
       : [
@@ -119,10 +127,24 @@ function restorePullRequestBody(
 }
 
 /**
- * What `revision` lacks of the expected state: files to write with other or missing bytes, and
- * paths that hold a file where none is expected.
+ * What `revision` lacks of the expected state: files to write with other or missing bytes, paths
+ * that hold a file where none is expected, and a policy that no longer names the store.
  */
 async function missingAt(
+  root: string,
+  revision: string,
+  expected: ReadonlyMap<string, KnowledgeRestoreFile | null>,
+): Promise<Changes> {
+  const [items, policy] = await Promise.all([
+    missingItemsAt(root, revision, expected),
+    policyReturnedAt(root, revision),
+  ]);
+  return policy === null
+    ? items
+    : { ...items, write: new Map([...items.write, [KNOWLEDGE_POLICY_PATH, policy]]) };
+}
+
+async function missingItemsAt(
   root: string,
   revision: string,
   expected: ReadonlyMap<string, KnowledgeRestoreFile | null>,
@@ -221,10 +243,18 @@ export async function advanceKnowledgeRestorePullRequests(
   if (restore?.state !== "merged") {
     if (!(await input.beforeFirstPush())) return "cleanup_merged";
     const base = await fetchRemoteRevision(root, remote, plan.baseBranch);
+    const changes = restoreChanges(
+      input.revert === null ? null : await input.backedUpFiles(),
+      carry,
+    );
+    // A revert takes the policy back itself, from the text it leaves.
+    const policy = input.revert === null ? await policyReturnedAt(root, base) : null;
+    if (policy !== null)
+      changes.write = new Map([...changes.write, [KNOWLEDGE_POLICY_PATH, policy]]);
     let pushed = await push(
       branch,
       base,
-      restoreChanges(input.revert === null ? null : await input.backedUpFiles(), carry),
+      changes,
       input.revert === null ? {} : { revert: input.revert },
     );
     if (pushed.commit === null) {
@@ -243,7 +273,7 @@ export async function advanceKnowledgeRestorePullRequests(
           plan.planId,
           input.revert === null ? "restore" : "revert",
           carry,
-          pushed.keptLaterChanges,
+          { returnsPolicy: policy !== null, keptLaterChanges: pushed.keptLaterChanges },
         ),
       }),
     };
@@ -275,7 +305,9 @@ export async function advanceKnowledgeRestorePullRequests(
       headBranch: followUpBranch,
       baseBranch: plan.baseBranch,
       title: TITLE,
-      body: restorePullRequestBody(plan.planId, "follow_up", carry),
+      body: restorePullRequestBody(plan.planId, "follow_up", carry, {
+        returnsPolicy: missing.write.has(KNOWLEDGE_POLICY_PATH),
+      }),
     }),
   };
 }

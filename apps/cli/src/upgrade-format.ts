@@ -98,6 +98,12 @@ function hostStageLines(plan: RepositoryUpgradePlan): string[] {
     ...plan.stages.runtimeRetention.candidates.map(
       (item) => `  remove runtime ${item.name} (${item.bytes} bytes)`,
     ),
+    `knowledge upkeep: ${plan.stages.knowledgeUpkeep.disposition} (${plan.stages.knowledgeUpkeep.reason})`,
+    ...plan.stages.knowledgeUpkeep.unresolvedRoots.map(({ root, code }) =>
+      code === "ENOENT"
+        ? `  not looked into, its folder is not there: ${root}`
+        : `  not looked into, Lervo could not reach its folder (${code}): ${root}`,
+    ),
     `host resident service: ${plan.stages.hostService.disposition} (${plan.stages.hostService.reason})${
       plan.stages.hostService.serviceIdentity === null
         ? ""
@@ -134,7 +140,7 @@ function hostStageLines(plan: RepositoryUpgradePlan): string[] {
       : []),
   ];
   return [
-    "host stages (a repository hold does not hold them; they change only this host's user services and the Node runtimes nothing uses):",
+    "host stages (a repository hold does not hold them; they change only this host's knowledge policy, its user services, and the Node runtimes nothing uses):",
     ...lines.map((line) => `  ${line}`),
   ];
 }

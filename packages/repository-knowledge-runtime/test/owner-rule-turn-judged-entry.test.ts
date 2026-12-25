@@ -40,6 +40,7 @@ const held: TurnJudgmentEntry = {
   violations: [violation("rule_c57d", "No failures yet.")],
   transcript: { path: "/t.jsonl", start: 0, end: 10 },
   held: true,
+  heldFor: ["rule_c57d"],
 };
 const judge = { provider: "claude", model: "haiku" };
 
@@ -56,6 +57,7 @@ describe("a judgment of a turn an earlier judgment confirmed a violation in (ADR
             { ruleId: "rule_f6e5", result: "unchecked" },
           ],
           violations: [],
+          places: null,
         },
         end: 12,
         basis: "turn",
@@ -67,6 +69,7 @@ describe("a judgment of a turn an earlier judgment confirmed a violation in (ADR
       status: "unchecked",
       reason: "check_unfinished",
       held: true,
+      heldFor: ["rule_c57d"],
       rules: [
         { ruleId: "rule_c57d", result: "violated" },
         { ruleId: "rule_f6e5", result: "unchecked" },
@@ -108,6 +111,7 @@ describe("a judgment of a turn an earlier judgment confirmed a violation in (ADR
               { ruleId: "rule_f6e5", result: "kept" },
             ],
             violations: [],
+            places: null,
           },
           end: 12,
           basis: "turn",
@@ -142,6 +146,7 @@ describe("a judgment of a turn an earlier judgment confirmed a violation in (ADR
             violation("rule_c57d", "No failures yet."),
             violation("rule_c57d", "Only shard 4/4 runs.", 18),
           ],
+          places: null,
         },
         end: 12,
         basis: "turn",
@@ -169,6 +174,7 @@ describe("a judgment of a turn an earlier judgment confirmed a violation in (ADR
             { ruleId: "rule_f6e5", result: confirmed.ruleId === "rule_f6e5" ? "violated" : "kept" },
           ],
           violations: [confirmed],
+          places: null,
         },
         end: 12,
         basis: "turn",

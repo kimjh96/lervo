@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 import { holdRepository } from "@lervo/repository-registry";
+import { sha256 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -51,6 +52,22 @@ const notice = {
   crossCheck: "fixture reviewer agreed",
 };
 
+const NOTE = "# Note\n\nThe owner's words.\n";
+const LINKED = "# Readme\n\nSee docs/notes/NOTE.md.\n";
+const MOVE = new Map([
+  ["NOTE.md", null],
+  ["docs/notes/NOTE.md", sha256(NOTE)],
+  ["README.md", sha256(LINKED)],
+]);
+
+async function move(root: string): Promise<string> {
+  await mkdir(resolve(root, "docs/notes"), { recursive: true });
+  await writeFile(resolve(root, "docs/notes/NOTE.md"), NOTE);
+  await rm(resolve(root, "NOTE.md"));
+  await writeFile(resolve(root, "README.md"), LINKED);
+  return "moved";
+}
+
 describe("undoable knowledge effects (ADR-0561)", () => {
   it("counts only user paths and holds an effect over uncommitted user work", async () => {
     const root = await repository();
@@ -81,19 +98,11 @@ describe("undoable knowledge effects (ADR-0561)", () => {
 
   it("commits an applied effect, and restores every path when the commit does not land", async () => {
     const root = await repository();
-    const move = async () => {
-      await mkdir(resolve(root, "docs/notes"), { recursive: true });
-      await writeFile(resolve(root, "docs/notes/NOTE.md"), "# Note\n\nThe owner's words.\n");
-      await rm(resolve(root, "NOTE.md"));
-      await writeFile(resolve(root, "README.md"), "# Readme\n\nSee docs/notes/NOTE.md.\n");
-      return "moved";
-    };
-    const paths = ["NOTE.md", "docs/notes/NOTE.md", "README.md"];
     const applied = await applyCommittedKnowledgeEffect({
       repositoryRoot: root,
-      paths,
+      writes: MOVE,
       notice,
-      apply: move,
+      apply: () => move(root),
     });
     expect(applied.receipt).toBe("moved");
     const { commit } = applied;
@@ -110,10 +119,10 @@ describe("undoable knowledge effects (ADR-0561)", () => {
     await expect(
       applyCommittedKnowledgeEffect({
         repositoryRoot: root,
-        paths,
+        writes: MOVE,
         notice,
         apply: async () => {
-          const receipt = await move();
+          const receipt = await move(root);
           await writeFile(lock, "");
           return receipt;
         },
@@ -133,13 +142,10 @@ describe("undoable knowledge effects (ADR-0561)", () => {
     await expect(
       applyCommittedKnowledgeEffect({
         repositoryRoot: root,
-        paths: ["NOTE.md", "docs/notes/NOTE.md", "README.md"],
+        writes: MOVE,
         notice,
         apply: async () => {
-          await mkdir(resolve(root, "docs/notes"), { recursive: true });
-          await writeFile(resolve(root, "docs/notes/NOTE.md"), "# Note\n\nThe owner's words.\n");
-          await rm(resolve(root, "NOTE.md"));
-          await writeFile(resolve(root, "README.md"), "# Readme\n\nSee docs/notes/NOTE.md.\n");
+          await move(root);
           // The lease check after the writes finds another host owning convergence.
           throw new Error("convergence ownership lost");
         },
@@ -153,6 +159,32 @@ describe("undoable knowledge effects (ADR-0561)", () => {
     expect(git(root, ["status", "--porcelain"]).trim()).toBe("");
   });
 
+  it.each(["the lease is lost", "the commit does not land"])(
+    "keeps a save made while the effect ran when %s, and names it",
+    async (cause) => {
+      const root = await repository();
+      const saved = "# Readme\n\nThe owner saved this meanwhile.\n";
+      const lock = resolve(root, ".git", "index.lock");
+      await expect(
+        applyCommittedKnowledgeEffect({
+          repositoryRoot: root,
+          writes: MOVE,
+          notice,
+          apply: async () => {
+            await move(root);
+            await writeFile(resolve(root, "README.md"), saved);
+            if (cause === "the lease is lost") throw new Error("convergence ownership lost");
+            await writeFile(lock, "");
+          },
+        }),
+      ).rejects.toThrow("so Lervo left them as they are: README.md.");
+      await rm(lock, { force: true });
+      expect(await readFile(resolve(root, "README.md"), "utf8")).toBe(saved);
+      expect(await readFile(resolve(root, "NOTE.md"), "utf8")).toBe(NOTE);
+      expect(git(root, ["status", "--porcelain"]).trim()).toBe("M README.md");
+    },
+  );
+
   it("applies nothing once the owner holds the repository, even after planning", async () => {
     const root = await repository();
     process.env.LERVO_USER_STATE_DIRECTORY = await mkdtemp(resolve(tmpdir(), "lervo-guard-hold-"));
@@ -163,7 +195,7 @@ describe("undoable knowledge effects (ADR-0561)", () => {
     await expect(
       applyCommittedKnowledgeEffect({
         repositoryRoot: root,
-        paths: ["NOTE.md"],
+        writes: new Map([["NOTE.md", sha256(NOTE)]]),
         notice,
         apply: async () => {
           applied = true;
@@ -186,7 +218,7 @@ describe("undoable knowledge effects (ADR-0561)", () => {
     expect(await knowledgeEffectPreflight(view, ["NOTE.md"])).toBeNull();
     const landed = await applyCommittedKnowledgeEffect({
       repositoryRoot: view,
-      paths: ["NOTE.md"],
+      writes: new Map([["NOTE.md", sha256("# Note\n\nMoved by Lervo.\n")]]),
       notice,
       apply: () => writeFile(resolve(view, "NOTE.md"), "# Note\n\nMoved by Lervo.\n"),
     });
@@ -205,7 +237,7 @@ describe("undoable knowledge effects (ADR-0561)", () => {
     const root = await repository();
     const unchanged = await applyCommittedKnowledgeEffect({
       repositoryRoot: root,
-      paths: ["NOTE.md"],
+      writes: new Map([["NOTE.md", sha256(NOTE)]]),
       notice,
       apply: async () => "unchanged",
     });

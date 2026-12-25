@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Decision date: 2026-08-23
-- Amended by: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (independent cross-check replaces the item approval)
+- Amended by: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (independent cross-check replaces the item approval), [ADR-0872](entrypoints/0872-plan-the-instruction-bridge-after-migration-creates-agents.md) (the bridge waits while migration creates a missing `AGENTS.md`), [ADR-0922](entrypoints/0922-keep-no-instruction-bridge-for-an-ignored-entrypoint.md) (no bridge when Git ignores `CLAUDE.md`)
 
 > **Amended (2026-11-02).** Under [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), a plan that creates or updates the bridge target no longer takes an item approval. The background lifecycle reviewer, or a foreground independent cross-check before `--apply`, must agree; the bridge then lands as its own `Lervo Knowledge` commit that `lervo knowledge revert <commit>` undoes. A ready plan applies as before.
 

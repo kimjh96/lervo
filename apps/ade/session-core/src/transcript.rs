@@ -56,6 +56,8 @@ pub enum Change {
 pub struct Transcript {
     next_position: u64,
     open: Option<Item>,
+    /// What came from beside the provider while an item streamed, oldest first.
+    beside: Vec<(Content, u64)>,
 }
 
 impl Transcript {
@@ -64,6 +66,7 @@ impl Transcript {
         Self {
             next_position: stored,
             open: None,
+            beside: Vec::new(),
         }
     }
 
@@ -107,6 +110,24 @@ impl Transcript {
             Input::Finish => self.finish(&mut changes),
         }
         changes
+    }
+
+    /// Adds a complete item that did not come from the provider's stream. A new item would complete
+    /// the streaming one and drop the rest of its text, so this one waits for its end.
+    pub fn add_beside(&mut self, content: Content, created_at_ms: u64) -> Vec<Change> {
+        self.beside.push((content, created_at_ms));
+        let mut changes = Vec::new();
+        if self.open.is_none() {
+            self.place_beside(&mut changes);
+        }
+        changes
+    }
+
+    fn place_beside(&mut self, changes: &mut Vec<Change>) {
+        for (content, created_at_ms) in std::mem::take(&mut self.beside) {
+            let item = self.place(content, created_at_ms, false);
+            changes.push(Change::Appended(item));
+        }
     }
 
     fn place(&mut self, content: Content, created_at_ms: u64, streaming: bool) -> Item {
@@ -154,6 +175,7 @@ impl Transcript {
             item.streaming = false;
             changes.push(Change::Completed(item));
         }
+        self.place_beside(changes);
     }
 }
 
@@ -231,6 +253,30 @@ mod tests {
         );
         assert_eq!(transcript.len(), 4);
         assert!(transcript.open().is_none());
+    }
+
+    #[test]
+    fn an_item_from_beside_the_stream_waits_for_the_streaming_one() {
+        let line = || Content::LervoNotice {
+            code: "command_outgrew_memory".to_owned(),
+            parameters: std::collections::BTreeMap::new(),
+        };
+        let mut transcript = Transcript::new(0);
+        assert!(matches!(
+            &transcript.add_beside(line(), 1)[..],
+            [Change::Appended(Item { position: 0, .. })]
+        ));
+        transcript.apply(agent("Hel"));
+        assert!(transcript.add_beside(line(), 2).is_empty());
+        transcript.apply(Input::Delta("lo".to_owned()));
+        let [Change::Completed(text), Change::Appended(beside)] =
+            &transcript.apply(Input::Finish)[..]
+        else {
+            panic!("expected the text, then the line");
+        };
+        assert_eq!(text.content, Content::AgentMessage("Hello".to_owned()));
+        assert_eq!((beside.position, beside.created_at_ms), (2, 2));
+        assert_eq!(transcript.len(), 3);
     }
 
     #[test]

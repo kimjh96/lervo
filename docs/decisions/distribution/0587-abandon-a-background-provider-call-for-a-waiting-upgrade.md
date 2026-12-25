@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-18
 Amends: [ADR-0574](0574-admit-upgrades-ahead-of-background-knowledge-cycles.md) (a provider call in progress no longer finishes first)
+Amended by: [ADR-0825](../knowledge/maintenance/admission/0825-abandon-a-repository-observation-for-a-waiting-upgrade.md)
 Related: [ADR-0484](../operations/services/0484-keep-upgrades-exclusive-with-background-knowledge-work.md) (upgrade exclusion), [ADR-0577](0577-keep-the-upgrade-exclusion-through-event-loop-stalls.md) (upgrade lease), [ADR-0580](../knowledge/maintenance/0580-let-a-resident-with-parked-work-back-off.md) (parked work and idle backoff)
 
 ## Context

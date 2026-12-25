@@ -3,7 +3,7 @@
 // where the change puts it, on one clock that ends at `enter`. `Clauses.tsx` decides when a
 // crossing starts, turns, and settles; `clause-change.ts` decides what each place holds.
 import { motion } from "@lervo/design-tokens";
-import { reducedMotion } from "@lervo/ui";
+import { reducedMotion, startMotion } from "@lervo/ui";
 
 import type { Item, Phase, Place } from "./clause-change";
 
@@ -78,13 +78,18 @@ export function playCrossing(
     fill: "forwards",
   } as const;
   const fade = (element: Element, from: number, to: number) =>
-    element.animate([{ opacity: from }, { opacity: to }], timing);
+    startMotion(element, [{ opacity: from }, { opacity: to }], timing);
   return plans.flatMap((plan) => [
-    plan.element.animate(
+    startMotion(
+      plan.element,
       [{ width: `${plan.width.from}px` }, { width: `${plan.width.to}px` }],
       timing,
     ),
-    plan.box.animate([{ width: `${plan.words.from}px` }, { width: `${plan.words.to}px` }], timing),
+    startMotion(
+      plan.box,
+      [{ width: `${plan.words.from}px` }, { width: `${plan.words.to}px` }],
+      timing,
+    ),
     ...plan.layers.map(({ layer, from, to }) => fade(layer, from, to)),
     ...(plan.after === null ? [] : [fade(plan.after.element, plan.after.from, plan.after.to)]),
   ]);

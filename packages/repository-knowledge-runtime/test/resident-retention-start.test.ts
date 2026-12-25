@@ -73,7 +73,7 @@ it(
       }),
     );
     // The last full cycle saw exactly this fence and waited.
-    const fence = residentFingerprint({
+    const fence = await residentFingerprint({
       repositoryRoot: f.root,
       events: f.storage.events,
       wakeOffsetMilliseconds,

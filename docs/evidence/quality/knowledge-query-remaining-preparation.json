@@ -1,0 +1,2033 @@
+{
+  "base": "fa0406f4fb81f6a500fb2a2804a2243fdefb9d1d",
+  "candidate": "097feb90edbf66ecc375e1067ac65f6da08b1135",
+  "earlierCandidate": {
+    "revision": "2b30957a392bb674445f5f34e7e47743d20d1f9e",
+    "note": "measured before the find replay review; its per-run observations are in this file at 426e5aa60",
+    "summary": {
+      "unchanged": {
+        "base": {
+          "runs": 12,
+          "totalMs": {
+            "p50": 24878.5,
+            "p95": 29617
+          },
+          "prepareMs": {
+            "p50": 24793,
+            "p95": 29593
+          },
+          "queryMs": {
+            "p50": 34,
+            "p95": 168
+          },
+          "cpuMs": {
+            "p50": 5598.5,
+            "p95": 6394
+          },
+          "userMs": {
+            "p50": 4046.5
+          },
+          "systemMs": {
+            "p50": 1521.5
+          },
+          "involuntarySwitches": {
+            "p50": 142678.5
+          },
+          "rssMB": {
+            "p50": 252.5,
+            "p95": 407
+          },
+          "writtenBytes": {
+            "p50": 0,
+            "max": 0
+          },
+          "hits": [5],
+          "unstored": [],
+          "load": {
+            "min": 18.2,
+            "max": 44.3
+          }
+        },
+        "after": {
+          "runs": 12,
+          "totalMs": {
+            "p50": 20224,
+            "p95": 38259
+          },
+          "prepareMs": {
+            "p50": 20007.5,
+            "p95": 37729
+          },
+          "queryMs": {
+            "p50": 313,
+            "p95": 538
+          },
+          "cpuMs": {
+            "p50": 4338,
+            "p95": 5288
+          },
+          "userMs": {
+            "p50": 2908.5
+          },
+          "systemMs": {
+            "p50": 1389
+          },
+          "involuntarySwitches": {
+            "p50": 129476
+          },
+          "rssMB": {
+            "p50": 265,
+            "p95": 397
+          },
+          "writtenBytes": {
+            "p50": 0,
+            "max": 0
+          },
+          "hits": [5],
+          "unstored": [],
+          "load": {
+            "min": 18.5,
+            "max": 47.7
+          }
+        }
+      },
+      "edited": {
+        "base": {
+          "runs": 8,
+          "totalMs": {
+            "p50": 24472,
+            "p95": 34734
+          },
+          "prepareMs": {
+            "p50": 24447,
+            "p95": 34612
+          },
+          "queryMs": {
+            "p50": 25.5,
+            "p95": 122
+          },
+          "cpuMs": {
+            "p50": 6188.5,
+            "p95": 6836
+          },
+          "userMs": {
+            "p50": 4434.5
+          },
+          "systemMs": {
+            "p50": 1754
+          },
+          "involuntarySwitches": {
+            "p50": 156618
+          },
+          "rssMB": {
+            "p50": 224,
+            "p95": 392
+          },
+          "writtenBytes": {
+            "p50": 1509044,
+            "max": 2435585
+          },
+          "hits": [5],
+          "unstored": [],
+          "load": {
+            "min": 27.2,
+            "max": 33.2
+          }
+        },
+        "after": {
+          "runs": 8,
+          "totalMs": {
+            "p50": 19920.5,
+            "p95": 31049
+          },
+          "prepareMs": {
+            "p50": 19582.5,
+            "p95": 30494
+          },
+          "queryMs": {
+            "p50": 216,
+            "p95": 563
+          },
+          "cpuMs": {
+            "p50": 4647,
+            "p95": 6115
+          },
+          "userMs": {
+            "p50": 3108
+          },
+          "systemMs": {
+            "p50": 1539
+          },
+          "involuntarySwitches": {
+            "p50": 141539
+          },
+          "rssMB": {
+            "p50": 230,
+            "p95": 304
+          },
+          "writtenBytes": {
+            "p50": 1507105.5,
+            "max": 2434471
+          },
+          "hits": [5],
+          "unstored": [],
+          "load": {
+            "min": 25.5,
+            "max": 39.3
+          }
+        }
+      }
+    },
+    "pairs": {
+      "unchanged": {
+        "pairs": 12,
+        "afterUsedLessCpu": 12,
+        "afterUsedLessUserCpu": 12,
+        "afterFinishedFirst": 9
+      },
+      "edited": {
+        "pairs": 8,
+        "afterUsedLessCpu": 8,
+        "afterUsedLessUserCpu": 8,
+        "afterFinishedFirst": 6
+      }
+    },
+    "correlation": {
+      "totalMsWithInvoluntarySwitches": 0.74,
+      "totalMsWithLoad": 0.23
+    }
+  },
+  "protocol": {
+    "repository": "APFS clones of this repository at fa0406f4f, made from one checkout with its Lervo state copied and its data directory linked, one per build; 9,393 tracked files and 1,991 knowledge publications",
+    "caches": "each build ran six find replay runs on its own clone before the recorded pairs, so every cache entry a build can store on that clone is one it wrote",
+    "recordedPairs": {
+      "unchanged": 12,
+      "edited": 8
+    },
+    "ordering": "alternating; odd runs start with the candidate, even runs with the base",
+    "process": "one process per run",
+    "priority": "nice -n 10",
+    "osCaches": "warm",
+    "competingWorkloads": "uncontrolled; other agents at work, load average recorded per run",
+    "cases": {
+      "unchanged": "nothing changed since the previous run",
+      "edited": "one line appended to docs/specifications/execution/state-lifecycle.md before the run"
+    },
+    "query": "preparation cache, limit 5",
+    "time": "totalMs is wall time of preparation and the query; queryMs is the query alone; cpuMs is the process's user and system time from process.cpuUsage over preparation and the query; involuntarySwitches counts how often the scheduler took the CPU from the process",
+    "written": "writtenBytes counts bytes of cache files whose inode changed during the run",
+    "profile": "4 alternating pairs on the unchanged case after the recorded runs, node --cpu-prof; each part is the sampled time of stacks that hold the named frame, so parts overlap and do not add up; asynchronous continuations lose their caller, so file system calls are partly attributed to the root",
+    "measured": "built packages, not the installed CLI"
+  },
+  "runtime": "node v26.5.1",
+  "platform": "darwin",
+  "architecture": "arm64",
+  "cpus": 10,
+  "summary": {
+    "unchanged": {
+      "base": {
+        "runs": 12,
+        "totalMs": {
+          "p50": 21254.5,
+          "p95": 47362
+        },
+        "prepareMs": {
+          "p50": 21233.5,
+          "p95": 47246
+        },
+        "queryMs": {
+          "p50": 30,
+          "p95": 190
+        },
+        "cpuMs": {
+          "p50": 5311,
+          "p95": 5959
+        },
+        "userMs": {
+          "p50": 3667.5
+        },
+        "systemMs": {
+          "p50": 1536.5
+        },
+        "involuntarySwitches": {
+          "p50": 137061.5
+        },
+        "rssMB": {
+          "p50": 269,
+          "p95": 414
+        },
+        "writtenBytes": {
+          "p50": 0,
+          "max": 0
+        },
+        "hits": [5],
+        "unstored": [],
+        "load": {
+          "min": 23.4,
+          "max": 28.3
+        }
+      },
+      "after": {
+        "runs": 12,
+        "totalMs": {
+          "p50": 15736.5,
+          "p95": 24118
+        },
+        "prepareMs": {
+          "p50": 15500,
+          "p95": 23412
+        },
+        "queryMs": {
+          "p50": 214,
+          "p95": 706
+        },
+        "cpuMs": {
+          "p50": 4387,
+          "p95": 4781
+        },
+        "userMs": {
+          "p50": 3022.5
+        },
+        "systemMs": {
+          "p50": 1360
+        },
+        "involuntarySwitches": {
+          "p50": 129565.5
+        },
+        "rssMB": {
+          "p50": 278.5,
+          "p95": 377
+        },
+        "writtenBytes": {
+          "p50": 0,
+          "max": 0
+        },
+        "hits": [5],
+        "unstored": [],
+        "load": {
+          "min": 22.9,
+          "max": 40.6
+        }
+      }
+    },
+    "edited": {
+      "base": {
+        "runs": 8,
+        "totalMs": {
+          "p50": 16845.5,
+          "p95": 31395
+        },
+        "prepareMs": {
+          "p50": 16824.5,
+          "p95": 31292
+        },
+        "queryMs": {
+          "p50": 23.5,
+          "p95": 106
+        },
+        "cpuMs": {
+          "p50": 4961.5,
+          "p95": 5813
+        },
+        "userMs": {
+          "p50": 3550.5
+        },
+        "systemMs": {
+          "p50": 1383
+        },
+        "involuntarySwitches": {
+          "p50": 137830
+        },
+        "rssMB": {
+          "p50": 246,
+          "p95": 312
+        },
+        "writtenBytes": {
+          "p50": 1427849,
+          "max": 5758361
+        },
+        "hits": [5],
+        "unstored": [],
+        "load": {
+          "min": 24.1,
+          "max": 39.8
+        }
+      },
+      "after": {
+        "runs": 8,
+        "totalMs": {
+          "p50": 14054,
+          "p95": 28594
+        },
+        "prepareMs": {
+          "p50": 13889.5,
+          "p95": 28488
+        },
+        "queryMs": {
+          "p50": 137.5,
+          "p95": 405
+        },
+        "cpuMs": {
+          "p50": 4397.5,
+          "p95": 4999
+        },
+        "userMs": {
+          "p50": 3060
+        },
+        "systemMs": {
+          "p50": 1347
+        },
+        "involuntarySwitches": {
+          "p50": 137428.5
+        },
+        "rssMB": {
+          "p50": 304,
+          "p95": 331
+        },
+        "writtenBytes": {
+          "p50": 1434400.5,
+          "max": 5746709
+        },
+        "hits": [5],
+        "unstored": [],
+        "load": {
+          "min": 23.3,
+          "max": 39.8
+        }
+      }
+    }
+  },
+  "pairs": {
+    "unchanged": {
+      "pairs": 12,
+      "afterUsedLessCpu": 12,
+      "afterUsedLessUserCpu": 12,
+      "afterFinishedFirst": 9
+    },
+    "edited": {
+      "pairs": 8,
+      "afterUsedLessCpu": 7,
+      "afterUsedLessUserCpu": 8,
+      "afterFinishedFirst": 7
+    }
+  },
+  "correlation": {
+    "totalMsWithInvoluntarySwitches": 0.67,
+    "totalMsWithLoad": 0.18
+  },
+  "profile": {
+    "medianMsPerPart": {
+      "walk lstat": {
+        "base": 1505.5,
+        "after": 935
+      },
+      "shard reads": {
+        "base": 583,
+        "after": 658.5
+      },
+      "unit validation": {
+        "base": 493,
+        "after": 378
+      },
+      "impact": {
+        "base": 1023,
+        "after": 427.5
+      },
+      "sidecar decode": {
+        "base": 1372.5,
+        "after": 117.5
+      },
+      "lexical index build": {
+        "base": 1511.5,
+        "after": 705.5
+      },
+      "field analysis": {
+        "base": 477.5,
+        "after": 305.5
+      },
+      "entry terms": {
+        "base": 649.5,
+        "after": 14
+      },
+      "publication reads": {
+        "base": 632.5,
+        "after": 779
+      },
+      "query": {
+        "base": 29,
+        "after": 232.5
+      },
+      "prepare": {
+        "base": 2875.5,
+        "after": 1177
+      }
+    },
+    "runs": {
+      "base": [
+        {
+          "run": "base-1",
+          "sampledBusyMs": 14244,
+          "parts": {
+            "walk lstat": 1448,
+            "shard reads": 611,
+            "unit validation": 366,
+            "impact": 1169,
+            "sidecar decode": 1652,
+            "lexical index build": 1765,
+            "field analysis": 495,
+            "entry terms": 974,
+            "publication reads": 773,
+            "query": 30,
+            "prepare": 3205
+          },
+          "process": {
+            "prepareMs": 20594,
+            "queryMs": 30,
+            "userMs": 4603,
+            "sysMs": 1710
+          }
+        },
+        {
+          "run": "base-2",
+          "sampledBusyMs": 12087,
+          "parts": {
+            "walk lstat": 1381,
+            "shard reads": 971,
+            "unit validation": 562,
+            "impact": 691,
+            "sidecar decode": 819,
+            "lexical index build": 1176,
+            "field analysis": 405,
+            "entry terms": 582,
+            "publication reads": 541,
+            "query": 68,
+            "prepare": 2256
+          },
+          "process": {
+            "prepareMs": 15721,
+            "queryMs": 69,
+            "userMs": 4685,
+            "sysMs": 1632
+          }
+        },
+        {
+          "run": "base-3",
+          "sampledBusyMs": 15955,
+          "parts": {
+            "walk lstat": 1979,
+            "shard reads": 555,
+            "unit validation": 424,
+            "impact": 877,
+            "sidecar decode": 1863,
+            "lexical index build": 1698,
+            "field analysis": 616,
+            "entry terms": 549,
+            "publication reads": 650,
+            "query": 28,
+            "prepare": 2778
+          },
+          "process": {
+            "prepareMs": 23239,
+            "queryMs": 29,
+            "userMs": 4956,
+            "sysMs": 2035
+          }
+        },
+        {
+          "run": "base-4",
+          "sampledBusyMs": 13614,
+          "parts": {
+            "walk lstat": 1563,
+            "shard reads": 422,
+            "unit validation": 662,
+            "impact": 1179,
+            "sidecar decode": 1093,
+            "lexical index build": 1325,
+            "field analysis": 460,
+            "entry terms": 717,
+            "publication reads": 615,
+            "query": 20,
+            "prepare": 2973
+          },
+          "process": {
+            "prepareMs": 19345,
+            "queryMs": 20,
+            "userMs": 4827,
+            "sysMs": 1813
+          }
+        }
+      ],
+      "after": [
+        {
+          "run": "after-1",
+          "sampledBusyMs": 7298,
+          "parts": {
+            "walk lstat": 445,
+            "shard reads": 440,
+            "unit validation": 468,
+            "impact": 237,
+            "sidecar decode": 151,
+            "lexical index build": 612,
+            "field analysis": 299,
+            "entry terms": 10,
+            "publication reads": 530,
+            "query": 255,
+            "prepare": 1078
+          },
+          "process": {
+            "prepareMs": 10577,
+            "queryMs": 259,
+            "userMs": 3154,
+            "sysMs": 1332
+          }
+        },
+        {
+          "run": "after-2",
+          "sampledBusyMs": 8257,
+          "parts": {
+            "walk lstat": 901,
+            "shard reads": 677,
+            "unit validation": 288,
+            "impact": 591,
+            "sidecar decode": 84,
+            "lexical index build": 312,
+            "field analysis": 136,
+            "entry terms": 18,
+            "publication reads": 843,
+            "query": 95,
+            "prepare": 812
+          },
+          "process": {
+            "prepareMs": 13454,
+            "queryMs": 101,
+            "userMs": 3324,
+            "sysMs": 1477
+          }
+        },
+        {
+          "run": "after-3",
+          "sampledBusyMs": 8186,
+          "parts": {
+            "walk lstat": 969,
+            "shard reads": 640,
+            "unit validation": 216,
+            "impact": 264,
+            "sidecar decode": 77,
+            "lexical index build": 799,
+            "field analysis": 479,
+            "entry terms": 19,
+            "publication reads": 836,
+            "query": 236,
+            "prepare": 1276
+          },
+          "process": {
+            "prepareMs": 13084,
+            "queryMs": 252,
+            "userMs": 3162,
+            "sysMs": 1447
+          }
+        },
+        {
+          "run": "after-4",
+          "sampledBusyMs": 13381,
+          "parts": {
+            "walk lstat": 1673,
+            "shard reads": 1066,
+            "unit validation": 598,
+            "impact": 726,
+            "sidecar decode": 253,
+            "lexical index build": 823,
+            "field analysis": 312,
+            "entry terms": 8,
+            "publication reads": 722,
+            "query": 229,
+            "prepare": 1706
+          },
+          "process": {
+            "prepareMs": 19778,
+            "queryMs": 231,
+            "userMs": 3647,
+            "sysMs": 1814
+          }
+        }
+      ]
+    }
+  },
+  "equivalence": {
+    "queries": "33 queries at limits 5, 20, and 50, one query with a preferred document, and 12 queries without a ranker",
+    "resultLists": 112,
+    "hits": 2314,
+    "emptyLists": 12,
+    "differences": 0
+  },
+  "limits": [
+    "built packages were measured, not the installed CLI",
+    "one repository at one size",
+    "p95 over 12 or 8 runs is the largest or second largest value",
+    "load averages ran from 22.9 to 40.6, so wall time follows competing work: across the 40 runs it correlates at 0.67 with involuntary context switches",
+    "the profiler adds its own cost, and parts the change did not touch differ between builds by up to half under this load"
+  ],
+  "observations": [
+    {
+      "variant": "after",
+      "mode": "unchanged",
+      "run": 1,
+      "prepareMs": 15854,
+      "queryMs": 285,
+      "totalMs": 16139,
+      "prepareCpuMs": 4708,
+      "hits": 5,
+      "load": 29.6,
+      "loadEnd": 28.3,
+      "userMs": 3361,
+      "systemMs": 1420,
+      "involuntarySwitches": 123313,
+      "voluntarySwitches": 5049,
+      "majorFaults": 18,
+      "fsReads": 0,
+      "rssMB": 314,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010002,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "unchanged",
+      "run": 1,
+      "prepareMs": 25164,
+      "queryMs": 38,
+      "totalMs": 25202,
+      "prepareCpuMs": 5928,
+      "hits": 5,
+      "load": 28.3,
+      "loadEnd": 27.6,
+      "userMs": 4072,
+      "systemMs": 1887,
+      "involuntarySwitches": 153175,
+      "voluntarySwitches": 5205,
+      "majorFaults": 10,
+      "fsReads": 0,
+      "rssMB": 248,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010004,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "unchanged",
+      "run": 2,
+      "prepareMs": 20263,
+      "queryMs": 30,
+      "totalMs": 20293,
+      "prepareCpuMs": 5450,
+      "hits": 5,
+      "load": 27.6,
+      "loadEnd": 28.4,
+      "userMs": 3956,
+      "systemMs": 1511,
+      "involuntarySwitches": 141609,
+      "voluntarySwitches": 4850,
+      "majorFaults": 8,
+      "fsReads": 0,
+      "rssMB": 281,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010004,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "unchanged",
+      "run": 2,
+      "prepareMs": 8700,
+      "queryMs": 240,
+      "totalMs": 8940,
+      "prepareCpuMs": 4081,
+      "hits": 5,
+      "load": 28.3,
+      "loadEnd": 27.1,
+      "userMs": 2909,
+      "systemMs": 1241,
+      "involuntarySwitches": 121506,
+      "voluntarySwitches": 4474,
+      "majorFaults": 9,
+      "fsReads": 0,
+      "rssMB": 261,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010002,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "unchanged",
+      "run": 3,
+      "prepareMs": 12997,
+      "queryMs": 109,
+      "totalMs": 13106,
+      "prepareCpuMs": 4510,
+      "hits": 5,
+      "load": 26.5,
+      "loadEnd": 26.4,
+      "userMs": 3201,
+      "systemMs": 1376,
+      "involuntarySwitches": 130847,
+      "voluntarySwitches": 4433,
+      "majorFaults": 6,
+      "fsReads": 0,
+      "rssMB": 302,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010002,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "unchanged",
+      "run": 3,
+      "prepareMs": 20447,
+      "queryMs": 12,
+      "totalMs": 20459,
+      "prepareCpuMs": 5536,
+      "hits": 5,
+      "load": 25.9,
+      "loadEnd": 26,
+      "userMs": 3947,
+      "systemMs": 1602,
+      "involuntarySwitches": 136600,
+      "voluntarySwitches": 5743,
+      "majorFaults": 9,
+      "fsReads": 0,
+      "rssMB": 351,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010004,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "unchanged",
+      "run": 4,
+      "prepareMs": 12944,
+      "queryMs": 19,
+      "totalMs": 12963,
+      "prepareCpuMs": 4812,
+      "hits": 5,
+      "load": 26,
+      "loadEnd": 25,
+      "userMs": 3628,
+      "systemMs": 1203,
+      "involuntarySwitches": 136120,
+      "voluntarySwitches": 3431,
+      "majorFaults": 8,
+      "fsReads": 0,
+      "rssMB": 259,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010004,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "unchanged",
+      "run": 4,
+      "prepareMs": 14259,
+      "queryMs": 103,
+      "totalMs": 14362,
+      "prepareCpuMs": 4335,
+      "hits": 5,
+      "load": 25,
+      "loadEnd": 26.6,
+      "userMs": 3052,
+      "systemMs": 1344,
+      "involuntarySwitches": 128284,
+      "voluntarySwitches": 4457,
+      "majorFaults": 8,
+      "fsReads": 0,
+      "rssMB": 294,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010002,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "unchanged",
+      "run": 5,
+      "prepareMs": 15146,
+      "queryMs": 188,
+      "totalMs": 15334,
+      "prepareCpuMs": 4053,
+      "hits": 5,
+      "load": 26.6,
+      "loadEnd": 26.9,
+      "userMs": 2894,
+      "systemMs": 1243,
+      "involuntarySwitches": 114841,
+      "voluntarySwitches": 4352,
+      "majorFaults": 8,
+      "fsReads": 0,
+      "rssMB": 263,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010002,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "unchanged",
+      "run": 5,
+      "prepareMs": 14044,
+      "queryMs": 64,
+      "totalMs": 14108,
+      "prepareCpuMs": 4715,
+      "hits": 5,
+      "load": 26.9,
+      "loadEnd": 25,
+      "userMs": 3512,
+      "systemMs": 1218,
+      "involuntarySwitches": 116992,
+      "voluntarySwitches": 4502,
+      "majorFaults": 7,
+      "fsReads": 0,
+      "rssMB": 342,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010004,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "unchanged",
+      "run": 6,
+      "prepareMs": 16273,
+      "queryMs": 100,
+      "totalMs": 16373,
+      "prepareCpuMs": 4777,
+      "hits": 5,
+      "load": 25,
+      "loadEnd": 23.6,
+      "userMs": 3549,
+      "systemMs": 1242,
+      "involuntarySwitches": 121357,
+      "voluntarySwitches": 4345,
+      "majorFaults": 7,
+      "fsReads": 0,
+      "rssMB": 414,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010004,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "unchanged",
+      "run": 6,
+      "prepareMs": 11807,
+      "queryMs": 167,
+      "totalMs": 11974,
+      "prepareCpuMs": 3884,
+      "hits": 5,
+      "load": 22.9,
+      "loadEnd": 23.5,
+      "userMs": 2765,
+      "systemMs": 1189,
+      "involuntarySwitches": 132508,
+      "voluntarySwitches": 4739,
+      "majorFaults": 8,
+      "fsReads": 0,
+      "rssMB": 291,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010002,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "unchanged",
+      "run": 7,
+      "prepareMs": 9175,
+      "queryMs": 147,
+      "totalMs": 9322,
+      "prepareCpuMs": 3780,
+      "hits": 5,
+      "load": 23.5,
+      "loadEnd": 23.4,
+      "userMs": 2863,
+      "systemMs": 992,
+      "involuntarySwitches": 114247,
+      "voluntarySwitches": 4262,
+      "majorFaults": 8,
+      "fsReads": 0,
+      "rssMB": 377,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010002,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "unchanged",
+      "run": 7,
+      "prepareMs": 15227,
+      "queryMs": 16,
+      "totalMs": 15243,
+      "prepareCpuMs": 4620,
+      "hits": 5,
+      "load": 23.4,
+      "loadEnd": 26.2,
+      "userMs": 3396,
+      "systemMs": 1239,
+      "involuntarySwitches": 127830,
+      "voluntarySwitches": 4788,
+      "majorFaults": 7,
+      "fsReads": 0,
+      "rssMB": 279,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010004,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "unchanged",
+      "run": 8,
+      "prepareMs": 23859,
+      "queryMs": 25,
+      "totalMs": 23884,
+      "prepareCpuMs": 5251,
+      "hits": 5,
+      "load": 26.2,
+      "loadEnd": 25.5,
+      "userMs": 3705,
+      "systemMs": 1562,
+      "involuntarySwitches": 154497,
+      "voluntarySwitches": 5141,
+      "majorFaults": 9,
+      "fsReads": 0,
+      "rssMB": 330,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010004,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "unchanged",
+      "run": 8,
+      "prepareMs": 19905,
+      "queryMs": 117,
+      "totalMs": 20022,
+      "prepareCpuMs": 4115,
+      "hits": 5,
+      "load": 25.5,
+      "loadEnd": 26.5,
+      "userMs": 2792,
+      "systemMs": 1381,
+      "involuntarySwitches": 139119,
+      "voluntarySwitches": 5060,
+      "majorFaults": 10,
+      "fsReads": 0,
+      "rssMB": 294,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010002,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "unchanged",
+      "run": 9,
+      "prepareMs": 23412,
+      "queryMs": 706,
+      "totalMs": 24118,
+      "prepareCpuMs": 4650,
+      "hits": 5,
+      "load": 25.9,
+      "loadEnd": 26.8,
+      "userMs": 3172,
+      "systemMs": 1557,
+      "involuntarySwitches": 148181,
+      "voluntarySwitches": 5595,
+      "majorFaults": 9,
+      "fsReads": 0,
+      "rssMB": 195,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010002,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "unchanged",
+      "run": 9,
+      "prepareMs": 23415,
+      "queryMs": 190,
+      "totalMs": 23605,
+      "prepareCpuMs": 5515,
+      "hits": 5,
+      "load": 26.8,
+      "loadEnd": 26.1,
+      "userMs": 3922,
+      "systemMs": 1624,
+      "involuntarySwitches": 146004,
+      "voluntarySwitches": 5168,
+      "majorFaults": 8,
+      "fsReads": 0,
+      "rssMB": 228,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010004,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "unchanged",
+      "run": 10,
+      "prepareMs": 26896,
+      "queryMs": 20,
+      "totalMs": 26916,
+      "prepareCpuMs": 5337,
+      "hits": 5,
+      "load": 26.1,
+      "loadEnd": 24.1,
+      "userMs": 3767,
+      "systemMs": 1588,
+      "involuntarySwitches": 137523,
+      "voluntarySwitches": 4899,
+      "majorFaults": 11,
+      "fsReads": 0,
+      "rssMB": 259,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010004,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "unchanged",
+      "run": 10,
+      "prepareMs": 18170,
+      "queryMs": 559,
+      "totalMs": 18729,
+      "prepareCpuMs": 4417,
+      "hits": 5,
+      "load": 24.1,
+      "loadEnd": 25,
+      "userMs": 3007,
+      "systemMs": 1493,
+      "involuntarySwitches": 136101,
+      "voluntarySwitches": 4761,
+      "majorFaults": 13,
+      "fsReads": 0,
+      "rssMB": 236,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010002,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "unchanged",
+      "run": 11,
+      "prepareMs": 20476,
+      "queryMs": 596,
+      "totalMs": 21072,
+      "prepareCpuMs": 4541,
+      "hits": 5,
+      "load": 26.7,
+      "loadEnd": 27.2,
+      "userMs": 3112,
+      "systemMs": 1523,
+      "involuntarySwitches": 137806,
+      "voluntarySwitches": 4900,
+      "majorFaults": 11,
+      "fsReads": 0,
+      "rssMB": 233,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010002,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "unchanged",
+      "run": 11,
+      "prepareMs": 22020,
+      "queryMs": 30,
+      "totalMs": 22050,
+      "prepareCpuMs": 4930,
+      "hits": 5,
+      "load": 27.2,
+      "loadEnd": 27.5,
+      "userMs": 3482,
+      "systemMs": 1470,
+      "involuntarySwitches": 129025,
+      "voluntarySwitches": 4720,
+      "majorFaults": 7,
+      "fsReads": 0,
+      "rssMB": 227,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010004,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "unchanged",
+      "run": 12,
+      "prepareMs": 47246,
+      "queryMs": 116,
+      "totalMs": 47362,
+      "prepareCpuMs": 5564,
+      "hits": 5,
+      "load": 27.5,
+      "loadEnd": 40.3,
+      "userMs": 3630,
+      "systemMs": 1953,
+      "involuntarySwitches": 165759,
+      "voluntarySwitches": 5739,
+      "majorFaults": 11,
+      "fsReads": 0,
+      "rssMB": 227,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010004,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "unchanged",
+      "run": 12,
+      "prepareMs": 20832,
+      "queryMs": 280,
+      "totalMs": 21112,
+      "prepareCpuMs": 4306,
+      "hits": 5,
+      "load": 40.6,
+      "loadEnd": 39.8,
+      "userMs": 3038,
+      "systemMs": 1340,
+      "involuntarySwitches": 121984,
+      "voluntarySwitches": 4969,
+      "majorFaults": 12,
+      "fsReads": 0,
+      "rssMB": 266,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010002,
+      "writtenFiles": 0,
+      "writtenBytes": 0,
+      "markedFiles": 0,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "edited",
+      "run": 1,
+      "prepareMs": 28488,
+      "queryMs": 106,
+      "totalMs": 28594,
+      "prepareCpuMs": 4926,
+      "hits": 5,
+      "load": 39.8,
+      "loadEnd": 39.8,
+      "userMs": 3380,
+      "systemMs": 1619,
+      "involuntarySwitches": 136926,
+      "voluntarySwitches": 5460,
+      "majorFaults": 8,
+      "fsReads": 0,
+      "rssMB": 294,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010002,
+      "writtenFiles": 9,
+      "writtenBytes": 1501623,
+      "markedFiles": 186,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "edited",
+      "run": 1,
+      "prepareMs": 21922,
+      "queryMs": 24,
+      "totalMs": 21946,
+      "prepareCpuMs": 4975,
+      "hits": 5,
+      "load": 39.8,
+      "loadEnd": 37.8,
+      "userMs": 3544,
+      "systemMs": 1453,
+      "involuntarySwitches": 145620,
+      "voluntarySwitches": 4549,
+      "majorFaults": 10,
+      "fsReads": 0,
+      "rssMB": 232,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53010004,
+      "writtenFiles": 9,
+      "writtenBytes": 1496526,
+      "markedFiles": 186,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "edited",
+      "run": 2,
+      "prepareMs": 20308,
+      "queryMs": 18,
+      "totalMs": 20326,
+      "prepareCpuMs": 5075,
+      "hits": 5,
+      "load": 37.8,
+      "loadEnd": 34.6,
+      "userMs": 3516,
+      "systemMs": 1574,
+      "involuntarySwitches": 136903,
+      "voluntarySwitches": 4332,
+      "majorFaults": 10,
+      "fsReads": 0,
+      "rssMB": 312,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53111663,
+      "writtenFiles": 9,
+      "writtenBytes": 955075,
+      "markedFiles": 186,
+      "cacheFilesAfter": 266,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "edited",
+      "run": 2,
+      "prepareMs": 15554,
+      "queryMs": 128,
+      "totalMs": 15682,
+      "prepareCpuMs": 4028,
+      "hits": 5,
+      "load": 34.1,
+      "loadEnd": 31.5,
+      "userMs": 2810,
+      "systemMs": 1280,
+      "involuntarySwitches": 127156,
+      "voluntarySwitches": 4615,
+      "majorFaults": 8,
+      "fsReads": 0,
+      "rssMB": 314,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53111941,
+      "writtenFiles": 9,
+      "writtenBytes": 964370,
+      "markedFiles": 186,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "edited",
+      "run": 3,
+      "prepareMs": 11364,
+      "queryMs": 146,
+      "totalMs": 11510,
+      "prepareCpuMs": 4065,
+      "hits": 5,
+      "load": 31.5,
+      "loadEnd": 30.7,
+      "userMs": 2966,
+      "systemMs": 1162,
+      "involuntarySwitches": 134096,
+      "voluntarySwitches": 4277,
+      "majorFaults": 7,
+      "fsReads": 0,
+      "rssMB": 292,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53141847,
+      "writtenFiles": 9,
+      "writtenBytes": 2732860,
+      "markedFiles": 186,
+      "cacheFilesAfter": 266,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "edited",
+      "run": 3,
+      "prepareMs": 16539,
+      "queryMs": 22,
+      "totalMs": 16561,
+      "prepareCpuMs": 4802,
+      "hits": 5,
+      "load": 30.7,
+      "loadEnd": 29.8,
+      "userMs": 3552,
+      "systemMs": 1271,
+      "involuntarySwitches": 129610,
+      "voluntarySwitches": 4571,
+      "majorFaults": 8,
+      "fsReads": 0,
+      "rssMB": 260,
+      "cacheFilesBefore": 266,
+      "cacheBytesBefore": 54047760,
+      "writtenFiles": 9,
+      "writtenBytes": 2736880,
+      "markedFiles": 186,
+      "cacheFilesAfter": 266,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "edited",
+      "run": 4,
+      "prepareMs": 16499,
+      "queryMs": 106,
+      "totalMs": 16605,
+      "prepareCpuMs": 4896,
+      "hits": 5,
+      "load": 29.8,
+      "loadEnd": 28,
+      "userMs": 3558,
+      "systemMs": 1368,
+      "involuntarySwitches": 138757,
+      "voluntarySwitches": 4323,
+      "majorFaults": 10,
+      "fsReads": 0,
+      "rssMB": 269,
+      "cacheFilesBefore": 266,
+      "cacheBytesBefore": 55859427,
+      "writtenFiles": 9,
+      "writtenBytes": 5758361,
+      "markedFiles": 186,
+      "cacheFilesAfter": 266,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "edited",
+      "run": 4,
+      "prepareMs": 11575,
+      "queryMs": 148,
+      "totalMs": 11723,
+      "prepareCpuMs": 4034,
+      "hits": 5,
+      "load": 28,
+      "loadEnd": 27.6,
+      "userMs": 2889,
+      "systemMs": 1217,
+      "involuntarySwitches": 128186,
+      "voluntarySwitches": 4601,
+      "majorFaults": 10,
+      "fsReads": 0,
+      "rssMB": 320,
+      "cacheFilesBefore": 266,
+      "cacheBytesBefore": 55855729,
+      "writtenFiles": 9,
+      "writtenBytes": 5746709,
+      "markedFiles": 186,
+      "cacheFilesAfter": 270,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "edited",
+      "run": 5,
+      "prepareMs": 9878,
+      "queryMs": 67,
+      "totalMs": 9945,
+      "prepareCpuMs": 3981,
+      "hits": 5,
+      "load": 27.6,
+      "loadEnd": 26.7,
+      "userMs": 2869,
+      "systemMs": 1175,
+      "involuntarySwitches": 137931,
+      "voluntarySwitches": 4292,
+      "majorFaults": 9,
+      "fsReads": 0,
+      "rssMB": 331,
+      "cacheFilesBefore": 270,
+      "cacheBytesBefore": 61365672,
+      "writtenFiles": 9,
+      "writtenBytes": 3983826,
+      "markedFiles": 186,
+      "cacheFilesAfter": 272,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "edited",
+      "run": 5,
+      "prepareMs": 16775,
+      "queryMs": 19,
+      "totalMs": 16794,
+      "prepareCpuMs": 4695,
+      "hits": 5,
+      "load": 26.7,
+      "loadEnd": 24.8,
+      "userMs": 3549,
+      "systemMs": 1165,
+      "involuntarySwitches": 131216,
+      "voluntarySwitches": 5566,
+      "majorFaults": 12,
+      "fsReads": 0,
+      "rssMB": 308,
+      "cacheFilesBefore": 266,
+      "cacheBytesBefore": 59064931,
+      "writtenFiles": 9,
+      "writtenBytes": 3983263,
+      "markedFiles": 186,
+      "cacheFilesAfter": 272,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "edited",
+      "run": 6,
+      "prepareMs": 15366,
+      "queryMs": 38,
+      "totalMs": 15404,
+      "prepareCpuMs": 4890,
+      "hits": 5,
+      "load": 24.1,
+      "loadEnd": 23.3,
+      "userMs": 3520,
+      "systemMs": 1398,
+      "involuntarySwitches": 134884,
+      "voluntarySwitches": 4321,
+      "majorFaults": 9,
+      "fsReads": 0,
+      "rssMB": 222,
+      "cacheFilesBefore": 272,
+      "cacheBytesBefore": 63029216,
+      "writtenFiles": 9,
+      "writtenBytes": 1004554,
+      "markedFiles": 186,
+      "cacheFilesAfter": 272,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "edited",
+      "run": 6,
+      "prepareMs": 13530,
+      "queryMs": 129,
+      "totalMs": 13659,
+      "prepareCpuMs": 4626,
+      "hits": 5,
+      "load": 23.3,
+      "loadEnd": 24.2,
+      "userMs": 3280,
+      "systemMs": 1414,
+      "involuntarySwitches": 146304,
+      "voluntarySwitches": 4757,
+      "majorFaults": 8,
+      "fsReads": 0,
+      "rssMB": 325,
+      "cacheFilesBefore": 272,
+      "cacheBytesBefore": 63018133,
+      "writtenFiles": 9,
+      "writtenBytes": 1010771,
+      "markedFiles": 186,
+      "cacheFilesAfter": 272,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "edited",
+      "run": 7,
+      "prepareMs": 18181,
+      "queryMs": 405,
+      "totalMs": 18586,
+      "prepareCpuMs": 4539,
+      "hits": 5,
+      "load": 23.6,
+      "loadEnd": 24.1,
+      "userMs": 3194,
+      "systemMs": 1473,
+      "involuntarySwitches": 144764,
+      "voluntarySwitches": 4528,
+      "majorFaults": 15,
+      "fsReads": 0,
+      "rssMB": 213,
+      "cacheFilesBefore": 272,
+      "cacheBytesBefore": 58560693,
+      "writtenFiles": 9,
+      "writtenBytes": 1047545,
+      "markedFiles": 186,
+      "cacheFilesAfter": 266,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "edited",
+      "run": 7,
+      "prepareMs": 31292,
+      "queryMs": 103,
+      "totalMs": 31395,
+      "prepareCpuMs": 5785,
+      "hits": 5,
+      "load": 24.2,
+      "loadEnd": 25.4,
+      "userMs": 4038,
+      "systemMs": 1775,
+      "involuntarySwitches": 157080,
+      "voluntarySwitches": 5015,
+      "majorFaults": 18,
+      "fsReads": 0,
+      "rssMB": 210,
+      "cacheFilesBefore": 272,
+      "cacheBytesBefore": 58554039,
+      "writtenFiles": 9,
+      "writtenBytes": 1036927,
+      "markedFiles": 186,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    },
+    {
+      "variant": "base",
+      "mode": "edited",
+      "run": 8,
+      "prepareMs": 16874,
+      "queryMs": 23,
+      "totalMs": 16897,
+      "prepareCpuMs": 4981,
+      "hits": 5,
+      "load": 25.4,
+      "loadEnd": 24.7,
+      "userMs": 3655,
+      "systemMs": 1346,
+      "involuntarySwitches": 153352,
+      "voluntarySwitches": 4780,
+      "majorFaults": 9,
+      "fsReads": 0,
+      "rssMB": 220,
+      "cacheFilesBefore": 260,
+      "cacheBytesBefore": 53695749,
+      "writtenFiles": 9,
+      "writtenBytes": 1359172,
+      "markedFiles": 186,
+      "cacheFilesAfter": 266,
+      "unstored": []
+    },
+    {
+      "variant": "after",
+      "mode": "edited",
+      "run": 8,
+      "prepareMs": 14249,
+      "queryMs": 200,
+      "totalMs": 14449,
+      "prepareCpuMs": 4683,
+      "hits": 5,
+      "load": 24.7,
+      "loadEnd": 24.4,
+      "userMs": 3154,
+      "systemMs": 1636,
+      "involuntarySwitches": 139581,
+      "voluntarySwitches": 4546,
+      "majorFaults": 54,
+      "fsReads": 0,
+      "rssMB": 229,
+      "cacheFilesBefore": 266,
+      "cacheBytesBefore": 54693794,
+      "writtenFiles": 9,
+      "writtenBytes": 1367178,
+      "markedFiles": 186,
+      "cacheFilesAfter": 260,
+      "unstored": []
+    }
+  ],
+  "replay": {
+    "caller": "apps/cli/src/repository-health-prefetch.ts runFindReplay, 40 cases on one index",
+    "harness": "one process prepares the index with the product ranker, answers the subjects of the 40 most recent non-merge commits that touch files outside docs/ and .changes/, with up to 12 of their paths, through projectTaskQuery at limit 8, then answers the same 40 again; the harness read its query CPU clock after the second pass, so firstPassCpuMs is bothPassesCpuMs less secondPassCpuMs, and queryP50Ms and queryMaxMs time the first pass only",
+    "protocol": {
+      "pairs": 6,
+      "ordering": "alternating; odd runs start with the candidate, even runs with the base",
+      "priority": "nice -n 10",
+      "clones": "the same two clones as the single-query pairs"
+    },
+    "summary": {
+      "base": {
+        "runs": 6,
+        "prepareCpuMs": {
+          "p50": 5662
+        },
+        "secondPassCpuMs": {
+          "p50": 3320
+        },
+        "queryP50Ms": {
+          "p50": 233.5
+        },
+        "queryMaxMs": {
+          "p50": 578
+        },
+        "prepareAndFirstPassCpuMs": {
+          "p50": 9032.0
+        },
+        "load": {
+          "min": 26.26,
+          "max": 31.59
+        },
+        "firstPassCpuMs": {
+          "p50": 3370.0
+        },
+        "prepareAndBothPassesCpuMs": {
+          "p50": 12511.0
+        }
+      },
+      "after": {
+        "runs": 6,
+        "prepareCpuMs": {
+          "p50": 4611
+        },
+        "secondPassCpuMs": {
+          "p50": 3383
+        },
+        "queryP50Ms": {
+          "p50": 305
+        },
+        "queryMaxMs": {
+          "p50": 1375.5
+        },
+        "prepareAndFirstPassCpuMs": {
+          "p50": 8731.0
+        },
+        "load": {
+          "min": 25.67,
+          "max": 35.59
+        },
+        "firstPassCpuMs": {
+          "p50": 4120.0
+        },
+        "prepareAndBothPassesCpuMs": {
+          "p50": 12072.5
+        }
+      }
+    },
+    "runs": [
+      {
+        "variant": "after",
+        "run": 1,
+        "load": 29.91,
+        "prepareCpuMs": 4791,
+        "secondPassCpuMs": 3443,
+        "queryP50Ms": 413,
+        "queryMaxMs": 1556,
+        "bothPassesCpuMs": 7977,
+        "firstPassCpuMs": 4534,
+        "prepareAndFirstPassCpuMs": 9325,
+        "bothPassesWallMs": 33683
+      },
+      {
+        "variant": "base",
+        "run": 1,
+        "load": 31.59,
+        "prepareCpuMs": 5896,
+        "secondPassCpuMs": 3318,
+        "queryP50Ms": 317,
+        "queryMaxMs": 573,
+        "bothPassesCpuMs": 6767,
+        "firstPassCpuMs": 3449,
+        "prepareAndFirstPassCpuMs": 9345,
+        "bothPassesWallMs": 25954
+      },
+      {
+        "variant": "base",
+        "run": 2,
+        "load": 30.33,
+        "prepareCpuMs": 5775,
+        "secondPassCpuMs": 3322,
+        "queryP50Ms": 268,
+        "queryMaxMs": 583,
+        "bothPassesCpuMs": 6702,
+        "firstPassCpuMs": 3380,
+        "prepareAndFirstPassCpuMs": 9155,
+        "bothPassesWallMs": 21769
+      },
+      {
+        "variant": "after",
+        "run": 2,
+        "load": 26.63,
+        "prepareCpuMs": 4647,
+        "secondPassCpuMs": 3418,
+        "queryP50Ms": 283,
+        "queryMaxMs": 1278,
+        "bothPassesCpuMs": 7585,
+        "firstPassCpuMs": 4167,
+        "prepareAndFirstPassCpuMs": 8814,
+        "bothPassesWallMs": 22344
+      },
+      {
+        "variant": "after",
+        "run": 3,
+        "load": 25.67,
+        "prepareCpuMs": 4575,
+        "secondPassCpuMs": 3265,
+        "queryP50Ms": 327,
+        "queryMaxMs": 1473,
+        "bothPassesCpuMs": 7338,
+        "firstPassCpuMs": 4073,
+        "prepareAndFirstPassCpuMs": 8648,
+        "bothPassesWallMs": 32299
+      },
+      {
+        "variant": "base",
+        "run": 3,
+        "load": 26.76,
+        "prepareCpuMs": 5112,
+        "secondPassCpuMs": 3232,
+        "queryP50Ms": 199,
+        "queryMaxMs": 641,
+        "bothPassesCpuMs": 6493,
+        "firstPassCpuMs": 3261,
+        "prepareAndFirstPassCpuMs": 8373,
+        "bothPassesWallMs": 19189
+      },
+      {
+        "variant": "base",
+        "run": 4,
+        "load": 26.26,
+        "prepareCpuMs": 5485,
+        "secondPassCpuMs": 3070,
+        "queryP50Ms": 110,
+        "queryMaxMs": 305,
+        "bothPassesCpuMs": 6245,
+        "firstPassCpuMs": 3175,
+        "prepareAndFirstPassCpuMs": 8660,
+        "bothPassesWallMs": 11912
+      },
+      {
+        "variant": "after",
+        "run": 4,
+        "load": 28.46,
+        "prepareCpuMs": 3652,
+        "secondPassCpuMs": 3095,
+        "queryP50Ms": 198,
+        "queryMaxMs": 794,
+        "bothPassesCpuMs": 6965,
+        "firstPassCpuMs": 3870,
+        "prepareAndFirstPassCpuMs": 7522,
+        "bothPassesWallMs": 15418
+      },
+      {
+        "variant": "after",
+        "run": 5,
+        "load": 26.27,
+        "prepareCpuMs": 4535,
+        "secondPassCpuMs": 3348,
+        "queryP50Ms": 124,
+        "queryMaxMs": 678,
+        "bothPassesCpuMs": 7224,
+        "firstPassCpuMs": 3876,
+        "prepareAndFirstPassCpuMs": 8411,
+        "bothPassesWallMs": 23496
+      },
+      {
+        "variant": "base",
+        "run": 5,
+        "load": 29.53,
+        "prepareCpuMs": 5549,
+        "secondPassCpuMs": 3636,
+        "queryP50Ms": 187,
+        "queryMaxMs": 490,
+        "bothPassesCpuMs": 6996,
+        "firstPassCpuMs": 3360,
+        "prepareAndFirstPassCpuMs": 8909,
+        "bothPassesWallMs": 28838
+      },
+      {
+        "variant": "base",
+        "run": 6,
+        "load": 30.72,
+        "prepareCpuMs": 9407,
+        "secondPassCpuMs": 4019,
+        "queryP50Ms": 714,
+        "queryMaxMs": 1482,
+        "bothPassesCpuMs": 8085,
+        "firstPassCpuMs": 4066,
+        "prepareAndFirstPassCpuMs": 13473,
+        "bothPassesWallMs": 54307
+      },
+      {
+        "variant": "after",
+        "run": 6,
+        "load": 35.59,
+        "prepareCpuMs": 5628,
+        "secondPassCpuMs": 3833,
+        "queryP50Ms": 734,
+        "queryMaxMs": 6162,
+        "bothPassesCpuMs": 9077,
+        "firstPassCpuMs": 5244,
+        "prepareAndFirstPassCpuMs": 10872,
+        "bothPassesWallMs": 65622
+      }
+    ],
+    "answersIdentical": {
+      "runs": 12,
+      "queries": 40,
+      "identical": true
+    },
+    "counted": {
+      "run": "one instrumented run after the change, not among the recorded runs",
+      "exactTermsRequested": 248,
+      "identifierTermsRequested": 4,
+      "fieldsPerTerm": 11975,
+      "singleTermAssemblyMs": 74,
+      "exactFullBuild": {
+        "afterTerms": 52,
+        "entries": 613692,
+        "ms": 222
+      },
+      "identifierFullBuild": {
+        "afterTerms": 3,
+        "entries": 32994,
+        "ms": 18
+      },
+      "returnedEntries": 59,
+      "returnedEntryCharacters": 1993374,
+      "allEntries": 1981,
+      "allEntryCharacters": 11291145,
+      "allEntryTermSetsCpuMs": 699,
+      "unattributedFirstPassCpuMs": "about 300 to 400"
+    },
+    "accepted": {
+      "change": "the first 40 queries use about 0.75 to 0.84 s more CPU while preparation uses about 1.1 s less; preparation and the first 40 use 301 ms and 378 ms less at the median, lower in 5 of 6 and 3 of 4 pairs",
+      "reason": "the replay runs in the background, preparation and the first 40 queries take less CPU time at the median of both sets of pairs, and a single query asks for fewer terms than the full build needs, so it keeps the whole preparation saving",
+      "remeasure": "when pli_c08d0481 lands: the median CPU time of preparation and the first 40 queries in one process, over alternating pairs; if it is then not lower than before ADR-0833, postings go back to being built at construction",
+      "remeasured": "ADR-0837, docs/evidence/quality/knowledge-query-prepared-corpus.json replay: 8,491 ms before ADR-0833 and 4,938 ms after at the median of 12 alternating pairs, lower in all 12, so postings stay lazy"
+    },
+    "limits": [
+      "built packages were measured, not the installed CLI",
+      "six runs per build, so the median is the mean of the third and fourth values",
+      "load averages ran from 25.7 to 35.6 under other agents' work",
+      "the instrumented counts come from one run with wrappers around the measured functions, and timings inside it are wall time"
+    ],
+    "measure": "the caller sends the 40 once per process, so its cost is prepareAndFirstPassCpuMs; the second pass shows whether postings and term sets are kept",
+    "pairs": {
+      "prepareAndFirstPassLower": 5,
+      "of": 6,
+      "afterMinusBeforeMs": [-20, -341, 275, -1138, -498, -2601]
+    },
+    "reviewRemeasure": {
+      "review": "pli_87ed4abd",
+      "revisions": {
+        "base": "fa0406f4f",
+        "after": "1566416529d00541c746e64e9937df7025f03783"
+      },
+      "harness": "the same replay, with the first pass's CPU clock read before the second pass",
+      "pairs": 4,
+      "load": {
+        "min": 19.7,
+        "max": 29.5
+      },
+      "base": {
+        "prepareCpuMs": [5882, 5270, 5806, 5724],
+        "firstPassCpuMs": [3265, 3159, 3192, 3350],
+        "secondPassCpuMs": [3097, 3150, 3170, 3273],
+        "prepareAndFirstPassCpuMs": [9147, 8429, 8998, 9074],
+        "queryMaxMs": [429, 466, 533, 350]
+      },
+      "after": {
+        "prepareCpuMs": [4815, 5255, 4308, 4355],
+        "firstPassCpuMs": [4078, 4200, 3928, 4067],
+        "secondPassCpuMs": [3057, 3098, 3182, 3175],
+        "prepareAndFirstPassCpuMs": [8893, 9455, 8236, 8422],
+        "queryMaxMs": [1150, 1217, 824, 1204]
+      },
+      "p50": {
+        "base": {
+          "prepareCpuMs": 5765,
+          "firstPassCpuMs": 3228.5,
+          "secondPassCpuMs": 3160,
+          "prepareAndFirstPassCpuMs": 9036,
+          "queryMaxMs": 447.5
+        },
+        "after": {
+          "prepareCpuMs": 4585,
+          "firstPassCpuMs": 4072.5,
+          "secondPassCpuMs": 3136.5,
+          "prepareAndFirstPassCpuMs": 8657.5,
+          "queryMaxMs": 1177
+        }
+      },
+      "prepareAndFirstPassLower": 3,
+      "of": 4,
+      "termsPerSingleQuery": {
+        "min": 8,
+        "max": 21
+      }
+    }
+  }
+}

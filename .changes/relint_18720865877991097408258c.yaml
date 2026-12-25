@@ -1,5 +1,0 @@
-"schemaVersion": 1
-"intentId": "relint_18720865877991097408258c"
-"package": "@lervo/cli"
-"impact": "patch"
-"summary": "The denial effect audit reads a Codex agent turn from its rollout file, so a review or comment a Codex agent posted despite a denial is recorded as a miss instead of the turn staying unaudited."

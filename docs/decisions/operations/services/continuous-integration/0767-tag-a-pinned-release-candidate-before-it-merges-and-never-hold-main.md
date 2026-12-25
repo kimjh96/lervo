@@ -73,7 +73,7 @@ No event, state, or record is added. The workflow input, the admission error cod
 ## Limits
 
 - **ADE releases.** The ADE keeps the up-to-date merge and the window. Its tag is created on `main` by the ADE release workflow, and pinning it is not designed here.
-- **A tagged candidate blocks the next preparation.** Until the candidate that carries `v<version>` merges, every preparation from `main` whose version is not above it fails with `release_version_already_tagged`. A preparation made before the tag, such as one kept open from an earlier run, fails its pinned tag step with `Release tag v<version> already names <commit>`. Merge the tagged candidate first.
+- **A tagged candidate blocks the next preparation.** Until the candidate that carries `v<version>` merges, every preparation from `main` whose version is not above it fails with `release_version_already_tagged`. A preparation made before the tag, such as one kept open from an earlier run, fails its pinned tag step with `Release tag v<version> already names <commit>`. Merge the tagged candidate first. After that merge, a late run from a source that lacks it prepares nothing and passes (ADR-0712, decision 3).
 - **Approval lives outside CI.** The repository has one GitHub account, so a GitHub review cannot approve a release, and the reviewer's approval is a Lervo record that CI cannot read. The `head` input binds the dispatch to the one commit that approval names. Its authority is the same as `gh pr merge --match-head-commit`, which the release merge already needs.
 - **Hooks outside Lervo.** As in ADR-0712, a merge from GitHub's web interface or an auto-merge armed earlier is not read by the hook. Merge only through `gh pr merge --merge --match-head-commit`.
 

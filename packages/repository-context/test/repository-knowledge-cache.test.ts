@@ -1,4 +1,14 @@
-import { access, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -56,6 +66,9 @@ describe("persistent query preparation", () => {
     const before = await stat(cachePath);
     expect(await results(root, "reuse")).toEqual(full);
     expect((await stat(cachePath)).mtimeMs).toBe(before.mtimeMs);
+    await expect(
+      access(resolve(root, cacheDirectory, "file-reads.cache")),
+    ).resolves.toBeUndefined();
     expect(full[0]!.hits[0]!.path).toBe("README.md");
     expect(full.at(-1)!.hits).toEqual([]);
 
@@ -66,7 +79,7 @@ describe("persistent query preparation", () => {
     expect(await results(root, "reuse")).toEqual(await results(root, "disabled"));
     await rm(publication);
     expect(await results(root, "reuse")).toEqual(await results(root, "disabled"));
-    for (const name of ["source-units", "concept-sidecars", "ranker"]) {
+    for (const name of ["file-reads", "source-units", "corpus", "corpus-witness", "ranker"]) {
       await writeFile(resolve(root, cacheDirectory, `${name}.cache`), "corrupt cache");
       expect(await results(root, "reuse")).toEqual(await results(root, "disabled"));
     }
@@ -86,7 +99,11 @@ describe("persistent query preparation", () => {
         },
       }),
     ).rejects.toThrow("ranker failure");
-    await expect(access(resolve(root, cacheDirectory))).rejects.toThrow();
+    // ADR-0838: the finished scan's per-file caches are kept; nothing prepared after it is stored.
+    const stored = (await readdir(resolve(root, cacheDirectory))).filter((entry) =>
+      entry.endsWith(".cache"),
+    );
+    expect(stored.sort()).toEqual(["file-reads.cache", "source-units.cache"]);
     await results(root, "reuse");
     const cachePath = resolve(root, cacheDirectory, "source-units.cache");
     const previous = await readFile(cachePath);

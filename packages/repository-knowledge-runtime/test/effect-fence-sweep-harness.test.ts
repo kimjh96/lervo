@@ -1,8 +1,10 @@
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { canonicalJson, type KnowledgeConvergenceInput } from "@lervo/repository-knowledge";
 
 import { assertConvergenceSourceCurrent, assertConvergenceSourceExact } from "../src/host.js";
+import { runOwnerRuleDayReportCycle } from "../src/owner-rule-day-report-cycle.js";
 import { appendPracticeEvent } from "../src/practice-events.js";
 import { captureConvergenceSources } from "../src/source-capture.js";
 import type { ConvergenceSourceObservation } from "../src/source-observation.js";
@@ -95,4 +97,55 @@ it("credits no exact fence with a refusal a later decision check raised", async 
     assertConvergenceSourceCurrent(context(observation), state);
   });
   expect(result.violations).toContainEqual(expect.stringContaining("no refusal by this fence"));
+});
+
+// The worker writes the previous day's owner rule report while a convergence runs, once the time
+// that closes the day has passed. The clock is given, so the tests hold at any hour.
+const reportAfterRefusal =
+  (
+    { f, state, context }: Awaited<ReturnType<typeof boundState>>,
+    now: string,
+    then: () => Promise<void> = async () => undefined,
+  ) =>
+  async (observation: ConvergenceSourceObservation) => {
+    try {
+      assertConvergenceSourceExact(context(observation), state);
+    } catch (error) {
+      reports.push(
+        await runOwnerRuleDayReportCycle({
+          root: f.root,
+          now: new Date(now),
+          rules: async () => ({ rules: [], unreadable: [] }),
+          actionChecks: async ({ afterSeq }) => ({ afterSeq, throughSeq: afterSeq, records: [] }),
+        }),
+      );
+      await then();
+      throw error;
+    }
+  };
+const reports: Awaited<ReturnType<typeof runOwnerRuleDayReportCycle>>[] = [];
+afterEach(() => reports.splice(0));
+
+it("passes a run that crosses the time the day's owner rule report is written", async () => {
+  const bound = await boundState();
+  const before = await sweep(bound.f, reportAfterRefusal(bound, "2026-12-24T00:00:00.000Z"));
+  const after = await sweep(bound.f, reportAfterRefusal(bound, "2026-12-24T12:00:00.000Z"));
+  expect(reports.map((report) => report.status)).toEqual(["waiting", "written"]);
+  expect([...before.violations, ...after.violations]).toEqual([]);
+});
+
+it("still fails another private state write beside the day's owner rule report", async () => {
+  const bound = await boundState();
+  const result = await sweep(
+    bound.f,
+    reportAfterRefusal(bound, "2026-12-24T12:00:00.000Z", () =>
+      writeFile(resolve(bound.f.root, ".lervo/state/knowledge/rule-reports/latest.json"), "{}\n"),
+    ),
+  );
+  expect(reports.map((report) => report.status)).toEqual(["written"]);
+  expect(result.violations).toEqual([
+    expect.stringMatching(
+      /^.+: state: \+\["knowledge\/rule-reports\/latest\.json:[\da-f]+"\] -\[\] after/u,
+    ),
+  ]);
 });

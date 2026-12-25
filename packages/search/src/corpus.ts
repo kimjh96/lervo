@@ -62,7 +62,90 @@ function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-export function prepareSearchCorpus(inputs: readonly SearchSourceInput[]): PreparedSearchCorpus {
+/**
+ * Answers the projection hash that an earlier preparation computed for a source under its
+ * `projectionKey`. It may answer only keys whose sources passed this boundary's checks.
+ */
+export type RecallSearchProjection = (projectionKey: string) => string | undefined;
+
+function assertSourceContent(input: SearchSourceInput): void {
+  if (
+    input.text.length < 1 ||
+    input.text.length > SEARCH_MAX_SOURCE_CHARACTERS ||
+    /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(input.text)
+  ) {
+    throw new SearchError("corpus_invalid", "The search source content contract is invalid.");
+  }
+  const labels = input.labels as readonly unknown[];
+  if (
+    labels.length > 32 ||
+    labels.some((label) => {
+      if (typeof label !== "string") return true;
+      try {
+        assertText(label, 200, "corpus_invalid");
+        return false;
+      } catch {
+        return true;
+      }
+    })
+  ) {
+    throw new SearchError("corpus_invalid", "The search source label contract is invalid.");
+  }
+  if (input.title !== undefined) assertText(input.title, 500, "corpus_invalid");
+}
+
+/** The source's declared fields only. Strings are immutable, so only the containers are new. */
+function ownedSource(input: SearchSourceInput): SearchSourceInput {
+  return {
+    kind: input.kind,
+    sourceId: input.sourceId,
+    contentHash: input.contentHash,
+    ...(input.path === undefined ? {} : { path: input.path }),
+    ...(input.title === undefined ? {} : { title: input.title }),
+    labels: [...input.labels],
+    text: input.text,
+    ...(input.projectionKey === undefined ? {} : { projectionKey: input.projectionKey }),
+  };
+}
+
+/** What a source takes of the corpus's total characters. */
+function sourceCharacters(source: Pick<SearchSourceInput, "text" | "title" | "labels">): number {
+  return source.text.length + (source.title?.length ?? 0) + source.labels.join("").length;
+}
+
+/**
+ * The groups of sources one corpus can hold, taken in the given order. A group is taken whole or
+ * not at all, and one that does not fit leaves its room to the groups after it.
+ */
+export function searchSourcesWithinCorpus<Group extends { sources: readonly SearchSourceInput[] }>(
+  groups: readonly Group[],
+): { held: Group[]; leftOut: Group[] } {
+  const held: Group[] = [];
+  const leftOut: Group[] = [];
+  let sources = 0;
+  let characters = 0;
+  for (const group of groups) {
+    const size = group.sources.reduce((sum, source) => sum + sourceCharacters(source), 0);
+    const fits =
+      sources + group.sources.length <= SEARCH_MAX_SOURCES &&
+      characters + size <= SEARCH_MAX_TOTAL_CHARACTERS;
+    (fits ? held : leftOut).push(group);
+    if (!fits) continue;
+    sources += group.sources.length;
+    characters += size;
+  }
+  return { held, leftOut };
+}
+
+/**
+ * Validates, copies, orders, and hashes a corpus. A source whose `projectionKey` `recall`
+ * answers keeps its recalled projection hash, and its text, title, and labels are not read
+ * again: the key promises the values that earlier preparation checked.
+ */
+export function prepareSearchCorpus(
+  inputs: readonly SearchSourceInput[],
+  recall?: RecallSearchProjection,
+): PreparedSearchCorpus {
   if (!Array.isArray(inputs) || inputs.length > SEARCH_MAX_SOURCES) {
     throw new SearchError(
       "corpus_limit_exceeded",
@@ -70,37 +153,23 @@ export function prepareSearchCorpus(inputs: readonly SearchSourceInput[]): Prepa
     );
   }
   const seen = new Set<string>();
+  const recalled = new Map<SearchSourceInput, string>();
   let characters = 0;
   const sources = inputs
     .map((input) => {
       assertSourceReference(input);
-      if (
-        typeof input.text !== "string" ||
-        input.text.length < 1 ||
-        input.text.length > SEARCH_MAX_SOURCE_CHARACTERS ||
-        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(input.text)
-      ) {
+      if (typeof input.text !== "string") {
         throw new SearchError("corpus_invalid", "The search source content contract is invalid.");
       }
       if (!Array.isArray(input.labels)) {
         throw new SearchError("corpus_invalid", "The search source label contract is invalid.");
       }
-      const labels = input.labels as readonly unknown[];
-      if (
-        labels.length > 32 ||
-        labels.some((label) => {
-          if (typeof label !== "string") return true;
-          try {
-            assertText(label, 200, "corpus_invalid");
-            return false;
-          } catch {
-            return true;
-          }
-        })
-      ) {
-        throw new SearchError("corpus_invalid", "The search source label contract is invalid.");
+      if (input.projectionKey !== undefined) {
+        assertText(input.projectionKey, 200, "corpus_invalid");
       }
-      if (input.title !== undefined) assertText(input.title, 500, "corpus_invalid");
+      const projection =
+        input.projectionKey === undefined ? undefined : recall?.(input.projectionKey);
+      if (projection === undefined) assertSourceContent(input);
       const key = searchSourceKey(input);
       if (seen.has(key))
         throw new SearchError(
@@ -108,17 +177,16 @@ export function prepareSearchCorpus(inputs: readonly SearchSourceInput[]): Prepa
           "Search source kind and ID coordinates are duplicated.",
         );
       seen.add(key);
-      characters +=
-        input.text.length +
-        (input.title?.length ?? 0) +
-        (labels as readonly string[]).join("").length;
+      characters += sourceCharacters(input);
       if (characters > SEARCH_MAX_TOTAL_CHARACTERS) {
         throw new SearchError(
           "corpus_limit_exceeded",
           "The total search corpus size exceeds the safe limit.",
         );
       }
-      return structuredClone(input);
+      const source = ownedSource(input);
+      if (projection !== undefined) recalled.set(source, projection);
+      return source;
     })
     .sort((left, right) => compareText(searchSourceKey(left), searchSourceKey(right)));
   const indexSources = sources.map((source) => ({
@@ -126,11 +194,13 @@ export function prepareSearchCorpus(inputs: readonly SearchSourceInput[]): Prepa
     sourceId: source.sourceId,
     contentHash: source.contentHash,
     ...(source.path === undefined ? {} : { path: source.path }),
-    searchProjectionHash: canonicalHash({
-      title: source.title ?? null,
-      labels: [...source.labels].sort(),
-      text: source.text,
-    }),
+    searchProjectionHash:
+      recalled.get(source) ??
+      canonicalHash({
+        title: source.title ?? null,
+        labels: [...source.labels].sort(),
+        text: source.text,
+      }),
   }));
   return { sources, indexSources, corpusDigest: canonicalHash(indexSources) };
 }

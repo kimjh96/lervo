@@ -123,7 +123,7 @@ it.each([
     );
     expect(result).toMatchObject({
       state: "current",
-      nextStage: more ? "assessment" : "normalization_generation",
+      nextStage: "normalization_generation",
       failureCode: null,
       input: {
         stageData: {

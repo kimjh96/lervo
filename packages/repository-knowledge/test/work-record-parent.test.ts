@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { OWNER, type WorkState } from "../src/work-record.js";
+import { RECORD_SHAPE } from "../src/work-ledger-kept.js";
+import { derivedMap } from "../src/work-ledger-layers.js";
 import { oneStepUp, partiesAbove, partiesWaitingAbove } from "../src/work-record-links.js";
 import { agent, at, haru, juno, orin, Room, yuna } from "./work-record-fixture.js";
 
@@ -255,8 +257,10 @@ describe("where new work goes (ADR-0700)", () => {
     expect(partiesWaitingAbove(room.ledger, record)).toEqual([haru, yuna, OWNER]);
     // Moves never leave open work under a dropped record; a ledger that holds one still stops.
     for (const state of ["done", "aside", "cancelled"] satisfies WorkState[]) {
-      const records = new Map(room.ledger.records);
-      records.set(parent, { ...room.record(parent), state });
+      const records = derivedMap(
+        new Map(room.ledger.records).set(parent, { ...room.record(parent), state }),
+        RECORD_SHAPE,
+      );
       const ledger = { ...room.ledger, records };
       expect(partiesWaitingAbove(ledger, record), state).toEqual([haru, OWNER]);
       expect(oneStepUp(ledger, record, haru), state).toEqual(OWNER);

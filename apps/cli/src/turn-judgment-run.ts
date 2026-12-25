@@ -1,6 +1,7 @@
 // One turn's judgment over a stretch of its transcript, and the entry it leaves (ADR-0738). The
 // first `Stop`, the second, and the knowledge resident's idle pass all judge a turn this way; they
 // differ only in which stretch, which rules, and how much time.
+import type { KnowledgeDeliveryReading } from "@lervo/adapter-contract";
 import type { OwnerRuleTurnEvidence } from "@lervo/repository-knowledge";
 import {
   judgeOwnerRuleTurn,
@@ -9,6 +10,7 @@ import {
   type OwnerRuleTurnAsk,
   type TurnJudgmentEntry,
   type TurnTranscript,
+  type TurnWrittenRecord,
 } from "@lervo/repository-knowledge-runtime";
 
 import type { TurnJudgmentStopPorts } from "./turn-judgment-ports.js";
@@ -18,7 +20,7 @@ import type { TurnJudgmentRule } from "./turn-judgment-rules.js";
 export interface TurnJudgmentJob {
   entry: TurnJudgmentEntry;
   range: { path: string; start: number; end?: number } | null;
-  /** The last message the provider reported, when the turn just ended; null for an earlier turn. */
+  /** The last message the provider reported, when the turn just ended; null when none was. */
   lastMessage: string | null;
   /** Null when the turn is judged for promises and its open records could not be read. */
   openWork: OwnerRuleTurnEvidence["openWork"] | null;
@@ -29,11 +31,36 @@ export interface TurnJudgmentJob {
 
 export type { TurnRangeJudgment } from "@lervo/repository-knowledge-runtime";
 
+/** The records the job's agent wrote in the stretch read; null when they could not be read. */
+async function writtenIn(
+  job: TurnJudgmentJob,
+  reading: KnowledgeDeliveryReading | null,
+  transcript: TurnTranscript | null,
+  root: string,
+  ports: Pick<TurnJudgmentStopPorts, "writtenRecords">,
+): Promise<TurnWrittenRecord[] | null> {
+  const { agentId, session } = job.entry;
+  const conversationId = session?.conversationId ?? null;
+  if (transcript === null || reading === null || job.range === null) return [];
+  if (agentId === null || conversationId === null || job.rules.length === 0) return [];
+  return ports
+    .writtenRecords({
+      root,
+      agent: { agentId, conversationId },
+      reading,
+      path: job.range.path,
+      from: job.range.start,
+      lines: transcript.lines,
+      starts: transcript.starts,
+    })
+    .catch(() => null);
+}
+
 export async function judgeTurnRange(
   job: TurnJudgmentJob,
   provider: string,
   executionRoot: string,
-  ports: Pick<TurnJudgmentStopPorts, "reading" | "transcript">,
+  ports: Pick<TurnJudgmentStopPorts, "reading" | "transcript" | "writtenRecords">,
   ask: OwnerRuleTurnAsk,
 ): Promise<TurnRangeJudgment> {
   const reading = ports.reading(provider);
@@ -57,12 +84,21 @@ export async function judgeTurnRange(
       end: null,
       basis: "turn",
     };
+  const records = await writtenIn(job, reading, transcript, executionRoot, ports);
+  // ADR-0877: nor is a turn judged as if it wrote no records because they could not be read.
+  if (records === null)
+    return {
+      judgment: { status: "unchecked", reason: "work_unreadable" },
+      end: null,
+      basis: "turn",
+    };
   const evidence = turnJudgmentEvidence({
     reading,
     transcript,
     lastMessage: job.lastMessage,
     executionRoot,
     openWork: job.openWork,
+    records,
   });
   const judgment = await judgeOwnerRuleTurn({ rules: job.rules, evidence, ask });
   return { judgment, end: transcript?.end ?? null, basis: evidence.basis };

@@ -1,5 +1,6 @@
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+
+import { execFile } from "@lervo/bounded-process";
 
 export const GIT_REVISION_SOURCE_ADAPTER = "git-head-revision-v1+git-rev-parse";
 export const GIT_REVISION_SOURCE_PATH = "@git/HEAD";

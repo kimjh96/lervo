@@ -1,5 +1,6 @@
 // The turns the records hold as given out that no session runs any more (ADR-0700).
 import {
+  openRecords,
   endWorkTurn,
   type WorkAgent,
   type WorkCall,
@@ -8,9 +9,9 @@ import {
 } from "@lervo/repository-knowledge";
 
 import type { WatchedSessions } from "./core-link-turn-push.js";
-import type { WorkRoomPorts } from "./work-room-deliveries.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 
-type Ports = Pick<WorkRoomPorts, "roots" | "ledger" | "unreadable" | "move" | "sessionDigest">;
+type Ports = Pick<WorkRoomPorts, "ledger" | "unreadable" | "move" | "sessionDigest">;
 
 /**
  * A call no session took, for the owner's list. When the core refused to start the session of the
@@ -47,68 +48,112 @@ export async function callMissed(
  * change.
  */
 export class CutOffTurns {
-  /** The sessions the app named, and the repositories still owed; null roots are all of them. */
+  /**
+   * The sessions the app named, the repositories still owed, null until a look lists them, those of
+   * them tried before, and the sessions a turn began in since.
+   */
   private owed: {
     readonly sessions: WatchedSessions;
-    roots: ReadonlySet<string> | null;
-    tried: boolean;
+    roots: Set<string> | null;
+    readonly tried: Set<string>;
+    readonly began: Set<string>;
   } | null = null;
 
   constructor(private readonly ports: Ports & Pick<WorkRoomPorts, "runs">) {}
 
   /** The app says which sessions run: every repository is owed again. */
   owe(sessions: WatchedSessions): void {
-    this.owed = { sessions, roots: null, tried: false };
+    this.owed = { sessions, roots: null, tried: new Set(), began: new Set() };
   }
 
-  /** Settles what is owed; answers the repositories whose calls must wait for it. */
-  async settle(): Promise<ReadonlySet<string>> {
+  /**
+   * A turn of the session starts here. A look settles each repository in a part of its own, so a
+   * turn may start after the app named its sessions and before its repository is settled: it runs,
+   * and was not cut off.
+   */
+  began(sessionId: string): void {
+    this.owed?.began.add(sessionId);
+  }
+
+  /** The repositories there are now: of those, the ones owed, all of them the first time. */
+  among(roots: readonly string[]): void {
+    const { owed } = this;
+    if (owed === null) return;
+    owed.roots = new Set(roots.filter((root) => owed.roots?.has(root) ?? true));
+    if (owed.roots.size === 0) this.owed = null;
+  }
+
+  /** Settles what a repository is owed; false when it stays owed and its calls must wait for it. */
+  async settle(root: string): Promise<boolean> {
     const { owed, ports } = this;
-    if (owed === null) return NONE;
+    if (owed === null) return true;
+    // An app that came back during a look owes every repository again: the next look, which lists
+    // them, settles them, and until then none gives out a call.
+    if (owed.roots === null) return false;
+    if (!owed.roots.has(root)) return true;
     // A session the app named that has ended since was cut off, as far as the records know.
-    const sessions = owed.tried
-      ? { ...owed.sessions, running: owed.sessions.running.filter((id) => ports.runs(id)) }
-      : owed.sessions;
-    owed.tried = true;
-    const left = new Set<string>();
-    for (const root of await ports.roots()) {
-      if (owed.roots !== null && !owed.roots.has(root)) continue;
-      try {
-        const ledger = await ports.ledger(root);
-        for (const record of ledger.records.values())
-          await cutOffTurn(ports, root, ledger, record, sessions);
-      } catch (error) {
-        ports.unreadable(root, error);
-        left.add(root);
+    const named = [...owed.sessions.running, ...owed.began];
+    const sessions = {
+      ...owed.sessions,
+      running: owed.tried.has(root) ? named.filter((id) => ports.runs(id)) : named,
+    };
+    owed.tried.add(root);
+    try {
+      const ledger = await ports.ledger(root);
+      const given = openRecords(ledger).filter((record) => givenOut(ledger, record));
+      if (given.length > 0) {
+        // Read once for the repository: each session's digest reads the host's launch records, and
+        // once for each record held every turn end behind this part (pli_8dca1c5b).
+        const running = await workOfSessions(ports, ledger, sessions.running);
+        const unknown = await workOfSessions(ports, ledger, sessions.unknown);
+        for (const record of given)
+          if (!running.has(record.itemId))
+            await cutOffTurn(ports, root, record, unknown.has(record.itemId));
       }
+    } catch (error) {
+      ports.unreadable(root, error);
+      return false;
     }
-    owed.roots = left;
-    if (left.size === 0) this.owed = null;
-    return left;
+    owed.roots.delete(root);
+    if (owed.roots.size === 0) this.owed = null;
+    return true;
   }
 }
 
-const NONE: ReadonlySet<string> = new Set();
+/** A record held as given out to an agent, whose turn may have been cut off. */
+function givenOut(ledger: WorkLedger, record: WorkRecord): boolean {
+  if (record.state !== "open" || record.with.kind !== "agent") return false;
+  const called = ledger.called.get(record.itemId) ?? 0;
+  if (called === 0 || called < record.callRevision) return false;
+  // A result nobody was called for yet has no turn that could have been cut off.
+  return record.result === null || called >= record.revision;
+}
 
+/** The records whose last call went to one of these sessions. */
+async function workOfSessions(
+  ports: Pick<Ports, "sessionDigest">,
+  ledger: WorkLedger,
+  sessionIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const digests = await Promise.all(sessionIds.map((id) => ports.sessionDigest(id)));
+  return new Set(
+    digests.flatMap((digest) => {
+      const call = digest === null ? undefined : ledger.sessions.get(digest);
+      return call === undefined ? [] : [call.itemId];
+    }),
+  );
+}
+
+/** Ends the turn of a record no running session has, or lists it when the app cannot tell. */
 async function cutOffTurn(
   ports: Ports,
   root: string,
-  ledger: WorkLedger,
   record: WorkRecord,
-  sessions: WatchedSessions,
+  unknown: boolean,
 ): Promise<void> {
   const party = record.with;
-  if (record.state !== "open" || party.kind !== "agent") return;
-  const called = ledger.called.get(record.itemId) ?? 0;
-  if (called === 0 || called < record.callRevision) return;
-  // A result nobody was called for yet has no turn that could have been cut off.
-  if (record.result !== null && called < record.revision) return;
-  const among = async (ids: readonly string[]) => {
-    const digests = await Promise.all(ids.map((id) => ports.sessionDigest(id)));
-    return digests.some((digest) => ledger.sessions.get(digest ?? "")?.itemId === record.itemId);
-  };
-  if (await among(sessions.running)) return;
-  if (await among(sessions.unknown)) {
+  if (party.kind !== "agent") return;
+  if (unknown) {
     await callMissed(ports, root, record, "unknown");
     return;
   }

@@ -19,10 +19,12 @@ import {
   knowledgeRuleEnforcementProblem,
   knowledgeRuleEnforcementRequest,
   knowledgeRuleProfile,
+  knowledgeRuleUncoveredActions,
   ownerStatedKnowledgeRuleProfile,
   parseKnowledgeRuleEnforcementCheckResponse,
   parseKnowledgeRuleEnforcementResponse,
   sha256,
+  type KnowledgeRuleAction,
   type KnowledgeRuleCiCheck,
   type KnowledgeRuleEnforcement,
   type KnowledgeRuleEnforcementCheck,
@@ -62,8 +64,9 @@ export async function readKnowledgeRuleCiChecks(root: string): Promise<Knowledge
  * `not_placed`: no profile is stored, so the rule shows as `no_profile` in `owner_rule_unenforced`;
  * `no_answer` when a call gave none, `response_invalid` when an answer broke its contract,
  * `checks_unreadable` when Git could not list the workflows or one it lists could not be read,
- * `rule_changed` when the text has no title or the version did not store the profile with it, and
- * `not_applied` when intake could not store the rule with its profile.
+ * `scope_uncovered` when the decided profile leaves an action of the rule's scope with no point
+ * (ADR-0852), `rule_changed` when the text has no title or the version did not store the profile
+ * with it, and `not_applied` when intake could not store the rule with its profile.
  */
 export type KnowledgeRuleEnforcementPlacement =
   | { status: "placed"; enforcement: KnowledgeRuleEnforcement }
@@ -71,7 +74,12 @@ export type KnowledgeRuleEnforcementPlacement =
   | {
       status: "not_placed";
       reason:
-        "no_answer" | "response_invalid" | "checks_unreadable" | "rule_changed" | "not_applied";
+        | "no_answer"
+        | "response_invalid"
+        | "checks_unreadable"
+        | "scope_uncovered"
+        | "rule_changed"
+        | "not_applied";
     };
 
 /**
@@ -92,6 +100,8 @@ export type KnowledgeRuleEnforcementStep =
 export async function deriveKnowledgeRuleEnforcement(input: {
   rule: KnowledgeRuleProfile;
   ciChecks: readonly KnowledgeRuleCiCheck[];
+  /** The actions of the scope the rule is stored with, which the profile must cover. */
+  actions: readonly KnowledgeRuleAction[];
   ask: KnowledgeRuleScopeAsk;
   now: Date;
 }): Promise<KnowledgeRuleEnforcementPlacement> {
@@ -109,6 +119,7 @@ export async function deriveKnowledgeRuleEnforcement(input: {
 export async function deriveKnowledgeRuleEnforcementStep(input: {
   rule: KnowledgeRuleProfile;
   ciChecks: readonly KnowledgeRuleCiCheck[];
+  actions: readonly KnowledgeRuleAction[];
   ask: KnowledgeRuleScopeAsk;
   now: Date;
   heldProposal?: unknown;
@@ -125,7 +136,11 @@ export async function deriveKnowledgeRuleEnforcementStep(input: {
       ? await input.ask({
           stage: "derive",
           systemPrompt: knowledgeRuleEnforcementInstruction,
-          request: knowledgeRuleEnforcementRequest({ rule: subject, ciChecks: input.ciChecks }),
+          request: knowledgeRuleEnforcementRequest({
+            rule: subject,
+            ciChecks: input.ciChecks,
+            actions: input.actions,
+          }),
         })
       : { status: "answered", value: input.heldProposal };
   if (heldBack(proposed)) return { status: "waiting" };
@@ -142,6 +157,7 @@ export async function deriveKnowledgeRuleEnforcementStep(input: {
     request: knowledgeRuleEnforcementCheckRequest({
       rule: subject,
       ciChecks: input.ciChecks,
+      actions: input.actions,
       proposal,
     }),
   });
@@ -163,15 +179,18 @@ export async function deriveKnowledgeRuleEnforcementStep(input: {
     evidenceRefs: [sha256(canonicalJson(proposed.value)), sha256(canonicalJson(checked.value))],
     decidedAt: input.now.toISOString(),
   };
-  return knowledgeRuleEnforcementProblem(enforcement) === null
+  if (knowledgeRuleEnforcementProblem(enforcement) !== null)
+    return { status: "not_placed", reason: "response_invalid" };
+  return knowledgeRuleUncoveredActions(input.actions, enforcement).length === 0
     ? { status: "placed", enforcement }
-    : { status: "not_placed", reason: "response_invalid" };
+    : { status: "not_placed", reason: "scope_uncovered" };
 }
 
 /**
  * Derives the enforcement of a rule text the owner is about to state. The same text stated again
  * keeps the profile it has, the owner's own included. Null while the repository holds its owner
- * rules, which have no profile.
+ * rules, which have no profile. `actions` is the scope intake derived for the text; without it,
+ * the scope the rule is stored with when no scope is derived.
  */
 export async function placeKnowledgeRuleEnforcementAtWrite(input: {
   repositoryRoot: string;
@@ -179,6 +198,7 @@ export async function placeKnowledgeRuleEnforcementAtWrite(input: {
   text: string;
   ask: KnowledgeRuleScopeAsk;
   now: Date;
+  actions?: readonly KnowledgeRuleAction[];
   readCiChecks?: (root: string) => Promise<KnowledgeRuleCiCheck[]>;
 }): Promise<KnowledgeRuleEnforcementPlacement | null> {
   const rule = knowledgeRuleProfile(
@@ -201,12 +221,18 @@ export async function placeKnowledgeRuleEnforcementAtWrite(input: {
     }
   });
   if (previous === null) return null;
-  if (ownerStatedKnowledgeRuleProfile(rule, previous.profile).profile.enforcement !== undefined)
-    return { status: "kept" };
+  const stated = ownerStatedKnowledgeRuleProfile(rule, previous.profile).profile;
+  if (stated.enforcement !== undefined) return { status: "kept" };
   // Proposing without the jobs would drop every `ci` point as one the repository does not run.
   const ciChecks = await (input.readCiChecks ?? readKnowledgeRuleCiChecks)(
     input.repositoryRoot,
   ).catch(() => null);
   if (ciChecks === null) return { status: "not_placed", reason: "checks_unreadable" };
-  return deriveKnowledgeRuleEnforcement({ rule, ciChecks, ask: input.ask, now: input.now });
+  return deriveKnowledgeRuleEnforcement({
+    rule,
+    ciChecks,
+    actions: input.actions ?? stated.scope.actions,
+    ask: input.ask,
+    now: input.now,
+  });
 }

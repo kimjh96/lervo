@@ -1,5 +1,8 @@
 import { verifyCliNativeArtifact } from "../../distribution/lib/cli-native-artifact.mjs";
-import { readRuntimeModuleArtifact } from "../../../packages/runtime-security/dist/index.js";
+import {
+  readRuntimeModuleArtifact,
+  terminalHookLauncherMaximumBytes,
+} from "../../../packages/runtime-security/dist/index.js";
 import {
   cliGraphPackageFiles,
   cliReleaseFilesForSchema,
@@ -113,7 +116,7 @@ async function verifyInstalledPackage(consumerRoot, expectedManifest) {
   assert.equal(entry.startsWith("#!/usr/bin/env node\n"), true);
   const launcher = await readFile(resolve(packageRoot, "dist/terminal-hook-launcher.mjs"), "utf8");
   assert.equal(launcher.startsWith("#!/usr/bin/env node\n"), true);
-  assert.ok(Buffer.byteLength(launcher) <= 16 * 1024);
+  assert.ok(Buffer.byteLength(launcher) <= terminalHookLauncherMaximumBytes);
   assert.equal(launcher.includes(manifest.version), false);
   const terminalHook = await readFile(resolve(packageRoot, "dist/terminal-hook.js"), "utf8");
   assert.equal(terminalHook.startsWith("#!/usr/bin/env node\n"), true);
@@ -165,9 +168,9 @@ async function verifyConsumerCommands(consumerRoot, expectedVersion, eventContra
   assert.deepEqual(report.eventReader, {
     schemaVersion: 1,
     capability: "event_reader",
-    readableEventSchemaVersions: [
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
-    ],
+    // The packed CLI must read exactly the versions its event contract declares; a hand-kept copy
+    // fell behind when schema 29 landed and failed the release smoke (#1970).
+    readableEventSchemaVersions: [...eventContract.readableEventSchemaVersions],
   });
 
   const initialized = await runConsumerCli(consumerRoot, [

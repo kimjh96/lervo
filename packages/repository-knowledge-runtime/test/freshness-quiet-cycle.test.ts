@@ -1,3 +1,4 @@
+import { defaultDocumentFreshnessPolicy } from "@lervo/repository-knowledge";
 import { expect, it } from "vitest";
 
 import {
@@ -103,14 +104,21 @@ it("counts a due debt retry only when today's budget can pay for it", () => {
       },
     ],
   };
-  expect(freshnessBackoffDue(state, [], now)).toBe(true);
-  expect(freshnessBackoffDue(state, [], now, { debtAffordable: true })).toBe(true);
-  expect(freshnessBackoffDue(state, [], now, { debtAffordable: false })).toBe(false);
+  const spent = (tokensUsed: number) => ({
+    ...state,
+    budget: { ...state.budget, day: "2026-11-20", tokensUsed },
+  });
+  const { maximumTokensPerCandidate, maximumTokensPerDay } = defaultDocumentFreshnessPolicy;
+  const lastPayable = maximumTokensPerDay - maximumTokensPerCandidate;
+  const due = (value: typeof state) =>
+    freshnessBackoffDue(value, [], now, defaultDocumentFreshnessPolicy);
+  expect(due(spent(lastPayable))).toBe(true);
+  expect(due(spent(lastPayable + 1))).toBe(false);
   // The zero-success hold expiring still reopens the stage on its own.
   expect(
     freshnessBackoffDue(
       {
-        ...state,
+        ...spent(lastPayable + 1),
         zeroSuccessHold: {
           since: "2026-11-19T00:00:00.000Z",
           until: "2026-11-20T01:00:00.000Z",
@@ -119,7 +127,7 @@ it("counts a due debt retry only when today's budget can pay for it", () => {
       },
       [],
       now,
-      { debtAffordable: false },
+      defaultDocumentFreshnessPolicy,
     ),
   ).toBe(true);
 });
@@ -141,8 +149,8 @@ it("never counts a due debt retry for a finding the latest cycle no longer obser
     firstSeen: { "sha256:current": "2026-11-19T00:00:00.000Z" },
     debt: [debt],
   };
-  expect(freshnessBackoffDue(gone, [], now)).toBe(false);
+  expect(freshnessBackoffDue(gone, [], now, defaultDocumentFreshnessPolicy)).toBe(false);
   // Once a change brings the finding back and a cycle observes it, its retry is due again.
   const back = { ...gone, firstSeen: { ...gone.firstSeen, "sha256:gone": now.toISOString() } };
-  expect(freshnessBackoffDue(back, [], now)).toBe(true);
+  expect(freshnessBackoffDue(back, [], now, defaultDocumentFreshnessPolicy)).toBe(true);
 });

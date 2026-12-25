@@ -17,7 +17,6 @@ const workstream: WorkstreamSnapshot = {
   objective: "Surface bounded action items.",
   nextActions: [],
   blockers: ["A current owner has not been assigned."],
-  notes: [],
   references: [],
   pendingDecisions: [
     {
@@ -202,6 +201,25 @@ describe("operating attention projection", () => {
       },
       summary: { totalCount: 0 },
     });
+  });
+
+  it("never reads as current from a lifecycle recorded for an earlier revision (ADR-0923)", () => {
+    const report = createOperatingAttentionReport({
+      projectId: "prj_0123456789abcdef",
+      workstream: null,
+      workstreamFreshness: null,
+      canonicalization: { coverage: "complete", candidates: [] },
+      knowledgeLifecycle: {
+        coverage: "earlier",
+        issues: [],
+        recordedAt: new Date("2026-09-04T00:00:00.000Z"),
+      },
+      observedAt: new Date("2026-09-04T00:01:00.000Z"),
+    });
+
+    expect(report.status).toBe("action_required");
+    expect(report.coverage.knowledgeLifecycle).toBe("earlier");
+    expect(report.limitations.join("\n")).toContain("recorded at 2026-09-04T00:00:00.000Z");
   });
 
   it("projects an open repository replica divergence as Lervo debt, never owner work (ADR-0561)", () => {

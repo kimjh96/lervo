@@ -1,9 +1,10 @@
 // How the work link passes something on to the work room (ADR-0700): tried once more when it could
-// not be saved, and then shown in its conversation. A conversation whose repository keeps no work
+// not be saved, and then shown in its conversation with the code of why. A conversation whose repository keeps no work
 // records yet is told so once.
 import type { RoomContext } from "./room-delivery.js";
 import type { WorkLinkPorts, WorkNotice } from "./work-link-ports.js";
 import { isInactive } from "./work-messages.js";
+import { failureShown } from "./work-save-failures.js";
 
 export class WorkPassing {
   private readonly toldInactive = new Set<string>();
@@ -32,7 +33,7 @@ export class WorkPassing {
         }
         this.ports.failed?.(unsaved, tries, error);
         if (tries === 1) continue;
-        this.ports.notice(sessionId, unsaved);
+        this.ports.notice(sessionId, unsaved, failureShown(error));
         return false;
       }
   }

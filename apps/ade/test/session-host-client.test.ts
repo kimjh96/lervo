@@ -7,8 +7,9 @@ import {
   type ShellMessage,
 } from "../src/platform/session-host";
 import type { ConnectionState } from "../src/ports";
+import { reachedHost } from "./reached-host";
 
-function fakeTransport(failures: number) {
+function fakeTransport(failures: number, handshake = true) {
   let attempts = 0;
   let control: ((message: ShellMessage) => void) | undefined;
   const controls: ((message: ShellMessage) => void)[] = [];
@@ -20,6 +21,7 @@ function fakeTransport(failures: number) {
       if (attempts <= failures) throw new Error("session_host_unavailable");
       control = onControl;
       controls.push(onControl);
+      if (handshake) onControl(reachedHost);
     },
     async send(message) {
       sent.push(message);
@@ -115,7 +117,7 @@ describe("the session-host client", () => {
   });
 
   it("keeps the reached session host's identity apart from host messages", async () => {
-    const fake = fakeTransport(0);
+    const fake = fakeTransport(0, false);
     const client = new SessionHostClient(fake.transport, manualScheduler().schedule);
     const received: string[] = [];
     const identities: unknown[] = [];
@@ -131,6 +133,60 @@ describe("the session-host client", () => {
     expect(received).toEqual([]);
     await client.replace();
     expect(fake.replaced()).toBe(1);
+  });
+
+  it("holds what is sent, in order, until the handshake names the session host", async () => {
+    const fake = fakeTransport(0, false);
+    const scheduler = manualScheduler();
+    const client = new SessionHostClient(fake.transport, scheduler.schedule);
+    const send = (sessionId: string) => client.send({ kind: "session.detach", sessionId });
+    // The version read as the message is built is this connection's, not the last one's.
+    const versioned = () =>
+      client.send(() => ({
+        kind: "session.detach",
+        sessionId: client.identity?.hostVersion ?? "none",
+      }));
+    const sentIds = () => fake.sent.map((message) => (message as { sessionId: string }).sessionId);
+    client.start();
+    await flush();
+    const first = [versioned(), send("second")];
+    await flush();
+    expect(sentIds()).toEqual([]);
+    fake.emit({ ...reachedHost, hostVersion: "0.27.14" });
+    await Promise.all(first);
+    expect(sentIds()).toEqual(["0.27.14", "second"]);
+
+    fake.emit({ kind: "host.disconnected" });
+    scheduler.fire();
+    await flush();
+    // This connection ends before its handshake: what it held fails and is never sent.
+    const lost = Promise.allSettled([send("lost"), send("lost too")]);
+    await flush();
+    fake.emit({ kind: "host.disconnected" });
+    expect((await lost).map((outcome) => outcome.status)).toEqual(["rejected", "rejected"]);
+    scheduler.fire();
+    await flush();
+    const last = versioned();
+    fake.emit({ ...reachedHost, hostVersion: "0.27.12" });
+    await last;
+    expect(sentIds()).toEqual(["0.27.14", "second", "0.27.12"]);
+  });
+
+  it("waits longer after each connection that ends before its handshake", async () => {
+    const fake = fakeTransport(0, false);
+    const scheduler = manualScheduler();
+    const client = new SessionHostClient(fake.transport, scheduler.schedule);
+    client.start();
+    for (let index = 0; index < 3; index += 1) {
+      await flush();
+      fake.emit({ kind: "host.disconnected" });
+      scheduler.fire();
+    }
+    await flush();
+    expect(scheduler.delays).toEqual([500, 1000, 2000]);
+    fake.emit(reachedHost);
+    fake.emit({ kind: "host.disconnected" });
+    expect(scheduler.delays.at(-1)).toBe(500);
   });
 
   it("reconnects at once after a restart it asked for, and with backoff otherwise", async () => {
@@ -172,7 +228,9 @@ describe("the session-host client", () => {
     const started: string[] = [];
     const finish: (() => void)[] = [];
     const transport: HostTransport = {
-      async connect() {},
+      async connect(onControl) {
+        onControl(reachedHost);
+      },
       replace: async () => undefined,
       send: (message) =>
         new Promise<void>((resolve) => {

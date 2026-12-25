@@ -1,0 +1,74 @@
+{
+  "agents.hire.newRole": [
+    {
+      "type": 0,
+      "value": "New Role"
+    }
+  ],
+  "agents.hire.newRole.detail": [
+    {
+      "type": 0,
+      "value": "A role of this project's own, with its own name and work"
+    }
+  ],
+  "agents.hire.onTeam": [
+    {
+      "type": 0,
+      "value": "On the team"
+    }
+  ],
+  "agents.hire.otherRoles": [
+    {
+      "type": 0,
+      "value": "Other roles"
+    }
+  ],
+  "agents.roleSummary.ceo": [
+    {
+      "type": 0,
+      "value": "Leads the teams and delegates"
+    }
+  ],
+  "agents.roleSummary.designer": [
+    {
+      "type": 0,
+      "value": "Shapes interfaces and their states"
+    }
+  ],
+  "agents.roleSummary.developer": [
+    {
+      "type": 0,
+      "value": "Builds and fixes, within its paths"
+    }
+  ],
+  "agents.roleSummary.ideation": [
+    {
+      "type": 0,
+      "value": "Finds options and tests assumptions"
+    }
+  ],
+  "agents.roleSummary.marketer": [
+    {
+      "type": 0,
+      "value": "Writes for a chosen audience"
+    }
+  ],
+  "agents.roleSummary.productOwner": [
+    {
+      "type": 0,
+      "value": "Plans, prioritizes, and hires"
+    }
+  ],
+  "agents.roleSummary.researcher": [
+    {
+      "type": 0,
+      "value": "Finds and checks what is true"
+    }
+  ],
+  "agents.roleSummary.writer": [
+    {
+      "type": 0,
+      "value": "Writes docs and release notes"
+    }
+  ]
+}

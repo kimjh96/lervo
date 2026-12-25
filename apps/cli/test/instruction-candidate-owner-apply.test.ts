@@ -19,10 +19,10 @@ import {
   readInstructionApplyFailures,
   restoreUncommittedRuleDeletions,
 } from "@lervo/repository-knowledge-runtime";
-import { MAXIMUM_GENERATED_INSTRUCTIONS } from "@lervo/context";
 import { readEffectNotices } from "@lervo/project";
 import { openProjectStorage } from "@lervo/project-storage";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse, stringify } from "yaml";
 
 import {
   applyDurableInstructionCandidate,
@@ -32,9 +32,9 @@ import { applyStoredInstructionCandidates } from "../src/durable-instruction-aut
 import { inspectInstructionCatalog } from "../src/instruction-catalog.js";
 import {
   instructionCaptureAttentionItems,
-  readInstructionCaptureAttention,
   instructionCaptureCompactLines,
 } from "../src/instruction-capture-attention.js";
+import { readInstructionCaptureAttention } from "../src/instruction-capture-attention-read.js";
 import { formatLearnedNotice } from "../src/learned-notice-format.js";
 import { projectLearnedNotice } from "../src/learned-notice-projection.js";
 import { runCli } from "../src/main.js";
@@ -60,6 +60,41 @@ const instruction: GroundedDurableInstruction = {
   confidence: "high",
   reasonIds: [],
 };
+
+/**
+ * Narrows the owner-rule folder to the repository's ordinary directory limit, the narrowest an
+ * override may state, and fills it with notes. The hold under test is the folder's, whatever its
+ * bound: a repository override may narrow the folder, never widen it (ADR-0684).
+ */
+async function fillNarrowedRuleFolder(root: string): Promise<{ generated: string; limit: number }> {
+  const layoutFile = resolve(root, ".lervo/knowledge/document-layout.yaml");
+  const layout = parse(await readFile(layoutFile, "utf8")) as {
+    documentPolicy: {
+      capacity: {
+        maxDirectDocuments: number;
+        maxDocumentBearingChildDirectories: number;
+        overrides: unknown[];
+      };
+    };
+  };
+  const { capacity } = layout.documentPolicy;
+  const limit = capacity.maxDirectDocuments;
+  capacity.overrides.push({
+    scopePath: "docs/instructions/generated",
+    role: "generated_reference",
+    maxDirectDocuments: limit,
+    maxDocumentBearingChildDirectories: capacity.maxDocumentBearingChildDirectories,
+  });
+  await writeFile(layoutFile, stringify(layout));
+  const generated = resolve(root, "docs/instructions/generated");
+  await mkdir(generated, { recursive: true });
+  for (let index = 0; index < limit; index += 1)
+    await writeFile(
+      resolve(generated, `note-${String(index).padStart(2, "0")}.md`),
+      `# Note ${index}\n\nKeep this note.\n`,
+    );
+  return { generated, limit };
+}
 
 async function hubHost(role: "owner" | "waiting_owner") {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-instruction-owner-apply-"));
@@ -165,7 +200,11 @@ async function singleHost(root: string): Promise<void> {
   await rm(resolve(root, ".lervo/state/knowledge/convergence-owner-host.json"), { force: true });
 }
 
-async function storeOwnerStatedCandidate(root: string, statement: GroundedDurableInstruction) {
+async function storeOwnerStatedCandidate(
+  root: string,
+  statement: GroundedDurableInstruction,
+  restates?: string,
+) {
   const catalog = await inspectInstructionCatalog({
     repositoryRoot: root,
     supplementalSources: [],
@@ -179,6 +218,7 @@ async function storeOwnerStatedCandidate(root: string, statement: GroundedDurabl
     requestDigest: sha256(statement.statement!),
     resolverResultDigest: `sha256:${"f".repeat(64)}`,
     instruction: statement,
+    ...(restates === undefined ? {} : { restates }),
   });
   return storeDurableInstructionCandidate({
     repositoryRoot: root,
@@ -192,6 +232,7 @@ async function storeOwnerStatedCandidate(root: string, statement: GroundedDurabl
         catalog.semanticCatalog.canonicalInstructions.entries,
       ),
       capture: { source: "terminal_prompt", captureId: `kcap_${"4".repeat(24)}` },
+      ...(restates === undefined ? {} : { restates }),
     }),
   });
 }
@@ -258,6 +299,37 @@ describe("applying captured owner rules under the convergence owner lease (ADR-0
       `Lervo-Replaced-Rule: ${wsl.candidate.ruleId}`,
     );
     expect((await wsl.git("status", "--porcelain")).stdout).not.toContain("docs/instructions");
+  });
+});
+
+describe("applying a rule that restates another under a new title (ADR-0938)", () => {
+  it("commits the old rule's deletion when the first commit failed", async () => {
+    const wsl = await hubHost("owner");
+    await applyStoredInstructionCandidates({ repositoryRoot: wsl.root, now: () => new Date() });
+    await storeOwnerStatedCandidate(
+      wsl.root,
+      {
+        ...instruction,
+        operation: "replace",
+        title: "Both hosts work",
+        statement: "Let each host work while a conflict is resolved.",
+        replaces: [wsl.candidate.targetPath],
+      },
+      wsl.candidate.targetPath,
+    );
+    // Git refuses the commit, so the first apply writes and deletes without settling.
+    const indexLock = resolve(wsl.root, ".git/index.lock");
+    await writeFile(indexLock, "");
+    const apply = () =>
+      applyStoredInstructionCandidates({ repositoryRoot: wsl.root, now: () => new Date() });
+    expect(await apply()).toEqual({ applied: 0, deferred: 1 });
+    await expect(readFile(resolve(wsl.root, wsl.candidate.targetPath))).rejects.toThrow("ENOENT");
+    await rm(indexLock);
+    expect(await apply()).toEqual({ applied: 1, deferred: 0 });
+    const { stdout } = await wsl.git("show", "--name-status", "--format=%B", "HEAD");
+    expect(stdout).toContain(`D\t${wsl.candidate.targetPath}`);
+    expect(stdout).toContain(`Lervo-Replaced-Rule: ${wsl.candidate.ruleId}`);
+    expect(stdout).not.toContain("Lervo-Held-Replacement:");
   });
 });
 
@@ -383,14 +455,7 @@ describe("applying owner-stated rules without a review command (ADR-0545)", () =
 describe("owner-stated rules the document layout refuses (#762)", () => {
   it("parks nothing: a capacity refusal is attempted again every cycle (ADR-0687, B5)", async () => {
     const wsl = await hubHost("owner");
-    const generated = resolve(wsl.root, "docs/instructions/generated");
-    await mkdir(generated, { recursive: true });
-    // ADR-0684: the folder holds as many rules as context delivers.
-    for (let index = 0; index < MAXIMUM_GENERATED_INSTRUCTIONS; index += 1)
-      await writeFile(
-        resolve(generated, `note-${String(index).padStart(2, "0")}.md`),
-        `# Note ${index}\n\nKeep this note.\n`,
-      );
+    const { generated } = await fillNarrowedRuleFolder(wsl.root);
     await wsl.git("add", "-A");
     await wsl.git("commit", "-q", "-m", "fill the generated rule directory");
     const start = Date.parse("2026-11-30T00:00:00Z");
@@ -433,13 +498,7 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
 
   it("tells the recorder once that a rule is held at the limit, and lets it be withdrawn (#834)", async () => {
     const wsl = await hubHost("owner");
-    const generated = resolve(wsl.root, "docs/instructions/generated");
-    await mkdir(generated, { recursive: true });
-    for (let index = 0; index < MAXIMUM_GENERATED_INSTRUCTIONS; index += 1)
-      await writeFile(
-        resolve(generated, `note-${String(index).padStart(2, "0")}.md`),
-        `# Note ${index}\n\nKeep this note.\n`,
-      );
+    const { limit } = await fillNarrowedRuleFolder(wsl.root);
     await wsl.git("add", "-A");
     await wsl.git("commit", "-q", "-m", "fill the generated rule directory");
     const start = Date.parse("2026-11-30T00:00:00Z");
@@ -463,7 +522,7 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
       targets: [candidateId, wsl.candidate.ruleId],
       undo: `lervo knowledge instruction withdraw ${candidateId}`,
     });
-    expect(notices[0]!.reason).toContain("holds 64 rules against its limit of 64");
+    expect(notices[0]!.reason).toContain(`holds ${limit} rules against its limit of ${limit}`);
     expect(
       formatLearnedNotice(
         (await projectLearnedNotice({
@@ -479,7 +538,7 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
     const [item] = instructionCaptureAttentionItems(attention);
     expect(item!.instruction).toContain("Held, not in force");
     expect(instructionCaptureCompactLines(attention, false).join("\n")).toContain(
-      "1 held, not in force, because the owner-rule folder is at its limit of 64",
+      `1 held, not in force, because the owner-rule folder is at its limit of ${limit}`,
     );
 
     // ADR-0694: one host keeps the only copy, so withdrawing works whatever the owner file names:
@@ -520,13 +579,7 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
         },
       })}\n`,
     );
-    const generated = resolve(wsl.root, "docs/instructions/generated");
-    await mkdir(generated, { recursive: true });
-    for (let index = 0; index < MAXIMUM_GENERATED_INSTRUCTIONS; index += 1)
-      await writeFile(
-        resolve(generated, `note-${String(index).padStart(2, "0")}.md`),
-        `# Note ${index}\n\nKeep this note.\n`,
-      );
+    await fillNarrowedRuleFolder(wsl.root);
     await wsl.git("add", "-A");
     await wsl.git("commit", "-q", "-m", "fill the generated rule directory");
     // At T2 the full folder refuses it; a learned notice was shown at T1, between the two.
@@ -596,15 +649,12 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
 
   it("says a rule is held at intake only when it would add a file to the full folder (#834)", async () => {
     const wsl = await hubHost("owner");
-    const generated = resolve(wsl.root, "docs/instructions/generated");
-    await mkdir(generated, { recursive: true });
-    for (let index = 0; index < MAXIMUM_GENERATED_INSTRUCTIONS; index += 1)
-      await writeFile(
-        resolve(generated, `note-${String(index).padStart(2, "0")}.md`),
-        `# Note ${index}\n\nKeep this note.\n`,
-      );
+    const { limit } = await fillNarrowedRuleFolder(wsl.root);
     const adds = wsl.candidate;
-    expect(await instructionHeldAtIntake(wsl.root, adds)).toEqual({ limit: 64, ruleCount: 64 });
+    expect(await instructionHeldAtIntake(wsl.root, adds)).toEqual({
+      limit,
+      ruleCount: limit,
+    });
     for (const operation of ["replace", "remove"] as const)
       expect(
         await instructionHeldAtIntake(wsl.root, {
@@ -628,13 +678,7 @@ describe("owner-stated rules the document layout refuses (#762)", () => {
         title: "Implement directly",
         statement: "Claude implements Lervo changes directly and uses Codex only for review.",
       });
-      const generated = resolve(wsl.root, "docs/instructions/generated");
-      await mkdir(generated, { recursive: true });
-      for (let index = 0; index < MAXIMUM_GENERATED_INSTRUCTIONS; index += 1)
-        await writeFile(
-          resolve(generated, `note-${String(index).padStart(2, "0")}.md`),
-          `# Note ${index}\n\nKeep this note.\n`,
-        );
+      const { generated } = await fillNarrowedRuleFolder(wsl.root);
       const commit = async (message: string) => {
         await wsl.git("add", "-A");
         await wsl.git("commit", "-q", "-m", message);

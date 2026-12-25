@@ -6,9 +6,17 @@ import { RepositoryKnowledgeError } from "@lervo/repository-knowledge";
 
 import { cycleScopedConvergenceDiscovery } from "../src/baseline.js";
 import { RETAINED_OBSERVATION_MAXIMUM_AGE_MILLISECONDS } from "../src/repository-observation-retention.js";
-import { fixture } from "./fixture.js";
+import { isUpgradePreemption } from "../src/upgrade-preemption.js";
+import { runAutonomousKnowledgeWorker } from "../src/worker.js";
+import { fixture, NO_REQUESTED_COMPARISON } from "./fixture.js";
 
-const scan = vi.hoisted(() => ({ concurrentChanges: 0, calls: 0 }));
+const scan = vi.hoisted(() => ({
+  concurrentChanges: 0,
+  calls: 0,
+  /** Holds a scan that can be abandoned until it is, as a long scan under Background QoS. */
+  holdAbandonable: false,
+  held: 0,
+}));
 
 vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@lervo/repository-knowledge")>();
@@ -18,6 +26,13 @@ vi.mock("@lervo/repository-knowledge", async (importOriginal) => {
       ...args: Parameters<typeof actual.scanCompleteConfiguredRepositoryKnowledge>
     ) => {
       scan.calls += 1;
+      const signal = args[1]?.signal;
+      if (scan.holdAbandonable && signal !== undefined) {
+        scan.held += 1;
+        await new Promise((resolveAbort) =>
+          signal.addEventListener("abort", resolveAbort, { once: true }),
+        );
+      }
       if (scan.concurrentChanges > 0) {
         scan.concurrentChanges -= 1;
         throw new actual.RepositoryKnowledgeError(
@@ -34,6 +49,8 @@ const fixtures: Awaited<ReturnType<typeof fixture>>[] = [];
 afterEach(async () => {
   scan.concurrentChanges = 0;
   scan.calls = 0;
+  scan.holdAbandonable = false;
+  scan.held = 0;
   for (const f of fixtures.splice(0)) {
     await f.storage.close();
     await rm(f.directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
@@ -149,6 +166,53 @@ describe("repository observation kept across cycles (ADR-0715)", () => {
       expect(scan.calls).toBe(afterFirst);
       await at(RETAINED_OBSERVATION_MAXIMUM_AGE_MILLISECONDS);
       expect(scan.calls).toBeGreaterThan(afterFirst);
+    },
+  );
+});
+
+describe("discovery for a waiting upgrade (ADR-0825)", () => {
+  it(
+    "abandons a repository observation in flight and keeps nothing of it",
+    { timeout: 60_000 },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      scan.holdAbandonable = true;
+      const abandoned = cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts, Date.now, {
+        yieldToUpgrade: async () => scan.held > 0,
+      })();
+      await expect(abandoned).rejects.toSatisfy(isUpgradePreemption);
+      expect(scan.held).toBe(1);
+      scan.holdAbandonable = false;
+      const afterAbandoned = scan.calls;
+      // The abandoned observation was not retained, so the next cycle observes the repository.
+      await cycleScopedConvergenceDiscovery(f.root, f.events, f.artifacts)();
+      expect(scan.calls).toBe(afterAbandoned + 1);
+    },
+  );
+
+  it(
+    "ends the resident cycle as yielded to the upgrade instead of failing it",
+    { timeout: 120_000 },
+    async () => {
+      const f = await fixture(true);
+      fixtures.push(f);
+      scan.holdAbandonable = true;
+      // The upgrade arrives while convergence discovery scans, after every boundary check before it.
+      const result = await runAutonomousKnowledgeWorker({
+        storage: f.storage,
+        workerId: "resident",
+        provider: "claude",
+        executable: f.executable,
+        admissionDirectory: f.admissionDirectory,
+        yieldToUpgrade: async () => scan.held > 0,
+      });
+      expect(scan.held).toBe(1);
+      expect(result).toEqual({
+        status: "busy",
+        reason: "knowledge_cycle_yielded_to_upgrade",
+        comparedRequests: NO_REQUESTED_COMPARISON,
+      });
     },
   );
 });

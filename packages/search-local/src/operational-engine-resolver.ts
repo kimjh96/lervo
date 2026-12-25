@@ -59,6 +59,7 @@ async function resolveProductDefaultSearchEngine(input: {
   repositoryRoot: string;
   registry: SearchCandidateEngineResolver;
   productDefault: ProductDefaultSearchEngine;
+  signal?: AbortSignal;
 }): Promise<ResolvedOperationalSearchEngine> {
   try {
     assertProductDefaultSearchEngine(input.productDefault);
@@ -69,13 +70,16 @@ async function resolveProductDefaultSearchEngine(input: {
     ) {
       throw new Error("The registered engine differs from the product qualification.");
     }
+    const corpus = await loadRegisteredDocumentCorpus(input.repositoryRoot, input.signal);
+    input.signal?.throwIfAborted();
     return {
       selection: productDefaultSelection(input.productDefault),
-      index: await engine.buildIndex(await loadRegisteredDocumentCorpus(input.repositoryRoot)),
+      index: await engine.buildIndex(corpus),
       productQualificationId: input.productDefault.qualificationId,
     };
   } catch (error) {
-    if (error instanceof SearchLocalError) throw error;
+    // An abort is the caller's decision, not an engine failure, so it keeps its own reason.
+    if (error instanceof SearchLocalError || isAbortOf(input.signal, error)) throw error;
     throw new SearchLocalError(
       "engine_selection_unavailable",
       "The product-default search engine is unavailable.",
@@ -84,23 +88,34 @@ async function resolveProductDefaultSearchEngine(input: {
   }
 }
 
-/** Resolves the product default engine, or the built-in lexical engine when none is supplied. */
+function isAbortOf(signal: AbortSignal | undefined, error: unknown): boolean {
+  return signal?.aborted === true && error === signal.reason;
+}
+
+/**
+ * Resolves the product default engine, or the built-in lexical engine when none is supplied.
+ * The signal stops corpus reading and index building once it aborts.
+ */
 export async function resolveOperationalSearchEngine(input: {
   repositoryRoot: string;
   projectId: string;
   registry: SearchCandidateEngineResolver;
   productDefault?: ProductDefaultSearchEngine;
+  signal?: AbortSignal;
 }): Promise<ResolvedOperationalSearchEngine> {
   if (input.productDefault !== undefined) {
     return resolveProductDefaultSearchEngine({
       repositoryRoot: input.repositoryRoot,
       registry: input.registry,
       productDefault: input.productDefault,
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
     });
   }
+  const corpus = await loadRegisteredDocumentCorpus(input.repositoryRoot, input.signal);
+  input.signal?.throwIfAborted();
   return {
     selection: baselineSearchEngineSelection(),
-    index: new LexicalSearchIndex(await loadRegisteredDocumentCorpus(input.repositoryRoot)),
+    index: new LexicalSearchIndex(corpus),
     productQualificationId: null,
   };
 }
@@ -146,6 +161,8 @@ export async function runLocalOperationalSearch(input: {
   productDefault?: ProductDefaultSearchEngine;
   query: string;
   limit: number;
+  /** The preparation host's signal: once it aborts, no further document is read or searched. */
+  signal?: AbortSignal;
 }): Promise<OperationalSearchResult> {
   if (!Number.isSafeInteger(input.limit) || input.limit < 1 || input.limit > SEARCH_MAX_RESULTS) {
     throw new SearchError(
@@ -155,6 +172,7 @@ export async function runLocalOperationalSearch(input: {
   }
   identifySearchQuery(input.query);
   const resolved = await resolveOperationalSearchEngine(input);
+  input.signal?.throwIfAborted();
   try {
     const response = await resolved.index.search(input.query, input.limit);
     assertSearchResponse({

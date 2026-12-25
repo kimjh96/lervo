@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { updateDocumentFreshnessSuspicionSets } from "@lervo/repository-knowledge";
 
 import { runDocumentFreshnessCycle } from "../src/freshness-stage.js";
-import { fixture } from "./fixture.js";
+import { checkoutFixture, fixture } from "./fixture.js";
 import { isolateProviderCliDetection } from "./provider-cli-detection-isolation.js";
 import { testNow } from "./utc-day-clock.js";
 
@@ -51,7 +51,15 @@ export interface FreshnessPlanEntry {
  * provider, which answers from a per-document plan instead of a model.
  */
 export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
-  const base = await fixture(true, false, false, 0, eventSchema);
+  return freshnessFixtureOn(await fixture(true, false, false, 0, eventSchema));
+}
+
+/** The same repository as an owner's checkout instead of a view, where Lervo writes no document. */
+export async function checkoutFreshnessFixture() {
+  return freshnessFixtureOn(await checkoutFixture(true));
+}
+
+async function freshnessFixtureOn(base: Awaited<ReturnType<typeof fixture>>) {
   // A provider failure must defer the cycle, not fall back to a provider CLI on the host.
   isolateProviderCliDetection(base.directory);
   const providerDirectory = resolve(base.directory, "freshness-provider");
@@ -185,8 +193,14 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
         return [];
       }
     },
-    cycle(now = new Date(testNow())) {
+    /** `calls` bounds the provider calls the cycle may make, as a resident's turn does. */
+    cycle(
+      now = new Date(testNow()),
+      effects: "prepare" | "apply" = "apply",
+      calls: number | null = null,
+    ) {
       return runDocumentFreshnessCycle({
+        effects,
         context: {
           storage: base.storage,
           provider: "claude",
@@ -195,6 +209,7 @@ export async function freshnessFixture(eventSchema: 4 | 5 = 4) {
           signal: new AbortController().signal,
           liveWorkPending: async () => false,
           now: () => now,
+          ...(calls === null ? {} : { providerQuantum: { remaining: calls } }),
         },
       });
     },

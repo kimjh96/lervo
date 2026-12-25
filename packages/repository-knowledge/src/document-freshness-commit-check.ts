@@ -23,14 +23,20 @@ import {
 import {
   readDocumentFreshnessSuspicionSets,
   recordDocumentFreshnessSuspicionSet,
+} from "./document-freshness-suspicion-store.js";
+import {
   recordDocumentFreshnessUncheckedChange,
   type DocumentFreshnessUncheckedChange,
-} from "./document-freshness-suspicion-store.js";
+} from "./document-freshness-unchecked-store.js";
 import type { DocumentFreshnessSuspicion } from "./document-freshness-suspicion.js";
 import { GENERATED_DURABLE_INSTRUCTION_DIRECTORY } from "./generated-durable-instructions.js";
 import { canonicalJson, sha256, stableId } from "./integrity.js";
 import { loadRepositoryKnowledgePolicy } from "./policy.js";
-import { readRelationWebStore, RELATION_WEB_STATE_PATH } from "./relation-web-store.js";
+import {
+  readRelationWebNeighborhood,
+  type RelationNeighborhoodChange,
+} from "./relation-web-neighborhood.js";
+import { RELATION_WEB_STATE_PATH } from "./relation-web-store.js";
 import type { RelationWeb } from "./relation-web.js";
 
 /** ADR-0716 section 3: the commit gate's own bound inside the hook's two-second watchdog. */
@@ -52,12 +58,18 @@ export function documentFreshnessLineHash(content: string, line: number): string
   return text === undefined ? null : sha256(text);
 }
 
-function readWeb(root: string): RelationWeb | null {
-  try {
-    return readRelationWebStore(resolve(root, RELATION_WEB_STATE_PATH));
-  } catch {
-    return null;
-  }
+/** The steps of a commit check, in order; a miss names the one that ran past the bound. */
+export type DocumentFreshnessCommitStep =
+  | "before_check"
+  | "staged_paths"
+  | "relation_web"
+  | "policy"
+  | "judgment"
+  | "suspicion_sets"
+  | "record";
+
+function readWeb(root: string, change: RelationNeighborhoodChange): RelationWeb | null {
+  return readRelationWebNeighborhood(resolve(root, RELATION_WEB_STATE_PATH), change);
 }
 
 /** Pointer edges proven by the stored settlements, checked against the line text now. */
@@ -120,28 +132,13 @@ function suspicionSet(input: {
   };
 }
 
-async function unchecked(
-  root: string,
-  reasonCode: DocumentFreshnessUncheckedChange["reasonCode"],
-  changeDigest: string,
-  now: Date,
-  notice: string | null = null,
-): Promise<DocumentFreshnessCommitCheck> {
-  await recordDocumentFreshnessUncheckedChange(root, {
-    enforcementPoint: "commit_gate",
-    changeDigest,
-    reasonCode,
-    occurredAt: now.toISOString(),
-  }).catch(() => undefined);
-  const line = documentFreshnessUncheckedNotice(SUBJECT, reasonCode);
-  return { status: "unchecked", reasonCode, notice: notice === null ? line : `${notice}\n${line}` };
-}
-
 /**
  * ADR-0716 section 3: checks one commit's staged paths against the stored relation web, records
- * the suspicions, and returns the notice to print. It never holds the commit. A missing or
- * unreadable web, a store it cannot write, or a check past the bound is recorded as unchecked, so
- * the turn end or the resident checks that commit; it is never reported as passed.
+ * the suspicions, and returns the notice to print. It never holds the commit. It reads only the
+ * part of the web the staged paths reach, and the stored suspicion sets only when it found a
+ * suspicion, so its cost follows the commit. A missing or unreadable web, a store it cannot write,
+ * or a check past the bound is recorded as unchecked with the step that failed, so the turn end or
+ * the resident checks that commit; it is never reported as passed.
  */
 export async function checkDocumentFreshnessAtCommit(input: {
   /** The checkout being committed: its files and policy. */
@@ -153,46 +150,93 @@ export async function checkDocumentFreshnessAtCommit(input: {
   stateRoot?: string;
   /** Every path the commit may change; null when Git could not list them. */
   stagedPaths: readonly string[] | null;
+  /**
+   * The commit HEAD is on before this one, which a miss names so that the turn end clears it only
+   * after it checked the commit made from there. Absent when the caller could not know it.
+   */
+  startRevision?: string | undefined;
   now: Date;
   workId?: string | null;
   deadlineMs?: number;
+  /** The caller's step that used the time when `deadlineMs` leaves none. */
+  callerStep?: DocumentFreshnessCommitStep;
   clock?: () => number;
 }): Promise<DocumentFreshnessCommitCheck> {
   const clock = input.clock ?? (() => performance.now());
   const started = clock();
-  const late = () => clock() - started > (input.deadlineMs ?? DOCUMENT_FRESHNESS_COMMIT_GATE_MS);
+  const deadlineMs = input.deadlineMs ?? DOCUMENT_FRESHNESS_COMMIT_GATE_MS;
+  const late = () => clock() - started > deadlineMs;
   const stateRoot = input.stateRoot ?? input.root;
+  const checkoutDigest = documentFreshnessCheckoutDigest(input.root);
+  const unlisted = () =>
+    sha256(canonicalJson({ staged: input.stagedPaths, at: input.now.toISOString() }));
+  const unchecked = async (
+    reasonCode: DocumentFreshnessUncheckedChange["reasonCode"],
+    changeDigest: string,
+    failedStep: DocumentFreshnessCommitStep,
+    notice: string | null = null,
+  ): Promise<DocumentFreshnessCommitCheck> => {
+    await recordDocumentFreshnessUncheckedChange(stateRoot, {
+      enforcementPoint: "commit_gate",
+      changeDigest,
+      reasonCode,
+      occurredAt: input.now.toISOString(),
+      checkoutDigest,
+      failedStep,
+      ...(input.startRevision === undefined ? {} : { baseRevision: input.startRevision }),
+    }).catch(() => undefined);
+    const line = documentFreshnessUncheckedNotice(SUBJECT, reasonCode);
+    return {
+      status: "unchecked",
+      reasonCode,
+      notice: notice === null ? line : `${notice}\n${line}`,
+    };
+  };
+  // A caller with no time left gets the unchecked record, not a read it would be stopped in.
+  if (deadlineMs <= 0)
+    return unchecked("deadline_exceeded", unlisted(), input.callerStep ?? "before_check");
   if (input.stagedPaths === null)
-    return unchecked(
-      stateRoot,
-      "staged_paths_unavailable",
-      sha256(canonicalJson({ staged: null, at: input.now.toISOString() })),
-      input.now,
-    );
+    return unchecked("staged_paths_unavailable", unlisted(), "staged_paths");
   const staged = [...new Set(input.stagedPaths)].sort();
-  const web = readWeb(input.root) ?? (stateRoot === input.root ? null : readWeb(stateRoot));
+  // A commit that changes no path can make no document suspect.
+  if (staged.length === 0) return { status: "checked", suspicionSetId: null, notice: null };
+  const present = new Set(staged.filter((path) => existsSync(resolve(input.root, path))));
+  const change = {
+    changedPaths: [...present],
+    deletedPaths: staged.filter((path) => !present.has(path)),
+  };
+  const web =
+    readWeb(input.root, change) ?? (stateRoot === input.root ? null : readWeb(stateRoot, change));
   const changeDigest = sha256(canonicalJson({ base: web?.observedRevision ?? null, staged }));
-  if (web === null) return unchecked(stateRoot, "relation_web_missing", changeDigest, input.now);
+  if (web === null) return unchecked("relation_web_missing", changeDigest, "relation_web");
+  if (late()) return unchecked("deadline_exceeded", changeDigest, "relation_web");
   // An unreadable policy keeps the default record roots and threshold; the notice still holds.
   const { recordRoots, summaryMinimumAreas } = documentFreshnessPolicy(
     await loadRepositoryKnowledgePolicy(input.root).catch(() => ({})),
   );
+  if (late()) return unchecked("deadline_exceeded", changeDigest, "policy");
+  const suspicionsWith = (pointer?: ReturnType<typeof pointerPredicate>) =>
+    documentFreshnessCommitSuspicions({
+      web,
+      stagedPaths: staged,
+      exists: (path) => present.has(path),
+      kindOf: (path) =>
+        documentFreshnessKind({
+          path,
+          recordRoots,
+          historical: web.documents.get(path)?.historical ?? false,
+          toolGenerated: path.startsWith(`${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`),
+        }),
+      summaryMinimumAreas,
+      ...(pointer === undefined ? {} : { pointer }),
+    });
+  const found = suspicionsWith();
+  if (late()) return unchecked("deadline_exceeded", changeDigest, "judgment");
+  // A pointer edge only takes reasons away, so without a suspicion no stored set can matter.
+  if (found.length === 0) return { status: "checked", suspicionSetId: null, notice: null };
   const sets = await readDocumentFreshnessSuspicionSets(stateRoot);
-  const suspicions = documentFreshnessCommitSuspicions({
-    web,
-    stagedPaths: staged,
-    exists: (path) => existsSync(resolve(input.root, path)),
-    kindOf: (path) =>
-      documentFreshnessKind({
-        path,
-        recordRoots,
-        historical: web.documents.get(path)?.historical ?? false,
-        toolGenerated: path.startsWith(`${GENERATED_DURABLE_INSTRUCTION_DIRECTORY}/`),
-      }),
-    summaryMinimumAreas,
-    pointer: pointerPredicate(input.root, sets),
-  });
-  if (late()) return unchecked(stateRoot, "deadline_exceeded", changeDigest, input.now);
+  const suspicions = suspicionsWith(pointerPredicate(input.root, sets));
+  if (late()) return unchecked("deadline_exceeded", changeDigest, "suspicion_sets");
   const notice = documentFreshnessNotice(suspicions, SUBJECT);
   if (suspicions.length === 0) return { status: "checked", suspicionSetId: null, notice };
   const set = suspicionSet({
@@ -201,12 +245,12 @@ export async function checkDocumentFreshnessAtCommit(input: {
     baseRevision: web.observedRevision,
     workId: input.workId ?? null,
     now: input.now,
-    checkoutDigest: documentFreshnessCheckoutDigest(input.root),
+    checkoutDigest,
   });
   try {
     await recordDocumentFreshnessSuspicionSet(stateRoot, input.now, set);
   } catch {
-    return unchecked(stateRoot, "store_unavailable", changeDigest, input.now, notice);
+    return unchecked("store_unavailable", changeDigest, "record", notice);
   }
   return { status: "checked", suspicionSetId: set.suspicionSetId, notice };
 }

@@ -1,10 +1,9 @@
 import { useEffect, useRef } from "react";
-import { FormattedMessage, type MessageDescriptor, useIntl } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
 import {
   ArrowUpIcon,
   AttachmentTray,
   IconButton,
-  InlineAlert,
   InputCard,
   InputField,
   Presence,
@@ -23,7 +22,6 @@ import {
 } from "../../agents";
 import { useHostKnows } from "../../connection";
 import {
-  attachmentNoticeValues,
   ConversationImagesProvider,
   useAttachments,
   useFileDrop,
@@ -34,19 +32,11 @@ import { chooseProvider, useProviderStore } from "../../providers";
 import { useWorkspaceStore } from "../../workspaces";
 import { canStart, type StartDraft, startWork } from "../model/start";
 import { useStartStore } from "../model/store";
-import { FirstRunWelcome } from "./FirstRunWelcome";
-import { useFirstRun } from "./first-run";
-import { KeptChangesNotice } from "./KeptChangesNotice";
+import { startView, useFirstRun } from "./first-run";
+import { FirstRunWelcome, useFirstRunWelcome } from "./LazyFirstRunWelcome";
+import { RemovalNotes } from "./LazyRemovalNotes";
+import { StartAlert } from "./StartAlert";
 import styles from "./StartScreen.module.css";
-
-/** The text of each start failure the interface explains; other codes show with their code. */
-const errorMessages: Readonly<Record<string, MessageDescriptor>> = {
-  application_unavailable: { id: "start.error.application_unavailable" },
-  conversation_mode_unsupported: { id: "start.error.conversation_mode_unsupported" },
-  provider_cli_unavailable: { id: "start.error.provider_cli_unavailable" },
-  session_host_unavailable: { id: "start.error.session_host_unavailable" },
-  workspace_start_failed: { id: "start.error.workspace_start_failed" },
-};
 
 /** Work not started yet keeps no images in a session host; the tray shows its own. */
 const readNothing = () => Promise.reject(new Error("image_not_found"));
@@ -59,14 +49,15 @@ const readNothing = () => Promise.reject(new Error("image_not_found"));
 export function StartScreen() {
   const firstRun = useFirstRun();
   // Until the core's lists, or kept lists with a project, arrive, whether this is the first run is
-  // unknown, so nothing shows rather than a screen that the lists would then replace and move.
-  const { known } = firstRun;
+  // unknown, so nothing shows rather than a screen that the lists would then replace and move. The
+  // welcome's own chunk waits the same way.
+  const view = startView(firstRun, useFirstRunWelcome(firstRun.active));
   // Adding the first project changes the view to the usual start screen (ADE motion, "Changing
   // views").
   return (
-    <ViewPresence view={!known ? "unknown" : firstRun.active ? "first-run" : "start"}>
+    <ViewPresence view={view}>
       {/* motion: Changing views */}
-      {!known ? null : firstRun.active ? (
+      {view === "unknown" ? null : view === "first-run" ? (
         <FirstRunWelcome />
       ) : (
         <ConversationImagesProvider read={readNothing}>
@@ -111,7 +102,8 @@ function ProviderChoice(props: {
 
 /**
  * The quiet notes under the start card: no repository to start in, a provider older than the
- * native conversation needs, and the changes a removed workspace kept.
+ * native conversation needs, and what a removed workspace left: its kept changes and
+ * the folders Lervo did not remove.
  */
 function StartNotes(props: { noRepository: boolean; olderProvider: boolean }) {
   return (
@@ -130,7 +122,7 @@ function StartNotes(props: { noRepository: boolean; olderProvider: boolean }) {
           </p>
         ) : null}
       </Presence>
-      <KeptChangesNotice />
+      <RemovalNotes />
     </>
   );
 }
@@ -160,6 +152,7 @@ function StartForm() {
   );
   const returnedImages = useStartStore((store) => store.returnedImages);
   const returnedFiles = useStartStore((store) => store.returnedFiles);
+  const error = useStartStore((store) => store.error);
   const attachments = useAttachments({
     acceptsImages: hostTakesImages && coreTakesImages,
     resetKey: "start",
@@ -273,39 +266,8 @@ function StartForm() {
           noRepository={repositories.length === 0 && !firstRun.managed}
           olderProvider={registry.status === "older"}
         />
-        <StartAlert notice={attachments.notice} />
+        <StartAlert error={error} notice={attachments.notice} className={styles.error} />
       </div>
     </div>
-  );
-}
-
-/**
- * The line under the start card: a failed start, else an attachment notice. One replacing another
- * crossfades in place (ADE motion, "Changing in place").
- */
-function StartAlert(props: { notice: MessageDescriptor | null }) {
-  const error = useStartStore((store) => store.error);
-  const { notice } = props;
-  return (
-    <Presence
-      dwell={error === null}
-      className={styles.error}
-      contentKey={error !== null ? `error:${error.code}` : notice !== null ? "attachments" : "none"}
-    >
-      {notice !== null && error === null ? (
-        <InlineAlert size="note">
-          <FormattedMessage {...notice} values={attachmentNoticeValues} />
-        </InlineAlert>
-      ) : error === null ? null : (
-        <InlineAlert size="note">
-          <FormattedMessage
-            {...(Object.hasOwn(errorMessages, error.code)
-              ? errorMessages[error.code]
-              : { id: "start.error.other" })}
-            values={{ code: error.code, stage: error.stage ?? "none" }}
-          />
-        </InlineAlert>
-      )}
-    </Presence>
   );
 }

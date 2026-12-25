@@ -11,10 +11,10 @@ import {
   ownerConversationTitle,
 } from "./hosted-conversation-profiles.js";
 import { hostedLaunchRecordsPath, latestHostedLaunch } from "./hosted-launch-records.js";
+import { madeWorktreeOf } from "./made-worktrees.js";
 import { readRetiredChanges } from "./retired-workspace-changes.js";
 import { startWorkspaceFromInstruction } from "./workspace-launch-service.js";
 import type { WorkspaceRestorePorts } from "./workspace-restore.js";
-import { worktreeOfBranch } from "./workspace-start-effects.js";
 
 export function workspaceRestoreEffects(): WorkspaceRestorePorts {
   const conversation = conversationRetirementEffects();
@@ -27,7 +27,7 @@ export function workspaceRestoreEffects(): WorkspaceRestorePorts {
     // A conversation's worktree is found by its record's path when its branch moved, as retiring
     // finds it.
     openWorktree: async (root, launch) =>
-      (await worktreeOfBranch(root, launch.branch)) ??
+      (await madeWorktreeOf(root, launch.branch)) ??
       (await conversation.worktreeOf(root, launch.workspaceId)),
     readKeptChanges: readRetiredChanges,
     ownerTitle: (workspaceId) =>

@@ -2,8 +2,8 @@
 import type { OperatingAttentionItemBaseV1 } from "./operating-attention.js";
 
 /**
- * Work that waits for the owner, or that its agent does not start. One item per open record. No
- * item carries message text. `requiresUserAction` is false only for `waiting`.
+ * Work that waits for the owner, or that its agent does not start. One item per open record. The
+ * only words an item carries are those of its open question, given to be read with the record. `requiresUserAction` is false only for `waiting`.
  */
 export interface WorkForOwnerAttentionItemV1 extends OperatingAttentionItemBaseV1 {
   kind: "work_for_owner";
@@ -37,6 +37,11 @@ export interface WorkForOwnerAttentionItemV1 extends OperatingAttentionItemBaseV
    * wait, `approval` or `landing`, for `waiting_too_long`.
    */
   code: string | null;
+  /**
+   * What the record asks, for `question`, when its title does not say it: the words its asker gave,
+   * or `words: null` when this host kept none. Null for every other item.
+   */
+  question: { words: string | null } | null;
   /** The agent that does the work, and its conversation. */
   agentId: string;
   workspaceId: string;
@@ -71,4 +76,28 @@ export interface WorkRecordsUnmovedAttentionItemV1 extends OperatingAttentionIte
   /** How many wait, when that is known. */
   waiting: number | null;
   since: string;
+}
+
+/**
+ * A registered repository whose work ledger fold could not be kept beside its store (pli_c7df2503):
+ * every process there reads its work events from the first again, which takes longer the more
+ * there are. One item per repository, in every project's report, until a fold is kept.
+ */
+export interface WorkLedgerFoldUnkeptAttentionItemV1 extends OperatingAttentionItemBaseV1 {
+  kind: "work_ledger_fold_unkept";
+  /**
+   * `action_required` for `unwritable`: the owner's file system refused it. `lervo_debt` otherwise:
+   * Lervo's own fold is too large, holds what the file cannot keep, or another process held it.
+   */
+  state: "action_required" | "lervo_debt";
+  /** The repository: an absolute path on this host. */
+  path: string;
+  /** Why, or `unknown` when the note of it does not read. */
+  reason: "over_bound" | "unencodable" | "no_code_identity" | "unwritable" | "busy" | "unknown";
+  /** The fold's size in bytes, for `over_bound`. */
+  bytes: number | null;
+  /** The file system's code, for `unwritable`. */
+  code: string | null;
+  /** The work event the refused fold had read to; null when unknown. */
+  seq: number | null;
 }

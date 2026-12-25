@@ -1,10 +1,13 @@
-import { execFile } from "node:child_process";
 import { access, readFile, realpath } from "node:fs/promises";
 import { basename, sep } from "node:path";
 import { promisify } from "node:util";
 
+import { execFile } from "@lervo/bounded-process";
+
 const execute = promisify(execFile);
 const TIMEOUT_MS = 3000;
+/** `lsof` reads every process: well under a second at rest, several on a Mac under full load. */
+const OPEN_FILES_TIMEOUT_MS = 10_000;
 const WINDOWS_TASKLIST = "/mnt/c/Windows/System32/tasklist.exe";
 
 /**
@@ -13,15 +16,19 @@ const WINDOWS_TASKLIST = "/mnt/c/Windows/System32/tasklist.exe";
  * ordinary `git_unavailable_or_busy` report.
  */
 export interface GitLockObservation {
-  /** Whether a Git process is visible on this host, Windows included under WSL. */
-  gitProcessVisible(): Promise<boolean | null>;
+  /** Whether a program on this host has the lock file open, Windows Git included under WSL. */
+  lockInUse(lock: string): Promise<boolean | null>;
   /** Whether the directory is on local storage, where no other host can hold the lock. */
   localStorage(directory: string): Promise<boolean | null>;
 }
 
-function linuxGitCommand(line: string): boolean {
-  const command = basename(line.trim());
-  return command === "git" || command.startsWith("git-");
+/** Who runs each Git process in `ps -o uid=,comm=` output. */
+export function gitProcessUsers(listing: string): number[] {
+  return listing.split("\n").flatMap((line) => {
+    const match = /^\s*(\d+)\s+(.+)$/u.exec(line);
+    const command = basename(match?.[2]?.trim() ?? "");
+    return command === "git" || command.startsWith("git-") ? [Number(match![1])] : [];
+  });
 }
 
 /**
@@ -70,21 +77,84 @@ async function procMounts(): Promise<string | null> {
   return readFile("/proc/mounts", "utf8").catch(() => null);
 }
 
-export async function gitProcessVisible(): Promise<boolean | null> {
-  const [listed, hidden, windows] = await Promise.all([
-    execute("ps", ["-A", "-o", "comm="], {
+/** How `lsof` ended: its exit code, or anything else when it was stopped or never ran. */
+export interface OpenFileListing {
+  code: unknown;
+  stdout: string;
+  stderr: string;
+}
+
+/**
+ * Whether a program has the lock open, as `lsof` lists it. Git keeps an index lock open from
+ * creating it until it has written the new index, so an empty lock nobody has open belongs to no
+ * running command. `lsof` exits 1 both when nobody does and when it fails; only a failure writes
+ * an error.
+ */
+export function lockListedOpen({ code, stdout, stderr }: OpenFileListing): boolean | null {
+  if (/^p\d+$/mu.test(stdout)) return true;
+  return code === 1 && stdout === "" && stderr === "" ? false : null;
+}
+
+async function lockOpen(lock: string): Promise<boolean | null> {
+  return execute("lsof", ["-n", "-P", "-w", "-F", "p", "--", lock], {
+    encoding: "utf8",
+    timeout: OPEN_FILES_TIMEOUT_MS,
+    maxBuffer: 1024 * 1024,
+  }).then(
+    ({ stdout, stderr }) => lockListedOpen({ code: 0, stdout, stderr }),
+    (error: Partial<OpenFileListing>) =>
+      lockListedOpen({
+        code: error.code,
+        stdout: error.stdout ?? "",
+        stderr: error.stderr ?? "",
+      }),
+  );
+}
+
+/** What this host shows about an index lock; null marks a question it could not answer. */
+export interface IndexLockEvidence {
+  /** Whether a program Lervo can inspect has the lock open. */
+  open: boolean | null;
+  /** The user of each running Git process. */
+  gitUsers: readonly number[] | null;
+  /** Whether other users' processes are hidden from the process list. */
+  hidden: boolean | null;
+  /** Whether Git runs on the Windows side, whose open files cannot be read from here. */
+  windowsGit: boolean | null;
+  /** The user Lervo runs as; root can inspect every process. */
+  user: number;
+}
+
+/**
+ * Whether the lock is in use. A running Git process counts only when its open files cannot be
+ * read: one of another user, one on Windows, or any of them when `lsof` gave no answer.
+ */
+export function indexLockInUse(evidence: IndexLockEvidence): boolean | null {
+  const { open, gitUsers, hidden, windowsGit, user } = evidence;
+  if (open === true || windowsGit === true) return true;
+  if (gitUsers === null || hidden !== false || windowsGit === null) return null;
+  const unread =
+    open === null ? gitUsers : gitUsers.filter((owner) => user !== 0 && owner !== user);
+  return unread.length === 0 ? false : null;
+}
+
+async function lockInUse(lock: string): Promise<boolean | null> {
+  const user = process.getuid?.();
+  if (user === undefined) return null;
+  const [open, gitUsers, hidden, windowsGit] = await Promise.all([
+    lockOpen(lock),
+    execute("ps", ["-A", "-o", "uid=,comm="], {
       encoding: "utf8",
       timeout: TIMEOUT_MS,
       maxBuffer: 4 * 1024 * 1024,
     }).then(
-      ({ stdout }) => stdout.split("\n").some(linuxGitCommand),
+      ({ stdout }) => gitProcessUsers(stdout),
       () => null,
     ),
     procMounts().then(processesHidden),
     windowsGitRunning(),
   ]);
-  if (listed === true || windows === true) return true;
-  return listed === null || hidden !== false || windows === null ? null : false;
+  return indexLockInUse({ open, gitUsers, hidden, windowsGit, user });
 }
 
 /** Linux file system types another machine can share, where its Git may hold the lock. */
@@ -142,4 +212,4 @@ export async function localStorage(directory: string): Promise<boolean | null> {
   }
 }
 
-export const hostGitLockObservation: GitLockObservation = { gitProcessVisible, localStorage };
+export const hostGitLockObservation: GitLockObservation = { lockInUse, localStorage };

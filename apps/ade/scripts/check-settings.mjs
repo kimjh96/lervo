@@ -5,7 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
-import { interfaceFiles } from "./interface-sources.mjs";
+import { CATALOG, INTERFACE_SOURCES, interfaceFiles } from "./interface-sources.mjs";
 import { outranks, specificity, splitOutside, topLevel } from "./selectors.mjs";
 import { readTokens } from "./token-file.mjs";
 
@@ -215,6 +215,9 @@ function colorDurationProperties(rule, all) {
  * Reduced motion (ADE motion, principle 9): every duration that moves something is one the tokens
  * make instant; the color duration moves only color properties and opacity, a control's or a
  * status's; and a loop, whose duration stays, is stopped by its own selector under reduced motion.
+ * A reduced-motion block stops only loops: stopping a transition or an animation that ends repeats
+ * the tokens, or takes away the color change's time that reduced motion keeps; such copies
+ * outlived the token fallback in a caret, a field, and the status line until 2026-12-09.
  */
 export function motionSettingViolations(css, file, instant) {
   const violations = [];
@@ -234,6 +237,21 @@ export function motionSettingViolations(css, file, instant) {
     ...transitionLists(rule.body),
     order,
   }));
+  const loops = (selector) =>
+    all.some(
+      (rule) =>
+        /\binfinite\b/u.test(rule.body) &&
+        rule.selectors.some((other) => sameElement(selector, other)),
+    );
+  for (const { selectors, body } of bodies.flatMap(rules)) {
+    const where = `${file}: ${selectors.join(", ")}`;
+    if (/transition(?:-duration)?\s*:\s*(?:none|0m?s)\s*(?:;|$)/u.test(body))
+      violations.push(`${where} stops a transition under reduced motion, which the tokens own`);
+    if (/animation(?:-name)?\s*:\s*none/u.test(body) && !selectors.every(loops))
+      violations.push(
+        `${where} stops an animation that ends under reduced motion, which the tokens own`,
+      );
+  }
   for (const rule of all) {
     const { selectors, body } = rule;
     const where = `${file}: ${selectors.join(", ")}`;
@@ -303,12 +321,16 @@ export function scriptViolations(source, file, instant) {
   return violations;
 }
 
-/** Every violation in the interface's stylesheets and scripts. */
+/**
+ * Every violation in the interface's stylesheets and scripts, and in the catalog's, which shows
+ * the components under the same settings.
+ */
 export async function checkSettings(root) {
   const tokens = await readTokens(root, "settings");
   const instant = instantDurations(tokens);
+  const directories = [...INTERFACE_SOURCES, CATALOG];
   const violations = [];
-  for await (const path of interfaceFiles(root, /\.css$/u)) {
+  for await (const path of interfaceFiles(root, /\.css$/u, directories)) {
     const css = await readFile(path, "utf8");
     const file = relative(root, path);
     violations.push(
@@ -316,7 +338,7 @@ export async function checkSettings(root) {
       ...motionSettingViolations(css, file, instant),
     );
   }
-  for await (const path of interfaceFiles(root, /\.tsx?$/u))
+  for await (const path of interfaceFiles(root, /\.tsx?$/u, directories))
     violations.push(
       ...scriptViolations(await readFile(path, "utf8"), relative(root, path), instant),
     );

@@ -1,19 +1,18 @@
 // ADR-0660: the resident's retention-only wake. It runs one retention slice and nothing else: no
-// provider call, no other stage and no worker cycle, under the same owner hold, base-branch rule
-// (ADR-0610), host admission, worker lock and host retention turn as a full cycle's retention.
+// provider call, no other stage and no worker cycle, under the same owner hold, host admission,
+// worker lock and host retention turn as a full cycle's retention. It touches no repository byte,
+// so the checked-out branch does not matter (ADR-0610).
 import { withProcessCostScope } from "@lervo/repository-knowledge";
 import type { ProjectStorage } from "@lervo/project-storage";
 import { readRepositoryHold } from "@lervo/repository-registry";
 
 import { casRetentionPassMayBeDue } from "./cas-retention.js";
 import { runCasRetentionSlice, type CasRetentionSlice } from "./cas-retention-slice.js";
-import { checkoutOnBaseBranch } from "./checkout-base-branch.js";
 import { requestRetentionTurn, returnRetentionTurn } from "./cas-retention-host-turns.js";
 import { acquireFullCycleAdmission, fullCycleAdmissionDirectory } from "./full-cycle-admission.js";
 
 /**
- * - `held`, `off_base`: the repository takes no Lervo effect now; a full cycle, which the release
- *   or checkout switch wakes, looks again.
+ * - `held`: the owner holds the repository; a full cycle, which the release wakes, looks again.
  * - `live_work`: a developer lease is current, so the slice did not start.
  * - `not_due`: no pass is in progress, and the rescan or the idle answer's recheck comes at
  *   `dueAt`.
@@ -22,7 +21,7 @@ import { acquireFullCycleAdmission, fullCycleAdmissionDirectory } from "./full-c
  *   back, or the host database was locked when the turn was asked for.
  */
 export type RetentionOnlyOutcome =
-  | { kind: "held" | "off_base" | "admission_busy" | "live_work" }
+  | { kind: "held" | "admission_busy" | "live_work" }
   | { kind: "not_due"; dueAt: number }
   | { kind: "turn_deferred"; retryAt: number }
   | { kind: "slice"; slice: CasRetentionSlice };
@@ -42,7 +41,6 @@ export function runRetentionOnlySlice(input: RetentionOnlyInput): Promise<Retent
 async function retentionOnlySlice(input: RetentionOnlyInput): Promise<RetentionOnlyOutcome> {
   const root = input.storage.paths.repositoryRoot;
   if ((await readRepositoryHold(root)) !== null) return { kind: "held" };
-  if (!(await checkoutOnBaseBranch(root)).onBase) return { kind: "off_base" };
   if (await input.liveWorkPending()) return { kind: "live_work" };
   // Nothing in progress and no rescan due: no turn is taken, so a resident's start costs little.
   const due = await casRetentionPassMayBeDue(input.storage, Date.now());

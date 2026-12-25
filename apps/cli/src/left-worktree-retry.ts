@@ -1,5 +1,5 @@
 // Closing again what a close left (ADR-0703): a conversation that closed while a worktree of it
-// stayed, because something in it could not be told apart from an only copy, is closed again once
+// stayed, because it held what the close could not keep, is closed again once
 // each time the resident core starts. The same close runs, by the same rules, so what may be the
 // only copy still stays. It runs only when every worktree it left would go now, so a conversation
 // that is closed is never listed as open meanwhile.
@@ -13,7 +13,7 @@ import { type WorktreeState, worktreeState } from "./conversation-worktree-state
 
 export interface LeftWorktreeRetry {
   readonly reportPath: string;
-  /** The worktree check of a close again, which also carries out old build output. */
+  /** What would become of the worktree now. */
   state(worktree: string): Promise<WorktreeState>;
   /**
    * Closes the finished conversation again, as `workspace.retire` with `finished: true` and
@@ -41,7 +41,8 @@ async function leftWorktrees(reportPath: string): Promise<Map<string, string[]>>
   const left = new Map<string, string[]>();
   if (reading?.status !== "read") return left;
   for (const entry of reading.report.kept)
-    if (entry.closed && (await present(entry.path)))
+    // A place an agent left is closed by its own pass (ADR-0869): no conversation closed with it.
+    if (entry.closed && entry.agentLeft !== true && (await present(entry.path)))
       left.set(entry.workspaceId, [...(left.get(entry.workspaceId) ?? []), entry.path]);
   return left;
 }
@@ -70,7 +71,7 @@ export function hostLeftWorktreeRetry(
 ): LeftWorktreeRetry {
   return {
     reportPath: conversationCleanupReportPath(environment),
-    state: (worktree) => worktreeState(worktree, { buildOutput: true }),
+    state: worktreeState,
     close,
   };
 }

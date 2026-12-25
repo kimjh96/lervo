@@ -2,6 +2,7 @@
 // drops without a record (event schema 12; context, reference, and turn evidence, "Turns that end
 // without a Stop hook"). One worker runs at a time, so a request that keeps failing never stacks
 // workers, and every drop is counted by reason.
+import { terminalIntegrationDirectory } from "./terminal-integration-directory.js";
 import { constants } from "node:fs";
 import { open, readFile, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -13,7 +14,6 @@ import {
   MAXIMUM_SETTLEMENT_ATTEMPTS,
   removeTerminalTurnSettlement,
   rewriteTerminalTurnSettlement,
-  terminalTurnSettlementDirectory,
   type TerminalTurnSettlementRequest,
 } from "./terminal-turn-settlement.js";
 
@@ -53,26 +53,71 @@ function processAlive(pid: number): boolean {
   }
 }
 
-async function readLease(directory: string): Promise<SettlementLease | null> {
+/**
+ * The lease file, or null when there is none. `lease` is null when its bytes are not a lease, such
+ * as the empty file a worker leaves when it dies between creating the lease and writing it; its age
+ * is then the file's own (pli_5b5e70e6). Any failure other than a missing file is thrown, so the
+ * worker keeps it instead of reading the lease as held.
+ */
+async function readLease(
+  directory: string,
+): Promise<{ lease: SettlementLease | null; modifiedAt: number } | null> {
+  let handle;
   try {
-    const value = JSON.parse(await readFile(resolve(directory, LEASE), "utf8")) as SettlementLease;
-    return Number.isSafeInteger(value.pid) && Number.isFinite(Date.parse(value.startedAt))
-      ? value
-      : null;
-  } catch {
-    return null;
+    handle = await open(
+      resolve(directory, LEASE),
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0),
+    );
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  try {
+    const modifiedAt = (await handle.stat()).mtimeMs;
+    return { lease: parseLease(await handle.readFile("utf8")), modifiedAt };
+  } finally {
+    await handle.close();
   }
 }
 
-/** Whether a worker holds the lease: its process runs and the lease is not too old. */
+function parseLease(text: string): SettlementLease | null {
+  let value: Partial<SettlementLease> | null;
+  try {
+    value = JSON.parse(text) as Partial<SettlementLease> | null;
+  } catch {
+    return null;
+  }
+  return value !== null &&
+    Number.isSafeInteger(value.pid) &&
+    typeof value.startedAt === "string" &&
+    Number.isFinite(Date.parse(value.startedAt))
+    ? { pid: value.pid!, startedAt: value.startedAt }
+    : null;
+}
+
+/**
+ * Whether a worker holds the lease that `readLease` found: its process runs and the lease is not
+ * too old. A file that is not a lease is held only while younger than a lease may be, by its own
+ * age, since a worker writes the lease right after creating it; older, it is stale like any other.
+ */
+function leaseHeld(found: NonNullable<Awaited<ReturnType<typeof readLease>>>, now: Date): boolean {
+  const { lease } = found;
+  if (lease === null) return now.getTime() - found.modifiedAt < LEASE_MAXIMUM_AGE_MS;
+  return (
+    now.getTime() - Date.parse(lease.startedAt) < LEASE_MAXIMUM_AGE_MS && processAlive(lease.pid)
+  );
+}
+
+/**
+ * Whether a worker holds the lease, for the launch only. A lease that does not read launches the
+ * worker, whose own acquire then keeps that failure for the attention report.
+ */
 async function liveSettlementLease(root: string, now: Date): Promise<boolean> {
   try {
-    const lease = await readLease(await terminalTurnSettlementDirectory(root, false));
-    return (
-      lease !== null &&
-      now.getTime() - Date.parse(lease.startedAt) < LEASE_MAXIMUM_AGE_MS &&
-      processAlive(lease.pid)
+    const found = await readLease(
+      await terminalIntegrationDirectory(root, "turn-settlements", false),
     );
+    return found !== null && leaseHeld(found, now);
   } catch {
     return false;
   }
@@ -80,37 +125,48 @@ async function liveSettlementLease(root: string, now: Date): Promise<boolean> {
 
 /**
  * Takes the single-flight lease for this process, or returns null when a live worker holds it. A
- * stale lease is replaced; of two workers replacing it at once, the exclusive create admits one.
- * The returned function releases the lease if it is still this process's.
+ * stale lease, including a file that is not a lease and is older than a lease may be, is replaced;
+ * of two workers replacing it at once, the exclusive create admits one, and the other finds it
+ * held. Any other failure, such as a directory it cannot create or a lease it cannot read or write,
+ * is thrown: the worker keeps it for the attention report (pli_47954897), where reading it as held
+ * would leave every request unsettled with no sign why. The returned function releases the lease if
+ * it is still this process's.
  */
 export async function acquireTerminalTurnSettlementLease(
   root: string,
   now = new Date(),
 ): Promise<(() => Promise<void>) | null> {
+  const directory = await terminalIntegrationDirectory(root, "turn-settlements", true);
+  const path = resolve(directory, LEASE);
+  const found = await readLease(directory);
+  if (found !== null) {
+    if (leaseHeld(found, now)) return null;
+    await rm(path, { force: true });
+  }
+  let handle;
   try {
-    const directory = await terminalTurnSettlementDirectory(root, true);
-    const path = resolve(directory, LEASE);
-    if (await liveSettlementLease(root, now)) return null;
-    const stale = await readLease(directory);
-    if (stale !== null) await rm(path, { force: true });
-    const handle = await open(
+    handle = await open(
       path,
       constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
       0o600,
     );
-    try {
-      await handle.writeFile(
-        `${JSON.stringify({ pid: process.pid, startedAt: now.toISOString() })}\n`,
-      );
-    } finally {
-      await handle.close();
-    }
-    return async () => {
-      if ((await readLease(directory))?.pid === process.pid) await rm(path, { force: true });
-    };
-  } catch {
-    return null;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") return null;
+    throw error;
   }
+  try {
+    await handle.writeFile(
+      `${JSON.stringify({ pid: process.pid, startedAt: now.toISOString() })}\n`,
+    );
+  } catch (error) {
+    await rm(path, { force: true });
+    throw error;
+  } finally {
+    await handle.close();
+  }
+  return async () => {
+    if ((await readLease(directory))?.lease?.pid === process.pid) await rm(path, { force: true });
+  };
 }
 
 /** Replaces `request` with one more failed attempt, or drops and counts it at the limit. */
@@ -124,7 +180,9 @@ export async function recordTerminalTurnSettlementFailure(
     await countTerminalTurnSettlementDrops(root, "attempts_exhausted", 1);
     return;
   }
-  await rewriteTerminalTurnSettlement(root, { ...request, attempts });
+  await rewriteTerminalTurnSettlement(root, { ...request, attempts }).catch(() => {
+    /* The request stays as it was; it is retried and still expires. */
+  });
 }
 
 /** Requests dropped without a record, by reason, since the directory was created. */
@@ -134,7 +192,10 @@ export async function readTerminalTurnSettlementDrops(
   const empty = { writer_below_schema_12: 0, attempts_exhausted: 0 };
   try {
     const value = JSON.parse(
-      await readFile(resolve(await terminalTurnSettlementDirectory(root, false), DROPS), "utf8"),
+      await readFile(
+        resolve(await terminalIntegrationDirectory(root, "turn-settlements", false), DROPS),
+        "utf8",
+      ),
     ) as Partial<Record<TerminalTurnSettlementDrop, unknown>>;
     return {
       writer_below_schema_12: Number.isSafeInteger(value.writer_below_schema_12)
@@ -158,7 +219,7 @@ export async function countTerminalTurnSettlementDrops(
   if (count <= 0) return;
   let temporary: string | undefined;
   try {
-    const directory = await terminalTurnSettlementDirectory(root, true);
+    const directory = await terminalIntegrationDirectory(root, "turn-settlements", true);
     const drops = await readTerminalTurnSettlementDrops(root);
     drops[reason] += count;
     temporary = resolve(directory, `.drops-${randomUUID()}.tmp`);

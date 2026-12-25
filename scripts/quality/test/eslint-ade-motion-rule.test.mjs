@@ -2,7 +2,7 @@ import { RuleTester } from "eslint";
 import tseslint from "typescript-eslint";
 import { afterAll, describe, it } from "vitest";
 
-import { declaredMotionRule } from "../lib/eslint-ade-motion-rule.mjs";
+import { declaredMotionRule, metMotionRule } from "../lib/eslint-ade-motion-rule.mjs";
 
 RuleTester.afterAll = afterAll;
 RuleTester.describe = describe;
@@ -72,5 +72,16 @@ ruleTester.run("declared-motion", declaredMotionRule, {
       code: "const view = <ul>{shown ? <li>{/* motion: Renaming in place */}{a ? <F /> : <N />}</li> : null}</ul>;",
       errors: [{ messageId: "undecided" }],
     },
+  ],
+});
+
+ruleTester.run("met-motion", metMotionRule, {
+  valid: [
+    "const fades = motionsOf(layer, { subtree: true });",
+    "startMotion(mark, frames, timing);",
+  ],
+  invalid: [
+    { code: "layer?.getAnimations({ subtree: true });", errors: [{ messageId: "unmet" }] },
+    { code: "mark.animate(frames, timing);", errors: [{ messageId: "unmet" }] },
   ],
 });

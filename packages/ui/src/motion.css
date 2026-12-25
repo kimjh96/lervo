@@ -19,27 +19,50 @@
   }
 }
 
-/* A glass surface that closes keeps its glass to its last frame: WebKit draws no backdrop blur on
-   an element whose opacity animates. It leaves by its tint, its blur's radius, and its shadow,
-   sinking to `motion.scale`, while what it holds fades (ADE motion, principle 13). */
-@keyframes lervo-glass-close {
-  to {
-    background-color: transparent;
+/* Glass opens from nothing and closes back to nothing, never by its opacity: WebKit draws no
+   backdrop blur on an element whose opacity animates, so it keeps its glass to its last frame (ADE
+   motion, principle 13). A floating surface's glass is a layer under what the surface holds, with a
+   cap over it (`glass`), so three motions run on one clock while what the surface holds fades:
+   the surface moves its shadow and its scale from `motion.scale`, the glass its tint and its blur's
+   radius, and the cap its tint. The surface itself never keys a blur: WebKit would then blur only
+   what lies inside it, and its glass would show nothing of the window. */
+@keyframes lervo-lift-open {
+  from {
     box-shadow: none;
-    backdrop-filter: blur(0) saturate(1);
     transform: scale(var(--motion-scale));
   }
 }
 
-/* Glass that opens with a view starts from nothing and gains its tint, its blur, and its shadow,
-   rising from `motion.scale`, so it waits for its view unseen and arrives together with
-   what it holds (ADE motion, "Changing views"). */
+@keyframes lervo-lift-close {
+  to {
+    box-shadow: none;
+    transform: scale(var(--motion-scale));
+  }
+}
+
 @keyframes lervo-glass-open {
   from {
     background-color: transparent;
-    box-shadow: none;
     backdrop-filter: blur(0) saturate(1);
-    transform: scale(var(--motion-scale));
+  }
+}
+
+@keyframes lervo-glass-close {
+  to {
+    background-color: transparent;
+    backdrop-filter: blur(0) saturate(1);
+  }
+}
+
+@keyframes lervo-cap-open {
+  from {
+    background-color: transparent;
+  }
+}
+
+@keyframes lervo-cap-close {
+  to {
+    background-color: transparent;
   }
 }
 

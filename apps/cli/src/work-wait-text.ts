@@ -18,13 +18,18 @@ export function waitAnswer(
   json: boolean,
   warnings: readonly string[],
 ): string {
-  const { itemId, on, since, until, output } = handed;
+  const { itemId, on, since, until, output, commit } = handed;
   if (json)
-    return answerJson({ action: "wait", wait: { itemId, on, since, until, output } }, warnings);
+    return answerJson(
+      { action: "wait", wait: { itemId, on, since, until, output, commit } },
+      warnings,
+    );
   const what =
     on === "run"
       ? `Lervo runs \`${programLine(program)}\` apart from your session for ${itemId}, until ${until} at the latest. Its output goes to ${output}.`
-      : `Lervo waits until ${until} for ${itemId}.`;
+      : on === "landed"
+        ? `Lervo waits for ${itemId} until the default branch holds ${commit}, as of the last fetch, until ${until} at the latest.`
+        : `Lervo waits until ${until} for ${itemId}.`;
   return `${what}\nYour next turn starts when it ends. End this turn now; nothing of yours needs to keep running.\n`;
 }
 
@@ -42,11 +47,13 @@ export function recordWaitAnswer(
 
 /** The line `lervo work list` shows for a record whose handed wait holds. */
 export function handedWaitHint(
-  wait: Pick<WorkWait, "until"> & { readonly on: string | null },
+  wait: Pick<WorkWait, "until" | "commit"> & { readonly on: string | null },
 ): string {
-  return wait.on === "run"
-    ? `waits for the program you handed Lervo, until ${wait.until} at the latest`
-    : `waits until ${wait.until}, as you handed Lervo`;
+  if (wait.on === "run")
+    return `waits for the program you handed Lervo, until ${wait.until} at the latest`;
+  if (wait.on === "landed")
+    return `waits for the default branch to hold ${wait.commit}, until ${wait.until} at the latest`;
+  return `waits until ${wait.until}, as you handed Lervo`;
 }
 
 /** Why the call that ended a handed wait came; `output` is where a run wait's program wrote. */
@@ -60,6 +67,12 @@ export function handedWaitWhy(wait: WorkWait, output: string | null): string | n
         : ` (exit code ${wait.exit.exitCode})`;
   if (wait.ended === "met" && wait.on === "time")
     return "The time you handed Lervo has come. Go on with your work.";
+  if (wait.ended === "met" && wait.on === "landed")
+    return `The default branch holds ${wait.commit} now. Go on with your work.`;
+  if (wait.ended === "timeout" && wait.on === "landed")
+    return `The default branch did not hold ${wait.commit} within the time Lervo waits, as of the last fetch. Check where it is, then go on, ask, or hand it over.`;
+  if (wait.ended === "lost" && wait.on === "landed")
+    return `Lervo could not see whether the default branch holds ${wait.commit}: Git gave no answer, as when it cannot read that commit or neither main ref is there. Fetch, or check its name, then go on, ask, or hand it over.`;
   if (wait.ended === "met")
     return `The program you handed Lervo has ended${how}.${read} Read what it says, and go on.`;
   if (wait.ended === "timeout")

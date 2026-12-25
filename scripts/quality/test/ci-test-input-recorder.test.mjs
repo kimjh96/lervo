@@ -1,7 +1,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { resolve } from "node:path";
 
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -22,7 +22,11 @@ afterEach(async () => {
   await rm(scratch, { recursive: true, force: true });
 });
 
-/** A clean environment, so an outer recorder running these tests does not mix in. */
+/**
+ * A clean environment, so an outer recorder running these tests does not mix in. Its home is the
+ * account's own, which the recorder names as the host's: a test's private home lies in its run's
+ * temporary folder and is recorded as temporary.
+ */
 function environment(overrides = {}) {
   const {
     NODE_OPTIONS: _options,
@@ -33,6 +37,7 @@ function environment(overrides = {}) {
   } = process.env;
   return {
     ...rest,
+    HOME: userInfo().homedir,
     NODE_OPTIONS: `--require=${JSON.stringify(recorder)}`,
     LERVO_CI_TEST_LEDGER_DIRECTORY: resolve(scratch, "ledger"),
     LERVO_CI_TEST_FILE: testFile,

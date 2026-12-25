@@ -24,11 +24,6 @@ export class RequestFailure extends Error {
   }
 }
 
-/** The protocol code of a failure; anything else means the session host could not be reached. */
-export function failureCode(failure: unknown): string {
-  return failure instanceof RequestFailure ? failure.code : "session_host_unavailable";
-}
-
 /**
  * What the models need from the session host: requests with answers, messages without one,
  * terminal input, and the streams of host messages, terminal frames, and connection states. Each
@@ -39,9 +34,11 @@ export interface SessionHost {
   readonly connection: ConnectionState;
   /**
    * Resolves with the request's answer, or rejects with a `RequestFailure`: the session host's
-   * refusal, `request_timeout`, or `session_host_unavailable` when the connection ends first.
+   * refusal, `request_timeout`, or `session_host_unavailable` when the connection ends first. A
+   * message given as a function is built as it leaves, once this connection's session host is
+   * known, for a request whose fields depend on its version.
    */
-  request(message: Request, deadlineMs?: number): Promise<HostMessage>;
+  request(message: Request | (() => Request), deadlineMs?: number): Promise<HostMessage>;
   /** Sends a request whose success has no answer, such as `session.attach`. */
   post(message: Request): Promise<void>;
   /** Sends a message that is not a request, such as `session.detach`. */

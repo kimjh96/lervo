@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, expect, it, vi } from "vitest";
@@ -141,7 +141,7 @@ it("keeps the default directory short enough for a socket path, however deep the
   try {
     const directory = processPresenceDirectory();
     expect(Buffer.byteLength(`${directory}/${"0".repeat(16)}.s`)).toBeLessThanOrEqual(100);
-    expect(directory).not.toContain("/tmp/");
+    expect(dirname(directory)).toBe(join(homedir(), ".lervo-presence"));
   } finally {
     if (saved === undefined) delete process.env.LERVO_USER_STATE_DIRECTORY;
     else process.env.LERVO_USER_STATE_DIRECTORY = saved;

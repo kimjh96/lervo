@@ -9,8 +9,8 @@ import {
   type HostedLaunchRecord,
   markHostedWorkspaceRetired,
   recordHostedLaunch,
-  roomSessionRecords,
 } from "../src/hosted-launch-records.js";
+import { roomSessionRecords } from "../src/hosted-launch-conversations.js";
 import { hostedLaunchEvictions } from "../src/hosted-launch-evictions.js";
 import { retainRecords } from "../src/hosted-launch-retention.js";
 
@@ -146,6 +146,42 @@ describe("which hosted launch records stay", () => {
     expect(sessionsOf(kept)).toEqual(["idle-lead", "lead", "busy-member", "busy-lead"]);
     // Only once no member is left does a lead leave, the idlest conversation's first.
     expect(sessionsOf(retainRecords(records, 2).kept)).toEqual(["lead", "busy-lead"]);
+  });
+});
+
+describe("a conversation that lost a member's workspace to the bound", () => {
+  const forgotten = (records: readonly HostedLaunchRecord[]) =>
+    sessionsOf(records.filter((record) => record.membersForgotten === true));
+
+  it("says so on the records that stay, removed or open", () => {
+    const at = { retiredAt: "2026-12-22T12:00:00.000Z" };
+    const member = { ...launch("wsp_m", "member", "agt_member", "wsp_a"), ...at };
+    const lead = { ...launch("wsp_a", "lead", "agt_lead"), ...at };
+    expect(forgotten(retainedRecords([member, lead, ...others(2)], 4))).toEqual([]);
+    expect(forgotten(retainedRecords([member, lead, ...others(2)], 3))).toEqual(["lead"]);
+
+    const openMember = launch("wsp_om", "open-member", "agt_open_member", "wsp_o");
+    const openLead = launch("wsp_o", "open-lead", "agt_open_lead");
+    expect(forgotten(retainedRecords([openMember, openLead, ...others(2)], 3))).toEqual([
+      "open-lead",
+    ]);
+  });
+
+  it("keeps saying so when its lead starts another session and the marked record leaves", () => {
+    const marked = { ...launch("wsp_a", "lead", "agt_lead"), membersForgotten: true as const };
+    const next = launch("wsp_a", "next", "agt_lead");
+    const kept = retainedRecords([marked, next, ...others(1)], 2);
+    expect(sessionsOf(kept)).toEqual(["next", "other-0"]);
+    expect(forgotten(kept)).toEqual(["next"]);
+  });
+
+  it("does not say so while another session's record names the member's workspace", () => {
+    const old = launch("wsp_m", "old", "agt_member", "wsp_a");
+    const now = launch("wsp_m", "now", "agt_member", "wsp_a");
+    const lead = launch("wsp_a", "lead", "agt_lead");
+    const kept = retainedRecords([old, now, lead], 2);
+    expect(sessionsOf(kept)).toEqual(["now", "lead"]);
+    expect(forgotten(kept)).toEqual([]);
   });
 });
 

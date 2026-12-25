@@ -1,7 +1,6 @@
 // What a claim names (Lervo ADE coordination, "What a claim names"): a write's absolute targets as
 // repository-relative paths of the conversation's worktree. Runtime and Git-ignored paths claim
 // nothing, and a target inside another checkout of the same repository is refused.
-import { execFile } from "node:child_process";
 import { lstat, readlink, realpath } from "node:fs/promises";
 import {
   basename,
@@ -12,6 +11,8 @@ import {
   resolve as resolvePath,
   sep,
 } from "node:path";
+
+import { execFile } from "@lervo/bounded-process";
 
 const GIT_TIMEOUT_MS = 1_000;
 const MAXIMUM_GIT_OUTPUT_BYTES = 1024 * 1024;

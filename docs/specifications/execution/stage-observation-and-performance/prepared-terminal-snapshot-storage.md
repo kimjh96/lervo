@@ -1,6 +1,6 @@
 # Prepared terminal snapshot storage
 
-`apps/cli/src/terminal-prepared-snapshot.ts` stores repository snapshot coordinates in `.lervo/state/terminal-integration/prepared-snapshots`. A snapshot is the repository revision, file hashes, and optional commit coordinates. No former file bodies are stored; digests cannot reconstruct pre-turn dirty bytes.
+`apps/cli/src/terminal-prepared-snapshot.ts` stores repository snapshot coordinates in `.lervo/state/terminal-integration/prepared-snapshots`. A snapshot is the repository revision, file hashes, optional commit coordinates, and the commits a merge that waited for its own commit was bringing in (`mergeHeads`). A prompt's context (`apps/cli/src/terminal-prompt-context.ts`) carries the same coordinates, and the same module turns one into the other, so `apps/cli/src/terminal-turn-observation.ts` stores what the prompt was prepared against. No former file bodies are stored; digests cannot reconstruct pre-turn dirty bytes.
 
 Each observation has a small pointer, `<observation ID>.json`: schema version 2, the observation ID, and the content hash. The snapshot itself is stored once in `contents/sha256-<hex>.json`, named by the SHA-256 of its bytes. Consecutive prompts usually see the same files, so most prompts write only a pointer. Before this layout, each prompt wrote and synchronized the whole snapshot, about 2.3 MB for this repository, and 64 retained copies took about 140 MB. A schema-version-1 record, which holds the snapshot and the observation ID in one file, is still read.
 
@@ -13,6 +13,7 @@ Snapshot filenames require an observation ID matching `tobs_` followed by one al
 - Relative slash-separated paths with no empty, dot, or parent components.
 - SHA-256 file hashes.
 - Optional commits naming existing file entries and containing 40–64 lowercase hexadecimal characters.
+- Optional `mergeHeads`, a list of commits of 40–64 lowercase hexadecimal characters.
 - A stored observation ID matching the requested coordinate.
 
 A pointer requires a matching observation ID and a SHA-256 content hash, and its content file must hash to that value; content whose bytes changed is rejected. Missing files, including a pointer's missing content, return null. All other read, parse, safety, and validation errors propagate.

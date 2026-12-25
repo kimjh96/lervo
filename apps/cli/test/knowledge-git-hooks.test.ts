@@ -2,7 +2,7 @@
 // `rule_9e8793dd03de606e27251917`): installed only where nothing of the user's is, run under a real
 // `git commit` against a stand-in `lervo`, and failing open with a marker.
 import { execFile } from "node:child_process";
-import { chmod, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -164,8 +164,34 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     };
     const marker = () =>
       readFile(resolve(root, ".git/lervo/failed-open"), "utf8").catch(() => null);
-    return { commit, marker };
+    const claims = () => readdir(resolve(root, ".git/lervo/checks")).catch(() => null);
+    return { root, commit, marker, claims };
   }
+
+  /**
+   * A stand-in gate that waits `seconds`, then takes its claim with `decision` as Lervo's gate
+   * does, keeps what the claim said in `settled` at the checkout's root, prints `notice` if given,
+   * and goes on recording for `after` seconds, printing `lateNotice` if given, before it exits with
+   * the decision's status.
+   */
+  const claimingGate = (
+    seconds: number,
+    decision: "allowed" | "held",
+    after = 0,
+    notice = "",
+    lateNotice = "",
+  ) =>
+    [
+      'while [ "$#" -gt 0 ]; do [ "$1" = --claim ] && claim=$2; shift; done',
+      `sleep ${seconds}`,
+      "top=$(git rev-parse --show-toplevel)",
+      decision === "held" ? "echo 'Held: owner rules changed' >&2" : ":",
+      `if ln -s ${decision} "$claim" 2>/dev/null; then echo gate >"$top/settled"; else rm -f "$claim"; echo hook >"$top/settled"; fi`,
+      notice === "" ? ":" : `echo '${notice}' >&2`,
+      `sleep ${after}`,
+      lateNotice === "" ? ":" : `echo '${lateNotice}' >&2`,
+      `exit ${decision === "held" ? 3 : 0}`,
+    ].join("\n");
 
   it("lets the commit run when the gate allows it", async () => {
     const { commit, marker } = await committing("exit 0");
@@ -184,6 +210,16 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     }
   });
 
+  it("shows what a gate that let the commit run said, such as the documents it makes suspect", async () => {
+    // ADR-0716: the gate prints the documents a commit makes suspect on its stderr and exits 0.
+    const notice = "Lervo: README.md:3 may be stale (links apps/cli/src/x.ts, changed).";
+    const { commit, marker } = await committing(`echo '${notice}' >&2; exit 0`);
+    const result = await commit();
+    expect(result.committed).toBe(true);
+    expect(result.stderr).toContain(notice);
+    expect(await marker()).toBeNull();
+  });
+
   it("refuses the commit when the gate holds it, with the gate's reason", async () => {
     const { commit, marker } = await committing("echo 'Held: owner rules changed' >&2; exit 3");
     const result = await commit();
@@ -192,15 +228,107 @@ describe("Lervo's pre-commit hook under a real commit", () => {
     expect(await marker()).toBeNull();
   });
 
-  it("fails open with a marker when lervo fails, is missing, or takes longer than two seconds", async () => {
-    for (const body of ["exit 2", null, "sleep 6"]) {
+  it("fails open with a marker naming the cause when lervo fails, is missing, or takes longer than two seconds", async () => {
+    const TIME = String.raw`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z`;
+    const CHECK_ID = String.raw`lervo-gate\.[A-Za-z0-9]{10}`;
+    for (const [body, line] of [
+      ["exit 2", `gate_failed ${CHECK_ID}`],
+      [null, "lervo_missing"],
+      ["sleep 6", `deadline ${CHECK_ID}`],
+    ] as const) {
       const { commit, marker } = await committing(body);
       const result = await commit();
       expect(result.committed, String(body)).toBe(true);
       expect(result.seconds).toBeLessThan(5);
-      expect(await marker()).toMatch(/^commit git_hook \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\n$/u);
+      // A gate the watchdog gave up on shows only in the marker, never as the shell's job report.
+      expect(result.stderr, String(body)).not.toMatch(/Terminated/u);
+      expect(await marker()).toMatch(new RegExp(`^commit git_hook ${TIME} ${line}\n$`, "u"));
     }
   }, 30_000);
+
+  it("shows what a gate that answered said: notices after an allowed claim, a failure, a crash", async () => {
+    // ADR-0716: the gate takes its claim, then prints the documents a commit makes suspect.
+    const notice = "Lervo: README.md:3 may be stale (links apps/cli/src/x.ts, changed).";
+    const allowed = await committing(claimingGate(0, "allowed", 0, notice));
+    const result = await allowed.commit();
+    expect(result.committed).toBe(true);
+    expect(result.stderr).toContain(notice);
+    expect(await allowed.marker()).toBeNull();
+    // A gate that fails, aborts, or is killed on its own took no claim, yet it answered; a Node
+    // abort (134) and the out-of-memory killer (137) end above 128 like a stop, and still show.
+    for (const body of ["exit 2", "kill -ABRT $$", "kill -KILL $$"]) {
+      const failed = await committing(`echo 'Lervo crashed: ${body}' >&2; ${body}`);
+      const failure = await failed.commit();
+      expect(failure.committed, body).toBe(true);
+      expect(failure.stderr, body).toContain(`Lervo crashed: ${body}`);
+      expect(await failed.marker(), body).toMatch(/ gate_failed lervo-gate\.\S+\n$/u);
+    }
+  });
+
+  it("drops what a gate it gave up on had written, which shows only as the marker line", async () => {
+    const { commit, marker } = await committing(
+      `echo 'Lervo: half of a notice' >&2\n${claimingGate(3, "allowed")}`,
+    );
+    const result = await commit();
+    expect(result.committed).toBe(true);
+    expect(result.stderr).not.toContain("half of a notice");
+    expect(await marker()).toMatch(/ deadline lervo-gate\.\S+\n$/u);
+  }, 15_000);
+
+  it("removes the claim of a gate that decided in time and writes no marker", async () => {
+    const { root, commit, marker, claims } = await committing(claimingGate(0, "allowed"));
+    expect((await commit()).committed).toBe(true);
+    expect(await readFile(resolve(root, "settled"), "utf8")).toBe("gate\n");
+    expect(await claims()).toEqual([]);
+    expect(await marker()).toBeNull();
+  });
+
+  it("lets a gate the watchdog gave up on run to its end, which finds the claim lost", async () => {
+    const { root, commit, marker, claims } = await committing(claimingGate(3, "held"));
+    const result = await commit();
+    // The gate would have held, but the hook stopped waiting: the commit runs, and the gate,
+    // still running, learns it is late instead of being stopped mid-record.
+    expect(result.committed).toBe(true);
+    expect(result.seconds).toBeLessThan(3);
+    const id = (await marker())!.match(/ deadline (\S+)\n$/u)![1]!;
+    expect(await claims()).toEqual([id]);
+    await new Promise((settle) => setTimeout(settle, 2_000));
+    expect(await readFile(resolve(root, "settled"), "utf8")).toBe("hook\n");
+    expect(await claims()).toEqual([]);
+  }, 15_000);
+
+  describe("a gate that decided but still records at the hook's deadline (ADR-0855)", () => {
+    it("shows nothing the gate prints after the hook acted at two seconds, and marks nothing", async () => {
+      // ADR-0716: the freshness notice comes after the decision; one the gate prints past the
+      // deadline is not shown at the commit, and the store's commit_gate set keeps its documents.
+      const notice = "Lervo: README.md:3 may be stale (links apps/cli/src/x.ts, changed).";
+      const { commit, marker } = await committing(claimingGate(0, "allowed", 3, "", notice));
+      const result = await commit();
+      expect(result.committed).toBe(true);
+      expect(result.seconds).toBeLessThan(3);
+      expect(result.stderr).not.toContain(notice);
+      expect(await marker()).toBeNull();
+    }, 15_000);
+
+    it.each([
+      ["allowed", true],
+      ["held", false],
+    ] as const)(
+      "acts on a decision of %s named in the claim after two seconds, without waiting for the gate",
+      async (decision, committed) => {
+        const { root, commit, marker, claims } = await committing(claimingGate(0, decision, 6));
+        const result = await commit();
+        expect(result.committed).toBe(committed);
+        expect(result.seconds).toBeLessThan(4);
+        if (!committed) expect(result.stderr).toContain("Held: owner rules changed");
+        expect(await readFile(resolve(root, "settled"), "utf8")).toBe("gate\n");
+        // The gate decided in time: no miss to record, and its claim is gone.
+        expect(await marker()).toBeNull();
+        expect(await claims()).toEqual([]);
+      },
+      20_000,
+    );
+  });
 });
 
 describe("the repository's own hook after Lervo's gate", () => {
@@ -225,8 +353,8 @@ describe("the repository's own hook after Lervo's gate", () => {
     const git = (await execute("sh", ["-c", "command -v git"])).stdout.trim();
     const env = { PATH: [bin, dirname(git), "/usr/bin", "/bin"].join(":"), HOME: root };
     const identity = ["-c", "user.name=T", "-c", "user.email=t@lervo.invalid"];
-    const run = (args: string[], cwd: string = root) =>
-      execute("git", ["-C", cwd, ...identity, ...args], { env }).then(
+    const run = (args: string[], cwd: string = root, extra: Record<string, string> = {}) =>
+      execute("git", ["-C", cwd, ...identity, ...args], { env: { ...env, ...extra } }).then(
         () => ({ ran: true, stderr: "" }),
         (error: { stderr: string }) => ({ ran: false, stderr: error.stderr }),
       );
@@ -295,11 +423,15 @@ describe("the repository's own hook after Lervo's gate", () => {
     );
   });
 
-  /** A checkout whose first commit is in, with a bare remote and its pushed-heads marker (ADR-0789). */
+  /**
+   * A checkout whose first commit is in, with a bare remote named `origin` and its pushed-heads
+   * marker (ADR-0789, ADR-0795).
+   */
   async function pushing(gate: string, prePush: string) {
     const remote = await temporary("lervo-git-hooks-remote-");
     await execute("git", ["-C", remote, "init", "-q", "--bare"]);
     const checkout = await withRepositoryHooks(gate, { "pre-push": prePush });
+    expect((await checkout.run(["remote", "add", "origin", remote])).ran).toBe(true);
     expect((await checkout.commit()).ran).toBe(true);
     const head = (await execute("git", ["-C", checkout.root, "rev-parse", "HEAD"])).stdout.trim();
     const marker = () =>
@@ -308,15 +440,12 @@ describe("the repository's own hook after Lervo's gate", () => {
   }
 
   it("names each branch head a push sends, and the turn's end claims it until released", async () => {
-    const { root, remote, head, run, marker } = await pushing(
-      "exit 0",
-      "#!/bin/sh\ncat >/dev/null\n",
-    );
-    expect((await run(["push", "-q", remote, "main", "main:refs/heads/work"])).ran).toBe(true);
+    const { root, head, run, marker } = await pushing("exit 0", "#!/bin/sh\ncat >/dev/null\n");
+    expect((await run(["push", "-q", "origin", "main", "main:refs/heads/work"])).ran).toBe(true);
     const lines = (await marker())!.trimEnd().split("\n");
-    expect(lines.map((line) => line.split(" ").slice(0, 2).join(" "))).toEqual([
-      `${head} refs/heads/main`,
-      `${head} refs/heads/work`,
+    expect(lines.map((line) => [...line.split(" ").slice(0, 2), line.split(" ")[3]])).toEqual([
+      [head, "refs/heads/main", "origin"],
+      [head, "refs/heads/work", "origin"],
     ]);
     const heads = [
       { commit: head, ref: "refs/heads/main" },
@@ -332,11 +461,11 @@ describe("the repository's own hook after Lervo's gate", () => {
   });
 
   it("leaves a linked worktree's push to that worktree's end, as every Lervo workspace is one", async () => {
-    const { root, remote, run, marker } = await pushing("exit 0", "#!/bin/sh\ncat >/dev/null\n");
+    const { root, run, marker } = await pushing("exit 0", "#!/bin/sh\ncat >/dev/null\n");
     const linked = resolve(await temporary("lervo-git-hooks-linked-"), "work");
     expect((await run(["worktree", "add", "-q", linked, "-b", "work"])).ran).toBe(true);
     expect((await run(["commit", "-q", "--allow-empty", "-m", "w"], linked)).ran).toBe(true);
-    expect((await run(["push", "-q", remote, "work"], linked)).ran).toBe(true);
+    expect((await run(["push", "-q", "origin", "work"], linked)).ran).toBe(true);
     const head = (await execute("git", ["-C", linked, "rev-parse", "HEAD"])).stdout.trim();
     // The checkout the worktree was added from sees none of it.
     expect(await marker()).toBeNull();
@@ -348,20 +477,82 @@ describe("the repository's own hook after Lervo's gate", () => {
 
   it("names nothing for a push the repository hook or the gate refuses, a tag, or a deletion", async () => {
     const refused = await pushing("exit 0", "#!/bin/sh\nexit 1\n");
-    expect((await refused.run(["push", "-q", refused.remote, "main"])).ran).toBe(false);
+    expect((await refused.run(["push", "-q", "origin", "main"])).ran).toBe(false);
     expect(await refused.marker()).toBeNull();
     const held = await pushing(
       `[ "$4" = push ] && { echo 'Held' >&2; exit 3; }; exit 0`,
       "#!/bin/sh\nexit 0\n",
     );
-    expect((await held.run(["push", "-q", held.remote, "main"])).ran).toBe(false);
+    expect((await held.run(["push", "-q", "origin", "main"])).ran).toBe(false);
     expect(await held.marker()).toBeNull();
     const other = await pushing("exit 0", "#!/bin/sh\nexit 0\n");
-    expect((await other.run(["push", "-q", other.remote, "main:refs/heads/gone"])).ran).toBe(true);
+    expect((await other.run(["push", "-q", "origin", "main:refs/heads/gone"])).ran).toBe(true);
     await (await claimPushedHeads(other.root))!.release();
     await execute("git", ["-C", other.root, "tag", "v1"]);
-    const tagAndDelete = ["push", "-q", other.remote, "v1", ":refs/heads/gone"];
+    const tagAndDelete = ["push", "-q", "origin", "v1", ":refs/heads/gone"];
     expect((await other.run(tagAndDelete)).ran).toBe(true);
     expect((await claimPushedHeads(other.root))!.heads).toEqual([]);
+  }, 30_000);
+
+  it("keeps no head a dry run or a push the remote refused named (ADR-0795)", async () => {
+    const { root, head, run, marker } = await pushing("exit 0", "#!/bin/sh\nexit 0\n");
+    expect((await run(["push", "-q", "--dry-run", "origin", "main"])).ran).toBe(true);
+    // The hook ran before anything was sent, so the line is only a candidate.
+    expect(await marker()).toContain(head);
+    const dry = (await claimPushedHeads(root))!;
+    expect(dry.heads).toEqual([]);
+    await dry.release();
+    expect((await run(["push", "-q", "origin", "main"])).ran).toBe(true);
+    expect((await claimPushedHeads(root))!.heads).toEqual([
+      { commit: head, ref: "refs/heads/main" },
+    ]);
+    const rejecting = await pushing("exit 0", "#!/bin/sh\nexit 0\n");
+    await writeFile(resolve(rejecting.remote, "hooks/pre-receive"), "#!/bin/sh\nexit 1\n", {
+      mode: 0o755,
+    });
+    expect((await rejecting.run(["push", "-q", "origin", "main"])).ran).toBe(false);
+    expect(await rejecting.marker()).toContain(rejecting.head);
+    expect((await claimPushedHeads(rejecting.root))!.heads).toEqual([]);
+  }, 30_000);
+
+  it("names nothing a push to a URL sends, which no remote of the checkout records", async () => {
+    const { remote, run, marker } = await pushing("exit 0", "#!/bin/sh\nexit 0\n");
+    expect((await run(["push", "-q", remote, "main"])).ran).toBe(true);
+    expect(await marker()).toBeNull();
+  });
+
+  it("names no head the default branch already holds as last fetched (ADR-0795)", async () => {
+    const { root, head, run, marker } = await pushing("exit 0", "#!/bin/sh\nexit 0\n");
+    expect((await run(["push", "-q", "origin", "main"])).ran).toBe(true);
+    await (await claimPushedHeads(root))!.release();
+    // A branch started at the merged head adds no work of its own until its next commit.
+    expect((await run(["push", "-q", "origin", "main:refs/heads/next"])).ran).toBe(true);
+    expect(await marker()).toBeNull();
+    expect((await claimPushedHeads(root))!.heads).toEqual([]);
+    expect((await run(["commit", "-q", "--allow-empty", "-m", "n"])).ran).toBe(true);
+    const next = (await execute("git", ["-C", root, "rev-parse", "HEAD"])).stdout.trim();
+    expect(next).not.toBe(head);
+    expect((await run(["push", "-q", "origin", "HEAD:refs/heads/next"])).ran).toBe(true);
+    expect((await claimPushedHeads(root))!.heads).toEqual([
+      { commit: next, ref: "refs/heads/next" },
+    ]);
+  }, 30_000);
+
+  it("writes the push time in UTC whatever the time zone", async () => {
+    const { run, marker } = await pushing("exit 0", "#!/bin/sh\nexit 0\n");
+    expect((await run(["push", "-q", "origin", "main"], undefined, { TZ: "Asia/Seoul" })).ran).toBe(
+      true,
+    );
+    const written = Date.parse((await marker())!.split(" ")[2]!);
+    expect(Math.abs(written - Date.now())).toBeLessThan(120_000);
+  });
+
+  it("leaves no temporary file behind, whether the gate holds the push, lets it run, or is stopped", async () => {
+    for (const gate of [`[ "$4" = push ] && exit 3; exit 0`, "exit 0", "sleep 6"]) {
+      const { run } = await pushing(gate, "#!/bin/sh\nexit 0\n");
+      const TMPDIR = await temporary("lervo-git-hooks-tmp-");
+      await run(["push", "-q", "origin", "main"], undefined, { TMPDIR });
+      expect(await readdir(TMPDIR), gate).toEqual([]);
+    }
   }, 30_000);
 });

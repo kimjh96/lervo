@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { KNOWLEDGE_OUTPUT_COMMIT_IDENTITY } from "../../../packages/repository-knowledge-runtime/src/knowledge-output-commit.js";
 
 import { GATE_HELD_EXIT, runKnowledgeGate } from "../src/knowledge-gate-command.js";
+import { readStagedChanges } from "../src/knowledge-staged-changes.js";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -57,6 +58,33 @@ describe("an owner rule changed without the owner's words (pli_96f6034c)", () =>
     expect(held.stderr).toContain(`changes owner rule ${ruleId} without the owner's words`);
     expect(held.stderr).toContain("lervo knowledge instruction retire");
     expect(held.stderr).toContain(`git restore --staged --worktree --source=HEAD -- ${path}`);
+  });
+
+  it("holds it in a commit too large to list whole, also from a folder (pli_a46381fb)", async () => {
+    const root = await deletedRule();
+    const blob = execFileSync("git", ["-C", root, "rev-parse", "HEAD:README.md"], {
+      encoding: "utf8",
+    }).trim();
+    const entries = Array.from(
+      { length: 9_000 },
+      (_, index) => `100644 ${blob}\tlarge/${String(index)}/${"x".repeat(1_000)}\n`,
+    );
+    execFileSync("git", ["-C", root, "update-index", "--index-info"], { input: entries.join("") });
+    await expect(readStagedChanges(root, process.env, 30_000)).rejects.toThrow(/maxBuffer/u);
+    const session = { CLAUDE_CODE_SESSION_ID: "session-1" };
+    expect((await gate(root, session)).code).toBe(GATE_HELD_EXIT);
+    await mkdir(resolve(root, "docs/other"), { recursive: true });
+    expect((await gate(resolve(root, "docs/other"), session)).code).toBe(GATE_HELD_EXIT);
+  });
+
+  it("holds it in a commit that reads its own paths literally (pli_a46381fb)", async () => {
+    const root = await deletedRule();
+    const held = await gate(root, {
+      CLAUDE_CODE_SESSION_ID: "session-1",
+      GIT_LITERAL_PATHSPECS: "1",
+    });
+    expect(held.code).toBe(GATE_HELD_EXIT);
+    expect(held.stderr).toContain(`changes owner rule ${ruleId} without the owner's words`);
   });
 
   it("holds a rule moved out of its folder as a deletion", async () => {

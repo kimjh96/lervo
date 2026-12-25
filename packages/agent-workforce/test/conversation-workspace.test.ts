@@ -16,6 +16,7 @@ import {
   isAgentWorkspace,
   isSupersededCheckoutGeneration,
   isWorkerWorkspace,
+  listConversationCheckouts,
   listConversationWorkspaceGenerations,
   listWorkspaces,
   newestCheckoutWorkspace,
@@ -23,6 +24,7 @@ import {
   readNewestConversationWorkspace,
   readOrCreateClaimPathKey,
   recordConversationWorkspaceGeneration,
+  updateWorkspace,
   type AgentWorkspace,
   type WorkspaceCoordinationEvent,
 } from "../src/index.js";
@@ -221,6 +223,54 @@ describe("conversation workspace records", () => {
         (workspace) => workspace.generation,
       ),
     ).toEqual([1, 2]);
+  });
+
+  it("say when a conversation began, its removed first generation included", async () => {
+    const fixture = await repository();
+    const first = await recordConversationWorkspaceGeneration(generationInput(fixture, 1));
+    const step = {
+      repositoryRoot: fixture.root,
+      workspaceId: first.workspace.workspaceId,
+      expectedGeneration: 1,
+      occurredAt: "2026-11-27T00:02:00.000Z",
+    };
+    const leaving = await updateWorkspace({
+      ...step,
+      expectedContentHash: first.contentHash,
+      expectedRevision: first.workspace.revision,
+      nextState: "recovery_required",
+      recoveryReason: "conversation_retired",
+      eventId: `evt_${"1".repeat(32)}`,
+    });
+    await updateWorkspace({
+      ...step,
+      expectedContentHash: leaving.contentHash,
+      expectedRevision: leaving.workspace.revision,
+      nextState: "removed",
+      evidence: { hostAbsent: true, gitMetadataAbsent: true },
+      eventId: `evt_${"2".repeat(32)}`,
+    });
+    const second = await recordConversationWorkspaceGeneration(
+      generationInput(fixture, 2, { now: "2026-11-27T00:03:00Z" }),
+    );
+
+    expect(await listConversationCheckouts(fixture.root)).toEqual([
+      {
+        conversationId,
+        path: second.workspace.ownerWorkspacePath,
+        updatedAt: second.workspace.updatedAt,
+        startedAt: first.workspace.createdAt,
+      },
+    ]);
+    // The newest-record reads skip the removed generation, and the full listing still has it.
+    expect(await readNewestConversationWorkspace(fixture.root, conversationId)).toEqual(
+      second.workspace,
+    );
+    expect(await readNewestCheckoutWorkspace(fixture.root, checkout)).toEqual(second.workspace);
+    expect((await listWorkspaces(fixture.root)).map((workspace) => workspace.state)).toEqual([
+      "removed",
+      "ready",
+    ]);
   });
 
   it("refuse a generation when another record speaks for the checkout", async () => {

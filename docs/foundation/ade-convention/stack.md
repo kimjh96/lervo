@@ -10,7 +10,7 @@ This part of the [Lervo ADE convention](../ade-convention.md) records the techno
 | Area                  | Choice                                                               | Reason                                                                        |
 | --------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | Shell                 | Tauri 2 (Rust)                                                       | Small binaries and memory; native window material, notifications, and updates |
-| Shell relay           | `@tauri-apps/api` commands and channels                              | The webview cannot open sockets; a channel carries validated control messages |
+| Shell relay           | `@tauri-apps/api` commands and one event                             | The webview cannot open sockets; it takes validated messages as data (signal) |
 | Webview               | The platform's own: WKWebView, WebView2, and WebKitGTK               | No bundled browser engine                                                     |
 | Interface             | React 19, TypeScript in strict mode, Vite                            | The owner's choice; Vite builds the interface in under a second               |
 | State                 | Zustand, one store per feature                                       | Fine-grained selectors re-render only what changed                            |

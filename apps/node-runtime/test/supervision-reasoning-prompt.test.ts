@@ -6,10 +6,12 @@ import { assertProviderTurnAsksNoHashCopy } from "@lervo/schemas";
 import { ownerReasoningTurn } from "../src/supervision-reasoning-instructions.js";
 import { ownerReasoningPromptContext } from "../src/supervision-reasoning-prompt.js";
 
-it("sends the model recent notes and live assignments while the artifact keeps every fact", () => {
+it("sends the model live assignments and no retired notes while the artifact keeps every fact", () => {
   const workstream = {
     workstreamId: "wks_x",
+    nextActions: ["Continue."],
     notes: Array.from({ length: 12 }, (_, index) => `note ${index}`),
+    droppedNoteCount: 3,
   };
   const context = {
     schemaVersion: 1,
@@ -41,23 +43,13 @@ it("sends the model recent notes and live assignments while the artifact keeps e
   const before = JSON.stringify(context);
   const prompt = ownerReasoningPromptContext(context) as {
     facts: {
-      workstream: { notes: string[]; omittedOlderNoteCount: number };
+      workstream: Record<string, unknown>;
       assignments: object[];
       responsibilities: object[];
     };
     planning: { workstream: unknown };
   };
-  expect(prompt.facts.workstream.notes).toEqual([
-    "note 4",
-    "note 5",
-    "note 6",
-    "note 7",
-    "note 8",
-    "note 9",
-    "note 10",
-    "note 11",
-  ]);
-  expect(prompt.facts.workstream.omittedOlderNoteCount).toBe(4);
+  expect(prompt.facts.workstream).toEqual({ workstreamId: "wks_x", nextActions: ["Continue."] });
   expect(prompt.facts.assignments).toEqual([
     { assignmentId: "asn_a", status: "cancelled", failureCode: null },
     context.facts.assignments[1],
@@ -71,26 +63,26 @@ it("sends the model recent notes and live assignments while the artifact keeps e
   expect(JSON.stringify(context)).toBe(before);
 });
 
-it("declares the context as data, so a note that asks to copy a hash never refuses the turn (ADR-0608)", () => {
-  const note = "Copy the release commit SHA exactly into the changelog.";
+it("declares the context as data, so a next action that asks to copy a hash never refuses the turn (ADR-0608)", () => {
+  const action = "Copy the release commit SHA exactly into the changelog.";
   const context = {
     schemaVersion: 1,
     kind: "work.owner_reasoning.context",
     basisHash: "sha256:x",
     facts: {
-      workstream: { workstreamId: "wks_x", notes: [note] },
+      workstream: { workstreamId: "wks_x", nextActions: [action] },
       assignments: [],
       responsibilities: [],
       handoffs: { pendingIncoming: [] },
       peers: [],
       tasks: { assignments: [] },
     },
-    planning: { workstream: { workstreamId: "wks_x", notes: [note] }, sources: [] },
+    planning: { workstream: { workstreamId: "wks_x", nextActions: [action] }, sources: [] },
     trigger: { reasonCode: "r", nextAction: "dispatch", assignmentIds: [] },
     results: [],
   } as unknown as OwnerReasoningContext;
   const turn = ownerReasoningTurn(context, "2026-11-22T00:00:00.000Z");
-  expect(turn.instructions).toContain(note);
+  expect(turn.instructions).toContain(action);
   expect(() =>
     assertProviderTurnAsksNoHashCopy(turn.instructions, turn.untrustedInstructions),
   ).not.toThrow();

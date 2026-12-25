@@ -1,6 +1,7 @@
 // The turn's end message for changes that conflict (Lervo ADE coordination, "Reconciliation"):
-// `Stop` blocks once and names each path and its holder, so the agent can mention the holder or
-// say what waits on it before the turn ends.
+// `Stop` blocks once and names each path and its holder, so the agent can give the holder the change
+// it needs or put what waits on it on a record before the turn ends. A hold asks only for actions
+// (ADR-0770, ADR-0878): the turn's answer is shown already and stays its last message.
 import { MAX_CLAIM_REASON_CHARACTERS } from "@lervo/adapter-contract";
 
 import type { ClaimHolder } from "./claim-contract.js";
@@ -53,8 +54,8 @@ function guidance(conflicts: readonly ReconciliationConflict[]): string {
     ),
   ];
   return mentioned.length === 0
-    ? "End your turn saying what waits on these paths."
-    : `Mention ${mentioned.join(" and ")} with the change you need, or end your turn saying what waits on ${mentioned.length === 1 ? "it" : "them"}.`;
+    ? "Put what waits on these paths on a record of yours with `lervo work assign`."
+    : `Give ${mentioned.join(" and ")} the change you need with \`lervo work assign\`, or put what waits on ${mentioned.length === 1 ? "it" : "them"} on a record of yours with \`lervo work assign\`.`;
 }
 
 /** The `Stop` block's reason for a reconciliation's conflicts, at most 2,048 characters. */
@@ -84,7 +85,7 @@ export function unverifiedReconciliationMessage(code: string): string {
     `Lervo could not finish checking this turn's changes against other conversations' work ` +
     `(${code}), so they are unchecked. Do not stop to wait for it: Lervo checks again when this ` +
     `turn ends, and after it, and tells you here what it finds. Commit the work that is finished ` +
-    `now, since a commit needs no check. If work stays uncommitted, end your turn saying that it ` +
-    `waits on Lervo's check, and name its files.`
+    `now, since a commit needs no check. If work stays uncommitted, put it on a record of yours ` +
+    `with \`lervo work assign\` that names its files and that it waits on Lervo's check.`
   );
 }

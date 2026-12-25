@@ -19,6 +19,10 @@ type Listener<T> = (value: T) => void;
  * The interface's one connection to the session host. It reconnects after the connection ends,
  * waiting longer after each failure, and stays still while connected: no timer runs then.
  *
+ * It is connected once the shell takes the connect call. What is sent from then on waits, in order,
+ * until the handshake names the session host, so a request built as it leaves reads the version of
+ * the session host it goes to.
+ *
  * The shell keeps one connection and ends the previous one when a new one starts. Each
  * connection therefore has a generation, and messages from an earlier generation, including its
  * `host.disconnected`, are ignored; otherwise the end of a replaced connection would start
@@ -27,6 +31,11 @@ type Listener<T> = (value: T) => void;
 export class SessionHostClient implements SessionHost, HostReplacement {
   private state: ConnectionState = "connecting";
   private hostIdentity: HostIdentity | null = null;
+  /** Whether `hostIdentity` is this connection's; an earlier one's stays shown until then. */
+  private identified = false;
+  /** The first message in order while it waits for this connection's identity. */
+  private held: { readonly release: () => void; readonly fail: (error: Error) => void } | null =
+    null;
   /** The end of this connection was asked for, so the next one starts at once. */
   private restartRequested = false;
   private connectedOnce = false;
@@ -77,9 +86,20 @@ export class SessionHostClient implements SessionHost, HostReplacement {
     void this.connect();
   }
 
-  send(message: ClientMessage): Promise<void> {
+  send(message: ClientMessage | (() => ClientMessage)): Promise<void> {
     if (this.state !== "connected") return Promise.reject(new Error("session_host_unavailable"));
-    return this.inOrder(() => this.transport.send(message));
+    return this.inOrder(async () => {
+      if (!this.identified) await this.handshake();
+      await this.transport.send(typeof message === "function" ? message() : message);
+    });
+  }
+
+  /** Resolves once this connection's session host is named; rejects when the connection ends first. */
+  private handshake(): Promise<void> {
+    if (this.state !== "connected") return Promise.reject(new Error("session_host_unavailable"));
+    return new Promise((release, fail) => {
+      this.held = { release, fail };
+    });
   }
 
   /**
@@ -87,7 +107,7 @@ export class SessionHostClient implements SessionHost, HostReplacement {
    * session host's refusal, the shell's code for a send it refused, `request_timeout`, or
    * `session_host_unavailable` when the connection ends first.
    */
-  request(message: Request, deadlineMs?: number): Promise<HostMessage> {
+  request(message: Request | (() => Request), deadlineMs?: number): Promise<HostMessage> {
     return this.requests.request(message, deadlineMs);
   }
 
@@ -159,7 +179,6 @@ export class SessionHostClient implements SessionHost, HostReplacement {
         if (current()) this.control(message);
       });
       if (!current()) return;
-      this.retryMs = FIRST_RETRY_MS;
       this.change("connected");
     } catch {
       if (!current()) return;
@@ -170,8 +189,11 @@ export class SessionHostClient implements SessionHost, HostReplacement {
 
   private control(message: ShellMessage): void {
     if (message.kind === "host.disconnected") {
+      this.identified = false;
       this.requests.abandon();
       this.change("reconnecting");
+      this.held?.fail(new Error("session_host_unavailable"));
+      this.held = null;
       if (this.restartRequested) {
         this.restartRequested = false;
         this.retryMs = FIRST_RETRY_MS;
@@ -189,7 +211,11 @@ export class SessionHostClient implements SessionHost, HostReplacement {
         hostBuild: hostBuild === undefined || hostBuild === "" ? null : hostBuild,
         replaceable,
       };
+      this.identified = true;
+      this.retryMs = FIRST_RETRY_MS;
       for (const listener of this.identityListeners) listener(this.hostIdentity);
+      this.held?.release();
+      this.held = null;
       return;
     }
     this.requests.receive(message);

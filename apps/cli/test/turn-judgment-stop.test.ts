@@ -10,19 +10,15 @@ import {
   readUnrecordedTurnJudgments,
   TURN_JUDGMENT_RECORD_PATH,
   TURN_TRANSCRIPT_BYTES,
+  uncheckedCorrections,
   writeTurnJudgments,
 } from "@lervo/repository-knowledge-runtime";
 
-import type { TurnJudgmentStopPorts } from "../src/turn-judgment-ports.js";
 import { turnJudgmentAtReenteredStop } from "../src/turn-judgment-after-hold.js";
-import {
-  judgeWholeTurn,
-  turnJudgmentAtStop,
-  TURN_JUDGMENT_HANDLER_LIMIT_MS,
-} from "../src/turn-judgment-stop.js";
-import { ownerRuleViolatedItems } from "../src/turn-judgment-attention.js";
+import { judgeWholeTurn, turnJudgmentAtStop } from "../src/turn-judgment-stop.js";
+import { TURN_JUDGMENT_HANDLER_LIMIT_MS } from "../src/turn-judgment-time.js";
+import { ownerRuleViolatedItems } from "../src/owner-rule-violated-attention.js";
 import { ruleViolationsReport } from "../src/knowledge-rule-violations-command.js";
-import { uncheckedCorrections } from "../src/turn-judgment-correction.js";
 
 import {
   assistant,
@@ -30,8 +26,10 @@ import {
   now,
   OTHER,
   record,
+  recordJudge,
   removeRoots,
   RULE,
+  sendBackUnwritten,
   setUp,
   transcripts,
   twoRuleJudge,
@@ -53,10 +51,84 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
       status: "judged",
       held: true,
       agentId: "agt_noel",
+      // Where the turn ran, so a notice quoting it can name it after the transcript is gone.
+      session: { id: "session-1", conversationId: "wsp_1" },
       basis: "turn",
       judge: { provider: "claude", model: "haiku" },
       rules: [{ ruleId: RULE.ruleId, result: "violated", contentHash: RULE.contentHash }],
       violations: [{ ruleId: RULE.ruleId, kind: "message", index: 0, quote: "Now the diffs." }],
+    });
+  });
+
+  it("holds a turn for a work record it wrote that breaks a rule, with the record's words (ADR-0877)", async () => {
+    const read: unknown[] = [];
+    const { root, ports, input } = await setUp({
+      lines: [assistant("m1", "맡겼어요.")],
+      ask: recordJudge,
+      writtenRecords: async ({ agent, lines, starts }) => {
+        read.push([agent, lines.length, starts]);
+        return [{ title: "Rust 폴더", doneWhen: "Rust 결과물만 줄어요", at: 0 }];
+      },
+    });
+    expect(await turnJudgmentAtStop(input, ports)).toContain(
+      'In your written work record 1 of this turn: "Rust 결과물만 줄어요"',
+    );
+    expect(read).toEqual([[{ agentId: "agt_noel", conversationId: "wsp_1" }, 1, [0]]]);
+    expect((await record(root))[0]).toMatchObject({
+      violations: [{ kind: "record", index: 0, quote: "Rust 결과물만 줄어요" }],
+    });
+  });
+
+  it("leaves a turn unchecked, without a call, when its written records cannot be read", async () => {
+    const { root, ports, input, calls } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+      writtenRecords: async () => {
+        throw new Error("store");
+      },
+    });
+    expect(await turnJudgmentAtStop(input, ports)).toBeNull();
+    expect(calls).toEqual([]);
+    expect((await record(root))[0]).toMatchObject({
+      status: "unchecked",
+      reason: "work_unreadable",
+    });
+  });
+
+  it("records the calls of each Stop under the turn they judged (ADR-0875)", async () => {
+    const { root, ports, input, transcript, closeMarker } = await setUp({
+      lines: [assistant("m1", "Now the diffs.")],
+    });
+    await turnJudgmentAtStop(input, ports);
+    closeMarker();
+    transcript.lines.push(assistant("m2", "변경 내용을 확인했어요."));
+    await turnJudgmentAtReenteredStop(input, ports);
+    const [entry] = await record(root);
+    const day = now.toISOString().slice(0, 10);
+    const starts = (
+      await readFile(resolve(root, `.lervo/state/knowledge/judgment-calls/${day}.jsonl`), "utf8")
+    )
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { kind: string; source: string })
+      .filter((line) => line.kind === "start");
+    expect(new Set(starts.map((line) => line.source))).toEqual(
+      new Set(["turn_end", "turn_after_hold"]),
+    );
+    for (const line of starts)
+      expect(line).toMatchObject({
+        sessionDigest: entry!.sessionDigest,
+        turnKey: entry!.turnKey,
+        wordsEnd: null,
+      });
+  });
+
+  it("records a session no Lervo agent runs with no conversation", async () => {
+    const { root, ports, input } = await setUp({ lines: [assistant("m1", "Now the diffs.")] });
+    await turnJudgmentAtStop(input, { ...ports, agent: async () => ({ status: "none" }) });
+    const [entry] = await record(root);
+    expect(entry).toMatchObject({
+      agentId: null,
+      session: { id: "session-1", conversationId: null },
     });
   });
 
@@ -121,7 +193,7 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
       at: now.toISOString(),
     });
     // Never "held, put right": the turn's words after the hold were not decided.
-    expect(ownerRuleViolatedItems(entries, now)).toMatchObject([
+    expect(ownerRuleViolatedItems(entries, now, [], { records: [], unreadable: 0 })).toMatchObject([
       { count: 1, sentBack: 1, putRight: 0 },
     ]);
   });
@@ -189,6 +261,7 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
       agentId: null,
       now: at,
       countedRules: [],
+      standing: () => "in_force",
     });
     expect(report.violations.length).toBeGreaterThan(0);
     expect(report.violations.map((item) => item.correctionUnchecked)).toEqual(
@@ -218,10 +291,9 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     expect((await record(root))[0]).toMatchObject({ status: "unchecked", reason: "timeout" });
   });
 
-  it("leaves a turn whose check did not finish unchecked, and the next Stop judges it once more without a second hold", async () => {
+  it("leaves a turn whose check did not finish unchecked, and the next Stop judges only its own turn", async () => {
     let checks = 0;
-    const calls: string[] = [];
-    const english = englishJudge(calls);
+    const english = englishJudge([]);
     const earlier = await setUp({
       lines: [assistant("m0", "Earlier English.")],
       contextEventId: "evt_turn000000",
@@ -232,38 +304,109 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
       },
     });
     expect(await turnJudgmentAtStop(earlier.input, earlier.ports)).toBeNull();
-    expect((await record(earlier.root))[0]).toMatchObject({
+    const [unchecked] = await record(earlier.root);
+    expect(unchecked).toMatchObject({
       status: "unchecked",
       reason: "check_unfinished",
       rules: [{ result: "unchecked" }],
     });
+    // The resident judges the earlier turn (ADR-0796); this Stop asks about its own turn alone.
     const later = await setUp({ lines: [assistant("m1", "다음 턴이에요.")] });
-    const reason = await turnJudgmentAtStop(
-      { ...later.input, evidenceRoot: earlier.root },
-      later.ports,
-    );
-    // Now confirmed, and the earlier turn was never held for it, so this Stop holds once.
-    expect(reason).toContain("of an earlier turn that ended at");
-    const judged = await record(earlier.root);
-    expect(judged.every((entry) => entry.status === "judged")).toBe(true);
-    expect(judged.find((entry) => entry.violations.length > 0)).toMatchObject({ held: true });
-    // A turn already held for a violation is not held for it again.
-    await writeTurnJudgments(
-      earlier.root,
-      judged.map((entry) =>
-        entry.violations.length > 0
-          ? { ...entry, status: "unchecked" as const, reason: "check_unfinished" as const }
-          : entry,
-      ),
-      { now, waitMs: 1_000 },
-    );
+    const seen: string[][] = [];
+    const ask = later.ports.openAsk;
+    later.ports.openAsk = async (...args) => {
+      const bound = await ask(...args);
+      return {
+        ...bound,
+        ask: async (call) => {
+          if (call.stage === "judge") {
+            const { untrustedTurn } = call.request as unknown as {
+              untrustedTurn: { messages: { text: string }[] };
+            };
+            seen.push(untrustedTurn.messages.map((message) => message.text));
+          }
+          return bound.ask(call);
+        },
+      };
+    };
+    for (const hold of [true, false]) {
+      seen.length = 0;
+      expect(
+        await judgeWholeTurn({ ...later.input, evidenceRoot: earlier.root }, later.ports, hold),
+      ).toBeNull();
+      expect(seen).toEqual([["다음 턴이에요."]]);
+      const [kept, own] = await record(earlier.root);
+      expect(kept).toEqual(unchecked);
+      expect(own).toMatchObject({ status: "judged", violations: [] });
+      expect(own!.held).toBeUndefined();
+    }
+  });
+
+  it("holds once for an earlier turn the resident judged after its Stop, written while this Stop judged", async () => {
+    const earlier = await setUp({
+      lines: [assistant("m0", "Earlier English.")],
+      ask: async () => ({ status: "failed", reason: "timeout" }),
+      contextEventId: "evt_turn000000",
+    });
+    await turnJudgmentAtStop(earlier.input, earlier.ports);
+    const [unchecked] = await record(earlier.root);
+    const resident = await setUp({
+      lines: [assistant("m0", "Earlier English.")],
+      contextEventId: "evt_turn000000",
+    });
+    // Its send-back could not be written, so a hold is what tells it (ADR-0854).
+    resident.ports.sendBack = sendBackUnwritten;
+    const second = await setUp({ lines: [assistant("m1", "다음 턴이에요.")] });
+    const open = second.ports.openAsk;
+    second.ports.openAsk = async (...args) => {
+      const bound = await open(...args);
+      return {
+        ...bound,
+        ask: async (call) => {
+          // The resident records its judgment of the earlier turn while this call runs.
+          if ((await record(earlier.root))[0]!.status === "unchecked")
+            await judgeWholeTurn(
+              { ...resident.input, evidenceRoot: earlier.root },
+              resident.ports,
+              false,
+            );
+          return bound.ask(call);
+        },
+      };
+    };
+    // Read after this Stop chose what to hold, so it keeps the resident's entry and holds nothing.
+    expect(
+      await turnJudgmentAtStop({ ...second.input, evidenceRoot: earlier.root }, second.ports),
+    ).toBeNull();
+    const [judged] = await record(earlier.root);
+    expect(judged).toMatchObject({
+      turnKey: unchecked!.turnKey,
+      status: "judged",
+      violations: [{ quote: "Earlier English." }],
+    });
+    expect(judged!.held).toBeUndefined();
+    // The next Stop holds once for it (ADR-0753), and the one after it holds nothing.
     const third = await setUp({
       lines: [assistant("m2", "세 번째 턴이에요.")],
       contextEventId: "evt_turn000002",
     });
     expect(
       await turnJudgmentAtStop({ ...third.input, evidenceRoot: earlier.root }, third.ports),
+    ).toContain("of an earlier turn that ended at");
+    const fourth = await setUp({
+      lines: [assistant("m3", "네 번째 턴이에요.")],
+      contextEventId: "evt_turn000003",
+    });
+    expect(
+      await turnJudgmentAtStop({ ...fourth.input, evidenceRoot: earlier.root }, fourth.ports),
     ).toBeNull();
+    const entries = await record(earlier.root);
+    const holder = entries.find((entry) => entry.held === true && entry.heldBy === undefined);
+    expect(entries.find((entry) => entry.turnKey === unchecked!.turnKey)).toMatchObject({
+      held: true,
+      heldBy: holder!.turnKey,
+    });
+    expect(holder!.transcript).toMatchObject({ path: resolve(third.root, "session.jsonl") });
   });
 
   it("makes no call with under 8 seconds left, and records the turn unchecked (budget)", async () => {
@@ -303,74 +446,15 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     expect(await readUnrecordedTurnJudgments(root, now, 60_000)).toHaveLength(1);
   });
 
-  it("judges the session's oldest unchecked turn with the new one and names the earlier turn", async () => {
-    const earlier = await setUp({
-      lines: [assistant("m0", "Earlier English.")],
-      ask: async () => ({ status: "failed", reason: "timeout" }),
-      contextEventId: "evt_turn000000",
-    });
-    await turnJudgmentAtStop(earlier.input, earlier.ports);
-    // The next Stop of the same session, whose turn is clean.
-    const { ports, input, calls } = await setUp({ lines: [assistant("m0", "Earlier English.")] });
-    const reason = await turnJudgmentAtStop({ ...input, evidenceRoot: earlier.root }, ports);
-    expect(calls.filter((stage) => stage === "judge")).toHaveLength(2);
-    expect(reason).toContain("of an earlier turn that ended at");
-    const judged = await record(earlier.root);
-    expect(judged).toHaveLength(2);
-    expect(judged.every((entry) => entry.status === "judged")).toBe(true);
-  });
-
-  it("keeps the resident's judgment of an earlier turn written while the first Stop judged it", async () => {
-    const earlier = await setUp({
-      lines: [assistant("m0", "Earlier English.")],
-      ask: async () => ({ status: "failed", reason: "timeout" }),
-      contextEventId: "evt_turn000000",
-    });
-    await turnJudgmentAtStop(earlier.input, earlier.ports);
-    const [unchecked] = await record(earlier.root);
-    expect(unchecked).toMatchObject({ status: "unchecked" });
-    const { ports, input } = await setUp({ lines: [assistant("m1", "다음 턴이에요.")] });
-    const open = ports.openAsk;
-    ports.openAsk = async (...args) => {
-      const bound = await open(...args);
-      return {
-        ...bound,
-        ask: async (call) => {
-          const held = (await record(earlier.root)).find(
-            (entry) => entry.turnKey === unchecked!.turnKey,
-          );
-          // The resident records its judgment of the earlier turn while this call runs.
-          if (held!.residentJudgeCalls === undefined)
-            await writeTurnJudgments(
-              earlier.root,
-              [{ ...held!, status: "judged", violations: [], residentJudgeCalls: 1 }],
-              { now, waitMs: 1_000 },
-            );
-          return bound.ask(call);
-        },
-      };
-    };
-    // The Stop found "Earlier English." too, but the record holds the resident's judgment, so the
-    // turn is not held for a violation recorded nowhere.
-    expect(await turnJudgmentAtStop({ ...input, evidenceRoot: earlier.root }, ports)).toBeNull();
-    const judged = await record(earlier.root);
-    expect(judged).toHaveLength(2);
-    const kept = judged.find((entry) => entry.turnKey === unchecked!.turnKey)!;
-    expect(kept).toMatchObject({ status: "judged", violations: [], residentJudgeCalls: 1 });
-    expect(kept.heldBy).toBeUndefined();
-    const own = judged.find((entry) => entry.turnKey !== unchecked!.turnKey)!;
-    expect(own).toMatchObject({ status: "judged", violations: [] });
-    expect(own.held).toBeUndefined();
-  });
-
   it("gives no hold and marks nothing when the write of its judgments fails", async () => {
+    // An earlier turn the resident judged after its Stop: a violation no hold has reached.
     const earlier = await setUp({
       lines: [assistant("m0", "Earlier English.")],
-      ask: async () => ({ status: "failed", reason: "timeout" }),
       contextEventId: "evt_turn000000",
     });
-    await turnJudgmentAtStop(earlier.input, earlier.ports);
+    await judgeWholeTurn(earlier.input, earlier.ports, false);
     const [unchecked] = await record(earlier.root);
+    expect(unchecked).toMatchObject({ status: "judged", violations: [{}] });
     const { ports, input } = await setUp({ lines: [assistant("m1", "Own English.")] });
     const write = ports.writeRecord;
     // Only the write of this turn's judged entry fails, under the record's lock after its entries
@@ -389,99 +473,42 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
             }
           : options,
       );
-    // Both turns broke the rule, but the record holds neither violation, so nothing is held.
+    // Both turns broke the rule, but the write that would mark them failed, so nothing is held.
     expect(await turnJudgmentAtStop({ ...input, evidenceRoot: earlier.root }, ports)).toBeNull();
     const [kept, own] = await record(earlier.root);
-    expect(kept).toMatchObject({ turnKey: unchecked!.turnKey, status: "unchecked" });
-    expect(kept!.heldBy).toBeUndefined();
+    expect(kept).toEqual(unchecked);
     expect(own).toMatchObject({ status: "pending" });
     expect(own!.held).toBeUndefined();
   });
 
-  it("records an earlier turn's violation without a hold when the turn is not held", async () => {
-    const earlier = await setUp({
-      lines: [assistant("m0", "Earlier English.")],
-      ask: async () => ({ status: "failed", reason: "timeout" }),
-      contextEventId: "evt_turn000000",
+  it("selects rules from the turn's calls: every narrower rule after a command, paths from file tools (ADR-0808)", async () => {
+    const call = (id: string, name: string, input: unknown) =>
+      JSON.stringify({
+        type: "assistant",
+        message: { id, model: "m", content: [{ type: "tool_use", name, input }] },
+      });
+    const { root, ports, input } = await setUp({
+      lines: [
+        call("b1", "Bash", { command: "./post-review.sh 7" }),
+        assistant("m1", "변경을 마쳤어요."),
+      ],
     });
-    await turnJudgmentAtStop(earlier.input, earlier.ports);
-    const { ports, input } = await setUp({ lines: [assistant("m1", "다음 턴이에요.")] });
-    // As a second `Stop` judges a turn it never recorded (`turn-judgment-after-hold.ts`).
-    expect(await judgeWholeTurn({ ...input, evidenceRoot: earlier.root }, ports, false)).toBeNull();
-    const [judged, own] = await record(earlier.root);
-    expect(judged).toMatchObject({ status: "judged", violations: [{ quote: "Earlier English." }] });
-    expect(judged!.held).toBeUndefined();
-    expect(judged!.heldBy).toBeUndefined();
-    expect(own).toMatchObject({ status: "judged", violations: [] });
-    expect(own!.held).toBeUndefined();
-  });
-
-  it("judges an earlier turn that recorded no rules against the rules its own actions select", async () => {
-    const ASSIGN = {
-      ruleId: "rule_assign",
-      contentHash: "sha256:assign",
-      text: "Owner rule rule_assign",
-    };
-    const shell = JSON.stringify({
-      type: "assistant",
-      message: {
-        id: "m0",
-        model: "m",
-        content: [
-          {
-            type: "tool_use",
-            name: "Bash",
-            input: { command: "lervo work assign --to agt_x --title t --done-when d" },
-          },
-        ],
+    const asked: Parameters<typeof ports.rules>[0][] = [];
+    const rules = ports.rules;
+    transcripts
+      .get(resolve(root, "session.jsonl"))!
+      .splice(1, 0, call("w1", "Write", { file_path: resolve(root, "docs/a.md"), content: "x" }));
+    await turnJudgmentAtStop(input, {
+      ...ports,
+      rules: async (selection, given) => {
+        asked.push(selection);
+        return rules(selection, given);
       },
     });
-    const earlier = await setUp({
-      lines: [shell],
-      contextEventId: "evt_turn000000",
-      ask: async () => ({ status: "failed", reason: "timeout" }),
-      elapsedMs: TURN_JUDGMENT_HANDLER_LIMIT_MS,
+    expect(asked[0]).toMatchObject({
+      everyRule: true,
+      triggers: [{ kind: "write", paths: ["docs/a.md"] }],
     });
-    await turnJudgmentAtStop(earlier.input, earlier.ports);
-    expect((await record(earlier.root))[0]).toMatchObject({
-      status: "unchecked",
-      reason: "budget",
-      rules: [],
-    });
-    const later = await setUp({ lines: [assistant("m1", "다음 턴이에요.")] });
-    const given = new Map<string, string[]>();
-    const ports: TurnJudgmentStopPorts = {
-      ...later.ports,
-      rules: async (input) => {
-        const assigns = (input.triggers ?? []).some(
-          (trigger) => trigger.kind === "action" && trigger.action === "assign",
-        );
-        const selected = assigns ? [RULE, ASSIGN] : [RULE];
-        return { selected, byId: new Map(selected.map((rule) => [rule.ruleId, rule])) };
-      },
-      openAsk: async () => ({
-        judge: { provider: "claude", model: "haiku" },
-        ask: async ({ stage, request }) => {
-          if (stage === "judge") {
-            const turn = request as unknown as {
-              untrustedRules: { text: string }[];
-              untrustedTurn: { messages: { text: string }[]; actions: string[] };
-            };
-            given.set(
-              turn.untrustedTurn.messages[0]?.text ?? "earlier",
-              turn.untrustedRules.map((rule) => rule.text),
-            );
-          }
-          return {
-            status: "answered",
-            value: { schemaVersion: 1, kept: [0], notJudgeable: [1], violated: [] },
-          };
-        },
-      }),
-    };
-    await turnJudgmentAtStop({ ...later.input, evidenceRoot: earlier.root }, ports);
-    expect(given.get("earlier")).toEqual([RULE.text, ASSIGN.text]);
-    expect(given.get("다음 턴이에요.")).toEqual([RULE.text]);
   });
 
   it("judges a provider without a transcript reading on its last message alone", async () => {
@@ -533,7 +560,9 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     expect(entries[0]!.violations).toMatchObject([
       { ruleId: RULE.ruleId, kind: "message", index: 0, quote: "Now" },
     ]);
-    expect(ownerRuleViolatedItems(entries, now)).toMatchObject([{ ruleId: RULE.ruleId, count: 1 }]);
+    expect(ownerRuleViolatedItems(entries, now, [], { records: [], unreadable: 0 })).toMatchObject([
+      { ruleId: RULE.ruleId, count: 1 },
+    ]);
   });
 
   it("writes no event: a confirmed violation raises no rule's weight", async () => {
@@ -547,6 +576,7 @@ describe("the turn judgment at Stop (ADR-0738)", () => {
     };
     await walk(root);
     expect(files.sort()).toEqual([
+      ".lervo/state/knowledge/judgment-calls/2026-12-06.jsonl",
       ".lervo/state/knowledge/turn-judgments.json",
       ".lervo/state/knowledge/turn-judgments.json.lock",
     ]);
@@ -644,9 +674,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
     });
   });
 
-  it("keeps a first turn whose check did not finish unchecked, and the next Stop judges it", async () => {
+  it("keeps a first turn whose check did not finish unchecked with its range, for the resident", async () => {
     // Eren's first turn at 15:01 was left `check_unfinished` with no range, so it read as unjudged
-    // at once and no later judgment could read its words.
+    // at once and no later judgment could read its words. The resident judges it (ADR-0796).
     let checks = 0;
     const english = englishJudge([]);
     const first = await setUp({
@@ -660,22 +690,23 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
           : english(call),
     });
     expect(await turnJudgmentAtStop(first.input, first.ports)).toBeNull();
-    expect(await readTurnJudgments(first.root, new Date(now.getTime() + 60_000))).toMatchObject([
-      { status: "unchecked", reason: "check_unfinished", transcript: { start: 0, end: 2 } },
-    ]);
+    const [unchecked] = await readTurnJudgments(first.root, new Date(now.getTime() + 60_000));
+    expect(unchecked).toMatchObject({
+      status: "unchecked",
+      reason: "check_unfinished",
+      transcript: { start: 0, end: 2 },
+    });
     const next = await setUp({ lines: [assistant("m3", "다음 턴이에요.")] });
     expect(
       await turnJudgmentAtStop({ ...next.input, evidenceRoot: first.root }, next.ports),
-    ).toContain("of an earlier turn that ended at");
-    expect((await record(first.root))[0]).toMatchObject({
-      status: "judged",
-      violations: [{ quote: "Running the checks now." }],
-    });
+    ).toBeNull();
+    expect((await record(first.root))[0]).toEqual(unchecked);
   });
 
   /**
-   * An earlier unchecked turn with English, then a clean turn whose first Stop holds for it. An
-   * unmarked turn's first Stop finds no open-turn marker, so it reads no transcript.
+   * An earlier turn with English the resident judged after its `Stop` returned, recorded with no
+   * hold, then a clean turn whose first Stop holds for it (ADR-0753). An unmarked turn's first Stop
+   * finds no open-turn marker, so it reads no transcript.
    */
   async function heldForEarlierTurn({
     unmarked = false,
@@ -683,10 +714,12 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
   }: { unmarked?: boolean; rules?: (typeof RULE)[] } = {}) {
     const earlier = await setUp({
       lines: [assistant("m0", "Earlier English.")],
-      ask: async () => ({ status: "failed", reason: "timeout" }),
       contextEventId: "evt_turn000000",
+      ...(rules === undefined ? {} : { rules, ask: twoRuleJudge() }),
     });
-    await turnJudgmentAtStop(earlier.input, earlier.ports);
+    // Its send-back could not be written, so the hold is what tells it (ADR-0854).
+    earlier.ports.sendBack = sendBackUnwritten;
+    await judgeWholeTurn(earlier.input, earlier.ports, false);
     const later = new Date(now.getTime() + 60_000);
     const held = await setUp({
       lines: [assistant("m1", "확인했어요.")],
@@ -722,18 +755,17 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
         at: later.toISOString(),
       },
     ]);
-    expect(ownerRuleViolatedItems(entries, later)).toMatchObject([
-      { count: 1, sentBack: 1, putRight: 1 },
-    ]);
+    expect(
+      ownerRuleViolatedItems(entries, later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([{ count: 1, sentBack: 1, putRight: 1 }]);
   });
 
-  it("names and marks no clean earlier turn it judged with the turn it holds", async () => {
+  it("names and marks no clean earlier turn the resident judged with the turn it holds", async () => {
     const earlier = await setUp({
       lines: [assistant("m0", "앞선 턴이에요.")],
-      ask: async () => ({ status: "failed", reason: "timeout" }),
       contextEventId: "evt_turn000000",
     });
-    await turnJudgmentAtStop(earlier.input, earlier.ports);
+    await judgeWholeTurn(earlier.input, earlier.ports, false);
     const later = new Date(now.getTime() + 60_000);
     const held = await setUp({ lines: [assistant("m1", "Own English.")] });
     held.ports.now = () => later;
@@ -824,7 +856,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       status: "judged",
       violations: [{ quote: "Still English." }],
     });
-    expect(ownerRuleViolatedItems([named!, holding!], later)).toMatchObject([{ count: 2 }]);
+    expect(
+      ownerRuleViolatedItems([named!, holding!], later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([{ count: 2 }]);
     const report = ruleViolationsReport({
       entries: [named!, holding!],
       unrecorded: 0,
@@ -832,6 +866,7 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       agentId: null,
       now: later,
       countedRules: [],
+      standing: () => "in_force",
     });
     expect(report.violations.map((item) => item.found)).toContain("after_hold");
   });
@@ -854,7 +889,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       status: "judged",
       violations: [{ quote: "Still English." }],
     });
-    expect(ownerRuleViolatedItems([named!, holding!], later)).toMatchObject([{ count: 2 }]);
+    expect(
+      ownerRuleViolatedItems([named!, holding!], later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([{ count: 2 }]);
   });
 
   it("confirms a message again once when the turn is longer than a judgment reads", async () => {
@@ -913,9 +950,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       status: "judged",
       violations: [{ quote: "Still English." }],
     });
-    expect(ownerRuleViolatedItems([named!, own!], later)).toMatchObject([
-      { count: 2, sentBack: 1, putRight: 0 },
-    ]);
+    expect(
+      ownerRuleViolatedItems([named!, own!], later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([{ count: 2, sentBack: 1, putRight: 0 }]);
     const report = ruleViolationsReport({
       entries: [named!, own!],
       unrecorded: 0,
@@ -923,6 +960,7 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       agentId: null,
       now: later,
       countedRules: [],
+      standing: () => "in_force",
     });
     expect(report.violations.map((item) => [item.found, item.held, item.putRight])).toEqual([
       ["first_stop", true, false],
@@ -952,9 +990,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
         at: later.toISOString(),
       },
     ]);
-    expect(ownerRuleViolatedItems(entries, later)).toMatchObject([
-      { count: 1, sentBack: 1, putRight: 0 },
-    ]);
+    expect(
+      ownerRuleViolatedItems(entries, later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([{ count: 1, sentBack: 1, putRight: 0 }]);
   });
 
   it("records each entry's correction from its own rules when the turn holds two", async () => {
@@ -997,7 +1035,9 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       status: "judged",
       violations: [{ ruleId: OTHER.ruleId, quote: "TODO 남았어요." }],
     });
-    expect(ownerRuleViolatedItems([named!, own!], later)).toMatchObject([
+    expect(
+      ownerRuleViolatedItems([named!, own!], later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([
       { ruleId: OTHER.ruleId, count: 1, sentBack: 0, putRight: 0 },
       { ruleId: RULE.ruleId, count: 1, sentBack: 1, putRight: 1 },
     ]);
@@ -1084,8 +1124,54 @@ describe("the turn judgment's range and its correction after a hold (ADR-0744)",
       { status: "unchecked", reason: "transcript_unreadable", violations: [], by: own!.turnKey },
       { status: "unchecked", reason: "transcript_unreadable", violations: [] },
     ]);
-    expect(ownerRuleViolatedItems(entries, later)).toMatchObject([
-      { count: 1, sentBack: 1, putRight: 0 },
+    expect(
+      ownerRuleViolatedItems(entries, later, [], { records: [], unreadable: 0 }),
+    ).toMatchObject([{ count: 1, sentBack: 1, putRight: 0 }]);
+  });
+});
+
+describe("a marker that carries a start already judged (pli_8adf0486)", () => {
+  it("judges at the next Stop only the lines after the first one's end", async () => {
+    // The first turn's observation failed, so its judged marker stayed open and the next prompt's
+    // marker took over its start, as in Juno's judgments of 2026-12-25 03:32Z and 05:14Z.
+    const first = await setUp({ lines: [assistant("m1", "First English.")] });
+    await turnJudgmentAtStop(first.input, first.ports);
+    first.transcript.lines.push(assistant("m2", "Second English."));
+    const next = await setUp({
+      lines: first.transcript.lines,
+      contextEventId: "evt_turn000002",
+      markerOffset: 1,
+      judgeFrom: 0,
+    });
+    const path = resolve(first.root, "session.jsonl");
+    const marker = next.ports.marker;
+    next.ports.marker = async (...args) => {
+      const open = await marker(...args);
+      if (open?.transcript == null || open.judgeFrom === undefined) return open;
+      return {
+        ...open,
+        transcript: { ...open.transcript, path },
+        judgeFrom: { ...open.judgeFrom, path },
+      };
+    };
+    const read: [number, number | undefined][] = [];
+    const transcript = next.ports.transcript;
+    next.ports.transcript = async (file, start, end) => {
+      read.push([start, end]);
+      return transcript(file, start, end);
+    };
+    const later = new Date(now.getTime() + 60_000);
+    next.ports.now = () => later;
+    await turnJudgmentAtStop({ ...first.input, transcriptPath: path }, next.ports);
+    const entries = await readTurnJudgments(first.root, later);
+    expect(entries.map(({ transcript: at }) => [at?.start, at?.end])).toEqual([
+      [0, 1],
+      [1, 2],
     ]);
+    expect(entries.map(({ violations }) => violations.map(({ quote }) => quote))).toEqual([
+      ["First English."],
+      ["Second English."],
+    ]);
+    expect(read).toEqual([[1, 2]]);
   });
 });

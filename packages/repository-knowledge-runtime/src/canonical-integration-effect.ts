@@ -6,17 +6,24 @@ import {
   applyDurableKnowledgeOperations,
   authorizeCurrentRepositoryDocumentLayout,
   lintRepositoryKnowledge,
+  planInstructionBridgeRebindings,
   validateKnowledgeStage,
   structuralKnowledgeLintCodes,
   type KnowledgeConvergenceInput,
   type DurableKnowledgeUserFileOperation,
+  type KnowledgeFileOperation,
 } from "@lervo/repository-knowledge";
 import type { CanonicalDraft } from "./canonical-assessment-contract.js";
 import type { ConvergenceAssignmentAuthority } from "./workforce.js";
 import type { ConvergenceRuntimeContext } from "./stage-context.js";
 import { recordConvergenceMaterialization } from "./materialization-event.js";
+import { convergenceOperationEffects } from "./effect-source-fence.js";
 import { verifyConvergenceEffect } from "./stage-verification.js";
 
+/**
+ * Publishes the sealed drafts, and the instruction bridge record of an entrypoint they rewrite, to
+ * the ref and the live checkout. Returns the receipt and every live path it changed.
+ */
 export async function integrateCanonicalWorkspace(
   context: ConvergenceRuntimeContext,
   state: KnowledgeConvergenceInput,
@@ -30,15 +37,21 @@ export async function integrateCanonicalWorkspace(
     ? { plan: retained.plan, integration: retained.completion }
     : await prepareCanonicalGitIntegration(context, state, authority, sealedWorkspaceId);
   // The exact ref integration is necessary but insufficient: publish only the approved paths through the durable journal.
-  const operations: DurableKnowledgeUserFileOperation[] = drafts.map((draft) => ({
-    path: draft.path,
-    action: draft.beforeHash === null ? "create" : "update",
-    ownership: "user",
-    mediaType: "text/markdown",
-    content: draft.content,
-    desiredHash: sha256(draft.content),
-    ...(draft.beforeHash === null ? {} : { expectedCurrentHash: draft.beforeHash }),
-  }));
+  const operations: Array<DurableKnowledgeUserFileOperation | KnowledgeFileOperation> = [
+    ...drafts.map((draft): DurableKnowledgeUserFileOperation => ({
+      path: draft.path,
+      action: draft.beforeHash === null ? "create" : "update",
+      ownership: "user",
+      mediaType: "text/markdown",
+      content: draft.content,
+      desiredHash: sha256(draft.content),
+      ...(draft.beforeHash === null ? {} : { expectedCurrentHash: draft.beforeHash }),
+    })),
+    ...(await planInstructionBridgeRebindings(
+      root,
+      new Map(drafts.map((draft) => [draft.path, sha256(draft.content)])),
+    )),
+  ];
   const planId = `kstruct_${sha256(canonicalJson([state.obligationId, plan.planId, operations])).slice(7, 31)}`;
   const before = await lintRepositoryKnowledge(root);
   const receipt = {
@@ -94,5 +107,5 @@ export async function integrateCanonicalWorkspace(
     },
   });
   context.sourceObservation?.noteChange();
-  return receipt;
+  return { receipt, effects: convergenceOperationEffects(operations) };
 }

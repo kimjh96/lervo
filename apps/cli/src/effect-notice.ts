@@ -3,7 +3,8 @@ import { recordEffectNotice } from "@lervo/project";
 /**
  * ADR-0561 step three for an effect without a commit of its own: one after-the-fact notice in the
  * effect notice journal, which the ADR-0549 learned notice reports. A notice that cannot be
- * recorded is lost; it never fails or undoes the effect it describes.
+ * recorded never fails or undoes the effect it describes; the answer is then false, and a caller
+ * that can keep it elsewhere does so.
  */
 export async function noticeEffect(input: {
   repositoryRoot: string;
@@ -16,8 +17,8 @@ export async function noticeEffect(input: {
   verdict: string;
   undo: string;
   now?: Date;
-}): Promise<void> {
-  await recordEffectNotice(input.repositoryRoot, {
+}): Promise<boolean> {
+  return recordEffectNotice(input.repositoryRoot, {
     noticeId: `${input.effect}:${input.subject}`,
     occurredAt: (input.now ?? new Date()).toISOString(),
     effect: input.effect,
@@ -25,5 +26,8 @@ export async function noticeEffect(input: {
     reason: input.reason,
     crossCheck: { reviewers: [...input.reviewers], verdict: input.verdict },
     undo: input.undo,
-  }).catch(() => undefined);
+  }).then(
+    () => true,
+    () => false,
+  );
 }

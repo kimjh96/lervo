@@ -124,3 +124,54 @@ describe("atomic schema initialization and project binding", () => {
     await verifyRecovery(path);
   });
 });
+
+describe("opening a store another connection is writing (pli_a46381fb)", () => {
+  /** Runs `work` while another connection holds the store's write lock. */
+  async function whileLocked(path: string, work: () => Promise<void>) {
+    const writer = new DatabaseSync(path);
+    try {
+      writer.exec("BEGIN IMMEDIATE;");
+      await work();
+      writer.exec("ROLLBACK;");
+    } finally {
+      writer.close();
+    }
+  }
+
+  it.each([undefined, "sqlite_v1"] as const)(
+    "opens a current store without the write lock (report storage %s)",
+    async (reportStorage) => {
+      const path = await pathForStore();
+      const options = {
+        path,
+        projectId,
+        ...(reportStorage ? { reportStorage, writableEventSchemaVersion: 6 as const } : {}),
+      };
+      (await SQLiteEventStore.open(options)).close();
+      await whileLocked(path, async () => {
+        const store = await SQLiteEventStore.open({ ...options, busyTimeoutMs: 0 });
+        expect(store.verifyIntegrity().valid).toBe(true);
+        store.close();
+      });
+    },
+  );
+
+  it.each([
+    ["an index is missing", "DROP INDEX events_type_seq;", {}],
+    ["it belongs to another project", "", { projectId: "prj_other_project" }],
+    [
+      "it lacks the report storage it is opened with",
+      "",
+      { reportStorage: "sqlite_v1" as const, writableEventSchemaVersion: 6 as const },
+    ],
+  ])("leaves the judgment to the locked path when %s", async (_, sql, openedWith) => {
+    const path = await pathForStore();
+    (await SQLiteEventStore.open({ path, projectId })).close();
+    edit(path, sql);
+    await whileLocked(path, async () => {
+      await expect(
+        SQLiteEventStore.open({ path, projectId, busyTimeoutMs: 0, ...openedWith }),
+      ).rejects.toThrow(/locked/);
+    });
+  });
+});

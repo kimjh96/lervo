@@ -56,6 +56,8 @@ export interface NoCapabilityJsonInvocation {
 export interface NoCapabilityJsonRunOutput {
   result: Record<string, unknown>;
   usage: NoCapabilityJsonUsage | null;
+  /** The model IDs the run's own output names, sorted; empty when the provider names none. */
+  observedModelIds: string[];
 }
 
 export interface NoCapabilityProcessRequest {
@@ -102,6 +104,11 @@ export interface NoCapabilityJsonInvocationStrategy {
    * time, such as a turn's judgment (ADR-0738). Absent when the provider runs its own default.
    */
   readonly fastModel?: string;
+  /**
+   * The model of the provider's balanced tier, for calls no hook waits for whose answer needs more
+   * than the fast tier gives, such as a judgment of written files (ADR-0968). Absent as `fastModel`.
+   */
+  readonly balancedModel?: string;
   readonly admission: NoCapabilityAdmission;
   instructedRun(request: NoCapabilityInstructedJsonRunRequest): NoCapabilityJsonInvocation;
   documentNormalizationRun(

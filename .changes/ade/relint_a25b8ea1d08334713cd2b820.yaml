@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_a25b8ea1d08334713cd2b820"
+"package": "@lervo/ade"
+"impact": "patch"
+"summary": "The test of the bounded view-move log no longer fails when a busy machine holds the log up; the app itself does not change."

@@ -1,7 +1,13 @@
 // A move's own words, kept per record apart from its turn's words: a problem's reason
-// (pli_58e7f215) and an answer (pli_d1c21572). Each is kept with every record the move changed, at
-// the revision the move left it, and the call to that record's worker carries it once.
-import { sameParty, type WorkAgent, type WorkMove } from "@lervo/repository-knowledge";
+// (pli_58e7f215), a returned result's (ADR-0895), an answer (pli_d1c21572), and a question
+// (pli_eb6c143a). Each is kept with the records the move changed, at the revision the move left it;
+// the call to a record's worker carries a reason or an answer once, and a question while it is open.
+import {
+  sameParty,
+  type WorkAgent,
+  type WorkCause,
+  type WorkMove,
+} from "@lervo/repository-knowledge";
 
 import { keepWorkWords, workWordsDirectory, type WorkExchange } from "./work-words-store.js";
 
@@ -13,7 +19,7 @@ export interface MoveWordsInput {
 }
 
 /**
- * Keeps a move's own words, a reason or an answer, with each of these records at the revision the
+ * Keeps a move's own words, a reason, an answer, or a question, with each of these records at the revision the
  * move leaves it, read from the move itself: an answer is kept before its move is written
  * (pli_d1c21572). A record the move does not change keeps nothing. Null when kept; otherwise what
  * went wrong, which never undoes the move.
@@ -21,8 +27,12 @@ export interface MoveWordsInput {
 export async function keepMoveWords(
   itemIds: readonly string[],
   input: MoveWordsInput,
-  kind: "reason" | "answer",
-  text: string,
+  words: {
+    readonly kind: "reason" | "answer" | "question";
+    readonly text: string;
+    /** Why the words were given; the change's own cause when left out. */
+    readonly cause?: WorkCause;
+  },
   environment: NodeJS.ProcessEnv,
 ): Promise<string | null> {
   const { move, by, at } = input;
@@ -38,11 +48,11 @@ export async function keepMoveWords(
       if (change === undefined) return null;
       return {
         revision: change.record.revision,
-        cause: kind === "reason" ? "problem" : change.cause,
+        cause: words.cause ?? change.cause,
         by: { agentId: by.agentId, workspaceId: by.workspaceId },
         at,
-        text,
-        [kind]: true,
+        text: words.text,
+        [words.kind]: true,
       };
     },
     workWordsDirectory(environment),

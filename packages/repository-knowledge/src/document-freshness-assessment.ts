@@ -18,6 +18,11 @@ export interface DocumentFreshnessDependencyWitness {
   verificationContractHash: string;
   referenceDigest: string;
   objects: Array<{ path: string; objectName: string | null }>;
+  /**
+   * ADR-0943: directories the document only refers to. The reference holds while the directory
+   * exists, so its content is not a dependency. Left out when there is none.
+   */
+  directories?: string[];
   evidence: Array<{ path: string; hash: string }>;
 }
 
@@ -33,6 +38,48 @@ export interface DocumentFreshnessAssessmentV1 {
   reviewerIdentity: string;
   verificationContractHash: string;
   outcome: "verified_no_change";
+}
+
+/** The most paths one witness binds, over its objects and directories together. */
+export const MAXIMUM_FRESHNESS_DEPENDENCY_PATHS = 256;
+
+/** Every path the witness binds, by its object or by being a directory. */
+export function documentFreshnessDependencyPaths(
+  witness: DocumentFreshnessDependencyWitness,
+): string[] {
+  return [...witness.objects.map((object) => object.path), ...(witness.directories ?? [])];
+}
+
+/** A lookup that ends with `/` finds an object only while the path is a directory. */
+function directoryLookup(revision: string, path: string): string {
+  return `${revision}:${path}/`;
+}
+
+/** The `revision:path` object lookups that compare the witness at one revision. */
+export function documentFreshnessDependencyLookups(
+  witness: DocumentFreshnessDependencyWitness,
+  revision: string,
+): string[] {
+  return [
+    ...witness.objects.map((object) => `${revision}:${object.path}`),
+    ...(witness.directories ?? []).map((path) => directoryLookup(revision, path)),
+  ];
+}
+
+/** Bound objects are the same at the revision, and referenced directories are still directories. */
+export function documentFreshnessDependencyObjectsMatch(
+  witness: DocumentFreshnessDependencyWitness,
+  objects: ReadonlyMap<string, string | null>,
+  revision: string,
+): boolean {
+  return (
+    witness.objects.every(
+      (object) => objects.get(`${revision}:${object.path}`) === object.objectName,
+    ) &&
+    (witness.directories ?? []).every(
+      (path) => (objects.get(directoryLookup(revision, path)) ?? null) !== null,
+    )
+  );
 }
 
 export function documentFreshnessDependencyDigest(
@@ -76,6 +123,7 @@ export function documentFreshnessAssessmentMatches(input: {
   now: Date;
 }): boolean {
   const a = input.assessment;
+  const bound = new Set(documentFreshnessDependencyPaths(a.dependency));
   return (
     a.schemaVersion === 1 &&
     a.outcome === "verified_no_change" &&
@@ -85,16 +133,10 @@ export function documentFreshnessAssessmentMatches(input: {
     a.dependency.verificationContractHash === DOCUMENT_FRESHNESS_ASSESSMENT_CONTRACT &&
     a.dependencyDigest === documentFreshnessDependencyDigest(a.dependency) &&
     a.reviewerIdentity.length > 0 &&
-    a.dependency.objects.length <= 256 &&
+    bound.size <= MAXIMUM_FRESHNESS_DEPENDENCY_PATHS &&
     Date.parse(a.assessedAt) <= input.now.getTime() &&
     input.now.getTime() - Date.parse(a.assessedAt) < 365 * 86_400_000 &&
-    input.connectedPaths.every((path) =>
-      a.dependency.objects.some((object) => object.path === path),
-    ) &&
-    a.dependency.objects.every(
-      (object) =>
-        input.objects.has(`${input.revision}:${object.path}`) &&
-        input.objects.get(`${input.revision}:${object.path}`) === object.objectName,
-    )
+    input.connectedPaths.every((path) => bound.has(path)) &&
+    documentFreshnessDependencyObjectsMatch(a.dependency, input.objects, input.revision)
   );
 }

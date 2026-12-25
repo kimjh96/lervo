@@ -2,6 +2,7 @@ import {
   KNOWLEDGE_CONVERGENCE_DESTINATION,
   KNOWLEDGE_TURN_QUANTUM_SPENT,
 } from "@lervo/repository-knowledge";
+import type { KnowledgeConvergenceStage } from "@lervo/schemas";
 import type { OutboxStore } from "@lervo/storage-contract";
 
 import { providerAdmissionHolds } from "./foreground-share.js";
@@ -14,6 +15,15 @@ const ADMISSION_WAITS = new Set([
   "knowledge_provider_paused",
   "knowledge_capacity_unavailable",
   "knowledge_foreground_yield",
+]);
+
+/**
+ * The stages that only apply what earlier stages decided and never call a provider. A stage missing
+ * here waits for a turn with a call left, which costs a turn but never an unadmitted call.
+ */
+const STAGES_WITHOUT_PROVIDER_CALL: ReadonlySet<KnowledgeConvergenceStage> = new Set([
+  "canonical_integration",
+  "normalization_apply",
 ]);
 
 type ShareWaitContext = Pick<ConvergenceRuntimeContext, "admissionDirectory">;
@@ -60,7 +70,8 @@ function convergenceStageDue(
 }
 
 /**
- * ADR-0752 asks this before every convergence stage: the turn must still have its provider call.
+ * ADR-0752 asks this before every convergence stage: the turn must still have its provider call,
+ * unless the stage makes none.
  * When earlier work of the turn spent it while a stage is due and a foreground turn runs, the
  * stage waits for the share without asking admission, so it says so here (ADR-0755).
  */
@@ -69,7 +80,9 @@ export async function convergenceStageAdmitted(
     providerQuantum?: { remaining: number };
   },
   events: Pick<OutboxStore, "outboxSummary" | "outstandingCount">,
+  stage: KnowledgeConvergenceStage | null,
 ): Promise<boolean> {
+  if (stage !== null && STAGES_WITHOUT_PROVIDER_CALL.has(stage)) return true;
   if (context.providerQuantum === undefined || context.providerQuantum.remaining > 0) return true;
   if (convergenceStageDue(events, Date.now()) && (await context.liveWorkPending()))
     await convergenceShareWait(context);

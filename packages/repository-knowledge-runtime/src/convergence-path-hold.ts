@@ -1,4 +1,8 @@
-import { listAssignments, readAssignmentClaimRefusals } from "@lervo/agent-workforce";
+import {
+  listAssignments,
+  readAssignmentClaimRefusals,
+  type AssignmentPathRefusal,
+} from "@lervo/agent-workforce";
 
 /** The stage a convergence failure record names, when it names one. */
 export interface ConvergencePathConflictDependency {
@@ -44,4 +48,53 @@ export async function convergencePathConflictHolds(
     )
       return true;
   return false;
+}
+
+/** Names a claim nobody made yet, so no holder is mistaken for the claimant itself. */
+const PROSPECTIVE_CLAIM = "asn_prospective";
+
+/**
+ * What would refuse a write claim of `paths` by the obligation now, before it creates an
+ * assignment. The obligation's own assignments, such as one a stopped worker left leased, hold
+ * nothing against it.
+ */
+export async function convergenceHeldPaths(input: {
+  repositoryRoot: string;
+  obligationId: string;
+  paths: readonly string[];
+  now?: Date;
+}): Promise<AssignmentPathRefusal[]> {
+  if (input.paths.length === 0) return [];
+  const assignments = (await listAssignments(input.repositoryRoot)).filter(
+    (assignment) => assignment.convergence?.obligationId !== input.obligationId,
+  );
+  return readAssignmentClaimRefusals({
+    repositoryRoot: input.repositoryRoot,
+    assignment: {
+      assignmentId: PROSPECTIVE_CLAIM,
+      accessMode: "write",
+      expectedPaths: [...input.paths],
+    },
+    assignments,
+    now: input.now ?? new Date(),
+  });
+}
+
+/** How many held paths one stage proof names; the proof counts the rest. */
+const MAXIMUM_PROOF_HELD_PATHS = 20;
+
+/** The held paths and their holders as a stage proof records them. */
+export function heldPathProof(held: readonly AssignmentPathRefusal[]) {
+  return {
+    count: held.length,
+    first: held
+      .slice(0, MAXIMUM_PROOF_HELD_PATHS)
+      .map(({ path, code, holderAgentId, holderAssignmentId, holderWorkspaceId }) => ({
+        path,
+        code,
+        holderAgentId,
+        holderAssignmentId,
+        holderWorkspaceId,
+      })),
+  };
 }

@@ -402,7 +402,10 @@ it("tells the owner where Lervo scoped a rule, with its undo", async () => {
           () =>
           async ({ stage }) =>
             stage === "check"
-              ? { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } }
+              ? {
+                  status: "answered",
+                  value: { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] },
+                }
               : {
                   status: "answered",
                   value: {

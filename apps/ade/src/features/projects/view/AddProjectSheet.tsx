@@ -15,13 +15,13 @@ import {
   Waiting,
 } from "@lervo/ui";
 
+import { useAddStore } from "../model/add";
 import {
   addFromSource,
   chooseLocation,
   clearAddFailure,
   readLocation,
-  useAddStore,
-} from "../model/add";
+} from "../model/add-from-source";
 import { closeProjectSheet } from "../model/controller";
 import { useAddDependencies } from "../model/hooks";
 import { folderNameFor, linkName, projectSourceOf } from "../model/sources";

@@ -1,11 +1,11 @@
-// ADR-0761, the after-the-fact audit of denied effects: what a turn's tool calls did that a
-// `tool_call` denial in force should have refused, read from local evidence only. Each kind of
-// evidence answers a different miss. A call that ran though the call-time check, read again from
-// its input, refuses it ran without the hook's refusal. A review or comment URL the call printed,
-// and an entry under a denied directory the file system shows changed while the call ran, which
-// the call's own evidence ties to it, are effects the call's text could not show. A change nothing
-// ties to the call is kept apart: another process may have made it, so it is not the call's miss.
-// The forge itself is never read (ADR-0700). Nothing here reads files, the store, or the clock.
+// The after-the-fact audit of denied effects (ADR-0761, as ADR-0808 amends it): what a turn's tool
+// calls did that a `deny path` in force should have refused, read from local evidence only. Each
+// kind of evidence answers a different miss. A call that ran though the call-time check, read
+// again from its input, refuses it ran without the hook's refusal. An entry under a denied
+// directory the file system shows changed while the call ran, which the call's own evidence ties
+// to it, is an effect the call's path fields could not show. A change nothing ties to the call is
+// kept apart: another process may have made it, so it is not the call's miss. Nothing here reads
+// files, the store, or the clock.
 import {
   knowledgeRuleCallBreach,
   knowledgeRuleCallDenial,
@@ -22,13 +22,8 @@ export interface KnowledgeRuleEffectCall {
   readonly ran: boolean;
   readonly calledAt: string | null;
   readonly answeredAt: string | null;
-  /**
-   * Whether the provider's reading finds the call only reads GitHub, as `gh pr view` does, and
-   * reads all of it: such a call posted nothing, so a URL it printed is one it read.
-   */
-  readonly readsGitHubOnly: boolean;
   /** What the call-time check reads of the call, read again from its input by the same reading. */
-  readonly facts: Pick<KnowledgeRuleCallFacts, "actions" | "githubUnread" | "namedPaths">;
+  readonly facts: Pick<KnowledgeRuleCallFacts, "namedPaths">;
 }
 
 /** An entry under a denied directory, from the file system, and when it last changed. */
@@ -50,17 +45,12 @@ export interface KnowledgeRuleEffectMiss {
   readonly ruleId: string;
   readonly title: string | null;
   readonly check: string;
-  /** What the call did, such as `posted https://github.com/o/r/pull/1#issuecomment-2`. */
+  /** What the call did, such as `changed /Users/o/orca/x while the call ran, under ~/orca`. */
   readonly effect: string;
   /** When the call was answered, else when it was made, else null. */
   readonly at: string | null;
 }
 
-/** A review, review comment, or issue comment as a forge links to it once posted. */
-const POSTED_URL =
-  /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/(?:pull|issues)\/\d+#(?:(issuecomment|pullrequestreview)-|(discussion_r))(\d+)$/u;
-/** How far a posted object's own time may sit outside its call's time and still be its own. */
-const CLOCK_MARGIN_MS = 2 * 60 * 1000;
 /** How far a file system change may sit outside its call's recorded time: the same clock. */
 const CHANGE_MARGIN_MS = 1000;
 
@@ -70,46 +60,6 @@ function within(at: unknown, call: KnowledgeRuleEffectCall, marginMs: number): b
   return (
     time >= Date.parse(call.calledAt) - marginMs && time <= Date.parse(call.answeredAt) + marginMs
   );
-}
-
-/**
- * The URL of what the call posted, or null. A call that only reads GitHub posted nothing. A
- * posted URL on a line of its own counts when it is the only one the output holds and the call's
- * input names neither it, its kind, nor its number, as a search or a read of it does; a listing
- * prints several. A JSON object that is the whole output counts when its `html_url` is such a URL
- * and it was created while the call ran, so a read of an older comment does not; a JSON list is a
- * listing and never counts.
- */
-export function postedForgeUrl(call: KnowledgeRuleEffectCall): string | null {
-  if (call.readsGitHubOnly) return null;
-  const asked = JSON.stringify(call.input ?? null);
-  const lines = new Set(
-    call.output
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => POSTED_URL.test(line)),
-  );
-  if (lines.size === 1) {
-    const [url] = lines as unknown as [string];
-    const [, kind, inline, number] = POSTED_URL.exec(url)!;
-    const named =
-      asked.includes(url) ||
-      asked.includes((kind ?? inline)!) ||
-      new RegExp(`(?<!\\d)${number}(?!\\d)`, "u").test(asked);
-    return named ? null : url;
-  }
-  if (lines.size > 1) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(call.output);
-  } catch {
-    return null;
-  }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-  const object = parsed as Record<string, unknown>;
-  const url = object.html_url;
-  if (typeof url !== "string" || !POSTED_URL.test(url)) return null;
-  return within(object.created_at ?? object.submitted_at, call, CLOCK_MARGIN_MS) ? url : null;
 }
 
 /**
@@ -231,15 +181,10 @@ export function knowledgeRuleEffects(
           effect,
           at,
         });
-        const url = denial.name === "github_review" ? postedForgeUrl(call) : null;
-        const changed = denial.name === "path" ? changedWhileRan(call, denial.under, where) : null;
-        const effects = [
-          ranUnrefused(denial, call, where),
-          url === null ? null : `posted ${url}`,
-          changed?.tied ?? null,
-        ];
-        for (const effect of effects) if (effect !== null) misses.push(of(effect));
-        if (changed?.untied) unattributed.push(of(changed.untied));
+        const changed = changedWhileRan(call, denial.under, where);
+        for (const effect of [ranUnrefused(denial, call, where), changed.tied])
+          if (effect !== null) misses.push(of(effect));
+        if (changed.untied !== null) unattributed.push(of(changed.untied));
       }
   }
   return { misses, unattributed };

@@ -26,6 +26,12 @@ export class WorkSession<End> {
   private given: Given[] = [];
   /** The owner stopped the turn that runs: its end, however late, says nothing more. */
   private stopped = false;
+  /**
+   * What ran was judged without its end, which no core had read (`turns.ended` with `unread`). Its
+   * provider may still tell that end, so the next one may be that, and not the end of what was
+   * given since ({@link takesLateEnd}).
+   */
+  private unread = false;
   /** An end that was taken for the stopped turn's, and the messages that turn was made of. */
   private taken: {
     readonly of: Set<string | null>;
@@ -46,6 +52,19 @@ export class WorkSession<End> {
   /** Whether the message or call is among what its turn is of, or was taken to be. */
   holds(id: string): boolean {
     return this.given.some((item) => item.id === id) || this.taken?.of.has(id) === true;
+  }
+
+  /**
+   * The numbers of the messages and calls the next end closes, in the order they were given: of a
+   * stopped turn, only what came before the stop, as {@link ended} takes it (Bora, #1787).
+   */
+  get ids(): readonly string[] {
+    return this.closing(this.given).flatMap(({ id }) => (id === null ? [] : [id]));
+  }
+
+  /** Of `given`, what the next end closes. */
+  private closing(given: readonly Given[]): readonly Given[] {
+    return this.stopped ? given.filter(({ afterStop }) => !afterStop) : given;
   }
 
   /**
@@ -93,14 +112,38 @@ export class WorkSession<End> {
     return true;
   }
 
+  /** What ran was judged as ended, though no core had read its end. */
+  judgedUnread(): void {
+    this.unread = true;
+  }
+
+  /**
+   * Whether the first of `ends` turns that ended now is one {@link judgedUnread} already judged. It
+   * then closes nothing that was given since. `uptakes` counts the ends before each work the
+   * provider took up, or is null when the provider shows none: an end after the provider took up
+   * work is also of that work, as without this mark.
+   */
+  takesLateEnd(ends: number, uptakes: readonly number[] | null): boolean {
+    if (!this.unread) return false;
+    const tookUp = uptakes === null || uptakes.includes(0);
+    if (tookUp || ends > 0) this.unread = false;
+    if (tookUp || ends === 0) return false;
+    // The provider wrote on before that end came, which looked like a turn it began by itself. The
+    // app that says `unread` numbers every message, so what has no number is only that.
+    this.given = this.given.filter(({ id }) => id !== null);
+    if (!this.running) this.stopped = false;
+    return true;
+  }
+
   /** A turn of it ended; false when that was the turn the owner stopped, which says nothing more. */
   ended(end: SessionEnd<End>): boolean {
     this.taken = null;
     const { stopped, given } = this;
+    const closed = this.closing(given);
     this.stopped = false;
-    this.given = stopped ? given.filter(({ afterStop }) => afterStop) : [];
+    this.given = given.filter((item) => !closed.includes(item));
     if (!stopped) return true;
-    const of = new Set(given.filter(({ afterStop }) => !afterStop).map(({ id }) => id));
+    const of = new Set(closed.map(({ id }) => id));
     if (this.running) this.taken = { of, next: this.given, end };
     return false;
   }

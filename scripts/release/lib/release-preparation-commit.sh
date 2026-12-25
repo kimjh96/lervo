@@ -37,6 +37,29 @@ release_plan_id() {
   printf '%s' "${BASH_REMATCH[1]}"
 }
 
+# Prints the version that a package manifest names at a commit, and fails when it names none.
+release_version_at() {
+  local commit="$1" manifest="$2" content
+  content="$(git show "${commit}:${manifest}")"
+  [[ "${content}" =~ \"version\":[[:space:]]*\"([0-9]+\.[0-9]+\.[0-9]+)\" ]] ||
+    { echo "release_version_unreadable: ${commit}:${manifest}" >&2; return 1; }
+  printf '%s' "${BASH_REMATCH[1]}"
+}
+
+# Sets superseding_version to main's version when a release merged into main after the source, and to
+# nothing otherwise. Main checks finish late, so the check of a commit from before a release merge can
+# start a preparation after it. That source still names the previous version and holds the intent the
+# release consumed, so it can only prepare the released version again. The check of the release merge,
+# or of a newer commit, prepares the next release. A failed read stops the caller under `set -e`.
+release_superseding_version() {
+  local manifest="$1" source_version main_version
+  superseding_version=''
+  git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+  source_version="$(release_version_at "${RELEASE_SOURCE_SHA}" "${manifest}")"
+  main_version="$(release_version_at refs/remotes/origin/main "${manifest}")"
+  if [ "${source_version}" != "${main_version}" ]; then superseding_version="${main_version}"; fi
+}
+
 # Dispatches one workflow for the exact prepared commit unless a successful or active dispatch for
 # that commit on that branch already exists. Extra arguments are further workflow inputs.
 release_dispatch_once() {
@@ -61,14 +84,17 @@ release_dispatch_succeeded() {
   grep -Fxq "${commit} ${branch}" <<<"${runs}"
 }
 
-# Sets candidate_failed=true when the newest completed dispatched run of Code quality or the CLI
-# release matrix for that commit on that branch failed. Keeping such a candidate only dispatches the
-# same failing commit again: 8cce10f16 failed five times on a smoke bug main had fixed (pli_5d0fb08e).
-# A cancelled run is no verdict, and a failed query stops the caller under `set -e`.
+# Sets candidate_failed=true when the newest completed dispatched run of a verifying workflow for
+# that commit on that branch failed: Code quality and the CLI release matrix unless further arguments
+# name others, as the ADE candidate names only Code quality. Keeping such a candidate only dispatches
+# the same failing commit again: 8cce10f16 failed five times on a smoke bug main had fixed
+# (pli_5d0fb08e). A cancelled run is no verdict, and a failed query stops the caller under `set -e`.
 release_candidate_failed() {
   local branch="$1" commit="$2" workflow runs newest
+  shift 2
+  [ "$#" -gt 0 ] || set -- code-quality.yml cli-release-matrix.yml
   candidate_failed=false
-  for workflow in code-quality.yml cli-release-matrix.yml; do
+  for workflow in "$@"; do
     runs="$(gh api --method GET "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs" \
       -f head_sha="${commit}" -f event=workflow_dispatch -f status=completed -F per_page=100 \
       --jq '.workflow_runs[] | "\(.head_branch) \(.conclusion)"')"

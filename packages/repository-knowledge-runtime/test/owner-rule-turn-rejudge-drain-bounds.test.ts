@@ -41,7 +41,24 @@ it("runs one turn at most four times when it never settles", async () => {
   runs(unsettled);
   const result = await drainOwnerRuleTurnRejudges(context, { wait: async () => {} });
   expect(run).toHaveBeenCalledTimes(4);
-  expect(result).toEqual({ ...unsettled, judgedTurns: 0, heldBack: 0 });
+  expect(result).toEqual({ ...unsettled, judgedTurns: 0, heldBack: 0, unreadable: 0 });
+});
+
+it("asks later runs to leave a turn it could not read, and still stops at four runs (ADR-0852)", async () => {
+  const { context } = cycle();
+  runs({ status: "unreadable", turnKey: "t1", failed: true, code: "EACCES" });
+  const result = await drainOwnerRuleTurnRejudges(context, { wait: async () => {} });
+  expect(run).toHaveBeenCalledTimes(4);
+  expect(run.mock.calls[1]![1]!.skip).toEqual(new Set(["t1"]));
+  expect(result).toEqual({
+    status: "unreadable",
+    turnKey: "t1",
+    failed: true,
+    code: "EACCES",
+    judgedTurns: 0,
+    heldBack: 0,
+    unreadable: 4,
+  });
 });
 
 it("does not count a run the host held back among the turn's runs", async () => {
@@ -49,7 +66,7 @@ it("does not count a run the host held back among the turn's runs", async () => 
   runs(unsettled, unsettled, unsettled, yielded, yielded, unsettled);
   const result = await drainOwnerRuleTurnRejudges(context, { wait: async () => {} });
   expect(run).toHaveBeenCalledTimes(6);
-  expect(result).toEqual({ ...unsettled, judgedTurns: 0, heldBack: 2 });
+  expect(result).toEqual({ ...unsettled, judgedTurns: 0, heldBack: 2, unreadable: 0 });
 });
 
 it("runs no more once the cycle is aborted", async () => {
@@ -60,7 +77,13 @@ it("runs no more once the cycle is aborted", async () => {
   });
   const result = await drainOwnerRuleTurnRejudges(context, { wait: async () => {} });
   expect(run).toHaveBeenCalledTimes(1);
-  expect(result).toEqual({ status: "judged", turnKey: "t1", judgedTurns: 1, heldBack: 0 });
+  expect(result).toEqual({
+    status: "judged",
+    turnKey: "t1",
+    judgedTurns: 1,
+    heldBack: 0,
+    unreadable: 0,
+  });
 });
 
 it("asks nothing more when the cycle is aborted while it waits for a held slot", async () => {
@@ -70,5 +93,5 @@ it("asks nothing more when the cycle is aborted while it waits for a held slot",
   const result = await drainOwnerRuleTurnRejudges(context, { wait });
   expect(wait).toHaveBeenCalledTimes(1);
   expect(run).toHaveBeenCalledTimes(1);
-  expect(result).toEqual({ ...yielded, judgedTurns: 0, heldBack: 1 });
+  expect(result).toEqual({ ...yielded, judgedTurns: 0, heldBack: 1, unreadable: 0 });
 });

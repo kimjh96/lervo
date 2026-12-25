@@ -27,6 +27,9 @@ impl<C: Core> Host<C> {
         match message {
             ClientMessage::HelloMessage(_) => {}
             ClientMessage::ApplicationCommandMessage(mut command) => {
+                // What the owner's instruction keeps as it arrives, so a stop of the session while
+                // it is prepared holds for it after later words lift that stop.
+                let arrived = self.room.turns.arrived();
                 // Images pasted with an instruction go with its first message; the core gets the
                 // text alone.
                 let images = if command.command.as_str() == "workspace.start" {
@@ -49,7 +52,7 @@ impl<C: Core> Host<C> {
                 tokio::spawn(async move {
                     let request = command.request_id;
                     let arguments = if joins {
-                        host.joining(command.arguments)
+                        host.joining(command.arguments).await
                     } else {
                         command.arguments
                     };
@@ -61,7 +64,7 @@ impl<C: Core> Host<C> {
                                 launch.initial_images = images;
                                 // Only a command that carries what the owner wrote gives it.
                                 let first = if starts || turn.is_some() {
-                                    FirstInput::Owner
+                                    FirstInput::Owner { arrived }
                                 } else {
                                     FirstInput::Other
                                 };
@@ -151,7 +154,7 @@ impl<C: Core> Host<C> {
                     .await;
             }
             ClientMessage::SessionSendMessage(send) => {
-                self.go_on_for_owner(&send.session_id);
+                let arrived = self.go_on_for_owner(&send.session_id);
                 let command = Command::Send {
                     request: send.request_id.clone(),
                     text: send.text.to_string(),
@@ -164,6 +167,7 @@ impl<C: Core> Host<C> {
                         })
                         .collect(),
                     message_id: send.message_id.map(|number| number.to_string()),
+                    arrived,
                     reply: Reply::new(output),
                 };
                 self.request(&send.session_id, &send.request_id, command, &reply)
@@ -221,6 +225,7 @@ impl<C: Core> Host<C> {
                     anchor: anchor.clone(),
                     direction,
                     limit: range.limit.get(),
+                    with_sequence: range.with_sequence == Some(true),
                     reply: Reply::new(output),
                 });
                 // A session that does not run answers from the index it left.
@@ -233,7 +238,7 @@ impl<C: Core> Host<C> {
                         direction,
                         limit: range.limit.get(),
                     };
-                    stored_range::answer(directory, stored, reply);
+                    stored_range::answer(directory, stored, reply, self.diagnostics.clone());
                 }
             }
         }
@@ -278,12 +283,13 @@ impl<C: Core> Host<C> {
         let Some(session) = messages::identifier(session) else {
             return;
         };
-        self.go_on_for_owner(&session);
+        let arrived = self.go_on_for_owner(&session);
         let command = Command::Send {
             request,
             text,
             images: Vec::new(),
             message_id: None,
+            arrived,
             reply,
         };
         self.send(&session, command).await;

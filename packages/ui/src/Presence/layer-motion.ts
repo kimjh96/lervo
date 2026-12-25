@@ -18,6 +18,14 @@ const afterFades = (fades: readonly Animation[], then: () => void) =>
 const isGlass = (child: HTMLElement) => child.getAttribute("data-arrival") === "rise";
 
 /**
+ * Runs a fade the other way from where it is. `reverse()` starts a fade that has not moved yet from
+ * its far end: glass that came back within a frame of leaving went out whole, then faded in again.
+ */
+const turnRound = (fade: Animation) => {
+  fade.playbackRate = -fade.playbackRate;
+};
+
+/**
  * Plays a place's layers as its state says (ADE motion, "The six motion rules"). Each change
  * starts one clock for the whole place (rule 3): content that arrives fades in from nothing,
  * content that comes back fades in from the opacity on screen, and every layer that leaves fades
@@ -66,7 +74,7 @@ export function useLayerMotion(
       const back = layer.returning;
       for (const fade of fadesOf(child)) {
         if ((back && fade.playbackRate > 0) || (!back && fade.playbackRate < 0)) {
-          fade.reverse();
+          turnRound(fade);
           if (!back) afterFades([fade], goneOf(layer.id));
         }
       }

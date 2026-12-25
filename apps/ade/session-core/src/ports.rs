@@ -8,8 +8,8 @@ use std::future::Future;
 use std::path::PathBuf;
 
 pub use crate::deliveries::{
-    CallSink, ConversationNotice, CoreCall, DeliveredTurn, RUNNING_SESSIONS, RoomDelivery, Running,
-    RunningTurns, StopHeard, TurnOutcome, TurnReport,
+    CLAIMED_SESSIONS, CallSink, ConversationNotice, CoreCall, DeliveredTurn, RUNNING_SESSIONS,
+    RoomDelivery, Running, RunningTurns, StopHeard, TurnOutcome, TurnReport,
 };
 use crate::signals::{BackgroundCounts, BackgroundTask, TurnActivity};
 use crate::status::SessionEvent;
@@ -18,8 +18,8 @@ use serde_json::{Map, Value};
 
 mod decoder;
 mod reports;
-pub use decoder::{OwnerMessage, StreamDecoder};
-pub use reports::{CoreErrors, CoreReport, CoreReports};
+pub use decoder::{CarriedDecoder, OwnerMessage, StreamDecoder};
+pub use reports::{CommandOutgrew, CoreErrors, CoreReport, CoreReports};
 
 /// How the user sees a session.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +60,10 @@ pub struct Launch {
     pub environment_remove: Vec<String>,
     /// Whether the core can read this session's provider transcript (`Core::transcript`).
     pub transcript: bool,
+    /// The lane's earlier session that this new session continues, because the earlier one's
+    /// provider record reached its bound (ADR-0821). The session host carries that session's
+    /// conversation index to this one.
+    pub continues: Option<String>,
 }
 
 /// A page of a provider's own transcript: complete items, oldest first.
@@ -69,6 +73,11 @@ pub struct TranscriptPage {
     pub items: Vec<Input>,
     /// Whether the transcript ended with this page.
     pub complete: bool,
+    /// On a read's last page, the point a later read may start after (ADR-0824).
+    pub resume: Option<TranscriptMark>,
+    /// The read's `after` no longer names a point of the transcript, or the core cannot read from
+    /// one: the page is empty and complete, and only a whole read gives the transcript.
+    pub after_lost: bool,
 }
 
 impl TranscriptPage {
@@ -77,8 +86,20 @@ impl TranscriptPage {
         Self {
             items: Vec::new(),
             complete: true,
+            resume: None,
+            after_lost: false,
         }
     }
+}
+
+/// The core's mark of a point in a session's transcript (ADR-0824): opaque, it names the point
+/// a later read starts right after.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TranscriptMark {
+    /// The mark a later read sends as `after`.
+    pub after: String,
+    /// How many items of the read lie before the mark; a later read gives those after it again.
+    pub settled: u64,
 }
 
 /// What went wrong, in the session host's terms.
@@ -192,12 +213,20 @@ pub trait Core: Send + Sync + 'static {
     /// The decoder for the provider of `launch`.
     fn decoder(&self, launch: &Launch) -> Self::Decoder;
 
+    /// The decoder that goes on where one of the program this one replaced stopped, or none when
+    /// this core cannot carry decoders.
+    fn carried_decoder(&self, _carried: CarriedDecoder) -> Option<Self::Decoder> {
+        None
+    }
+
     /// Prepares the agent session of an existing workspace (`session.open`), in `mode` when the
-    /// interface asks for one and otherwise in the workspace's last mode.
+    /// interface asks for one and otherwise in the workspace's last mode. `claimed` names the
+    /// sessions other session hosts claim (`CLAIMED_SESSIONS`).
     fn open(
         &self,
         workspace_id: &str,
         mode: Option<ConversationMode>,
+        claimed: Vec<String>,
     ) -> impl Future<Output = Result<Launch, Failure>> + Send;
 
     /// Runs an application command such as `workspace.start` (`application.command`).
@@ -208,10 +237,14 @@ pub trait Core: Send + Sync + 'static {
     ) -> impl Future<Output = Result<CommandOutcome, Failure>> + Send;
 
     /// A page of the provider's own transcript of the workspace's session, for a launch the core
-    /// marked `transcript`. A core that reads no transcripts answers an empty, complete page.
+    /// marked `transcript`, or of `session_id`, the session a launch continues (ADR-0821). With
+    /// `after`, a mark a read's last page gave, the read starts right after it and `offset` counts
+    /// from there (ADR-0824). A core that reads no transcripts answers an empty, complete page.
     fn transcript(
         &self,
         _workspace_id: &str,
+        _session_id: Option<&str>,
+        _after: Option<&str>,
         _offset: u64,
         _limit: u64,
     ) -> impl Future<Output = Result<TranscriptPage, Failure>> + Send {
@@ -231,6 +264,13 @@ pub trait Core: Send + Sync + 'static {
         _decoder_id: Option<&str>,
         _background: Option<BackgroundCounts>,
     ) -> impl Future<Output = ()> + Send {
+        async {}
+    }
+
+    /// Reports that the session host ended a command of a hosted session because of the memory it
+    /// took (`session.command_outgrew`), so the core can tell its agent why. A core that does not
+    /// take the report ignores it.
+    fn command_outgrew(&self, _outgrew: &CommandOutgrew) -> impl Future<Output = ()> + Send {
         async {}
     }
 
@@ -262,6 +302,12 @@ pub trait Core: Send + Sync + 'static {
     /// Reaches the core without a request to make, so work it holds starts again after a restart
     /// even while no window is open.
     fn wake(&self) {}
+
+    /// The core's own running processes. They end by themselves once this program is replaced in
+    /// place, and the next one collects them.
+    fn processes(&self) -> Vec<u32> {
+        Vec::new()
+    }
 
     /// Reports what became of a delivered turn, or of a message of the owner's. False when the
     /// core did not take the report, so it is made again once the core watches. The first poll
@@ -310,6 +356,7 @@ impl Core for Disconnected {
         &self,
         _workspace_id: &str,
         _mode: Option<ConversationMode>,
+        _claimed: Vec<String>,
     ) -> Result<Launch, Failure> {
         Err(Failure::new(FailureCode::ApplicationUnavailable))
     }

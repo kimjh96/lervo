@@ -5,13 +5,15 @@
 // main without it and failed on a test #930 had fixed. The plan job tests the pull request head
 // merged into its base as it is when the run starts; every later job rebuilds that same merge.
 //
-//   plan   Fetches the base branch tip. GitHub's merge commit stays when its first parent is that
-//          tip; otherwise the head is merged into the tip again. Writes `revision` and
-//          `testedBase` to GITHUB_OUTPUT.
+//   plan   Reads the pull request's base branch as it is now and fetches its tip. GitHub's merge
+//          commit stays when its first parent is that tip; otherwise the head is merged into the
+//          tip again. Writes `revision` and `testedBase` to GITHUB_OUTPUT.
 //   align  Rebuilds the plan's merge when the checkout holds GitHub's other commit, and fails
 //          unless HEAD is then exactly the plan's revision.
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
+
+import { githubApi, retryTransient } from "./lib/ci-github-rest.mjs";
 
 const revisionPattern = /^[a-f0-9]{40}$/u;
 
@@ -85,10 +87,38 @@ function output(values) {
   process.stdout.write(lines.join(""));
 }
 
-function plan() {
-  const head = required("HEAD_SHA");
-  const baseRef = process.env.BASE_REF ?? "";
+/**
+ * The pull request's base branch as it is now. The event records the base it fired on, and a rerun
+ * keeps that event: when a stacked pull request's parent merged, GitHub moved #1765 to `main` and
+ * deleted the parent's branch, and the sweep's rerun of run 50160102641 failed with "couldn't find
+ * remote ref refs/heads/juno/work-ledger-upgrade-fold" (pli_57ba1bc5).
+ */
+async function currentBaseRef(api, repository, number) {
+  if (!/^[\w.-]+\/[\w.-]+$/u.test(repository ?? "")) throw new Error("ci_current_merge_repository");
+  if (!/^[1-9]\d*$/u.test(number ?? "")) throw new Error("ci_current_merge_pull_request");
+  let pullRequest;
+  try {
+    pullRequest = await api(`repos/${repository}/pulls/${number}`);
+  } catch (error) {
+    throw new Error(`ci_current_merge_base_unread: #${number}: ${error.message}`, { cause: error });
+  }
+  const baseRef = pullRequest?.base?.ref ?? "";
   if (!/^[\w./-]+$/u.test(baseRef)) throw new Error("ci_current_merge_base_ref");
+  return baseRef;
+}
+
+async function plan() {
+  const head = required("HEAD_SHA");
+  const baseRef = await currentBaseRef(
+    retryTransient(githubApi()),
+    process.env.GITHUB_REPOSITORY,
+    process.env.PULL_REQUEST,
+  );
+  const recorded = process.env.GITHUB_BASE_REF ?? "";
+  if (recorded && recorded !== baseRef)
+    process.stderr.write(
+      `The event recorded base ${recorded}; the pull request's base is now ${baseRef}.\n`,
+    );
   git(["fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${baseRef}:refs/ci/current-base`]);
   const base = git(["rev-parse", "refs/ci/current-base"]);
   const parents = git(["rev-list", "--parents", "-n", "1", "HEAD"]).split(" ").slice(1);
@@ -114,7 +144,11 @@ function align() {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const mode = process.argv[2];
-  if (mode === "plan") plan();
+  if (mode === "plan")
+    plan().catch((error) => {
+      process.stderr.write(`${error.message}\n`);
+      process.exitCode = 1;
+    });
   else if (mode === "align") align();
   else throw new Error("ci_current_merge_mode");
 }

@@ -17,7 +17,7 @@ import {
 import { createProcessDocumentNormalizationCompiler } from "@lervo/repository-knowledge-compiler";
 import { openProjectStorage } from "@lervo/project-storage";
 import {
-  lifecycleChangedPaths,
+  lifecyclePlannedWrites,
   noCapabilityJsonInvocationStrategy,
   KnowledgeWriterUpgradePendingError,
   readKnowledgeOwnerWriteRoute,
@@ -232,7 +232,7 @@ export async function runDocumentNormalizationCommand(
           ? {}
           : { provider: options.crossCheckProvider }),
         plan,
-        paths: lifecycleChangedPaths(plan),
+        writes: lifecyclePlannedWrites(plan),
         notice: {
           effect: "document_normalization",
           planId: plan.planId,
@@ -254,12 +254,6 @@ export async function runDocumentNormalizationCommand(
                 supplementalSources,
                 allowTransactionPlanId: plan.planId,
               });
-              const rewritesBridgeInputs = plan.items.some(
-                (item) => item.sourcePath === "AGENTS.md" || item.sourcePath === "CLAUDE.md",
-              );
-              const expectedTransitionCodes = new Set(
-                rewritesBridgeInputs ? ["instruction_bridge_binding_stale"] : [],
-              );
               const stageValidation = validateKnowledgeStage({
                 stage: "document normalization",
                 before: baselineValidation,
@@ -273,7 +267,6 @@ export async function runDocumentNormalizationCommand(
                     )
                     .map((operation) => operation.path),
                 ),
-                expectedTransitionCodes,
               });
               const validationHash = sha256(canonicalJson(stageValidation));
               await storage.artifacts.put(canonicalJson(stageValidation));

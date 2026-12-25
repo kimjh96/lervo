@@ -10,6 +10,7 @@ export async function diagnoseReviewedCases(root, suite) {
     collectInteractiveKnowledgeSources,
     prepareRepositoryQualityContext,
     productDefaultRepositoryKnowledgeRanker,
+    selectEvidenceCandidates,
   } = await import("../../../packages/repository-context/dist/index.js");
   // The same evidence `lervo knowledge query` reads (ADR-0649).
   const { sources: supplementalSources } = await collectInteractiveKnowledgeSources(root);
@@ -33,7 +34,8 @@ export async function diagnoseReviewedCases(root, suite) {
         arm === "raw"
           ? item.query
           : projectTaskQuery({ intent: item.query, continuation: "", targetPaths: [] }).query;
-      const result = index.query({ query: projected }); // Preserve the production default limit and first-five preparation.
+      const result = index.query({ query: projected }); // Preserve the production default limit and choice of evidence.
+      const { candidates } = selectEvidenceCandidates(result.hits);
       const quality = await prepareRepositoryQualityContext({
         repositoryRoot: root,
         origin: "terminal",
@@ -50,7 +52,7 @@ export async function diagnoseReviewedCases(root, suite) {
         instructionMaximumBytes: 12288,
         evidenceMaximumBytes: 12288,
         retrieval: "completed",
-        candidates: result.hits.slice(0, 5),
+        candidates,
         sourceSnapshotId: result.sourceSnapshotId,
         retrievalBuildId: result.ranking?.adapterBuildId ?? "",
         projectedQueries: [projected],
@@ -67,9 +69,7 @@ export async function diagnoseReviewedCases(root, suite) {
         sourceSnapshotId: result.sourceSnapshotId,
         ranking: result.ranking,
         returnedCandidateCount: result.hits.length,
-        selectedCandidates: result.hits
-          .slice(0, 5)
-          .map(({ path, contentHash }) => ({ path, contentHash })),
+        selectedCandidates: candidates.map(({ path, contentHash }) => ({ path, contentHash })),
         expected,
         allExpectedWithinReviewedRank: expected.every(
           (row) => row.rank !== null && row.rank <= item.maximumRank,

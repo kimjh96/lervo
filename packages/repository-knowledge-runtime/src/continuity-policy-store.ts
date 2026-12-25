@@ -66,12 +66,16 @@ export async function writeConvergenceContinuityPolicy(input: {
   await writePrivateJsonFile(input.path, policy);
 }
 
-/** Adopts a policy only on a host that has none, including no revoked one. */
+/**
+ * Adopts a policy only on a host that has none, including no revoked one. `draftPath` names where
+ * it is written before it appears at `path`.
+ */
 export async function adoptConvergenceContinuityPolicy(
   path: string,
   policy: ConvergenceContinuityPolicy,
+  draftPath?: string,
 ): Promise<ConvergenceContinuityPolicyReading> {
-  if (await createPrivateJsonFile(path, parseConvergenceContinuityPolicy(policy)))
+  if (await createPrivateJsonFile(path, parseConvergenceContinuityPolicy(policy), draftPath))
     return { status: "loaded", policy };
   return readConvergenceContinuityPolicy(path);
 }

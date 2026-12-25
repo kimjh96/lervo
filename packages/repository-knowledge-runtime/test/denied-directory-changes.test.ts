@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -44,6 +44,37 @@ describe("deniedDirectoryChanges (ADR-0761)", () => {
       changes: [],
       complete: true,
     });
+  });
+
+  it("orders changes by their time before their path, and by path only where times tie", async () => {
+    const { denied } = await tree();
+    // Setting a time changes the status time to now, so the content times are set ahead of now:
+    // each entry's change time is then the one set, and the walk from `since` keeps only these.
+    const since = Date.now() + 60_000;
+    const order = async (early: string, late: string) => {
+      await utimes(resolve(denied, early), new Date(since), new Date(since + 1000));
+      await utimes(resolve(denied, late), new Date(since), new Date(since + 2000));
+      return (await deniedDirectoryChanges(denied, since)).changes.map((change) => change.path);
+    };
+    expect(await order("app/y.ts", "x")).toEqual([`${denied}/app/y.ts`, `${denied}/x`]);
+    // x sorts after app/y.ts by path, yet it changed first, so it comes first.
+    expect(await order("x", "app/y.ts")).toEqual([`${denied}/x`, `${denied}/app/y.ts`]);
+    // With the times tied, the path decides, whatever order the walk met them in.
+    await utimes(resolve(denied, "x"), new Date(since), new Date(since + 3000));
+    await utimes(resolve(denied, "app/y.ts"), new Date(since), new Date(since + 3000));
+    expect(
+      (await deniedDirectoryChanges(denied, since)).changes.map((change) => change.path),
+    ).toEqual([`${denied}/app/y.ts`, `${denied}/x`]);
+  });
+
+  it("counts an entry whose content time was set back, by its status time", async () => {
+    const since = Date.now() - 1000;
+    const { denied } = await tree();
+    const old = new Date("2001-01-01T00:00:00.000Z");
+    await utimes(resolve(denied, "app/y.ts"), old, old);
+    const { changes } = await deniedDirectoryChanges(denied, since);
+    const setBack = changes.find((change) => change.path === `${denied}/app/y.ts`);
+    expect(Date.parse(setBack?.at ?? "")).toBeGreaterThanOrEqual(since);
   });
 
   it("reads a directory that does not exist as unchanged, and one it cannot read as partial", async () => {

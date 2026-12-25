@@ -19,6 +19,9 @@ importers:
       '@commitlint/config-conventional':
         specifier: 21.2.2
         version: 21.2.2
+      '@commitlint/lint':
+        specifier: 21.2.2
+        version: 21.2.2
       '@eslint/js':
         specifier: 10.0.1
         version: 10.0.1(eslint@10.8.0(jiti@2.6.1))
@@ -40,6 +43,9 @@ importers:
       globals:
         specifier: 17.11.0
         version: 17.11.0
+      ignore:
+        specifier: 7.0.6
+        version: 7.0.6
       npm:
         specifier: 11.18.0
         version: 11.18.0
@@ -71,8 +77,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/ui
       '@tanstack/react-virtual':
-        specifier: 3.14.26
-        version: 3.14.26(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 3.15.4
+        version: 3.15.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tauri-apps/api':
         specifier: 2.12.5
         version: 2.12.5
@@ -156,6 +162,9 @@ importers:
       '@lervo/application-contract':
         specifier: workspace:*
         version: link:../../packages/application-contract
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../../packages/bounded-process
       '@lervo/capabilities':
         specifier: workspace:*
         version: link:../../packages/capabilities
@@ -330,6 +339,9 @@ importers:
       '@lervo/application-contract':
         specifier: workspace:*
         version: link:../../packages/application-contract
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../../packages/bounded-process
       '@lervo/cas':
         specifier: workspace:*
         version: link:../../packages/cas
@@ -457,6 +469,9 @@ importers:
       '@lervo/adapter-contract':
         specifier: workspace:*
         version: link:../adapter-contract
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../bounded-process
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -526,6 +541,8 @@ importers:
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
+
+  packages/bounded-process: {}
 
   packages/capabilities:
     dependencies:
@@ -845,6 +862,9 @@ importers:
 
   packages/environment-adapter-tailscale:
     dependencies:
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../bounded-process
       '@lervo/environment':
         specifier: workspace:*
         version: link:../environment
@@ -950,6 +970,9 @@ importers:
       '@lervo/application-contract':
         specifier: workspace:*
         version: link:../application-contract
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../bounded-process
       '@lervo/context':
         specifier: workspace:*
         version: link:../context
@@ -1017,6 +1040,9 @@ importers:
 
   packages/project-storage:
     dependencies:
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../bounded-process
       '@lervo/cas':
         specifier: workspace:*
         version: link:../cas
@@ -1092,6 +1118,9 @@ importers:
       '@babel/parser':
         specifier: 7.29.8
         version: 7.29.8
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../bounded-process
       '@lervo/context':
         specifier: workspace:*
         version: link:../context
@@ -1113,6 +1142,9 @@ importers:
       '@lervo/project-storage':
         specifier: workspace:*
         version: link:../project-storage
+      '@lervo/runtime-security':
+        specifier: workspace:*
+        version: link:../runtime-security
       '@lervo/schemas':
         specifier: workspace:*
         version: link:../schemas
@@ -1177,6 +1209,9 @@ importers:
       '@lervo/agent-workforce':
         specifier: workspace:*
         version: link:../agent-workforce
+      '@lervo/bounded-process':
+        specifier: workspace:*
+        version: link:../bounded-process
       '@lervo/context':
         specifier: workspace:*
         version: link:../context
@@ -1186,6 +1221,12 @@ importers:
       '@lervo/execution-contract':
         specifier: workspace:*
         version: link:../execution-contract
+      '@lervo/filesystem-durability':
+        specifier: workspace:*
+        version: link:../filesystem-durability
+      '@lervo/node-work-admission':
+        specifier: workspace:*
+        version: link:../node-work-admission
       '@lervo/orchestrator':
         specifier: workspace:*
         version: link:../orchestrator
@@ -2344,14 +2385,14 @@ packages:
   '@stablelib/base64@1.0.1':
     resolution: {integrity: sha512-1bnPQqSxSuc3Ii6MhBysoWCg58j97aUjuCSZrGSmDxNqtytIi0k8utUenAwTZN4V5mXXYGsVUI9zeBqy+jBOSQ==}
 
-  '@tanstack/react-virtual@3.14.26':
-    resolution: {integrity: sha512-HUDlfsrYH6ko5xH56L62Mcl/uzT+AGVNMHFuDNqDJMdZWc1AQa2oeVKNUvZ/RWBZQ4TYtyQerFrNvLnp39h65A==}
+  '@tanstack/react-virtual@3.15.4':
+    resolution: {integrity: sha512-8rUSxvSzWmIAHYgPx+7aQ1TKOSdHw3WfqU71Z385vBo+z8doMopmnTSqIvLw4oHIJ5Cb1R5U82f7Q1TqoikXjQ==}
     peerDependencies:
       react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
       react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
 
-  '@tanstack/virtual-core@3.19.11':
-    resolution: {integrity: sha512-/5iHb0RHBvj8Di59FDs4ESNm45jls33aZAi4zccVXZjc/6ZvwQP6nzEYeT6weXjTf9E6/vrp2JhYWRyO+ZP13A==}
+  '@tanstack/virtual-core@3.22.2':
+    resolution: {integrity: sha512-z/4l0ofpCPSTQPOlKp7BEzCr0ojvKwjJ1RYadtgILUqhTM15hsRPJ5nCKCWRiphZzqT9tBJjBD+Ol81FgK+PCg==}
 
   '@tauri-apps/api@2.12.5':
     resolution: {integrity: sha512-G9QIMt5fzED+aS4QhVK3w1HWLKpLIwH/MnpCr9z1ugGEHnS2ORmqrLkc0uALOjRK4qXJy+4Yiw8LDl/KicC1Hg==}
@@ -5921,13 +5962,13 @@ snapshots:
 
   '@stablelib/base64@1.0.1': {}
 
-  '@tanstack/react-virtual@3.14.26(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@tanstack/react-virtual@3.15.4(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@tanstack/virtual-core': 3.19.11
+      '@tanstack/virtual-core': 3.22.2
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
 
-  '@tanstack/virtual-core@3.19.11': {}
+  '@tanstack/virtual-core@3.22.2': {}
 
   '@tauri-apps/api@2.12.5': {}
 

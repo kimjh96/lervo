@@ -874,7 +874,7 @@ describe("the guard's workflows (ADR-0741, decision 3)", () => {
       .map(([name]) => name)
       .sort();
     // ADR-0741: the superseded gate's cancel job. ADR-0786: the verification job, whose settle
-    // step dispatches the main-moved wait when its tested base lacks a hold's `main` commit.
+    // step dispatches the main-moved sweep when its tested base lacks a hold's `main` commit.
     expect(writers).toEqual([
       "native-runtime-quarantine",
       "release-matrix",

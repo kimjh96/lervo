@@ -5,7 +5,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { openSqliteDatabase, SQLITE_BUSY_TIMEOUT_MS } from "@lervo/sqlite-connection";
 
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
-import { createForegroundShareTable } from "./foreground-share.js";
 import {
   createForegroundShareClassTable,
   recordForegroundShareRefusal,
@@ -18,8 +17,14 @@ export function admissionDirectory(directory: string | undefined): string {
   return directory ?? resolve(homedir(), ".lervo", "state", "knowledge-provider-admission");
 }
 
-/** Opens the private admission database and brings an older one up to the current tables. */
-export async function openAdmissionDatabase(directory: string): Promise<DatabaseSync> {
+/**
+ * Opens the private admission database and brings an older one up to the current tables. A
+ * statement waits `busyTimeoutMs` for another process's lock, and blocks the event loop meanwhile.
+ */
+export async function openAdmissionDatabase(
+  directory: string,
+  busyTimeoutMs = SQLITE_BUSY_TIMEOUT_MS,
+): Promise<DatabaseSync> {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const parent = await lstat(directory);
   if (!parent.isDirectory() || parent.isSymbolicLink())
@@ -32,7 +37,7 @@ export async function openAdmissionDatabase(directory: string): Promise<Database
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  const db = openSqliteDatabase(path, { busyTimeoutMs: SQLITE_BUSY_TIMEOUT_MS });
+  const db = openSqliteDatabase(path, { busyTimeoutMs });
   await chmod(path, 0o600);
   db.exec(`CREATE TABLE IF NOT EXISTS requests (
     repository_hash TEXT PRIMARY KEY, owner_pid INTEGER NOT NULL, requested_at INTEGER NOT NULL,
@@ -54,7 +59,9 @@ export async function openAdmissionDatabase(directory: string): Promise<Database
     db.exec("ALTER TABLE provider_pauses ADD COLUMN reprobe_attempts INTEGER NOT NULL DEFAULT 0");
   if (!pauseColumns.some((row) => row.name === "last_reprobe_at"))
     db.exec("ALTER TABLE provider_pauses ADD COLUMN last_reprobe_at INTEGER");
-  createForegroundShareTable(db);
+  // ADR-0810: the share keeps no grant time, so the table of the 15-minute spacing goes. An older
+  // CLI on the host that still writes it creates it again; nothing here reads it.
+  db.exec("DROP TABLE IF EXISTS foreground_share");
   createForegroundShareClassTable(db);
   return db;
 }

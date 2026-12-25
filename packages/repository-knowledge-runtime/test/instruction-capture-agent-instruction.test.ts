@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 import { listAgents, registerAgent } from "@lervo/agent-workforce";
 import { applyInitPlan, createInitPlan, readEffectNotices } from "@lervo/project";
 import {
+  derivedMap,
+  RECORD_SHAPE,
   EMPTY_WORK_LEDGER,
   type DurableInstructionCatalogInspection,
   type InstructionCaptureAssessment,
@@ -159,7 +161,10 @@ describe("which agent an instruction is for (Bora on #1065)", () => {
     } as QueuedInstructionCapture;
     const ledger = {
       ...EMPTY_WORK_LEDGER,
-      records: new Map([[record, { itemId: record, state: "done" } as unknown as WorkRecord]]),
+      records: derivedMap(
+        new Map([[record, { itemId: record, state: "done" } as unknown as WorkRecord]]),
+        RECORD_SHAPE,
+      ),
       messages: new Map([
         [`pli_${"9".repeat(24)}`, { itemId: record, revision: 1 }],
         [`pli_${"3".repeat(24)}`, { itemId: record, revision: 1 }],
@@ -178,7 +183,10 @@ describe("what the check reads of the record, and which @words are said (Bora's 
     const record = `pli_${"7".repeat(24)}`;
     const ledger = {
       ...EMPTY_WORK_LEDGER,
-      records: new Map([[record, { itemId: record, state: "done" } as unknown as WorkRecord]]),
+      records: derivedMap(
+        new Map([[record, { itemId: record, state: "done" } as unknown as WorkRecord]]),
+        RECORD_SHAPE,
+      ),
       messages: new Map(
         captures.map((capture) => [
           `pli_${capture.messageId!.slice("msg_".length)}`,

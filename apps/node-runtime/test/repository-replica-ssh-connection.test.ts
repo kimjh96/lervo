@@ -133,7 +133,8 @@ describe("Lervo-managed SSH connection reuse (ADR-0570)", () => {
   });
 
   it("creates the control directory owner-only and refuses one others can enter", async () => {
-    const root = await mkdtemp(join(tmpdir(), "lervo-ssh-control-"));
+    // Short: the control directory below it has 69 bytes, and a run's own folder takes most of them.
+    const root = await mkdtemp(join(tmpdir(), "ssh-"));
     roots.push(root);
     const directory = join(root, "replica-ssh");
     await expect(prepareSshControlDirectory(directory)).resolves.toBe(true);
@@ -152,7 +153,7 @@ describe("Lervo-managed SSH connection reuse (ADR-0570)", () => {
   });
 
   it("sends every peer step of a cycle through the same control socket", async () => {
-    const root = await mkdtemp(join(tmpdir(), "lervo-ssh-reuse-"));
+    const root = await mkdtemp(join(tmpdir(), "ssh-"));
     roots.push(root);
     // A stand-in OpenSSH client named `ssh` that records its arguments and answers each step.
     const bin = join(root, "bin");

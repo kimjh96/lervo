@@ -11,7 +11,7 @@ const icons = { info: InfoIcon, warning: WarningIcon, failure: FailureIcon } as 
  * speaking to the person, so it never takes a speaker's shape. It sits on a faint tint of its
  * severity's color and leads with that severity's icon, then its sentence, which names Lervo
  * itself. A notice that `opens` is pressed to show its `details`, which sit under its sentence
- * inside the tint.
+ * inside the tint, so the sentence stays where it was pressed.
  */
 export function Notice({
   ref,
@@ -48,7 +48,7 @@ export function Notice({
           <span className={styles.line}>
             {line}
             <span className={styles.caret}>
-              <DisclosureCaret open={props.opens.opened} closed="end" />
+              <DisclosureCaret open={props.opens.opened} turn="end-down" />
             </span>
           </span>
         </LineButton>

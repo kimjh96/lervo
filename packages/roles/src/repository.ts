@@ -23,7 +23,7 @@ import {
   type RepositoryRoleSource,
 } from "./repository-role-source.js";
 import type { ResolvedRoleContract, RoleContractCoordinate } from "./types.js";
-import { memoizedRoleRegistry } from "./role-contract-memo.js";
+import { memoizedRoleRegistry, type RoleRegistry } from "./role-contract-memo.js";
 import { RoleContractError } from "./types.js";
 
 export { parseRepositoryRoleSource, type RepositoryRoleSource } from "./repository-role-source.js";
@@ -90,9 +90,13 @@ function customContract(
  * The repository's role sources: its own, and in a linked worktree also the main checkout's that it
  * lacks, since every worktree shares one agent registry. Its own source of a role wins.
  */
+type RepositoryRoleEntry = { path: string } & (
+  { source: RepositoryRoleSource } | { invalid: RoleContractError }
+);
+
 async function repositorySources(
   repositoryRoot: string,
-): Promise<Map<string, { source: RepositoryRoleSource; path: string }>> {
+): Promise<Map<string, RepositoryRoleEntry>> {
   const own = await checkoutSources(repositoryRoot);
   const main = await mainCheckoutOf(repositoryRoot);
   if (main === undefined) return own;
@@ -101,9 +105,11 @@ async function repositorySources(
   return own;
 }
 
-async function checkoutSources(
-  repositoryRoot: string,
-): Promise<Map<string, { source: RepositoryRoleSource; path: string }>> {
+/**
+ * One checkout's role files. A failure of the directory itself fails every role; a failure of one
+ * file is recorded against the role that file names, so the rest of the team still resolves.
+ */
+async function checkoutSources(repositoryRoot: string): Promise<Map<string, RepositoryRoleEntry>> {
   const directory = resolve(repositoryRoot, ".lervo/roles");
   let directoryInfo;
   try {
@@ -117,30 +123,42 @@ async function checkoutSources(
   const names = (await readdir(directory)).filter((name) => name.endsWith(".json")).sort();
   if (names.length > MAXIMUM_ROLE_FILES)
     fail("role_profile_invalid", "The repository role file limit was exceeded.");
-  const result = new Map<string, { source: RepositoryRoleSource; path: string }>();
+  const result = new Map<string, RepositoryRoleEntry>();
   for (const name of names) {
     const expectedRoleId = basename(name, ".json");
     if (!ROLE_ID.test(expectedRoleId))
       fail("role_profile_invalid", `Repository role filename ${name} is invalid.`);
-    const path = resolve(directory, name);
-    const info = await lstat(path);
-    if (!info.isFile() || info.isSymbolicLink() || info.size > MAXIMUM_ROLE_BYTES)
-      fail("role_profile_invalid", `Repository role source ${name} is unsafe.`);
-    let parsed: unknown;
+    if (BUILT_IN_ROLE_IDS.has(expectedRoleId))
+      fail("role_profile_invalid", `Repository role ${expectedRoleId} duplicates a built-in role.`);
+    const path = `.lervo/roles/${name}`;
     try {
-      parsed = JSON.parse(await readFile(path, "utf8"));
+      result.set(expectedRoleId, {
+        source: await readRoleSource(resolve(directory, name), name, expectedRoleId),
+        path,
+      });
     } catch (error) {
-      fail("role_profile_invalid", `Repository role source ${name} is not valid JSON.`, error);
+      if (!(error instanceof RoleContractError)) throw error;
+      result.set(expectedRoleId, { invalid: error, path });
     }
-    const source = parseRepositoryRoleSource(parsed, expectedRoleId);
-    if (BUILT_IN_ROLE_IDS.has(source.roleId) || result.has(source.roleId))
-      fail(
-        "role_profile_invalid",
-        `Repository role ${source.roleId} duplicates an existing role ID.`,
-      );
-    result.set(source.roleId, { source, path: `.lervo/roles/${name}` });
   }
   return result;
+}
+
+async function readRoleSource(
+  path: string,
+  name: string,
+  expectedRoleId: string,
+): Promise<RepositoryRoleSource> {
+  const info = await lstat(path);
+  if (!info.isFile() || info.isSymbolicLink() || info.size > MAXIMUM_ROLE_BYTES)
+    fail("role_profile_invalid", `Repository role source ${name} is unsafe.`);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(path, "utf8"));
+  } catch (error) {
+    fail("role_profile_invalid", `Repository role source ${name} is not valid JSON.`, error);
+  }
+  return parseRepositoryRoleSource(parsed, expectedRoleId);
 }
 
 /**
@@ -155,8 +173,9 @@ export async function roleSourceDirectories(repositoryRoot: string): Promise<str
   );
 }
 
+/** Every role contract; any role that does not resolve fails the listing with its own reason. */
 export async function listRoleContracts(repositoryRoot: string): Promise<ResolvedRoleContract[]> {
-  return resolveRoleContracts(await repositorySources(repositoryRoot));
+  return everyRoleContract(resolveRoleContracts(await repositorySources(repositoryRoot)));
 }
 
 /**
@@ -177,19 +196,33 @@ export async function previewRoleContracts(
   }
   if (sources.size > MAXIMUM_ROLE_FILES)
     fail("role_profile_invalid", "The repository role file limit was exceeded.");
-  return resolveRoleContracts(sources);
+  return everyRoleContract(resolveRoleContracts(sources));
 }
 
-function resolveRoleContracts(
-  sources: Map<string, { source: RepositoryRoleSource; path: string }>,
-): ResolvedRoleContract[] {
+/**
+ * Every role that resolves, and the reason each repository role that does not resolve failed
+ * (ADR-0848). A listing that shows the team or the roles to hire reads this, so one role file fails
+ * only its own role there too; a failure of the role directory itself still fails the read.
+ */
+export async function readRoleRegistry(repositoryRoot: string): Promise<RoleRegistry> {
+  return resolveRoleContracts(await repositorySources(repositoryRoot));
+}
+
+function everyRoleContract(registry: RoleRegistry): ResolvedRoleContract[] {
+  const [failure] = registry.failures.values();
+  if (failure !== undefined) throw failure;
+  return registry.contracts;
+}
+
+function resolveRoleContracts(sources: Map<string, RepositoryRoleEntry>): RoleRegistry {
   return memoizedRoleRegistry(sources, () => resolveRoleRegistry(sources));
 }
 
-function resolveRoleRegistry(
-  sources: Map<string, { source: RepositoryRoleSource; path: string }>,
-): ResolvedRoleContract[] {
+function resolveRoleRegistry(sources: Map<string, RepositoryRoleEntry>): RoleRegistry {
   const resolved = new Map<string, ResolvedRoleContract>();
+  const failures = new Map<string, RoleContractError>();
+  for (const [roleId, entry] of sources)
+    if ("invalid" in entry) failures.set(roleId, entry.invalid);
   for (const definition of listBuiltInRoleDefinitions())
     resolved.set(
       definition.profile.roleId,
@@ -199,6 +232,8 @@ function resolveRoleRegistry(
   const resolveCustom = (roleId: string, depth: number): ResolvedRoleContract => {
     const present = resolved.get(roleId);
     if (present !== undefined) return present;
+    const failure = failures.get(roleId);
+    if (failure !== undefined) throw failure;
     const entry = sources.get(roleId);
     if (entry === undefined)
       fail(
@@ -207,6 +242,7 @@ function resolveRoleRegistry(
       );
     if (depth > MAXIMUM_COMPOSITION_DEPTH || resolving.has(roleId))
       fail("role_profile_invalid", `Role ${roleId} has cyclic or over-deep ancestry.`);
+    if ("invalid" in entry) throw entry.invalid;
     resolving.add(roleId);
     try {
       const bases = entry.source.extends.map((reference) => {
@@ -235,18 +271,32 @@ function resolveRoleRegistry(
       resolving.delete(roleId);
     }
   };
-  for (const roleId of [...sources.keys()].sort()) resolveCustom(roleId, 1);
-  // The memo hands out private clones of this registry.
-  return [...resolved.values()].sort((left, right) => left.roleId.localeCompare(right.roleId));
+  for (const roleId of [...sources.keys()].sort()) {
+    if (resolved.has(roleId) || failures.has(roleId)) continue;
+    try {
+      resolveCustom(roleId, 1);
+    } catch (error) {
+      if (!(error instanceof RoleContractError)) throw error;
+      // A role built on one that does not resolve fails with that base's reason.
+      failures.set(roleId, error);
+    }
+  }
+  // The memo hands out private clones of these contracts.
+  return {
+    contracts: [...resolved.values()].sort((left, right) =>
+      left.roleId.localeCompare(right.roleId),
+    ),
+    failures,
+  };
 }
 
-function findRoleContract(
-  contracts: readonly ResolvedRoleContract[],
-  roleId: string,
-): ResolvedRoleContract {
+/** One role's contract, or the reason that role alone does not resolve. */
+function findRoleContract(registry: RoleRegistry, roleId: string): ResolvedRoleContract {
   if (!ROLE_ID.test(roleId) || roleId.length > 100)
     fail("role_not_found", "The requested role ID is invalid.");
-  const contract = contracts.find((item) => item.roleId === roleId);
+  const failure = registry.failures.get(roleId);
+  if (failure !== undefined) throw failure;
+  const contract = registry.contracts.find((item) => item.roleId === roleId);
   if (contract === undefined)
     fail("role_not_found", `Role ${roleId} does not exist in the built-in or repository registry.`);
   return contract;
@@ -258,7 +308,7 @@ export async function resolveRoleContract(
 ): Promise<ResolvedRoleContract> {
   if (!ROLE_ID.test(roleId) || roleId.length > 100)
     fail("role_not_found", "The requested role ID is invalid.");
-  return findRoleContract(await listRoleContracts(repositoryRoot), roleId);
+  return findRoleContract(resolveRoleContracts(await repositorySources(repositoryRoot)), roleId);
 }
 
 /** Resolves roles against one read of the role sources; resolution matches `resolveRoleContract`. */
@@ -270,13 +320,16 @@ export type RoleContractResolver = (roleId: string) => Promise<ResolvedRoleContr
  * resolver and so observes current sources.
  */
 export function createRoleContractResolver(repositoryRoot: string): RoleContractResolver {
-  let contracts: Promise<ResolvedRoleContract[]> | undefined;
+  let registry: Promise<RoleRegistry> | undefined;
   return async (roleId) => {
     if (!ROLE_ID.test(roleId) || roleId.length > 100)
       fail("role_not_found", "The requested role ID is invalid.");
     // Like `resolveRoleContract`, every resolution hands out a private copy.
     return structuredClone(
-      findRoleContract(await (contracts ??= listRoleContracts(repositoryRoot)), roleId),
+      findRoleContract(
+        await (registry ??= repositorySources(repositoryRoot).then(resolveRoleContracts)),
+        roleId,
+      ),
     );
   };
 }

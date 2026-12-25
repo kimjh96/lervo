@@ -1,0 +1,93 @@
+{
+  "base": "e9233ab6c",
+  "candidate": "421f4e206",
+  "protocol": {
+    "window": "copies of the window this Mac's paged knowledge worker keeps for ~/Lervo/lervo, header through seq 325,042, kept within 131,072 events and 64 MiB",
+    "sizes": {
+      "large": "the copy as kept: 62,854 members, 55,958,587 content bytes",
+      "small": "the same copy with all but the newest 16,384 members deleted: 14,766,556 content bytes"
+    },
+    "reader": "collectRecentExecutionEventSources with 4,096 events and 16 MiB, the bounds of lervo knowledge query, against this Mac's live event store, anchor root at the copy",
+    "warmup": "one run per build and size before the recorded runs; the candidate's warm-up counts the members once because the copy has no totals row",
+    "ordering": "alternating; odd runs start with the candidate, even runs with the base",
+    "process": "one process per run",
+    "priority": "nice -n 10",
+    "competingWorkloads": "uncontrolled; other agents at work, load average 24 to 35",
+    "time": "wallMs and cpuMs cover only the window collection; cpuMs is user and system time from process.cpuUsage",
+    "sourceDigests": "sha256 of every returned source path and content, first 16 hex digits; equal digests mean both builds returned the same sources",
+    "measured": "built packages, not the installed CLI; the whole query's cost is not measured here"
+  },
+  "runtime": "node v26.5.1",
+  "platform": "darwin",
+  "architecture": "arm64",
+  "summary": {
+    "large": {
+      "base": {
+        "runs": 12,
+        "wallMs": {
+          "p50": 1365.5,
+          "p95": 3590
+        },
+        "cpuMs": {
+          "p50": 413.5,
+          "p95": 600
+        },
+        "rssMB": {
+          "p50": 277.0
+        },
+        "sourceCount": [4096],
+        "sourceDigests": ["777ee275ab40f4c3"]
+      },
+      "candidate": {
+        "runs": 12,
+        "wallMs": {
+          "p50": 82.5,
+          "p95": 336
+        },
+        "cpuMs": {
+          "p50": 32.5,
+          "p95": 38
+        },
+        "rssMB": {
+          "p50": 202.5
+        },
+        "sourceCount": [4096],
+        "sourceDigests": ["777ee275ab40f4c3"]
+      }
+    },
+    "small": {
+      "base": {
+        "runs": 12,
+        "wallMs": {
+          "p50": 212.5,
+          "p95": 383
+        },
+        "cpuMs": {
+          "p50": 84.5,
+          "p95": 98
+        },
+        "rssMB": {
+          "p50": 235.5
+        },
+        "sourceCount": [4096],
+        "sourceDigests": ["777ee275ab40f4c3"]
+      },
+      "candidate": {
+        "runs": 12,
+        "wallMs": {
+          "p50": 92.0,
+          "p95": 488
+        },
+        "cpuMs": {
+          "p50": 28.5,
+          "p95": 44
+        },
+        "rssMB": {
+          "p50": 205.0
+        },
+        "sourceCount": [4096],
+        "sourceDigests": ["777ee275ab40f4c3"]
+      }
+    }
+  }
+}

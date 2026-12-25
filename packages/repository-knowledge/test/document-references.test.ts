@@ -34,7 +34,7 @@ describe("document reference extraction", () => {
       { kind: "code_path", target: "v4", line: 6 },
       { kind: "code_path", target: "scripts/run", weak: true, line: 6 },
       { kind: "code_path", target: "text/markdown", weak: true, line: 6 },
-      { kind: "markdown_link", target: "docs/archive/v1.md", line: 7 },
+      { kind: "markdown_link", target: "docs/archive/v1.md", line: 7, fromRoot: true },
       { kind: "fence_path", target: "v2/argo_v2/model.py", line: 9 },
     ]);
   });

@@ -21,7 +21,7 @@ export const HOST_KNOWLEDGE_RESIDENT_SCAN_STALL_MILLISECONDS = 10 * 60_000;
  * - `serving`: an ordinary resident runs for the checkout.
  * - `held`: the checkout needs a resident that cannot start yet; `reason` says why.
  * - `node_served`: a registered Node runs this checkout's resident instead.
- * - `not_enrolled`: no delegation and no active policy, so continuity owns nothing here.
+ * - `not_enrolled`: no delegation and no active policy, or a revoked policy, so continuity owns nothing here.
  */
 export type HostResidentRepositoryState = "serving" | "held" | "node_served" | "not_enrolled";
 

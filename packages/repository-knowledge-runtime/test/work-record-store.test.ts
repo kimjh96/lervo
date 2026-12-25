@@ -26,7 +26,7 @@ import {
 } from "@lervo/repository-knowledge";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { readPlanLedger } from "../src/plan-ledger-store.js";
+import { capturePlanItem, readPlanLedger } from "../src/plan-ledger-store.js";
 import { agentOpenWorkRecords } from "../src/turn-promise-open-work.js";
 import {
   moveWork,
@@ -51,7 +51,7 @@ const agent = (name: string): WorkAgent => ({
 });
 const [yuna, juno, orin, haru] = [agent("yuna"), agent("juno"), agent("orin"), agent("haru")];
 
-async function open(root: string, writableEventSchemaVersion: 21 | 22 | 24 = 22) {
+async function open(root: string, writableEventSchemaVersion: 21 | 22 | 24 | 29 | 30 = 22) {
   const paths = resolveProjectPaths(root);
   const manifest = await loadProjectManifest(root);
   const events = await SQLiteEventStore.open({
@@ -144,6 +144,20 @@ describe("a change of Lervo's own (pli_28645ebe)", () => {
         : [];
       expect(authors).toEqual([{ kind }]);
       expect(readWorkLedger(storage).causedBy.get(work)).toEqual({ kind });
+    }
+  });
+});
+
+describe("the owner's message a record comes from (ADR-0882)", () => {
+  it("is written where every writer knows it, and left out below schema 30", async () => {
+    for (const [schema, origin] of [
+      [30, id(1)],
+      [29, undefined],
+    ] as const) {
+      const storage = await open(await project(), schema);
+      const work = begin(storage);
+      const written = readWorkLedger(storage).records;
+      expect([written.get(id(1))?.origin, written.get(work)?.origin]).toEqual([origin, origin]);
     }
   });
 });
@@ -281,6 +295,43 @@ describe("the work record store (ADR-0700)", () => {
       .filter(({ payload }) => (payload as { itemId: string }).itemId === review);
     expect(closes).toHaveLength(1);
     expect(readPlanLedger(storage).items.get(review)!.closed!.evidence[0]!.ref).toBe(closedBy);
+  });
+
+  it("makes a planned item work without capturing it again", async () => {
+    const root = await project();
+    const storage = await open(root);
+    const planned = capturePlanItem(storage, {
+      parentId: null,
+      kind: "plan",
+      title: "Planned before it was work",
+      source: {
+        origin: "agent_command",
+        provider: null,
+        sessionDigest: null,
+        transcriptOffset: null,
+      },
+    });
+    const assigned = moveWork(
+      storage,
+      (ledger) =>
+        assignWork(ledger, {
+          itemId: planned.itemId,
+          by: yuna,
+          to: juno,
+          parentId: null,
+          title: "Do the planned item",
+          doneWhen: "It is done",
+          after: [],
+          now,
+        }),
+      { now },
+    );
+    expect(assigned.ok).toBe(true);
+    const captures = storage.events
+      .list({ types: ["plan.item.captured"] })
+      .filter(({ payload }) => (payload as { itemId: string }).itemId === planned.itemId);
+    expect(captures).toHaveLength(1);
+    expect(readPlanLedger(storage).items.get(planned.itemId)!.title).toBe(planned.title);
   });
 
   it("delivers a call once, across a restart", async () => {

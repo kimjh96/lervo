@@ -48,6 +48,27 @@ export async function listWorkspaceIntegrationAttempts(
     .sort((left, right) => left.targetLeaseId.localeCompare(right.targetLeaseId));
 }
 
+/**
+ * The attempts that read, and the record IDs of those that do not or that this release does not
+ * know the shape of. For a caller that can go on without one attempt and names it; a caller that
+ * decides who holds a target needs them all and uses `listWorkspaceIntegrationAttempts`.
+ */
+export async function listReadableWorkspaceIntegrationAttempts(
+  repositoryRoot: string,
+): Promise<{ attempts: WorkspaceIntegrationAttempt[]; unreadable: string[] }> {
+  const store = await RepositoryCoordinationRecords.open(repositoryRoot);
+  const { records, unreadable } =
+    await store.listReadable<WorkspaceIntegrationAttempt>("integrationAttempts");
+  const known = records.filter(({ record }) => isWorkspaceIntegrationAttempt(record.value));
+  return {
+    attempts: known.map(({ record }) => record.value),
+    unreadable: [
+      ...unreadable,
+      ...records.filter((item) => !known.includes(item)).map(({ recordId }) => recordId),
+    ].sort(),
+  };
+}
+
 export async function hasExactWorkspaceIntegrationRecordedEvent(input: {
   repositoryRoot: string;
   eventId: string;

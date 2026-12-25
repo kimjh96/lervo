@@ -4,6 +4,7 @@ Status: `accepted` (by the product owner on 2026-12-04, with the condition under
 Decision date: 2026-12-04
 Amends: [ADR-0687](0687-keep-lervo-knowledge-in-the-lervo-store-not-the-repository.md) (the migration window, the rollback, and the condition on its last implementation step)
 Completes the supersession by ADR-0687 of: [ADR-0594](../maintenance/0594-keep-knowledge-publication-moving-and-apply-owner-rules-on-every-host.md), [ADR-0596](../maintenance/0596-recover-knowledge-publication-from-failed-checks.md), [ADR-0603](../maintenance/0603-derive-knowledge-publication-from-repository-policy-and-judge-it-by-content.md), [ADR-0607](../maintenance/0607-read-what-is-published-from-github-pull-request-heads.md), [ADR-0684](../documents/capture/0684-bound-the-owner-rule-folder-by-what-context-delivers.md), [ADR-0686](../maintenance/publication/0686-hold-knowledge-publication-merges-while-a-cli-release-is-in-flight.md), and the publication part of [ADR-0610](../maintenance/0610-write-lervo-effects-only-on-the-base-branch-as-commits.md)
+Amended by: [ADR-0935](move/0935-keep-a-projects-knowledge-in-the-store-from-its-start.md)
 Applies: [ADR-0561](../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md) (cross-check, reversible effect, notice), [ADR-0694](../../coordination/hosts/0694-retire-the-hub-and-work-on-one-mac.md) (one Mac, no Hub)
 
 ## Context
@@ -27,8 +28,6 @@ The host knowledge worker serves only lervo, argo, and axli ([ADR-0706](../repos
 - Publication does not check authority. It runs wherever publication settings are configured, store-mode repositories included.
 - Every reader and writer of owner rules has two branches, one for files and one for the store. Each change to delivery, intake, or the gates is made and tested twice.
 - `lervo knowledge store restore` puts a repository back under `repository` authority and writes owner-rule bytes into it. That contradicts ADR-0687's rule that owner rules live only in the store.
-
-We mapped each pre-store path, its callers, and whether the migration uses it. The map is below.
 
 ## Decision
 
@@ -56,9 +55,11 @@ Remove the knowledge code that predates the store. Keep `lervo upgrade`'s move o
 
 flemo, shiflo, and plen move to the store before step 4. Their plans import no owner rule, so each move is the authority change and a cleanup pull request. After that, no repository on this Mac is pre-store. A repository found later without a move, such as a new clone of digimon, is pre-store until apply sets `store`:
 
-- Delivery, session start, and `lervo knowledge rules` deliver no owner rules from its files. They say: "This repository's Lervo knowledge has not moved to the Lervo store yet. `lervo upgrade --apply --knowledge-store` moves it." Attention reports `knowledge_store_migration_pending`.
+- Delivery, session start, and `lervo knowledge rules` deliver no owner rules from its files. They say that the knowledge has not moved. Attention reports `knowledge_store_migration_pending`.
 - The capture queue works as it does today. An owner turn captured there gets one visible attention item per session: the turn is not kept as a rule until the repository moves. Nothing is written to the repository or the store.
-- Convergence runs no stage that writes knowledge there.
+- Convergence runs no stage that writes knowledge there. Each result is derived again after the move.
+
+Step 2 ships the attention item and the waiting stages; step 4 the rest.
 
 ### Reversibility
 
@@ -86,7 +87,8 @@ Each step is its own pull request with CLI release intent and Bora's review. The
 
 1. #1053 lands first. It keeps local `main` at `origin/main` and holds Lervo's effects on a base with commits of other origin.
 2. Lervo stops committing to the repository on its own (item 4). Background effects become store proposals, the tracked launcher becomes a contract-stable stub, and a hook refresh leaves any change in the working tree.
-3. Publication removed, with `restoreOwnerRulesChangedWithoutWords` and its notices; #1053's local-base alignment moves to the resident cycle. It landed before step 2 at the owner's priority (2026-12-04); the last publications and what they carried are in [the removal map](../../../specifications/knowledge/knowledge-store/pre-store-removal.md). Meanwhile, Sena moves flemo, shiflo, and plen (#1089 lets their plans run).
+   - **The convergence delegation gets no commit and no proposal** (2026-12-24). It works tracked or ignored, so there is nothing to do.
+3. Publication removed, with `restoreOwnerRulesChangedWithoutWords` and its notices; #1053's local-base alignment moves to the resident cycle. It landed before step 2 at the owner's priority (2026-12-04); the removal map lists the last publications. Meanwhile, Sena moves flemo, shiflo, and plen (#1089 lets their plans run).
 4. Rule-file reading, the file writers, and the gates removed, and the pre-store notice added, once flemo, shiflo, and plen are at `store` authority.
 5. `lervo knowledge store restore` removed, after the backup check and the undo test on a copy have landed (#1088).
 

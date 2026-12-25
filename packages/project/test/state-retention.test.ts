@@ -225,4 +225,31 @@ describe("typed derived-state retention", () => {
     ).toBe(false);
     expect(await readFile(resolve(worktree, "tracked.md"), "utf8")).toBe("draft\n");
   });
+
+  it("leaves the store view worktree and the convergence checkouts inside it to their lifecycle", async () => {
+    const root = await fixture();
+    const view = resolve(root, ".lervo/state/knowledge/store-view");
+    const worktree = resolve(
+      view,
+      "tree/.lervo/state/knowledge/convergence-workspaces/asn_aaaaaaaaaaaaaaaaaaaaaaaa/lease-1/worker",
+    );
+    await mkdir(resolve(worktree, "node_modules"), { recursive: true });
+    await writeFile(resolve(view, "tree/README.md"), "view\n");
+    await writeFile(resolve(worktree, "tracked.md"), "draft\n");
+    await utimes(resolve(worktree, "tracked.md"), new Date(0), new Date(0));
+    await symlink(root, resolve(worktree, "node_modules/linked"));
+
+    const plan = await planStatePrune({
+      repositoryRoot: root,
+      evidence: evidence(),
+      policy: immediatePolicy,
+      now: new Date("2026-01-01T00:00:00.000Z"),
+    });
+
+    expect(plan.status).toBe("ready");
+    expect(
+      plan.operations.some((item) => item.relativePath.startsWith("knowledge/store-view")),
+    ).toBe(false);
+    expect(await readFile(resolve(worktree, "tracked.md"), "utf8")).toBe("draft\n");
+  });
 });

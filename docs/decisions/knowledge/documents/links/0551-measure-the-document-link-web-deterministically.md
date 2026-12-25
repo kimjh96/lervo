@@ -3,7 +3,7 @@
 Status: `accepted`
 Decision date: 2026-11-01
 Amends: [ADR-0535](../../../execution/applications/0535-project-core-health-with-actor-owned-attention.md) (broken-links measure)
-Amended by: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md)
+Amended by: [ADR-0562](../../../foundation/0562-one-relation-web-one-context-assembler-and-a-stop-ledger.md), [ADR-0880](0880-count-a-missing-back-link-by-the-planners-own-answer.md) (missing back-links come from the relation web)
 Related: [ADR-0464](../0464-report-document-drift-and-historical-documents.md) (historical documents and link findings)
 
 ## Context
@@ -23,7 +23,7 @@ The first measurement on 2026-11-01 found these gaps in the Mac checkout of `ler
 `buildDocumentLinkWeb` reads the current Markdown and the tracked path set. It reuses the reference extractor and the historical-document marker that lint uses, in a link-only mode so code references never spend the per-document bound. A document that still reaches the bound makes the measure `partial` with `link_extraction_bounded`. It reports:
 
 - **broken links:** Markdown links whose resolved target is not a tracked file or directory;
-- **missing back-links:** an `Amends:` header link, resolved like every other link, whose target exists, is current, and has no link to the amending document;
+- **missing back-links:** since [ADR-0880](0880-count-a-missing-back-link-by-the-planners-own-answer.md), computed from the relation web instead: an amendment in force whose amended document does not name it back;
 - **orphans:** canonical documents (by scan priority) inside a directory, other than `README` and `index` files, with no inbound link from another document.
 
 Historical documents are frozen records. They are not checked, need no inbound links, and their links do not count. Markdown under `.lervo/` is a generated projection and is left out.
@@ -48,5 +48,5 @@ Repairing missing back-links and connecting orphans is not decided here. Both ed
 
 ## Verification
 
-- `apps/cli/test/link-web.test.ts` covers broken links, orphans, missing back-links including encoded links, the extraction bound, historical and generated exclusion, rebuilds on content-only and target-only changes, and re-observation.
+- `apps/cli/test/link-web.test.ts` covers broken links, orphans, missing back-links, the extraction bound, historical and generated exclusion, rebuilds on content-only and target-only changes, and re-observation.
 - `apps/cli/test/repository-health-projection.test.ts` covers the gap rule, the wording, and expiry.

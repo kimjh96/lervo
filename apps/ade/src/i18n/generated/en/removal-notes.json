@@ -1,0 +1,178 @@
+{
+  "start.keptChanges": [
+    {
+      "type": 0,
+      "value": "Removed. Lervo keeps its changes for up to 14 days."
+    }
+  ],
+  "start.keptChanges.copied": [
+    {
+      "type": 0,
+      "value": "Copied"
+    }
+  ],
+  "start.keptChanges.copy": [
+    {
+      "type": 0,
+      "value": "Copy restore command"
+    }
+  ],
+  "start.keptChanges.dismiss": [
+    {
+      "type": 0,
+      "value": "Dismiss"
+    }
+  ],
+  "start.keptChanges.failed": [
+    {
+      "type": 0,
+      "value": "Lervo could not restore the changes ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": "). Try again."
+    }
+  ],
+  "start.keptChanges.maybe": [
+    {
+      "type": 0,
+      "value": "Removed while Lervo was busy. If it had uncommitted changes, Lervo keeps them for up to 14 days."
+    }
+  ],
+  "start.keptChanges.missing": [
+    {
+      "type": 0,
+      "value": "Lervo no longer has these changes ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.keptChanges.none": [
+    {
+      "type": 0,
+      "value": "It had no uncommitted changes, so there is nothing to restore."
+    }
+  ],
+  "start.keptChanges.notRetired": [
+    {
+      "type": 0,
+      "value": "This workspace still exists, so there is nothing to restore ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.keptChanges.restore": [
+    {
+      "type": 0,
+      "value": "Restore"
+    }
+  ],
+  "start.keptChanges.restoring": [
+    {
+      "type": 0,
+      "value": "Restoring the changes"
+    }
+  ],
+  "start.leftFolders": [
+    {
+      "type": 6,
+      "value": "count",
+      "options": {
+        "one": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo left this folder because it is outside Lervo's workspaces folder."
+            }
+          ]
+        },
+        "other": {
+          "value": [
+            {
+              "type": 0,
+              "value": "Lervo left these folders because they are outside Lervo's workspaces folder."
+            }
+          ]
+        }
+      },
+      "offset": 0,
+      "pluralType": "cardinal"
+    }
+  ],
+  "start.leftFolders.dismiss": [
+    {
+      "type": 0,
+      "value": "Dismiss"
+    }
+  ],
+  "start.unreadFolders": [
+    {
+      "type": 0,
+      "value": "Lervo could not check whether a removal left folders on disk ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")."
+    }
+  ],
+  "start.unreadFolders.again": [
+    {
+      "type": 0,
+      "value": "Check again"
+    }
+  ],
+  "start.unreadFolders.checking": [
+    {
+      "type": 0,
+      "value": "Checking for left folders"
+    }
+  ],
+  "start.unreadFolders.workspace_members_unknown": [
+    {
+      "type": 0,
+      "value": "A removal may have left agents' folders on disk, but Lervo may no longer have the records that name them. To look for them, run git worktree list in the project. ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")"
+    }
+  ],
+  "start.unreadFolders.worktrees_unreadable": [
+    {
+      "type": 0,
+      "value": "A removal may have left folders on disk, but Lervo could not read them. Make sure the project's disk is connected and readable, then check again. ("
+    },
+    {
+      "type": 1,
+      "value": "code"
+    },
+    {
+      "type": 0,
+      "value": ")"
+    }
+  ]
+}

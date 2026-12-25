@@ -24,6 +24,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   agentMemoryCanonKey,
+  noteAgentMemoryCanonConsistent,
   readAgentMemoryCanonState,
   writeAgentMemoryCanonState,
 } from "../src/agent-memory-canon-state.js";
@@ -134,7 +135,10 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
   it("raises a lesson two agents of a role hold to the role, named in the notice with its undo", async () => {
     const storage = await project();
     const first = await remember(storage, lesson(noel, "build/hook-bundle", "turn-1"));
-    const second = await remember(storage, lesson(haru, "runtime/bundle-check", "turn-2"));
+    const second = await remember(
+      storage,
+      lesson(haru, "runtime/bundle-check", "turn-2", { pathsFrom: "answered_turn" }),
+    );
     // A result never rises, even on the same subject.
     await remember(
       storage,
@@ -181,6 +185,8 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
       kind: "feedback",
       rise: { role: "core-engineer", shape: "procedure" },
       source: { origin: "rise" },
+      // One source holds without its paths, so the lesson does too.
+      pathsFrom: "answered_turn",
     });
     expect(new Set(risen?.entry.rise?.sources)).toEqual(new Set([first.itemId, second.itemId]));
     expect(agentMemoryReaches(risen!.entry, haru, "core-engineer")).toBe(true);
@@ -496,10 +502,13 @@ describe("learning as a team (ADR-0693 decision 8)", () => {
     const stored = (await readAgentMemory(storage, null)).entries.find(
       (entry) => entry.itemId === lasting.itemId,
     )!;
-    const rules = await readDeliverableKnowledgeRules(storage, root);
+    const { ruleSetDigest } = await readDeliverableKnowledgeRules(storage, root);
     const state = await readAgentMemoryCanonState(root);
-    const key = agentMemoryCanonKey(stored, rules.ruleSetDigest);
-    state.checked[key] = "consistent";
+    const key = agentMemoryCanonKey(stored);
+    // A check that saw every rule in force settled it.
+    const rule = "rule-in-force";
+    state.rules = { digest: ruleSetDigest, keys: [rule], gap: null };
+    noteAgentMemoryCanonConsistent(state, key, [rule]);
     await writeAgentMemoryCanonState(root, state, new Set([key]));
     const later = new Date(now.getTime() + 7 * 3_600_000);
     expect(await run(later)).toMatchObject({ offered: 1 });

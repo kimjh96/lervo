@@ -12,13 +12,15 @@
 // With LERVO_MEASURE_VMMAP=1 it writes `vmmap --summary` of the WebContent process to stderr as it
 // samples, which separates the JavaScript heap from graphics memory.
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { comparisons, verdicts } from "./measure-verdicts.mjs";
+import { environment, serveScriptedCore, sleep, waitForFile } from "./scripted-core.mjs";
 import { sharedTargetDir, targetDir } from "./shared-target.mjs";
 import { rerunHolding } from "./target-lock.mjs";
+import { memoryGrowth, watchMemory } from "./webview-memory.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Cargo builds into the shared target in a linked worktree (`shared-target.mjs`).
@@ -32,6 +34,7 @@ const scenarios = [
   "idle-lone-field-opaque",
   "idle-hidden",
   "conversation",
+  "busy-conversation",
   "long-conversation-light",
   "long-conversation-dark",
   "streaming",
@@ -42,30 +45,8 @@ const IDLE_SAMPLE_MS = 30_000;
 // `ps` counts CPU time in hundredths of a second, so 30 seconds resolve 0.03% per process. The
 // hidden budget of 0.1% across three processes needs a longer sample.
 const IDLE_HIDDEN_SAMPLE_MS = 120_000;
-
-const FRAME_MS = 1000 / 60;
-const PACE_MS = 120;
-
-/**
- * The budgets of `docs/foundation/ade-convention/performance.md` that the scenarios measure, and
- * the motion specification's pace. Each is a maximum.
- */
-const budgets = {
-  coldStartMs: 500,
-  // With no text field focused; a focused field's caret redraws the window.
-  idleVisibleCpuPercent: 0.5,
-  idleFocusedChanges: 0,
-  idleHiddenCpuPercent: 0.1,
-  firstPaintMs: 100,
-  frameMaxMs: 50,
-  deltaToPageP95Ms: 33,
-  deltaToScreenP95Ms: 33 + PACE_MS,
-  trailMaxMs: Math.round(PACE_MS + FRAME_MS),
-  // The next frame: within one and a half frame intervals, since a missed frame reads two.
-  echoP95Ms: Math.round(1.5 * FRAME_MS),
-};
-
-const sleep = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds));
+// How long the window may take to report.
+const REPORT_WAIT_MS = 90_000;
 
 /** CPU seconds from `ps`'s `[[hh:]mm:]ss.cc` time. */
 function cpuSeconds(value) {
@@ -106,31 +87,11 @@ function processRole(process, shellPid) {
   return "other";
 }
 
-function environment(extra) {
-  // An enclosing agent session's markers would reach the scripted core's providers.
-  const kept = Object.entries(process.env).filter(
-    ([name]) => !/^(CLAUDE|CLAUDECODE|OTEL_)/u.test(name),
-  );
-  return { ...Object.fromEntries(kept), ...extra };
-}
-
-async function waitForFile(path, limitMs, isReady = existsSync) {
-  const deadline = Date.now() + limitMs;
-  while (!isReady(path)) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${path}`);
-    await sleep(100);
-  }
-}
-
 async function measure(scenario) {
-  const state = mkdtempSync(join(tmpdir(), "lervo-measure-"));
+  const { state, close } = await serveScriptedCore(scriptedCore);
   const report = join(state, "report.json");
-  const core = spawn(scriptedCore, ["serve", state], { env: environment({}), stdio: "ignore" });
+  const growth = {};
   try {
-    // Seeding the 100,000-item conversation takes a few seconds before the socket appears.
-    await waitForFile(state, 60_000, (path) =>
-      readdirSync(path, { recursive: true }).some((name) => String(name).endsWith(".sock")),
-    );
     const webkitBefore = new Set(
       processes()
         .filter((process) => process.command.includes("com.apple.WebKit"))
@@ -143,12 +104,28 @@ async function measure(scenario) {
         LERVO_ADE_MEASURE: scenario,
         LERVO_ADE_MEASURE_OUT: report,
       }),
-      stdio: "ignore",
+      // What the shell could not set up for the measurement stands on its error stream.
+      stdio: ["ignore", "ignore", "inherit"],
     });
+    const memory =
+      scenario === "busy-conversation"
+        ? watchMemory(
+            () =>
+              windowProcesses(window.pid, webkitBefore).find(
+                (process) => processRole(process, window.pid) === "WebContent",
+              )?.pid,
+          )
+        : null;
     try {
-      await waitForFile(report, 90_000);
+      await waitForFile(report, REPORT_WAIT_MS).finally(async () => {
+        const samples = await memory?.stop();
+        if (samples !== undefined)
+          Object.assign(growth, memoryGrowth(samples), {
+            memorySamplesMb: samples.map(({ bytes }) => Math.round(bytes / 1024 / 1024)),
+          });
+      });
       const page = JSON.parse(readFileSync(report, "utf8"));
-      const result = { ...page };
+      const result = { ...page, ...growth };
       if (page.error !== undefined) return result;
       if (scenario === "cold-start") {
         const round = (value) => Math.round(value * 100) / 100;
@@ -199,74 +176,8 @@ async function measure(scenario) {
       window.kill("SIGTERM");
     }
   } finally {
-    core.kill("SIGTERM");
-    await sleep(500);
-    rmSync(state, { recursive: true, force: true });
+    await close();
   }
-}
-
-/** An idle result, only when its window was in front and the expected element held focus. */
-function idleResult(by, scenario, focused) {
-  const result = by[scenario];
-  return result?.windowFocused === true && result.focused === focused ? result : undefined;
-}
-
-function verdicts(results) {
-  const by = Object.fromEntries(results.map((result) => [result.scenario, result]));
-  const focusedIdle = idleResult(by, "idle-visible", "textarea");
-  const checks = [
-    ["Cold start to the start screen", by["cold-start"]?.coldStartMs, budgets.coldStartMs],
-    [
-      "UI CPU, idle, window visible, no field focused (%)",
-      idleResult(by, "idle-unfocused", "body")?.cpuPercent,
-      budgets.idleVisibleCpuPercent,
-    ],
-    [
-      "Idle with the input card focused: DOM changes and running animations",
-      focusedIdle && focusedIdle.domChangesIn10s + focusedIdle.runningAnimations,
-      budgets.idleFocusedChanges,
-    ],
-    [
-      "UI CPU, idle, window hidden (%)",
-      by["idle-hidden"]?.cpuPercent,
-      budgets.idleHiddenCpuPercent,
-    ],
-    ["First paint of 100,000 items", by.conversation?.firstPaintMs, budgets.firstPaintMs],
-    ["Longest frame while scrolling", by.conversation?.frameMaxMs, budgets.frameMaxMs],
-    // The header, the log, and the reply card stand in the window, the log scrolls, and the card
-    // takes typing; each miss counts once (`src/platform/measure/layout.ts`).
-    [
-      "Long conversation out of place, light (misses)",
-      by["long-conversation-light"]?.problemCount,
-      0,
-    ],
-    [
-      "Long conversation out of place, dark (misses)",
-      by["long-conversation-dark"]?.problemCount,
-      0,
-    ],
-    ["Streamed delta to the page, p95", by.streaming?.deltaToPageP95Ms, budgets.deltaToPageP95Ms],
-    ["Streamed delta to screen, p95", by.streaming?.deltaToScreenP95Ms, budgets.deltaToScreenP95Ms],
-    ["Streamed text trailing its arrival, max", by.streaming?.trailMaxMs, budgets.trailMaxMs],
-    ["Keystroke to echo, p95 (page events)", by.keystroke?.echoP95Ms, budgets.echoP95Ms],
-  ];
-  return checks.map(([measure, value, budget]) => ({
-    measure,
-    value: value ?? null,
-    budget,
-    within: typeof value === "number" ? value <= budget : null,
-  }));
-}
-
-/** Figures with no budget that explain the idle ones: the caret's cost and the material's share. */
-function comparisons(results) {
-  const by = Object.fromEntries(results.map((result) => [result.scenario, result]));
-  const cpu = (scenario) => idleResult(by, scenario, "textarea")?.cpuPercent ?? null;
-  return {
-    focusedStartScreenCpuPercent: cpu("idle-visible"),
-    loneFieldCpuPercent: cpu("idle-lone-field"),
-    loneFieldOpaqueCpuPercent: cpu("idle-lone-field-opaque"),
-  };
 }
 
 // The measurement runs the shared build cache's release binaries, so it holds the cache while it

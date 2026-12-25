@@ -92,3 +92,18 @@ it("names the file a lint stop is about, and what reruns it", () => {
     `lint publication_missing at ${path} and 1 more; it reruns when that file or the knowledge list changes (lervo knowledge refresh rebuilds the list)`,
   );
 });
+
+it("names the cause of a stop whose own code only wraps it", () => {
+  expect(
+    convergenceRecovery({
+      reason: "knowledge_apply_failed",
+      failureCause: { code: "ENOSPC", name: "Error" },
+    }),
+  ).toBe("none recorded; caused by ENOSPC (lervo knowledge convergence status)");
+  expect(
+    convergenceRecovery({
+      reason: "knowledge_apply_failed",
+      failureCause: { code: null, name: "TypeError" },
+    }),
+  ).toBe("none recorded; caused by TypeError (lervo knowledge convergence status)");
+});

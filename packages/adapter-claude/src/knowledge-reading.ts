@@ -7,37 +7,31 @@ import { isAbsolute, resolve } from "node:path";
 import type {
   KnowledgeDeliveryReading,
   KnowledgeToolCall,
-  KnowledgeWrittenFile,
+  KnowledgeTurnCall,
 } from "@lervo/adapter-contract";
 import {
   braceWords,
   namedPath,
-  shellConsequentialActions,
-  shellExecution,
-  shellGitHubReadsOnly,
-  shellGitHubUnread,
-  shellNamedPaths,
-  writtenFile,
+  shellRecordsWork,
+  shellStatementCalls,
 } from "@lervo/adapter-contract/shell";
 
 import { claudeWriteIntent } from "./hosted-claims.js";
 import { claudeShellRewrite } from "./shell-rewrite.js";
-import { claudeTurnToolResults } from "./transcript-tool-results.js";
+import { claudeSubagentTranscript } from "./transcript-activity.js";
+import { claudeTurnToolResultReader } from "./transcript-tool-results.js";
 import { claudeTurnMessages, claudeTurnPrompt } from "./transcript-turn-messages.js";
+import { claudeLineTime } from "./hosted-transcript-timed-lines.js";
 
 /**
  * Claude Code takes up to 10,000 characters of hook `additionalContext` into the model's context;
  * longer output is saved to a file and the model sees a 2,000-character preview.
  */
 export const CLAUDE_CONTEXT_CHARACTER_LIMIT = 9000;
+const READ_TOOLS = ["Read", "Grep", "Glob"] as const;
 const WRITE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"] as const;
-export const CLAUDE_KNOWLEDGE_TOOLS = ["Read", "Grep", "Glob", "Bash", ...WRITE_TOOLS].join("|");
+export const CLAUDE_KNOWLEDGE_TOOLS = [...READ_TOOLS, "Bash", ...WRITE_TOOLS].join("|");
 const MAXIMUM_REASON_CHARACTERS = CLAUDE_CONTEXT_CHARACTER_LIMIT;
-
-/** Shell commands that read every operand. */
-const READS_OPERANDS = new Set(["cat", "head", "tail", "less", "more", "wc", "nl", "ls", "find"]);
-/** Shell commands whose first operand is a pattern or script, and the rest are paths. */
-const READS_AFTER_PATTERN = new Set(["grep", "rg", "egrep", "sed", "awk"]);
 
 function stringField(input: unknown, name: string): string | null {
   const value = (input ?? {}) as Record<string, unknown>;
@@ -49,49 +43,20 @@ function absolute(path: string, directory: string): string | null {
   return isAbsolute(path) ? resolve(path) : resolve(directory, path);
 }
 
-function shellReadPaths(words: readonly string[], directory: string): string[] {
-  const [command, ...rest] = words;
-  if (command === undefined) return [];
-  const operands = rest.filter((word) => word !== "" && !word.startsWith("-"));
-  if (command === "sed" && rest.some((word) => /^-[a-zA-Z]*i/u.test(word))) return [];
-  const paths = READS_OPERANDS.has(command)
-    ? operands
-    : READS_AFTER_PATTERN.has(command)
-      ? operands.slice(rest.some((word) => word === "-e" || word === "-f") ? 0 : 1)
-      : [];
-  return paths
-    .map((path) => absolute(path, directory))
-    .filter((path): path is string => path !== null);
-}
-
 /**
- * What one `Bash` command does: its reads, writes, and consequential actions, in order, in every
- * statement it runs, a `bash -c` script or a `$(…)` included (ADR-0743).
+ * What one `Bash` command does: its statements' reads, actions, and possible writes (ADR-0860), then
+ * the files it plainly writes, by a tool such as `tee` or `sed -i` or a redirection.
  */
-function shellCalls(
-  command: string,
-  workingDirectory: string,
-  earlier: readonly KnowledgeWrittenFile[],
-): KnowledgeToolCall[] {
-  const calls: KnowledgeToolCall[] = [];
-  let directory = workingDirectory;
-  for (const { words } of shellExecution(command, earlier).statements) {
-    if (words[0] === "cd" && words[1] !== undefined) {
-      directory = absolute(words[1], directory) ?? directory;
-      continue;
-    }
-    const actions = shellConsequentialActions(words);
-    if (actions.length > 0) {
-      calls.push(...actions);
-      continue;
-    }
-    const reads = shellReadPaths(words, directory);
-    if (reads.length > 0) calls.push({ kind: "read", paths: reads });
-  }
-  const written = claudeWriteIntent("Bash", { command }, workingDirectory)?.targets ?? [];
-  if (written.length > 0)
-    calls.push({ kind: "write", paths: written.map((target) => target.path) });
-  return calls;
+function shellCalls(command: string, workingDirectory: string): KnowledgeToolCall[] {
+  const calls = shellStatementCalls(command, workingDirectory);
+  const intent = claudeWriteIntent("Bash", { command }, workingDirectory)?.targets ?? [];
+  if (intent.length === 0) return calls;
+  // Both readings name redirected files: they are one write.
+  const plain = (call: KnowledgeToolCall) => call.kind === "write" && call.possible !== true;
+  const written = new Set(intent.map((target) => target.path));
+  for (const call of calls)
+    if (call.kind === "write" && plain(call)) for (const path of call.paths) written.add(path);
+  return [...calls.filter((call) => !plain(call)), { kind: "write", paths: [...written] }];
 }
 
 /**
@@ -102,7 +67,6 @@ export function claudeKnowledgeToolCalls(
   toolName: string,
   input: unknown,
   workingDirectory: string,
-  written: readonly KnowledgeWrittenFile[] = [],
 ): KnowledgeToolCall[] {
   if (toolName === "Read") {
     const path = stringField(input, "file_path");
@@ -119,40 +83,15 @@ export function claudeKnowledgeToolCalls(
   }
   if (toolName === "Bash") {
     const command = stringField(input, "command");
-    return command === null ? [] : shellCalls(command, workingDirectory, written);
+    return command === null ? [] : shellCalls(command, workingDirectory);
   }
   return [];
 }
 
-/** The text a file tool writes into its file: the whole file, or the parts an edit replaces. */
-function writtenText(toolName: string, input: unknown): string {
-  if (toolName === "Write") return stringField(input, "content") ?? "";
-  if (toolName === "Edit") return stringField(input, "new_string") ?? "";
-  if (toolName === "NotebookEdit") return stringField(input, "new_source") ?? "";
-  const edits = ((input ?? {}) as { edits?: unknown }).edits;
-  return Array.isArray(edits)
-    ? edits.map((edit: unknown) => stringField(edit, "new_string") ?? "").join("\n")
-    : "";
-}
-
-/**
- * The files a Claude Code tool call surely writes (ADR-0761): a file tool's file, with the text it
- * writes, and the files a shell command writes, with the text where the command shows it, read
- * with the files earlier calls wrote so a script one of them wrote writes its files too.
- */
-export function claudeWrittenFiles(
-  toolName: string,
-  input: unknown,
-  earlier: readonly KnowledgeWrittenFile[] = [],
-): KnowledgeWrittenFile[] {
-  if (toolName === "Bash") {
-    const command = stringField(input, "command");
-    return command === null ? [] : [...shellExecution(command, earlier).written];
-  }
-  if (!(WRITE_TOOLS as readonly string[]).includes(toolName)) return [];
-  const target = stringField(input, "file_path") ?? stringField(input, "notebook_path");
-  const file = writtenFile(target ?? undefined, writtenText(toolName, input));
-  return file === null ? [] : [file];
+/** Whether a Claude Code `Bash` command changes a Lervo work record (ADR-0928). */
+function claudeRecordsWork(toolName: string, input: unknown): boolean {
+  const command = toolName === "Bash" ? stringField(input, "command") : null;
+  return command !== null && shellRecordsWork(command);
 }
 
 /** The tool fields that name a file or directory a Claude Code tool reads or writes. */
@@ -161,9 +100,9 @@ const PATH_FIELDS = ["file_path", "path", "notebook_path"] as const;
 const GLOB_FIELDS: Readonly<Record<string, string>> = { Glob: "pattern", Grep: "glob" };
 
 /**
- * Every absolute path a Claude Code tool call reaches (ADR-0743): the directory it runs in, and
- * the paths its fields or its shell words name, with `~` read as `home`; for Glob, its pattern
- * from its directory, which a `path` denial matches as a glob.
+ * Every absolute path a Claude Code tool call names (ADR-0743): the directory it runs in, and the
+ * paths its path fields name, with `~` read as `home`; for Glob, its pattern from its directory,
+ * which a `path` denial matches as a glob. A shell command's text is not read (ADR-0808).
  */
 export function claudeNamedPaths(
   toolName: string,
@@ -171,10 +110,6 @@ export function claudeNamedPaths(
   workingDirectory: string,
   home: string,
 ): string[] {
-  if (toolName === "Bash") {
-    const command = stringField(input, "command");
-    if (command !== null) return shellNamedPaths(command, workingDirectory, home);
-  }
   const paths = new Set([resolve(workingDirectory)]);
   for (const field of PATH_FIELDS) {
     const value = stringField(input, field);
@@ -194,28 +129,142 @@ export function claudeNamedPaths(
 }
 
 /**
+ * A Claude Code tool call as the turn judgment reads it (ADR-0808): its name and its input as
+ * written, a shell command whole. A file edit keeps only its path fields, so the content it writes
+ * is never read; it and the read tools run no action.
+ */
+export function claudeTurnCall(toolName: string, input: unknown): KnowledgeTurnCall {
+  const writes = (WRITE_TOOLS as readonly string[]).includes(toolName);
+  const shown = writes
+    ? Object.fromEntries(
+        PATH_FIELDS.flatMap((field) => {
+          const value = stringField(input, field);
+          return value === null ? [] : [[field, value]];
+        }),
+      )
+    : (input ?? {});
+  return {
+    text: `${toolName} ${JSON.stringify(shown)}`,
+    filesOnly: writes || (READ_TOOLS as readonly string[]).includes(toolName),
+  };
+}
+
+/**
  * Claude Code records each hook's added context as an `attachment` of type
- * `hook_additional_context`, whose `content` is what the model received. A line that is not JSON,
- * or any other record, contributes nothing.
+ * `hook_additional_context`, whose `content` is what the model received, and a call a hook held as
+ * that call's failed result, whose `content` is the reason the model received. A command that
+ * printed the same words is not one: only a refused call names a `toolDenialKind`. A line that is
+ * not JSON, or any other record, contributes nothing.
  */
 export function claudeModelContexts(transcriptLines: readonly string[]): string[] {
-  const contexts: string[] = [];
+  return hookContexts(transcriptLines).map(({ text }) => text);
+}
+
+/** The contexts Claude Code's `UserPromptSubmit` hooks added, among those the model received. */
+export function claudePromptContexts(transcriptLines: readonly string[]): string[] {
+  return hookContexts(transcriptLines)
+    .filter(({ hookEvent }) => hookEvent === "UserPromptSubmit")
+    .map(({ text }) => text);
+}
+
+/** Each text a hook gave the model, and the event the record names for it, if any. */
+function hookContexts(transcriptLines: readonly string[]): { hookEvent: unknown; text: string }[] {
+  const contexts: { hookEvent: unknown; text: string }[] = [];
   for (const line of transcriptLines) {
-    if (!line.includes('"hook_additional_context"')) continue;
-    let record: { type?: unknown; attachment?: { type?: unknown; content?: unknown } };
+    if (!line.includes('"hook_additional_context"') && !line.includes('"toolDenialKind"')) continue;
+    let record: {
+      type?: unknown;
+      attachment?: { type?: unknown; hookEvent?: unknown; content?: unknown };
+      toolDenialKind?: unknown;
+      message?: { content?: unknown };
+    } | null;
     try {
       record = JSON.parse(line) as typeof record;
     } catch {
       continue;
     }
-    if (record.type !== "attachment" || record.attachment?.type !== "hook_additional_context")
+    if (record?.type === "user" && typeof record.toolDenialKind === "string") {
+      for (const text of heldCallReasons(record.message?.content))
+        contexts.push({ hookEvent: "PreToolUse", text });
       continue;
-    const content = record.attachment.content;
-    if (typeof content === "string") contexts.push(content);
-    else if (Array.isArray(content))
-      for (const part of content) if (typeof part === "string") contexts.push(part);
+    }
+    if (record?.type !== "attachment" || record.attachment?.type !== "hook_additional_context")
+      continue;
+    const { content, hookEvent } = record.attachment;
+    for (const text of Array.isArray(content) ? (content as unknown[]) : [content])
+      if (typeof text === "string") contexts.push({ hookEvent, text });
   }
   return contexts;
+}
+
+/** How Claude Code starts the result of a call a pre-tool hook held, before the hook's reason. */
+const HELD_CALL_RESULT = /^PreToolUse:\S+ hook error: /u;
+
+/** The reasons among one refused call's results that a pre-tool hook gave. */
+function heldCallReasons(content: unknown): string[] {
+  if (!Array.isArray(content)) return [];
+  return (content as ({ type?: unknown; is_error?: unknown; content?: unknown } | null)[]).flatMap(
+    (part) =>
+      part?.type === "tool_result" &&
+      part.is_error === true &&
+      typeof part.content === "string" &&
+      HELD_CALL_RESULT.test(part.content)
+        ? [part.content.replace(HELD_CALL_RESULT, "")]
+        : [],
+  );
+}
+
+/** Whether Claude Code recorded an `assistant` message of the session itself. */
+export function claudeModelReplied(transcriptLines: readonly string[]): boolean {
+  return transcriptLines.some((line) => {
+    if (!line.includes('"assistant"')) return false;
+    try {
+      const record = JSON.parse(line) as { type?: unknown; isSidechain?: unknown } | null;
+      return record?.type === "assistant" && record.isSidechain !== true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** The calls Claude Code recorded a result for: each `tool_result` a `user` record holds. */
+export function claudeAnsweredCalls(transcriptLines: readonly string[]): string[] {
+  return transcriptLines.flatMap((line) => {
+    if (!line.includes('"tool_result"')) return [];
+    let record: { type?: unknown; message?: { content?: unknown } } | null;
+    try {
+      record = JSON.parse(line) as typeof record;
+    } catch {
+      return [];
+    }
+    const content = record?.type === "user" ? record.message?.content : null;
+    if (!Array.isArray(content)) return [];
+    return (content as ({ type?: unknown; tool_use_id?: unknown } | null)[]).flatMap((part) =>
+      part?.type === "tool_result" && typeof part.tool_use_id === "string"
+        ? [part.tool_use_id]
+        : [],
+    );
+  });
+}
+
+/** The message of each call Claude Code recorded: every block of one message carries its ID. */
+export function claudeCallMessages(transcriptLines: readonly string[]): Map<string, string> {
+  const messages = new Map<string, string>();
+  for (const line of transcriptLines) {
+    if (!line.includes('"tool_use"')) continue;
+    let record: { type?: unknown; message?: { id?: unknown; content?: unknown } } | null;
+    try {
+      record = JSON.parse(line) as typeof record;
+    } catch {
+      continue;
+    }
+    const message = record?.type === "assistant" ? record.message : null;
+    if (typeof message?.id !== "string" || !Array.isArray(message.content)) continue;
+    for (const part of message.content as ({ type?: unknown; id?: unknown } | null)[])
+      if (part?.type === "tool_use" && typeof part.id === "string")
+        messages.set(part.id, message.id);
+  }
+  return messages;
 }
 
 /** Claude Code's knowledge reading, for the terminal hook runtime. */
@@ -225,19 +274,21 @@ export const claudeKnowledge: KnowledgeDeliveryReading = {
   // A resume keeps the transcript, so the model still holds what it was given.
   contextResetSources: ["startup", "clear", "compact"],
   toolCalls: claudeKnowledgeToolCalls,
+  recordsWork: claudeRecordsWork,
+  turnCall: claudeTurnCall,
+  // `Read` shows the file's text, or the range it asked for; `Grep` and `Glob` show names, counts,
+  // or matching lines.
+  textShown: (call) => call.toolName === "Read" && call.ran && call.error === false,
   namedPaths: claudeNamedPaths,
-  writtenFiles: claudeWrittenFiles,
-  githubUnread: (toolName, input, written = []) => {
-    const command = toolName === "Bash" ? stringField(input, "command") : null;
-    return command === null ? null : shellGitHubUnread(command, written);
-  },
-  githubReadsOnly: (toolName, input) => {
-    const command = toolName === "Bash" ? stringField(input, "command") : null;
-    return command !== null && shellGitHubReadsOnly(command);
-  },
   modelContexts: claudeModelContexts,
+  promptContexts: claudePromptContexts,
+  modelReplied: claudeModelReplied,
+  answeredCalls: claudeAnsweredCalls,
+  callMessages: claudeCallMessages,
+  subagentTranscript: claudeSubagentTranscript,
   turnMessages: claudeTurnMessages,
-  turnToolResults: claudeTurnToolResults,
+  lineTime: claudeLineTime,
+  turnToolResultReader: claudeTurnToolResultReader,
   turnPrompt: claudeTurnPrompt,
   contextAnswer: (context) =>
     `${JSON.stringify({

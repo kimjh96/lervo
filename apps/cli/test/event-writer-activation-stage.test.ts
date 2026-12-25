@@ -1,7 +1,6 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 
 import { readableEventSchemaVersions } from "@lervo/event-contract";
 import { applyInitPlan, createInitPlan, inspectEventWriterCoordinate } from "@lervo/project";
@@ -64,7 +63,7 @@ describe("event writer activation stage", () => {
     expect(TARGET_EVENT_SCHEMA_VERSION).toBe(Math.max(...readableEventSchemaVersions));
   });
 
-  it("plans a local-only activation, backs the store up, and applies the target schema", async () => {
+  it("plans a local-only activation, keeps the previous coordinate only, and applies the target schema", async () => {
     const root = await repository();
     const stage = await inspectEventWriterStage(root, ports());
     expect(stage).toMatchObject({
@@ -84,7 +83,6 @@ describe("event writer activation stage", () => {
       receipt: { selectedEventSchemaVersion: TARGET_EVENT_SCHEMA_VERSION },
       backup: {
         path: `.lervo/data/event-writer-backups/schema-${TARGET_EVENT_SCHEMA_VERSION}`,
-        eventDatabase: "copied",
         coordinate: "absent",
       },
     });
@@ -95,17 +93,12 @@ describe("event writer activation stage", () => {
       root,
       `.lervo/data/event-writer-backups/schema-${TARGET_EVENT_SCHEMA_VERSION}`,
     );
-    expect((await stat(resolve(backup, "events.sqlite"))).mode & 0o777).toBe(0o600);
-    const copy = new DatabaseSync(resolve(backup, "events.sqlite"), { readOnly: true });
-    try {
-      expect(
-        (copy.prepare("SELECT count(*) AS count FROM events").get() as { count: number }).count,
-      ).toBeGreaterThan(0);
-    } finally {
-      copy.close();
-    }
+    // The store is large and an activation never changes it, so no copy of it is made.
+    expect(await readdir(backup)).toEqual(["backup.json"]);
     expect(JSON.parse(await readFile(resolve(backup, "backup.json"), "utf8"))).toMatchObject({
+      schemaVersion: 2,
       kind: "event_writer_activation_backup",
+      coordinate: "absent",
       targetEventSchemaVersion: TARGET_EVENT_SCHEMA_VERSION,
     });
     expect(await inspectEventWriterStage(root, ports())).toMatchObject({

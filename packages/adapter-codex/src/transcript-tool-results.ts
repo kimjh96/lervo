@@ -19,6 +19,13 @@ import type { KnowledgeTurnToolResult } from "@lervo/adapter-contract";
  */
 const BLOCKED = ["Command blocked by PreToolUse hook: ", "Tool call blocked by PreToolUse hook: "];
 
+/** Whether a completed item's status marks its result as an error; another status marks none. */
+const ITEM_ERROR: Readonly<Record<string, boolean>> = {
+  completed: false,
+  failed: true,
+  declined: true,
+};
+
 type Fields = Record<string, unknown>;
 
 interface Call {
@@ -117,6 +124,7 @@ function itemResult(payload: Fields, answered: string | null): KnowledgeTurnTool
   const item = fields(payload.item);
   const timing = {
     ran: item.status !== "declined",
+    error: ITEM_ERROR[String(item.status)] ?? null,
     calledAt: isoTime(payload.started_at_ms),
     answeredAt: isoTime(payload.completed_at_ms) ?? answered,
   };
@@ -141,17 +149,35 @@ function itemResult(payload: Fields, answered: string | null): KnowledgeTurnTool
   };
 }
 
+/** What a reader carries from one part of a stretch to the next. */
+interface ReaderState {
+  /** The direct calls not yet answered, by call ID. */
+  readonly calls: Map<string, Call>;
+  /** The IDs of direct calls already answered, so their completed items are not read twice. */
+  readonly answered: Set<string>;
+  cwd: string | null;
+  thread: string | null;
+}
+
 /**
- * The agent's own tool calls in a stretch of a Codex rollout that have a recorded result, in the
- * order they were made, each with its result. A line that does not parse contributes nothing.
+ * A reader of one turn's stretch of a Codex rollout, given in parts of whole lines: each part
+ * returns the agent's own calls it answers, in the order they were made, each with its result. A
+ * direct call not yet answered is kept for a later part. A line that does not parse contributes
+ * nothing.
  */
-export function codexTurnToolResults(
+export function codexTurnToolResultReader(): (
   transcriptLines: readonly string[],
+) => KnowledgeTurnToolResult[] {
+  const state: ReaderState = { calls: new Map(), answered: new Set(), cwd: null, thread: null };
+  return (transcriptLines) => readLines(transcriptLines, state);
+}
+
+function readLines(
+  transcriptLines: readonly string[],
+  state: ReaderState,
 ): KnowledgeTurnToolResult[] {
-  const calls = new Map<string, Call>();
+  const { calls, answered } = state;
   const results: KnowledgeTurnToolResult[] = [];
-  let cwd: string | null = null;
-  let thread: string | null = null;
   for (const line of transcriptLines) {
     let record: Fields;
     try {
@@ -161,13 +187,13 @@ export function codexTurnToolResults(
     }
     const payload = fields(record.payload);
     const at = text(record.timestamp);
-    if (record.type === "turn_context") cwd = directory(payload.cwd) ?? cwd;
+    if (record.type === "turn_context") state.cwd = directory(payload.cwd) ?? state.cwd;
     if (record.type === "event_msg" && payload.type === "item_completed") {
       const of = text(payload.thread_id);
-      thread ??= of;
+      state.thread ??= of;
       const id = text(fields(payload.item).id);
-      if (of !== null && of !== thread) continue;
-      if (id !== null && calls.has(id)) continue;
+      if (of !== null && of !== state.thread) continue;
+      if (id !== null && (calls.has(id) || answered.has(id))) continue;
       const result = itemResult(payload, at);
       if (result !== null) results.push(result);
       continue;
@@ -176,7 +202,7 @@ export function codexTurnToolResults(
     const id = text(payload.call_id);
     if (id === null) continue;
     if (payload.type === "function_call" || payload.type === "custom_tool_call") {
-      const call = directCall(payload, cwd);
+      const call = directCall(payload, state.cwd);
       if (call !== null) calls.set(id, { ...call, calledAt: at });
       continue;
     }
@@ -184,11 +210,15 @@ export function codexTurnToolResults(
       continue;
     const call = calls.get(id);
     if (call === undefined) continue;
+    calls.delete(id);
+    answered.add(id);
     const output = resultText(payload.output);
     results.push({
       ...call,
       output,
       ran: !BLOCKED.some((start) => output.startsWith(start)),
+      // A direct call's output carries no error mark: a command's exit code is in its text.
+      error: null,
       answeredAt: at,
     });
   }

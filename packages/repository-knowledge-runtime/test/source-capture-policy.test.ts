@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { sha256 } from "@lervo/repository-knowledge";
+import { assessCanonicalization, sha256 } from "@lervo/repository-knowledge";
+import type { OutboxStore } from "@lervo/storage-contract";
 import { fixture } from "./fixture.js";
 import { discoverConvergenceBaseline } from "../src/baseline.js";
 import { convergenceAssessmentSources } from "../src/assessment-scope.js";
@@ -56,6 +57,85 @@ it("keeps complete capture while assessing only paths with an exact source oblig
       stageData: {},
     }).some((source) => source.path === "src/runtime.ts"),
   ).toBe(true);
+});
+
+it("leaves committed normalization debt to its own stages instead of canonical assessment", async () => {
+  const f = await fixture();
+  fixtures.push(f);
+  const debt = await discoverConvergenceBaseline(f.root, f.events, f.artifacts);
+  expect(debt.normalizationPaths).toContain("docs/specs/runtime.md");
+  expect(debt.debtCounts.normalization).toBe(debt.normalizationPaths.length);
+  expect(debt.assessmentPaths).not.toContain("docs/specs/runtime.md");
+  await writeFile(
+    resolve(f.root, "docs/specs/runtime.md"),
+    "# Runtime\n\nThe runtime works locally and offline without a Hub.\n",
+  );
+  const changed = await discoverConvergenceBaseline(f.root, f.events, f.artifacts);
+  expect(changed.normalizationPaths).toContain("docs/specs/runtime.md");
+  expect(changed.assessmentPaths).toContain("docs/specs/runtime.md");
+});
+
+/** The fixture's outbox plus one change event whose queue admission was dropped. */
+function withDroppedChangeEvent(events: OutboxStore, path: string): OutboxStore {
+  const change = {
+    seq: 900_001,
+    type: "repository.change.completed",
+    eventId: "evt_dropped_change",
+    eventHash: sha256("dropped change"),
+    projectId: "prj_convergence_runtime",
+    payload: { sourceEventId: "evt_source", changedPathCount: 1, changedPaths: [path] },
+  };
+  return new Proxy(events, {
+    get(target, key) {
+      if (key === "list")
+        return (options: { afterSeq?: number; types?: readonly string[] }) => {
+          const page = target.list(options as never);
+          if (page.length > 0) return page;
+          return change.seq > (options.afterSeq ?? 0) &&
+            (options.types === undefined || options.types.includes(change.type))
+            ? [change]
+            : [];
+        };
+      if (key === "getOutbox")
+        return (id: string, destination: string) =>
+          id === change.eventId ? null : target.getOutbox(id, destination as never);
+      const value = Reflect.get(target, key) as unknown;
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  }) as OutboxStore;
+}
+
+it("keeps a historical obligation's committed path in the assessment scope (ADR-0871)", async () => {
+  const f = await fixture(false, true);
+  fixtures.push(f);
+  const clean = await discoverConvergenceBaseline(f.root, f.events, f.artifacts);
+  expect(clean.assessmentPaths).not.toContain("src/runtime.ts");
+  const dropped = await discoverConvergenceBaseline(
+    f.root,
+    withDroppedChangeEvent(f.events, "src/runtime.ts"),
+    f.artifacts,
+  );
+  expect(dropped.debtCounts.historical).toBe(1);
+  expect(dropped.assessmentPaths).toContain("src/runtime.ts");
+});
+
+it("keeps an open canonicalization candidate's committed source in the assessment scope (ADR-0871)", async () => {
+  const f = await fixture(false, true);
+  fixtures.push(f);
+  const clean = await discoverConvergenceBaseline(f.root, f.events, f.artifacts);
+  expect(clean.assessmentPaths).not.toContain("src/runtime.ts");
+  await assessCanonicalization({
+    repositoryRoot: f.root,
+    beforeRevision: sha256("before"),
+    afterRevision: sha256("after"),
+    beforeFiles: {},
+    afterFiles: { "src/runtime.ts": sha256(await readFile(resolve(f.root, "src/runtime.ts"))) },
+    disposition: "canonical_sources_current",
+    now: new Date("2026-12-22T00:00:00Z"),
+  });
+  const candidate = await discoverConvergenceBaseline(f.root, f.events, f.artifacts);
+  expect(candidate.debtCounts.canonicalization).toBe(1);
+  expect(candidate.assessmentPaths).toContain("src/runtime.ts");
 });
 
 async function setCapturePolicy(

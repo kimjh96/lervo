@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdir, mkdtemp, open, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
@@ -74,7 +76,10 @@ describe("preparation cache persistence", () => {
     expect(await readPreparationCache(path, "ranker")).toBeNull();
     await rm(resolve(path, ".lervo/state"), { recursive: true });
     await writeFile(resolve(path, ".lervo/state"), "unavailable");
-    await expect(writePreparationCache(path, "ranker", {})).resolves.toBeUndefined();
+    await expect(writePreparationCache(path, "ranker", {})).resolves.toEqual({
+      cache: "ranker",
+      code: "preparation_cache_directory_unsafe",
+    });
     expect(await readPreparationCache(path, "ranker")).toBeNull();
   });
 
@@ -114,11 +119,69 @@ describe("preparation cache persistence", () => {
     const abandoned = ".source-units-00000000-0000-0000-0000-000000000000.tmp";
     await writeFile(resolve(directory, abandoned), "incomplete");
     const values = Array.from({ length: 8 }, (_, index) => ({ index, payload: "x".repeat(4096) }));
-    await Promise.all(values.map((value) => writePreparationCache(path, "source-units", value)));
+    const results = await Promise.all(
+      values.map((value) => writePreparationCache(path, "source-units", value)),
+    );
+    expect(results).toEqual(values.map(() => null));
     const loaded = await readPreparationCache(path, "source-units");
     if (loaded !== null) expect(values).toContainEqual(loaded);
     await writePreparationCache(path, "source-units", values[0]);
     expect(await readPreparationCache(path, "source-units")).toEqual(values[0]);
     expect(await readdir(directory)).toEqual(["source-units.cache"]);
+  });
+
+  it("keeps a temporary file whose writing process still runs and sweeps one whose process ended", async () => {
+    const path = await root();
+    const directory = dirname(resolve(path, preparationCachePath("file-reads")));
+    await mkdir(directory, { recursive: true });
+    const running = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"]);
+    const ended = spawn(process.execPath, ["-e", ""]);
+    await once(ended, "exit");
+    try {
+      const uuid = "00000000-0000-0000-0000-000000000000";
+      const names = {
+        ownProcess: `.file-reads-${process.pid}-${uuid}.tmp`,
+        otherRunningProcess: `.file-reads-${running.pid}-${uuid}.tmp`,
+        // Process 1 runs under another user, so signalling it is refused rather than unanswered.
+        otherUsersProcess: `.file-reads-1-${uuid}.tmp`,
+        endedProcess: `.file-reads-${ended.pid}-${uuid}.tmp`,
+        withoutProcess: `.file-reads-${uuid}.tmp`,
+        otherCache: `.ranker-${ended.pid}-${uuid}.tmp`,
+      };
+      for (const name of Object.values(names)) await writeFile(resolve(directory, name), "partial");
+
+      expect(await writePreparationCache(path, "file-reads", { stored: true })).toBeNull();
+
+      expect((await readdir(directory)).sort()).toEqual(
+        [
+          names.ownProcess,
+          names.otherRunningProcess,
+          names.otherUsersProcess,
+          names.otherCache,
+          "file-reads.cache",
+        ].sort(),
+      );
+      expect(await readPreparationCache(path, "file-reads")).toEqual({ stored: true });
+    } finally {
+      running.kill();
+    }
+  });
+
+  it("reports no failure when a write starts while another one is still writing", async () => {
+    const path = await root();
+    const directory = dirname(resolve(path, preparationCachePath("file-reads")));
+    const value = new Uint8Array(32 * 1024 * 1024).fill(7);
+    const first = writePreparationCache(path, "file-reads", value);
+    let seen = false;
+    for (let attempt = 0; attempt < 2_000 && !seen; attempt += 1) {
+      const entries = await readdir(directory).catch(() => [] as string[]);
+      seen = entries.some((entry) => entry.endsWith(".tmp"));
+      if (!seen) await new Promise((settle) => setImmediate(settle));
+    }
+    const second = writePreparationCache(path, "file-reads", value);
+
+    expect(await Promise.all([first, second])).toEqual([null, null]);
+    const stored = await readPreparationCache(path, "file-reads");
+    expect(stored instanceof Uint8Array && Buffer.compare(stored, value) === 0).toBe(true);
   });
 });

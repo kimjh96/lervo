@@ -116,6 +116,7 @@ impl Resident {
             initial_images: Vec::new(),
             environment_remove: Vec::new(),
             transcript: false,
+            continues: None,
         })
     }
 
@@ -233,7 +234,16 @@ async fn keeps_a_turn_routed_when_its_process_dies_in_the_middle_of_it() {
     assert_eq!(opened.len(), 2, "{opened:?}");
     assert_named_and_routed(&opened[0]);
     assert_named_and_routed(&opened[1]);
-    assert_eq!(resident.reported(), []);
+    // The move inside the turn is reported: this process did not say it can hear the turn run.
+    assert_eq!(
+        resident.reported(),
+        [CoreReport::DecoderMoved {
+            session_id: SESSION.to_owned(),
+            from: 1,
+            to: 2,
+            carried: false,
+        }]
+    );
 }
 
 #[tokio::test]

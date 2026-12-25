@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createRequire } from "node:module";
@@ -20,7 +20,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-it("captures every real split output, relocates it, and binds one complete SBOM component", async () => {
+it("captures every real split output, drops an earlier build's members, relocates it, and binds one complete SBOM component", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-runtime-inventory-"));
   roots.push(root);
   const output = resolve(root, "dist"),
@@ -44,6 +44,8 @@ it("captures every real split output, relocates it, and binds one complete SBOM 
     metafile: true,
     logLevel: "silent",
   });
+  await writeFile(resolve(output, "repository-runtime-validator-removed.cjs"), "stale\n");
+  await writeFile(resolve(output, "bin.js"), "kept\n");
   const captured = await writeRepositoryRuntimeInventory(
     root,
     output,
@@ -51,6 +53,7 @@ it("captures every real split output, relocates it, and binds one complete SBOM 
     async () => {},
   );
   expect(captured.files.size).toBe(4);
+  expect((await readdir(output)).sort()).toEqual(["bin.js", ...captured.files.keys()].sort());
   await publishRuntimeModuleArtifact(target, captured);
   await writeFile(resolve(target, "package.json"), '{"type":"module"}');
   const entry = await import(pathToFileURL(resolve(target, "repository-runtime.js")).href);

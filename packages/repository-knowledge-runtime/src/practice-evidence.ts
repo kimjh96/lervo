@@ -1,5 +1,5 @@
-import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { execFile } from "@lervo/bounded-process";
 import {
   canonicalJson,
   practicePublicPath,
@@ -36,15 +36,16 @@ export async function retainPracticeEvidence(
     )
       throw new TypeError("Practice source is outside the read scope.");
     const source = scan?.sources.find((s) => s.path === path && s.status === "included");
-    const observedOnly = source?.contentRetention === "observed_only";
-    if (!source?.contentHash || (source.content === undefined && !observedOnly))
+    const unheld = source?.contentRetention !== undefined;
+    if (!source?.contentHash || (source.content === undefined && !unheld))
       throw new TypeError("Practice source is excluded by the scanner.");
     const changed = work.changedFiles.find((f) => f.path === path);
     let bytes: Buffer;
     if (changed?.after) {
       if (source.contentHash !== changed.after)
         throw new TypeError("Practice source changed after observation.");
-      // An observed-only source (ADR-0544) is reread and must still match its observed hash.
+      // An observed-only (ADR-0544) or deferred (ADR-0831) source is reread and must still match
+      // its observed hash.
       bytes = Buffer.from(source.content ?? (await readObservedSourceText(root, source)), "utf8");
     } else {
       const { stdout: tree } = await execute(

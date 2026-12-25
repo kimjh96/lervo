@@ -235,9 +235,3 @@
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-inset);
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .fieldLine {
-    transition: none;
-  }
-}

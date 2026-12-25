@@ -41,14 +41,18 @@ export interface HeldKnowledgeArtifact {
  * each entry that is no safe artifact file (a link, a special file, an unsupported name, or a file
  * in the wrong shard) by its own path. Callers validate the embedded ID and reject duplicates. An
  * unreadable or linked registry directory, or a count past the bound, still fails as a whole.
+ * Once `signal` aborts, no further directory is read and the call rejects with the signal's
+ * reason: a registry holds up to 256 shard directories, each one read in turn.
  */
 export async function inventoryKnowledgeArtifactPaths(input: {
   root: string;
   directory: string;
   extension: "json" | "yaml";
   maximumFiles: number;
+  signal?: AbortSignal | undefined;
 }): Promise<{ paths: string[]; held: HeldKnowledgeArtifact[] }> {
   const absolute = resolve(input.root, input.directory);
+  input.signal?.throwIfAborted();
   let entries;
   try {
     const stats = await lstat(absolute);
@@ -86,6 +90,7 @@ export async function inventoryKnowledgeArtifactPaths(input: {
       });
       continue;
     }
+    input.signal?.throwIfAborted();
     const children = await readdir(resolve(absolute, entry.name), { withFileTypes: true });
     for (const child of children.sort((left, right) => left.name.localeCompare(right.name))) {
       if (isIgnorableFilesystemMetadata(child)) continue;

@@ -69,6 +69,27 @@ describe("relation web store", () => {
     expect(comparable(readRelationWebStore(path)!)).toEqual(comparable(web));
   });
 
+  it("adds an index a store written before it lacks on the next write, and reads the store meanwhile", () => {
+    const indexes = () => {
+      const database = openSqliteDatabase(path, { busyTimeoutMs: 0, readOnly: true });
+      try {
+        return database
+          .prepare("SELECT name FROM sqlite_master WHERE name = 'edges_by_origin'")
+          .all();
+      } finally {
+        database.close();
+      }
+    };
+    writeRelationWebStore(path, sample("rev1"), "2026-11-02T00:00:00.000Z", "keep");
+    const database = openSqliteDatabase(path, { busyTimeoutMs: 0 });
+    database.exec("DROP INDEX edges_by_origin");
+    database.close();
+    expect(indexes()).toEqual([]);
+    expect(comparable(readRelationWebStore(path)!)).toEqual(comparable(sample("rev1")));
+    writeRelationWebStore(path, sample("rev2"), "2026-11-02T00:00:00.000Z", "keep");
+    expect(indexes()).toHaveLength(1);
+  });
+
   it("stores lifecycle rows with the web and keeps those of documents that still exist", () => {
     const entry = (path: string): DocumentLifecycleEntry => ({
       path,

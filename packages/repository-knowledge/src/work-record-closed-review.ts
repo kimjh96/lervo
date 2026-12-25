@@ -2,6 +2,9 @@
 // that a reviewer may approve on a review that closed with its own problem.
 import type { WorkParty, WorkRecord } from "./work-record.js";
 
+/** This module, whose rule a work ledger fold applies; see `WORK_LEDGER_FOLD_MODULES`. */
+export const WORK_RECORD_CLOSED_REVIEW_MODULE: string = import.meta.url;
+
 type Kept = Omit<WorkRecord, "revision" | "verdicts">;
 
 /** Every field but the revision and the verdicts, in one order, so two records compare as text. */

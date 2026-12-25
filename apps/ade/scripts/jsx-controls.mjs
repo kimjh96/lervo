@@ -71,8 +71,8 @@ function sourceAt(module, sourceOf) {
 }
 
 /**
- * The stylesheet a module exports as `name`: its own, passed on as `export { styles as name }`,
- * or one a module it re-exports from passes on, through `export { name } from` or `export *`.
+ * The stylesheet a module exports as `name`: its own, passed on as `export { styles as name }` or
+ * `export { default as name } from "./x.module.css"`, or one a module it re-exports from passes on, through `export { name } from` or `export *`.
  */
 function exportedStylesheet(module, name, sourceOf, seen = new Set()) {
   const found = sourceAt(module, sourceOf);
@@ -86,7 +86,9 @@ function exportedStylesheet(module, name, sourceOf, seen = new Set()) {
   for (const [, list, specifier] of source.matchAll(/export \{([^}]*)\} from "(\.[^"]+)"/gu))
     for (const [inner, outer] of namesOf(list))
       if (outer === name)
-        return exportedStylesheet(resolve(dirname(path), specifier), inner, sourceOf, seen);
+        return inner === "default" && specifier.endsWith(".module.css")
+          ? resolve(dirname(path), specifier)
+          : exportedStylesheet(resolve(dirname(path), specifier), inner, sourceOf, seen);
   for (const [, specifier] of source.matchAll(/export \* from "(\.[^"]+)"/gu)) {
     const passed = exportedStylesheet(resolve(dirname(path), specifier), name, sourceOf, seen);
     if (passed !== undefined) return passed;

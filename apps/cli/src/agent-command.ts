@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 import {
+  agentRoleDefaults,
   changeAgentModel,
   modelEfforts,
   modelTiers,
@@ -30,7 +31,6 @@ import {
 } from "./agent-memory-promote-command.js";
 import { agentLivenessUsage, runAgentLivenessCommand } from "./agent-liveness-command.js";
 import { hireAgent } from "./agent-hire.js";
-import { agentRoleDefaults } from "./role-catalog.js";
 import { moveAgentToRole } from "./agent-role-move.js";
 import { commandActor } from "./organization-authority.js";
 import { clearAgentMark, setAgentMark } from "./core-link-agent-marks.js";

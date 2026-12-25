@@ -280,6 +280,7 @@ async function runCandidate({
   undispatchedRun = "",
   ghFails = false,
   candidateSource = "e".repeat(40),
+  mainManifest = '{"version": "0.2.0"}',
 }) {
   const root = await mkdtemp(resolve(tmpdir(), "lervo-release-candidate-"));
   await mkdir(resolve(root, "bin"));
@@ -293,6 +294,8 @@ case "$*" in
   "rev-parse $CANDIDATE^") echo "$CANDIDATE_SOURCE" ;;
   "merge-base --is-ancestor $CANDIDATE_SOURCE $RELEASE_SOURCE_SHA") [ "$CONTAINED" = true ] ;;
   "merge-base --is-ancestor $RELEASE_SOURCE_SHA $CANDIDATE_SOURCE") [ "$OLDER" = true ] ;;
+  "show $RELEASE_SOURCE_SHA:apps/cli/package.json") echo '{"version": "0.2.0"}' ;;
+  'show refs/remotes/origin/main:apps/cli/package.json') printf '%s\\n' "$MAIN_MANIFEST" ;;
   'merge-base HEAD @{upstream}') echo "$RELEASE_SOURCE_SHA" ;;
   'rev-parse HEAD') echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
   'diff --name-only '*) echo apps/cli/package.json ;;
@@ -356,6 +359,7 @@ esac
           NEWEST_BRANCH: newestBranch,
           UNDISPATCHED_RUN: undispatchedRun,
           GH_FAILS: String(ghFails),
+          MAIN_MANIFEST: mainManifest,
           GITHUB_EVENT_NAME: event,
           GITHUB_OUTPUT: output,
           GITHUB_REPOSITORY: "owner/repo",
@@ -414,6 +418,32 @@ it("refreshes the candidate on dispatch, on a source main lacks, or on a conflic
     assert.match(result.effects, /^gh pr edit 41 /mu);
   }
 }, 30_000);
+
+it("prepares nothing from a source that a release merged after", async () => {
+  // Runs 51475485001 and 51482282111 started after v0.105.12 and v0.105.13 had merged, from main
+  // commits that lacked those merges, and failed on the tagged version.
+  const result = await runCandidate({ contained: false, mainManifest: '{"version": "0.2.1"}' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.output, /^disposition=release_source_superseded$/mu);
+  assert.match(result.stdout, /^::notice::CLI 0\.2\.1 merged into main after a{40}, /mu);
+  // Main is fetched before its version is read.
+  assert.match(
+    result.effects,
+    /^git fetch --quiet origin \+refs\/heads\/main:refs\/remotes\/origin\/main\n(?:git show .*\n)+$/mu,
+  );
+  assert.doesNotMatch(
+    result.effects,
+    /^pnpm |^git (push|switch)|^gh pr (create|edit)|^gh workflow run/mu,
+  );
+}, 15_000);
+
+it("stops when main's version cannot be read", async () => {
+  const result = await runCandidate({ contained: false, mainManifest: "{}" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /release_version_unreadable: refs\/remotes\/origin\/main/u);
+  assert.doesNotMatch(result.output, /disposition=/u);
+  assert.doesNotMatch(result.effects, /^pnpm |^git push/mu);
+}, 15_000);
 
 it("refreshes a candidate whose own verification failed once main moves past it", async () => {
   // 8cce10f16 was kept on ancestry alone while its dispatched verification failed five times

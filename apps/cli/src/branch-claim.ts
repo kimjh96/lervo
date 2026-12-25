@@ -14,9 +14,7 @@ import {
 import { droppedByPush, worktreeThatMade } from "./branch-dropped-commits.js";
 import { findBranchHolders, liveConversationWorktrees } from "./branch-holders.js";
 import type { ClaimDecision, ClaimHolder } from "./claim-contract.js";
-import { describeHolder } from "./claim-holder.js";
-import { hostedLaunchRecordsPath, latestHostedLaunch } from "./hosted-launch-records.js";
-import { sessionLabel } from "./session-label.js";
+import { describeHolder, workspaceWriter } from "./claim-holder.js";
 import { defaultBranchOf } from "./workspace-base.js";
 
 /** The claimant a branch claim judges for: its conversation, lead, and repository. */
@@ -30,17 +28,6 @@ export interface BranchClaimant {
 export async function baseBranches(repositoryRoot: string): Promise<ReadonlySet<string>> {
   const base = await defaultBranchOf(repositoryRoot).catch(() => null);
   return new Set(base === null ? ["main", "master"] : [base.branch]);
-}
-
-/**
- * The Lervo session label of the session that writes in the workspace `conversationId`, its lead
- * or a member in its own workspace, or null when no launch record names one or they cannot be read.
- */
-async function writingSession(conversationId: string): Promise<string | null> {
-  const record = await latestHostedLaunch(hostedLaunchRecordsPath(), conversationId).catch(
-    () => null,
-  );
-  return record === null ? null : sessionLabel(record.provider, record.sessionId);
 }
 
 /** What a branch claim reads once per request, on first need. */
@@ -58,17 +45,18 @@ class BranchClaimReads {
     return (this.bases ??= baseBranches(this.claimant.repositoryRoot));
   }
 
-  async holder(agentId: string, conversationId: string, worktree: string): Promise<ClaimHolder> {
+  async holder(agentId: string, workspaceId: string, worktree: string): Promise<ClaimHolder> {
+    const writer = await workspaceWriter(workspaceId);
     return {
       ...(await describeHolder({
         repositoryRoot: this.claimant.repositoryRoot,
         agentId,
-        workspaceId: conversationId,
+        workspaceId: writer.conversationId,
         workspaces: await this.workspaces(),
       })),
       kind: "branch",
       worktree,
-      session: await writingSession(conversationId),
+      session: writer.session,
     };
   }
 }

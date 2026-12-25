@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { delimiter, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, expect, it } from "vitest";
 
@@ -116,6 +116,30 @@ it("measures an unresolvable distance again, since a fetch can resolve it", asyn
   process.env.PATH = "";
   try {
     // Git is gone, so this can only be a fresh attempt failing, not a kept answer.
+    expect(await measureWorkstreamHeadDistance(root, snapshot)).toEqual({
+      status: "unresolvable",
+    });
+  } finally {
+    process.env.PATH = path;
+  }
+});
+
+it("calls the distance unresolvable when Git could not finish the HEAD read", async () => {
+  const root = await mkdtemp(resolve(tmpdir(), "lervo-workstream-head-stopped-"));
+  roots.push(root);
+  await git(root, "init", "--quiet", "--initial-branch=main");
+  await commit(root, "recorded.txt", "owner@example.invalid");
+  const snapshot = {
+    repositoryHead: { commit: await git(root, "rev-parse", "HEAD"), observedAt: "" },
+  };
+  // A reftable store leaves HEAD to Git, and this Git dies before it answers.
+  await mkdir(resolve(root, ".git", "reftable"));
+  await writeFile(resolve(root, ".git", "reftable", "tables.list"), "");
+  await writeFile(resolve(root, "git"), "#!/bin/sh\nkill -KILL $$\n");
+  await chmod(resolve(root, "git"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${root}${delimiter}${path ?? ""}`;
+  try {
     expect(await measureWorkstreamHeadDistance(root, snapshot)).toEqual({
       status: "unresolvable",
     });

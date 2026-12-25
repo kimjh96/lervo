@@ -1,6 +1,10 @@
 import { createHash } from "node:crypto";
 
-import type { ContextQualityEvidence, ContextQualityRequest } from "@lervo/schemas";
+import {
+  MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS,
+  type ContextQualityEvidence,
+  type ContextQualityRequest,
+} from "@lervo/schemas";
 
 import { ContextQualityError } from "./quality-request.js";
 import { MAX_CONTEXT_SOURCE_BYTES } from "./source-limits.js";
@@ -21,7 +25,7 @@ export function validateQualitySections(
   sources: readonly ContextQualitySourceBytes[],
 ) {
   if (
-    sources.length > 64 ||
+    sources.length > MAXIMUM_CONTEXT_QUALITY_OBLIGATIONS ||
     sources.some(
       (s) => !(s.bytes instanceof Uint8Array) || s.bytes.byteLength > MAX_CONTEXT_SOURCE_BYTES,
     ) ||

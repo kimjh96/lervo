@@ -1,19 +1,26 @@
 import { dirname, resolve, sep } from "node:path";
+import { listEmptyRepositoryDirectories } from "./repository-change-empty-directories.js";
+import type { RepositoryChangeGit } from "./repository-change-git.js";
 
 const maximumDirectories = 4_096;
 
-/** Lists source parents and Git coordinate directories whose direct children are watched. */
+/**
+ * Lists the directories whose direct children are watched: source parents, empty directories a
+ * source file may arrive in, and Git coordinate directories.
+ */
 export async function listRepositoryChangeDirectories(input: {
   root: string;
   state: string;
   gitRoots: ReadonlySet<string>;
   commonDirectory: string;
-  git: (args: string[]) => Promise<string>;
+  git: RepositoryChangeGit;
 }): Promise<Set<string>> {
   const { root, commonDirectory, git } = input;
-  const paths = (await git(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]))
-    .split("\0")
-    .filter(Boolean);
+  const [listed, empty] = await Promise.all([
+    git.read(["ls-files", "--cached", "--others", "--exclude-standard", "-z"]),
+    listEmptyRepositoryDirectories(root, git),
+  ]);
+  const paths = listed.split("\0").filter(Boolean);
   const directories = new Set([
     root,
     input.state,
@@ -23,14 +30,16 @@ export async function listRepositoryChangeDirectories(input: {
     // ADR-0602: `info/exclude` and `info/attributes` change which files count, like `.gitignore`.
     resolve(commonDirectory, "info"),
   ]);
-  for (const path of paths) {
-    let parent = dirname(resolve(root, path));
-    while (parent !== root && parent.startsWith(`${root}${sep}`)) {
-      directories.add(parent);
-      parent = dirname(parent);
+  const addWithParents = (directory: string) => {
+    let current = directory;
+    while (current !== root && current.startsWith(`${root}${sep}`)) {
+      directories.add(current);
+      current = dirname(current);
     }
-  }
-  for (const reference of (await git(["for-each-ref", "--format=%(refname)", "refs/heads"]))
+  };
+  for (const path of paths) addWithParents(dirname(resolve(root, path)));
+  for (const directory of empty) addWithParents(directory);
+  for (const reference of (await git.read(["for-each-ref", "--format=%(refname)", "refs/heads"]))
     .trim()
     .split("\n")
     .filter(Boolean)) {

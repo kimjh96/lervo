@@ -37,6 +37,10 @@ export class TerminalHookFailure extends Error {
 }
 
 export function terminalHookFailureReason(error: unknown): TerminalHookFailureReason {
+  // A failure thrown together with the failure of its recovery, such as a delivery whose session
+  // adjustment could not be kept either, names the first: the one that failed the hook's work.
+  if (error instanceof AggregateError && error.errors.length > 0)
+    return terminalHookFailureReason(error.errors[0]);
   if (error instanceof TerminalHookFailure || error instanceof RepositorySnapshotError)
     return error.code;
   // ADR-0680: a history move refuses the write; the turn stays direct provider work, unmanaged.
@@ -52,17 +56,20 @@ export function terminalHookFailureReason(error: unknown): TerminalHookFailureRe
  * Runs `operation` until `deadlineMs`. Past it the hook goes on without the result, and the
  * operation, which keeps running, is reported as abandoned under `name`. It runs in a process-cost
  * scope of that name, so a context server that exits for it can say where it still waits.
+ * `abandoned` aborts as the hook goes on without the result, before anything reads it: an operation
+ * that finds it unaborted where it returns is the hook's result, and one that finds it aborted
+ * knows its effects reach no answer.
  */
 export function withinTerminalDeadline<T>(
   deadlineMs: number,
   name: TerminalWorkName,
-  operation: () => Promise<T>,
+  operation: (abandoned: AbortSignal) => Promise<T>,
   reason: TerminalHookFailureReason = "hook_deadline_exceeded",
 ): Promise<T> {
   return raceTerminalDeadline(
     deadlineMs,
     name,
-    () => withProcessCostScope(name, operation),
+    (abandoned) => withProcessCostScope(name, () => operation(abandoned)),
     reason,
   );
 }
@@ -74,18 +81,22 @@ export function withinTerminalDeadline<T>(
 async function raceTerminalDeadline<T>(
   deadlineMs: number,
   name: TerminalWorkName,
-  start: () => Promise<T>,
+  start: (abandoned: AbortSignal) => Promise<T>,
   reason: TerminalHookFailureReason,
 ): Promise<T> {
   const remaining = deadlineMs - performance.now();
   if (remaining <= 0) throw new TerminalHookFailure(reason);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const work = start();
+  const abandoned = new AbortController();
+  const work = start(abandoned.signal);
   try {
     return await Promise.race([
       work,
       new Promise<never>((_, reject) => {
+        // The timer, not `performance.now()`, decides: it can fire up to about 2 ms before that
+        // clock reaches `deadlineMs` (pli_fe059a9c), so only the abort says the hook went on.
         timer = setTimeout(() => {
+          abandoned.abort();
           // The operation keeps running; a context server waits for it before the next hook.
           abandonTerminalWork(work, name);
           reject(new TerminalHookFailure(reason));

@@ -1,5 +1,9 @@
+import type { DecisionTaxonomy } from "@lervo/project";
+
+import { archiveScopes, historicalDocumentMarker } from "./historical-documents.js";
 import { relationNodeParts } from "./relation-web-model.js";
 import type { RelationWeb } from "./relation-web.js";
+import { repositoryScanPriority } from "./scan-priority.js";
 
 /** Repository paths (files or directories) named by current canonical documents. */
 export interface GoverningIndex {
@@ -21,12 +25,7 @@ const GOVERNING_ROLES = new Set(["instructions", "canonical_documents"]);
  */
 export function governingIndexFromRelationWeb(web: RelationWeb): GoverningIndex {
   const documents = [...web.documents.values()]
-    .filter(
-      (document) =>
-        GOVERNING_ROLES.has(document.role) &&
-        !document.historical &&
-        !document.path.split("/").includes("roadmap"),
-    )
+    .filter(documentGoverns)
     .sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
   const entries: Record<string, number[]> = {};
   const truncated: string[] = [];
@@ -47,6 +46,43 @@ export function governingIndexFromRelationWeb(web: RelationWeb): GoverningIndex 
   return { documents: documents.map((document) => document.path), entries, truncated };
 }
 
+/**
+ * ADR-0552's one rule for which documents govern: a current instruction or canonical document
+ * outside a roadmap. The index applies it to the relation web's documents.
+ */
+export function documentGoverns(document: {
+  path: string;
+  role: string;
+  historical: boolean;
+}): boolean {
+  return (
+    GOVERNING_ROLES.has(document.role) &&
+    !document.historical &&
+    !document.path.split("/").includes("roadmap")
+  );
+}
+
+/**
+ * The same rule over a document's current bytes, classified as the relation web classifies it, for
+ * a document the index has not read yet (ADR-0862).
+ */
+export function documentGovernsNow(input: {
+  path: string;
+  content: string;
+  taxonomy: DecisionTaxonomy;
+}): boolean {
+  return documentGoverns({
+    path: input.path,
+    role: repositoryScanPriority(input.path, input.taxonomy),
+    historical:
+      historicalDocumentMarker({
+        path: input.path,
+        content: input.content,
+        archiveScopes: archiveScopes(input.taxonomy),
+      }) !== null,
+  });
+}
+
 /** Documents governing a changed path: the path itself and every directory above it. */
 export function governingDocumentsFor(index: GoverningIndex, path: string): string[] {
   const found = new Set<number>();
@@ -57,4 +93,39 @@ export function governingDocumentsFor(index: GoverningIndex, path: string): stri
       for (const entry of index.entries[key] ?? []) found.add(entry);
   }
   return [...found].sort((left, right) => left - right).map((entry) => index.documents[entry]!);
+}
+
+/**
+ * ADR-0852 §8: only the nearest level above `path` that a document names, the path itself first.
+ * A convention that names `apps/` governs every file below it, so it would outweigh the document
+ * that names the file; it counts only when nothing nearer is named. A level is a key with or
+ * without its trailing slash.
+ */
+export function nearestGoverningDocumentsFor(index: GoverningIndex, path: string): string[] {
+  return nearestGoverningLevelFor(index, path)?.documents ?? [];
+}
+
+/**
+ * The nearest named level above `path`, the path itself first, with the documents that name it;
+ * null when no level is named. ADR-0862 reads its `key` to tell a path its canon names from one
+ * only a directory above it names.
+ */
+export function nearestGoverningLevelFor(
+  index: GoverningIndex,
+  path: string,
+): { key: string; documents: string[] } | null {
+  const segments = path.split("/");
+  for (let length = segments.length; length >= 1; length -= 1) {
+    const prefix = segments.slice(0, length).join("/");
+    const found = new Set<number>([
+      ...(index.entries[prefix] ?? []),
+      ...(index.entries[`${prefix}/`] ?? []),
+    ]);
+    if (found.size > 0)
+      return {
+        key: prefix,
+        documents: [...found].sort((l, r) => l - r).map((e) => index.documents[e]!),
+      };
+  }
+  return null;
 }

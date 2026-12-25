@@ -7,18 +7,20 @@ import {
   instructionCaptureAssessmentInstruction,
   instructionCaptureRequest,
   canonicalJson,
+  KNOWLEDGE_TURN_QUANTUM_SPENT,
   sanitizePracticeText,
   type InstructionCaptureRequestInput,
 } from "@lervo/repository-knowledge";
 import {
   createNoCapabilityProviderJsonRunner,
   KnowledgeProviderAvailabilityError,
+  type ProviderJsonAnswerSource,
   type ProviderJsonUsage,
 } from "@lervo/repository-knowledge-compiler";
 
 import { knowledgeReviewCallCeiling } from "./change-review-host.js";
 import { acquireKnowledgeProviderAdmission } from "./provider-admission.js";
-import type { OutsideSharePurpose } from "./foreground-share.js";
+import type { BESIDE_CYCLES_PURPOSE, OutsideSharePurpose } from "./foreground-share.js";
 import type { ProviderJsonRequest } from "@lervo/schemas";
 
 export const INSTRUCTION_CAPTURE_STAGE = "instruction_capture";
@@ -38,7 +40,19 @@ export interface InstructionCaptureContext {
   liveWorkPending(): Promise<boolean>;
   now(): Date;
   providerQuantum?: { remaining: number };
+  /** Told each governed call that was put off, by its stage and reason; the cycle counts them. */
+  noteDeferredCall?(stage: string, reason: GovernedCallDeferral): void;
 }
+
+/** Why a governed call was put off instead of answered or failed. */
+export type GovernedCallDeferral =
+  | "knowledge_authority_unavailable"
+  | "knowledge_capacity_unavailable"
+  | "knowledge_foreground_yield"
+  | "knowledge_provider_paused"
+  /** The cycle's owner-turn work already spent its provider call (ADR-0881). */
+  | typeof KNOWLEDGE_TURN_QUANTUM_SPENT
+  | "provider_not_admitted";
 
 export type InstructionCaptureAssessmentCall =
   | {
@@ -46,17 +60,14 @@ export type InstructionCaptureAssessmentCall =
       provider: "codex" | "claude";
       value: unknown;
       usage: ProviderJsonUsage | null;
+      /** Who answered, when the runner observed it. */
+      source?: ProviderJsonAnswerSource;
     }
   | { status: "failed" }
   | {
       status: "deferred";
       attempted?: boolean;
-      reason:
-        | "knowledge_authority_unavailable"
-        | "knowledge_capacity_unavailable"
-        | "knowledge_foreground_yield"
-        | "knowledge_provider_paused"
-        | "provider_not_admitted";
+      reason: GovernedCallDeferral;
     };
 
 /**
@@ -121,44 +132,14 @@ interface GovernedCallIdentity {
   turnEventPrefix: string;
   stage: string;
   /**
-   * A scope call for an owner rule text an applied statement marked and no derivation has
-   * decided (ADR-0733), or an enforcement call of a text no derivation has run on (ADR-0769). It
-   * does not spend the cycle's provider quantum and is admitted outside the foreground share's
-   * spacing; the caller bounds it to two calls per text.
+   * Why the call is admitted while a turn runs, outside the share and without spending the cycle's
+   * provider quantum; its caller's own bounds hold it instead. None for a share call.
    */
-  placement?: boolean;
-  /**
-   * A call that judges a turn its `Stop` left unchecked (ADR-0738). It is admitted while a turn
-   * runs on a placement call's terms, without taking the share (ADR-0745), and like one it does
-   * not spend the cycle's provider quantum, since one turn's judgment and its checks are several
-   * calls made one at a time.
-   */
-  turnRejudge?: boolean;
-  /**
-   * The ADR-0561 cross-check of the owner rule this turn's assessment planned. It is admitted
-   * while a turn runs on a placement call's terms and does not spend the cycle's provider quantum,
-   * so the rule settles in the cycle that assessed it instead of waiting a second share interval
-   * behind which every later owner turn queues (ADR-0755). Each assessment gets at most one.
-   */
-  crossCheck?: boolean;
-  /**
-   * The ADR-0467 assessment of one queued owner turn. The host's one share every 15 minutes,
-   * split between every repository and every class, gave owner turns fewer calls than they
-   * arrive, so the queue only grew. It is admitted while a turn runs on a placement call's terms
-   * and does not spend the cycle's provider quantum; capture's own budgets (four a cycle, twelve
-   * an hour, sixty a day) bound it instead (ADR-0787).
-   */
-  ownerTurnAssessment?: boolean;
+  purpose?: OutsideSharePurpose | typeof BESIDE_CYCLES_PURPOSE;
 }
 
-/** The admission purpose of a call made outside the share, or none for a share call. */
-function outsideSharePurpose(call: GovernedCallIdentity): OutsideSharePurpose | undefined {
-  if (call.placement === true) return "owner_rule_placement";
-  if (call.turnRejudge === true) return "owner_rule_turn_rejudge";
-  if (call.crossCheck === true) return "owner_rule_cross_check";
-  if (call.ownerTurnAssessment === true) return "owner_turn_assessment";
-  return undefined;
-}
+/** How a call is admitted and measured, before what it reads names it. */
+type GovernedCallTerms = Omit<GovernedCallIdentity, "captureId">;
 
 type CatalogEntries = ReadonlyArray<{ path: string; contentHash: string; excerpt: string }>;
 
@@ -167,6 +148,11 @@ interface GovernedCallInputs {
   catalogEntries: CatalogEntries;
   sourceRevision: string;
   request(): Promise<ProviderJsonRequest>;
+}
+
+/** A prepared call's inputs, with the capture ID that names the call by what was read. */
+interface PreparedCallInputs extends GovernedCallInputs {
+  captureId: string;
 }
 
 /**
@@ -178,11 +164,29 @@ interface GovernedCallInputs {
 export async function runGovernedCaptureCall(
   input: GovernedCall & GovernedCallInputs,
 ): Promise<InstructionCaptureAssessmentCall> {
-  const { catalogEntries, sourceRevision, request, ...call } = input;
-  return runPreparedGovernedCall({
-    ...call,
-    prepare: async () => ({ catalogEntries, sourceRevision, request }),
+  const {
+    catalogEntries,
+    sourceRevision,
+    request,
+    call: { captureId, ...terms },
+    ...rest
+  } = input;
+  return runPreparedGovernedCall<never>({
+    ...rest,
+    call: terms,
+    prepare: async () => ({ captureId, catalogEntries, sourceRevision, request }),
   });
+}
+
+/**
+ * The governed call for inputs that cost a repository read and name the call: `prepare` runs only
+ * once the call is admitted, so a deferred call reads nothing. A `prepare` that may return null,
+ * when what it read needs no call, releases the admission and sends nothing (pli_d7c085ae).
+ */
+export function runGovernedCaptureCallOnAdmission<Unneeded extends null = never>(
+  input: PreparedGovernedCall<Unneeded>,
+): Promise<InstructionCaptureAssessmentCall | Unneeded> {
+  return runPreparedGovernedCall(input);
 }
 
 interface GovernedCall {
@@ -191,21 +195,38 @@ interface GovernedCall {
   systemPrompt: string;
 }
 
+type PreparedGovernedCall<Unneeded extends null> = Omit<GovernedCall, "call"> & {
+  call: GovernedCallTerms;
+  prepare(): Promise<PreparedCallInputs | Unneeded>;
+};
+
+/**
+ * Every governed call passes here, so a deferral is told to the cycle whatever its stage does with
+ * the answer: most stages only wait for the next cycle and would lose the reason.
+ */
+async function runPreparedGovernedCall<Unneeded extends null = never>(
+  input: PreparedGovernedCall<Unneeded>,
+): Promise<InstructionCaptureAssessmentCall | Unneeded> {
+  const call = await admitAndCall(input);
+  if (call?.status === "deferred") input.context.noteDeferredCall?.(input.call.stage, call.reason);
+  return call;
+}
+
 /**
  * The governed call for inputs that cost a repository read: `prepare` runs only once the call is
  * admitted, so a call deferred for the foreground or for capacity reads nothing (pli_97862789).
  */
-async function runPreparedGovernedCall(
-  input: GovernedCall & { prepare(): Promise<GovernedCallInputs> },
-): Promise<InstructionCaptureAssessmentCall> {
-  const purpose = outsideSharePurpose(input.call);
+async function admitAndCall<Unneeded extends null>(
+  input: PreparedGovernedCall<Unneeded>,
+): Promise<InstructionCaptureAssessmentCall | Unneeded> {
+  const { purpose } = input.call;
   const outsideQuantum = purpose !== undefined;
   if (
     !outsideQuantum &&
     input.context.providerQuantum !== undefined &&
     input.context.providerQuantum.remaining <= 0
   )
-    return { status: "deferred", reason: "knowledge_capacity_unavailable" };
+    return { status: "deferred", reason: KNOWLEDGE_TURN_QUANTUM_SPENT };
   let context;
   try {
     context = await admittedBackgroundContext(input.context);
@@ -249,17 +270,25 @@ async function runPreparedGovernedCall(
     throw error;
   }
   if (admission === null) return { status: "deferred", reason: "knowledge_capacity_unavailable" };
+  // Admitted work that ends before its call gives a foreground share grant back (pli_d7c085ae).
+  let called = false;
   try {
     const inputs = await input.prepare();
+    if (inputs === null) return inputs;
     const measured = {
       context,
-      call: input.call,
+      call: { ...input.call, captureId: inputs.captureId },
       catalogEntries: inputs.catalogEntries,
       sourceRevision: inputs.sourceRevision,
       admissionObservationHash: admission.observationHash,
     };
-    let result: { value: unknown; usage: ProviderJsonUsage | null };
+    let result: {
+      value: unknown;
+      usage: ProviderJsonUsage | null;
+      source?: ProviderJsonAnswerSource;
+    };
     try {
+      called = true;
       if (!outsideQuantum && context.providerQuantum !== undefined)
         context.providerQuantum.remaining -= 1;
       const runner = await createNoCapabilityProviderJsonRunner({
@@ -286,9 +315,10 @@ async function runPreparedGovernedCall(
       provider: context.provider,
       value: result.value,
       usage: result.usage,
+      ...(result.source === undefined ? {} : { source: result.source }),
     };
   } finally {
-    await admission.release();
+    await admission.release(called ? undefined : { unused: true });
   }
 }
 
@@ -309,19 +339,19 @@ export async function assessInstructionCapture(input: {
   captureId: string;
   prepare(): Promise<InstructionCaptureAssessmentInputs>;
 }): Promise<InstructionCaptureAssessmentCall> {
-  return runPreparedGovernedCall({
+  return runPreparedGovernedCall<never>({
     context: input.context,
     call: {
-      captureId: input.captureId,
       runPrefix: "capture",
       turnEventPrefix: "kcap",
       stage: INSTRUCTION_CAPTURE_STAGE,
-      ownerTurnAssessment: true,
+      purpose: "owner_turn_assessment",
     },
     systemPrompt: instructionCaptureAssessmentInstruction,
     async prepare() {
       const prepared = await input.prepare();
       return {
+        captureId: input.captureId,
         catalogEntries: prepared.catalogEntries,
         sourceRevision: prepared.sourceRevision,
         async request() {

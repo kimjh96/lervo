@@ -1,6 +1,7 @@
 import type { DocumentFreshnessEvidenceItem } from "./document-freshness-candidate.js";
 import {
   documentFreshnessCandidateRequiredAgreements,
+  documentFreshnessHunkStaysSuggestion,
   documentFreshnessUserOwnedChange,
   documentFreshnessVerifiedState,
 } from "./document-freshness-candidate-state.js";
@@ -83,18 +84,21 @@ export function boundedDocumentFreshnessUtf8(
 export function documentFreshnessCandidateNeedsCrossCheck(
   candidate: Pick<
     DocumentFreshnessCandidateV1,
-    "operation" | "hunks" | "state" | "crossCheck" | "archive"
+    "operation" | "hunks" | "state" | "crossCheck" | "archive" | "userOwnedBytes"
   >,
 ): boolean {
   return (
     candidate.crossCheck === "unavailable" &&
     (candidate.state === "verified" || candidate.state === "verified_pending_cross_check") &&
-    // AGENTS.md invariant 5: user-owned bytes are never applied, so they need no cross-check.
+    // AGENTS.md invariant 5: a hunk that stays a suggestion is never applied, so it needs no check.
     ((candidate.operation === "archive" &&
       candidate.archive !== null &&
       !documentFreshnessUserOwnedChange(candidate)) ||
       (candidate.operation === "edit" &&
-        candidate.hunks.some((hunk) => hunk.crossCheckRequired && hunk.ownership !== "user_owned")))
+        candidate.hunks.some(
+          (hunk) =>
+            hunk.crossCheckRequired && !documentFreshnessHunkStaysSuggestion(candidate, hunk),
+        )))
   );
 }
 
@@ -204,7 +208,8 @@ export function pendingDocumentFreshnessCrossCheck(
  * whole candidate with the contested hunk IDs. Agreement short of the required number of
  * independent checks records the round and arms a fresh pending round; the required agreement
  * lets Lervo apply every hunk or the archive. An over-budget call rejects the candidate as
- * `freshness_budget_exhausted`; any other unavailable call waits for Lervo's retry.
+ * `freshness_budget_exhausted`; any other unavailable call waits for Lervo's retry, and what it was
+ * charged is kept apart from the rounds' bound (ADR-0914).
  */
 export function settleDocumentFreshnessCrossCheck(
   candidate: DocumentFreshnessCandidateV1,
@@ -235,11 +240,11 @@ export function settleDocumentFreshnessCrossCheck(
       ? {}
       : { retries: candidate.crossCheckReview.retries }),
   };
-  const settled = {
+  const settled: DocumentFreshnessCandidateV1 = {
     ...candidate,
     crossCheck: outcome,
     crossCheckReview: review,
-    authorityRequired: "none" as const,
+    authorityRequired: "none",
     tokensObserved: candidate.tokensObserved + settlement.tokensObserved,
     updatedAt: settlement.settledAt,
   };
@@ -263,6 +268,9 @@ export function settleDocumentFreshnessCrossCheck(
         contestedHunkIds: [],
       },
     };
+  if (settlement.status === "unavailable" && settlement.tokensObserved > 0)
+    settled.crossCheckUnansweredTokens =
+      (candidate.crossCheckUnansweredTokens ?? 0) + settlement.tokensObserved;
   const rounds = candidate.crossCheckRounds ?? [];
   if (
     outcome === "agreement" &&
@@ -284,9 +292,9 @@ export function settleDocumentFreshnessCrossCheck(
   const pending = new Set(candidate.pendingHunkIds);
   return {
     ...settled,
-    state: documentFreshnessVerifiedState(
-      candidate.hunks.filter((hunk) => pending.has(hunk.hunkId)),
-      outcome,
-    ),
+    state: documentFreshnessVerifiedState({
+      ...settled,
+      hunks: candidate.hunks.filter((hunk) => pending.has(hunk.hunkId)),
+    }),
   };
 }

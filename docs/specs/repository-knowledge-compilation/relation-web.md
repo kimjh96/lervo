@@ -12,6 +12,10 @@ A refresh reads every tracked or untracked, not ignored, Markdown file of at mos
 
 If the build or the write fails, the previous web stays in place and the refresh reports `relation_web_stale` with the failure message. A store that cannot be opened or has another schema version is deleted and created again.
 
+### The part one commit reads
+
+The commit gate (ADR-0716 section 3) does not load the web. `readRelationWebNeighborhood` reads, in one snapshot, the changed documents, every document that names a changed path or a directory above it, and, for a removal, what the removed document or package defined and the documents that link those it reached. The answer for the change is the same as the whole web's; a test compares both for every single change and removal of its fixture. Indexes on an edge's source document, target, and origin serve these reads. An index a store lacks is added at its next write, and until then the same query scans.
+
 ## Nodes and edges
 
 Node identities are `path:<path>` (a file, directory, or document), `adr:<NNNN>`, `package:<name>`, and `command:<words>`. An ADR number resolves to the one document whose `# ADR-NNNN` title or `NNNN-` decision file name carries it. A number that several documents carry resolves to none of them.
@@ -34,7 +38,7 @@ A document has at most 1,024 edges; a document at the bound is marked truncated.
 
 ## Governing index
 
-The governing index the ADR-0552 Stop check and the ADR-0556 preference read is derived from the web whenever the link web projection sees changed Markdown. Its documents are the current `instructions` and `canonical_documents` documents outside any `roadmap` directory, and each governs the targets of its `links_to` edges and strong `names_path` edges, Markdown targets excluded, at most 16 documents per path. A document at the reference bound is listed as truncated: references are bounded in document order, so a code path after 512 references is not recorded. The index file stays as a view, so its readers did not change. A web that cannot be refreshed keeps the last index and records no input digest, so the next refresh tries again.
+The governing index the ADR-0552 Stop check and the ADR-0556 preference read is derived from the web whenever the link web projection sees changed Markdown. Its documents are the current `instructions` and `canonical_documents` documents outside any `roadmap` directory, and each governs the targets of its `links_to` edges and strong `names_path` edges, Markdown targets excluded, at most 16 documents per path. A document at the reference bound is listed as truncated: references are bounded in document order, so a code path after 512 references is not recorded. The index file stays as a view, so its readers did not change. A web that cannot be refreshed keeps the last index and records no input digest, so the next refresh tries again. The query preference reads only the nearest level a document names for each named path, so a convention that names `apps/` counts only when nothing nearer is named, and a named Markdown document governs itself (ADR-0852 §8).
 
 ## Suspects
 
@@ -76,7 +80,7 @@ A suspect's reasons are the suspect reasons above plus `cadence_due` (the sweep 
   - a lineage move of a removed target;
   - a supersession it already names;
   - a removal that every line naming the removed part already records.
-- `mechanical`: a missing reverse header line (`Amended by`, `Superseded in part by`, or a superseded status). This is a deterministic edit, never a provider call. [ADR-0631](../../decisions/knowledge/documents/links/0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md) writes the `Amended by` and `Superseded in part by` lines through the freshness apply path; a superseded status changes the owner's line, so it stays for a person.
+- `mechanical`: a missing reverse header line (`Amended by`, `Superseded in part by`, or a superseded status). This is a deterministic edit, never a provider call. [ADR-0631](../../decisions/knowledge/documents/links/0631-write-reverse-adr-header-lines-as-insert-only-freshness-edits.md) writes the `Amended by` and `Superseded in part by` lines through the freshness apply path, into specifications as well ([ADR-0805](../../decisions/knowledge/documents/links/0805-write-reverse-header-lines-into-amended-specifications.md)); a superseded status changes the owner's line, so it stays for a person.
 - `provider`: the remainder, which goes to the freshness path of ADR-0463 and ADR-0561.
 - `cadence`: the document is waiting for the sweep.
 

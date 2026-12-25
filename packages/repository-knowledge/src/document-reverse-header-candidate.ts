@@ -23,8 +23,11 @@ import { canonicalJson, sha256, stableId } from "./integrity.js";
 /** The marker of a reverse header candidate (ADR-0631); absent on every other candidate. */
 export interface DocumentFreshnessMechanicalEdit {
   kind: "reverse_header";
-  /** The record's own ADR number; the commit subject names it instead of the long path. */
-  adr: string;
+  /**
+   * The record's own ADR number; the commit subject names it instead of the long path. Null for a
+   * document that is no decision record (ADR-0805), which the subject names by its file name.
+   */
+  adr: string | null;
   declarations: ReverseHeaderDeclaration[];
   /** Content hash of each declaring record, bound when the candidate was built. */
   declaringHashes: Record<string, string>;
@@ -61,6 +64,25 @@ export function reverseHeaderFindingDigest(
   return sha256(canonicalJson({ kind: "reverse_header", documentPath, declarations }));
 }
 
+/** What the cited records show: a change they declare, or one a comparison of the texts found. */
+function claimText(input: {
+  documentPath: string;
+  declarations: readonly ReverseHeaderDeclaration[];
+  compared?: readonly string[];
+}): string {
+  const compared = new Set(input.compared ?? []);
+  const found = input.declarations.filter((declaration) => compared.has(declaration.by));
+  const declared =
+    found.length < input.declarations.length
+      ? `The cited decision records declare that they amend or supersede part of ${input.documentPath}.`
+      : "";
+  const judged =
+    found.length > 0
+      ? `Two separate model comparisons found that ${found.map(({ adr }) => `ADR-${adr}`).join(", ")} decides differently from ${input.documentPath}, which its header does not declare.`
+      : "";
+  return [declared, judged].filter((text) => text !== "").join(" ");
+}
+
 /**
  * A verified freshness edit that inserts a record's missing reverse header lines (ADR-0631). It
  * makes no provider call: each hunk's claim cites the declaring record's bytes, the freshness
@@ -69,11 +91,13 @@ export function reverseHeaderFindingDigest(
  */
 export function reverseHeaderCandidate(input: {
   documentPath: string;
-  /** The record's own ADR number, as the relation web records it. */
-  adr: string;
+  /** The document's own ADR number, as the relation web records it; null for a specification. */
+  adr: string | null;
   source: Uint8Array;
   declarations: readonly ReverseHeaderDeclaration[];
   declaringHashes: Readonly<Record<string, string>>;
+  /** Records a comparison found to change this document without declaring it (ADR-0930). */
+  compared?: readonly string[];
   documentOwnership: DocumentFreshnessOwnership;
   policy: DocumentFreshnessPolicy;
   oracle: DocumentFreshnessTreeOracle;
@@ -92,7 +116,7 @@ export function reverseHeaderCandidate(input: {
   );
   if (evidence.some((item) => item.hash === undefined)) return null;
   const claim = {
-    text: `The cited decision records declare that they amend or supersede part of ${input.documentPath}.`,
+    text: claimText(input),
     evidence,
   };
   const range = { startByte: plan.startByte, endByte: plan.startByte };

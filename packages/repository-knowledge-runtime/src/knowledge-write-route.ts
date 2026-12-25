@@ -1,6 +1,8 @@
-// Where a knowledge writer in this checkout writes (ADR-0687, rollout step 4): the repository while
-// it holds its knowledge, the host store once it moved, or nowhere yet when this checkout's event
-// writer is older than the store's schema. Every owner-knowledge writer asks here before it writes.
+// Where a knowledge writer in this checkout writes (ADR-0687, rollout step 4): the host store once
+// the project's knowledge moved there, the files of a convergence view, or nowhere yet when this
+// checkout's event writer is older than the store's schema. A repository that has not moved is
+// `repository`: Lervo commits none of its own work there (ADR-0708). Every owner-knowledge writer
+// asks here before it writes.
 import { openKnowledgeStoreStorage, type KnowledgeStoreStorage } from "@lervo/project-storage";
 import { knowledgeAuthority } from "@lervo/repository-knowledge";
 
@@ -23,7 +25,10 @@ const viewStores = new WeakSet<KnowledgeStoreStorage>();
  * follower activates schema 20 there. Nothing is dropped and nothing goes where no one reads it.
  */
 export type KnowledgeOwnerWriteRoute =
+  /** The repository's knowledge has not moved to the store. */
   | { route: "repository" }
+  /** A root inside a convergence view, whose files harvest carries to the store. */
+  | { route: "view" }
   | { route: "store" }
   | {
       route: "held";
@@ -32,7 +37,7 @@ export type KnowledgeOwnerWriteRoute =
     };
 
 export function knowledgeOwnerWriteRoute(storage: KnowledgeStoreStorage): KnowledgeOwnerWriteRoute {
-  if (viewStores.has(storage)) return { route: "repository" };
+  if (viewStores.has(storage)) return { route: "view" };
   if (knowledgeAuthority(readKnowledgeStore(storage), storage.manifest.projectId) === "repository")
     return { route: "repository" };
   if (knowledgeStoreWritable(storage)) return { route: "store" };
@@ -42,6 +47,19 @@ export function knowledgeOwnerWriteRoute(storage: KnowledgeStoreStorage): Knowle
     writableEventSchemaVersion: storage.writableEventSchemaVersion ?? 1,
   };
 }
+
+/** Whether the root holds its knowledge as files: a repository that has not moved, or a view. */
+export function knowledgeHeldAsFiles(
+  route: KnowledgeOwnerWriteRoute,
+): route is { route: "repository" } | { route: "view" } {
+  return route.route === "repository" || route.route === "view";
+}
+
+/** The repository's knowledge has not moved to the store, so Lervo's own stages wait (ADR-0708). */
+export const KNOWLEDGE_STORE_MIGRATION_PENDING = "knowledge_store_migration_pending";
+
+/** The store could not be read, so where Lervo may write is unknown; it does not guess. */
+export const KNOWLEDGE_STORE_UNREADABLE = "knowledge_store_unreadable";
 
 export const KNOWLEDGE_WRITER_UPGRADE_PENDING = "knowledge_writer_upgrade_pending";
 

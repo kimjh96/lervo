@@ -33,6 +33,26 @@ routes:
     path: knowledge/store
     priority: 98
     description: "Where Lervo knowledge lives outside the repository: the Lervo store, its single writer and versions, delivery of changes to working agents, and migration out of repositories."
+  - id: knowledge.store.agent-memory
+    path: knowledge/store/agent-memory
+    priority: 97
+    description: "What becomes an agent's own memory from its work and from the reviews that send it back, and when a later session of that agent is given it."
+  - id: knowledge.store.call-acts
+    path: knowledge/store/call-acts
+    priority: 97
+    description: "How Lervo reads what a tool call does, the files it reads or writes and the shell statements it runs, and brings the owner rules for those acts before the call runs."
+  - id: knowledge.store.delivery-evidence
+    path: knowledge/store/delivery-evidence
+    priority: 97
+    description: "What the records of a delivery prove about a turn: how an observed turn leads to the owner rules and documents its session was given, saw, and named, and what stays unknown."
+  - id: knowledge.store.ledger
+    path: knowledge/store/ledger
+    priority: 97
+    description: "How a process reads the store's event ledger without folding its whole history: the fold it keeps beside the store, which code may use it, and when it is removed."
+  - id: knowledge.store.move
+    path: knowledge/store/move
+    priority: 97
+    description: "How a repository's knowledge gets into this host's Lervo store: who runs the move and when, what it changes in the repository, and what makes it wait."
   - id: knowledge.store.turn-judgment
     path: knowledge/store/turn-judgment
     priority: 97
@@ -45,10 +65,18 @@ routes:
     path: knowledge/maintenance/admission
     priority: 98
     description: "When a resident's cycle may claim maintenance work: which stage it claims only while the turn has a provider call, what stays queued instead of settling as waiting, and which kind of work gets an open foreground share."
+  - id: knowledge.maintenance.cycle-observation
+    path: knowledge/maintenance/cycle-observation
+    priority: 98
+    description: "How a resident cycle reads the repository: how its change fence and source captures run Git and read files, what they may hold up while they run, and which branch its view starts from."
   - id: knowledge.maintenance.wakes
     path: knowledge/maintenance/wakes
     priority: 98
     description: "What wakes a knowledge resident and starts a full cycle: which events and local state enter its change fence, and which work falls due by time instead of by arrival."
+  - id: knowledge.maintenance.preparation
+    path: knowledge/maintenance/preparation
+    priority: 98
+    description: "What a knowledge query keeps between processes to prepare its index: which rebuildable projections it stores, what proves each one current, and when it reads the repository again."
   - id: knowledge.maintenance
     path: knowledge/maintenance
     priority: 97
@@ -77,6 +105,18 @@ routes:
     path: knowledge/semantics
     priority: 94
     description: "Scope carried from the legacy title terms: semantic candidate; knowledge graph; duplicate; contradiction; cross provider; compilation comparison."
+  - id: knowledge.semantics.canonical-review
+    path: knowledge/semantics/canonical-review
+    priority: 97
+    description: "How the canonical review of a convergence workset retries, settles, and keeps its progress: review contexts that cannot load, failures whose cause repeats, and progress carried across superseded obligations."
+  - id: knowledge.semantics.normalization
+    path: knowledge/semantics/normalization
+    priority: 97
+    description: "How content normalization goes on when what the provider wrote for a document is refused: refused answers, counted generations, and parked documents."
+  - id: knowledge.repository.canonicalization.scope
+    path: knowledge/repository/canonicalization/scope
+    priority: 97
+    description: "Which sources a convergence baseline makes canonical assessment obligations, and which debt it leaves to other stages."
   - id: knowledge.repository.canonicalization.patterns
     path: knowledge/repository/canonicalization/patterns
     priority: 97
@@ -89,6 +129,10 @@ routes:
     path: knowledge/repository/layout
     priority: 95
     description: "How repository document layout capacity, roles, and permits bound document writes, and when existing overflow blocks them."
+  - id: knowledge.repository.entrypoints
+    path: knowledge/repository/entrypoints
+    priority: 95
+    description: "How root instruction entrypoints and provider bridges are created and ordered: which plan goes first when the canonical entrypoint is missing."
   - id: knowledge.repository.source-intake
     path: knowledge/repository/source-intake
     priority: 95
@@ -121,6 +165,18 @@ routes:
     path: coordination/deliberation
     priority: 84
     description: "Scope carried from the legacy title terms: deliberation."
+  - id: coordination.work-records.workspace-folders
+    path: coordination/work-records/workspace-folders
+    priority: 86
+    description: "What becomes of the folders Lervo makes for conversations: what an owner's removal looks at, takes, and leaves, and what is bounded while a folder rests."
+  - id: coordination.work-records.send-backs
+    path: coordination/work-records/send-backs
+    priority: 86
+    description: "What happens to a result that does not hold: whom it goes back to, how often, and when it goes one step up."
+  - id: coordination.work-records.left-programs
+    path: coordination/work-records/left-programs
+    priority: 86
+    description: "What becomes of the programs an agent's commands leave running: which end, when, and which stay."
   - id: coordination.work-records
     path: coordination/work-records
     priority: 85
@@ -148,7 +204,7 @@ routes:
   - id: coordination.sync.knowledge-ownership
     path: coordination/sync/knowledge-ownership
     priority: 83
-    description: "Cross-host knowledge convergence ownership: owner-host derivation, Hub credentials, standalone fallback, and leases."
+    description: "Cross-host knowledge convergence ownership: owner-host derivation, Hub credentials, standalone fallback, leases, and seeding a delegation on a host that has none."
   - id: coordination.sync
     path: coordination/sync
     priority: 82
@@ -157,6 +213,10 @@ routes:
     path: coordination/remote-control
     priority: 81
     description: "Scope carried from the legacy title terms: hub; remote command; remote commands; remote control; command artifact; role handoff."
+  - id: distribution.host-follower
+    path: distribution/host-follower
+    priority: 71
+    description: "The host follower that installs published releases on its own: what it installs, when it rolls back or holds a rollback, and what it reports."
   - id: distribution
     path: distribution
     priority: 70
@@ -189,6 +249,10 @@ routes:
     path: operations/storage
     priority: 60
     description: "Scope carried from the legacy title terms: storage; event store; cas; cleanup."
+  - id: execution.applications.session-host
+    path: execution/applications/session-host
+    priority: 58
+    description: "How the program that runs the ADE's sessions starts, is updated, and ends, and what becomes of its sessions then."
   - id: execution.applications
     path: execution/applications
     priority: 57
@@ -249,6 +313,10 @@ routes:
     path: execution/providers/resource-limits
     priority: 55
     description: "Scope carried from the legacy title terms: reserved tokens; token limit; resource limit."
+  - id: execution.verification.execution-evidence
+    path: execution/verification/execution-evidence
+    priority: 53
+    description: "How a knowledge collection verifies execution evidence without walking the whole event history: the recorded anchor, its daily audit, and the verified window carried forward between collections."
   - id: execution.verification
     path: execution/verification
     priority: 52

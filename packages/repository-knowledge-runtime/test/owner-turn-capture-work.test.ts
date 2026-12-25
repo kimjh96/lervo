@@ -8,6 +8,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { runAgentMemoryCycle } from "../src/agent-memory-cycle.js";
 import { readAgentMemoryStepFailures } from "../src/agent-memory-step-failures.js";
+import { runKnowledgeRuleScopeCycle } from "../src/knowledge-rule-scope-cycle.js";
 import { runOwnerTurnCaptureWork } from "../src/owner-turn-capture-work.js";
 
 /**
@@ -64,8 +65,8 @@ vi.mock("../src/owner-rule-turn-rejudge-cycle.js", async (importOriginal) => {
     runOwnerRuleTurnRejudgeCycle: marked("turn_judgment", actual.runOwnerRuleTurnRejudgeCycle),
   };
 });
-vi.mock("../src/owner-rule-day-report.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../src/owner-rule-day-report.js")>();
+vi.mock("../src/owner-rule-day-report-cycle.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/owner-rule-day-report-cycle.js")>();
   return {
     ...actual,
     runOwnerRuleDayReportCycle: marked("rule_report", actual.runOwnerRuleDayReportCycle),
@@ -131,6 +132,29 @@ describe("owner-turn work of a resident cycle (ADR-0732)", () => {
     } finally {
       observer.close();
     }
+  });
+
+  it("counts the calls its steps had put off by stage and reason, also of a step that then failed", async () => {
+    expect((await runOwnerTurnCaptureWork(input)).deferredCalls).toEqual({});
+    vi.mocked(runKnowledgeRuleScopeCycle).mockImplementationOnce(async (context) => {
+      context.noteDeferredCall?.("owner_rule_scope", "knowledge_foreground_yield");
+      throw new Error("the store could not be read");
+    });
+    vi.mocked(runAgentMemoryCycle).mockImplementationOnce(async (context) => {
+      context.noteDeferredCall?.("agent_memory_canon_check", "knowledge_turn_quantum_spent");
+      context.noteDeferredCall?.("agent_memory_rise", "knowledge_capacity_unavailable");
+      context.noteDeferredCall?.("agent_memory_rise", "knowledge_capacity_unavailable");
+      return { status: "idle" };
+    });
+    const result = await runOwnerTurnCaptureWork(input);
+    expect(result.ruleScope).toEqual({ status: "unavailable" });
+    expect(result.deferredCalls).toEqual({
+      owner_rule_scope: { knowledge_foreground_yield: 1 },
+      agent_memory_canon_check: { knowledge_turn_quantum_spent: 1 },
+      agent_memory_rise: { knowledge_capacity_unavailable: 2 },
+    });
+    // The next cycle counts its own.
+    expect((await runOwnerTurnCaptureWork(input)).deferredCalls).toEqual({});
   });
 
   it("still derives scopes when the apply fails, and when no apply is given", async () => {

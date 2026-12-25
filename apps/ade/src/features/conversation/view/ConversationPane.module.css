@@ -1,23 +1,44 @@
+/* The wait, a failure, and the conversation share one cell. The pane is not positioned: positioned,
+   it became a picture as large as itself, once in the view that leaves and once in the one that
+   comes, each time the views cross (pli_9aee6583; conversation-scroll.md, "What a change of
+   conversation draws"). */
 .pane {
-  position: relative;
-  display: flex;
+  display: grid;
   flex: 1;
-  flex-direction: column;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   min-height: 0;
+}
+
+.pane > * {
+  grid-area: 1 / 1;
 }
 
 /* Where the conversation will appear, while it opens; it never takes a click. */
 .opening {
-  position: absolute;
-  inset: 0;
   display: grid;
   place-items: center;
   pointer-events: none;
 }
 
-.error {
-  margin-block: var(--space-12) 0;
-  margin-inline: auto;
+/* The failure's layer over the conversation's top. It lies over the conversation in the same cell,
+   so the conversation's box stays the same while a failure arrives or leaves; only the card takes a
+   click. */
+.failure {
+  /* It hangs from the pane's top, so its glass scales from its top edge (ADE motion, principle 13). */
+  --overlay-origin: top center;
+  z-index: var(--stack-dock);
+  align-self: start;
+  margin-block-start: var(--space-12);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.failureCard {
+  max-width: min(var(--layout-content-max-width), calc(100% - 2 * var(--space-32)));
+  padding-block: var(--space-8);
+  padding-inline: var(--space-16);
+  pointer-events: auto;
 }
 
 /* The status line's row, at the end of the conversation above the reply card. It stays while

@@ -163,6 +163,7 @@ pub fn launch(launch: CoreLaunch) -> Launch {
             .map(|name| name.to_string())
             .collect(),
         transcript: launch.transcript.unwrap_or(false),
+        continues: launch.continues.map(|session| session.to_string()),
     }
 }
 

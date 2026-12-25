@@ -76,8 +76,8 @@ export interface FreshnessCycleState {
     until: string | null;
   } | null;
   /**
-   * Additive (ADR-0791): per finding digest, the no-change answers its pages gave on earlier days,
-   * kept while the finding is observed and its stored bundle is the same.
+   * Additive (ADR-0791): per finding digest, the no-change answers its pages gave in earlier cycles,
+   * kept while the finding is observed and its bundle asks the same (ADR-0972).
    */
   pageAnswers?: Record<string, FreshnessPageAnswers>;
 }

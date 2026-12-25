@@ -1,6 +1,6 @@
 import type { ConversationItem } from "@lervo/session-host-contract";
 
-import type { ConversationWindow } from "./window";
+import { type ConversationWindow, settled } from "./window";
 
 /** What the kept windows may hold at most, estimated from their text. */
 const BUDGET_BYTES = 8 * 1024 * 1024;
@@ -33,8 +33,9 @@ export class RecentWindows {
     return this.windows.get(sessionId)?.window;
   }
 
-  remember(sessionId: string, window: ConversationWindow): void {
+  remember(sessionId: string, closing: ConversationWindow): void {
     this.forget(sessionId);
+    const window = settled(closing);
     const bytes = windowBytes(window);
     if (window.items.length === 0 || bytes > this.budget) return;
     this.windows.set(sessionId, { window, bytes });

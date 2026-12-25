@@ -1,0 +1,9 @@
+/* A place whose opacity eases as a transition, as a file chip's or an attachment tray's does. */
+.eased {
+  opacity: 0;
+  transition: opacity var(--motion-duration-enter) var(--motion-easing-fade);
+}
+
+.eased[data-shown] {
+  opacity: 1;
+}

@@ -11,6 +11,7 @@ import {
 import { readAgentRoleId } from "@lervo/agent-workforce";
 import {
   agentMemoryReaches,
+  agentMemorySelectedBy,
   findAnchors,
   selectAgentMemoryAtStart,
   selectAgentMemoryForAction,
@@ -30,15 +31,15 @@ import {
   originGitHubRepository,
   agentMemoryCanonUnchecked,
   readAgentMemory,
-  readDeliverableKnowledgeRules,
+  readKnowledgeRuleSetDigest,
   readKnowledgeStore,
-  readPlanLedger,
+  readPlanLedgerWithin,
   recordKnowledgeDelivery,
 } from "@lervo/repository-knowledge-runtime";
 
+import { leaveForObservation } from "./terminal-knowledge-observation-wait.js";
 import {
   readTerminalKnowledgeSession,
-  withPendingObservation,
   writeTerminalKnowledgeSession,
 } from "./terminal-knowledge-session.js";
 
@@ -63,26 +64,47 @@ export async function readSessionMemory(input: {
   agentId: string | null;
   delivered?: Readonly<Record<string, string>>;
   /**
+   * What the calls can select memory by. Only the entries one of them selects are then read
+   * further: the agent's role, the plan ledger, and the check against canon are read for those
+   * alone, and not at all when there are none. Absent, every entry that reaches the agent is read,
+   * as a session start and a prompt need.
+   */
+  triggers?: readonly KnowledgeDeliveryTrigger[];
+  /**
    * The files the session's work touches, read only for a session start, which alone ranks by
    * them (Bora, #1241): a read or action hook runs no Git for them.
    */
   workPaths?: (executionRoot: string) => Promise<readonly string[]>;
+  /**
+   * The hook's deadline on the performance clock. The plan ledger is read in pages that yield to
+   * it, and a plan anchor is unknown when the ledger was not read to the end by then (ADR-0836).
+   */
+  deadlineMs: number;
   now: Date;
 }): Promise<SessionMemory | null> {
   if (input.agentId === null || !agentMemoryWritable(input.storage)) return null;
-  // ADR-0693 decision 8: an agent also receives the lessons its role and the repository hold.
-  const role = await readAgentRoleId(input.evidenceRoot, input.agentId, { readOnly: true }).catch(
-    () => null,
-  );
   const agentId = input.agentId;
+  const { delivered = {}, triggers } = input;
   // And every other agent's entry a handoff gave this session.
   const handed = new Set(
-    Object.entries(input.delivered ?? {})
+    Object.entries(delivered)
       .filter(([, hash]) => hash.startsWith("subject:"))
       .map(([itemId]) => itemId),
   );
-  const entries = (await readAgentMemory(input.storage, null)).entries.filter(
-    (stored) => agentMemoryReaches(stored.entry, agentId, role) || handed.has(stored.itemId),
+  const stored = (await readAgentMemory(input.storage, null)).entries;
+  const candidates =
+    triggers === undefined
+      ? stored
+      : stored.filter((each) =>
+          triggers.some((trigger) => agentMemorySelectedBy(each, trigger, delivered)),
+        );
+  // ADR-0693 decision 8: an agent also receives the lessons its role and the repository hold. Only
+  // a role's lesson needs the agent's role to tell whether it reaches the agent.
+  const role = candidates.some((each) => each.entry.level === "role")
+    ? await readAgentRoleId(input.evidenceRoot, agentId, { readOnly: true }).catch(() => null)
+    : null;
+  const entries = candidates.filter(
+    (each) => agentMemoryReaches(each.entry, agentId, role) || handed.has(each.itemId),
   );
   if (entries.length === 0) return null;
   const hasPlanAnchor = entries.some((stored) =>
@@ -92,26 +114,22 @@ export async function readSessionMemory(input: {
   if (hasPlanAnchor) {
     const project = await openProjectStorage(input.evidenceRoot).catch(() => null);
     try {
-      ledger = project === null ? null : readPlanLedger(project);
+      ledger = project === null ? null : await readPlanLedgerWithin(project, input.deadlineMs);
     } finally {
       await project?.close();
     }
   }
-  // An entry the check against canon has not settled is delivered marked so (ADR-0693).
-  const rules = await readDeliverableKnowledgeRules(input.storage, input.evidenceRoot).catch(
+  // An entry the check against canon has not settled is delivered marked so (ADR-0693). The check
+  // compares the rule set's digest alone, which reads no rule bodies (pli_34cf6939).
+  const ruleSetDigest = await readKnowledgeRuleSetDigest(input.storage, input.evidenceRoot).catch(
     () => null,
   );
   const unchecked =
-    rules === null
+    ruleSetDigest === null
       ? null
-      : await agentMemoryCanonUnchecked(input.evidenceRoot, entries, rules.ruleSetDigest);
+      : await agentMemoryCanonUnchecked(input.evidenceRoot, entries, ruleSetDigest);
   const marked: DeliverableAgentMemory[] = entries.map((stored) => {
-    const checkable = stored.entry.kind === "decision" || stored.entry.kind === "feedback";
-    const why = !checkable
-      ? undefined
-      : unchecked === null
-        ? "rules_unreadable"
-        : unchecked.get(stored.itemId);
+    const why = unchecked === null ? "rules_unreadable" : unchecked.get(stored.itemId);
     return why === undefined ? stored : { ...stored, canonUnchecked: why };
   });
   const states = await agentMemoryAnchorStates({
@@ -220,11 +238,20 @@ export async function deliverPromptMemory(input: {
   characterLimit: number;
   /** The provider transcript, where the observer later checks what reached the model. */
   transcriptPath?: string;
+  /**
+   * Receives the store's last event sequence as soon as the store opens, before the recall, so a
+   * recall the deadline cuts still keeps where the turn's deliveries start (pli_0411f564).
+   */
+  opened?: (knowledgeSeq: number) => void;
+  /** The hook's deadline on the performance clock, which the plan ledger's read yields to. */
+  deadlineMs: number;
   now: Date;
 }): Promise<string | null> {
   if (input.agentId === null) return null;
   const storage = await openKnowledgeStoreStorage(input.evidenceRoot);
   try {
+    const seq = storage.events.latestSeq?.();
+    if (seq !== undefined) input.opened?.(seq ?? 0);
     if (!agentMemoryWritable(storage)) return null;
     const session = await readTerminalKnowledgeSession(
       input.evidenceRoot,
@@ -248,15 +275,19 @@ export async function deliverPromptMemory(input: {
       `${input.providerSessionId}\0prompt-memory:${input.now.toISOString()}`,
     );
     const version = readKnowledgeStore(storage).version;
-    let next = { ...session, delivered: { ...session.delivered, ...recalled.deliveredText } };
+    const next = { ...session, delivered: { ...session.delivered, ...recalled.deliveredText } };
     if (input.transcriptPath !== undefined)
-      next = withPendingObservation(next, {
-        provider: input.provider,
-        providerSessionId: input.providerSessionId,
-        transcriptPath: input.transcriptPath,
-        pending: {
+      await leaveForObservation(
+        input.evidenceRoot,
+        {
+          provider: input.provider,
+          providerSessionId: input.providerSessionId,
+          transcriptPath: input.transcriptPath,
+        },
+        {
           turnDigest,
           version,
+          deliveredAt: input.now.toISOString(),
           transcriptOffset: (await lstat(input.transcriptPath).catch(() => null))?.size ?? 0,
           rules: [],
           memory: recalled.loadedMemory.map((load) => ({
@@ -266,7 +297,8 @@ export async function deliverPromptMemory(input: {
             form: load.form,
           })),
         },
-      });
+        input.now,
+      );
     await writeTerminalKnowledgeSession(
       input.evidenceRoot,
       input.provider,

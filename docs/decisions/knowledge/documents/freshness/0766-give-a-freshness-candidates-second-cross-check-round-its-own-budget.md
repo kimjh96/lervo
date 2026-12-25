@@ -3,6 +3,7 @@
 Status: `accepted`
 Decision date: 2026-12-08
 Amends: [ADR-0756](0756-estimate-a-freshness-review-call-by-its-measured-cost.md) (a two-round candidate's budget), [ADR-0557](0557-cross-check-freshness-candidates-in-an-independent-no-capability-session.md) (every round counts inside one candidate budget)
+Amended by: [ADR-0914](0914-charge-an-unanswered-cross-check-to-the-day-not-to-its-retry.md) (a failed call takes nothing from its retry)
 Related: [ADR-0561](../../../foundation/0561-decide-without-the-owner-cross-check-reversible-effect-notice.md), [ADR-0751](0751-bound-a-freshness-request-by-its-token-budget-before-the-call.md), [ADR-0754](0754-page-a-freshness-request-by-whole-changed-path-diffs.md)
 
 ## Context

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
@@ -67,7 +67,10 @@ function provider(calls: string[]): (rule: { ruleId: string }) => KnowledgeRuleS
     async ({ stage }) => {
       calls.push(`${rule.ruleId.slice(5, 8)}:${stage}`);
       if (stage === "check")
-        return { status: "answered", value: { schemaVersion: 1, verdict: "agree", reasonIds: [] } };
+        return {
+          status: "answered",
+          value: { schemaVersion: 1, verdict: "agree", reasonIds: [], missedPaths: [] },
+        };
       const everyReply = rule.ruleId === koreanId;
       return {
         status: "answered",
@@ -186,7 +189,12 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
       call.stage === "check"
         ? {
             status: "answered",
-            value: { schemaVersion: 1, verdict: "disagree", reasonIds: ["misses_governed_work"] },
+            value: {
+              schemaVersion: 1,
+              verdict: "disagree",
+              reasonIds: ["misses_governed_work"],
+              missedPaths: [],
+            },
           }
         : provider([])(rule)(call);
     expect(await cycle(root, disagree)).toMatchObject({ derived: 0, unsure: 2 });
@@ -339,7 +347,12 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
         call.stage === "check"
           ? {
               status: "answered",
-              value: { schemaVersion: 1, verdict: "disagree", reasonIds: ["misses_governed_work"] },
+              value: {
+                schemaVersion: 1,
+                verdict: "disagree",
+                reasonIds: ["misses_governed_work"],
+                missedPaths: [],
+              },
             }
           : provider(calls)(rule)(call);
     await cycle(root, disagree([]));
@@ -380,6 +393,59 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     });
   });
 
+  it("publishes no version when a decision derived again differs only in who answered", async () => {
+    const root = await stored();
+    const version = (cliVersion: string) => ({
+      provider: "claude",
+      models: [cliVersion],
+      cliVersion,
+    });
+    const disagreeing =
+      (cliVersion: string): ((rule: { ruleId: string }) => KnowledgeRuleScopeAsk) =>
+      (rule) =>
+      async (call) => {
+        const answer: Awaited<ReturnType<KnowledgeRuleScopeAsk>> =
+          call.stage === "check"
+            ? {
+                status: "answered",
+                value: {
+                  schemaVersion: 1,
+                  verdict: "disagree",
+                  reasonIds: ["misses_governed_work"],
+                  missedPaths: [],
+                },
+              }
+            : await provider([])(rule)(call);
+        return answer.status === "answered" ? { ...answer, source: version(cliVersion) } : answer;
+      };
+    expect(await cycle(root, disagreeing("1.0.0"))).toMatchObject({ unsure: 2 });
+    const later = {
+      repository: {
+        ...map,
+        map: {
+          ...map.map,
+          documents: [...map.map.documents, { path: "docs/new.md", title: "New" }],
+        },
+        trackedPaths: [...map.trackedPaths, "docs/new.md"],
+      },
+      now: "2026-12-12T00:00:00.000Z",
+    };
+    expect(await cycle(root, disagreeing("2.0.0"), later)).toMatchObject({
+      status: "completed",
+      unsure: 0,
+      unchanged: 2,
+      version: null,
+    });
+    // The record still names who answered the decision the store holds.
+    const profile = await store(root, (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), craftId),
+    );
+    expect(profile.scopeDerivation?.answeredBy).toEqual([
+      { stage: "derive", ...version("1.0.0") },
+      { stage: "check", ...version("1.0.0") },
+    ]);
+  });
+
   it("derives an unsure judgment made on the old map again at once, and stores it with the map scheme (ADR-0729)", async () => {
     const root = await stored();
     const disagree: (calls: string[]) => (rule: { ruleId: string }) => KnowledgeRuleScopeAsk =
@@ -387,7 +453,12 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
         call.stage === "check"
           ? {
               status: "answered",
-              value: { schemaVersion: 1, verdict: "disagree", reasonIds: ["misses_governed_work"] },
+              value: {
+                schemaVersion: 1,
+                verdict: "disagree",
+                reasonIds: ["misses_governed_work"],
+                missedPaths: [],
+              },
             }
           : provider(calls)(rule)(call);
     await cycle(root, disagree([]));
@@ -423,6 +494,136 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     expect(await cycle(root, disagree([]))).toEqual({ status: "idle" });
   });
 
+  it("derives a scope that names actions under their old meaning again at once, and stores the action scheme (ADR-0856)", async () => {
+    const root = await stored();
+    await cycle(root, provider([]));
+    const profile = () =>
+      store(root, async (storage) =>
+        readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), craftId),
+      );
+    const current = await profile();
+    expect(current.scopeDerivation).toMatchObject({ outcome: "derived", actionScheme: 2 });
+    // A derived release scope decided before ADR-0856 never covered the assign that decides it.
+    const { actionScheme: _old, ...beforeActions } = current.scopeDerivation!;
+    await store(root, (storage) =>
+      recordKnowledgeRuleScopes(
+        storage,
+        [
+          {
+            ruleId: craftId,
+            scope: { paths: [], roles: [], phases: [], actions: ["release"] },
+            documents: [],
+            derivation: beforeActions,
+          },
+        ],
+        new Date("2026-12-04T00:00:00.000Z"),
+      ),
+    );
+    const calls: string[] = [];
+    expect(await cycle(root, provider(calls))).toMatchObject({ status: "completed" });
+    expect(calls).toContain("aaa:derive");
+    expect((await profile()).scopeDerivation).toMatchObject({
+      outcome: "derived",
+      actionScheme: 2,
+    });
+    // Decided under the new meaning, it is not derived again.
+    expect(await cycle(root, provider([]))).toEqual({ status: "idle" });
+  });
+
+  /**
+   * A provider that scopes the Korean rule to the release act and, with `unsure`, has the check
+   * disagree with the craft rule's proposal; otherwise `provider`.
+   */
+  const releaseScoped =
+    (calls: string[], unsure = false): ((rule: { ruleId: string }) => KnowledgeRuleScopeAsk) =>
+    (rule) =>
+    async (call) => {
+      if (unsure && rule.ruleId === craftId && call.stage === "check") {
+        calls.push("aaa:check");
+        return {
+          status: "answered",
+          value: {
+            schemaVersion: 1,
+            verdict: "disagree",
+            reasonIds: ["misses_governed_work"],
+            missedPaths: [],
+          },
+        };
+      }
+      if (rule.ruleId !== koreanId || call.stage !== "derive") return provider(calls)(rule)(call);
+      calls.push("bbb:derive");
+      return {
+        status: "answered",
+        value: {
+          schemaVersion: 1,
+          reach: "narrower",
+          paths: [],
+          actions: [{ action: "release", quote: "Respond to the owner in Korean" }],
+          documents: [],
+          language: null,
+          confidence: "high",
+        },
+      };
+    };
+
+  /** Stores the Korean rule's decision again as one made before ADR-0856: no action scheme. */
+  async function beforeActionScheme(root: string) {
+    const current = await store(root, async (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), koreanId),
+    );
+    expect(current.scope.actions.length).toBeGreaterThan(0);
+    const { actionScheme: _old, ...derivation } = current.scopeDerivation!;
+    const old = await store(root, (storage) =>
+      recordKnowledgeRuleScopes(
+        storage,
+        [
+          {
+            ruleId: koreanId,
+            scope: current.scope,
+            documents: current.documents ?? [],
+            derivation,
+          },
+        ],
+        new Date("2026-12-04T00:00:00.000Z"),
+      ),
+    );
+    expect(old.version).not.toBeNull();
+  }
+
+  it("stores the action scheme when the action scope derived again is the same, and then idles (ADR-0856)", async () => {
+    const root = await stored();
+    await cycle(root, releaseScoped([]));
+    await beforeActionScheme(root);
+    const calls: string[] = [];
+    expect(await cycle(root, releaseScoped(calls))).toMatchObject({ status: "completed" });
+    expect(calls).toContain("bbb:derive");
+    const after = await store(root, async (storage) =>
+      readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), koreanId),
+    );
+    // The scope is the one stored before; only the scheme it was decided under is new.
+    expect(after.scopeDerivation).toMatchObject({ outcome: "derived", actionScheme: 2 });
+    expect(await cycle(root, releaseScoped([]))).toEqual({ status: "idle" });
+  });
+
+  it("derives an action scope decided under the old meaning before a retry (ADR-0856)", async () => {
+    const root = await stored();
+    await cycle(root, releaseScoped([], true));
+    await beforeActionScheme(root);
+    // Eight days later on new inputs, the craft rule's unsure judgment is due as a retry too.
+    const grown: KnowledgeRuleScopeRepository = {
+      ...map,
+      map: { ...map.map, documents: [...map.map.documents, { path: "docs/new.md", title: "New" }] },
+      trackedPaths: [...map.trackedPaths, "docs/new.md"],
+    };
+    const calls: string[] = [];
+    await cycle(root, releaseScoped(calls, true), {
+      repository: grown,
+      now: "2026-12-12T00:00:00.000Z",
+    });
+    // The Korean rule sorts after the craft rule, so only the due order puts its derivation first.
+    expect(calls.filter((call) => call.endsWith(":derive"))).toEqual(["bbb:derive", "aaa:derive"]);
+  });
+
   it("holds a proposal whose check could not run, and checks it on the next call without proposing again", async () => {
     // The resident gives a cycle one provider call: the proposal takes it, and the check waits.
     const root = await stored();
@@ -453,6 +654,74 @@ describe("deriving owner rule scope in the store (rule lifecycle, Deriving scope
     await cycle(root, oneCall());
     expect(calls).toEqual(["aaa:derive", "aaa:check", "bbb:derive", "bbb:check"]);
     expect(await cycle(root, oneCall())).toEqual({ status: "idle" });
+  });
+
+  it("records who proposed a held scope and who checked it later, and unknown where a call did not say", async () => {
+    const root = await stored();
+    const version = (cliVersion: string) => ({
+      provider: "claude",
+      models: [cliVersion],
+      cliVersion,
+    });
+    // The proposal's call ran on one version and its check, a cycle later, on another.
+    const told =
+      (
+        cliVersion: string,
+        defer: "derive" | "check",
+      ): ((rule: { ruleId: string }) => KnowledgeRuleScopeAsk) =>
+      (rule) =>
+      async (call) => {
+        if (call.stage === defer || rule.ruleId !== craftId) return { status: "deferred" };
+        const answer = await provider([])(rule)(call);
+        return answer.status === "answered" ? { ...answer, source: version(cliVersion) } : answer;
+      };
+    await cycle(root, told("1.0.0", "check"));
+    await cycle(root, told("2.0.0", "derive"));
+    const answeredBy = async (ruleId: string) =>
+      (
+        await store(root, (storage) =>
+          readKnowledgeRuleProfile(storage, readKnowledgeStore(storage), ruleId),
+        )
+      ).scopeDerivation?.answeredBy;
+    expect(await answeredBy(craftId)).toEqual([
+      { stage: "derive", ...version("1.0.0") },
+      { stage: "check", ...version("2.0.0") },
+    ]);
+    const lines = async (ruleId: string) => {
+      const shown = storeCommandIo(root);
+      expect(await runKnowledgeRules(["show", ruleId], shown.value)).toBe(0);
+      return shown.stdout.join("");
+    };
+    expect(await lines(craftId)).toContain(
+      "  Proposed by: provider claude, model 1.0.0, CLI version 1.0.0\n  Checked by: provider claude, model 2.0.0, CLI version 2.0.0\n",
+    );
+    await cycle(root, provider([]));
+    expect(await lines(koreanId)).toContain(
+      "  Proposed by: provider unknown, model unknown, CLI version unknown\n",
+    );
+    const unknown = { provider: null, models: [], cliVersion: null };
+    expect(await answeredBy(koreanId)).toEqual([
+      { stage: "derive", ...unknown },
+      { stage: "check", ...unknown },
+    ]);
+  });
+
+  it("drops a held proposal whose source does not read, and proposes again", async () => {
+    const root = await stored();
+    const calls: string[] = [];
+    const deferCheck: (rule: { ruleId: string }) => KnowledgeRuleScopeAsk =
+      (rule) => async (call) =>
+        call.stage === "check" ? { status: "deferred" } : provider(calls)(rule)(call);
+    await cycle(root, deferCheck);
+    expect(calls).toEqual(["aaa:derive"]);
+    const path = resolve(root, ".lervo/state/knowledge/rule-scope-attempts.json");
+    const state = JSON.parse(await readFile(path, "utf8")) as {
+      held: Record<string, { source?: unknown }>;
+    };
+    state.held[craftId]!.source = { provider: "claude", models: "1.0.0", cliVersion: null };
+    await writeFile(path, JSON.stringify(state));
+    await cycle(root, provider(calls));
+    expect(calls.slice(1)).toEqual(["aaa:derive", "aaa:check", "bbb:derive", "bbb:check"]);
   });
 
   it("drops a held proposal once the rule's text changes, and proposes again", async () => {

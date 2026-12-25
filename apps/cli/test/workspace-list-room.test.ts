@@ -2,7 +2,7 @@
 // hold them in (Lervo ADE rooms, "One timeline"), and the conversations above a sub-conversation
 // (ADR-0666); `room.join` reopens a member only when it has a session to resume.
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -15,11 +15,10 @@ import { runCli } from "../src/main.js";
 import {
   type HostedLaunchRecord,
   hostedLaunchRecordsPath,
-  memberWorkspacesOf,
   recordHostedLaunch,
-  roomSessionRecords,
 } from "../src/hosted-launch-records.js";
-import { listWorkspaces } from "../src/workspace-list-service.js";
+import { memberWorkspacesOf, roomSessionRecords } from "../src/hosted-launch-conversations.js";
+import { listWorkspaces, MAX_LISTED_WORKSPACES } from "../src/workspace-list-service.js";
 import { startWorkspaceFromInstruction } from "../src/workspace-launch-service.js";
 import { openRanWorkspace, providerRan } from "./provider-ran-fixture.js";
 import { joinWorkspaceRoom } from "../src/workspace-room.js";
@@ -49,12 +48,15 @@ function quiet(cwd: string) {
   };
 }
 
-/** A registered repository with a committed project manifest, and a stub `claude`. */
-async function repository(): Promise<{ root: string; projectId: string }> {
+/**
+ * A registered repository with a committed project manifest, and a stub `claude`: on a new host,
+ * or beside the repositories of the host whose `state` it is given.
+ */
+async function repository(host?: { state: string }): Promise<{ root: string; projectId: string }> {
   const root = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-list-room-")));
   roots.push(root);
   const app = resolve(root, "app");
-  const state = resolve(root, "state");
+  const state = host?.state ?? resolve(root, "state");
   const bin = resolve(root, "bin");
   await mkdir(app);
   await mkdir(bin);
@@ -183,6 +185,38 @@ describe("a conversation's agents in workspace.list", () => {
   });
 });
 
+describe("a continued session in workspace.list (ADR-0821)", () => {
+  it("never lists a session another one continues, wherever the file holds its record", async () => {
+    const app = await repository();
+    const lead = await registerAgent({
+      repositoryRoot: app.root,
+      roleId: "developer",
+      origin: "team",
+    });
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Add a health check endpoint.",
+      repository: app.projectId,
+      participants: [lead.agentId],
+    });
+    const path = hostedLaunchRecordsPath();
+    const file = JSON.parse(await readFile(path, "utf8")) as { records: HostedLaunchRecord[] };
+    const own = file.records.find((record) => record.workspaceId === started.workspaceId)!;
+    // Lervo 0.102.9 and earlier kept the record a rotation continues; here it comes last.
+    const rotated = "00000000-0000-4000-8000-00000000cccc";
+    const continuing = { ...own, sessionId: rotated, continues: own.sessionId };
+    await writeFile(path, JSON.stringify({ schemaVersion: 1, records: [continuing, own] }), {
+      mode: 0o600,
+    });
+
+    const [listed] = (await listWorkspaces()).workspaces;
+    expect(listed).toMatchObject({
+      workspaceId: started.workspaceId,
+      sessionId: rotated,
+      sessions: [{ agentId: lead.agentId, sessionId: rotated, access: "write" }],
+    });
+  });
+});
+
 describe("a sub-conversation's ancestors in workspace.list (ADR-0666)", () => {
   it("names the conversations above it, through a parent that was closed", async () => {
     const app = await repository();
@@ -273,5 +307,113 @@ describe("reopening a conversation's member without a turn", () => {
     await expect(
       joinWorkspaceRoom({ workspaceId, agentId: designer.agentId, instruction: "" }),
     ).rejects.toMatchObject({ code: "room_request_invalid" });
+  });
+});
+
+/**
+ * Puts a `git` before the real one that answers `worktree list` only once it was asked
+ * `projects` times, and fails after `seconds`, as it does when the projects are asked in turn.
+ * The answer counts how often it was asked.
+ */
+async function gitAnswersTogether(
+  projects: number,
+  seconds: number,
+): Promise<() => Promise<number>> {
+  const bin = await realpath(await mkdtemp(resolve(tmpdir(), "lervo-git-together-")));
+  roots.push(bin);
+  const { stdout } = await execute("/usr/bin/which", ["git"]);
+  const script = `#!/bin/sh
+case "$*" in *"worktree list"*)
+  : > "$(mktemp "${bin}/asked-XXXXXX")"
+  tries=0
+  while [ "$(ls "${bin}" | grep -c '^asked-')" -lt ${projects} ]; do
+    tries=$((tries + 1))
+    [ "$tries" -gt ${seconds * 20} ] && exit 1
+    sleep 0.05
+  done
+esac
+exec "${stdout.trim()}" "$@"
+`;
+  await writeFile(resolve(bin, "git"), script, { mode: 0o755 });
+  vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
+  return async () => (await readdir(bin)).filter((name) => name.startsWith("asked-")).length;
+}
+
+describe("the time workspace.list takes (ADE performance, the start screen)", () => {
+  it("lists conversations that stand where Lervo made them without Git's listing", async () => {
+    const app = await repository();
+    const started = await startWorkspaceFromInstruction({
+      instruction: "Add a health check endpoint.",
+      repository: app.projectId,
+    });
+    // More answers than are ever asked for, so every listing fails.
+    await gitAnswersTogether(2, 0);
+
+    expect((await listWorkspaces()).workspaces).toMatchObject([
+      { workspaceId: started.workspaceId },
+    ]);
+  });
+
+  it("asks every project at once for worktrees made under another home, in the list's order", async () => {
+    const first = await repository();
+    const state = process.env.LERVO_USER_STATE_DIRECTORY!;
+    const second = await repository({ state });
+    const instruction = "Add a health check endpoint.";
+    const older = await startWorkspaceFromInstruction({ instruction, repository: first.projectId });
+    const newer = await startWorkspaceFromInstruction({
+      instruction,
+      repository: second.projectId,
+    });
+    vi.stubEnv("LERVO_WORKSPACES_HOME", resolve(state, "moved-workspaces"));
+    await gitAnswersTogether(2, 3);
+
+    expect((await listWorkspaces()).workspaces.map(({ workspaceId }) => workspaceId)).toEqual([
+      newer.workspaceId,
+      older.workspaceId,
+    ]);
+  });
+
+  it("asks a project once, however many of its conversations stand under another home", async () => {
+    const app = await repository();
+    const start = (instruction: string) =>
+      startWorkspaceFromInstruction({ instruction, repository: app.projectId });
+    const older = await start("Add a health check endpoint.");
+    const newer = await start("Fix the retry budget.");
+    vi.stubEnv("LERVO_WORKSPACES_HOME", resolve(app.root, "../moved-workspaces"));
+    const asked = await gitAnswersTogether(1, 3);
+
+    expect((await listWorkspaces()).workspaces.map(({ workspaceId }) => workspaceId)).toEqual([
+      newer.workspaceId,
+      older.workspaceId,
+    ]);
+    expect(await asked()).toBe(1);
+  });
+
+  it("answers the newest conversations up to its limit, and leaves out the oldest", async () => {
+    const app = await repository();
+    await startWorkspaceFromInstruction({
+      instruction: "Add a health check endpoint.",
+      repository: app.projectId,
+    });
+    const path = hostedLaunchRecordsPath();
+    const file = JSON.parse(await readFile(path, "utf8")) as { records: HostedLaunchRecord[] };
+    // One more conversation than the limit, a minute apart, all on the worktree that stands.
+    const records = Array.from({ length: MAX_LISTED_WORKSPACES + 1 }, (_, place) => {
+      const digits = place.toString(16).padStart(12, "0");
+      return {
+        ...file.records[0]!,
+        workspaceId: `wsp_${digits.padStart(24, "0")}`,
+        sessionId: `00000000-0000-4000-8000-${digits}`,
+        preparedAt: new Date(Date.UTC(2026, 11, 1, 0, place)).toISOString(),
+      };
+    });
+    await writeFile(path, JSON.stringify({ schemaVersion: 1, records }), { mode: 0o600 });
+
+    expect((await listWorkspaces()).workspaces.map(({ workspaceId }) => workspaceId)).toEqual(
+      records
+        .slice(1)
+        .reverse()
+        .map(({ workspaceId }) => workspaceId),
+    );
   });
 });

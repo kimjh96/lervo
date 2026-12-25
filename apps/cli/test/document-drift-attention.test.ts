@@ -64,7 +64,6 @@ const workstream: WorkstreamSnapshot = {
   objective: "Keep documents current.",
   nextActions: [],
   blockers: ["An old blocker."],
-  notes: [],
   references: [],
   pendingDecisions: [],
   pendingApprovals: [],

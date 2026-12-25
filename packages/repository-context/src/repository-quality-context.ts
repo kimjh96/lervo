@@ -28,8 +28,8 @@ import { readRepositoryQualitySnapshot } from "./repository-quality-snapshot.js"
 import {
   prepareRepositoryQualityEvidence,
   type QualityCandidate,
-  type QualityPassage,
 } from "./repository-quality-evidence.js";
+import { deliveredEvidence } from "./evidence-omission.js";
 
 export const repositoryQualityBuild = canonicalHash({
   id: "repository_quality_local_read",
@@ -74,7 +74,7 @@ async function prepareWithoutRecording(input: RepositoryQualityInput) {
       ],
       missingBindings: [],
     } as ContextQualityPreparationResult,
-    passages: [] as QualityPassage[],
+    ...deliveredEvidence(null, input.candidates),
     instructions: null,
     observationBindings: null,
   });
@@ -223,7 +223,7 @@ async function prepareWithoutRecording(input: RepositoryQualityInput) {
         if (activePort) await Promise.allSettled([activePort]);
         return {
           result,
-          passages: result.plan ? (prepared?.passages ?? []) : [],
+          ...deliveredEvidence((result.plan && prepared) || null, input.candidates),
           instructions: result.plan ? (prepared?.instructions ?? null) : null,
           observationBindings: result.plan
             ? {

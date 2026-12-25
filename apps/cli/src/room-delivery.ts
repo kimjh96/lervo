@@ -1,5 +1,6 @@
 // What the room router knows of a session's conversation, and the turns it hands the session host
 // (Lervo ADE rooms, "Routing").
+import type { ContinuedSessions } from "./session-lineage.js";
 import type { TeamAgent } from "./workspace-participants.js";
 
 /** What the core knows of a session's conversation, loaded when the session host names it. */
@@ -24,6 +25,8 @@ export interface RoomContext {
    * "Several sessions of one agent"). `sessions` names each agent's last.
    */
   readonly agentSessions?: ReadonlyMap<string, readonly string[]>;
+  /** The sessions that sessions of `agentSessions` continue, whose work is their successor's. */
+  readonly continuedSessions?: ContinuedSessions;
   /**
    * The conversation this one is a sub-conversation of, and the agent that started it there, whose
    * mentions here go up to it (ADR-0666).

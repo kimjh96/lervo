@@ -142,7 +142,35 @@ export const declaredMotionRule = {
   },
 };
 
+/** The browser's calls that make a motion or read the ones an element has. */
+const BROWSER_MOTIONS = new Set(["animate", "getAnimations"]);
+
+/**
+ * WebKit keeps a motion script made or read, with its element's whole tree, until script lets it
+ * go, so one owner makes and reads them all: `packages/ui/src/motion/ended.ts` (pli_2e6bc861).
+ */
+export const metMotionRule = {
+  meta: {
+    type: "problem",
+    docs: { description: "Make and read motions only where each one is let go once it is over." },
+    messages: {
+      unmet:
+        "A motion script makes or reads stays in memory with its element until script lets it go. Read motions with motionsOf and make one with startMotion, both from @lervo/ui.",
+    },
+    schema: [],
+  },
+  create(context) {
+    return {
+      CallExpression(node) {
+        const { callee } = node;
+        if (callee.type === "MemberExpression" && BROWSER_MOTIONS.has(callee.property.name))
+          context.report({ node, messageId: "unmet" });
+      },
+    };
+  },
+};
+
 export const adeMotionPlugin = {
   meta: { name: "lervo-ade-motion" },
-  rules: { "declared-motion": declaredMotionRule },
+  rules: { "declared-motion": declaredMotionRule, "met-motion": metMotionRule },
 };

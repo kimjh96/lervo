@@ -33,20 +33,27 @@ it("finds only existing repository paths written in a query sentence", async () 
   ).toEqual(["apps/cli/src/query.ts", "apps/cli", "package.json", "scripts", ".gitignore"]);
 });
 
-it("weights canonical documents by how many target paths they name", async () => {
+it("reads the canon of the target paths from the stored governing index", async () => {
   const path = await root();
-  expect(await governingPreference(path, ["apps/cli/src/query.ts"])).toEqual([]);
+  expect(await governingPreference(path, ["apps/cli/src/query.ts"])).toEqual({
+    named: [],
+    nearby: [],
+  });
+  // Without an index a named document still governs itself.
+  expect(await governingPreference(path, ["docs/a.md"])).toEqual({
+    named: [{ path: "docs/a.md", weight: 1 }],
+    nearby: [],
+  });
   await writeGoverningIndex(path, {
     documents: ["docs/a.md", "docs/b.md"],
     entries: { "apps/cli/src/query.ts": [0, 1], "package.json": [0] },
     truncated: [],
   });
-  expect(
-    (await governingPreference(path, ["apps/cli/src/query.ts", "package.json"])).sort((l, r) =>
-      l.path < r.path ? -1 : 1,
-    ),
-  ).toEqual([
-    { path: "docs/a.md", weight: 2 },
-    { path: "docs/b.md", weight: 1 },
-  ]);
+  expect(await governingPreference(path, ["apps/cli/src/query.ts", "package.json"])).toEqual({
+    named: [
+      { path: "docs/a.md", weight: 2 },
+      { path: "docs/b.md", weight: 1 },
+    ],
+    nearby: [],
+  });
 });

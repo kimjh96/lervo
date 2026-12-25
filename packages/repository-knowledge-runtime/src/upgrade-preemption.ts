@@ -1,3 +1,5 @@
+import { withRepositoryScansAbandonedBy } from "@lervo/repository-knowledge";
+
 import { KnowledgeConvergenceRuntimeError } from "./failure.js";
 import { admissionSignalsHeld, onHeldAdmissionSignal } from "./full-cycle-admission.js";
 
@@ -43,8 +45,12 @@ export async function upgradeWaiting(source: UpgradePreemptionSource): Promise<b
 
 /**
  * ADR-0587: while a provider call runs, aborts it once an upgrade waits. Only the provider call
- * listens, and its caller discards the answer, so no durable write is interrupted. The returned
- * stop ends polling and waits for a check in flight, so no abort lands after the caller's fence.
+ * listens, and its caller discards the answer, so no durable write is interrupted. A convergence
+ * suite's wait for a host check slot listens the same way, and only while it waits (ADR-0793),
+ * as do a resident stage's read-only repository observation and its terminal skill observation
+ * between turns (ADR-0825, ADR-0832).
+ * The returned stop ends polling and waits for a check in flight, so no abort lands after the
+ * caller's fence.
  */
 export function abandonProviderCallOnUpgrade(
   source: UpgradePreemptionSource,
@@ -80,4 +86,41 @@ export function abandonProviderCallOnUpgrade(
     clearInterval(timer);
     await checking;
   };
+}
+
+/** ADR-0832: runs `run` with a signal that aborts with the preemption error once an upgrade waits. */
+export async function withUpgradeSignal<T>(
+  source: UpgradePreemptionSource,
+  run: (upgrade: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const upgrade = new AbortController();
+  const stop = abandonProviderCallOnUpgrade(source, (reason) => upgrade.abort(reason));
+  try {
+    return await run(upgrade.signal);
+  } finally {
+    await stop();
+  }
+}
+
+/**
+ * ADR-0825, ADR-0832: a resident stage's repository observation only reads, so an upgrade waiting
+ * for the host abandons it as it abandons a background provider call (ADR-0587): every repository
+ * scan inside `observe` stops at its next read. The abandoned observation is neither kept nor
+ * returned; the upgrade preemption error reaches the cycle, which yields to the upgrade. Only an
+ * observation that writes nothing before its reads finish may run here, so nothing is left
+ * half-written and no failure, attempt, or backoff is recorded for the abandoned work.
+ */
+export function observeUnlessUpgradeWaits<T>(
+  source: UpgradePreemptionSource,
+  observe: (upgrade: AbortSignal) => Promise<T>,
+): Promise<T> {
+  return withUpgradeSignal(source, async (upgrade) => {
+    try {
+      return await withRepositoryScansAbandonedBy(upgrade, () => observe(upgrade));
+    } catch (error) {
+      // A read that failed because it was abandoned reports the abandonment, not its own symptom.
+      if (upgrade.aborted) throw upgrade.reason;
+      throw error;
+    }
+  });
 }

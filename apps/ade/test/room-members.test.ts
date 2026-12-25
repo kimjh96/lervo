@@ -37,7 +37,8 @@ function host(
       if (!runs(message.sessionId)) throw new RequestFailure("session_not_found");
       fake.attaches.push(message);
     },
-    async request(message: { sessionId: string }) {
+    async request(build: () => { sessionId: string }) {
+      const message = build();
       if (range !== undefined) return range();
       return runs(message.sessionId) ? page : { ...page, items: [said], stored: true };
     },
@@ -60,7 +61,7 @@ afterEach(() => {
 describe("a joined agent's session in the open conversation", () => {
   it("follows a running session without keeping its provider running", async () => {
     const client = host(() => true);
-    new RoomMembers(client, "agt_elio", true).follow(member);
+    new RoomMembers(client, "agt_elio", true, () => false).follow(member);
     await settle();
     expect(client.attaches).toMatchObject([{ sessionId: "ses_arin", follows: true }]);
     expect(useRoomStore.getState().members.ses_arin?.window.items).toEqual([]);
@@ -68,7 +69,7 @@ describe("a joined agent's session in the open conversation", () => {
 
   it("attaches as before to a session host that does not know `follows`", async () => {
     const client = host(() => true);
-    new RoomMembers(client, "agt_elio").follow(member);
+    new RoomMembers(client, "agt_elio", false, () => false).follow(member);
     await settle();
     expect(client.attaches).toHaveLength(1);
     expect(client.attaches[0]).not.toHaveProperty("follows");
@@ -77,7 +78,7 @@ describe("a joined agent's session in the open conversation", () => {
   it("shows what a stopped session said without starting it, and follows it once a turn starts it (pli_37e01583)", async () => {
     let started = false;
     const client = host(() => started);
-    new RoomMembers(client, "agt_elio", true).follow(member);
+    new RoomMembers(client, "agt_elio", true, () => false).follow(member);
     await settle();
     // Opening the conversation asks the core for nothing, so no agent starts.
     expect(client.attaches).toEqual([]);
@@ -98,7 +99,7 @@ describe("a joined agent's session in the open conversation", () => {
     let runs = true;
     const client = host(() => runs);
     useWorkspaceStore.setState({ statuses: { ses_arin: "idle" } });
-    new RoomMembers(client, "agt_elio", true).follow(member);
+    new RoomMembers(client, "agt_elio", true, () => false).follow(member);
     await settle();
     runs = false;
     useWorkspaceStore.setState({ statuses: { ses_arin: "ended" } });
@@ -116,7 +117,7 @@ describe("a joined agent's session in the open conversation", () => {
         throw new RequestFailure("session_not_found");
       },
     );
-    new RoomMembers(client, "agt_elio", true).follow(member);
+    new RoomMembers(client, "agt_elio", true, () => false).follow(member);
     await settle();
     expect(useRoomStore.getState().members.ses_arin?.window.items).toEqual([]);
   });
@@ -128,7 +129,7 @@ describe("a joined agent's session in the open conversation", () => {
         throw new RequestFailure("index_unreadable");
       },
     );
-    new RoomMembers(client, "agt_elio", true).follow(member);
+    new RoomMembers(client, "agt_elio", true, () => false).follow(member);
     await settle();
     expect(useRoomStore.getState().members.ses_arin?.window.items).toMatchObject([
       {
@@ -141,12 +142,35 @@ describe("a joined agent's session in the open conversation", () => {
 
   it("keeps one lane per agent when a turn joins the agent with a new session", async () => {
     const client = host(() => true);
-    const room = new RoomMembers(client, "agt_elio", true);
+    const room = new RoomMembers(client, "agt_elio", true, () => false);
     room.follow(member);
     await settle();
     room.follow({ agentId: "agt_arin", sessionId: "ses_arin_turn" });
     await settle();
     expect(Object.keys(useRoomStore.getState().members)).toEqual(["ses_arin_turn"]);
     expect(room.sessionOf("agt_arin")).toBe("ses_arin_turn");
+  });
+
+  it("shows the agents a conversation opens with in one update, a failed one included", async () => {
+    let read = 0;
+    const client = host(
+      () => false,
+      async () => {
+        read += 1;
+        if (read === 2) throw new RequestFailure("index_unreadable");
+        return { ...page, items: [said], stored: true };
+      },
+    );
+    const room = new RoomMembers(client, "agt_elio", true, () => false);
+    const updates: number[] = [];
+    const unsubscribe = useRoomStore.subscribe(({ members }) =>
+      updates.push(Object.keys(members).length),
+    );
+    for (const name of ["arin", "bora", "cole"])
+      room.follow({ agentId: `agt_${name}`, sessionId: `ses_${name}` });
+    await settle();
+    unsubscribe();
+    expect(updates).toEqual([3]);
+    room.close();
   });
 });

@@ -4,36 +4,51 @@
 // 01:18:53Z, a minute after Yuna's turn ended beside a CI watch, and waited for the watch until the
 // owner wrote at 01:20:00Z. Now such an end is judged as soon as a call for its idle agent is due,
 // and the call then goes out.
-import { pendingWorkCalls, sameParty, type WorkAgent } from "@lervo/repository-knowledge";
+import {
+  pendingWorkCalls,
+  sameParty,
+  type WorkAgent,
+  type WorkLedger,
+} from "@lervo/repository-knowledge";
 
 import type { RoomContext } from "./room-delivery.js";
 import type { EndedWorkTurn } from "./work-room.js";
 import type { HeldEnds } from "./work-room-held-ends.js";
-import { ownerDelegateOf, type WorkRoomPorts } from "./work-room-deliveries.js";
-import { readable } from "./work-room-records.js";
+import { ownerDelegateOf } from "./work-room-deliveries.js";
+import type { WorkRoomPorts } from "./work-room-port-contract.js";
 
-type Judge = (context: RoomContext, sessionId: string, ended: EndedWorkTurn) => Promise<void>;
+/** Judges a held end of the session as its own turn's end. */
+export type JudgeHeldEnd = (
+  context: RoomContext,
+  sessionId: string,
+  ended: EndedWorkTurn,
+) => Promise<void>;
 
 /**
- * Judges every held end that holds a call due now for its agent, whose session runs no turn. An
+ * Judges every held end that holds a call of the repository due now for its agent, whose session runs no turn. An
  * end that cannot be saved stops holding calls by itself ({@link HeldEnds.saving}), and its session
  * is told that the end was not recorded: no turn end of its own does that here (rule_71ba2fb3).
  */
 export async function judgeHeldEndsBehindCalls(
   ports: Pick<
     WorkRoomPorts,
-    "roots" | "ledger" | "unreadable" | "runs" | "now" | "unrecorded" | "ownerDelegate"
+    "ledger" | "unreadable" | "runs" | "now" | "unrecorded" | "ownerDelegate"
   >,
+  root: string,
   held: HeldEnds,
-  judge: Judge,
+  judge: JudgeHeldEnd,
 ): Promise<void> {
   const holding = held.holdingCalls().filter(({ sessionId }) => !ports.runs(sessionId));
   if (holding.length === 0) return;
-  const waiting: WorkAgent[] = [];
-  for await (const [root, ledger] of readable(ports)) {
-    const delegate = await ownerDelegateOf(ports, root, ledger);
-    waiting.push(...pendingWorkCalls(ledger, ports.now(), delegate).map(({ agent }) => agent));
+  let ledger: WorkLedger;
+  try {
+    ledger = await ports.ledger(root);
+  } catch (error) {
+    ports.unreadable(root, error);
+    return;
   }
+  const delegate = await ownerDelegateOf(ports, root, ledger);
+  const waiting = pendingWorkCalls(ledger, ports.now(), delegate).map(({ agent }) => agent);
   for (const { sessionId, ended, context } of holding) {
     const agent: WorkAgent = {
       kind: "agent",

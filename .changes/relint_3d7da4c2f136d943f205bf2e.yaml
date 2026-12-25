@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_3d7da4c2f136d943f205bf2e"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Keep a lesson's path in the form delivery matches, and refuse the whole repository or a place outside it"

@@ -5,7 +5,8 @@ import {
   conceptDocumentPathInHead,
   conceptRegistryFileHash,
 } from "./concept-registry-read.js";
-import { canonicalJson, sha256, stableId } from "./integrity.js";
+import { documentConceptId } from "./document-concepts.js";
+import { canonicalJson, sha256 } from "./integrity.js";
 import type { StoredConcept, StoredValue } from "./store-reader.js";
 import { RepositoryKnowledgeError } from "./types.js";
 
@@ -103,11 +104,6 @@ export async function conceptRegistryDigests(
  */
 export function heldConceptFiles(held: ReadonlyArray<HeldConceptRegistryItem>): Set<string> {
   return new Set(held.map((item) => item.file));
-}
-
-/** The concept ID the compiler gives the document with this source ID. */
-export function documentConceptId(projectId: string, sourceId: string): string {
-  return stableId("concept", { projectId, sourceId });
 }
 
 /**

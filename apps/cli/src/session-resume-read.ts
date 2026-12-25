@@ -3,17 +3,18 @@
 // Each read is local, and one that fails leaves its section out rather than the block.
 import { listAgents } from "@lervo/agent-workforce";
 import { openProjectStorage } from "@lervo/project-storage";
-import { loadRepositoryKnowledgePolicy } from "@lervo/repository-knowledge";
+import { openRecords, loadRepositoryKnowledgePolicy } from "@lervo/repository-knowledge";
 import { readWorkLedger } from "@lervo/repository-knowledge-runtime";
 
 import { readSessionCheckpoints, sessionCheckpointDirectory } from "./session-checkpoint.js";
 import {
-  resumeBlock,
+  resumeSections,
   type ResumeInput,
   type ShownExchange,
   workstreamFreshness,
 } from "./session-resume.js";
 import type { SessionAgent } from "./session-agent.js";
+import type { StartSection } from "./session-start-sections.js";
 import { terminalWorkContext } from "./terminal-work-context.js";
 import { verifiedCurrentWorkstream } from "./workstream-services.js";
 import { readWorkWords, workWordsDirectory } from "./work-words-store.js";
@@ -64,8 +65,7 @@ function openWorkChanges(
   agentId: string,
 ): readonly string[] {
   const times: string[] = [];
-  for (const record of ledger.records.values()) {
-    if (record.state !== "open") continue;
+  for (const record of openRecords(ledger)) {
     const mine =
       record.worker.agentId === agentId ||
       (record.requester.kind === "agent" && record.requester.agentId === agentId);
@@ -75,7 +75,7 @@ function openWorkChanges(
   return times;
 }
 
-export async function readResumeBlock(input: ResumeReadInput): Promise<string | null> {
+export async function readResumeSections(input: ResumeReadInput): Promise<StartSection[] | null> {
   const checkpoints = await readSessionCheckpoints(
     input.checkpointDirectory ?? sessionCheckpointDirectory(),
   ).catch(() => []);
@@ -116,7 +116,7 @@ export async function readResumeBlock(input: ResumeReadInput): Promise<string | 
     work,
     input.wordsDirectory ?? workWordsDirectory(),
   ).catch(() => new Map<string, ShownExchange[]>());
-  return resumeBlock({
+  return resumeSections({
     sessionId: input.sessionId,
     exchanges,
     ...(language === undefined ? {} : { language }),

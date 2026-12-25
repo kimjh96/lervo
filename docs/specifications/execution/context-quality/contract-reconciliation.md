@@ -28,11 +28,11 @@ These bindings authorize only current local context preparation. They grant no r
 
 ## Tokenizer-based projection bound
 
-In [runtime preparation](runtime-preparation.md#tasklanguage-projection-and-evidence), replace the interpretation of an “existing 32-word primary-task bound” with the search engine's 32-term admission bound for local projector build version 2.
+In [runtime preparation](runtime-preparation.md#tasklanguage-projection-and-evidence), replace the interpretation of an “existing 32-word primary-task bound” with the search engine's 32-term admission bound since local projector build version 2.
 
-The [source verification record](../../../evidence/quality/context-quality/context-quality-source-verification.md#implemented-boundary) identifies the corrected defect: whitespace-word counting could admit more than 32 search terms when identifiers, apostrophes and paths were present. The projector now counts with the search engine tokenizer, reserves bounded target and alias terms, and admits whole words without cutting identifiers. Query continuation reaches the local projection.
+The [source verification record](../../../evidence/quality/context-quality/context-quality-source-verification.md#implemented-boundary) identifies the corrected defect: whitespace-word counting could admit more than 32 search terms when identifiers, apostrophes and paths were present. The projector now counts with the search engine tokenizer, reserves bounded target terms, and admits whole words without cutting identifiers. Query continuation reaches the local projection.
 
-The source's 500-character output ceiling and 16 KiB input ceiling remain applicable. Tokenizer counting does not authorize truncating identifiers or changing retrieval plans. Projector build version 2 is a separate implementation coordinate from local repository preparation build version 2, which distinguishes the instruction-supersession correction. Neither version coordinate is an installed release attestation.
+The source's 500-character output ceiling and 16 KiB input ceiling remain applicable. Tokenizer counting does not authorize truncating identifiers or changing retrieval plans. The projector build version (3 since the projector adds no words) is a separate implementation coordinate from local repository preparation build version 2, which distinguishes the instruction-supersession correction. Neither version coordinate is an installed release attestation.
 
 Managed and direct query paths retain their local projection contract. Retrieval-mode terminal search retains its existing validated projector and selected retrieval-plan binding; compact mode still performs no retrieval or provider projection. The correction establishes a bounded query representation, not reviewed relevance improvement or installed provider compliance.
 

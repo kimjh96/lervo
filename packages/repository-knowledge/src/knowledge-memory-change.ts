@@ -1,7 +1,8 @@
 // An agent's memory a session received that is no longer delivered (ADR-0693), told with the
 // owner-rule change: as memory, by its subject and why it stopped, never as an owner rule. Memory
 // is not part of the owner rules' delivery set, so it asks for no acknowledgement.
-import { agentMemoryDormancyText, type AgentMemoryEntry } from "./agent-memory-entry.js";
+import { agentMemoryDormancyText } from "./agent-memory-dormancy.js";
+import type { AgentMemoryEntry } from "./agent-memory-entry.js";
 
 const MEMORY_ID = /^memory_[a-f0-9]{24}$/u;
 const SUBJECT_MARK = "subject:";

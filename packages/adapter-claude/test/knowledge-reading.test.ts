@@ -4,7 +4,10 @@ import {
   claudeKnowledge,
   claudeKnowledgeToolCalls,
   claudeModelContexts,
+  claudeModelReplied,
   claudeNamedPaths,
+  claudePromptContexts,
+  claudeTurnCall,
 } from "../src/knowledge-reading.js";
 
 const cwd = "/repo";
@@ -37,7 +40,7 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
     ).toEqual([
       { kind: "read", paths: ["/repo/apps/a.ts"] },
       { kind: "read", paths: ["/repo/apps/b.ts"] },
-      { kind: "action", action: "commit" },
+      { kind: "action", action: "commit", directory: "/repo/apps" },
       { kind: "write", paths: ["/repo/apps/out.txt"] },
     ]);
     expect(claudeKnowledgeToolCalls("Bash", { command: "git push origin HEAD" }, cwd)).toEqual([
@@ -90,14 +93,22 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
       "gh api -X PUT repos/o/r/pulls/9",
       "gh api graphql -f query='{ viewer { login } }'",
     ])
-      expect(claudeKnowledgeToolCalls("Bash", { command }, cwd), command).toEqual([]);
+      expect(
+        claudeKnowledgeToolCalls("Bash", { command }, cwd).filter((call) => call.kind === "action"),
+        command,
+      ).toEqual([]);
     expect(
       claudeKnowledgeToolCalls("Bash", { command: "lervo assignment claim --write" }, cwd),
     ).toEqual([{ kind: "action", action: "claim" }]);
+    // ADR-0860: a statement Lervo does not read as a plain read may write what it names; the
+    // write the command plainly makes follows.
     expect(claudeKnowledgeToolCalls("Bash", { command: "sed -i '' s/a/b/ x.ts" }, cwd)).toEqual([
+      { kind: "write", paths: ["/repo/sed", "/repo/s/a/b", "/repo/x.ts"], possible: true },
       { kind: "write", paths: ["/repo/x.ts"] },
     ]);
-    expect(claudeKnowledgeToolCalls("Bash", { command: "pnpm test" }, cwd)).toEqual([]);
+    expect(claudeKnowledgeToolCalls("Bash", { command: "pnpm test" }, cwd)).toEqual([
+      { kind: "write", paths: ["/repo/pnpm", "/repo/test"], possible: true },
+    ]);
     expect(claudeKnowledgeToolCalls("Bash", { command: "cat $HOME/x" }, cwd)).toEqual([]);
   });
 
@@ -114,6 +125,38 @@ describe("Claude Code knowledge reading (ADR-0687)", () => {
     });
     expect(claudeKnowledge.contextResetSources).not.toContain("resume");
     expect(claudeKnowledge.contextResetSources).toContain("compact");
+  });
+
+  it("shows a file's text only through a Read that ran without error (ADR-0852, section 5)", () => {
+    const answered = (
+      toolName: string,
+      input: unknown,
+      result: { ran: boolean; error: boolean } = { ran: true, error: false },
+    ) => ({
+      toolName,
+      input,
+      workingDirectory: cwd,
+      output: "",
+      ...result,
+      calledAt: null,
+      answeredAt: null,
+    });
+    const read = { file_path: "/repo/a.md" };
+    expect(claudeKnowledge.textShown(answered("Read", read))).toBe(true);
+    // Too large to read, refused, or a search's names, count, or lines: no text was shown.
+    expect(claudeKnowledge.textShown(answered("Read", read, { ran: true, error: true }))).toBe(
+      false,
+    );
+    expect(claudeKnowledge.textShown(answered("Read", read, { ran: false, error: true }))).toBe(
+      false,
+    );
+    for (const outputMode of ["files_with_matches", "count", "content"]) {
+      expect(
+        claudeKnowledge.textShown(answered("Grep", { pattern: "x", output_mode: outputMode })),
+      ).toBe(false);
+    }
+    expect(claudeKnowledge.textShown(answered("Glob", { pattern: "**/*.md" }))).toBe(false);
+    expect(claudeKnowledge.textShown(answered("Bash", { command: "cat a.md" }))).toBe(false);
   });
 });
 
@@ -135,6 +178,103 @@ describe("Claude Code model contexts (ADR-0687)", () => {
       "",
     ];
     expect(claudeModelContexts(lines)).toEqual(["A", "B"]);
+  });
+
+  it("returns the reason a pre-tool hook held a call with, and no other failed result (ADR-0900)", () => {
+    const result = (content: unknown, fields: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        type: "user",
+        message: { content: [{ type: "tool_result", is_error: true, content }] },
+        toolDenialKind: "permission-rule",
+        ...fields,
+      });
+    const lines = [
+      result("PreToolUse:Bash hook error: Read this rule first.\nPreToolUse:Bash hook error: x"),
+      // Refused by the person or a permission rule, not by a hook.
+      result("The user doesn't want to proceed with this tool use."),
+      // A command's own output that repeats a hook's words.
+      result("PreToolUse:Bash hook error: printed", { toolDenialKind: undefined }),
+      // The denial kind is the record's own field, not one a tool's result happens to carry.
+      result("PreToolUse:Bash hook error: nested", {
+        toolDenialKind: undefined,
+        toolUseResult: { toolDenialKind: "permission-rule" },
+      }),
+      result("PreToolUse:Bash hook error: said", { type: "assistant" }),
+      result([{ type: "text", text: "PreToolUse:Bash hook error: parts" }]),
+      JSON.stringify({
+        type: "user",
+        toolDenialKind: "permission-rule",
+        message: {
+          content: [
+            null,
+            { type: "tool_result", content: "PreToolUse:Bash hook error: not an error" },
+            { type: "text", is_error: true, content: "PreToolUse:Bash hook error: text" },
+          ],
+        },
+      }),
+      JSON.stringify({ type: "user", toolDenialKind: "permission-rule", message: "plain" }),
+    ];
+    expect(claudeModelContexts(lines)).toEqual([
+      "Read this rule first.\nPreToolUse:Bash hook error: x",
+    ]);
+  });
+});
+
+describe("what Claude Code recorded for a prompt (ADR-0931)", () => {
+  it("tells the contexts a prompt's hooks gave from every other hook's", () => {
+    const context = (hookEvent: string | undefined, content: unknown) =>
+      JSON.stringify({
+        type: "attachment",
+        attachment: { type: "hook_additional_context", hookEvent, content },
+      });
+    const lines = [
+      context("UserPromptSubmit", ["A", 1, "B"]),
+      context("UserPromptSubmit", "C"),
+      context("SessionStart", ["D"]),
+      context("PreToolUse", ["E"]),
+      context(undefined, ["F"]),
+    ];
+    expect(claudePromptContexts(lines)).toEqual(["A", "B", "C"]);
+    expect(claudeModelContexts(lines)).toEqual(["A", "B", "C", "D", "E", "F"]);
+  });
+
+  it("finds a reply only in a message of the session's own model", () => {
+    const replied = (record: unknown) => claudeModelReplied(["", JSON.stringify(record)]);
+    expect(replied({ type: "assistant", message: { content: [] } })).toBe(true);
+    expect(replied({ type: "assistant", isSidechain: false })).toBe(true);
+    expect(replied({ type: "assistant", isSidechain: true })).toBe(false);
+    expect(replied({ type: "user", message: { role: "assistant" } })).toBe(false);
+    expect(replied(null)).toBe(false);
+    expect(claudeModelReplied(['not json, but says "assistant"'])).toBe(false);
+  });
+});
+
+describe("which Claude Code calls were answered, and where (ADR-0900)", () => {
+  it("names each call a user record holds a result for, held or run, and nothing else", () => {
+    const record = (content: unknown, type = "user") =>
+      JSON.stringify({ type, message: { content } });
+    const result = (id: unknown) => ({ type: "tool_result", tool_use_id: id, content: "ran" });
+    const lines = [
+      record([result("toolu_1"), null, { type: "text", text: "x" }, result("toolu_2")]),
+      record([{ ...result("toolu_3"), is_error: true }]),
+      record([result(7)]),
+      record([result("toolu_4")], "assistant"),
+      record([{ type: "tool_use", id: "toolu_5", name: "tool_result" }]),
+      record('"tool_result"'),
+      '{"tool_result"',
+      "null",
+    ];
+    expect(claudeKnowledge.answeredCalls!(lines)).toEqual(["toolu_1", "toolu_2", "toolu_3"]);
+  });
+
+  it("names a subagent's transcript beside its session's, and none for another name", () => {
+    const of = claudeKnowledge.subagentTranscript!;
+    expect(of("/p/3b1f.jsonl", "a1-b_2")).toBe("/p/3b1f/subagents/agent-a1-b_2.jsonl");
+    // A hook inside the subagent may name its own transcript already.
+    expect(of("/p/3b1f/subagents/agent-a1.jsonl", "a1")).toBe("/p/3b1f/subagents/agent-a1.jsonl");
+    expect(of("/p/3b1f.txt", "a1")).toBeNull();
+    expect(of("/p/3b1f.jsonl", "../a1")).toBeNull();
+    expect(of("/p/3b1f.jsonl", "")).toBeNull();
   });
 });
 
@@ -184,31 +324,45 @@ describe("where a Claude Code tool call reaches (ADR-0743)", () => {
     expect(claudeNamedPaths("WebFetch", { url: "https://example.com" }, cwd, home)).toEqual([
       "/repo",
     ]);
-    expect(claudeNamedPaths("Bash", { command: "cd ~/orca && ls" }, cwd, home)).toEqual([
-      "/Users/noel/orca",
-    ]);
+    // A shell command's text is not read for paths (ADR-0808): only where the call runs.
+    expect(claudeNamedPaths("Bash", { command: "cd ~/orca && ls" }, cwd, home)).toEqual(["/repo"]);
     expect(claudeKnowledge.namedPaths("Bash", { command: "ls" }, cwd, home)).toEqual(["/repo"]);
   });
 
-  it("reads actions every statement runs, and the code it cannot read that names GitHub", () => {
-    expect(claudeKnowledgeToolCalls("Bash", { command: "bash -lc 'gh pr review 1'" }, cwd)).toEqual(
-      [{ kind: "action", action: "review", githubPost: true }],
-    );
+  it("reads the actions a command's own statements run, and not what another program runs", () => {
+    expect(claudeKnowledgeToolCalls("Bash", { command: "gh pr review 1 -a" }, cwd)).toEqual([
+      { kind: "action", action: "review" },
+    ]);
     expect(
-      claudeKnowledge.githubUnread("Bash", { command: "node -e \"x('gh pr review 1')\"" }),
-    ).toBe("node\n-e\nx('gh pr review 1')");
-    expect(claudeKnowledge.githubUnread("Bash", { command: "gh pr view 1" })).toBeNull();
-    expect(claudeKnowledge.githubUnread("Write", { file_path: "gh", content: "gh" })).toBeNull();
+      claudeKnowledgeToolCalls("Bash", { command: "node -e \"x('gh pr review 1')\"" }, cwd).filter(
+        (call) => call.kind === "action",
+      ),
+    ).toEqual([]);
   });
 
-  it("reads a Bash call that only reads GitHub as one, and nothing else (ADR-0761)", () => {
-    const read = { command: "gh pr view 7 --json comments --jq '.comments[-1].url'" };
-    expect(claudeKnowledge.githubReadsOnly("Bash", read)).toBe(true);
-    expect(claudeKnowledge.githubReadsOnly("Bash", { command: "bash ./post.sh" })).toBe(false);
-    expect(claudeKnowledge.githubReadsOnly("Bash", {})).toBe(false);
+  it("gives the turn judgment each call as written, without the content a file tool writes (ADR-0808)", () => {
+    const curl =
+      'curl -X POST https://api.github.com/repos/o/r/pulls/7/reviews -d \'{"event":"APPROVE"}\'';
+    expect(claudeTurnCall("Bash", { command: curl })).toEqual({
+      text: `Bash ${JSON.stringify({ command: curl })}`,
+      filesOnly: false,
+    });
+    expect(claudeTurnCall("Write", { file_path: "/repo/a.md", content: "secret body" })).toEqual({
+      text: 'Write {"file_path":"/repo/a.md"}',
+      filesOnly: true,
+    });
     expect(
-      claudeKnowledge.githubReadsOnly("Write", { file_path: "x", content: "gh pr view" }),
-    ).toBe(false);
+      claudeTurnCall("Edit", { file_path: "a.ts", old_string: "x", new_string: "y" }).text,
+    ).toBe('Edit {"file_path":"a.ts"}');
+    expect(claudeTurnCall("Read", { file_path: "/repo/a.md" })).toEqual({
+      text: 'Read {"file_path":"/repo/a.md"}',
+      filesOnly: true,
+    });
+    expect(claudeTurnCall("WebFetch", { url: "https://x" })).toEqual({
+      text: 'WebFetch {"url":"https://x"}',
+      filesOnly: false,
+    });
+    expect(claudeKnowledge.turnCall("Glob", { pattern: "*.ts" }).filesOnly).toBe(true);
   });
 });
 
@@ -286,57 +440,32 @@ describe("Claude Code shell rewrite (ADR-0717)", () => {
   });
 });
 
-describe("the files a Claude Code call surely writes (ADR-0761)", () => {
-  it("reads a file tool's text and a shell command's writes", () => {
-    const file = (name: string, content: string | null) => [{ name, path: true, content }];
-    expect(
-      claudeKnowledge.writtenFiles("Write", { file_path: "/repo/r.sh", content: "gh pr review" }),
-    ).toEqual(file("r.sh", "gh pr review"));
-    expect(
-      claudeKnowledge.writtenFiles("Edit", {
-        file_path: "/repo/r.sh",
-        old_string: "a",
-        new_string: "b",
-      }),
-    ).toEqual(file("r.sh", "b"));
-    expect(
-      claudeKnowledge.writtenFiles("MultiEdit", {
-        file_path: "/repo/r.sh",
-        edits: [{ new_string: "a" }, { new_string: "b" }],
-      }),
-    ).toEqual(file("r.sh", "a\nb"));
-    expect(
-      claudeKnowledge.writtenFiles("NotebookEdit", {
-        notebook_path: "/repo/n.ipynb",
-        new_source: "x",
-      }),
-    ).toEqual(file("n.ipynb", "x"));
-    expect(claudeKnowledge.writtenFiles("Bash", { command: "echo hi > ./r.sh" })).toEqual(
-      file("r.sh", "hi"),
-    );
-    expect(claudeKnowledge.writtenFiles("Read", { file_path: "/repo/r.sh" })).toEqual([]);
+describe("a call that changes a work record (ADR-0928)", () => {
+  it("is read from the shell command alone", () => {
+    expect(claudeKnowledge.recordsWork("Bash", { command: "lervo work done pli_1" })).toBe(true);
+    expect(claudeKnowledge.recordsWork("Bash", { command: "lervo work list" })).toBe(false);
+    expect(claudeKnowledge.recordsWork("Read", { command: "lervo work done pli_1" })).toBe(false);
   });
+});
 
-  it("reads what a later call runs from a file an earlier call wrote", () => {
-    const earlier = claudeKnowledge.writtenFiles("Write", {
-      file_path: "/repo/r.sh",
-      content: "gh pr review 7 -a",
-    });
-    expect(claudeKnowledgeToolCalls("Bash", { command: "sh /repo/r.sh" }, cwd, earlier)).toEqual([
-      { kind: "action", action: "review", githubPost: true },
+describe("the message each call was drafted in (ADR-0928)", () => {
+  it("is the same for the calls of one message, one line each, and leaves out what it cannot read", () => {
+    const line = (id: string, toolUseId: string) =>
+      JSON.stringify({
+        type: "assistant",
+        message: { id, content: [{ type: "tool_use", id: toolUseId, name: "Bash", input: {} }] },
+      });
+    const lines = [
+      line("msg_1", "toolu_1").slice(20),
+      line("msg_1", "toolu_2"),
+      line("msg_1", "toolu_3"),
+      JSON.stringify({ type: "user", message: { id: "msg_1", content: '"tool_use"' } }),
+      line("msg_2", "toolu_4"),
+    ];
+    expect([...claudeKnowledge.callMessages!(lines)]).toEqual([
+      ["toolu_2", "msg_1"],
+      ["toolu_3", "msg_1"],
+      ["toolu_4", "msg_2"],
     ]);
-    expect(claudeKnowledgeToolCalls("Bash", { command: "sh /repo/r.sh" }, cwd)).toEqual([]);
-    const writer = claudeKnowledge.writtenFiles("Write", {
-      file_path: "/repo/w.sh",
-      content: "printf 'gh pr review 7 -a' > s.sh",
-    });
-    expect(claudeKnowledge.writtenFiles("Bash", { command: "sh /repo/w.sh" }, writer)).toEqual([
-      { name: "s.sh", path: false, content: "gh pr review 7 -a" },
-    ]);
-    expect(claudeKnowledge.writtenFiles("Bash", { command: "sh /repo/w.sh" })).toEqual([]);
-    const copied = claudeKnowledge.writtenFiles("Bash", { command: "cp a ./hh" });
-    expect(claudeKnowledge.githubUnread("Bash", { command: "./hh pr review" }, copied)).toBe(
-      "hh pr review",
-    );
   });
 });

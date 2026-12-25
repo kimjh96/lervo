@@ -17,15 +17,6 @@
   box-shadow: var(--shadow-raised);
 }
 
-/* A floating card lets the content under it show through, blurred, on the floating-card surface
-   and its shadow, with no drawn edge (ADE craft rules, 1). */
-.card[data-surface="floating"] {
-  border: 0;
-  background: var(--color-surface-floating-card);
-  box-shadow: var(--shadow-floating-card);
-  backdrop-filter: blur(var(--glass-overlay-blur)) saturate(var(--glass-overlay-saturate));
-}
-
 /* Its first line starts 12 px below its top and its end inset is space.10, as the reply card's
    are (mockup ade-owner-feedback-0606, item 1). */
 .card[data-layout="stacked"] {
@@ -70,7 +61,8 @@
   );
 }
 
-.card[data-surface="floating"][data-dropping] {
+/* On a floating card the tint is its glass's (`glass`), and its cap's too, or the cap would hide it. */
+.card[data-surface="floating"][data-dropping]::before {
   background: color-mix(
     in srgb,
     var(--color-accent) calc(var(--opacity-tint-dropping) * 100%),
@@ -78,12 +70,25 @@
   );
 }
 
+.card[data-surface="floating"][data-dropping]::after {
+  background: color-mix(
+    in srgb,
+    var(--color-accent) calc(var(--opacity-tint-dropping) * 100%),
+    var(--color-surface-floating-cap)
+  );
+}
+
+/* The tint brightens the dark glass, over which the placeholder's own color fell to 4.25:1. */
+.card[data-surface="floating"][data-dropping] .placeholder {
+  color: var(--color-text-secondary);
+}
+
 .dropHint {
   display: flex;
   align-items: center;
   gap: var(--space-8);
   padding-block: var(--space-6) var(--space-10);
-  color: var(--color-accent);
+  color: var(--color-text-primary);
   font-size: var(--type-note-size);
 }
 

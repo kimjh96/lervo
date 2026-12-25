@@ -1,5 +1,8 @@
-import { rm } from "node:fs/promises";
-import { afterEach, describe, expect, it } from "vitest";
+import { execFileSync } from "node:child_process";
+import { copyFile, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { resolveProjectPaths } from "@lervo/project";
 import {
   documentFreshnessPolicy,
   loadRepositoryKnowledgePolicy,
@@ -7,9 +10,15 @@ import {
 } from "@lervo/repository-knowledge";
 
 import { revertFreshnessCandidate } from "../src/freshness-revert.js";
+import { CONVERGENCE_DELEGATION_PATH } from "../src/delegation-contract.js";
 import { applyReverseHeaderEdits } from "../src/freshness-reverse-headers.js";
 import { listFreshnessCandidates } from "../src/freshness-state-store.js";
-import { freshnessFixture, type FreshnessFixture } from "./freshness-fixture.js";
+import { KNOWLEDGE_STORE_VIEW_DIRECTORY } from "../src/knowledge-store-view-location.js";
+import {
+  checkoutFreshnessFixture,
+  freshnessFixture,
+  type FreshnessFixture,
+} from "./freshness-fixture.js";
 import { testNow } from "./utc-day-clock.js";
 
 const fixtures: FreshnessFixture[] = [];
@@ -28,8 +37,8 @@ const AMEND = "docs/specs/decisions/0002-amend.md";
 const AMEND_CONTENT = `# ADR-0002: Amend\n\nStatus: \`accepted\`\nAmends: [ADR-0001](0001-base.md), [ADR-0003](../../other/0003-outside.md)\n${BODY}`;
 const OUTSIDE = "docs/other/0003-outside.md";
 
-async function setup() {
-  const f = await freshnessFixture();
+async function setup(repository: () => Promise<FreshnessFixture> = freshnessFixture) {
+  const f = await repository();
   fixtures.push(f);
   await f.write(BASE, BASE_CONTENT);
   await f.write(AMEND, AMEND_CONTENT);
@@ -113,23 +122,88 @@ describe("reverse header lines through the freshness apply path (ADR-0631)", () 
     },
   );
 
+  it("waits for a declaring record's uncommitted edit", { timeout: 120_000 }, async () => {
+    const { f, run } = await setup();
+    // The web reads working bytes: an uncommitted `Amends` line must not become a committed line.
+    await f.write(AMEND, `${AMEND_CONTENT}Draft.\n`);
+    expect(await run()).toEqual({ appliedCount: 0, remaining: false });
+    expect(await f.read(BASE)).toBe(BASE_CONTENT);
+    await f.write(AMEND, AMEND_CONTENT);
+    expect(await run()).toEqual({ appliedCount: 1, remaining: false });
+  });
+
+  /** The store refuses one event, as a busy one does; every other event is recorded. */
+  const refuseOnce = (f: FreshnessFixture, step: "created" | "verified" | "applied") => {
+    const append = f.storage.events.append.bind(f.storage.events);
+    const spy = vi.spyOn(f.storage.events, "append").mockImplementation((draft) => {
+      if (draft.type !== `document.freshness.candidate.${step}`) return append(draft);
+      spy.mockRestore();
+      throw new Error("the store is busy");
+    });
+  };
+  const states = async (f: FreshnessFixture) =>
+    (await listFreshnessCandidates(f.root)).map(({ state }) => state).sort();
+
+  it.each(["created", "verified"] as const)(
+    "fails the step whose %s event is refused, and the next step finishes its candidate",
+    { timeout: 120_000 },
+    async (refused) => {
+      const { f, run } = await setup();
+      refuseOnce(f, refused);
+      await expect(run()).rejects.toThrow("the store is busy");
+      expect(await f.read(BASE)).toBe(BASE_CONTENT);
+      expect(await states(f)).toEqual(["verified"]);
+      // A later step has a later time; what the first one recorded is still the same event.
+      expect(await run(new Date(testNow() + 60_000))).toEqual({
+        appliedCount: 1,
+        remaining: false,
+      });
+      expect(await f.read(BASE)).toContain("Amended by: [ADR-0002](0002-amend.md)\n");
+      expect(await states(f)).toEqual(["applied"]);
+      for (const step of ["created", "verified", "applied"] as const)
+        expect(f.eventsOf(`document.freshness.candidate.${step}`)).toHaveLength(1);
+    },
+  );
+
   it(
-    "waits for a declaring record's uncommitted edit and writes nothing it cannot commit",
+    "says so when a written line's event is refused, and does not write it twice",
     { timeout: 120_000 },
     async () => {
       const { f, run } = await setup();
-      // The web reads working bytes: an uncommitted `Amends` line must not become a committed line.
-      await f.write(AMEND, `${AMEND_CONTENT}Draft.\n`);
+      refuseOnce(f, "applied");
+      await expect(run()).rejects.toThrow("the store is busy");
+      expect(await states(f)).toEqual(["applied"]);
       expect(await run()).toEqual({ appliedCount: 0, remaining: false });
-      expect(await f.read(BASE)).toBe(BASE_CONTENT);
-      await f.write(AMEND, AMEND_CONTENT);
-      // A held index means no commit can land, so the record is not even written.
-      await f.write(".git/index.lock", "");
-      expect(await run()).toEqual({ appliedCount: 0, remaining: false });
-      expect(await f.read(BASE)).toBe(BASE_CONTENT);
-      expect(await listFreshnessCandidates(f.root)).toEqual([]);
-      await f.remove(".git/index.lock");
+    },
+  );
+
+  it(
+    "proposes the line again when the record changed before its candidate applied",
+    { timeout: 120_000 },
+    async () => {
+      const { f, run } = await setup();
+      refuseOnce(f, "created");
+      await expect(run()).rejects.toThrow("the store is busy");
+      await f.write(BASE, `${BASE_CONTENT}A later sentence.\n`);
+      await f.commit("docs: later sentence");
       expect(await run()).toEqual({ appliedCount: 1, remaining: false });
+      expect(await f.read(BASE)).toContain("Amended by: [ADR-0002](0002-amend.md)\n");
+      expect(await f.read(BASE)).toContain("A later sentence.\n");
+      expect(await states(f)).toEqual(["applied", "superseded"]);
+    },
+  );
+
+  it(
+    "leaves the owner's checkout as it is, with no candidate and no commit (ADR-0708)",
+    { timeout: 120_000 },
+    async () => {
+      const { f, run } = await setup(checkoutFreshnessFixture);
+      const head = await f.git(["rev-parse", "HEAD"]);
+      expect(await run()).toEqual({ appliedCount: 0, remaining: false });
+      expect(await f.read(BASE)).toBe(BASE_CONTENT);
+      expect(await f.git(["rev-parse", "HEAD"])).toBe(head);
+      expect(await f.git(["status", "--porcelain", "--", "docs"])).toBe("");
+      expect(await listFreshnessCandidates(f.root)).toEqual([]);
     },
   );
 
@@ -164,12 +238,56 @@ describe("reverse header lines through the freshness apply path (ADR-0631)", () 
     },
   );
 
-  it("runs inside the freshness cycle with no provider call", { timeout: 120_000 }, async () => {
+  it(
+    "applies the line in the knowledge store view without a commit, for harvest to carry",
+    { timeout: 120_000 },
+    async () => {
+      const { f } = await setup();
+      // ADR-0687: the view is a detached worktree of the checkout's HEAD, registered beside it.
+      const checkout = await realpath(f.root);
+      const directory = resolve(checkout, KNOWLEDGE_STORE_VIEW_DIRECTORY);
+      const view = resolve(directory, "tree");
+      await mkdir(directory, { recursive: true });
+      execFileSync("git", ["-C", checkout, "worktree", "add", "-q", "--detach", view, "HEAD"]);
+      await writeFile(
+        resolve(directory, "view.json"),
+        `${JSON.stringify({ schemaVersion: 1, checkoutRoot: checkout, viewRoot: view, baseCommit: null, baseDigest: null, baseProposals: {} })}\n`,
+      );
+      // The view runs under the checkout's delegation, copied byte for byte.
+      await mkdir(resolve(view, ".lervo/knowledge"), { recursive: true });
+      await copyFile(
+        resolve(checkout, CONVERGENCE_DELEGATION_PATH),
+        resolve(view, CONVERGENCE_DELEGATION_PATH),
+      );
+      const head = (): string =>
+        execFileSync("git", ["-C", view, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+      const base = head();
+      const now = new Date(testNow());
+      expect(await refreshRelationWeb(view, { commands: [], now })).toMatchObject({
+        status: "current",
+      });
+      const policy = documentFreshnessPolicy(await loadRepositoryKnowledgePolicy(view));
+      const storage = { ...f.storage, paths: resolveProjectPaths(view) };
+      const run = () => applyReverseHeaderEdits({ context: { storage, now: () => now }, policy });
+      expect(await run()).toEqual({ appliedCount: 1, remaining: false });
+      expect(await readFile(resolve(view, BASE), "utf8")).toContain(
+        "Amended by: [ADR-0002](0002-amend.md)\n",
+      );
+      // No commit in the view and no byte in the checkout: harvest makes it a document proposal.
+      expect(head()).toBe(base);
+      expect(await f.read(BASE)).toBe(BASE_CONTENT);
+      const [candidate] = await listFreshnessCandidates(view);
+      expect(candidate).toMatchObject({ documentPath: BASE, state: "applied", commitHash: null });
+      // The applied line is settled; the next cycle proposes nothing again.
+      expect(await run()).toEqual({ appliedCount: 0, remaining: false });
+    },
+  );
+
+  it("leaves the lines to the back-link step (ADR-0852)", { timeout: 120_000 }, async () => {
     const { f } = await setup();
     const result = await f.cycle(new Date(testNow()));
-    expect(result).toMatchObject({ status: "completed" });
-    expect((result as { appliedCount: number }).appliedCount).toBeGreaterThanOrEqual(1);
-    expect(await f.read(BASE)).toContain("Amended by: [ADR-0002](0002-amend.md)");
+    expect(result).toMatchObject({ status: "completed", appliedCount: 0 });
+    expect(await f.read(BASE)).toBe(BASE_CONTENT);
     expect(await f.providerCalls()).toEqual([]);
   });
 });

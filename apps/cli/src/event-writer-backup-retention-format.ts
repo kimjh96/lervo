@@ -3,13 +3,18 @@ import type {
   EventWriterBackupRetentionPlan,
 } from "./event-writer-backup-retention.js";
 
+function candidateReason(item: EventWriterBackupRetentionPlan["candidates"][number]): string {
+  if (item.kind === "database_copy") return ", full copy no rollback reads";
+  if (item.kind === "interrupted_removal") return ", interrupted removal";
+  return `, superseded ${item.supersededAt ?? "unknown"}`;
+}
+
 /** ADR-0651: what the apply removes, and why each other backup stays. */
 export function eventWriterBackupRetentionLines(stage: EventWriterBackupRetentionPlan): string[] {
   return [
-    `event writer backup retention: ${stage.disposition} (${stage.reason}) · rollback point ${stage.rollbackPoint ?? "none"} · ${stage.candidates.length} directories, ${stage.reclaimableBytes} bytes`,
+    `event writer backup retention: ${stage.disposition} (${stage.reason}) · rollback point ${stage.rollbackPoint ?? "none"} · ${stage.candidates.length} to remove, ${stage.reclaimableBytes} bytes`,
     ...stage.candidates.map(
-      (item) =>
-        `  remove backup ${item.name} (${item.bytes} bytes${item.supersededAt === null ? ", interrupted removal" : `, superseded ${item.supersededAt}`})`,
+      (item) => `  remove backup ${item.name} (${item.bytes} bytes${candidateReason(item)})`,
     ),
     ...stage.retained
       .filter((item) => item.reason !== "rollback_point")

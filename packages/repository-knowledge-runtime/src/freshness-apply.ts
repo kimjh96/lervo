@@ -1,3 +1,5 @@
+import { posix } from "node:path";
+
 import {
   canonicalJson,
   documentFreshnessCrossCheckNotice,
@@ -15,7 +17,7 @@ import {
   writeDocumentBytes,
   type FreshnessStorage,
 } from "./freshness-document-io.js";
-import { appendFreshnessEvent, recordFreshnessRejection } from "./freshness-events.js";
+import { appendFreshnessCandidateEvent, recordFreshnessRejection } from "./freshness-events.js";
 import { writeFreshnessCandidate } from "./freshness-state-store.js";
 import { freshnessDependenciesCurrent } from "./freshness-dependencies.js";
 
@@ -108,10 +110,10 @@ async function settleFreshnessApply(input: {
   });
   const next: DocumentFreshnessCandidateV1 = { ...input.next, commitHash };
   await writeFreshnessCandidate(input.storage.paths.repositoryRoot, next);
-  appendFreshnessEvent({
+  appendFreshnessCandidateEvent({
     storage: input.storage,
     type: "document.freshness.candidate.applied",
-    correlationId: next.candidateId,
+    candidate: next,
     coordinate: [input.beforeHash, next.appliedHash],
     occurredAt: next.updatedAt,
     payload: {
@@ -204,7 +206,11 @@ async function applyEdit(input: {
     paths: [candidate.documentPath],
     subject:
       candidate.mechanical?.kind === "reverse_header"
-        ? `docs: add reverse header lines to ADR-${candidate.mechanical.adr}`
+        ? `docs: add reverse header lines to ${
+            candidate.mechanical.adr === null
+              ? posix.basename(candidate.documentPath)
+              : `ADR-${candidate.mechanical.adr}`
+          }`
         : `docs: refresh ${candidate.documentPath} from evidence`,
     beforeHash: expected,
     appliedHunkCount: input.hunkIds.size,

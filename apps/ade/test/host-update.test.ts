@@ -94,6 +94,8 @@ describe("the session host update", () => {
     expect(hostKnows({ ...restartedApp, hostVersion: "0.6.9" }, "images")).toBe(false);
     expect(hostKnows({ ...restartedApp, hostVersion: "0.9.0" }, "answers")).toBe(false);
     expect(hostKnows({ ...restartedApp, hostVersion: "0.4.0" }, "interrupt")).toBe(false);
+    expect(hostKnows({ ...restartedApp, hostVersion: "0.27.13" }, "pageSequence")).toBe(false);
+    expect(hostKnows({ ...restartedApp, hostVersion: "0.27.14" }, "pageSequence")).toBe(true);
     expect(hostKnows(null, "images")).toBe(false);
   });
 
@@ -152,6 +154,9 @@ describe("the session host update", () => {
     fake.replacement.identity = older;
     const unbind = bindHostUpdate(fake.replacement, host.host);
     expect(useConnectionStore.getState().update).toEqual({ kind: "available", reason: "host" });
+    // Another session host answered in the older one's place, so the line says it restarted.
+    fake.identify(current);
+    expect(useConnectionStore.getState().update).toEqual({ kind: "restarted" });
     fake.identify(current);
     expect(useConnectionStore.getState().update).toEqual({ kind: "none" });
     unbind();
@@ -190,6 +195,44 @@ describe("the session host update", () => {
     fake.identify(current);
     expect(useConnectionStore.getState().update).toEqual({ kind: "restarted" });
     unbind();
+  });
+
+  it("says afterwards that a session host replaced itself with the installed one", () => {
+    const fake = fakeReplacement();
+    const host = fakeHost();
+    const installed = "0.28.1+2222222222222222";
+    const own = { hostVersion: "0.28.0+1111111111111111", appVersion: "0.28.1" };
+    fake.replacement.identity = { ...own, hostBuild: "2222222222222222", replaceable: true };
+    const unbind = bindHostUpdate(fake.replacement, host.host);
+    expect(useConnectionStore.getState().update).toEqual({ kind: "available", reason: "host" });
+    host.state("reconnecting");
+    fake.identify({
+      ...own,
+      hostVersion: installed,
+      hostBuild: "2222222222222222",
+      replaceable: true,
+    });
+    expect(useConnectionStore.getState().update).toEqual({ kind: "restarted" });
+    settleHostUpdate();
+    // The same session host reached again, as after a lost connection, says nothing.
+    fake.identify({
+      ...own,
+      hostVersion: installed,
+      hostBuild: "2222222222222222",
+      replaceable: true,
+    });
+    expect(useConnectionStore.getState().update).toEqual({ kind: "none" });
+    unbind();
+  });
+
+  it("states a self-replacement only once the new session host has nothing newer to offer", () => {
+    expect(nextUpdate({ kind: "none" }, current, false, older)).toEqual({ kind: "restarted" });
+    expect(nextUpdate({ kind: "none" }, current, true, older)).toEqual({
+      kind: "available",
+      reason: "core",
+    });
+    expect(nextUpdate({ kind: "none" }, current, false, current)).toEqual({ kind: "none" });
+    expect(nextUpdate({ kind: "none" }, current, false, null)).toEqual({ kind: "none" });
   });
 
   it("shows the restart in progress, or the shell's code when it fails", async () => {

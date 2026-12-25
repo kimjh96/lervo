@@ -149,3 +149,31 @@ export const knowledgeStoreBeforeV24 = {
     propertyNames: { not: { enum: ["memoryCharacters", "memorySelection"] } },
   }),
 } as const;
+
+/**
+ * ADR-0855: a `failed_open` action check names its cause, carries the check's ID, and a check that
+ * finished after its deadline records its late outcome. Nothing below 29 may carry them.
+ */
+export const knowledgeStoreBeforeV29 = {
+  if: {
+    properties: { schemaVersion: { type: "integer", maximum: 28 } },
+    required: ["schemaVersion"],
+  },
+  then: whenType("knowledge.action.checked", {
+    propertyNames: { not: { enum: ["failedOpenCause", "lateOutcome", "checkId"] } },
+  }),
+} as const;
+
+/**
+ * ADR-0853: a delivery lists the form of every rule its answer carried and the kind of each call it
+ * answered. Nothing below 31 may carry them.
+ */
+export const knowledgeStoreBeforeV31 = {
+  if: {
+    properties: { schemaVersion: { type: "integer", maximum: 30 } },
+    required: ["schemaVersion"],
+  },
+  then: whenType("knowledge.delivery.recorded", {
+    propertyNames: { not: { enum: ["ruleForms", "callKinds", "contextStartedAt"] } },
+  }),
+} as const;

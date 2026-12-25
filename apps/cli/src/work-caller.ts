@@ -7,8 +7,8 @@ import {
   hostedLaunchOfSession,
   hostedLaunchRecordsPath,
   latestHostedLaunch,
-  roomSessionRecords,
 } from "./hosted-launch-records.js";
+import { roomSessionRecords } from "./hosted-launch-conversations.js";
 import { executingSession } from "./executing-session.js";
 import { lookUpCommandSessionAgent } from "./session-agent.js";
 import type { TerminalRoots } from "./terminal-roots.js";

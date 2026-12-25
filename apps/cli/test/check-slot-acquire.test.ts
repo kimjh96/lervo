@@ -7,13 +7,14 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { acquireCheckSlot } from "../src/check-slot-acquire.js";
-import { CHECK_SLOT_MAXIMUM_HOLD_MS, holdCheckSlot } from "../src/check-slot-hold.js";
 import {
   type CheckSlotStore,
   CheckSlotStoreBusy,
   openCheckSlotStore,
-} from "../src/check-slot-store.js";
+} from "@lervo/node-work-admission";
+
+import { acquireCheckSlot } from "../src/check-slot-acquire.js";
+import { CHECK_SLOT_MAXIMUM_HOLD_MS, holdCheckSlot } from "../src/check-slot-hold.js";
 
 const directories: string[] = [];
 const stores: CheckSlotStore[] = [];

@@ -4,6 +4,7 @@
  * names the records that will: work it holds, or work it gave out whose result comes back to it.
  * No word of its message is read; only the records it names are checked.
  */
+import { HELD_WAITS } from "./work-ledger-kept.js";
 import { refuseWork, type WorkMove } from "./work-record-draft.js";
 import { reachedInTurn } from "./work-record-names.js";
 import {
@@ -91,7 +92,8 @@ export function nextStepsOfTurn(
 ): readonly string[] | null {
   const named = ledger.nextNamed.get(providerSessionDigest);
   if (named !== undefined && named.at >= since) return named.next;
-  const waits = [...ledger.waits.entries()]
+  const waits = ledger.waits
+    .indexed(HELD_WAITS)
     .filter(([, wait]) => handedSince(wait, since, agent))
     .map(([itemId]) => itemId);
   return waits.length === 0 ? null : waits.slice(0, MAXIMUM_NEXT_STEPS);
@@ -172,6 +174,6 @@ export function namedNextSince(
   if (named !== undefined && named.at >= since) return true;
   return (
     agent !== undefined &&
-    [...ledger.waits.values()].some((wait) => handedSince(wait, since, agent))
+    ledger.waits.indexed(HELD_WAITS).some(([, wait]) => handedSince(wait, since, agent))
   );
 }

@@ -24,7 +24,7 @@ export function assertFreshnessEventsWritable(
 
 /**
  * Appends one freshness lifecycle event. The event identity binds the type and the caller's
- * coordinate, so a retried step after a crash reuses the stored event instead of duplicating it.
+ * coordinate, so appending the same event again reuses the stored one instead of duplicating it.
  */
 export function appendFreshnessEvent(input: {
   storage: Pick<ProjectStorage, "events" | "manifest">;
@@ -59,6 +59,25 @@ export function appendFreshnessEvent(input: {
   });
 }
 
+/**
+ * Appends one event of a candidate. A candidate ID is a hash of its content, so a candidate made
+ * again, as after the knowledge store view that held it is removed, has the ID of the one before.
+ * Its events happened again and keep their own times, so their identity binds when this candidate
+ * was made (`createdAt`); without it the store refuses them as `event_id_conflict`.
+ */
+export function appendFreshnessCandidateEvent(
+  input: Omit<Parameters<typeof appendFreshnessEvent>[0], "correlationId"> & {
+    candidate: Pick<DocumentFreshnessCandidateV1, "candidateId" | "createdAt">;
+  },
+): void {
+  const { candidate, coordinate, ...event } = input;
+  appendFreshnessEvent({
+    ...event,
+    correlationId: candidate.candidateId,
+    coordinate: [candidate.createdAt, coordinate],
+  });
+}
+
 export function changeClassesOf(candidate: Pick<DocumentFreshnessCandidateV1, "hunks">): string[] {
   return [...new Set(candidate.hunks.map((hunk) => hunk.changeClass))].sort();
 }
@@ -73,10 +92,10 @@ export function recordFreshnessCandidateOutcome(input: {
 }): void {
   const { candidate } = input;
   if (input.created !== false)
-    appendFreshnessEvent({
+    appendFreshnessCandidateEvent({
       storage: input.storage,
       type: "document.freshness.candidate.created",
-      correlationId: candidate.candidateId,
+      candidate,
       coordinate: null,
       occurredAt: input.occurredAt,
       payload: {
@@ -101,10 +120,10 @@ export function recordFreshnessCandidateOutcome(input: {
   }
   // A retried cross-check settles again (ADR-0561); each settlement after the first is distinct.
   const retries = candidate.crossCheckReview?.retries ?? 0;
-  appendFreshnessEvent({
+  appendFreshnessCandidateEvent({
     storage: input.storage,
     type: "document.freshness.candidate.verified",
-    correlationId: candidate.candidateId,
+    candidate,
     coordinate: retries === 0 ? null : ["cross_check_retry", retries],
     occurredAt: input.occurredAt,
     payload: {
@@ -127,10 +146,10 @@ export function recordFreshnessRejection(input: {
 }): void {
   const rejection = input.candidate.rejection;
   if (rejection === null) throw new KnowledgeConvergenceRuntimeError("freshness_rejection_missing");
-  appendFreshnessEvent({
+  appendFreshnessCandidateEvent({
     storage: input.storage,
     type: "document.freshness.candidate.rejected",
-    correlationId: input.candidate.candidateId,
+    candidate: input.candidate,
     coordinate: [rejection.reasonCode, rejection.rejectorKind],
     occurredAt: input.occurredAt,
     payload: {

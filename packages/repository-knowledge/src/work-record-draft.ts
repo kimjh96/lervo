@@ -11,8 +11,8 @@ import {
   type WorkRecord,
 } from "./work-record.js";
 import type { HoldingWord } from "./work-record-approval.js";
-import { oneStepUp, waitingFor } from "./work-record-links.js";
-import { openReviews, shownWithParent } from "./work-record-shown.js";
+import { oneStepUp, waitingFor, openRecords } from "./work-record-links.js";
+import { openReviews, shownResults, shownWithParent } from "./work-record-shown.js";
 
 /**
  * ADR-0700: how one move is put together. Every change of it is decided on the ledger as the
@@ -33,6 +33,11 @@ export type WorkRefusalCode =
   | "work_parent_not_yours"
   | "work_open_elsewhere"
   | "work_own_review"
+  /**
+   * A second move with nothing new reached work its mover's earlier move sent up to the owner; only
+   * the owner or the owner's delegate moves it now (pli_99a0979b).
+   */
+  | "work_with_owner"
   | "work_stopped"
   | "work_stopped_gone"
   | "work_you_are_stopped"
@@ -77,7 +82,7 @@ export class WorkDraft {
 
   constructor(
     private current: WorkLedger,
-    private readonly by: WorkParty,
+    readonly by: WorkParty,
   ) {}
 
   get ledger(): WorkLedger {
@@ -142,9 +147,14 @@ export const FRESH = {
 } as const;
 
 /** Moves the record one step up, with its result or its question; at the top it calls nobody. */
-export function moveUp(draft: WorkDraft, record: WorkRecord, from: WorkParty): void {
+export function moveUp(
+  draft: WorkDraft,
+  record: WorkRecord,
+  from: WorkParty,
+  cause: Extract<WorkCause, "up" | "unread"> = "up",
+): void {
   const to = oneStepUp(draft.ledger, record, from);
-  draft.change(record.itemId, "up", { with: to, again: false }, to.kind === "agent");
+  draft.change(record.itemId, cause, { with: to, again: false }, to.kind === "agent");
 }
 
 /**
@@ -160,6 +170,22 @@ function callReviewed(draft: WorkDraft, reviewed: WorkRecord, problem: boolean):
 }
 
 /**
+ * pli_320abd04: the worker's own move readied the record while the program or landing it handed
+ * Lervo to watch is still to come (ADR-0730). The worker knows its own move, and that wait's end
+ * calls it, so the move makes no call. A result under the record that is still to be shown rides on
+ * the call, so it is made. A time wait does not count: the worker chose a time to look at work
+ * that may now go on sooner. Of the calls of 2026-12-17 to 12-24, the worker moved the record within
+ * 30 minutes after 0 of 36 under a run or landed wait, and after 3 of 8 under a time wait.
+ */
+function awaitsOwnWatch(draft: WorkDraft, record: WorkRecord): boolean {
+  const wait = draft.ledger.waits.get(record.itemId);
+  if (wait === undefined || wait.ended !== null) return false;
+  if (wait.on !== "run" && wait.on !== "landed") return false;
+  if (!sameParty(wait.agent, record.worker) || !sameParty(draft.by, record.worker)) return false;
+  return shownResults(draft.ledger, record).length === 0;
+}
+
+/**
  * Work ended or brought a result: whoever waits for it is called when nothing else is open under
  * them, or at once for a problem. The record whose own turn is running is not called.
  */
@@ -171,9 +197,8 @@ export function callWaiting(
 ): void {
   const reviewed = ended.reviews === null ? undefined : draft.ledger.records.get(ended.reviews);
   if (reviewed !== undefined) callReviewed(draft, reviewed, problem);
-  const waiting = [...draft.ledger.records.values()].filter(
+  const waiting = openRecords(draft.ledger).filter(
     (item) =>
-      item.state === "open" &&
       item.result === null &&
       (item.itemId === ended.parentId ||
         item.itemId === reviewed?.parentId ||
@@ -189,7 +214,7 @@ export function callWaiting(
     if (problem && isParent && !own)
       draft.change(item.itemId, "problem", { ...fresh, urgent: true }, true);
     else if (!own && waitingFor(draft.ledger, item).length === 0)
-      draft.change(item.itemId, "ready", { ...fresh, again: false }, true);
+      draft.change(item.itemId, "ready", { ...fresh, again: false }, !awaitsOwnWatch(draft, item));
     else if (brought && (item.again || item.askedOf.length > 0 || item.handedBy.length > 0))
       draft.change(item.itemId, "ready", fresh);
   }
