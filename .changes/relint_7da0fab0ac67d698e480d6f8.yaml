@@ -1,0 +1,5 @@
+"schemaVersion": 1
+"intentId": "relint_7da0fab0ac67d698e480d6f8"
+"package": "@lervo/cli"
+"impact": "patch"
+"summary": "Read the attention issues of store upkeep in one named step; what attention shows is unchanged."
