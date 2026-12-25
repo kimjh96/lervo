@@ -1,4 +1,4 @@
-import { replacesOnlyLervoBytes } from "@lervo/repository-knowledge";
+import { replacesOnlyLervoBytes, type PlannedWrites } from "@lervo/repository-knowledge";
 
 import { pathWithinConvergenceRoots } from "./delegation.js";
 import {
@@ -13,6 +13,8 @@ export type LifecycleOperations = {
     destinationPath?: string;
     ownership?: string;
     replacesLervoBytes?: true;
+    expectedCurrentHash?: string;
+    desiredHash?: string;
   }>;
 };
 
@@ -28,6 +30,21 @@ export function lifecycleChangedPaths(plan: LifecycleOperations): string[] {
         ),
     ),
   ].sort();
+}
+
+/** What the plan leaves at every path `lifecycleChangedPaths` names. */
+export function lifecyclePlannedWrites(plan: LifecycleOperations): PlannedWrites {
+  const writes = new Map<string, string | null>(
+    lifecycleChangedPaths(plan).map((path) => [path, null]),
+  );
+  for (const { path, action, destinationPath, ...operation } of plan.operations) {
+    if (action === "unchanged" || action === "delete") continue;
+    // A moved file keeps its bytes, unless the move also rewrites them.
+    const written = action === "move" ? operation.expectedCurrentHash : operation.desiredHash;
+    if (written === undefined) throw new Error(`The plan does not say what it writes to ${path}.`);
+    writes.set(destinationPath ?? path, written);
+  }
+  return writes;
 }
 
 /**

@@ -11,7 +11,7 @@ import {
   type RepositoryLayoutMigrationReceipt,
   type RepositorySupplementalSource,
 } from "@lervo/repository-knowledge";
-import { lifecycleChangedPaths } from "@lervo/repository-knowledge-runtime";
+import { lifecyclePlannedWrites } from "@lervo/repository-knowledge-runtime";
 import { openProjectStorage } from "@lervo/project-storage";
 import type { ProjectStorage } from "@lervo/project-storage";
 
@@ -171,7 +171,7 @@ export async function runRepositoryLayoutStage(input: {
         repositoryRoot: layout.repositoryRoot,
         ...(input.provider === undefined ? {} : { provider: input.provider }),
         plan: layout,
-        paths: lifecycleChangedPaths(layout),
+        writes: lifecyclePlannedWrites(layout),
         layoutMoves: layout.moves,
         notice: {
           effect: "repository_layout",

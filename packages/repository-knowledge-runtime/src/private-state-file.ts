@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, link, lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 
 /**
@@ -36,18 +36,23 @@ export async function writePrivateTextFile(path: string, content: string): Promi
   }
 }
 
-/** Creates the file only when absent; returns false when another writer created it first. */
+/**
+ * Creates the file only when absent; returns false when another writer created it first. The whole
+ * content appears at once, so a run cut while it writes never leaves a part of the file behind.
+ */
 export async function createPrivateJsonFile(path: string, value: unknown): Promise<boolean> {
   const target = resolve(path);
-  await ensurePrivateDirectory(dirname(target));
+  const temporary = resolve(dirname(target), `.${randomUUID()}.tmp`);
+  await writePrivateJsonFile(temporary, value);
   try {
-    await writeFile(target, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: "wx" });
+    await link(temporary, target);
+    return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
     throw error;
+  } finally {
+    await rm(temporary, { force: true });
   }
-  await chmod(target, 0o600);
-  return true;
 }
 
 /** `absent` for a missing file; `invalid` for a non-regular, oversized, or non-JSON file. */

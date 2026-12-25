@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -18,7 +18,7 @@ import {
   applyKnowledgeUpkeepStage,
   inspectKnowledgeUpkeepStage,
 } from "../src/upgrade-knowledge-upkeep-stage.js";
-import { turnOffHostUpkeep } from "./host-upkeep-fixture.js";
+import { cutHostUpkeepStart, turnOffHostUpkeep } from "./host-upkeep-fixture.js";
 import { withIsolatedUpgradeHost } from "./upgrade-host-isolation.js";
 
 // The service stage reaches the account's service manager; what it is asked is observed here.
@@ -137,9 +137,78 @@ describe("lervo upgrade on a host with projects and no knowledge policy", () => 
   }, 120_000);
 });
 
+describe("a start that an earlier run was cut before telling", () => {
+  const starts = async (root: string) =>
+    (await readEffectNotices(root)).filter((notice) => notice.effect === "start_knowledge_upkeep");
+
+  it("is told once by the next upgrade, in the checkout that started it", async () => {
+    const root = await registeredProject();
+    const first = await directory();
+    await cutHostUpkeepStart(first);
+    const policy = await readFile(policyPath, "utf8");
+    expect(await run(root, "upgrade")).toContain(
+      "\n  knowledge upkeep: safe_apply (continuity_start_untold)",
+    );
+    expect(await starts(first)).toEqual([]);
+
+    expect(await run(root, "upgrade", "--apply")).toMatch(
+      /\nnotice: knowledge_upkeep: An earlier run started [^\n]* Undo: lervo knowledge convergence delegation renewal-policy revoke, /u,
+    );
+    expect(await starts(first)).toHaveLength(1);
+    expect(await starts(root)).toEqual([]);
+    expect(await readFile(policyPath, "utf8")).toBe(policy);
+
+    expect(await run(root, "upgrade", "--apply")).not.toContain("knowledge_upkeep");
+    expect(await starts(first)).toHaveLength(1);
+  }, 120_000);
+
+  it("is told in this checkout when the one that started it is gone", async () => {
+    const [root, gone] = [await directory(), join(await directory(), "gone")];
+    await cutHostUpkeepStart(gone);
+    expect(await applyKnowledgeUpkeepStage(root)).toEqual({
+      applied: true,
+      reason: "continuity_start_untold",
+    });
+    expect(await starts(root)).toHaveLength(1);
+    await expect(access(gone)).rejects.toThrow();
+  });
+
+  it("is not told once the owner turned upkeep off", async () => {
+    const root = await directory();
+    await cutHostUpkeepStart(root);
+    await turnOffHostUpkeep();
+    expect(await applyKnowledgeUpkeepStage(root)).toEqual({
+      applied: false,
+      reason: "continuity_policy_revoked",
+    });
+    expect(await starts(root)).toEqual([]);
+  });
+});
+
+describe("a registered project whose folder is away", () => {
+  it("is named in the plan and does not hold the default policy back", async () => {
+    const [away, root] = [await registeredProject(), await registeredProject()];
+    await rm(away, { recursive: true });
+    expect(await run(root, "upgrade")).toContain(
+      `\n  knowledge upkeep: safe_apply (continuity_policy_missing)\n    not looked into, its folder is away: ${away}\n`,
+    );
+
+    await rm(root, { recursive: true });
+    expect(await inspectKnowledgeUpkeepStage()).toEqual({
+      disposition: "current",
+      reason: "registered_projects_unresolved",
+      unresolvedRoots: [away, root].sort(),
+    });
+  }, 60_000);
+});
+
 describe("a host whose knowledge policy the upgrade leaves alone", () => {
   const leaves = async (root: string, reason: string) => {
-    expect(await inspectKnowledgeUpkeepStage()).toEqual({ disposition: "current", reason });
+    expect(await inspectKnowledgeUpkeepStage()).toEqual({
+      disposition: "current",
+      reason,
+      unresolvedRoots: [],
+    });
     expect(await applyKnowledgeUpkeepStage(root)).toEqual({ applied: false, reason });
   };
 
@@ -179,6 +248,7 @@ describe("a host whose knowledge policy the upgrade leaves alone", () => {
     expect(await inspectKnowledgeUpkeepStage(new Date(delegation.expiresAt))).toEqual({
       disposition: "safe_apply",
       reason: "continuity_policy_missing",
+      unresolvedRoots: [],
     });
     await writeFile(join(root, CONVERGENCE_DELEGATION_PATH), "{ not a delegation");
     await leaves(root, "no_project_to_start");

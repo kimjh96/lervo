@@ -2,7 +2,7 @@
 
 Status: `accepted`
 Decision date: 2026-12-24
-Amends: [ADR-0558](0558-treat-never-tracked-path-mentions-as-not-removed.md) (a link was never `neverTracked`)
+Amends: [ADR-0558](0558-treat-never-tracked-path-mentions-as-not-removed.md) (a link was never `neverTracked`), [ADR-0463](../0463-refresh-stale-documents-with-evidence-bound-minimal-edits.md) (which links count as missing)
 Related: [ADR-0464](../0464-report-document-drift-and-historical-documents.md), [ADR-0735](0735-retry-freshness-debt-only-for-a-finding-the-stage-still-observes.md)
 
 ## Context

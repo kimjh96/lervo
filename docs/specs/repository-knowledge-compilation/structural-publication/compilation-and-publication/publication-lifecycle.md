@@ -16,6 +16,8 @@ A person can save a page while Lervo writes it. `applyKnowledgeMigrationPlan` (`
 - The files moved aside are compared once more before they are deleted. An editor that had the old page open writes there, so such a save goes back to its place, also after a successful write. The next plan then treats the page as a person's.
 - If the place already holds another save, both are kept. The error names the file under `.lervo/state/knowledge/` that holds the older one. Its code is `knowledge_finalization_failed` after a recorded write and `knowledge_rollback_failed` after an undone one.
 
+The command around this write undoes itself by [the same rule](../../../../specifications/execution/operations-and-recovery/durable-apply-and-recovery.md#saves-made-while-an-effect-around-the-write-runs).
+
 Bytes that an open editor writes after that last comparison are lost. A process killed during the write leaves the files moved aside in `.lervo/state/knowledge/apply-*`, and nothing deletes them.
 
 `packages/repository-knowledge/test/structural-write-person-save.test.ts` and `packages/repository-knowledge/test/guarded-file-swap.test.ts` cover these cases.

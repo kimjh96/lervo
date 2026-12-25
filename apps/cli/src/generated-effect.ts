@@ -2,6 +2,7 @@ import {
   changesOnlyRebuildableBytes,
   GENERATED_EFFECT_CROSS_CHECK,
   lifecycleChangedPaths,
+  lifecyclePlannedWrites,
   type KnowledgeEffectNotice,
   type LifecycleOperations,
 } from "@lervo/repository-knowledge-runtime";
@@ -49,7 +50,7 @@ export async function applyGeneratedEffect<T>(input: {
 }): Promise<{ receipt: T; effect: WorkingTreeEffect; undo: string | null }> {
   return applyWorkingTreeEffect({
     repositoryRoot: input.repositoryRoot,
-    paths: lifecycleChangedPaths(input.plan),
+    writes: lifecyclePlannedWrites(input.plan),
     ...(input.layoutMoves === undefined ? {} : { layoutMoves: input.layoutMoves }),
     backupStay: await backupStay(input),
     notice: { ...input.notice, crossCheck: GENERATED_EFFECT_CROSS_CHECK },

@@ -99,6 +99,9 @@ function hostStageLines(plan: RepositoryUpgradePlan): string[] {
       (item) => `  remove runtime ${item.name} (${item.bytes} bytes)`,
     ),
     `knowledge upkeep: ${plan.stages.knowledgeUpkeep.disposition} (${plan.stages.knowledgeUpkeep.reason})`,
+    ...plan.stages.knowledgeUpkeep.unresolvedRoots.map(
+      (root) => `  not looked into, its folder is away: ${root}`,
+    ),
     `host resident service: ${plan.stages.hostService.disposition} (${plan.stages.hostService.reason})${
       plan.stages.hostService.serviceIdentity === null
         ? ""

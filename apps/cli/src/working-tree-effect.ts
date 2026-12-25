@@ -1,6 +1,7 @@
 import { lstat } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { withNewerSaves, type PlannedWrites } from "@lervo/repository-knowledge";
 import {
   applyCommittedKnowledgeEffect,
   knowledgeStoreViewOf,
@@ -14,12 +15,12 @@ import {
   effectBackupKeptUntil,
   effectBackupUndoCommand,
   releaseEffectBackup,
-  restoreEffectBackup,
   sealEffectBackup,
   takeEffectBackup,
   type BackedUpLayoutMove,
   type UncompactedBackup,
 } from "./effect-backup.js";
+import { undoFailedEffect } from "./effect-backup-undo.js";
 
 /**
  * Where a command-run effect left its change. `working_tree`: in the checkout, for whoever ran the
@@ -60,15 +61,18 @@ export async function assertNoOwnerHold(repositoryRoot: string, planId: string):
 }
 
 /** The paths a file backup can hold: files and absent paths, never a directory. */
-async function backupFiles(repositoryRoot: string, paths: readonly string[]): Promise<string[]> {
-  const files: string[] = [];
-  for (const path of new Set(paths)) {
+async function backupFiles(
+  repositoryRoot: string,
+  writes: PlannedWrites,
+): Promise<Map<string, string | null>> {
+  const files = new Map<string, string | null>();
+  for (const [path, written] of writes) {
     const absolute = resolve(repositoryRoot, path);
     const found = await lstat(absolute).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return null;
       throw error;
     });
-    if (found === null || !found.isDirectory()) files.push(absolute);
+    if (found === null || !found.isDirectory()) files.set(absolute, written);
   }
   return files;
 }
@@ -78,13 +82,15 @@ async function backupFiles(repositoryRoot: string, paths: readonly string[]): Pr
  * paths are backed up first (ADR-0561 step two), the effect applies in the working tree, and the
  * change stays there for whoever ran the command to commit. The backup holds every path's exact
  * bytes, uncommitted edits included, so `lervo state restore <backup-id>` undoes the effect
- * without Git, and an apply that throws part-way is restored from it. The owner's hold is read
- * right before the first write. In a knowledge store view the effect applies as it always has,
+ * without Git. An apply that throws part-way is undone from it, path by path: only what the effect
+ * planned to write is replaced, so a save made meanwhile stays and the error names it. The owner's
+ * hold is read right before the first write. In a knowledge store view the effect applies as it always has,
  * without a commit, for harvest to carry.
  */
 export async function applyWorkingTreeEffect<T>(input: {
   repositoryRoot: string;
-  paths: readonly string[];
+  /** What the effect leaves at every path it changes. */
+  writes: PlannedWrites;
   notice: Omit<KnowledgeEffectNotice, "crossCheck"> & { crossCheck?: string };
   /** The document moves of a layout effect, which a restore of its backup records as reverted. */
   layoutMoves?: readonly BackedUpLayoutMove[];
@@ -97,18 +103,20 @@ export async function applyWorkingTreeEffect<T>(input: {
   if ((await knowledgeStoreViewOf(repositoryRoot)) !== null) {
     const { receipt } = await applyCommittedKnowledgeEffect({
       repositoryRoot,
-      paths: input.paths,
+      writes: input.writes,
       notice: { ...notice, crossCheck: notice.crossCheck ?? "store view" },
       apply: input.apply,
     });
     return { receipt, effect: { status: "store_view" }, undo: null };
   }
   const now = new Date();
+  const writes = await backupFiles(repositoryRoot, input.writes);
   const backup = await takeEffectBackup({
     repositoryRoot,
     effect: "working_tree_effect",
     reason: `${notice.effect} plan ${notice.planId}: ${notice.reason}`,
-    files: await backupFiles(repositoryRoot, input.paths),
+    files: [...writes.keys()],
+    writes,
     ...(input.layoutMoves === undefined ? {} : { layoutMoves: input.layoutMoves }),
     now,
   });
@@ -116,22 +124,20 @@ export async function applyWorkingTreeEffect<T>(input: {
   try {
     receipt = await input.apply();
   } catch (error) {
-    // A restore that fails too keeps both causes, so the effect's own error is never hidden.
-    await restoreEffectBackup({ repositoryRoot, backupId: backup.backupId }).catch(
-      (restoreError: unknown) => {
-        throw new AggregateError(
-          [error, restoreError],
-          `The effect failed and its backup ${backup.backupId} could not be restored.`,
-        );
-      },
-    );
-    throw error;
+    // An undo that fails too keeps both causes, so the effect's own error is never hidden.
+    const newer = await undoFailedEffect(repositoryRoot, backup).catch((undoError: unknown) => {
+      throw new AggregateError(
+        [error, undoError],
+        `The effect failed and its backup ${backup.backupId} could not be restored.`,
+      );
+    });
+    throw withNewerSaves(error, newer);
   }
   await sealEffectBackup(repositoryRoot, backup);
   // The effect is applied and its undo works, so a backup that cannot shrink is only reported.
   // Older backups may shrink against this one's copies, so it is released only after the pass.
   const uncompacted = await compactEffectBackups(repositoryRoot);
-  const changedPaths = [...new Set(input.paths)].sort();
+  const changedPaths = [...input.writes.keys()].sort();
   if (
     input.backupStay === "until_applied" &&
     (await releaseEffectBackup(repositoryRoot, backup.backupId))

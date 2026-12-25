@@ -39,4 +39,5 @@ Two workflows can verify one pull request head: `code-quality.yml`, and `code-qu
 - With a budget that ends after each possible number of calls, every affected head is either held or named once the affected heads are known.
 - The hold step's process exits with 1 when a head could not be read.
 - Without the read in `holdOne`, the first test fails; without it in the sweep, the second does.
-- Not shown yet: a push to `main` that meets a running base-change run on GitHub. The work record holds that observation.
+- Observed once on GitHub, on 2026-12-25, with probe pull request #2322 (head f3709f9c2). Its base changed to `main` right after push fdbf683b7, which touched a path it changes. The push's hold run 51691170074 found Code quality run 51677098604 ended and base-change run 51691179427 active. The hold opened with the outcome `sweep` and asked for no rerun, and the sweep in the same run left the head `running`. The base-change run passed on its first attempt, and the Code quality run was still at attempt 1 when it ended.
+- Not shown on GitHub: the reverse case, where the Code quality run is active and the base-change run has ended, and a sweep that reruns the named run after a cancelled one. The tests cover both.
