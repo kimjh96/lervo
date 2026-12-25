@@ -17,6 +17,8 @@ Retirement fences the record as `recovery_required` with reason `convergence_ret
 
 ## Compaction and archival
 
+Each cycle first cancels, with reason `requested`, at most sixteen unfinished stage assignments whose obligation recorded its terminal event. No turn runs a stage of an ended obligation, so nothing else would finish them. An assignment that holds a live lease stays until the lease ends. `packages/repository-knowledge-runtime/src/workforce-retention.ts` does this and the archival below.
+
 At 256 assignment projections, compaction preserves the latest 128 and every active, unresolved, dependent, or remaining workspace consumer. At most sixteen canonically terminal convergence assignments are archived per cycle.
 
 Under the coordination lock, exact original file bytes enter private CAS and the canonical archive event is appended before projection removal. Append failure retains the projection; crash replay reuses the same event coordinate.

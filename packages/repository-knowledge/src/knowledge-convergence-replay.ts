@@ -43,6 +43,21 @@ export function replayKnowledgeConvergence(events: OutboxStore): KnowledgeConver
 }
 
 /**
+ * The open obligation a baseline event began, or null once it ended or when the store holds no such
+ * baseline. Every record of an obligation carries its baseline's run, so only that run is read.
+ */
+export function replayOpenKnowledgeConvergenceObligation(
+  events: OutboxStore,
+  baselineEventId: string,
+): KnowledgeConvergenceProjection | null {
+  const baseline = events.get(baselineEventId);
+  if (baseline?.type !== "repository.knowledge.baseline.requested") return null;
+  const { active } = foldConvergenceEvents(events, null, baseline.runId).state;
+  const { obligationId } = (baseline as KnowledgeConvergenceProjection["baseline"]).payload;
+  return active.get(obligationId) ?? null;
+}
+
+/**
  * The same rows as a full replay, read from where `previous` stopped. A store whose anchor event is
  * gone or moved was replaced, so it is read from the start. `previous` itself never changes.
  */
@@ -54,12 +69,26 @@ export function resumeKnowledgeConvergenceReplay(
     previous?.anchor != null && events.get(previous.anchor.eventId)?.seq === previous.anchor.seq
       ? previous
       : null;
+  return foldConvergenceEvents(events, resumed);
+}
+
+/** Folds the convergence events after `resumed` into rows: all of them, or those of one run. */
+function foldConvergenceEvents(
+  events: OutboxStore,
+  resumed: KnowledgeConvergenceReplayState | null,
+  runId?: string,
+): { rows: KnowledgeConvergenceProjection[]; state: KnowledgeConvergenceReplayState } {
   const active = new Map(resumed?.active);
   let lastCurrent = resumed?.lastCurrent ?? null;
   let anchor = resumed?.anchor ?? null;
   let afterSeq = anchor?.seq ?? 0;
   for (;;) {
-    const page = events.list({ afterSeq, limit: 1_000, types: CONVERGENCE_EVENT_TYPES });
+    const page = events.list({
+      afterSeq,
+      limit: 1_000,
+      types: CONVERGENCE_EVENT_TYPES,
+      ...(runId === undefined ? {} : { runId }),
+    });
     if (page.length === 0) break;
     for (const event of page) {
       afterSeq = event.seq;

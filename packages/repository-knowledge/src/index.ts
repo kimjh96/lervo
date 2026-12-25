@@ -350,6 +350,7 @@ export {
 } from "./knowledge-convergence-failure.js";
 export {
   replayKnowledgeConvergence,
+  replayOpenKnowledgeConvergenceObligation,
   resumeKnowledgeConvergenceReplay,
   type KnowledgeConvergenceProjection,
   type KnowledgeConvergenceReplay,
