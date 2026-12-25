@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use super::commands::{Commands, Whose, child, reaches, starter};
+use super::provider::Inputs;
 use super::table::{Mark, Process, Table};
 use super::{Root, background};
 
@@ -242,10 +243,10 @@ impl super::Family {
     /// those children run. It reads the environments of what runs under the provider and of
     /// nothing else, which tell what Lervo runs behind the session. It tells and finds nothing,
     /// so what the session's end ends stays the same. A blocking call.
-    pub fn during_command(root: &Root, earlier: Option<Self>) -> Self {
+    pub fn during_command(root: &Root, earlier: Option<Self>, inputs: &Inputs) -> Self {
         let mut family = Self::of(root, earlier);
         if let Some(mut table) = super::table::processes() {
-            family.find_provider(&table, super::provider::inputs);
+            family.find_provider(&table, inputs.for_a_look());
             let under = |pid: &u32| child(&table, &family.provider_is, *pid).is_some();
             let under = table.keys().copied().filter(under).collect();
             super::table::read_environments(&mut table, &under);
@@ -259,13 +260,17 @@ impl super::Family {
     /// session still ends it. Answers what is new, and whether some of those told still run and were not
     /// reported, so another look is due, or `None` when the processes could not be looked at. A
     /// blocking call.
-    pub fn after_command(root: &Root, earlier: Option<Self>) -> (Self, Option<(Left, bool)>) {
+    pub fn after_command(
+        root: &Root,
+        earlier: Option<Self>,
+        inputs: &Inputs,
+    ) -> (Self, Option<(Left, bool)>) {
         let mut family = Self::of(root, earlier);
         let Some(table) = super::table() else {
             // What was known stays known.
             return (family, None);
         };
-        family.find_provider(&table, super::provider::inputs);
+        family.find_provider(&table, inputs.for_a_look());
         let (left, tell) = family.sort_left(&table, Instant::now(), std::process::id());
         super::signal(&tell, nix::sys::signal::Signal::SIGHUP);
         let again = !family.told.is_empty();

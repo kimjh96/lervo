@@ -15,6 +15,7 @@ import type { QuestionEnded } from "./work-answer-words.js";
 import type { WorkAction } from "./work-command-arguments.js";
 import { heldTargetText } from "./work-held-target.js";
 import { moveHint, ownerHint, waitHint, type OwnWork } from "./work-own-records.js";
+import type { ProblemStanding } from "./work-problem-reason.js";
 import type { QuestionAsked } from "./work-question-words.js";
 import { workRoleChecksText } from "./work-role-check-text.js";
 import type { WorkRoleChecks } from "./work-role-checks.js";
@@ -176,11 +177,12 @@ export function ownWorkText(
   agent: WorkAgent,
   answers: readonly QuestionEnded[] = [],
   questions: readonly QuestionAsked[] = [],
+  problems: readonly ProblemStanding[] = [],
 ): string {
   const parts = [
     [
       "Your move:",
-      own.move.map((record) => workLine(record, moveHint(record, answers, questions))),
+      own.move.map((record) => workLine(record, moveHint(record, answers, questions, problems))),
     ],
     ["Waiting:", own.waits.map((record) => workLine(record, waitHint(record, agent, own)))],
     ["Waiting for the owner:", own.forOwner.map((record) => workLine(record, ownerHint(record)))],

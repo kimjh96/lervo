@@ -95,7 +95,6 @@
     "packages/repository-knowledge-runtime/src/practice-draft.ts:draftOrReviewPractice": 193,
     "packages/repository-knowledge-runtime/src/practice-materialization.ts:materializePractice": 179,
     "packages/repository-knowledge-runtime/src/practice-stage.ts:runPracticeLearningCycle": 152,
-    "packages/repository-knowledge-runtime/src/worker.ts:runKnowledgeWorkerCycle": 153,
     "packages/repository-knowledge-runtime/src/workforce.ts:withConvergenceAssignment": 256,
     "packages/repository-knowledge/src/compiler.ts:desiredOutputs": 232,
     "packages/repository-knowledge/src/document-lifecycle-evaluation.ts:evaluateDocumentLifecycle": 181,

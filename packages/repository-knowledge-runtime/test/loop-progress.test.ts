@@ -3,6 +3,7 @@ import { withProcessCostScope } from "@lervo/repository-knowledge";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { ConvergenceContinuity } from "../src/convergence-continuity.js";
+import { CONVERGENCE_CALLS_PER_TURN } from "../src/convergence-turn-calls.js";
 import { acquireFullCycleAdmission } from "../src/full-cycle-admission.js";
 import { startAutonomousKnowledgeWorker } from "../src/loop.js";
 import { runAutonomousKnowledgeWorker } from "../src/worker.js";
@@ -90,6 +91,22 @@ function resident(continuity?: ConvergenceContinuity) {
 }
 
 const done = { status: "busy" } as const;
+
+it("gives a turn one shared call and convergence the calls of a whole batch (ADR-0978)", async () => {
+  vi.mocked(runAutonomousKnowledgeWorker).mockResolvedValue(done);
+  const { stop } = resident();
+  try {
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(runAutonomousKnowledgeWorker).toHaveBeenCalledWith(
+      expect.objectContaining({
+        maximumProviderCallsPerTurn: 1,
+        maximumConvergenceCallsPerTurn: CONVERGENCE_CALLS_PER_TURN,
+      }),
+    );
+  } finally {
+    await stop();
+  }
+});
 
 it("moves with a long cycle's boundaries, stands still between them, and moves once it ended", async () => {
   let boundary!: () => void;

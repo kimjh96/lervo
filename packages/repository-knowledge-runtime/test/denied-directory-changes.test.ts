@@ -67,6 +67,16 @@ describe("deniedDirectoryChanges (ADR-0761)", () => {
     ).toEqual([`${denied}/app/y.ts`, `${denied}/x`]);
   });
 
+  it("counts an entry whose content time was set back, by its status time", async () => {
+    const since = Date.now() - 1000;
+    const { denied } = await tree();
+    const old = new Date("2001-01-01T00:00:00.000Z");
+    await utimes(resolve(denied, "app/y.ts"), old, old);
+    const { changes } = await deniedDirectoryChanges(denied, since);
+    const setBack = changes.find((change) => change.path === `${denied}/app/y.ts`);
+    expect(Date.parse(setBack?.at ?? "")).toBeGreaterThanOrEqual(since);
+  });
+
   it("reads a directory that does not exist as unchanged, and one it cannot read as partial", async () => {
     const { root, denied } = await tree();
     expect(await deniedDirectoryChanges(resolve(root, "absent"), 0)).toEqual({
