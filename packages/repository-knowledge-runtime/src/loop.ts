@@ -9,7 +9,7 @@ import { residentFullCycle } from "./resident-full-cycle.js";
 import { residentActivity } from "./resident-activity.js";
 import { residentFingerprint } from "./resident-fingerprint.js";
 import { residentLocalWakeAt } from "./resident-local-wake.js";
-import { startResidentWorkBesideCycles } from "./resident-beside-cycles.js";
+import { besideCyclesDeadlines, startResidentWorkBesideCycles } from "./resident-beside-cycles.js";
 import { residentWakeOffset } from "./resident-wake-offset.js";
 import {
   readResidentCycleState,
@@ -91,8 +91,7 @@ export function startAutonomousKnowledgeWorker(
       continuity: () => void continuityTurns.run(),
       // During a cycle only the age bound applies; the cycle's own offer follows its changes.
       projection: () => void offerProjection({ ageOnly: trigger.running() !== null }),
-      retention: () => beside.handlers.retention(),
-      ci_runs: () => beside.handlers.ci_runs(),
+      ...besideCyclesDeadlines(() => beside),
     },
     (name) => input.onFailure(new Error(`The resident's ${name} deadline came back in the past.`)),
   );

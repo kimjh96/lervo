@@ -112,6 +112,7 @@ describe("a hold the store refuses (ADR-0693)", () => {
           now: () => new Date("2026-12-01T12:00:00.000Z"),
         },
         storage,
+        async () => undefined,
       ),
     ).toMatchObject({ checked: 0, held: 0, failed: 1 });
     const entries = (await readAgentMemory(storage, null)).entries;
@@ -153,7 +154,7 @@ describe("a hold the store refuses (ADR-0693)", () => {
         liveWorkPending: async () => false,
         now: () => new Date("2026-12-01T12:00:00.000Z"),
       };
-      return checkAgentMemoryAgainstCanon(context, storage);
+      return checkAgentMemoryAgainstCanon(context, storage, async () => undefined);
     };
     expect(await check("contradicts", [ruleId])).toMatchObject({ held: 1, failed: 0 });
     await writeFile(

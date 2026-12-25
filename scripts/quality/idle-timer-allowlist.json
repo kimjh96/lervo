@@ -187,6 +187,12 @@
       "reason": "Restarts the repository watch with exponential backoff (1 to 15 minutes) after it failed; armed only after a failure, which is visible as repository_watch_unavailable."
     },
     {
+      "path": "packages/repository-knowledge-runtime/src/provider-admission-release.ts",
+      "kind": "rearm",
+      "count": 1,
+      "reason": "Retry of a failed release of one admitted provider call, from five seconds doubling to five minutes; armed only after a failure and ended by the release (ADR-0973). Nothing else drops a live process's row."
+    },
+    {
       "path": "packages/repository-knowledge-runtime/src/provider-call.ts",
       "kind": "interval",
       "count": 1,

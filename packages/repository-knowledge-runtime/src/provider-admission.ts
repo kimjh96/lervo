@@ -12,6 +12,7 @@ import {
   queryKnowledgeProviderAdmissionState,
 } from "./provider-admission-query.js";
 import {
+  BESIDE_CYCLES_PURPOSE,
   isOutsideSharePurpose,
   KNOWLEDGE_FOREGROUND_YIELD,
   type KnowledgeProviderAdmissionMode,
@@ -27,29 +28,17 @@ import {
   foregroundShareBeforeGrant,
   type ForegroundShareGrant,
 } from "./foreground-share-return.js";
+import { acquireBesideCyclesAdmission } from "./provider-admission-beside.js";
+import {
+  admissionRequests,
+  keptProviderPause,
+  pruneStaleRequests,
+} from "./provider-admission-requests.js";
 import { admissionRelease } from "./provider-admission-release.js";
 import {
   admissionDirectory,
   openAdmissionDatabase as database,
 } from "./provider-admission-database.js";
-
-interface AdmissionRow {
-  repository_hash: string;
-  owner_pid: number;
-  provider: string | null;
-  purpose: string | null;
-  requested_at: number;
-  last_seen_at: number;
-  nonce: string | null;
-  acquired_at: number | null;
-  expires_at: number | null;
-}
-
-function rows(db: DatabaseSync): AdmissionRow[] {
-  return db
-    .prepare("SELECT * FROM requests ORDER BY requested_at, repository_hash")
-    .all() as unknown as AdmissionRow[];
-}
 
 /** An explicit probe, or a due automatic reprobe of an unknown-reset pause, passes the pause. */
 function pauseBypassed(
@@ -77,22 +66,10 @@ function admissionMode(
   return "foreground_share";
 }
 
-/** Drops the requests of dead owners and of waiters that stopped asking. */
-function pruneStaleRequests(db: DatabaseSync, now: number): void {
-  for (const row of rows(db)) {
-    const deadline = row.expires_at ?? row.last_seen_at + 60_000;
-    if (!alive(row.owner_pid) || (row.nonce === null && deadline <= now))
-      db.prepare("DELETE FROM requests WHERE repository_hash = ? AND owner_pid = ?").run(
-        row.repository_hash,
-        row.owner_pid,
-      );
-  }
-}
-
 /** The host tracks at most 1,024 repositories' requests; a repository without one waits. */
 function requestTableFull(db: DatabaseSync, repositoryHash: string): boolean {
   return (
-    rows(db).length >= 1_024 &&
+    admissionRequests(db).length >= 1_024 &&
     sqliteRow(
       db
         .prepare("SELECT repository_hash FROM requests WHERE repository_hash = ?")
@@ -124,6 +101,23 @@ export interface KnowledgeProviderAdmission {
   release(options?: { unused?: boolean }): Promise<void>;
 }
 
+/** Counts one re-probe of a pause with no known end, and keeps what an unused release returns. */
+function claimPauseReprobe(
+  db: Awaited<ReturnType<typeof database>>,
+  input: { provider: "codex" | "claude"; pause: Record<string, unknown>; now: number },
+) {
+  db.prepare(
+    "UPDATE provider_pauses SET reprobe_attempts=MIN(32,reprobe_attempts+1),last_reprobe_at=? WHERE provider=?",
+  ).run(input.now, input.provider);
+  const { reprobe_attempts: attempts, last_reprobe_at: lastReprobeAt } = input.pause;
+  return {
+    provider: input.provider,
+    attempts: Number(attempts ?? 0),
+    lastReprobeAt: typeof lastReprobeAt === "number" ? lastReprobeAt : null,
+    claimedAt: input.now,
+  };
+}
+
 /**
  * One shared host authority admits at most two background calls, with oldest-waiter fairness.
  * While a foreground turn runs, it admits only the foreground share: one background call at a
@@ -152,20 +146,26 @@ export async function acquireKnowledgeProviderAdmission(input: {
    * `owner_turn_assessment` and `owner_rule_cross_check`: an owner turn's assessment and the
    * ADR-0561 cross-check of the rule it planned, on the same terms; capture's own budgets bound
    * them (ADR-0755, ADR-0787).
+   *
+   * `agent_memory_canon`: the check that runs beside full cycles, admitted only into a gap and
+   * seen by no other caller (ADR-0973).
    */
-  purpose?: "availability_probe" | "pause_reprobe" | OutsideSharePurpose;
+  purpose?:
+    "availability_probe" | "pause_reprobe" | OutsideSharePurpose | typeof BESIDE_CYCLES_PURPOSE;
   /** Who asks for the foreground share (ADR-0755); `maintenance` when absent. */
   shareClass?: ForegroundShareClass;
   liveWorkPending: () => Promise<boolean>;
   directory?: string;
   now?: () => Date;
 }): Promise<null | KnowledgeProviderAdmission> {
+  const now = (input.now ?? (() => new Date()))().getTime();
+  if (input.purpose === BESIDE_CYCLES_PURPOSE)
+    return acquireBesideCyclesAdmission({ ...input, now });
   const liveWorkPending = await input.liveWorkPending();
   const directory = admissionDirectory(input.directory);
   const shareClass = input.shareClass ?? "maintenance";
   const db = await database(directory);
   const repositoryHash = sha256(resolve(input.repositoryRoot));
-  const now = (input.now ?? (() => new Date()))().getTime();
   const nonce = randomUUID();
   let transactionOpen = false;
   try {
@@ -178,14 +178,8 @@ export async function acquireKnowledgeProviderAdmission(input: {
       throw new KnowledgeConvergenceRuntimeError(KNOWLEDGE_FOREGROUND_YIELD);
     }
     const maximum = mode === "idle" ? 2 : 1;
-    const pause = sqliteRow(
-      db.prepare("SELECT * FROM provider_pauses WHERE provider = ?").get(input.provider),
-    );
-    if (
-      pause !== undefined &&
-      (pause.reset_at === null || typeof pause.reset_at !== "number" || pause.reset_at > now) &&
-      !pauseBypassed(pause, input.purpose, now)
-    ) {
+    const { pause, holds } = keptProviderPause(db, input.provider, now);
+    if (pause !== undefined && holds && !pauseBypassed(pause, input.purpose, now)) {
       transactionOpen = withdrawWaitingRequest(db, repositoryHash);
       throw new KnowledgeConvergenceRuntimeError("knowledge_provider_paused");
     }
@@ -197,7 +191,7 @@ export async function acquireKnowledgeProviderAdmission(input: {
       transactionOpen = false;
       return null;
     }
-    const own = rows(db).find((row) => row.repository_hash === repositoryHash);
+    const own = admissionRequests(db).find((row) => row.repository_hash === repositoryHash);
     // This repository already holds a call, or another live process waits for it.
     if (
       own?.nonce != null ||
@@ -211,8 +205,10 @@ export async function acquireKnowledgeProviderAdmission(input: {
       `INSERT INTO requests(repository_hash,owner_pid,requested_at,last_seen_at,provider,purpose) VALUES(?,?,?,?,?,?)
       ON CONFLICT(repository_hash) DO UPDATE SET owner_pid=excluded.owner_pid,last_seen_at=excluded.last_seen_at,provider=excluded.provider,purpose=excluded.purpose`,
     ).run(repositoryHash, process.pid, now, now, input.provider, input.purpose ?? null);
-    const pending = rows(db);
-    const active = pending.filter((row) => row.nonce !== null);
+    const pending = admissionRequests(db);
+    const active = pending.filter(
+      (row) => row.nonce !== null && row.purpose !== BESIDE_CYCLES_PURPOSE,
+    );
     const paused = new Map(
       sqliteRows(
         db.prepare("SELECT * FROM provider_pauses WHERE reset_at IS NULL OR reset_at > ?").all(now),
@@ -243,11 +239,10 @@ export async function acquireKnowledgeProviderAdmission(input: {
       grant = foregroundShareBeforeGrant(db, { shareClass, grantedAt: now });
       recordForegroundShareClassGrant(db, shareClass, now);
     }
-    const reprobe = input.purpose === "pause_reprobe" && pause?.reset_at === null ? pause : null;
-    if (reprobe !== null)
-      db.prepare(
-        "UPDATE provider_pauses SET reprobe_attempts=MIN(32,reprobe_attempts+1),last_reprobe_at=? WHERE provider=?",
-      ).run(now, input.provider);
+    const reprobe =
+      input.purpose === "pause_reprobe" && pause?.reset_at === null
+        ? claimPauseReprobe(db, { provider: input.provider, pause, now })
+        : null;
     const observationHash = sha256(
       JSON.stringify({
         repositoryHash,
@@ -267,16 +262,7 @@ export async function acquireKnowledgeProviderAdmission(input: {
         repositoryHash,
         nonce,
         grant,
-        reprobe:
-          reprobe === null
-            ? null
-            : {
-                provider: input.provider,
-                attempts: Number(reprobe.reprobe_attempts ?? 0),
-                lastReprobeAt:
-                  typeof reprobe.last_reprobe_at === "number" ? reprobe.last_reprobe_at : null,
-                claimedAt: now,
-              },
+        reprobe,
       }),
     };
   } catch (error) {
